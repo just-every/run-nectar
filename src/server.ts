@@ -1,3 +1,4 @@
+import { agentResponse } from './nectar/agent-door/index.ts'
 import { runScheduledJobs } from './nectar/job-runs'
 import { processorWebhook } from './nectar/processor-http'
 import { escalateProcessorCash } from './nectar/processor-cash-queue'
@@ -103,6 +104,8 @@ export default withDemo({
     if(automatic)return automatic
     const portal = await portalResponse(request, runtimeBindings(env))
     if (portal) return portal
+    const agent = await agentResponse(request, env)
+    if (agent) return agent
     const auth = await authResponse(request, env)
     if (auth) return auth
     const erasure=await erasurePublic(request,runtimeBindings(env))

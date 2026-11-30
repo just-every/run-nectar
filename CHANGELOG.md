@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 — 2026-11-30
+
+Pair Nectar to a Business and inspect native setup readiness with its owner-authorized MCP door. Add 0131_business_settings.sql, 0132_business_people.sql, 0133_agent_door.sql, 0134_agent_door_relay_upgrade.sql, 0135_business_retired.sql.
+
+Back up the installation, update to the tagged source and apply all new migrations with rer setup or rer deploy. Pair through the Business using the installation owner. Apply setup changes through the existing native screens.
+
 ## 0.1.1 — 2026-11-26
 
 The first published release since the v0.1.0 tag. Nectar is subscription billing for a B2B software or service business, and it runs in your own Cloudflare account; it never collects payments or sends anything for you.

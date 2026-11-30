@@ -1,0 +1,53 @@
+{
+  "schema": "rer-agent-surface/1",
+  "seed": "nectar",
+  "specialist": "billing-controller",
+  "capabilities": [
+    "tools",
+    "policy",
+    "pause",
+    "audit",
+    "idempotency"
+  ],
+  "tools": [
+    {
+      "name": "nectar.setup.status",
+      "scope": "setup:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "NEC-01"
+      ]
+    }
+  ],
+  "notTools": [
+    {
+      "clauses": [
+        "NEC-15"
+      ],
+      "reason": "screen"
+    }
+  ],
+  "resources": [],
+  "witness": {
+    "tool": "nectar.setup.status",
+    "args": {}
+  },
+  "journey": [
+    {
+      "id": "setup-status",
+      "tool": "nectar.setup.status",
+      "args": {},
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    }
+  ]
+}

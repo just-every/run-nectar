@@ -45,6 +45,13 @@
         "kind": "local",
         "paths": [
           "src/nectar",
+          "agent-surface.json",
+          "src/server.ts",
+          "src/foundation",
+          "src/modules/agent-door",
+          "src/modules/business-settings",
+          "migrations/core",
+          "management/integration/deployment-spec.json",
           "src/demo.ts",
           "src/demo",
           "package.json"

@@ -129,3 +129,10 @@ hosted acceptance. See `OPERATIONS.md`, `SEED-COMMAND-CONTRACT.md` and
 `RUN-LOCALLY.md`.
 
 MIT licensed.
+
+### Connect a company agent
+
+Pair Nectar through your Business using the installation owner. Connect the agent to
+`/mcp` at the installation origin with a Business-issued credential carrying
+`setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
+Review the policy and audit trail at `/agents` in an owner session.
