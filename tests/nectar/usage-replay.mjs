@@ -181,6 +181,8 @@ export async function usageDispositionFlow(h,owner,ctx) {
   assert.deepEqual(positive.plan.delta,{subtotalCents:9791,taxCents:979,totalCents:10770},'USE-004 maximum/latest/time-weighted second correction bills only the independently calculated cumulative delta')
   const corrected=await decision(positive.id,finance)
   assert.ok(corrected.invoice,'USE-004 correcting policy creates a real separate invoice')
+  assert.deepEqual(await api(`reports/tax-sources?period=${quarter}&customer=${ctx.customer}`), taxSources,
+    'A newer replay does not replace either saved credit allocation')
   let debit=await read(corrected.invoice)
   assert.deepEqual([debit.subtotal_cents,debit.tax_cents,debit.total_cents],[9791,979,10770])
   assert.ok(debit.lines.filter(l=>l.kind==='usage_correction').every(l=>l.evidence.eventIds.includes(high.event_id)))

@@ -84,7 +84,7 @@ function lineBases(lines: unknown) {
   return Number.isSafeInteger(subtotal) && Number.isSafeInteger(taxable) ? { subtotal, taxable } : null
 }
 
-async function savedCreditLines(env: Bindings, credit: Row, invoice: Row, lines: Row[]) {
+async function savedCreditLines(env: Bindings, credit: Row, invoice: Row, original: { subtotal: number; taxable: number }) {
   if (credit.cancellation_id) {
     const saved = await one(env, 'SELECT basis_json FROM nc_revenue_credits WHERE credit_id=? AND invoice_id=? AND customer_id=?',
       credit.id, invoice.id, invoice.customer_id)
@@ -95,27 +95,26 @@ async function savedCreditLines(env: Bindings, credit: Row, invoice: Row, lines:
   }
   if (credit.correction_id) {
     // Replay IDs preserve the same predecessor order used when the credit issued.
-    const replay = await one(env, `SELECT r.lines_json, c.plan_json, (
+    const replay = await one(env, `SELECT r.lines_json, (
+      SELECT p.value FROM json_each(c.plan_json, '$.periods') p WHERE json_extract(p.value, '$.invoice')=r.invoice_id
+    ) AS plan_period, (
       SELECT p.lines_json FROM nc_usage_replays p WHERE p.invoice_id=r.invoice_id
       AND p.customer_id=r.customer_id AND p.id<r.id ORDER BY p.id DESC LIMIT 1
     ) AS previous_lines_json FROM nc_usage_replays r JOIN nc_usage_corrections c ON c.id=r.correction_id
       WHERE r.correction_id=? AND r.invoice_id=? AND r.customer_id=? AND c.customer_id=r.customer_id AND c.status='approved'`,
     credit.correction_id, invoice.id, invoice.customer_id)
     if (!replay) return null
-    const plan = parseJson<Row>(replay.plan_json, {})
-    const period = Array.isArray(plan.periods) && plan.periods.find(p => p?.invoice === invoice.id)
-    if (!period || period.originalFingerprint !== invoice.source_fingerprint || period.subtotalCents !== -credit.subtotal_cents
+    const period = parseJson<Row>(replay.plan_period, {})
+    if (period.originalFingerprint !== invoice.source_fingerprint || period.subtotalCents !== -credit.subtotal_cents
         || period.taxCents !== -credit.tax_cents || period.totalCents !== -credit.amount_cents) return null
-    const before = replay.previous_lines_json === null
-      ? { subtotal: invoice.subtotal_cents, taxable: lines.reduce((sum, line) => sum + (line.taxable === 1 ? line.amount_cents : 0), 0) }
-      : lineBases(parseJson(replay.previous_lines_json, null))
+    const before = replay.previous_lines_json === null ? original : lineBases(parseJson(replay.previous_lines_json, null))
     const after = lineBases(parseJson(replay.lines_json, null))
     if (before?.subtotal === period.before?.subtotalCents && after?.subtotal === period.after?.subtotalCents) return { before, after }
   }
   return null
 }
 
-async function creditBases(env: Bindings, credit: Row, invoice: Row, lines: Row[], basis: ReturnType<typeof frozen>, tax: number | null) {
+async function creditBases(env: Bindings, credit: Row, invoice: Row, basis: ReturnType<typeof frozen>, tax: number | null) {
   if (!basis.known || !basis.jurisdiction || tax === null) return null
   if (credit.void_replacement_id) {
     if (credit.amount_cents === invoice.total_cents && credit.subtotal_cents === invoice.subtotal_cents && tax === invoice.tax_cents) {
@@ -123,7 +122,9 @@ async function creditBases(env: Bindings, credit: Row, invoice: Row, lines: Row[
     }
     return null
   }
-  const allocation = await savedCreditLines(env, credit, invoice, lines)
+  const allocation = await savedCreditLines(env, credit, invoice, {
+    subtotal: invoice.subtotal_cents, taxable: basis.base.taxableBaseCents + basis.base.exemptBaseCents,
+  })
   if (!allocation?.before || !allocation.after || allocation.before.subtotal - allocation.after.subtotal !== credit.subtotal_cents) return null
   const delta = allocation.after.taxable - allocation.before.taxable
   if (!Number.isSafeInteger(delta)) return null
@@ -155,7 +156,7 @@ async function sources(env: Bindings, url: URL) {
     const credits = await all(env, 'SELECT * FROM nc_credit_notes WHERE invoice_id=? AND issued_at>=? AND issued_at<? ORDER BY issued_at,id', invoice.id, zonedStart(start, business.timezone), zonedStart(end, business.timezone))
     for (const credit of credits) {
       const tax = attributedCreditTax(credit)
-      const allocated = await creditBases(env, credit, invoice, lines, basis, tax)
+      const allocated = await creditBases(env, credit, invoice, basis, tax)
       const entry: TaxSourceEntry = { ...amounts(), ...common, id: credit.id, kind: 'credit_note', number: credit.number, date: localDate(credit.issued_at, business.timezone),
         baseState: 'credit_not_allocated', ...allocated, taxState: tax === null ? 'unknown_credit' : 'attributed_credit', amountCents: credit.amount_cents,
         attributedTaxAdjustmentCents: tax === null ? 0 : -tax, knownTaxCents: tax === null ? 0 : -tax,

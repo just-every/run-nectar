@@ -224,16 +224,16 @@ async function browserProof(h, owner, sourcePath, state) {
         if(name==='report') {
           await page.getByRole('heading',{name:'TX',exact:true}).waitFor();await page.getByRole('heading',{name:'NY',exact:true}).waitFor()
           const tx = jurisdiction('TX'), ny = jurisdiction('NY')
-          assert.equal(await displayed(tx,'Taxable base'),'$130.00')
-          assert.equal(await displayed(tx,'Exempt base'),state==='known'?'$50.00':'$0.00')
-          assert.equal(await displayed(tx,'Non-taxable base'),state==='known'?'$25.00':'$20.00')
+          assert.equal(await displayed(tx,'Original taxable base'),'$130.00')
+          assert.equal(await displayed(tx,'Original exempt base'),state==='known'?'$50.00':'$0.00')
+          assert.equal(await displayed(tx,'Original non-taxable base'),state==='known'?'$25.00':'$20.00')
           assert.equal(await displayed(tx,'Attributed credit tax adjustment'),'−$3.00')
           assert.equal(await displayed(tx,'Unattributed credits, tax unknown'),'$11.00')
-          assert.equal(await displayed(ny,'Taxable base'),'$200.00')
+          assert.equal(await displayed(ny,'Original taxable base'),'$200.00')
           assert.equal(await displayed(ny,'Known tax after attributed adjustments'),'$20.00')
           if(state==='missing') {
             const missing = page.locator('article').filter({has:page.getByRole('heading',{name:'Missing declared jurisdiction',exact:true})})
-            assert.equal(await displayed(missing,'Unknown base'),'$55.00')
+            assert.equal(await displayed(missing,'Unknown original base'),'$55.00')
           }
           const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link',{name:'Download source CSV'}).click()])
           const exported = csvRows(await readFile(await download.path(),'utf8'))
