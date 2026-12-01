@@ -193,7 +193,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "93b5fc59b8662ce0b20859d5a207169b6fca0515c3207436f691b466fef5c619",
+      "sha256": "a3916e3caef156c3dc08053af9a996501aa5dfad538f304b365b5a5fdcb90e08",
       "executable": false
     },
     "API.md": {
@@ -229,11 +229,11 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "36a59c0e0f4669cdaa2a392cb3e472616594d4299eb7ca7ab390d2d74bfac4ef",
+      "sha256": "c99640b6e38652bd4b672f3184105cf639d406845528f93cfe9637c68f8de0cf",
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "e2f7e6f069d7c0577c74bdc8e128d665d03bae9afae1f6d85a6b30a252aeedbe",
+      "sha256": "a0beb5bfba8d34ac78a90207de7f5ddf370dfd826f9c9b7fa54350d3c881cc35",
       "executable": false
     },
     "docs/bill-runs.md": {
@@ -321,7 +321,7 @@
       "executable": false
     },
     "examples/juniper-legal/README.md": {
-      "sha256": "50f2972fd9c38fb6f8477c9f475a0e89f1e0aaadb4d15caf6b38a8a630ab0380",
+      "sha256": "c7feee46c8b9aed11c38e42186e1b16758e0ffd535a7253314db7d59f0982966",
       "executable": false
     },
     "examples/juniper-legal/rehearse.mjs": {
@@ -1141,7 +1141,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "970cb3aea60d3d55a5eb453776723e4c68a298c6a75aed407c63f4558a2373cc",
+      "sha256": "f539f2286bf34496c3f673c71fb1228eadb646db1307ba45844d436205a1ac0c",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1169,7 +1169,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "89b3d5af7fd97ea797e9056834a95e741f55f611c026675861f3bb2206022f21",
+      "sha256": "67f83c34b6a31067570bbb227a6260c7f5c8442735d0cade1708dbd7aca0f11c",
       "executable": false
     },
     "scripts/api-fields.mjs": {
@@ -7289,7 +7289,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "97e3227c272b31ec17eb301a68cbefcb312b581acd2d5de0f795d396b98b69de",
+      "sha256": "74f7fccbe12008ebda5288e4cf72d54fc93776d194539a450e834e7b622c2619",
       "executable": false
     },
     "verification.json": {

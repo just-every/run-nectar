@@ -8,9 +8,9 @@ archive preserves portable data.
 
 ## Rehearse on a copy
 
-1. Record the exact running company commit, the owner email and where private
-   settings are kept. Stop the app and take a fresh backup before changing
-   source or applying migrations.
+1. Commit the company source you want to keep. Record the exact running commit,
+   the owner email and where private settings are kept. Stop the app and
+   take a fresh backup before changing source or applying migrations.
 
    ```sh
    rer dev --stop
@@ -22,7 +22,9 @@ archive preserves portable data.
    commit, install and import **before** setup. Follow the fresh-checkout
    steps in [RUN-LOCALLY.md](RUN-LOCALLY.md#restore-into-a-fresh-checkout).
    A separate clone gives the rehearsal its own local state. Verify the restored
-   copy before updating it.
+   copy before updating it. If your old version predates the archive comparison
+   script, run it from a newer checkout with absolute paths to the two old-version
+   archives. Once you upgrade, use **Restore sign-in** to reissue native team access.
 3. Fetch the target from your upstream Nectar remote. The example assumes
    `upstream` points at Nectar and the fetched tag is the intended release.
    On the rehearsal branch, inspect the migration changes and merge the tag.
@@ -39,8 +41,9 @@ archive preserves portable data.
    list the files, keep the new upstream behaviour and reapply the company
    intent through settings where possible. Review dependency and generated
    files against the incoming pins and regenerate them with the repo's tools.
-   Stage the resolved source files before regenerating the edition lock. The
-   lock tools and generated contract instructions are listed in [AGENTS.md](AGENTS.md).
+   Regenerate the edition lock even after a clean merge, since it also covers
+   the company files. Stage any resolved source files first. The lock tools and
+   generated contract instructions are listed in [AGENTS.md](AGENTS.md).
    Keep the names and bytes of migrations already applied. Put company schema
    changes in new migrations. If two branches assigned the same name to
    different migrations and both have already run, stop and resolve the
@@ -57,11 +60,13 @@ archive preserves portable data.
 
    Compare the company name and invoice wording, representative record IDs,
    currencies and totals, searches and downloads, and what a restricted member
-   can read or change. Confirm that each expected migration ran. Stop the app and export a new archive from the upgraded version.
-   Rehearse restoring that archive separately before switching over.
+   can read or change. Confirm that each expected migration ran. Stop the app
+   and export a new archive from the upgraded version. Rehearse restoring that
+   archive separately before switching over.
 
-Some migrations rewrite data. A newer checkout can refuse an older archive
-when importing its rows would skip those changes. Keep the pre-upgrade source
+Some migrations rewrite data. A newer checkout can return
+`schema_mismatch:migration_data` if importing an older archive would skip those
+changes. Keep the pre-upgrade source
 and archive together. Restore on the matching old source, then run the upgrade
 on that populated copy. Compare exports only within the same schema version.
 To roll back a migrated installation, use a fresh checkout of the recorded old

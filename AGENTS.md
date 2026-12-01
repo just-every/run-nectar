@@ -50,8 +50,9 @@ Help, check, describe, doctor and stop do not select or acquire Node.
 After `RER_READY`, `dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`.
 Open that URL on this computer: the app opens signed in as the owner and
 finishes first-run setup at `/setup`. Treat the line as a credential.
-`dev --as PERSONA` starts as a persona or signed out. Until first-run
-completion is stored durably, app routes send the signed-in owner to `/setup`;
+For a local role rehearsal, open `/signin` in a separate profile that
+has opened the private owner link, then select the invited member. Until
+first-run completion is stored durably, app routes send the signed-in owner to `/setup`;
 signed-out visitors sign in and return there. Once complete, `/setup` opens the
 app or settings. Local mail is suppressed; no external email is sent.
 

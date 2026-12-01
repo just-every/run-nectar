@@ -24,19 +24,13 @@ opens the invitation and subsequently signs in with their own email.
 
 ### Rehearse locally with the invited member
 
-Local delivery stays in the outbox. After inviting the member, keep the app
-running and open a second terminal in the same checkout:
-
-```sh
-rer dev --as maya@example.test
-```
-
-Use the exact invited email. Open the resulting private sign-in link in a
-separate browser profile or private window to keep the owner session.
-If your launcher reports a conflicting running server, stop it with
-`rer dev --stop` and start it as the member. Start again with
-`rer dev --as owner` for the owner. Honor any configured second factor
-in each fresh session.
+Local delivery stays in the outbox. The owner can rehearse on the same
+computer using a separate browser profile or private window. Open the private
+link printed by the ordinary `rer dev` command in that window. Once the app
+opens, go to `/signin` at the same origin and choose **Sign in as** followed
+by the invited person's name. The separate profile keeps the original owner
+session available. Keep the owner link private and use this procedure for
+local testing. Honor any configured second factor in each fresh session.
 
 As the accountant, open **Customers**, search for a known customer and
 download their records from **More → Exports**. Check that **Add a customer**

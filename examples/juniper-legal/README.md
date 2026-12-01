@@ -8,8 +8,8 @@ control of billing policy and access.
 ## Apply the example
 
 [profile.json](profile.json) holds the synthetic fixtures and reusable
-settings. In a disposable local checkout, finish owner setup and use the
-native operator API or corresponding settings screens:
+settings. Finish owner setup in a disposable local checkout. Make these
+changes through the native operator API or the corresponding settings screens.
 
 1. In **More → Business and tax**, set the legal name to **Juniper Legal**, the
    workspace currency to CAD, the invoice prefix to `JL`, and the invoice
@@ -29,9 +29,8 @@ native operator API or corresponding settings screens:
 3. Use **Payment terms (days)** of **15**. Juniper invoices advisory work
    on delivery with a 15-day remittance window. The business default
    applies to the invoice calculation when a customer has no override.
-4. Give Maya **Accountant** access. Follow the [local member sign-in
-   procedure](../../docs/agents-and-access.md#rehearse-locally-with-the-invited-member)
-   to test her access independently of the owner.
+4. Give Maya **Accountant** access and test her access in a separate browser
+   profile. [Local member sign-in](../../docs/agents-and-access.md#rehearse-locally-with-the-invited-member)
 
 These changes use saved settings, native records and existing metadata.
 The workspace uses a single address line because the structured picker
@@ -42,8 +41,8 @@ it can issue invoices for the firm.
 
 ## Run the rehearsal
 
-Use an empty disposable checkout. Start `rer dev`, then run the following
-from the example's source checkout, supplying the actual origin and checkout:
+Start `rer dev` in an empty, disposable checkout. Run these commands from
+the example's source checkout with the actual loopback origin.
 
 ```sh
 node examples/juniper-legal/rehearse.mjs populate http://127.0.0.1:8787
@@ -71,7 +70,9 @@ If you use a different origin, approve it in the restored portal settings.
 ## What merged
 
 The company directory merged cleanly from `v0.1.2` into the next Nectar
-source at `48153c0`. Git picked up `0136_regional_billing.sql` as a new file.
-In a separate rehearsal, adding Toronto directly to the old settings
+source at `48153c0`. Setup applied the new `0136_regional_billing.sql`
+migration and kept the CAD draft, category and role. Direct import of the
+`v0.1.2` archive into the newer source refused with
+`schema_mismatch:migration_data`. In a separate rehearsal, adding Toronto directly to the old settings
 picker conflicted with the upstream change to that same line. Keep the
 upstream picker and save the timezone through `business.configure`.

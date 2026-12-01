@@ -13,8 +13,8 @@ anything for you.
 - What is proven and how: [ACCEPTANCE.md](ACCEPTANCE.md)
 - The JSON API and agent credentials: [API.md](API.md)
 - Moving in from Stripe Billing: [IMPORTING.md](IMPORTING.md)
-- Upgrading your company's adapted checkout: [UPGRADING.md](UPGRADING.md)
-- A company adaptation and rehearsal: [Juniper Legal](examples/juniper-legal/README.md)
+- [Upgrade your company's adapted checkout](UPGRADING.md)
+- [Juniper Legal adaptation and rehearsal](examples/juniper-legal/README.md)
 - The project site: [run-nectar.com](https://run-nectar.com)
 - Source code: [just-every/run-nectar](https://github.com/just-every/run-nectar)
 
@@ -55,8 +55,9 @@ Help, check, describe, doctor and stop do not select or acquire Node.
 After `RER_READY`, `dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`.
 Open that URL on this computer: the app opens signed in as the owner and
 finishes first-run setup at `/setup`. Treat the line as a credential.
-`dev --as PERSONA` starts as a persona or signed out. Until first-run
-completion is stored durably, app routes send the signed-in owner to `/setup`;
+For a local role rehearsal, open `/signin` in a separate profile that
+has opened the private owner link, then select the invited member. Until
+first-run completion is stored durably, app routes send the signed-in owner to `/setup`;
 signed-out visitors sign in and return there. Once complete, `/setup` opens the
 app or settings. Local mail is suppressed; no external email is sent.
 

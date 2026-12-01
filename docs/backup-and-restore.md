@@ -23,22 +23,22 @@ lists excluded tables and columns. Keep the archive private because it contains
 customer and financial records. Keep your company Git commit and private
 configuration separately.
 
-Native sign-in identities and sessions, portal sessions, the local outbox, private settings and live
-provider authorizations or webhook destinations are excluded. Plan to sign in
+Native sign-in identities and sessions, portal sessions, the local outbox,
+private settings, live provider authorizations and webhook destinations are excluded. Plan to sign in
 again, reauthorize integrations as needed, and verify the restored team access
 before returning to work. On a different origin, review the approved portal
 origins before issuing customer links.
 
 ## Restore
 
-In a fresh clone of the recorded company commit, install and import before
-creating an owner:
+Make a fresh clone of the recorded company commit. Install and import
+before creating an owner.
 
 ```sh
 rer install
 rer import --input /absolute/path/to/nectar.rer --yes
 rer export --output exports/restored.rer
-node scripts/compare-archives.mjs /absolute/path/to/nectar.rer exports/restored.rer
+rer run --script ./scripts/compare-archives.mjs /absolute/path/to/nectar.rer exports/restored.rer
 rer setup
 rer dev
 ```

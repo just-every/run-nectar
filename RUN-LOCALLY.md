@@ -138,15 +138,17 @@ Until first-run completion is stored durably, app routes send the signed-in owne
 to `/setup`; signed-out visitors sign in and return there. Once complete,
 `/setup` opens the app or settings.
 
-Invite another person from the app's operator access screen, then choose
-**Sign in as <name>** beside that person. The same action appears at `/signin`;
-it accepts their current invitation and opens `/app` with their assigned role.
-After opening `RER_OPEN`, this browser can switch people without email. A fresh
-browser profile first opens `RER_OPEN` to receive this checkout's key cookie.
-`rer dev --as person@example.com` also selects an invited or active person, including one invited at a built-in persona's address (the persona name selects them too);
-for an email that is no one in the local database, it lists the people it takes.
-Local dev and demos silently suppress mail; there is no mail-reading step.
-Cancelled or expired invitations and inactive people cannot use these actions.
+Invite another person from **More → Access**. In a separate local browser
+profile, privately open the regular `RER_OPEN` link, then visit `/signin`
+and choose **Sign in as** followed by their name. This accepts their current
+invitation and opens the app with their assigned role. The regular owner link
+authorizes the local account chooser. Keep it private and switch accounts only
+on the machine running the checkout. Local dev and demos suppress mail.
+Cancelled or expired invitations and inactive people cannot sign in here.
+
+This checkout's dev identity accepts the regular owner link. The launcher's
+scoped `rer dev --as` links use an exchange the bundled auth copy does not
+implement. Use the account chooser for role rehearsals.
 
 The saved local port is used; a first setup saves the first free port from 8787. Explicit ports are decimal
 integers from 1 through 65535 and must be free; a busy requested port fails
@@ -207,9 +209,8 @@ checkout's dev key in its fragment: opening it signs the browser in through a
 real dev session, and the key is removed from the address bar and kept only as a
 host-only cookie. Treat that line as a credential and open it only on this
 computer. The app name and browser title identify Dev mode.
-`rer dev --as PERSONA` starts as
-another persona or `signed-out`. Legacy `rer dev --login` uses the same automatic
-sign-in. Captured email and its browser UI have been retired.
+Use the local account chooser above to rehearse another role. Legacy
+`rer dev --login` uses the same automatic owner sign-in.
 
 Dev and preview are managed servers. In a terminal the first invocation stays
 active while serving; without one, `rer dev` returns once the app is ready and
@@ -302,7 +303,7 @@ git rev-parse HEAD
 rer install
 rer import --input /absolute/path/to/original/exports/before.rer --yes
 rer export --output exports/rehearsal.rer
-node scripts/compare-archives.mjs /absolute/path/to/original/exports/before.rer exports/rehearsal.rer
+rer run --script ./scripts/compare-archives.mjs /absolute/path/to/original/exports/before.rer exports/rehearsal.rer
 rer setup --owner-email owner@example.test
 rer dev
 ```
