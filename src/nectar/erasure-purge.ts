@@ -25,7 +25,12 @@ export async function purgeErasure(env: Bindings, actor: Actor) {
     const receipt=parseJson<Row>(request.receipt_json,{})
     receipt.removal={at:clockInstant(env),records:order.map(kind=>({kind,records:selected.get(kind)!.length})),retainedLegalIdentityRemoved:true}
     const statements=[guard(env,'stale',"EXISTS(SELECT 1 FROM nc_erasure_requests WHERE id=? AND status='complete' AND purged_at IS NULL AND retain_until<=?)",request.id,day),guard(env,'authority',"EXISTS(SELECT 1 FROM nc_members m JOIN oa_operators o ON o.email=m.email WHERE m.id=? AND m.role='owner' AND m.status='active' AND o.role='owner' AND o.status='active')",actor.id),stmt(env,'UPDATE nc_erasure_requests SET status=\'verified\' WHERE id=?',request.id),stmt(env,'INSERT INTO nc_privacy_context(request_id) VALUES(?)',request.id),stmt(env,'DELETE FROM nc_erasure_financial WHERE request_id=?',request.id)]
-    for(const table of order)for(const {row,keys} of selected.get(table)!)statements.push(stmt(env,`DELETE FROM ${q(table)} WHERE ${keys.map(k=>`${q(k)} IS ?`).join(' AND ')}`,...keys.map(k=>row[k])))
+    for(const table of order) {
+      const records=selected.get(table)!
+      // Applications reference their grants in the same table.
+      if(table==='nc_balance_entries') records.sort((a,b)=>Number(!!b.row.grant_id)-Number(!!a.row.grant_id))
+      for(const {row,keys} of records) statements.push(stmt(env,`DELETE FROM ${q(table)} WHERE ${keys.map(k=>`${q(k)} IS ?`).join(' AND ')}`,...keys.map(k=>row[k])))
+    }
     statements.push(stmt(env,'UPDATE nc_erasure_requests SET status=\'complete\',purged_at=?,receipt_json=? WHERE id=?',clockInstant(env),JSON.stringify(receipt),request.id),stmt(env,'DELETE FROM nc_privacy_context WHERE request_id=?',request.id),...(await privacyCheckpoint(env)).map(s=>stmt(env,s.sql,...(s.params??[]))))
     await commit(env,statements,{actor:actorLabel(actor),action:'erasure.financial.remove',subject:request.id,detail:receipt.removal});removed.push(request.id)
   }

@@ -50,7 +50,7 @@ export const NAV: { href: string; label: string; icon: IconName; show: (actor: A
   { href: '/app/billing', label: 'Billing', icon: 'billing', show: actor => can(actor, 'read') },
 ]
 export const MORE: { href: string; label: string; about: string; icon: IconName; show: (actor: Actor) => boolean }[] = [
-  { href: '/app/hierarchies', label: 'Customer hierarchies', icon: 'customers', about: 'Parent payers, division billing and shared commitment tracking.', show: actor => actor.kind === 'member' && actor.role === 'owner' },
+  { href: '/app/hierarchies', label: 'Customer hierarchies', icon: 'customers', about: 'Parent payers, division billing and parent goodwill.', show: actor => actor.kind === 'member' && can(actor, 'approve') },
   { href: '/app/webhooks', label: 'Outbound webhooks', icon: 'access', about: 'Register receivers, rotate signing secrets and review delivery attempts.', show: actor => actor.kind === 'member' && can(actor, 'credentials') },
   { href: '/app/erasures', label: 'Privacy erasure', icon: 'customers', about: 'Verify requests, erase personal data and review financial retention receipts.', show: actor => actor.kind === 'member' && can(actor, 'read') },
   { href: '/app/cadences', label: 'Collections cadences', icon: 'receivables', about: 'Transfer reminders, promise holds, disputed amounts and owner escalation.', show: actor => can(actor, 'read') || can(actor, 'receivables') },
@@ -122,6 +122,11 @@ const ERRORS: Record<string, string> = {
   policy_changed: 'this policy changed after preparation. Reject the request and prepare it again.',
   single_confirmation_required: 'confirm the exact change as single approver before applying it.',
   policy_already_decided: 'this policy request was already decided.',
+  hierarchy_goodwill_stale: 'The grant, invoice, relationship or policy changed. Prepare a new goodwill application.',
+  hierarchy_goodwill_invoice_unavailable: 'Choose an issued invoice for an active division in the parent’s billing entity and currency.',
+  exceeds_parent_goodwill: 'The requested amount exceeds the parent’s available goodwill grant.',
+  exceeds_invoice_balance: 'The requested amount exceeds the invoice balance.',
+  hierarchy_goodwill_already_applied: 'This goodwill application has already been approved.',
   second_approver_required: 'another approver must approve this action; the person who prepared it cannot approve it.',
   processor_cash_return_customer_invalid: 'Stripe needs a customer email before it can request return bank details. Update the customer in Stripe, then review the return again.',
   processor_cash_return_stale: 'the cash balance, customer or approval policy changed. Review the return again.',

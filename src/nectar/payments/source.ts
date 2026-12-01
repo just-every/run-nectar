@@ -45,3 +45,12 @@ export function nativeSourceGuard(env: Bindings, source: Awaited<ReturnType<type
     row.source_fingerprint, row.calculation_json, row.billing_route_json, row.billing_entity_id, billingCurrency(row.currency), row.balance_cents,
     row.customer_revision, row.billing_entity_id,row.id,source.disputedCents,payerId,payerRevision,row.billing_entity_id,billingCurrency(row.currency),row.id,row.customer_id,row.id,source.partialRequest??'')
 }
+
+// A provider write may have succeeded before its response was lost. Its
+// durable claim must settle before a correction can consume the owed balance.
+export const unresolvedCollection = `SELECT invoice_id FROM nc_invoice_partial_reservations WHERE invoice_id=?
+  UNION ALL SELECT invoice_id FROM nc_native_collections WHERE invoice_id=? AND status IN ('claimed','uncertain')
+  UNION ALL SELECT invoice_id FROM nc_automatic_collections WHERE invoice_id=? AND status IN ('claimed','uncertain','pending_settlement')
+  UNION ALL SELECT invoice_id FROM nc_processor_cash_applications WHERE invoice_id=? AND status='uncertain'
+  UNION ALL SELECT invoice_id FROM nc_payment_link_attempts WHERE invoice_id=? AND status IN ('captured','recording_invoice')`
+export const collectionArguments = (invoice: string) => [invoice, invoice, invoice, invoice, invoice]

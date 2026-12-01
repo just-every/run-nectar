@@ -42,7 +42,7 @@ import { prepareTrialCollection,confirmTrialCollection,approveTrialCollection,re
 import { configureRefundNotices } from './prepaid-refund-mail'
 import { requestSupportPrepaidRefund } from './prepaid-refund-intake'
 import { preparePlanChange,decidePlanChange,preparePlanChangeCredit } from './plan-changes'
-import { setHierarchy,prepareConsolidation,recordHierarchyCommitment } from './hierarchies'
+import { setHierarchy,prepareConsolidation,recordHierarchyCommitment,prepareHierarchyGoodwill,approveHierarchyGoodwill } from './hierarchies'
 import { registerWebhook,rotateWebhook,disableWebhook,replayWebhook,dispatchWebhookDoor } from './webhooks'
 import { issueWriteOff, prepareWriteOff, approveWriteOff, recoverWriteOff } from './write-offs'
 import { postPendingLedger } from './ledger-postings'
@@ -149,6 +149,8 @@ export const actions: Record<string, Handler> = {
   'hierarchy.configure': setHierarchy,
   'hierarchy.invoice.prepare': prepareConsolidation,
   'hierarchy.commitment': recordHierarchyCommitment,
+  'hierarchy.goodwill.prepare': prepareHierarchyGoodwill,
+  'hierarchy.goodwill.approve': approveHierarchyGoodwill,
   'app.invoice.preview': appInvoicePreview,
   'shadow.app.prepare': prepareShadowAppChange,
   'shadow.app.confirm': confirmShadowAppChange,

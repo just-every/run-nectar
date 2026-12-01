@@ -57,10 +57,14 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
   for (const row of movements) customers.add(row.customer_id)
   const goodwill = movements.filter(row => row.kind === 'goodwill')
   const goodwillApplied = movements.filter(row => row.kind === 'application' && row.grant_id)
+  const hierarchyDebits = await all(env, `SELECT d.id,d.customer_id,d.amount_cents,d.grant_id,d.created_at
+    FROM nc_hierarchy_goodwill_debits d JOIN nc_customers c ON c.id=d.customer_id WHERE c.erased_at IS NULL ORDER BY d.id`)
+  const hierarchyReceipts = (await all(env, "SELECT id,customer_id,invoice_id,amount_cents,created_at FROM nc_invoice_goodwill_applications WHERE mode='parent-goodwill' ORDER BY id"))
+    .filter(row => invoiceIds.has(row.invoice_id))
   const returns = movements.filter(row => row.kind === 'return' && paymentIds.has(row.payment_id))
   const cashAllocations = allocations.filter(row => paymentIds.has(row.payment_id))
   const invoiceAllocations = allocations.filter(row => invoiceIds.has(row.invoice_id))
-  const invoiceGoodwill = goodwillApplied.filter(row => invoiceIds.has(row.invoice_id))
+  const invoiceGoodwill = [...goodwillApplied.filter(row => invoiceIds.has(row.invoice_id)), ...hierarchyReceipts]
 
   const debt = {
     issuedCents: sum(invoices, 'total_cents'), creditNotesCents: sum(credits, 'applied_cents'),
@@ -77,7 +81,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
     balances.push({ customer, goodwillCents: source.goodwillCents, carriedCents: source.carriedCents,
       carried: source.carried.map(row => ({ id: row.id, availableCents: row.availableCents })) })
   }
-  const credit = { grantedCents: sum(goodwill, 'amount_cents'), appliedCents: sum(goodwillApplied, 'amount_cents'), reportedGoodwillCents: sum(balances, 'goodwillCents'), carriedCents: sum(balances, 'carriedCents') }
+  const credit = { grantedCents: sum(goodwill, 'amount_cents'), appliedCents: sum([...goodwillApplied, ...hierarchyDebits], 'amount_cents'), reportedGoodwillCents: sum(balances, 'goodwillCents'), carriedCents: sum(balances, 'carriedCents') }
   const creditComputed = credit.grantedCents - credit.appliedCents
   const revenueSources = await nativeRevenueContributions(env)
   const billing = (row: Row) => row.kind === 'billing' || row.kind === 'credit-billing'
@@ -131,7 +135,8 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
     payments: payments.map((row): Row => ({ ...row, href: `/api/nectar/payments/${row.id}/receipt` })),
     allocations: allocations.map(row => ({ ...row, href: `/api/nectar/payments/${row.payment_id}/receipt` })), credits: credits.map(invoiceLink), carried: carried.map(invoiceLink),
     writeOffs: writeOffs.map(invoiceLink), recoveries: recoveries.map(invoiceLink), reversals: reversals.map(invoiceLink),
-    movements: movements.map(row => ({ ...row, href: `/api/nectar/customers/${row.customer_id}/balance` })),
+    hierarchyReceipts: hierarchyReceipts.map(invoiceLink),
+    movements: [...movements, ...hierarchyDebits.map((row): Row => ({ ...row, kind: 'hierarchy-debit' }))].map(row => ({ ...row, href: `/api/nectar/customers/${row.customer_id}/balance` })),
     balances: balances.map(row => ({ ...row, href: `/api/nectar/customers/${row.customer}/balance` })),
     revenue: revenueSources.map(({ customerName: _name, entityName: _entity, ...row }) => row), ledger }
   const basis = await fingerprint({ period, definition: CLOSE_DEFINITION, sources, totals, coverage })

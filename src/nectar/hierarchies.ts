@@ -1,5 +1,5 @@
 import type { Bindings } from '../auth.server'
-import { actorLabel,requireOwner,type Actor } from './actor'
+import { actorLabel,requireMember,requireOwner,type Actor } from './actor'
 import { all,commit,fingerprint,guard,insist,newId,now,one,parseJson,stmt,type Row } from './core'
 import { requireFreshFactor } from './mfa'
 import type { Input } from './input'
@@ -8,6 +8,11 @@ import { invoiceContent } from './invoice-content'
 import { billingComponentClaimStatements } from './billing-components'
 import { cents } from './decimal'
 import { requireDate } from './dates'
+import { BALANCE_SQL } from './balance-sql'
+import { hierarchyGoodwillDebit } from './balance'
+import { clockInstant } from './clock'
+import { creditPolicy } from './credit-policy'
+import { unresolvedCollection, collectionArguments } from './payments/source'
 
 export async function setHierarchy(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor);await requireFreshFactor(env,actor)
@@ -106,4 +111,118 @@ export async function hierarchyIssueStatements(env: Bindings, invoice: Row) {
     ...(s.calculation.inputs?.billing?billingComponentClaimStatements(env,s.subscription,invoice.id,s.calculation.inputs.billing):[]),
     ...(s.calculation.inputs?.charges??[]).map((charge:Row)=>stmt(env,'UPDATE nc_charges SET invoice_id=? WHERE id=? AND invoice_id IS NULL',invoice.id,charge.id)),
   ])
+}
+
+const goodwillRelationships = `FROM nc_invoices i
+  JOIN nc_customer_hierarchies h ON h.customer_id=i.customer_id
+  JOIN nc_customers c ON c.id=i.customer_id
+  JOIN nc_customers p ON p.id=h.parent_id`
+const activeGoodwillRelationship = `i.status='issued' AND c.status='active' AND p.status='active'
+  AND c.erased_at IS NULL AND p.erased_at IS NULL
+  AND i.billing_entity_id IS c.billing_entity_id AND i.billing_entity_id IS p.billing_entity_id
+  AND i.currency='USD' AND c.currency=i.currency AND p.currency=i.currency`
+
+const goodwillTarget = `i.customer_id,i.source_fingerprint,i.currency,i.billing_entity_id,p.id AS parent,
+  p.revision AS parent_revision,c.revision AS child_revision,h.revision AS hierarchy_revision,${BALANCE_SQL} AS owing`
+
+function hierarchyGoodwillBasis(invoiceId: string, grantId: string, amount: number, remaining: number, policyRevision: number, invoice: Row) {
+  return fingerprint({ invoiceId, grantId, amount, remaining, policyRevision, customer: invoice.customer_id,
+    source: invoice.source_fingerprint, currency: invoice.currency, entity: invoice.billing_entity_id,
+    parent: invoice.parent, parentRevision: invoice.parent_revision, childRevision: invoice.child_revision,
+    hierarchyRevision: invoice.hierarchy_revision, owing: invoice.owing })
+}
+
+const approverGuard = (env: Bindings, actor: Actor) => guard(env, 'approval_authority_changed', `EXISTS(
+  SELECT 1 FROM nc_members m JOIN oa_operators o ON o.email=m.email
+  WHERE m.id=? AND m.status='active' AND m.role IN ('owner','finance') AND o.status='active'
+    AND (m.role<>'owner' OR o.role='owner'))`, actor.id)
+
+async function hierarchyGoodwillSource(env: Bindings, invoiceId: string, grantId: string, amount: number) {
+  const invoice = await one(env, `SELECT ${goodwillTarget} ${goodwillRelationships} WHERE i.id=? AND ${activeGoodwillRelationship}`, invoiceId)
+  insist(invoice, 'hierarchy_goodwill_invoice_unavailable', 409)
+  const grant = await one(env, 'SELECT remaining FROM nc_goodwill_grant_balances WHERE id=? AND customer_id=?', grantId, invoice.parent)
+  insist(grant && grant.remaining >= amount, 'exceeds_parent_goodwill', 409)
+  insist(invoice.owing >= amount, 'exceeds_invoice_balance', 409)
+  const policy = await creditPolicy(env)
+  const basis = await hierarchyGoodwillBasis(invoiceId, grantId, amount, grant.remaining, policy.revision, invoice)
+  return {
+    invoice, policy, basis,
+    guards: [
+      guard(env, 'hierarchy_goodwill_stale', `EXISTS(SELECT 1 ${goodwillRelationships}
+        WHERE i.id=? AND ${activeGoodwillRelationship} AND i.customer_id=? AND p.id=?
+        AND i.source_fingerprint=? AND i.billing_entity_id IS ? AND p.revision=? AND c.revision=?
+        AND h.revision=? AND ${BALANCE_SQL}=?)`, invoiceId, invoice.customer_id, invoice.parent,
+        invoice.source_fingerprint, invoice.billing_entity_id, invoice.parent_revision, invoice.child_revision,
+        invoice.hierarchy_revision, invoice.owing),
+      guard(env, 'hierarchy_goodwill_stale', 'EXISTS(SELECT 1 FROM nc_goodwill_grant_balances WHERE id=? AND customer_id=? AND remaining=?)', grantId, invoice.parent, grant.remaining),
+      guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision),
+      guard(env, 'invoice_collection_unresolved', `NOT EXISTS(${unresolvedCollection})`, ...collectionArguments(invoiceId)),
+    ],
+  }
+}
+
+export async function prepareHierarchyGoodwill(env: Bindings, actor: Actor, input: Input) {
+  requireMember(actor, 'approve')
+  await requireFreshFactor(env, actor)
+  input.only(['invoice','grant','amount','returnTo'])
+  const invoice = input.text('invoice', { max: 100 }), grant = input.text('grant', { max: 100 })
+  const amount = cents(input.text('amount', { max: 20 }))
+  insist(amount > 0, 'invalid_amount')
+  const source = await hierarchyGoodwillSource(env, invoice, grant, amount)
+  const request = newId(), by = actorLabel(actor)
+  await commit(env, [approverGuard(env, actor), ...source.guards,
+    stmt(env, `INSERT INTO nc_hierarchy_goodwill_receipts(id,customer_id,invoice_id,amount_cents,prepared_by_id,prepared_at,parent_id,source_grant_id,basis_hash)
+      VALUES(?,?,?,?,?,?,?,?,?)`, request, source.invoice.customer_id, invoice, amount, actor.id, clockInstant(env), source.invoice.parent, grant, source.basis),
+  ], { actor: by, action: 'hierarchy.goodwill.prepare', subject: request, detail: { invoice, amount } })
+  return { id: request, request }
+}
+
+export async function approveHierarchyGoodwill(env: Bindings, actor: Actor, input: Input) {
+  requireMember(actor, 'approve')
+  await requireFreshFactor(env, actor)
+  input.only(['request','returnTo'])
+  const id = input.text('request', { max: 100 })
+  const request = await one(env, 'SELECT * FROM nc_hierarchy_goodwill_receipts WHERE id=?', id)
+  insist(request, 'hierarchy_goodwill_request_not_found', 404)
+  insist(request.approved_at === null, 'hierarchy_goodwill_already_applied', 409)
+  const source = await hierarchyGoodwillSource(env, request.invoice_id, request.source_grant_id, request.amount_cents)
+  insist(request.basis_hash === source.basis, 'hierarchy_goodwill_stale', 409)
+  const threshold = source.policy.two_person_above_cents
+  insist(threshold === null || request.amount_cents <= threshold || request.prepared_by_id !== actor.id, 'second_approver_required', 409)
+  const at = clockInstant(env), by = actorLabel(actor)
+  await commit(env, [approverGuard(env, actor),
+    guard(env, 'hierarchy_goodwill_already_applied', 'EXISTS(SELECT 1 FROM nc_hierarchy_goodwill_receipts WHERE id=? AND approved_at IS NULL AND basis_hash=?)', id, source.basis),
+    ...source.guards,
+    hierarchyGoodwillDebit(env, id, source.invoice.parent, request.source_grant_id, request.amount_cents, actor, at),
+    stmt(env, `UPDATE nc_hierarchy_goodwill_receipts SET approved_by_id=?,approved_at=?,parent_id=NULL,source_grant_id=NULL,basis_hash=NULL WHERE id=?`, actor.id, at, id),
+  ], { actor: by, action: 'hierarchy.goodwill.approve', subject: id,
+    detail: { invoice: request.invoice_id, amount: request.amount_cents, preparedBy: request.prepared_by_id, approvedBy: actor.id } })
+  return { id: request.invoice_id, appliedCents: request.amount_cents }
+}
+
+export async function hierarchyGoodwillView(env: Bindings, actor: Actor, parent?: string) {
+  requireMember(actor, 'approve')
+  const targets = await all(env, `SELECT i.id,i.number,c.name AS division_name,p.name AS parent_name,
+    g.id AS grant_id,g.remaining,${BALANCE_SQL} AS owing
+    ${goodwillRelationships} JOIN nc_goodwill_grant_balances g ON g.customer_id=p.id
+    WHERE ${activeGoodwillRelationship} AND g.remaining>0 AND ${BALANCE_SQL}>0
+    ${parent ? 'AND p.id=?' : ''} ORDER BY p.name,c.name,i.number,g.created_at,g.id`, ...(parent ? [parent] : []))
+  const requests = await all(env, `SELECT r.id,r.invoice_id,i.number,c.name AS division_name,p.name AS parent_name,
+    r.amount_cents,r.prepared_by_id,preparer.name AS prepared_name,approver.name AS approved_name,r.approved_at,
+    r.source_grant_id,r.basis_hash,g.remaining,${goodwillTarget},(${activeGoodwillRelationship}) AS eligible
+    FROM nc_hierarchy_goodwill_receipts r JOIN nc_invoices i ON i.id=r.invoice_id
+    JOIN nc_customers c ON c.id=r.customer_id
+    LEFT JOIN nc_customer_hierarchies h ON h.customer_id=c.id
+    JOIN nc_members preparer ON preparer.id=r.prepared_by_id
+    LEFT JOIN nc_members approver ON approver.id=r.approved_by_id
+    LEFT JOIN nc_hierarchy_goodwill_debits d ON d.application_id=r.id
+    LEFT JOIN nc_customers p ON p.id=COALESCE(r.parent_id,d.customer_id) AND p.erased_at IS NULL
+    LEFT JOIN nc_goodwill_grant_balances g ON g.id=r.source_grant_id
+    WHERE c.erased_at IS NULL ${parent ? 'AND p.id=?' : ''} ORDER BY r.prepared_at DESC,r.id`, ...(parent ? [parent] : []))
+  const policy = await creditPolicy(env)
+  for (const row of requests) {
+    row.stale = row.approved_at === null && (!row.eligible || !row.remaining ||
+      row.basis_hash !== await hierarchyGoodwillBasis(row.invoice_id, row.source_grant_id, row.amount_cents, row.remaining, policy.revision, row))
+  }
+  return { targets, requests, threshold: policy.two_person_above_cents as number | null }
 }

@@ -19,11 +19,14 @@ import { CREDIT_KIND } from './assurance-credits'
 import { PAID_KIND } from './assurance-paid-access'
 import { assuranceExecution } from './assurance'
 
-const GRANT_REMAINING_SQL = `g.amount_cents - COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0)`
+export function hierarchyGoodwillDebit(env: Bindings, application: string, parent: string, grant: string, amount: number, actor: Actor, at: number) {
+  return stmt(env, 'INSERT INTO nc_hierarchy_goodwill_debits(id,customer_id,grant_id,application_id,amount_cents,created_by,created_at) VALUES(?,?,?,?,?,?,?)',
+    newId(), parent, grant, application, amount, actorLabel(actor), at)
+}
 
 export async function balanceSources(env: Bindings, customerId: string) {
   const payments = (await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,(SELECT r.id FROM nc_remittances r WHERE r.payment_id=p.id) AS remittance_id,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)).filter(row => row.unallocated > 0)
-  const grants = (await all(env, `SELECT g.*,${GRANT_REMAINING_SQL} AS remaining FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=? ORDER BY g.created_at,g.id`, customerId)).filter(row => row.remaining > 0)
+  const grants = (await all(env, 'SELECT * FROM nc_goodwill_grant_balances WHERE customer_id=? AND remaining>0 ORDER BY created_at,id', customerId))
   const carried = await carriedUsageCredits(env, customerId)
   const cashCents = payments.reduce((n, row) => n + row.unallocated, 0), goodwillCents = grants.reduce((n, row) => n + row.remaining, 0), carriedCents = carried.reduce((n, row) => n + row.availableCents, 0)
   const queuedCashCents = payments.filter(row => row.remittance_id).reduce((sum,row) => sum + row.unallocated,0)
@@ -167,6 +170,9 @@ export async function balanceView(env: Bindings, actor: Actor, customerId: strin
   const sources = await balanceSources(env, customerId)
   const requests = await all(env, 'SELECT * FROM nc_balance_requests WHERE customer_id=? ORDER BY prepared_at,id', customerId)
   const entries = await all(env, "SELECT e.*,i.number AS invoice_number,p.reference AS payment_reference FROM nc_balance_entries e LEFT JOIN nc_invoices i ON i.id=e.invoice_id LEFT JOIN nc_payments p ON p.id=e.payment_id WHERE e.customer_id=? ORDER BY e.created_at,e.id", customerId)
+  entries.push(...await all(env, `SELECT id,'hierarchy-debit' AS kind,amount_cents,'parent-goodwill' AS mode,
+    NULL AS invoice_id,NULL AS payment_id,grant_id,NULL AS request_id,created_by,created_at
+    FROM nc_hierarchy_goodwill_debits WHERE customer_id=? ORDER BY created_at,id`, customerId))
   const receipts = await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)
   const allocations = await all(env, 'SELECT a.*,i.number AS invoice_number,p.reference FROM nc_allocations a JOIN nc_invoices i ON i.id=a.invoice_id JOIN nc_payments p ON p.id=a.payment_id WHERE p.customer_id=? ORDER BY a.allocated_at,a.id', customerId)
   const ledger = [

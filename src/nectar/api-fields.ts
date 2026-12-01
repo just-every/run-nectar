@@ -521,6 +521,14 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "parent": "text",
     "revision": "integer"
   },
+  "hierarchy.goodwill.approve": {
+    "request": "text"
+  },
+  "hierarchy.goodwill.prepare": {
+    "amount": "text",
+    "grant": "text",
+    "invoice": "text"
+  },
   "hierarchy.invoice.prepare": {
     "invoices": "list",
     "parent": "text"

@@ -81,6 +81,8 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `balance.return` | a person with approval | `customer`, `payment`, `amount`, `reason`, `reference`; returns unallocated cash and records the transfer the business sent |
 | `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes |
 | `balance.apply` | a person with approval | `invoice`; applies goodwill then oldest cash |
+| `hierarchy.goodwill.prepare` | a person with approval | `invoice`, `grant` (from the parent’s balance), `amount`; returns a `request` for an issued division invoice in the same billing entity and USD |
+| `hierarchy.goodwill.approve` | a person with approval | `request`; records the parent debit and division invoice credit together. A different approver is required above the credit threshold. Stale and already applied requests return 409 |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount` |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |

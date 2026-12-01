@@ -82,7 +82,10 @@ export async function assignCustomerEntity(env: Bindings, actor: Actor, input: I
   insist(customer.billing_entity_id !== entity.id, 'customer_entity_unchanged', 409)
   const free = "NOT EXISTS(SELECT 1 FROM nc_invoices WHERE customer_id=? AND status='issued') AND NOT EXISTS(SELECT 1 FROM nc_credit_notes WHERE customer_id=?)"
   insist(!await one(env, "SELECT 1 FROM nc_invoices WHERE customer_id=? AND status='issued' UNION ALL SELECT 1 FROM nc_credit_notes WHERE customer_id=? LIMIT 1", customer.id, customer.id), 'customer_entity_fixed_after_issue', 409)
-  await commit(env, [businessRevisionGuard(env, business), guard(env, 'stale', `EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL) AND ${free}`, customer.id, customer.revision, customer.id, customer.id),
+  // Goodwill grants belong to the entity where they were issued.
+  const noGoodwill = "NOT EXISTS(SELECT 1 FROM nc_balance_entries WHERE customer_id=? AND kind='goodwill')"
+  insist((await one(env, `SELECT ${noGoodwill} AS allowed`,customer.id))?.allowed,'customer_entity_fixed_after_goodwill',409)
+  await commit(env, [businessRevisionGuard(env, business), guard(env, 'customer_entity_fixed_after_goodwill', noGoodwill, customer.id), guard(env, 'stale', `EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL) AND ${free}`, customer.id, customer.revision, customer.id, customer.id),
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_billing_entities WHERE id=? AND revision=?)', entity.id, entity.revision),
     stmt(env, 'DELETE FROM nc_entity_customer_numbers WHERE customer_id=?', customer.id),
     stmt(env, 'UPDATE nc_customers SET billing_entity_id=?,invoice_prefix=NULL,invoice_number_width=NULL,next_invoice_number=NULL,credit_prefix=NULL,credit_number_width=NULL,next_credit_number=NULL,revision=?,updated_at=? WHERE id=?', entity.id, newId(), now(), customer.id),
