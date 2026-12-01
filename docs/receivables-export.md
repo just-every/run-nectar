@@ -1,5 +1,3 @@
-# Scheduled receivables export
-
 Finance and the owner can open **Scheduled receivables export** from
 **Accounts receivable** or **Monthly financial reports**. The schedule is off
 by default. Pick a day from 1 to 28 in the business billing timezone. The
