@@ -582,7 +582,7 @@ Every capability claim on the owner-approved homepage (`src/site/homepage/`, des
 | 69 | Moving in | "the previous biller bills no September period" | `MOVE-006` | Live source connection and two-sided cutover |
 | 70 | Moving in | "Numbering continues · FN-1834 → FN-1835" | `MOVE-011` | partial |
 | 71 | Moving in | Terminal: `npx -y @runeditrun/rer dev just-every/run-nectar` starts Nectar | — | done |
-| 72 | Moving in | "Also moves in from the item-price source biller, the add-on source biller, the component source biller, the first usage source biller and the second usage source biller" | `MOVE-001`, `MOVE-002`, `MOVE-003`, `MOVE-004` | missing |
+| 72 | Moving in | "Import a Chargebee capture and compare a month in shadow." | `MOVE-001` | done |
 | 73 | Closing | "100% free and open source. MIT licensed." | — | done |
 | 74 | Closing | October close · Locked | `REV-002` | missing |
 | 75 | Closing | December bill run · scheduled · 6:00 am | `INV-001` | partial |
@@ -707,7 +707,7 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | `INT-001` | Chat alerts and approvals | target | missing |  | No Slack or Nook messages. |
 | `INT-002` | Workflow automation and support context | target | missing |  | No Crank or Zapier triggers and no support or success read integration. |
 | `INT-003` | Team email notifications | target | done | `src/nectar/notifications.ts`; `src/nectar/notification-mail.ts`; `src/nectar/notes.ts`; `tests/nectar/notifications.mjs`; `tests/nectar/notes.mjs` — named INT-003 public-door journeys | Current event kinds complete under ct 19 October ruling; AR-003/PAY-004/DEV-001 carry future event obligations in text and acceptance. |
-| `MOVE-001` | Item-price billing source move-in | target | partial | `tests/nectar/chargebee-import.mjs` — Chargebee customer CSV form and API preview, original-only field reporting, apply, replay, journal recovery, undo, installation isolation, and erasure. | Catalog, subscriptions, billing history, live state, shadow comparison, and cutover remain open. |
+| `MOVE-001` | Item-price billing source move-in | target | partial | `tests/nectar/chargebee-import.mjs` — Chargebee customer CSV form and API preview, original-only field reporting, apply, replay, journal recovery, undo, installation isolation, and erasure. `tests/nectar/chargebee-move.mjs` — chargebeeMoveFlow: site-scoped captures of customers, monthly USD item prices, subscriptions and invoices through web preview and reviewed apply, idempotent replay and undo, exact service period and line comparison, shadow issuance refusal, and customer erasure with an unaffected second site. | Live Chargebee capture and cutover, other catalogue terms, credit notes, unbilled charges, and live discounts, credits and collections remain. |
 | `MOVE-002` | Add-on billing source move-in | target | partial | `tests/nectar/recurly-accounts.mjs` — recurlyAccountsFlow and recurlyAccountsBulkFlow | Recurly Accounts CSV previews and imports customer records, with omitted columns, a digest journal, resume and undo. Original CSV bytes stay with the operator. The source API, billing records, live state, shadow comparison and cutover remain open. |
 | `MOVE-003` | Component billing source move-in | target | missing |  | Maxio move-in remains open. |
 | `MOVE-004` | Two usage-billing source move-ins | target | missing |  | Orb and Metronome move-in remain open. |

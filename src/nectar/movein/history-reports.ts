@@ -34,7 +34,7 @@ const choice = (...values: string[]) => (value: unknown) => typeof value === 'st
 const fields = (source: Row, allowed: Record<string, (value: unknown) => boolean>): Row => Object.fromEntries(Object.entries(allowed).filter(([key, valid]) => source[key] === null || valid(source[key])).map(([key]) => [key, source[key]]))
 const status = choice('open','paid','uncollectible','void','issued','succeeded','pending','failed','requires_action','canceled','warning_needs_response','warning_under_review','warning_closed','needs_response','under_review','won','lost','prevented','active','trialing','past_due','unpaid','incomplete','incomplete_expired','paused')
 export function historicalFinancialFacts(row: Row) {
-  return fields(row, { id: historyReference, provider: choice('stripe','retained'), provider_ref: historyReference,
+  return fields(row, { id: historyReference, provider: choice('stripe','chargebee','retained'), provider_ref: historyReference,
     customer_id: historyReference, subscription_id: historyReference, number: historyReference,
     document_kind: choice('invoice','credit-note'), kind: choice('payment','refund','dispute','subscription-event'),
     status, currency, issue_date: date, due_date: date, period_start: date, period_end: date, occurred_on: date,
@@ -44,7 +44,7 @@ export function historicalFinancialFacts(row: Row) {
 export function publicHistoricalLine(line: Row) {
   return fields(line, { source_id: historyReference, id: historyReference, price_ref: historyReference, subscription_ref: historyReference,
     kind: choice('flat','seat','unit','usage','discount','imported_line'), period_start: date, period_end: date, currency,
-    amount_cents: integer, amount_excluding_tax_cents: integer, discount_amount_cents: integer,
+    amount_cents: integer, unit_amount_cents: integer, amount_excluding_tax_cents: integer, discount_amount_cents: integer,
     quantity: value => integer(value) && Number(value) >= 0, proration: value => typeof value === 'boolean', recurring: value => typeof value === 'boolean',
     interval: choice('day','week','month','year'), interval_unit: choice('day','week','month','year'), interval_count: value => integer(value) && Number(value) > 0 })
 }
@@ -75,7 +75,7 @@ export async function historicalContributions(env: Bindings, metric: ReportMetri
   const result: HistoricalContribution[] = []
   const add=(row: Row, amount: number, components: ReportInvoice['components'], original: Row, kind: ReportEntry['sourceKind'])=> {
     insist(Number.isSafeInteger(amount),'invalid_historical_amount',409)
-    result.push({row,components,original:historicalFinancialFacts(row),entry:{invoiceId:row.id,number:row.number||row.provider_ref,customerId:row.customer_id,customerName:row.customer_name,amountCents:amount,href:sourceHref(metric,row.id,month,customer,bucket),sourceKind:kind,sourceProvider:row.erased_at?'stripe':row.provider,sourceReference:row.erased_at?row.id:row.provider_ref}})
+    result.push({row,components,original:historicalFinancialFacts(row),entry:{invoiceId:row.id,number:row.number||row.provider_ref,customerId:row.customer_id,customerName:row.customer_name,amountCents:amount,href:sourceHref(metric,row.id,month,customer,bucket),sourceKind:kind,sourceProvider:historicalProvider(row),sourceReference:row.erased_at?row.id:row.provider_ref}})
   }
   if(metric==='collections') {
     const payments=await all(env,`SELECT p.*,c.name AS customer_name,c.erased_at FROM nc_incumbent_history p JOIN nc_customers c ON c.id=p.customer_id WHERE p.kind='payment' AND p.status='succeeded' AND substr(p.occurred_on,1,7)=? AND p.occurred_on<=? ${customer?'AND p.customer_id=?':''} ORDER BY p.occurred_on,p.id`,month,day,...(customer?[customer]:[]))
@@ -115,7 +115,7 @@ export async function historicalContributions(env: Bindings, metric: ReportMetri
     }
     if(metric==='tax'&&row.issue_date.slice(0,7)===month)add(row,row.tax_cents,[{kind:'tax',label:`${row.provider} original invoice tax`,amountCents:row.tax_cents,href}],original,'invoice')
     if(metric==='ar'&&row.status==='open'&&row.remaining_cents-(collectedAmounts.get(row.id)??0)>0&&row.due_date&&(!bucket||(bucket==='overdue'?row.due_date<day:bucketOf(row.due_date,day)===bucket))) {
-      add(row,row.remaining_cents-(collectedAmounts.get(row.id)??0),[{kind:'original',label:`${row.provider} original invoice`,amountCents:row.total_cents,href},{kind:'source_settlement',label:`${row.provider} recorded settlements and credits`,amountCents:row.remaining_cents-row.total_cents,href},{kind:'imported_collection',label:'Payment of the original Stripe invoice',amountCents:-(collectedAmounts.get(row.id)??0),href}],original,'invoice')
+      add(row,row.remaining_cents-(collectedAmounts.get(row.id)??0),[{kind:'original',label:`${row.provider} original invoice`,amountCents:row.total_cents,href},{kind:'source_settlement',label:`${row.provider} recorded settlements and credits`,amountCents:row.remaining_cents-row.total_cents,href},{kind:'imported_collection',label:'Payment of the original invoice',amountCents:-(collectedAmounts.get(row.id)??0),href}],original,'invoice')
     }
     if(metric==='mrr') {
       const components=(recurringRecords?.get(row.id)?.schedules??[]).flatMap((schedule)=>{
@@ -135,6 +135,8 @@ export async function historicalReportSource(env: Bindings, report: Report, id: 
   const source=sources.find(row=>row.entry.invoiceId===id);insist(source,'report_invoice_not_found',404)
   const {row}=source
   return {...entry,metric:report.metric,title:report.title,definition:report.definition,period:report.period,totalCents:entry.amountCents,components:source.components,
-    historical:{provider:row.erased_at?'stripe':row.provider,reference:row.erased_at?row.id:row.provider_ref,href:historicalHref(row.customer_id,row.id),original:source.original},
+    historical:{provider:historicalProvider(row),reference:row.erased_at?row.id:row.provider_ref,href:historicalHref(row.customer_id,row.id),original:source.original},
     invoice:report.metric==='collections'?null:{id:row.id,number:row.number,customerId:row.customer_id,customerName:row.customer_name,subscriptionId:row.subscription_id,issueDate:row.issue_date,dueDate:row.due_date,periodStart:row.period_start,periodEnd:row.period_end,currency:row.currency,status:row.status,totalCents:row.total_cents,taxCents:row.tax_cents}}
 }
+
+const historicalProvider = (row: Row) => row.erased_at && row.provider !== 'chargebee' ? 'stripe' : row.provider

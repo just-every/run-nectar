@@ -10,9 +10,9 @@ import { runs } from '../billruns'
 import { business } from '../business'
 import { formatDate, formatPeriod } from '../dates'
 import type { Input } from '../input'
-import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
+import { importJobs, importSourceName, previewImport, shadowSubscriptions, type Preview } from '../movein/import'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
-import { shadowSubscriptions } from '../movein/stripe'
+import { moveSourceName } from '../movein/sources'
 import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
 import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { proposalDetail, proposals } from '../proposals'
@@ -80,16 +80,24 @@ const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest',
   ${fileField('Prices (GET /v1/prices)', 'prices', { required: true, accept: '.json' })}${fileField('Subscriptions (GET /v1/subscriptions?status=all)', 'subscriptions', { required: true, accept: '.json' })}
   ${fileField('Invoices (GET /v1/invoices), for shadow comparison', 'invoices', { accept: '.json' })}${fileField('Credit notes (GET /v1/credit_notes), optional numbered history', 'credit_notes', { accept: '.json' })}${fileField('Billing meters (GET /v1/billing/meters), for metered prices', 'meters', { accept: '.json' })}${fileField('Payments (GET /v1/charges), read-only history', 'payments', { accept: '.json' })}${fileField('Refunds (GET /v1/refunds), read-only history', 'refunds', { accept: '.json' })}${fileField('Disputes (GET /v1/disputes), read-only history', 'disputes', { accept: '.json' })}${fileField('Subscription events (GET /v1/events), read-only history', 'subscription_events', { accept: '.json' })}`
 
+const chargebeeFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Include source: chargebee, the Chargebee site name, and each file’s count and has_more: false.' })}
+  ${fileField('Customers (GET /api/v2/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Item prices (GET /api/v2/item_prices)', 'item_prices', { required: true, accept: '.json' })}
+  ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}`
+
 export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const jobs = await importJobs(env, actor)
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
   const zone = (await business(env))!.timezone
+  const chargebee = url.searchParams.get('source') === 'chargebee'
   const jobAction = (job: string, action: string, label: string) =>
     form('import.job', '/app/import', h`${hidden('job', job)}${hidden('action', action)}`, label, { secondary: true })
-  return page('Move in', actor, h`<h1>Move in</h1><p><a href="/app/import/investigations">Review move-in investigations</a></p>
-    <section class="card" aria-labelledby="upload"><h2 id="upload">Stripe Billing</h2><p class="hint">Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present). The preview writes nothing.</p>
-      <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${uploadFields()}<button type="submit">Preview the move</button></form></section>
+  return page('Move in', actor, h`<h1>Move in from ${chargebee ? 'Chargebee' : 'Stripe Billing'}</h1>
+    <p><a href="${chargebee ? '/app/import' : '/app/import?source=chargebee'}">${chargebee ? 'Move in from Stripe Billing' : 'Move in from Chargebee'}</a> · <a href="/app/import/investigations">Review move-in investigations</a></p>
+    <section class="card" aria-labelledby="upload"><h2 id="upload">1. Preview</h2><p class="hint">${chargebee
+      ? 'Upload complete Chargebee Product Catalog 2.0 lists from one site. Merge paginated results into one list per file. Monthly USD flat-fee and per-unit subscriptions stay in shadow for comparison.'
+      : h`Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present).`} The preview writes nothing.</p>
+      <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${hidden('source', chargebee ? 'chargebee' : 'stripe')}${chargebee ? chargebeeFields() : uploadFields()}<button type="submit">Preview the move</button></form></section>
     <section class="card" aria-labelledby="chargebee-upload"><h2 id="chargebee-upload">Chargebee customers</h2>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
     ${recurlyAccountsUpload()}
@@ -104,11 +112,11 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       } else if (j.canManage && ['queued', 'applying', 'failed', 'undoing', 'rolling_back'].includes(j.state)) {
         action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Continue this move', { secondary: true })
       }
-      return [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
+      return [when(j.appliedAt, zone), j.source === 'chargebee' ? 'Chargebee' : j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
     }), { empty: 'Nothing moved in yet.' })}</section>
-    <section class="card" aria-labelledby="shadow"><h2 id="shadow">Stripe shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe already billed and compare. When it agrees, the owner adopts each subscription from a period Stripe has not billed, so no period is billed twice.</p>
-      ${table(['Customer', 'Last period Stripe billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, formatDate(s.lastBilledPeriodStart), formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
-        owner ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
+    <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner can adopt Stripe subscriptions from a new period. Chargebee subscriptions stay in shadow.</p>
+      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.source === 'chargebee' ? '—' : formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
+        owner && s.source === 'stripe' ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {
@@ -122,17 +130,19 @@ export async function previewPage(env: Bindings, actor: Actor, input: Input, url
     const detail = error?.detail ? JSON.stringify(error.detail) : ''
     return page('Move in', actor, h`<h1>Move in</h1><p class="flash error" role="alert">That did not work: ${String(error?.code ?? error?.message ?? 'error').replace(/_/g, ' ')}. ${detail}</p><p><a class="button" href="/app/import">Back</a></p>`, { current: '/app/import', url, status: error?.status ?? 400 })
   }
-  return page('Move-in preview', actor, h`<h1>Move-in preview</h1>
+  const back = preview.source === 'chargebee' ? '/app/import?source=chargebee' : '/app/import'
+  return page('Move-in preview', actor, h`<h1>Move-in preview</h1>${preview.source === 'chargebee' ? h`<p>Chargebee</p>` : ''}
     <section class="card summary"><dl class="figures">${Object.entries(preview.create).map(([kind, n]) => h`<div><dt>New ${kind.replaceAll('_',' ')}s</dt><dd>${n}</dd></div>`)}<div><dt>Rejected</dt><dd>${preview.rejected.length}</dd></div></dl></section>
     <section class="card"><h2>Capture coverage</h2>${source === 'chargebee'
       ? table(['File', 'Rows read$'], preview.coverage.map(c => [c.file, c.found]))
       : table(['File', 'Manifest count$', 'Found$', 'Complete'], preview.coverage.map(c => [c.file, c.manifest ?? '—', c.found, tag(c.complete ? 'Reconciled' : 'Not reconciled')]))}</section>
     ${preview.chargebee?.customersToCreate.length ? h`<section class="card"><h2>Customers to create</h2>${table(['Record', 'Customer ID', 'Name', 'Billing email', 'Billing address', 'Currency', 'Exemption reference'], preview.chargebee.customersToCreate.map(customer => [customer.location, customer.externalId, customer.name, customer.billingEmail || '—', customer.address || '—', customer.currency, customer.taxExemptRef || '—']))}</section>` : ''}
     ${preview.chargebee?.originalOnly.length ? h`<section class="card"><h2>Fields kept only in the original CSV</h2>${table(['Source column', 'Rows$'], preview.chargebee.originalOnly.map(field => [field.field, field.rows]))}</section>` : ''}
+    ${preview.mapped?.length ? h`<section class="card"><h2>Records to move</h2>${table(['Source record', 'Nectar records', 'Result'], preview.mapped.map(row => [row.location, row.targets.join(', '), row.existing ? 'Already imported' : 'Create']))}</section>` : ''}
     ${preview.rejected.length ? h`<section class="card"><h2>Not moved</h2>${table(['Record', 'Reason'], preview.rejected.map(r => [r.location, r.reason]))}</section>` : ''}
     ${preview.attention.length ? h`<section class="card"><h2>Check after the move</h2>${table(['Record', 'Note'], preview.attention.map(r => [r.location, r.reason]))}</section>` : ''}
     <section class="card"><h2>Before you apply</h2><ul>${preview.gaps.map(g => h`<li>${g}</li>`)}</ul>
-      <form method="post" action="/app/do/import.apply">${hidden('returnTo', '/app/import')}${hidden('source', source)}${hidden('fingerprint', preview.fingerprint)}${Object.entries(preview.carry).map(([name, value]) => hidden(name, value))}<button type="submit">Apply this exact move</button></form>
+      <form method="post" action="/app/do/import.apply">${hidden('returnTo', back)}${hidden('source', source)}${hidden('fingerprint', preview.fingerprint)}${Object.entries(preview.carry).map(([name, value]) => hidden(name, value))}<button type="submit">Apply this exact move</button></form>
       ${details({ Fingerprint: preview.fingerprint, Counts: preview.counts })}</section>`, { current: '/app/import', url })
 }
 

@@ -27,7 +27,7 @@ function projection(source:Row,provider:string,customer:string) {
 }
 async function shadow(env:Bindings,id:string) {
   const row=await one(env,`SELECT s.*,c.provider_ref customer_ref,c.revision customer_revision FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id
-    WHERE s.id=? AND s.origin='import' AND s.billing_mode='shadow' AND c.status='active' AND c.erased_at IS NULL`,id)
+    WHERE s.id=? AND s.origin='import' AND s.created_by='import:stripe' AND s.billing_mode='shadow' AND c.status='active' AND c.erased_at IS NULL`,id)
   insist(row&&!await one(env,'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)',row.id,row.customer_id),'shadow_subscription_required',409)
   return row
 }

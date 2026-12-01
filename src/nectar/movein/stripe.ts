@@ -1,47 +1,21 @@
-// Move-in kit 1: Stripe Billing records. Reads owner-captured Stripe API list
-// responses (customers, products, prices, subscriptions, invoices and,
-// for metered prices, billing meters) plus a manifest of what was captured.
-// Through Base's import kit: a dry-run preview that writes nothing, apply bound
-// to the reviewed fingerprint, a durable journal with retained originals,
-// re-import that adds nothing, and strict undo of an untouched batch.
-// Import is read-only history: subscriptions arrive in shadow mode and cannot
-// be issued until the owner adopts each one at a cutover date after the last
-// period Stripe billed, so a moved-in subscription never bills twice.
+// Maps owner-captured Stripe Billing lists to the shared move-in targets.
 import type { Bindings } from '../../auth.server'
-import { planD1Import, canonicalJson, sha256, type SourceBundle, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
+import { planD1Import, canonicalJson, sha256, type D1ImportContext, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
 import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity'
-import { actorLabel, requireMember, requireOwner, type Actor } from '../actor'
-import { requireFreshFactor } from '../mfa'
 import { requireBusiness } from '../business'
-import { NectarError, all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from '../core'
+import { NectarError, all, insist, type Row } from '../core'
 import { decimalText, micros } from '../decimal'
-import { isDate, localDate, periodContaining } from '../dates'
+import { localDate, periodContaining } from '../dates'
 import type { Input } from '../input'
+import { duplicateCapturedSource, readCapture, type Preview } from './capture'
 import { KINDS } from './target'
-import type { Preview } from './import'
-import { billingDestination as destination, importContext, importSources } from './import-context'
-import { HISTORY_FILES, duplicateStripeSource, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
+import { HISTORY_FILES, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
 
-const { namespace, mappingVersion } = importSources.stripe
-const FILE_BYTES = 6_000_000
-export const FILES = ['manifest', 'customers', 'products', 'prices', 'meters', 'subscriptions', 'invoices', 'credit_notes', ...HISTORY_FILES] as const
-type FileName = typeof FILES[number]
+const namespace = 'stripe'
+export const STRIPE_FILES = ['manifest', 'customers', 'products', 'prices', 'meters', 'subscriptions', 'invoices', 'credit_notes', ...HISTORY_FILES] as const
+type FileName = typeof STRIPE_FILES[number]
 const REQUIRED: FileName[] = ['manifest', 'customers', 'products', 'prices', 'subscriptions']
 const MAX_ITEMS = 6
-
-interface KitFile { filename: string; bytes: Uint8Array }
-
-async function kitFile(input: Input, name: FileName, optional: boolean): Promise<KitFile | null> {
-  if (input.has(`${name}_b64`)) {
-    const base64 = input.text(`${name}_b64`, { max: 9_000_000 })
-    insist(/^[A-Za-z0-9+/]*={0,2}$/.test(base64), 'invalid_base64')
-    const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
-    insist(bytes.length > 0 && bytes.length <= FILE_BYTES, 'file_size')
-    return { filename: input.text(`${name}_name`, { max: 200 }), bytes }
-  }
-  const file = await input.file(name, { optional, maxBytes: FILE_BYTES })
-  return file ? { filename: file.filename, bytes: file.bytes } : null
-}
 
 const hex = (text: string) => sha256(text).slice(0, 32)
 export const targetIds = {
@@ -65,36 +39,22 @@ const listOf = (json: any, file: string): any[] => {
 }
 const idOf = (value: any): string => typeof value === 'string' ? value : typeof value?.id === 'string' ? value.id : ''
 
-export async function buildStripeImport(env: Bindings, actor: Actor, input: Input) {
-  const business = await requireBusiness(env)
-  const zone = business.timezone
-  const files = {} as Record<FileName, KitFile | null>
-  for (const name of FILES) files[name] = await kitFile(input, name, !REQUIRED.includes(name))
-  const carry: Record<string, string> = {}
-  const artifacts: SourceBundle['artifacts'] = [], records: SourceRecord[] = []
-  const parsed = {} as Record<FileName, any>
-  const hashes = {} as Record<FileName, string>
-  for (const name of FILES) {
-    const file = files[name]
-    if (!file) continue
-    const base64 = btoa(Array.from(file.bytes, byte => String.fromCharCode(byte)).join(''))
-    hashes[name] = sha256(file.bytes)
-    artifacts.push({ name: file.filename, sha256: hashes[name], size: file.bytes.length, original: { status: 'available', base64 } })
-    carry[`${name}_b64`] = base64
-    carry[`${name}_name`] = file.filename
-    try { parsed[name] = JSON.parse(new TextDecoder().decode(file.bytes)) } catch { throw new NectarError('invalid_json_file', 400, { file: name }) }
-  }
+export async function buildStripeImport(env: Bindings, input: Input, context: D1ImportContext) {
+  const { destination, mappingVersion } = context
+  const { timezone: zone } = await requireBusiness(env)
+  const { files, carry, artifacts, parsed, hashes } = await readCapture(input, STRIPE_FILES, REQUIRED)
+  const records: SourceRecord[] = []
   const manifest = parsed.manifest
   insist(manifest && typeof manifest === 'object' && manifest.source === 'stripe', 'invalid_manifest')
   const lists = {} as Record<FileName, any[]>
   const coverage: Preview['coverage'] = []
-  for (const name of FILES.filter(n => n !== 'manifest')) {
+  for (const name of STRIPE_FILES.filter(n => n !== 'manifest')) {
     if (!parsed[name]) continue
     lists[name] = listOf(parsed[name], name)
     const declared = manifest.files?.[name]
     const hasMore = parsed[name]?.has_more === true || declared?.has_more === true
     coverage.push({ file: name, manifest: typeof declared?.count === 'number' ? declared.count : null, found: lists[name].length, complete: !hasMore && declared?.count === lists[name].length })
-    const invalid = duplicateStripeSource(lists[name])
+    const invalid = duplicateCapturedSource(lists[name])
     insist(!invalid, 'invalid_capture_source', 400, { file: name, reason: invalid })
   }
   insist(!manifest.files?.credit_notes?.count || !!parsed.credit_notes, 'capture_incomplete')
@@ -161,7 +121,6 @@ export async function buildStripeImport(env: Bindings, actor: Actor, input: Inpu
   const historyContext = { customers: lists.customers, invoices: lists.invoices ?? [], subscriptions: lists.subscriptions, subscriptionEvents: lists.subscription_events ?? [], payments: lists.payments ?? [], prices: lists.prices, customerTarget, zone }
   const mappedSubscriptions = new Set<string>(), mappedInvoices = new Set<string>()
 
-  const context = importContext(env, actor, importSources.stripe)
   const plan = await planD1Import({ artifacts, records, diagnostics: [] }, {
     version: mappingVersion,
     map(source) {
@@ -324,7 +283,7 @@ export async function buildStripeImport(env: Bindings, actor: Actor, input: Inpu
   }, context)
 
   const preview: Preview = {
-    fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, rejected, attention, coverage,
+    source: namespace, fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, rejected, attention, coverage,
     gaps: [
       'Stripe keeps card details; they are not part of this move. Payment collection stays with Stripe until a payment adapter exists.',
       'Moved-in subscriptions are in shadow: Nectar rates them and compares with Stripe, but issues nothing until the owner adopts each one at a cutover date.',
@@ -335,38 +294,5 @@ export async function buildStripeImport(env: Bindings, actor: Actor, input: Inpu
     ],
     carry,
   }
-  return { plan, preview, context }
-}
-
-/** Moved-in subscriptions still in shadow, with the last period Stripe billed and the first period Nectar may bill. */
-export async function shadowSubscriptions(env: Bindings, actor: Actor) {
-  requireMember(actor, 'read')
-  const subs = await all(env, "SELECT s.id, s.anchor_day, s.start_date, s.provider_ref, c.name AS customer_name FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'shadow' ORDER BY c.name")
-  const result: Row[] = []
-  for (const sub of subs) {
-    const lines = (await all(env, "SELECT lines_json FROM nc_incumbent_invoices WHERE document_kind='invoice' AND subscription_id = ?", sub.id)).flatMap(row => parseJson<Row[]>(row.lines_json, []))
-    const lastBilled = lines.map(line => line.period_start).filter(isDate).sort().pop() ?? null
-    const earliest = lastBilled ? periodContaining(sub.anchor_day, lastBilled).end : periodContaining(sub.anchor_day, sub.start_date).start
-    const reconciled = (await all(env, "SELECT comparison_json FROM nc_invoices WHERE subscription_id = ? AND status = 'shadow'", sub.id)).some(row => parseJson<Row>(row.comparison_json, {}).incumbent?.reconciled === true)
-    result.push({ ...sub, lastBilledPeriodStart: lastBilled, earliestCutover: earliest, reconciled })
-  }
-  return result
-}
-
-/** The owner adopts a shadow subscription: Nectar bills from the cutover period on, never a period Stripe already billed. */
-export async function adopt(env: Bindings, actor: Actor, input: Input) {
-  requireOwner(actor)
-  await requireFreshFactor(env, actor)
-  const sub = (await shadowSubscriptions(env, actor)).find(row => row.id === input.text('subscription', { max: 100 }))
-  insist(sub, 'subscription_not_in_shadow', 404)
-  const cutover = input.text('cutover_start', { max: 10 })
-  insist(isDate(cutover) && Number(cutover.slice(8)) === sub.anchor_day, 'cutover_must_start_a_period')
-  insist(cutover >= sub.earliestCutover, 'cutover_overlaps_previous_biller', 409, { earliest: sub.earliestCutover })
-  insist(sub.reconciled || input.flag('acknowledge_unreconciled'), 'shadow_not_reconciled', 409)
-  const current = await one(env, 'SELECT revision FROM nc_subscriptions WHERE id = ?', sub.id)
-  await commit(env, [
-    guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ? AND billing_mode = 'shadow' AND revision = ?)", sub.id, current!.revision),
-    stmt(env, "UPDATE nc_subscriptions SET billing_mode = 'live', cutover_start = ?, revision = ?, updated_at = ? WHERE id = ?", cutover, newId(), now(), sub.id),
-  ], { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, lastBilledByStripe: sub.lastBilledPeriodStart, reconciled: sub.reconciled } })
-  return { id: sub.id, cutover }
+  return { plan, preview }
 }

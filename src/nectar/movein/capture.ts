@@ -1,0 +1,65 @@
+import { canonicalJson, sha256, type SourceBundle, type Json } from '../../modules/import-kit/src/d1/index'
+import { insist, NectarError, type Row } from '../core'
+import type { Input } from '../input'
+import type { MoveSource } from './sources'
+
+const FILE_BYTES = 6_000_000
+
+export interface Preview {
+  source: MoveSource
+  fingerprint: string
+  counts: Json
+  create: Record<string, number>
+  mapped?: { location: string; targets: string[]; existing: boolean }[]
+  rejected: { location: string; reason: string }[]
+  attention: { location: string; reason: string }[]
+  coverage: { file: string; manifest: number | null; found: number; complete: boolean }[]
+  gaps: string[]
+  carry: Record<string, string>
+}
+
+interface KitFile { filename: string; bytes: Uint8Array }
+
+async function kitFile(input: Input, name: string, optional: boolean): Promise<KitFile | null> {
+  if (input.has(`${name}_b64`)) {
+    const base64 = input.text(`${name}_b64`, { max: 9_000_000 })
+    insist(/^[A-Za-z0-9+/]*={0,2}$/.test(base64), 'invalid_base64')
+    const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+    insist(bytes.length > 0 && bytes.length <= FILE_BYTES, 'file_size')
+    return { filename: input.text(`${name}_name`, { max: 200 }), bytes }
+  }
+  const file = await input.file(name, { optional, maxBytes: FILE_BYTES })
+  return file ? { filename: file.filename, bytes: file.bytes } : null
+}
+
+export async function readCapture<Name extends string>(input: Input, names: readonly Name[], required: readonly Name[]) {
+  const files = {} as Record<Name, KitFile | null>
+  const carry: Record<string, string> = {}
+  const artifacts: SourceBundle['artifacts'] = []
+  const parsed = {} as Record<Name, any>
+  const hashes = {} as Record<Name, string>
+  for (const name of names) {
+    const file = files[name] = await kitFile(input, name, !required.includes(name))
+    if (!file) continue
+    const base64 = btoa(Array.from(file.bytes, byte => String.fromCharCode(byte)).join(''))
+    hashes[name] = sha256(file.bytes)
+    artifacts.push({ name: file.filename, sha256: hashes[name], size: file.bytes.length, original: { status: 'available', base64 } })
+    carry[`${name}_b64`] = base64
+    carry[`${name}_name`] = file.filename
+    try { parsed[name] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes)) }
+    catch { throw new NectarError('invalid_json_file', 400, { file: name }) }
+  }
+  return { files, carry, artifacts, parsed, hashes }
+}
+
+/** Conflicting duplicates cannot influence relationship lookups before planning. */
+export function duplicateCapturedSource(rows: Row[]): string | null {
+  const seen = new Map<string, string>()
+  for (const row of rows) {
+    if (!row || typeof row.id !== 'string' || !row.id.trim()) return 'source object has no id'
+    const json = canonicalJson(row), previous = seen.get(row.id)
+    if (previous !== undefined && previous !== json) return `conflicting duplicate source id ${row.id}`
+    seen.set(row.id, json)
+  }
+  return null
+}

@@ -10,14 +10,16 @@ Use the ordinary `imports` and `import.job` doors for the journal and undo.
 
 ## Stripe Billing
 
-Nectar's first move-in kit reads Stripe Billing records the owner captures
+The Stripe Billing adapter reads Stripe Billing records the owner captures
 from the Stripe API and brings them in through Base's import kit: a preview
 that writes nothing, an apply bound to the exact preview, a journal with the
 original files retained, and undo. It moves records, not billing: moved-in
 subscriptions are compared with Stripe in shadow and bill nothing until the
 owner adopts each one.
 
-## What to capture
+[Chargebee capture instructions](#chargebee-shadow-import) are below.
+
+## What to capture from Stripe
 
 With a restricted, read-only Stripe key, save each list response as JSON
 (follow `has_more`/`starting_after` until the list is complete, and merge the
@@ -79,3 +81,60 @@ The accountant can export the combined imported/native register and internal
 gap ranges as CSV. A capture is not live verification of Stripe's numbering
 settings. Live configuration, multiple-entity routing and the complete real
 Stripe sandbox acceptance remain open under MOVE-011.
+
+## Chargebee shadow import
+
+Capture the following Product Catalog 2.0 list responses from one Chargebee
+site. Follow each response's `next_offset` until the last page. Combine each
+endpoint's results into one JSON object with a `list` array of the original
+wrapped records. Omit `next_offset` from the merged files.
+
+| File | Request |
+| --- | --- |
+| `customers.json` | `GET /api/v2/customers` |
+| `item_prices.json` | `GET /api/v2/item_prices` |
+| `subscriptions.json` | `GET /api/v2/subscriptions` |
+| `invoices.json` | `GET /api/v2/invoices`, including each invoice's `line_items` |
+
+Add `manifest.json` with the actual count of rows in each file. For example:
+
+```json
+{
+  "source": "chargebee",
+  "site": "your-site-name",
+  "files": {
+    "customers": { "count": 1, "has_more": false },
+    "item_prices": { "count": 2, "has_more": false },
+    "subscriptions": { "count": 1, "has_more": false },
+    "invoices": { "count": 1, "has_more": false }
+  }
+}
+```
+
+Use the site name from `your-site-name.chargebee.com` in lowercase and keep
+it the same on subsequent captures. Nectar scopes imported IDs and invoice
+references to that site. An invoice retains its original displayed number.
+
+Open **More → Move in → Move in from Chargebee**. Upload the five files, review
+the coverage, rejected records and fields kept only in the original files,
+then select **Apply this exact move**.
+For the JSON API, send `source: "chargebee"` with both `import.preview` and
+`import.apply`. Use the reviewed fingerprint for apply. Applying it again
+returns the same job. The owner can download the original files from the
+journal, and the batch can be undone while its records are untouched. A
+capture that changes a previously imported source record requires a separate
+review. Undo the earlier batch first if its records are still untouched.
+
+The adapter supports monthly USD flat-fee and per-unit plan and add-on prices
+in integer cents, with anchors on days 1–28 in the Nectar business timezone.
+Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
+
+Under **Billing**, prepare a bill run for a completed service month. Open
+the **Shadow drafts** section and select a draft to compare each price line,
+tax and invoice total. Choose a month covered by one captured tax-exclusive
+invoice containing full-period, undiscounted recurring lines for one
+subscription. A full period runs between midnights in the Nectar business
+timezone. Nectar accepts both a line ending at the next midnight and an
+inclusive end one second before it. Chargebee
+continues to handle billing and collection while the imported subscriptions
+stay in shadow.

@@ -2,11 +2,13 @@ import type { Bindings } from '../../auth.server'
 import type { D1ImportContext } from '../../modules/import-kit/src/d1/index'
 import { actorLabel, type Actor } from '../actor'
 import { RECURLY_ACCOUNTS } from './recurly-accounts-format'
+import { MOVE_SOURCES } from './sources'
 import { auditedNectarTargets } from './target'
 
 export const billingDestination = 'billing'
 export const importSources = {
   recurly: { ...RECURLY_ACCOUNTS, label: 'Recurly accounts' },
+  chargebeeShadow: { namespace: 'chargebee', mappingVersion: MOVE_SOURCES.chargebee, label: 'Chargebee' },
   stripe: { namespace: 'stripe', mappingVersion: 'stripe-billing-1', label: 'Stripe Billing' },
   chargebee: { namespace: 'chargebee', mappingVersion: 'chargebee-customers-1', label: 'Chargebee' },
 } as const

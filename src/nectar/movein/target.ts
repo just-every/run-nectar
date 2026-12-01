@@ -25,6 +25,8 @@ const eq = (pairs: [string, unknown][]) => ({ text: pairs.map(([column]) => `${c
 const withDependents = (value: Value, dependents: number) => dependents ? { ...value, dependents } : value
 const idsOf = async (db: D1Database, table: string) => (await db.prepare(`SELECT id FROM ${table} WHERE origin = 'import' ORDER BY id`).all<{ id: string }>()).results.map(row => row.id)
 const at = () => Date.now()
+const sourceSnapshot = (row: Value) => row.created_by === 'import:chargebee' ? { source: 'chargebee' } : {}
+const importedBy = (value: Value) => value.source === 'chargebee' ? 'import:chargebee' : 'import:stripe'
 
 async function dependents(db: D1Database, expression: string, id: string) {
   const count = (expression.match(/\?1/g) ?? []).length
@@ -158,16 +160,16 @@ const meter: Kind = {
 const price: Kind = {
   async read(db, id) {
     const row = await db.prepare("SELECT * FROM nc_prices WHERE id = ? AND origin = 'import'").bind(id).first<any>()
-    return row ? { revision: row.revision, value: withDependents({ productId: row.product_id, version: row.version, kind: row.kind, unitAmount: row.unit_amount, meterId: row.meter_id, taxable: row.taxable, nickname: row.nickname, providerRef: row.provider_ref }, await dependents(db, PRICE_DEPENDENTS, id)) } : undefined
+    return row ? { revision: row.revision, value: withDependents({ productId: row.product_id, version: row.version, kind: row.kind, unitAmount: row.unit_amount, meterId: row.meter_id, taxable: row.taxable, nickname: row.nickname, providerRef: row.provider_ref, ...sourceSnapshot(row) }, await dependents(db, PRICE_DEPENDENTS, id)) } : undefined
   },
   matches(value, id, revision) {
-    const main = eq([['product_id', value.productId], ['version', value.version], ['kind', value.kind], ['unit_amount', value.unitAmount], ['meter_id', value.meterId], ['taxable', value.taxable], ['nickname', value.nickname], ['provider_ref', value.providerRef], ['status', 'active'], ['revision', revision]])
+    const main = eq([['product_id', value.productId], ['version', value.version], ['kind', value.kind], ['unit_amount', value.unitAmount], ['meter_id', value.meterId], ['taxable', value.taxable], ['nickname', value.nickname], ['provider_ref', value.providerRef], ['created_by', importedBy(value)], ['status', 'active'], ['revision', revision]])
     const free = noDependents(PRICE_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_prices WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
   absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_prices WHERE id = ?)', id),
-  write: (value, id, revision) => [sql("INSERT INTO nc_prices (id, product_id, version, kind, unit_amount, meter_id, taxable, nickname, origin, provider_ref, revision, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, 'import:stripe', ?)",
-    id, value.productId, value.version, value.kind, value.unitAmount, value.meterId, value.taxable, value.nickname, value.providerRef, revision, at())],
+  write: (value, id, revision) => [sql("INSERT INTO nc_prices (id, product_id, version, kind, unit_amount, meter_id, taxable, nickname, origin, provider_ref, revision, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?)",
+    id, value.productId, value.version, value.kind, value.unitAmount, value.meterId, value.taxable, value.nickname, value.providerRef, revision, importedBy(value), at())],
   remove: id => [sql("DELETE FROM nc_prices WHERE id = ? AND origin = 'import'", id)],
   ids: db => idsOf(db, 'nc_prices'),
   count: "(SELECT COUNT(*) FROM nc_prices WHERE origin = 'import')",
@@ -183,14 +185,14 @@ const subscription: Kind = {
       revision: row.revision,
       value: withDependents({
         customerId: row.customer_id, externalId: row.external_id, anchorDay: row.anchor_day, startDate: row.start_date, trialEnd: row.trial_end, endDate: row.end_date,
-        providerRef: row.provider_ref, scheduleRef: row.provider_schedule_ref, collection: row.provider_collection,
+        providerRef: row.provider_ref, scheduleRef: row.provider_schedule_ref, collection: row.provider_collection, ...sourceSnapshot(row),
         items: items.map(item => ({ id: item.id, priceId: item.price_id, quantity: item.quantity, from: item.effective_from, to: item.effective_to, providerRef: item.provider_ref })),
         amendments: amendments.map(a => ({ id: a.id, ...(a.item_id ? { itemId: a.item_id } : {}), kind: a.kind, value: a.value, from: a.effective_from, to: a.effective_to, note: a.note, status: a.status })),
       }, await dependents(db, SUBSCRIPTION_DEPENDENTS, id)),
     }
   },
   matches(value, id, revision) {
-    const main = eq([['customer_id', value.customerId], ['external_id', value.externalId], ['anchor_day', value.anchorDay], ['start_date', value.startDate], ['trial_end', value.trialEnd], ['end_date', value.endDate], ['billing_mode', 'shadow'], ['cutover_start', null], ['provider_ref', value.providerRef], ['provider_schedule_ref', value.scheduleRef], ['provider_collection', value.collection], ['revision', revision]])
+    const main = eq([['customer_id', value.customerId], ['external_id', value.externalId], ['anchor_day', value.anchorDay], ['start_date', value.startDate], ['trial_end', value.trialEnd], ['end_date', value.endDate], ['billing_mode', 'shadow'], ['cutover_start', null], ['provider_ref', value.providerRef], ['provider_schedule_ref', value.scheduleRef], ['provider_collection', value.collection], ['created_by', importedBy(value)], ['revision', revision]])
     const parts = [`EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ? AND origin = 'import' AND ${main.text})`], params: unknown[] = [id, ...main.params]
     for (const item of value.items as Value[]) {
       const match = eq([['id', item.id], ['subscription_id', id], ['price_id', item.priceId], ['quantity', item.quantity], ['effective_from', item.from], ['effective_to', item.to], ['provider_ref', item.providerRef]])
@@ -207,8 +209,8 @@ const subscription: Kind = {
   },
   absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ?) AND NOT EXISTS(SELECT 1 FROM nc_items WHERE subscription_id = ?)', id, id),
   write: (value, id, revision) => [
-    sql("INSERT INTO nc_subscriptions (id, customer_id, external_id, anchor_day, start_date, trial_end, end_date, billing_mode, origin, provider_ref, provider_schedule_ref, provider_collection, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'shadow', 'import', ?, ?, ?, ?, 'import:stripe', ?, ?)",
-      id, value.customerId, value.externalId, value.anchorDay, value.startDate, value.trialEnd, value.endDate, value.providerRef, value.scheduleRef, value.collection, revision, at(), at()),
+    sql("INSERT INTO nc_subscriptions (id, customer_id, external_id, anchor_day, start_date, trial_end, end_date, billing_mode, origin, provider_ref, provider_schedule_ref, provider_collection, revision, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'shadow', 'import', ?, ?, ?, ?, ?, ?, ?)",
+      id, value.customerId, value.externalId, value.anchorDay, value.startDate, value.trialEnd, value.endDate, value.providerRef, value.scheduleRef, value.collection, revision, importedBy(value), at(), at()),
     ...(value.items as Value[]).map(item => sql("INSERT INTO nc_items (id, subscription_id, price_id, quantity, effective_from, effective_to, origin, provider_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, 'import', ?, ?)", item.id, id, item.priceId, item.quantity, item.from, item.to, item.providerRef, at())),
     ...(value.amendments as Value[]).map(a => sql("INSERT INTO nc_amendments (id, subscription_id, kind, value, effective_from, effective_to, note, status, item_id, origin, created_by, created_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', 'import:stripe', ?, 'import:stripe', ?)", a.id, id, a.kind, a.value, a.from, a.to, a.note, a.status, a.itemId ?? null, at(), at())),
   ],

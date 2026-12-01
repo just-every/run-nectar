@@ -5,6 +5,7 @@ import { insist, NectarError, type Row } from './core'
 import { chargebeeCustomerId } from './movein/chargebee'
 import { readChargebeeCustomers } from './movein/chargebee-csv'
 import { billingDestination, importSources } from './movein/import-context'
+import { chargebeeCustomerSource } from './movein/sources'
 import { nectarTargets } from './movein/target'
 
 /** Exact leaves, including object keys, cover expanded Stripe customer objects
@@ -51,8 +52,9 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
     sql: `INSERT INTO ik_d1_assertions(ok) SELECT CASE WHEN EXISTS(SELECT 1 FROM nc_customers WHERE erased_at IS NULL AND ${selectedColumns.map(column => `${column} IS ?`).join(' AND ')}) THEN 1 ELSE 0 END`,
     params: selectedColumns.map(column => customer[column] ?? null),
   }
+  const chargebee = customer.origin === 'import' ? chargebeeCustomerSource(customer.provider_ref) : null
   const context: D1ImportContext = {
-    destination: billingDestination, ...importSources.stripe,
+    destination: billingDestination, ...(chargebee ? importSources.chargebeeShadow : importSources.stripe),
     originalErasurePolicy: 'withdraw-affected-artifacts',
     storage: { database: env.DB, targets: erasureTargets(customer.id) },
     authorization: {
@@ -70,9 +72,16 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
   const result = await retireD1ImportCustody({
     target: { kind: 'customer', id: customer.id }, values,
     related: {
-      source: record => record.namespace === importSources.chargebee.namespace
-        ? chargebeeCustomerId(record.sourceId) === customer.id
-        : identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities),
+      source: record => {
+        if (record.namespace !== importSources.chargebee.namespace) {
+          return identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities)
+        }
+        if (!chargebee) return chargebeeCustomerId(record.sourceId) === customer.id
+        if (!record.sourceId.startsWith(`${record.kind}:${chargebee.site}:`)) return false
+        const data = record.payload as Row
+        const ownerRef = record.kind === 'customer' ? data.id : data.customer_id
+        return ownerRef === chargebee.ref || holdsIdentity(data, personalValues)
+      },
       original: (bytes, { name }) => {
         let json: unknown
         try {
