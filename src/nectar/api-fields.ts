@@ -1213,6 +1213,13 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "stripe_customer_ref": "text",
     "test_method_ref": "text"
   },
+  "sandbox.usage.record": {
+    "customer": "text",
+    "event_id": "text",
+    "meter": "text",
+    "occurred_at": "text",
+    "quantity": "text"
+  },
   "setup.resolve": {
     "proposal": "text",
     "resolution": "list"

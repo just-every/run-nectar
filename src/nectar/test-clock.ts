@@ -2,12 +2,13 @@
 // feed explicitly enabled test billing; live financial records stay separate.
 import type { Bindings } from '../auth.server'
 import { actorLabel, type Actor } from './actor'
-import { dueBillingWindows, INTERVAL_RATING_VERSION } from './billing-calendar'
-import { all, commit, guard, insist, newId, now, one, stmt } from './core'
-import { addDays, addMonthsClamped, localDate, parseInstant, requireDate } from './dates'
+import { billingPeriodContaining, dueBillingWindows, INTERVAL_RATING_VERSION, MONTHLY_ARREARS } from './billing-calendar'
+import { all, commit, guard, insist, NectarError, newId, now, one, stmt } from './core'
+import { addDays, addMonthsClamped, localDate, parseInstant, requireDate, zonedStart } from './dates'
+import { canonicalDecimal } from './decimal'
 import type { Input } from './input'
 import { requireFreshFactor } from './mfa'
-import { rate, type ItemIn, type RatingInput } from './rating'
+import { rate, type EventIn, type ItemIn, type RatingInput } from './rating'
 import { requireSandbox, sandboxCatalog } from './test-mode'
 import { executeSandboxBilling, sandboxBillingView } from './test-billing'
 
@@ -22,27 +23,37 @@ async function customer(env: Bindings, id: string) {
   return found
 }
 
-async function previews(env: Bindings, c: SandboxCustomer, through: number) {
-  const catalog = await sandboxCatalog(env, c.catalog_id), date = localDate(through, catalog.configuration.timezone)
+const usageRows = 'SELECT event_id AS eventId,meter_id AS meterId,quantity,occurred_at AS occurredAt FROM nc_sandbox_usage_events WHERE customer_id=?'
+
+async function previews(env: Bindings, c: SandboxCustomer, through: number, existing = new Set<string>()) {
+  const catalog = await sandboxCatalog(env, c.catalog_id), zone = catalog.configuration.timezone, date = localDate(through, zone)
   insist(date <= addMonthsClamped(c.start_date, 120), 'sandbox_clock_range', 409)
   const basis: RatingInput = { version: INTERVAL_RATING_VERSION, timezone: catalog.configuration.timezone, tax: catalog.configuration.tax,
     subscription: { id: c.id, startDate: c.start_date, anchorDay: Number(c.start_date.slice(8)), trialEnd: c.trial_end, endDate: null, billFrom: null, billingAnchorDate: c.start_date },
     period: { start: c.start_date, end: addDays(date, 1) }, items: JSON.parse(c.items_json), prices: Object.fromEntries(catalog.prices.map(p => [p.id, p])), amendments: [], events: [] }
   const windows = dueBillingWindows(basis, c.start_date, addDays(date, 1))
   insist(windows.length <= 120, 'sandbox_advance_too_many_previews', 409)
-  return windows.map(window => {
-    const inputs = { ...basis, billing: window, period: window.period }
+  const cutoff = zonedStart(date, zone)
+  const events = await all<EventIn>(env, `${usageRows} AND occurred_at<? ORDER BY occurred_at,event_id`, c.id, cutoff)
+  const rows = windows.filter(window => !existing.has(window.key)).map(window => {
+    const selected = new Set(window.components.map(component => component.itemId))
+    const meters = new Set(basis.items.filter(item => selected.has(item.id)).map(item => basis.prices[item.priceId].meterId))
+    const from = zonedStart(window.nominalStart, zone), to = zonedStart(window.nominalEnd, zone)
+    const inputs = { ...basis, billing: window, period: window.period,
+      events: events.filter(event => meters.has(event.meterId) && event.occurredAt >= from && event.occurredAt < to) }
     return { key: window.key, dueDate: window.dueDate, period: window.period, inputs, rating: rate(inputs) }
   })
+  return { rows, cutoff, eventCount: events.length }
 }
 
 export async function sandboxCustomerView(env: Bindings, actor: Actor, id: string) {
   requireSandbox(actor)
   const c = await customer(env, id)
-  return { ...c, items: JSON.parse(c.items_json), items_json: undefined, catalog: await sandboxCatalog(env, c.catalog_id),
+  return { ...c, items: JSON.parse(c.items_json) as ItemIn[], items_json: undefined, catalog: await sandboxCatalog(env, c.catalog_id),
     billing: await sandboxBillingView(env, c.id),
+    usage: await all<EventIn>(env, `${usageRows} ORDER BY occurred_at,event_id`, c.id),
     history: await all(env, 'SELECT revision,previous_at,clock_at,created_at FROM nc_sandbox_clock_events WHERE customer_id=? ORDER BY revision', c.id),
-    previews: (await all(env, 'SELECT preview_json FROM nc_sandbox_previews WHERE customer_id=? ORDER BY due_date,window_key', c.id)).map(row => JSON.parse(row.preview_json)) }
+    previews: (await all(env, 'SELECT preview_json FROM nc_sandbox_previews WHERE customer_id=? ORDER BY due_date,window_key', c.id)).map(row => JSON.parse(row.preview_json) as Awaited<ReturnType<typeof previews>>['rows'][number]) }
 }
 
 export async function createSandboxCustomer(env: Bindings, actor: Actor, input: Input) {
@@ -60,11 +71,13 @@ export async function createSandboxCustomer(env: Bindings, actor: Actor, input: 
     const price = catalog.prices.find(p => p.id === id)
     insist(price, 'sandbox_price_not_found', 404)
     const quantity = Number(quantities[index])
-    insist(/^\d+$/.test(quantities[index]) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 1_000_000 && (price.kind !== 'flat' || quantity === 1), 'invalid_quantity')
+    insist(/^\d+$/.test(quantities[index]) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 1_000_000 && (price.kind === 'seat' || quantity === 1), 'invalid_quantity')
     return { id: `sandbox_item_${newId()}`, priceId: id, quantity, from: start, to: null }
   })
+  const meters = catalog.prices.filter(p => p.meterId && ids.includes(p.id)).map(p => p.meterId)
+  insist(new Set(meters).size === meters.length, 'meter_already_billed', 409)
   const c: SandboxCustomer = { id: `sandbox_customer_${newId()}`, catalog_id: catalog.id, label: input.text('label', { max: 120 }), start_date: start, trial_end: trial || null, items_json: JSON.stringify(items), clock_at: clock, revision: 1 }
-  const initial = await previews(env, c, clock)
+  const { rows: initial } = await previews(env, c, clock)
   await commit(env, [stmt(env, 'INSERT INTO nc_sandbox_customers(id,catalog_id,label,start_date,trial_end,items_json,clock_at,revision,created_at) VALUES(?,?,?,?,?,?,?,?,?)', c.id, c.catalog_id, c.label, c.start_date, c.trial_end, c.items_json, c.clock_at, 1, now()),
     stmt(env, 'INSERT INTO nc_sandbox_clock_events(customer_id,revision,previous_at,clock_at,created_at) VALUES(?,1,NULL,?,?)', c.id, clock, now()),
     ...previewStatements(env, c.id, initial),
@@ -72,8 +85,50 @@ export async function createSandboxCustomer(env: Bindings, actor: Actor, input: 
   return { id: c.id, revision: 1, clock_at: clock }
 }
 
-function previewStatements(env: Bindings, id: string, rows: Awaited<ReturnType<typeof previews>>) {
+function previewStatements(env: Bindings, id: string, rows: Awaited<ReturnType<typeof previews>>['rows']) {
   return rows.map(p => stmt(env, 'INSERT INTO nc_sandbox_previews(customer_id,window_key,due_date,preview_json) VALUES(?,?,?,?)', id, p.key, p.dueDate, JSON.stringify(p)))
+}
+
+export async function recordSandboxUsage(env: Bindings, actor: Actor, input: Input) {
+  requireSandbox(actor)
+  await requireFreshFactor(env, actor)
+  input.only(['customer', 'meter', 'event_id', 'quantity', 'occurred_at', 'returnTo'])
+  const c = await customer(env, input.text('customer', { max: 100 }))
+  const catalog = await sandboxCatalog(env, c.catalog_id)
+  const meterId = input.text('meter', { max: 100 })
+  const items: ItemIn[] = JSON.parse(c.items_json)
+  const price = catalog.prices.find(p => p.meterId === meterId && items.some(item => item.priceId === p.id))
+  insist(price, 'sandbox_meter_not_found', 404)
+  const eventId = input.text('event_id', { max: 128 })
+  insist(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(eventId), 'invalid_event_id')
+  const quantity = canonicalDecimal(input.text('quantity', { max: 20 }), 'quantity')
+  const occurredAt = parseInstant(input.text('occurred_at', { max: 50 }))
+  const findEvent = () => one<EventIn>(env, `${usageRows} AND event_id=?`, c.id, eventId)
+  const replay = (event: EventIn) => {
+    insist(event.meterId === meterId && event.quantity === quantity && event.occurredAt === occurredAt, 'sandbox_event_conflict', 409)
+    return { eventId, duplicate: true }
+  }
+  const existing = await findEvent()
+  if (existing) return replay(existing)
+
+  const zone = catalog.configuration.timezone, date = localDate(occurredAt, zone), last = addMonthsClamped(c.start_date, 120)
+  insist(date >= c.start_date && date < last, 'sandbox_usage_clock_range', 409)
+  const period = billingPeriodContaining(c.start_date, price.billing ?? MONTHLY_ARREARS, date)
+  insist(period.end <= last, 'sandbox_usage_clock_range', 409)
+  const closesAt = zonedStart(period.end, zone)
+  insist(c.clock_at < closesAt, 'sandbox_usage_period_closed', 409)
+  try {
+    await commit(env, [
+      guard(env, 'sandbox_usage_period_closed', 'EXISTS(SELECT 1 FROM nc_sandbox_customers WHERE id=? AND clock_at<?)', c.id, closesAt),
+      stmt(env, 'INSERT INTO nc_sandbox_usage_events(customer_id,event_id,meter_id,quantity,occurred_at) VALUES(?,?,?,?,?)', c.id, eventId, meterId, quantity, occurredAt),
+    ], { actor: actorLabel(actor), action: 'sandbox.usage.record', subject: c.id, detail: { meterId, quantity, occurredAt } })
+  } catch (error) {
+    if (!(error instanceof NectarError) || !['already_exists', 'sandbox_usage_period_closed'].includes(error.code)) throw error
+    const concurrent = await findEvent()
+    if (!concurrent) throw error
+    return replay(concurrent)
+  }
+  return { eventId, duplicate: false }
 }
 
 export async function advanceSandboxClock(env: Bindings, actor: Actor, input: Input) {
@@ -86,9 +141,9 @@ export async function advanceSandboxClock(env: Bindings, actor: Actor, input: In
   const clock = parseInstant(input.text('clock', { max: 50 }), 'clock')
   insist(clock > c.clock_at, 'sandbox_clock_must_advance', 409)
   const existing = new Set((await all(env, 'SELECT window_key FROM nc_sandbox_previews WHERE customer_id=?', c.id)).map(row => row.window_key))
-  const next = (await previews(env, c, clock)).filter(p => !existing.has(p.key))
-  insist(next.length <= 120, 'sandbox_advance_too_many_previews', 409)
+  const { rows: next, cutoff, eventCount } = await previews(env, c, clock, existing)
   await commit(env, [guard(env, 'sandbox_clock_stale', 'EXISTS(SELECT 1 FROM nc_sandbox_customers WHERE id=? AND revision=? AND clock_at=?)', c.id, revision, c.clock_at),
+    guard(env, 'sandbox_usage_changed', '(SELECT COUNT(*) FROM nc_sandbox_usage_events WHERE customer_id=? AND occurred_at<?)=?', c.id, cutoff, eventCount),
     stmt(env, 'UPDATE nc_sandbox_customers SET clock_at=?,revision=revision+1 WHERE id=?', clock, c.id),
     stmt(env, 'INSERT INTO nc_sandbox_clock_events(customer_id,revision,previous_at,clock_at,created_at) VALUES(?,?,?,?,?)', c.id, c.revision + 1, c.clock_at, clock, now()),
     ...previewStatements(env, c.id, next),

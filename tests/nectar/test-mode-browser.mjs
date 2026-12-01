@@ -68,6 +68,14 @@ try {
       await fields.locator('[name="confirm"]').check()
       return submit(fields)
     },
+    recordUsage: async (payload, owner) => {
+      await as(owner)
+      await page.goto(h.origin + `/app/settings/test-mode/${payload.customer}`)
+      const fields = form('sandbox.usage.record')
+      await fields.locator('[name="meter"]').selectOption(payload.meter)
+      for (const name of ['event_id', 'quantity', 'occurred_at']) await fields.locator(`[name="${name}"]`).fill(payload[name])
+      await submit(fields)
+    },
     onState: async ({ label, path }) => {
       await as(owner)
       await page.setViewportSize({ width: 1440, height: 1000 })
@@ -95,6 +103,10 @@ try {
       }
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 1000 })
+        if (label === 'sandbox-metered-preview') {
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Metered preview fits the viewport')
+          assert.match(await page.locator('main').innerText(), /Total \$22\.75/)
+        }
         await page.screenshot({ path: `${directory}/${label}-${width}.png`, fullPage: true })
         console.log('BROWSER', label, width)
       }

@@ -1072,26 +1072,36 @@ cannot read or change this sandbox. Administration checks current membership
 and the existing fresh-factor requirements. It grants no live financial action.
 
 - `GET /api/nectar/sandbox` returns the current source fingerprint, eligible
-  active USD simple fixed and seat prices, excluded prices, immutable saved
-  catalog copies and separate sandbox customers. Copy readiness requires an
-  owner-reviewed declared tax policy and an eligible price.
+  active USD prices, excluded prices, immutable saved catalog copies and
+  separate sandbox customers. Eligible prices are simple fixed and seat prices
+  and graduated usage prices on meters that sum event quantities. Copy readiness
+  requires an owner-reviewed declared tax policy and an eligible price.
 - `POST /api/nectar/sandbox.catalog.copy` accepts `source_fingerprint` and
   `confirm: true`. It atomically copies the reviewed timezone, declared tax and
-  billing intervals and the default retry count and window with prices, using separate sandbox price identifiers.
+  billing intervals and the default retry count and window with prices. Copied
+  prices and meters use separate sandbox identifiers, and graduated tiers are frozen.
   A changed source is refused. Repeating an unchanged copy returns its identity.
   Later live price retirement, new versions and tax changes do not alter it.
 - `POST /api/nectar/sandbox.customer.create` accepts `catalog`, a synthetic
   `label`, an ISO `clock` with an explicit offset, optional `trial_end`, and
-  parallel string arrays `price` and `quantity`. Only prices from that saved
-  sandbox catalog are accepted. No live customer or saved method is copied.
+  parallel string arrays `price` and `quantity`. Use quantity `"1"` for a
+  metered price. Only prices from that saved sandbox catalog are accepted.
 - `GET /api/nectar/sandbox/customers/{id}` returns its independent clock,
-  revision, immutable clock history, copied basis, saved billing previews and isolated test-billing invoices, attempts and timeline.
+  revision, immutable clock history, copied basis, synthetic usage, saved billing
+  previews and isolated test-billing invoices, attempts and timeline.
+- `POST /api/nectar/sandbox.usage.record` accepts `customer`, its copied
+  `meter` ID, a synthetic `event_id`, decimal `quantity` text and ISO
+  `occurred_at` with an explicit offset. An event must belong to a billing period
+  that is still open on the sandbox customer's clock. The same event ID and
+  values return `duplicate: true` even after the period closes. Different values
+  under the same event ID on that customer return a conflict.
 - `POST /api/nectar/sandbox.clock.advance` accepts `customer`, its current
   integer `revision`, an ISO `clock` and `confirm: true`. Time moves forward
   only, within ten years of the sandbox start and 120 cumulative due windows.
   Concurrent or stale changes are refused atomically with their previews and
   audit. Each billing window is saved once. The same calendar and rating engine
-  handles annual terms, trials, calendar-day proration and exact declared tax.
+  handles annual terms, trials, calendar-day proration, exact declared tax and
+  graduated usage from the sandbox events in each newly due period.
 
 - `POST /api/nectar/sandbox.processor.bind` accepts `customer`,
   `stripe_customer_ref`, optional `test_method_ref` and `confirm: true`. The installation-held Stripe
