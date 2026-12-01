@@ -5,12 +5,14 @@ import { verifyWebhook } from '../modules/mail/src/events/verify.mjs'
 import { boundedBody } from './card-lifecycle-webhook'
 import { clockInstant } from './clock'
 import { commit, guard, NectarError, one, sha256Hex, stmt, type Row } from './core'
+import { customerLineFacts } from './customer-invoice'
 import { today } from './dates'
 import { INVOICE_LINK_LIFETIME } from './invoice-delivery'
 import { invoicePdf } from './invoice-pdf'
 import { customerText } from './locale'
 import { portalData } from './portal-data'
 import { portalHeaders, portalPage, portalStyle } from './portal-page'
+import { transferInstructionFacts } from './transfer-instruction-presentation'
 import { h } from './ui/html'
 
 const headers = { ...portalHeaders, 'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'" }
@@ -55,8 +57,15 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
       ${content.poNumber ? h`<dt>${L.t('invoice.po')}</dt><dd>${content.poNumber}</dd>` : ''}
       ${Object.entries(content.customFields).map(([label, value]) => h`<dt>${label}</dt><dd>${String(value)}</dd>`)}
       <dt>${L.t('portal.subtotal')}</dt><dd>${L.money(row.subtotal_cents)}</dd><dt>${L.t('portal.tax')}</dt><dd>${L.money(row.tax_cents)}</dd>
-      <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd><dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>
-      <h2>${L.t('portal.lines')}</h2><ul>${data.lines?.map(line => h`<li>${line.description} · ${L.money(line.amount_cents)}</li>`)}</ul>
+      <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd>
+      <dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd>
+      <dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd>
+      <dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>
+      ${row.transferInstructions ? h`<section><h2>${L.t('transfer.heading')}</h2><p>${L.t('transfer.testMode')}</p>
+        <dl>${transferInstructionFacts(row.transferInstructions, L).map(([label, value]) => h`<dt>${label}</dt><dd>${value}</dd>`)}</dl></section>` : ''}
+      <h2>${L.t('portal.lines')}</h2><ul>${data.lines?.map(line => h`<li>${line.description} · ${L.money(line.amount_cents)}
+        ${line.quantity !== undefined ? h`<details><summary>${L.t('invoice.calculation')}</summary>
+          <ul>${customerLineFacts(line, L, row.currency).map(fact => h`<li>${fact}</li>`)}</ul></details>` : ''}</li>`)}</ul>
       <p>${content.memo}</p><p>${content.branding.remitTo}</p><p><a href="${link('pdf')}">${L.t('invoice.pdf')}</a></p>
       <footer>${content.branding.footer}</footer></section>`, { lang: L.tag, name: data.merchant?.legal_name, style: link('style') })
     return new Response(head ? null : response.body, { headers: { ...Object.fromEntries(response.headers), ...headers } })

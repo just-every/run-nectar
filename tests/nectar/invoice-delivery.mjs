@@ -36,13 +36,19 @@ export async function invoiceDeliveryFlow(h, owner) {
   const finance = await access('finance'), support = await access('support')
   const customer = async (name, billing_email, language = 'en') => (await api('customer.create', { external_id: name.toLowerCase().replaceAll(' ', '-'), name, billing_email, language })).id
   const issue = (customer, description) => issueDeliveryInvoice(h, owner, customer, description)
-  const tick = async () => {
-    const response = await h.raw(`/cdn-cgi/local/scheduled?time=${timestamp}&cron=${encodeURIComponent('* * * * *')}`)
+  const tick = async (time = timestamp) => {
+    const response = await h.raw(`/cdn-cgi/local/scheduled?time=${time}&cron=${encodeURIComponent('* * * * *')}`)
     assert.equal(response.status, 200, response.ok ? undefined : JSON.stringify((await api('job-runs')).runs.flatMap(run => run.jobs.filter(job => job.status === 'failed'))))
   }
   const invoiceMails = () => h.mails.filter(mail => mail.attachments?.some(file => file.filename === 'invoice.pdf'))
   const original = await customer('Cedar Primary', recipient, 'es-US')
   const other = await customer('Cedar Other', 'other@invoice.example')
+  const entity = await api('entity.create', {
+    revision: (await api('business')).revision, legal_name: 'Cedar Billing Subsidiary', address: '1 Cedar Way, CA, US',
+    ein: '12-3456789', invoice_prefix: 'SUB', invoice_number_width: 4, payment_terms_days: 30,
+    processor_account_ref: 'synthetic-subsidiary', ledger_company_ref: 'synthetic-subsidiary-ledger', tax_registration: 'synthetic-subsidiary-tax',
+  })
+  await api('customer.entity', { revision: (await api('business')).revision, customer: original, entity: entity.id, confirm: true })
   const held = await customer('Cedar Promise', 'held@invoice.example')
   await api('contact.add', { customer: original, name: 'Billing team', email: 'billing@invoice.example', role: 'billing' })
   await api('contact.add', { customer: original, name: 'Accounts copy', email: 'copy@invoice.example', role: 'billing_cc' })
@@ -79,7 +85,10 @@ export async function invoiceDeliveryFlow(h, owner) {
   await tick()
   assert.equal(invoiceMails().length, 2, 'Concurrent and repeated ticks submit each eligible invoice once')
   assert.deepEqual((await api(`invoices/${off.id}`)).emailDeliveries, [], 'Enabling delivery never backfills prior issues')
-  assert.equal((await api(`invoices/${heldInvoice.id}`)).emailDeliveries[0].status, 'blocked')
+  const [onHold] = (await api(`invoices/${heldInvoice.id}`)).emailDeliveries
+  const afterHold = '2026-10-21T07:00:00Z'
+  assert.equal(onHold.status, 'pending')
+  assert.equal(onHold.next_attempt_at, Date.parse(afterHold))
   const [first] = (await api(`invoices/${issued.id}`)).emailDeliveries
   assert.equal((await h.api(`invoices/${issued.id}`, support)).emailDeliveries, undefined)
   const [uncertain] = (await api(`invoices/${unconfirmed.id}`)).emailDeliveries
@@ -91,6 +100,8 @@ export async function invoiceDeliveryFlow(h, owner) {
   assert.deepEqual(mail.cc, ['copy@invoice.example'])
   assert.deepEqual(mail.bcc, [archive])
   assert.match(mail.subject, new RegExp(issued.number))
+  assert.match(mail.subject, /Cedar Billing Subsidiary/)
+  assert.doesNotMatch(mail.subject, /Cedar Software Inc/)
   assert.match(mail.html, /lang="es-US"/)
   assert.match(mail.text, /USD 1,234\.56.*14 de noviembre de 2026/)
   assert.equal(mail.attachments.length, 1)
@@ -103,6 +114,9 @@ export async function invoiceDeliveryFlow(h, owner) {
   assert.match(document, /lang="es-US"/)
   assert.doesNotMatch(document, /Separate customer service/)
   assert.match(document, /Servicios de octubre/)
+  assert.match(document, /Cedar Billing Subsidiary/)
+  assert.doesNotMatch(document, /Cedar Software Inc/)
+  assert.match(attachment.toString(), new RegExp(Buffer.from('Cedar Billing Subsidiary').toString('hex')))
   assert.match(document, /USD 1,234\.56/)
   const pdf = new URL(link)
   pdf.searchParams.set('format', 'pdf')
@@ -176,4 +190,12 @@ export async function invoiceDeliveryFlow(h, owner) {
   assert.equal(await event('email.bounced', correct, { ref: after.provider_ref }), 204)
   assert.equal((await tasks()).length, 1, 'A second bounce for this invoice keeps one follow-up task')
   assert.equal((await h.raw(relative(correctedLink))).status, 404)
+
+  await h.advanceClock(afterHold)
+  await Promise.all([tick(Date.parse(afterHold)), tick(Date.parse(afterHold))])
+  assert.equal(invoiceMails().length, 4, 'The promise pauses delivery through its date, then the invoice sends once')
+  assert.deepEqual(invoiceMails().at(-1).to, ['held@invoice.example'])
+  const [released] = (await api(`invoices/${heldInvoice.id}`)).emailDeliveries
+  assert.equal(released.status, 'accepted')
+  assert.equal(released.next_attempt_at, null)
 }

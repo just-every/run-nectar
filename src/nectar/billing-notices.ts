@@ -21,7 +21,7 @@ const expand=(text:string,values:Record<string,string>)=>text.replace(/\{(\w+)\}
 export async function billingNotices(env:Bindings,actor:Actor) {
  requireOwner(actor)
  return {settings:await all(env,'SELECT * FROM nc_billing_notice_settings ORDER BY kind'),
-  deliveries:await all(env,`SELECT n.id,n.kind,n.invoice_id,n.customer_id,n.event_key,n.recipient,n.language,n.amount_cents,n.basis_hash,n.status,n.prepared_at,n.expires_at,n.claimed_at,n.finished_at,n.provider_ref,n.mail_provider,n.delivered_at,n.bounced_at,n.opened_at,COALESCE(json_extract(n.invoice_message_json,'$.subject'),a.subject) AS subject,COALESCE(json_extract(n.invoice_message_json,'$.body'),a.body) AS body FROM nc_billing_notices n JOIN nc_customers c ON c.id=n.customer_id LEFT JOIN nc_billing_notice_authority a ON a.id=n.id
+  deliveries:await all(env,`SELECT n.id,n.kind,n.invoice_id,n.customer_id,n.event_key,n.recipient,n.language,n.amount_cents,n.basis_hash,n.status,n.prepared_at,n.expires_at,n.claimed_at,n.finished_at,n.provider_ref,n.mail_provider,n.delivered_at,n.bounced_at,n.opened_at,n.next_attempt_at,COALESCE(json_extract(n.invoice_message_json,'$.subject'),a.subject) AS subject,COALESCE(json_extract(n.invoice_message_json,'$.body'),a.body) AS body FROM nc_billing_notices n JOIN nc_customers c ON c.id=n.customer_id LEFT JOIN nc_billing_notice_authority a ON a.id=n.id
    WHERE c.status='active' AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.customer_id,n.invoice_id)) ORDER BY n.prepared_at,n.id`)}
 }
 

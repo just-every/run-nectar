@@ -5,6 +5,7 @@ import { collectibleInvoice } from './cadence-holds'
 import { activeFinanceGuard, cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
+import { addDays, zonedStart } from './dates'
 import type { Input } from './input'
 import { invoicePdf } from './invoice-pdf'
 import { customerText } from './locale'
@@ -14,6 +15,7 @@ import { h } from './ui/html'
 
 export const INVOICE_LINK_LIFETIME = 30 * 86400_000
 const RESEND_REVIEW_LIFETIME = 30 * 60_000
+const DISPUTE_RECHECK = 15 * 60_000
 const SYSTEM = 'system:invoice-delivery'
 export const INVOICE_MAILBOX = /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/
 const RESENDABLE = ['accepted', 'rejected', 'rate_limited', 'suppressed', 'blocked']
@@ -88,7 +90,10 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
   const settings = await invoiceDeliverySettings(env)
   insist(customer && settings.sender === 'nectar' &&
     !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)', invoiceId, customer.id), 'invoice_delivery_unavailable', 409)
-  insist(!invoice.hold && !invoice.disputedCents, 'invoice_delivery_held', 409)
+  const retryAfter = invoice.balance_cents > 0 && (invoice.paused
+    ? zonedStart(addDays(invoice.promise!.pay_date, 1), invoice.business.timezone)
+    : invoice.disputedCents > 0 ? clockInstant(env) + DISPUTE_RECHECK : null)
+  insist(!invoice.hold && !invoice.disputedCents, 'invoice_delivery_held', 409, retryAfter || undefined)
   const data = await portalData(env, { customer: customer.id }, invoiceId)
   const message = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected)
   insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
@@ -146,7 +151,7 @@ async function submitInvoiceMail(env: Bindings, row: Row, current: Awaited<Retur
   await commit(env, [cadenceSourceGuard(env, seq), ...(actor ? [activeFinanceGuard(env, actor)] : []),
     guard(env, 'invoice_delivery_already_claimed', `EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status=? AND basis_hash=? AND claimed_at IS NULL AND expires_at>?)`,
       row.id, actor ? 'prepared' : 'pending', row.basis_hash, at),
-    stmt(env, "UPDATE nc_billing_notices SET status='sending',claimed_at=?,mail_provider=? WHERE id=?",
+    stmt(env, "UPDATE nc_billing_notices SET status='sending',claimed_at=?,mail_provider=?,next_attempt_at=NULL WHERE id=?",
       at, env.RER_DEMO === '1' ? 'development' : env.MAIL_PROVIDER, row.id),
     stmt(env, 'UPDATE nc_billing_notice_authority SET delivery_key_hash=? WHERE id=?', await sha256Hex(key), row.id),
   ], { actor: actor ? actorLabel(actor) : SYSTEM, action: 'invoice.delivery.claim', subject: row.id, detail: { invoice: row.invoice_id, basisHash: row.basis_hash } })
@@ -184,7 +189,9 @@ export async function approveInvoiceResend(env: Bindings, actor: Actor, input: I
 }
 
 export async function runInvoiceDelivery(env: Bindings) {
-  const pending = await all(env, `${noticeSql} WHERE n.kind='invoice_issued' AND n.status='pending' ORDER BY n.prepared_at,n.id LIMIT 20`)
+  const at = clockInstant(env)
+  const pending = await all(env, `${noticeSql} WHERE n.kind='invoice_issued' AND n.status='pending'
+    AND COALESCE(n.next_attempt_at,0)<=? ORDER BY COALESCE(n.next_attempt_at,0),n.prepared_at,n.id LIMIT 20`, at)
   for (const row of pending) {
     const seq = await cadenceSourceSequence(env)
     try {
@@ -196,11 +203,17 @@ export async function runInvoiceDelivery(env: Bindings) {
       if (!(error instanceof NectarError)) throw error
       if (CLAIM_CONFLICTS.includes(error.code)) continue
       if (!BLOCKING_ERRORS.includes(error.code)) throw error
+      const retryAt = error.code === 'invoice_delivery_held' && typeof error.detail === 'number'
+        ? Math.min(row.expires_at, error.detail) : null
       try {
         await commit(env, [cadenceSourceGuard(env, seq),
-          guard(env, 'invoice_delivery_already_claimed', "EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status='pending')", row.id),
-          stmt(env, "UPDATE nc_billing_notices SET status='blocked',finished_at=? WHERE id=?", clockInstant(env), row.id),
-        ], { actor: SYSTEM, action: 'invoice.delivery.blocked', subject: row.id, detail: { invoice: row.invoice_id, reason: error.code } })
+          guard(env, 'invoice_delivery_already_claimed', `EXISTS(SELECT 1 FROM nc_billing_notices
+            WHERE id=? AND status='pending' AND COALESCE(next_attempt_at,0)<=?)`, row.id, at),
+          retryAt === null
+            ? stmt(env, "UPDATE nc_billing_notices SET status='blocked',finished_at=?,next_attempt_at=NULL WHERE id=?", clockInstant(env), row.id)
+            : stmt(env, 'UPDATE nc_billing_notices SET next_attempt_at=? WHERE id=?', retryAt, row.id),
+        ], { actor: SYSTEM, action: retryAt === null ? 'invoice.delivery.blocked' : 'invoice.delivery.deferred',
+          subject: row.id, detail: { invoice: row.invoice_id, reason: error.code, retryAt } })
       } catch (conflict) {
         if (!(conflict instanceof NectarError) || !CLAIM_CONFLICTS.includes(conflict.code)) throw conflict
       }

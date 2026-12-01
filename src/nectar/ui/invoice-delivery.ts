@@ -39,6 +39,7 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
       h`<span>${row.to.join(', ')}</span>${row.cc.length?h`<br>CC ${row.cc.join(', ')}`:''}${row.bcc.length?h`<br>BCC ${row.bcc.join(', ')}`:''}`,
       h`${tag(!row.localAuthority && ['pending', 'prepared'].includes(row.status) ? 'Restored without send approval' : labels[row.status]??row.status)}
         ${!row.messageAvailable ? h`<span class="sub">Original message details unavailable</span>` : ''}
+        ${row.localAuthority ? observed('Held until next check', row.next_attempt_at) : ''}
         ${observed('Delivered', row.delivered_at)}${observed('Opened', row.opened_at)}${observed('Bounced', row.bounced_at)}
         ${row.bounced_at?h` <a href="/app/receivables#tasks">Review follow-up</a>`:''}`,
     ]),{empty:'No invoice email was reserved.'})}
