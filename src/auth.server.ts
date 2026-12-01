@@ -51,6 +51,9 @@ export interface Bindings {
  QUICKBOOKS_COMPANY_ID?: string
  /** Installation-private destination and credentials for the scheduled AR export. */
  NECTAR_RECEIVABLES_S3?: string
+ /** Installation-owned Purse host. Supplier links are scoped to an individual PO. */
+ PURSE_ORIGIN?: string
+ PURSE_CUSTOMER_EXTERNAL_ID?: string
  MAIL_API_KEY?: string
  MAIL_RESEND_WEBHOOK_SECRET?: string
  MAIL_RELAY_URL?: string

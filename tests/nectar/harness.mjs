@@ -44,6 +44,14 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     if (new URL(request.url).hostname==='receiver.nectar-app.com'&&webhookFetch)return webhookFetch(request)
     if (new URL(request.url).hostname==='api.stripe.com'&&stripeFetch)return stripeFetch(request)
     if (new URL(request.url).hostname==='sandbox-quickbooks.api.intuit.com'&&quickbooksFetch)return quickbooksFetch(request)
+    if (settings.PURSE_ORIGIN && new URL(request.url).origin === settings.PURSE_ORIGIN) {
+      const headers = new Headers(Object.fromEntries(request.headers))
+      // The Worker proxy may frame an upload differently from Node.
+      headers.delete('content-length')
+      headers.delete('transfer-encoding')
+      const body = request.method === 'POST' ? await request.arrayBuffer() : undefined
+      return fetch(request.url, { method: request.method, redirect: 'manual', headers, body })
+    }
     if (request.url !== 'https://api.resend.com/emails') return new Response('Unexpected outbound request', { status: 599 })
     const message=await request.json();mails.push(message)
     const index=mailResponses.findIndex(response=>!response.to||[message.to].flat().includes(response.to))

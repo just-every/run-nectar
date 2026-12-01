@@ -954,6 +954,12 @@
       "name": "core-0153_portal_sign_in.sql",
       "sha256": "4ed27d77046e213012bd3befb2f571c4b2d65fd661a107354ab201b5923f4697",
       "sql": "-- Runtime email proofs. Only a digest reaches this table, and no row is portable.\nCREATE TABLE nc_portal_sign_in_links (\n token_hash TEXT PRIMARY KEY,\n customer_id TEXT NOT NULL REFERENCES nc_customers(id),\n recipient TEXT NOT NULL COLLATE NOCASE,\n origin TEXT NOT NULL,\n policy_revision TEXT NOT NULL,\n issued_at INTEGER NOT NULL,\n expires_at INTEGER NOT NULL,\n sent_at INTEGER,\n redeemed_at INTEGER\n);\nCREATE INDEX nc_portal_sign_in_expiry ON nc_portal_sign_in_links(expires_at);\nCREATE INDEX nc_portal_sign_in_recipient ON nc_portal_sign_in_links(recipient,issued_at);\nCREATE INDEX nc_portal_sign_in_customer ON nc_portal_sign_in_links(customer_id);\nCREATE INDEX nc_portal_billing_email ON nc_customers(billing_email COLLATE NOCASE) WHERE erased_at IS NULL;\nCREATE INDEX nc_portal_contact_email ON nc_contacts(email COLLATE NOCASE) WHERE role='billing';\n\nCREATE TRIGGER nc_guard_portal_sign_in BEFORE INSERT ON nc_guard\nWHEN NEW.ok IS NOT 1 AND NEW.code='invalid_portal_sign_in'\nBEGIN SELECT RAISE(ABORT, 'nectar_guard_invalid_portal_sign_in'); END;\n\nCREATE TRIGGER nc_portal_sign_in_generation_insert AFTER INSERT ON nc_portal_sign_in_links\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_portal_sign_in_generation_update AFTER UPDATE ON nc_portal_sign_in_links\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_portal_sign_in_generation_delete AFTER DELETE ON nc_portal_sign_in_links\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\n-- Local captures carry the raw link. Keep their lifetime tied to the proof\n-- even if the customer is erased while the local mail transport is running.\nCREATE TRIGGER nc_portal_sign_in_capture_guard BEFORE INSERT ON rer_mail_development_outbox\nWHEN json_extract(NEW.message, '$.deliveryId') GLOB 'portal-sign-in-*'\n  AND NOT EXISTS (\n    SELECT 1 FROM nc_portal_sign_in_links\n    WHERE token_hash=substr(json_extract(NEW.message, '$.deliveryId'), 16) AND redeemed_at IS NULL\n  )\nBEGIN SELECT RAISE(ABORT, 'portal_sign_in_capture_withdrawn'); END;\n\nCREATE TRIGGER nc_portal_sign_in_capture_delete AFTER DELETE ON nc_portal_sign_in_links\nBEGIN\n  DELETE FROM rer_mail_development_outbox\n  WHERE json_extract(message, '$.deliveryId')='portal-sign-in-' || OLD.token_hash;\nEND;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0154_purse_invoice_submissions.sql",
+      "sha256": "fcffb22095df16e80e64c5dfbb9a77d76933b2609839eb34a615a96f08a33178",
+      "sql": "CREATE TABLE nc_purse_invoice_submissions (\n  invoice_id TEXT PRIMARY KEY REFERENCES nc_invoices(id),\n  link_hash TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('pending','received','approved','scheduled','paid')),\n  checked_at INTEGER,\n  revision INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_insert AFTER INSERT ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_update AFTER UPDATE ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_delete AFTER DELETE ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
@@ -984,7 +990,9 @@
     "QUICKBOOKS_ACCESS_TOKEN",
     "QUICKBOOKS_ENVIRONMENT",
     "QUICKBOOKS_COMPANY_ID",
-    "STRIPE_WEBHOOK_SECRET"
+    "STRIPE_WEBHOOK_SECRET",
+    "PURSE_ORIGIN",
+    "PURSE_CUSTOMER_EXTERNAL_ID"
   ],
   "schedules": [
     "* * * * *",

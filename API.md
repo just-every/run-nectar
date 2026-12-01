@@ -145,6 +145,23 @@ The resulting `calculation.inputs.invoiceContent` is included in the draft finge
 
 An AGENT-006 setup may include `invoice` with the same settings plus a required exact source `quote`. The reviewer sees each quoted setting, unresolved PO or mismatched source terms prevent approval, and a different human approver installs the settings with the setup in one transaction. Every service-period preview returns `assumedIssueDate` (the service-period end), `dueDate` and `invoiceContent`; issuing then gives those same figures and content. Issuing later moves the due date by the same calendar-day difference.
 
+## Purse invoice status (`AR-005`, partial)
+
+`invoice.purse.submit` and `invoice.purse.refresh` accept `invoice` and
+`supplier_link` from a signed-in member with invoice read, approval and
+receivables capabilities. The link comes from the buyer's authorized Purse
+purchase order. Before sending a positive, wholly unpaid, single-line issued
+invoice PDF, Nectar checks the configured buyer's customer external ID and the
+saved PO number, currency and unit price.
+
+Both return `status` and `checkedAt` (Unix milliseconds, or null while awaiting
+confirmation). An existing submission is checked without a second upload.
+After an explicit upload rejection and a fresh authorized read that finds no
+invoice, Nectar returns `purse_submission_rejected` and allows a new attempt. A
+matching portal status is also shown as `purse` on the member's invoice read.
+Refresh uses the original supplier link. Nectar keeps its digest for matching and
+records the portal's status separately from local payment allocations.
+
 ## Quantity pricing (`CAT-002`)
 
 `price.create` keeps `kind: "seat"` or `"unit"` and accepts `pricing_model`:

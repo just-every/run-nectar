@@ -73,6 +73,16 @@
       "optional": true
     },
     {
+      "binding": "PURSE_ORIGIN",
+      "environment": "PURSE_ORIGIN",
+      "optional": true
+    },
+    {
+      "binding": "PURSE_CUSTOMER_EXTERNAL_ID",
+      "environment": "PURSE_CUSTOMER_EXTERNAL_ID",
+      "optional": true
+    },
+    {
       "binding": "QUICKBOOKS_ACCESS_TOKEN",
       "environment": "QUICKBOOKS_ACCESS_TOKEN",
       "optional": true
