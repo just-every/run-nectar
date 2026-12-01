@@ -703,6 +703,15 @@
     ]
   },
   {
+    "name": "portalUpgradeFlow",
+    "steps": [
+      [
+        "portal-upgrade",
+        "portalUpgradeFlow"
+      ]
+    ]
+  },
+  {
     "name": "remittanceFilesFlow",
     "steps": [
       [

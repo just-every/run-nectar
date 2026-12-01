@@ -884,13 +884,14 @@ required. Current wrappers preserve those existing API and provider boundaries.
 Optional `period`, `customer`, `plan`, `segment` and `entity` filters combine exactly and remain in drill-through links. Duplicate filter parameters are refused. A plan is a native price ID or its original source reference and selects whole subscriptions containing it at each month end. Segment means the customer's current exact `segment` metadata and additionally requires customer reads. Entity means its current billing-entity assignment. Current memberships apply to the whole selected history. Catalog choices require catalog reads; segment and entity choices require customer reads. These reports preserve current report authority and refuse revoked access on the next request.
 
 [Normalized subscription analytics](./docs/saas-metrics.md) publishes the complete normalization, movement, retention, cohort and filter definitions and the unqualified live-source comparison boundary. Source detail remains the ordinary report contribution door for the chosen metric, subscription and filters.
-## Portal change requests (PORT-003, partial)
+## Portal plan changes (PORT-003, partial)
 
 The owner prepares `portal.change.policy` with `prices` (catalog price IDs),
-`minimum_seats` and `pause_allowed`. The existing `policy.decide` door requires
-independent approval, or its audited explicit sole-owner confirmation. These
-restrictions enable pending requests. A separately approved SUB-005 pause save
-also requires `pause_allowed`; signed commitment overlaps refuse a pause save.
+`minimum_seats`, `pause_allowed` and the optional `upgrades_allowed` flag.
+`policy.decide` requires independent approval or audited explicit sole-owner
+confirmation. Upgrade confirmation is disabled by default and requires renewed
+approval after a restore. A separately approved SUB-005 pause save also
+requires `pause_allowed`. Signed commitment overlaps refuse a pause save.
 
 A signed own-customer session opens `/portal/changes` and
 `/portal/changes/ID`. With `Accept: application/json`, these return the same
@@ -918,8 +919,24 @@ Configuration remains owner-only; ordinary governed subscription changes remain
 separate. Erasure deletes operational requests and invalidates sessions;
 archives may preserve non-executable pending evidence but never customer
 sessions, and a later erasure journal refuses older personal archives.
-Ordinary upgrades, downgrades, seat changes, non-term cancellation and complete
-proration and payment remain owed.
+With upgrade confirmation enabled, a hosted billing contact can use
+`POST /portal/change.preview?session=TOKEN` with the displayed selection,
+`basis` and `policy_revision` to get the prorated difference and the next
+recurring invoice total. An eligible quote returns a session-bound
+`confirmation`. `POST /portal/change.confirm?session=TOKEN` accepts
+`subscription`, `item`, `target_price`, `quantity`, `quote` (the preview's
+`confirmation`) and `confirm=true` (or `confirm=yes`). It requires the exact
+session Origin and a current quote. The new plan takes effect on the
+business-local day and ordinary billing applies the prorated price. Issued
+invoices and direct payment collection use their existing flows.
+
+Confirmation covers one active simple monthly arrears item at its current
+quantity, starting before the confirmation day. It requires an approved
+higher-priced choice of the same currency and item kind, the next unbilled
+period, and compatibility with the business's proration policy. Contracts,
+lifecycle restrictions, consolidated billing and other billing models require
+merchant review. Ordinary downgrades, seat changes, non-term cancellation and
+broader proration and collection remain open.
 
 The same signed customer session opens `GET /portal/renewal/ID` to review the
 current approved term and one optional approved save, with Cancel renewal always

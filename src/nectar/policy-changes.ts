@@ -87,7 +87,14 @@ export async function decidePolicyChange(env: Bindings, actor: Actor, input: Inp
       payload.product,payload.feature,payload.meter,payload.quota,payload.policy,payload.graceDays,at,payload.numericLimit ?? null),
       stmt(env, 'UPDATE nc_feature_policy_revision SET revision=revision+1 WHERE singleton=1'))
   }
-  if (kind === 'portal_change') statements.push(stmt(env, 'INSERT INTO nc_portal_change_policy(singleton,prices_json,minimum_seats,pause_allowed,revision) VALUES(1,?,?,?,1) ON CONFLICT(singleton) DO UPDATE SET prices_json=excluded.prices_json,minimum_seats=excluded.minimum_seats,pause_allowed=excluded.pause_allowed,revision=revision+1', JSON.stringify(payload.prices), payload.minimumSeats, payload.pauseAllowed ? 1 : 0))
+  if (kind === 'portal_change') {
+    statements.push(
+      stmt(env, 'INSERT INTO nc_portal_change_policy(singleton,prices_json,minimum_seats,pause_allowed,revision) VALUES(1,?,?,?,1) ON CONFLICT(singleton) DO UPDATE SET prices_json=excluded.prices_json,minimum_seats=excluded.minimum_seats,pause_allowed=excluded.pause_allowed,revision=revision+1', JSON.stringify(payload.prices), payload.minimumSeats, payload.pauseAllowed ? 1 : 0),
+      payload.upgradesAllowed === true
+        ? stmt(env, 'INSERT INTO nc_portal_upgrade_authority(singleton,revision) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET revision=excluded.revision', row.base_revision + 1)
+        : stmt(env, 'DELETE FROM nc_portal_upgrade_authority WHERE singleton=1'),
+    )
+  }
   if (kind === 'usage') statements.push(stmt(env, 'UPDATE nc_usage_policy SET disposition=?,revision=revision+1 WHERE singleton=1', payload.disposition))
   if (kind === 'tax') statements.push(stmt(env, 'UPDATE nc_business SET tax_jurisdiction=?,tax_mode=?,tax_rate=?,tax_note=?,tax_reviewed_by=NULL,tax_reviewed_at=NULL,revision=revision+1,updated_at=? WHERE singleton=1', payload.jurisdiction, payload.mode, payload.rate, payload.note, at))
   statements.push(stmt(env, "UPDATE nc_policy_changes SET status='applied',decided_by_id=?,decided_by=?,decided_at=?,approval_mode=? WHERE id=?", actor.id, by, at, mode, row.id))

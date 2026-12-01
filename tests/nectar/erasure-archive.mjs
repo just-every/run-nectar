@@ -71,11 +71,34 @@ try{
  const view=async session=>{const r=await h.raw(renewalPath(session),{headers:{accept:'application/json'}});assert.equal(r.status,200);return r.json()}
  const liveOffer=await view(liveSession)
  assert.equal(liveOffer.save.percent,50,'A real approved policy permits the live portal save before export')
+ const upgradePolicy=await applyPolicy(h,cookie,'portal.change.policy',{prices:portalChange.prices,minimum_seats:5,upgrades_allowed:true})
+ const upgradeSubscription=async()=>(await api('subscription.create',cookie,{customer:peer,start_date:'2026-10-01',price:[portalChange.prices[1]],quantity:['10']})).id
+ const heldUpgrade=await upgradeSubscription(),appliedUpgrade=await upgradeSubscription()
+ const upgradeQuote=async(subscription,session)=>{
+  const response=await h.raw(`/portal/changes/${subscription}?session=${session.token}`,{headers:{accept:'application/json'}})
+  assert.equal(response.status,200)
+  const options=await response.json()
+  const selected={subscription,item:options.item,target_price:portalChange.prices[0],quantity:10}
+  const preview=await h.raw(`/portal/change.preview?session=${session.token}`,{body:{...selected,basis:options.basis,policy_revision:options.policy.revision}})
+  assert.equal(preview.status,200)
+  const quote=await preview.json()
+  return {quote,body:{...selected,quote:quote.confirmation,confirm:true}}
+ }
+ const confirmUpgrade=(session,body)=>h.raw(`/portal/change.confirm?session=${session.token}`,{body})
+ const heldQuote=await upgradeQuote(heldUpgrade,liveSession),appliedQuote=await upgradeQuote(appliedUpgrade,liveSession)
+ assert.equal(typeof heldQuote.quote.confirmation,'string')
+ const applied=await confirmUpgrade(liveSession,appliedQuote.body)
+ assert.equal(applied.status,200)
+ const appliedChange=(await applied.json()).change
  await stop()
  const before=join(scratch,'before.rer'),after=join(scratch,'after.rer'),restored=join(scratch,'restored.rer')
  await command(root,['export','--output',before]);assert.ok(JSON.stringify(items(await rows(before))).includes('Amelia Privatecontact'))
  assert.ok(items(await rows(before)).some(item=>item.table==='nc_portal_change_requests'&&item.row.id===portalChange.request.id),'The actual archive includes non-executable pending request evidence')
  assert.ok(!items(await rows(before)).some(i=>i.table==='nc_portal_retention_authority'),'Policy evidence exports without executable portal retention authority')
+ const beforeRows=items(await rows(before))
+ assert.ok(!beforeRows.some(i=>i.table==='nc_portal_upgrade_authority'),'Upgrade authority is local to the installation')
+ assert.equal(JSON.parse(beforeRows.find(i=>i.table==='nc_policy_changes'&&i.row.id===upgradePolicy.request).row.payload_json).upgradesAllowed,true)
+ assert.equal(JSON.parse(beforeRows.find(i=>i.table==='nc_changes'&&i.row.id===appliedChange).row.preview_json).after.totalCents,appliedQuote.quote.after.totalCents)
  assert.ok(items(await rows(before)).some(i=>i.table==='nc_assurance_cases'&&closeCases.some(row=>row.id===i.row.id)),'Close cases export as evidence without financial execution authority')
  assert.ok(!items(await rows(before)).some(i=>i.table==='nc_idempotency'),'DEV-002 the idempotency replay store never enters an archive')
  await start()
@@ -120,6 +143,9 @@ try{
  assert.ok(!restoredPacket.proofs.some(row=>row.customer===closeSources.customer),'Restoration cannot resurrect an erased close source')
  assert.equal((await api('close.scan',cookie,{period:'2026-09',basis:closeBasis,owner:(await api('me',cookie)).id},409)).error,'close_source_changed')
  const restoredSession=await portalSession(),restoredView=await view(restoredSession)
+ assert.equal((await upgradeQuote(heldUpgrade,restoredSession)).quote.confirmation,null,'Restored upgrade approval evidence cannot mint an executable quote')
+ assert.equal((await confirmUpgrade(restoredSession,heldQuote.body)).status,409)
+ assert.deepEqual((await api(`subscriptions/${appliedUpgrade}`,cookie)).changes.find(change=>change.id===appliedChange).preview.after,appliedQuote.quote.after)
  assert.equal(restoredView.save,null,'Retained policy evidence cannot restore portal save execution authority')
  assert.equal((await h.raw(renewalPath(restoredSession),{body:{basis:restoredView.basis,confirm:'save',offer:liveOffer.save.id}})).status,409)
  assert.equal((await h.raw(renewalPath(restoredSession),{body:{basis:restoredView.basis,confirm:'cancel'}})).status,200,'Retention reapproval is never required to cancel renewal')

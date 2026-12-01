@@ -20,6 +20,19 @@ export async function signPortalSession(env: Bindings, claims: PortalClaims) {
   return `${body}.${b64url(new Uint8Array(mac))}`
 }
 
+const upgradeQuoteMessage = (session: CustomerSession, basis: string) =>
+  new TextEncoder().encode(`nectar-portal-upgrade-v1.${session.jti}.${basis}`)
+
+export async function signPortalUpgradeQuote(env: Bindings, session: CustomerSession, basis: string) {
+  const mac = await crypto.subtle.sign('HMAC', await signingKey(env), upgradeQuoteMessage(session, basis))
+  return b64url(new Uint8Array(mac))
+}
+
+export async function verifyPortalUpgradeQuote(env: Bindings, session: CustomerSession, basis: string, signature: string) {
+  return /^[A-Za-z0-9_-]{43}$/.test(signature) &&
+    await crypto.subtle.verify('HMAC', await signingKey(env), fromB64url(signature) as BufferSource, upgradeQuoteMessage(session, basis))
+}
+
 /** This is the only entrance to customer data, shared by HTML and JSON. */
 export async function customerSession(env: Bindings, request: Request): Promise<CustomerSession> {
   const url = new URL(request.url), tokens = url.searchParams.getAll('session')

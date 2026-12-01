@@ -371,6 +371,14 @@
       "commands": [
         "node tests/nectar/feature-journey.mjs chargebee-move chargebeeMoveFlow"
       ]
+    },
+    {
+      "name": "feat-nectar-2",
+      "browser": true,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs portalUpgradeFlow"
+      ]
     }
   ]
 }
