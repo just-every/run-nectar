@@ -21,7 +21,8 @@ function source(path) {
       if (ts.isIdentifier(d.name) && d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer))) functions.set(d.name.text, d.initializer)
       else if (ts.isIdentifier(d.name) && d.initializer) {
         const value = ts.isAsExpression(d.initializer) ? d.initializer.expression : d.initializer
-        if (ts.isArrayLiteralExpression(value) && value.elements.every(ts.isStringLiteral)) constants.set(d.name.text, value.elements.map(e => e.text))
+        if (ts.isStringLiteral(value)) constants.set(d.name.text, value.text)
+        else if (ts.isArrayLiteralExpression(value) && value.elements.every(ts.isStringLiteral)) constants.set(d.name.text, value.elements.map(e => e.text))
       }
     if (ts.isImportDeclaration(statement) && statement.importClause?.namedBindings && ts.isNamedImports(statement.importClause.namedBindings)) {
       const spec = statement.moduleSpecifier.text
@@ -45,12 +46,18 @@ function resolveFn(path, name) {
   return imported ? resolveFn(imported.file, imported.name) : null
 }
 
-// String-array constants (`const X = ['a', 'b'] as const`), local or imported.
+// String and string-array constants, local or imported.
 function constant(path, name) {
   const { constants, imports } = source(path)
   if (constants.has(name)) return constants.get(name)
   const imported = imports.get(name)
   return imported ? constant(imported.file, imported.name) : null
+}
+
+function fieldName(path, expression) {
+  if (ts.isStringLiteral(expression)) return expression.text
+  const value = ts.isIdentifier(expression) ? constant(path, expression.text) : null
+  return typeof value === 'string' ? value : undefined
 }
 
 function collect(path, node, fields, seen) {
@@ -65,13 +72,14 @@ function collect(path, node, fields, seen) {
       const callee = n.expression
       const own = ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === input
       if (own && KINDS.has(callee.name.text) && n.arguments[0]) {
-        const field = n.arguments[0], kind = callee.name.text
-        if (!ts.isStringLiteral(field)) fields['*'] = 'has'
-        else if (!fields[field.text] || fields[field.text] === 'has') fields[field.text] = kind
+        const field = fieldName(path, n.arguments[0]), kind = callee.name.text
+        if (field === undefined) fields['*'] = 'has'
+        else if (!fields[field] || fields[field] === 'has') fields[field] = kind
       } else if (own && callee.name.text === 'only' && n.arguments[0] && ts.isArrayLiteralExpression(n.arguments[0])) {
         for (const e of n.arguments[0].elements) {
-          const names = ts.isStringLiteral(e) ? [e.text] : ts.isSpreadElement(e) && ts.isIdentifier(e.expression) ? constant(path, e.expression.text) : null
-          if (!names) { fields['*'] = 'has'; continue }
+          const field = fieldName(path, e)
+          const names = field !== undefined ? [field] : ts.isSpreadElement(e) && ts.isIdentifier(e.expression) ? constant(path, e.expression.text) : null
+          if (!Array.isArray(names)) { fields['*'] = 'has'; continue }
           for (const name of names) if (name !== 'returnTo' && !fields[name]) fields[name] = 'has'
         }
       } else if (ts.isIdentifier(callee) && n.arguments.some(a => ts.isIdentifier(a) && a.text === input)) {

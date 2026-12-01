@@ -40,7 +40,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   const field = CHARGEBEE_CUSTOMERS_FIELD
   const file = input.has(`${field}_b64`)
     ? readCarriedFile(input, field)
-    : (await input.file(field, { maxBytes: CHARGEBEE_CUSTOMERS_BYTES }))!
+    : (await input.file(CHARGEBEE_CUSTOMERS_FIELD, { maxBytes: CHARGEBEE_CUSTOMERS_BYTES }))!
   insist(/\.csv$/i.test(file.filename), 'chargebee_customers_csv_required', 422)
   const rows = readChargebeeCustomers(file.bytes)
   rejectChargebeePaymentSecrets(rows)

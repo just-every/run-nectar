@@ -134,6 +134,18 @@ type Handler = (env: Bindings, actor: Actor, input: Input, request: Request) => 
 import { copySandboxCatalog } from './test-mode'
 import { createSandboxCustomer, advanceSandboxClock } from './test-clock'
 
+function previewMoveIn(env: Bindings, actor: Actor, input: Input) {
+  return input.has(RECURLY_ACCOUNTS_FIELD)
+    ? previewRecurlyAccounts(env, actor, input)
+    : previewImport(env, actor, input)
+}
+
+function applyMoveIn(env: Bindings, actor: Actor, input: Input) {
+  return input.has(RECURLY_ACCOUNTS_FIELD)
+    ? applyRecurlyAccounts(env, actor, input)
+    : applyImport(env, actor, input)
+}
+
 export const actions: Record<string, Handler> = {
   'sandbox.catalog.copy': copySandboxCatalog,
   'sandbox.customer.create': createSandboxCustomer,
@@ -398,8 +410,8 @@ export const actions: Record<string, Handler> = {
   'task.complete': completeTask,
   'proposal.create': propose,
   'proposal.decide': decide,
-  'import.preview': (env, actor, input) => (input.has(RECURLY_ACCOUNTS_FIELD) ? previewRecurlyAccounts : previewImport)(env, actor, input),
-  'import.apply': (env, actor, input) => (input.has(RECURLY_ACCOUNTS_FIELD) ? applyRecurlyAccounts : applyImport)(env, actor, input),
+  'import.preview': previewMoveIn,
+  'import.apply': applyMoveIn,
   'import.job': importAction,
   'subscription.adopt': adopt,
 }

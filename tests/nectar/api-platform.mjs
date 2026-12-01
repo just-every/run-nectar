@@ -44,6 +44,14 @@ export async function apiPlatformFlow(h, owner) {
   assert.equal(new Set(operations.map(o => o.operationId)).size, operations.length, 'DEV-002 operation ids are unique')
   assert.ok(operations.length >= API_DOORS.length + 80)
   assert.deepEqual(Object.keys(document.paths['/api/nectar/customer.create'].post.requestBody.content['application/json'].schema.properties).filter(k => ['external_id', 'name', 'billing_email'].includes(k)).sort(), ['billing_email', 'external_id', 'name'])
+  for (const action of ['import.preview', 'import.apply']) {
+    const { properties } = document.paths[`/api/nectar/${action}`].post.requestBody.content['application/json'].schema
+    assert.equal(properties.source.type, 'string')
+    for (const field of ['chargebee_customers', 'recurly_accounts']) {
+      assert.equal(properties[field].type, 'object', `${action} documents the ${field} upload`)
+      assert.deepEqual(properties[field].required, ['filename', 'base64'])
+    }
+  }
   for (const operation of operations.filter(o => o.requestBody)) assert.ok(operation.parameters.some(p => p.name === 'Idempotency-Key'), `${operation.operationId} documents Idempotency-Key`)
 
   // The full billing cycle through the generated client, each write sent twice.

@@ -541,7 +541,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "import.apply": {
     "*": "has",
+    "chargebee_customers": "file",
     "fingerprint": "text",
+    "recurly_accounts": "file",
     "source": "text"
   },
   "import.job": {
@@ -550,6 +552,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "import.preview": {
     "*": "has",
+    "chargebee_customers": "file",
+    "fingerprint": "has",
+    "recurly_accounts": "file",
     "source": "text"
   },
   "imported.collection.execute": {

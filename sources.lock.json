@@ -1265,7 +1265,7 @@
       "executable": false
     },
     "scripts/api-fields.mjs": {
-      "sha256": "8e3889b72ab520eb075d6825cb2504cde161ccfac2f831d5abc311a11c88e488",
+      "sha256": "d9a65ebb8598648ae7bb98e07e09c0d7169f5be89e5a7636050450e3d796113a",
       "executable": false
     },
     "scripts/build-deployment-spec.mjs": {
@@ -4457,7 +4457,7 @@
       "executable": false
     },
     "src/nectar/actions.ts": {
-      "sha256": "cadcbd3eb7cdc9f23733e91d24bf8c5d6800d3ebac3de008a45b00a416801019",
+      "sha256": "d67e1d907dab9114183c14c5e9e5b531764ea9671a975a00bd4c3960687f2c56",
       "executable": false
     },
     "src/nectar/actor.ts": {
@@ -4485,7 +4485,7 @@
       "executable": false
     },
     "src/nectar/api-fields.ts": {
-      "sha256": "a6ea8b418b76af099eee9ae8634fffc0c5acef7bb37db3ac97b69f57121d5df8",
+      "sha256": "653598e583a487fbd993b2f65cd857e965aab0d3fc6541d84efb919d662c31f6",
       "executable": false
     },
     "src/nectar/api-versions.ts": {
@@ -5129,7 +5129,7 @@
       "executable": false
     },
     "src/nectar/movein/chargebee.ts": {
-      "sha256": "e6c847f75385bc98caf02ad756729b49d9108bae6a2b8d4475551ff854e5fbbe",
+      "sha256": "1f2fa934771352653516bd71ffab7f2a5ce1fe3892f8a77acf6b828b5f09874e",
       "executable": false
     },
     "src/nectar/movein/collection-provider.ts": {
@@ -6653,7 +6653,7 @@
       "executable": false
     },
     "tests/nectar/api-platform.mjs": {
-      "sha256": "b5fec7ab22b34d5469dd64519e499c0942c10a5ccd6d5122f2d2b16383d1822f",
+      "sha256": "cd378690cd5dda4ace0c548334b7431ef30f2e3fc08d6ffc79875158cd4e63ce",
       "executable": false
     },
     "tests/nectar/assurance-detectors.mjs": {
