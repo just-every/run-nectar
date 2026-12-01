@@ -1,12 +1,17 @@
 // Resolve metadata through the same read capability and stored record ownership.
 import type { Bindings } from '../auth.server'
-import { type RecordFamily, requireRead, type Actor } from './actor'
-import { all, guard, insist, one, type Row } from './core'
+import { actorLabel, type RecordFamily, requireRead, type Actor } from './actor'
+import { all, guard, insist, one, stmt, type Row } from './core'
 
 export const METADATA_KINDS = ['customer', 'subscription', 'price', 'invoice', 'payment', 'credit-note'] as const
 export type MetadataKind = typeof METADATA_KINDS[number]
 export type Metadata = Record<string, string>
 export interface MetadataProjection { metadata: Metadata; metadata_revision: number }
+
+export function insertMetadataRevision(env: Bindings, actor: Actor, kind: MetadataKind, id: string, revision: number, json: string, at: number) {
+  return stmt(env, 'INSERT INTO nc_metadata_revisions (kind,record_id,revision,metadata_json,author_id,author,created_at) VALUES (?,?,?,?,?,?,?)',
+    kind, id, revision, json, actor.id, actorLabel(actor), at)
+}
 
 const RECORDS = {
   customer: { table: 'nc_customers', select: 'id,name AS label' },

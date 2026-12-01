@@ -1,0 +1,21 @@
+{
+  "vars": {
+    "NECTAR_CUSTOMER_FIELDS": "[{\"key\":\"billing_clinic\",\"label\":\"Billing clinic\",\"hint\":\"Use City Centre, Headingley, Chapel Allerton or Roundhay. Choose the clinic that owns the employer account.\"}]"
+  },
+  "business": {
+    "legal_name": "Brightpath Physio Ltd",
+    "address": "1 Example Court, Leeds, LS1 1AA",
+    "billing_email": "accounts@brightpath-physio.example",
+    "timezone": "Europe/London",
+    "invoice_prefix": "BP",
+    "payment_terms_days": 14,
+    "invoice_branding": {
+      "color": "#176456",
+      "footer": "Thank you for choosing Brightpath Physio. For invoice queries, quote your invoice number when contacting our accounts team."
+    }
+  },
+  "portal": {
+    "brand_name": "Brightpath Physio",
+    "brand_color": "#176456"
+  }
+}

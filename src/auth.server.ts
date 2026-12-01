@@ -52,6 +52,8 @@ export interface Bindings {
  MAIL_API_KEY?: string
  MAIL_RELAY_URL?: string
  MAIL_ACCOUNT_ID?: string
+ /** Optional customer metadata columns declared as a JSON string. */
+ NECTAR_CUSTOMER_FIELDS?: string
 }
 
 export const runtimeBindings = (env: Bindings): Bindings => env.RER_DEV_ORIGIN && env.AUTH_LOCAL === 'true' ? { ...env, AUTH_ORIGIN: env.RER_DEV_ORIGIN } : env

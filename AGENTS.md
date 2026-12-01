@@ -104,6 +104,11 @@ server-rendered pages. Owner/operator auth, D1 and the local outbox come from
 the foundation. Preserve billing behavior and existing records when adapting
 the edition.
 
+For business adaptations, start with [ADAPTING.md](ADAPTING.md) and use the
+existing billing settings before editing rules. The Brightpath example under
+`examples/brightpath-physio/` is opt-in. Keep business-specific data out of the
+seed's default settings.
+
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct
 transport calls; route guards alone are insufficient. Use server-only modules

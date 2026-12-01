@@ -39,7 +39,8 @@
         "MAIL_PROVIDER",
         "MAIL_FROM",
         "MAIL_RELAY_URL",
-        "MAIL_ACCOUNT_ID"
+        "MAIL_ACCOUNT_ID",
+        "NECTAR_CUSTOMER_FIELDS"
       ],
       "secretNames": [
         "SESSION_SECRET",

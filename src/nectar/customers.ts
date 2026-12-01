@@ -4,6 +4,8 @@ import type { Bindings } from '../auth.server'
 import { canRead, requireRead, actorLabel, requireCapability, type Actor } from './actor'
 import { all, commit, guard, insist, newId, now, one, stmt } from './core'
 import { withMetadata } from './metadata'
+import { insertMetadataRevision } from './metadata-records'
+import { initialCustomerMetadata } from './customer-fields'
 import { metadataFilter,metadataPredicate } from './metadata-query'
 import type { Input } from './input'
 import { languageInput } from './locale'
@@ -57,10 +59,15 @@ export async function createCustomer(env: Bindings, actor: Actor, input: Input) 
   insist(!await one(env, 'SELECT 1 FROM nc_customers WHERE external_id = ?', externalId), 'external_id_in_use', 409)
   const settings = invoiceSettingsInput(input)
   const currency = billingCurrency(input.text('currency', { max: 3, optional: true }))
+  const metadata = initialCustomerMetadata(env, input)
   const id = newId()
-  await commit(env, [stmt(env, "INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, language, currency, invoice_settings_json, origin, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?)",
-    id, externalId, name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', language, currency, settings, newId(), now(), now())],
-  { actor: actorLabel(actor), action: 'customer.create', subject: id, detail: { externalId, name, language, currency } })
+  const at = now()
+  const statements = [stmt(env, "INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, language, currency, invoice_settings_json, origin, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?)",
+    id, externalId, name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', language, currency, settings, newId(), at, at)]
+  if (Object.keys(metadata).length) {
+    statements.push(insertMetadataRevision(env, actor, 'customer', id, 1, JSON.stringify(metadata), at))
+  }
+  await commit(env, statements, { actor: actorLabel(actor), action: 'customer.create', subject: id, detail: { externalId, name, language, currency } })
   return { id, external_id: externalId }
 }
 

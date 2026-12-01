@@ -20,6 +20,7 @@ import type { Bindings } from '../../auth.server'
 import { metadataLink } from './metadata'
 import { canRead, can, type Actor } from '../actor'
 import { all } from '../core'
+import { customerFieldInputName, customerFields, customerFieldValue } from '../customer-fields'
 import { customers } from '../customers'
 import { languages } from '../locale'
 import { addDays, formatDate, formatPeriod } from '../dates'
@@ -42,12 +43,17 @@ const subscriptionState = (s: Record<string, any>, today: string) => s.billing_m
 
 export async function customersPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await customers(env, actor,url)
+  const fields = customerFields(env)
   const create = can(actor, 'records') ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
     ${field('Customer ID', 'external_id', { hint: 'The id your CRM or previous biller uses; usage files refer to customers by it.' })}${field('Name', 'name')}
     ${select('Billing currency','currency',['USD','CAD','EUR','GBP'].map(value=>({value,label:value})),'USD')}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
+    ${fields.map(({ key, label, hint }) => field(label, customerFieldInputName(key), { required: false, hint }))}
     ${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
+  const headers = ['Customer', 'Customer ID', 'Billing email', ...fields.map(f => f.label), 'Subscriptions$', 'Source']
+  const values = rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, r.billing_email || '—',
+    ...fields.map(f => customerFieldValue(r.metadata, f.key) || '—'), r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar'])
   return page('Customers', actor, h`<h1>Customers</h1>
-    <section class="card">${table(['Customer', 'Customer ID', 'Billing email', 'Subscriptions$', 'Source'], rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, r.billing_email || '—', r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar']), { empty: url.searchParams.get('search')?.trim() ? 'No customers match this search.' : 'No customers yet. Add one below, or move in from Stripe under More.', lead: true })}</section>${create}`, { current: '/app/customers', url })
+    <section class="card">${table(headers, values, { empty: url.searchParams.get('search')?.trim() ? 'No customers match this search.' : 'No customers yet. Add one below, or move in from Stripe under More.', lead: true })}</section>${create}`, { current: '/app/customers', url })
 }
 
 export async function customerPage(env: Bindings, actor: Actor, id: string, url: URL) {
@@ -74,6 +80,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
   return page(c.name, actor, h`<p class="crumbs"><a href="/app/customers">Customers</a></p><h1>${c.name}</h1><p>Billing currency: ${c.currency??'USD'}.</p>${canRead(actor,'payments')&&canRead(actor,'invoices')?h`<p><a href="/app/prepaid/refunds?customer=${c.id}">Prepaid refund requests</a></p>`:''}<p>${metadataLink('customer',c.id)}</p>
     <section class="card summary"><dl class="figures">
       <div><dt>Customer ID</dt><dd>${c.external_id}</dd></div><div class="wide"><dt>Billing email</dt><dd>${addresses(c.billing_email || '—')}</dd></div>
+      ${customerFields(env).map(({ key, label }) => h`<div><dt>${label}</dt><dd>${customerFieldValue(c.metadata, key) || '—'}</dd></div>`)}
       ${invoices?h`<div><dt>${hasHistory?'Nectar invoiced':'Invoiced'}</dt><dd>${cents(ledger.invoicedCents)}</dd></div><div><dt>${hasHistory?'Nectar credited':'Credited'}</dt><dd>${cents(ledger.creditedCents)}</dd></div><div><dt>${hasHistory?'Paid on Nectar invoices':'Paid'}</dt><dd>${cents(ledger.paidCents)}</dd></div>
       <div><dt>${hasHistory?'Owed on Nectar invoices':'Owed now'}</dt><dd>${cents(ledger.balanceCents)}</dd></div>${payments?h`<div><dt>Unallocated payments</dt><dd>${cents(ledger.unallocatedCents)}</dd></div>`:''}`:''}
       <div><dt>Tax</dt><dd>${c.tax_exempt ? `Exempt (${c.tax_exempt_ref})` : 'Taxable'}</dd></div><div><dt>Customer language</dt><dd>${languageName(c.language)}</dd></div></dl>

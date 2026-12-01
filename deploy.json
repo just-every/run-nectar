@@ -17,6 +17,7 @@
   ],
   "vars": {
     "AUTH_LOCAL": "false",
+    "NECTAR_CUSTOMER_FIELDS": "[]",
     "MAIL_PROVIDER": "resend",
     "MAIL_RELAY_URL": ""
   },

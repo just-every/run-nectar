@@ -1,9 +1,9 @@
 // Append-only replacements: metadata never enters money rows or rating inputs.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
-import { all, commit, guard, insist, now, stmt } from './core'
+import { all, commit, guard, insist, now } from './core'
 import type { Input } from './input'
-import { metadataRecord, metadataRecordGuard, type Metadata } from './metadata-records'
+import { insertMetadataRevision, metadataRecord, metadataRecordGuard, type Metadata } from './metadata-records'
 
 export { metadataFor, withMetadata } from './metadata-records'
 
@@ -31,8 +31,7 @@ export async function writeMetadata(env: Bindings, actor: Actor, input: Input) {
   await commit(env, [
     metadataRecordGuard(env, target.kind, target.id),
     guard(env, 'stale', '(SELECT COALESCE(MAX(revision),0) FROM nc_metadata_revisions WHERE kind=? AND record_id=?)=?', target.kind, target.id, revision),
-    stmt(env, 'INSERT INTO nc_metadata_revisions (kind,record_id,revision,metadata_json,author_id,author,created_at) VALUES (?,?,?,?,?,?,?)',
-      target.kind, target.id, revision + 1, json, actor.id, by, at),
+    insertMetadataRevision(env, actor, target.kind, target.id, revision + 1, json, at),
   ], { actor: by, action: 'metadata.replace', subject: target.id, detail: { kind: target.kind, revision: revision + 1, metadata: JSON.parse(json) } })
   return { ...target, revision: revision + 1, metadata: JSON.parse(json) as Metadata }
 }

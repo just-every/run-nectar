@@ -61,6 +61,16 @@ or acquisition fails, the command reports a repair invocation in this form:
 `npm exec --yes --package=node@VERSION -- node SCRIPT VERB --cwd PROJECT`.
 Help, check, describe, doctor and stop do not select or acquire Node.
 
+If the Node release download fails and npm can reach its registry, install
+the exact runtime into a user-local directory and put it on this shell's PATH.
+That keeps `rer dev` and its nested setup on the same Node:
+
+```sh
+npm install --prefix "$HOME/.rer/node/manual-22.20.0" --no-save node@22.20.0
+export PATH="$HOME/.rer/node/manual-22.20.0/node_modules/.bin:$PATH"
+rer dev
+```
+
 If RER reports that its pnpm download failed and npm can reach the package
 registry, use the recovery command printed by RER. For the current pin:
 
@@ -115,9 +125,10 @@ rer describe
 ```
 
 `rer verify` runs the full push and nightly verification plan. It includes
-the hosted production build and Chromium hydration checks. Run
-`rer exec playwright install chromium` once on a new machine after installing
-dependencies. See [VERIFY-WORKFLOW.md](VERIFY-WORKFLOW.md) for individual shards.
+the hosted production build and Chromium hydration checks. RER installs its
+browser on first use. To install it explicitly after installing dependencies,
+run `pnpm exec playwright install chromium` with the pinned pnpm on PATH.
+See [VERIFY-WORKFLOW.md](VERIFY-WORKFLOW.md) for individual shards.
 
 Reset is destructive local cleanup. Import requires an empty destination and
 explicit confirmation. Use `rer describe` to inspect the
@@ -149,6 +160,12 @@ hosted acceptance. See `OPERATIONS.md`, `SEED-COMMAND-CONTRACT.md` and
 `RUN-LOCALLY.md`.
 
 MIT licensed.
+
+## Adapt it to a business
+
+[Adapt Nectar](ADAPTING.md) walks through customer-facing branding, customer
+fields and billing defaults. [Brightpath Physio](examples/brightpath-physio/README.md)
+is a worked example for a four-clinic business.
 
 ### Connect a company agent
 

@@ -855,6 +855,7 @@
   "durableObjects": [],
   "durableObjectMigrations": [],
   "publicVariables": {
+    "NECTAR_CUSTOMER_FIELDS": "[]",
     "AUTH_LOCAL": "false",
     "AUTH_ORIGIN": "",
     "MAIL_PROVIDER": "resend",

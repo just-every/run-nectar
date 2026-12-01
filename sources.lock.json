@@ -193,7 +193,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "4fb4e05e979e516420b88591a1a9b13593df8024949d0d100018459a0f12a193",
+      "sha256": "92126db76f48f2e1cbfb511b10f43a12bb3d995d45b8a9462d12df5db467d101",
       "executable": false
     },
     "API.md": {
@@ -225,7 +225,7 @@
       "executable": false
     },
     "deploy.json": {
-      "sha256": "98548d24c1841555caa8d717202192796bb8746332e01d11c9df98e6ce34af7d",
+      "sha256": "2916b03ea808175e130fc6f111ddefdf9261ee21dc979ded4ba291cdbfd11c6e",
       "executable": false
     },
     "docs/agents-and-access.md": {
@@ -397,7 +397,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "ba376b0f2c53decf390919f1bbb0f8f499241926fd7d6fb7f1dafff728acb7fe",
+      "sha256": "0a40f4ee2b37a1bc76cbc9027421541223e1bc58e85b1f2633e65f49c40cb7da",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -977,7 +977,7 @@
       "executable": false
     },
     "packaging.json": {
-      "sha256": "ac390a30c41c5d195d9fcc14997657e4b8a003d95f96f7cc1eecc69cf9b4f66d",
+      "sha256": "33f06f280c7103720e3776e68343c9bd254e8bd72d1ac9c1af9955d0ba8f9fce",
       "executable": false
     },
     "pnpm-lock.yaml": {
@@ -1125,7 +1125,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "abb7ff924367548dbedf102a55761cfdb44f805aa0f433acd9f343599e401460",
+      "sha256": "b6b51a74465d03976880383fa3892bf92380c4f57c4833eafaab9a6479a7406e",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1953,7 +1953,7 @@
       "executable": false
     },
     "src/auth.server.ts": {
-      "sha256": "beccc43bdcb577c58db5030adda77a057a12c16301351ac7c6dd17b6c7c259b0",
+      "sha256": "6bb2942094ac9c48f10ca013dd4f621a893d0ef6e857350f6afe5b42b625da3d",
       "executable": false
     },
     "src/base/contract-filter.ts": {
@@ -4609,7 +4609,7 @@
       "executable": false
     },
     "src/nectar/customers.ts": {
-      "sha256": "5b35587205702f3ca349f426d96a94af6e32332bab4bab6d5d97328b3a0a6be4",
+      "sha256": "c4766a3bb1fcbb28228d53f428f9e00ba36254eb206d620a301db0dd3ede4d5c",
       "executable": false
     },
     "src/nectar/dates.ts": {
@@ -4701,7 +4701,7 @@
       "executable": false
     },
     "src/nectar/exports.ts": {
-      "sha256": "1b95efd96ef29f248e5e167e3d490419e5ff60630dafdf0710d73d9cb0efa63a",
+      "sha256": "8a547d79e6e1e4b172515124df6a119eceb48df2f4ddf84f254da792a7437ef3",
       "executable": false
     },
     "src/nectar/feature-policy.ts": {
@@ -4937,11 +4937,11 @@
       "executable": false
     },
     "src/nectar/metadata-records.ts": {
-      "sha256": "ccc2d5a929dc0fab999a28d78c4935ad92e6e9725f5a01f7710bae3f6e3e2325",
+      "sha256": "4638428da802bb7f3a88b436c0646cc7ef19b02a9516e009aaa22d50d9dd3e36",
       "executable": false
     },
     "src/nectar/metadata.ts": {
-      "sha256": "cd5831514dba569814c7db46b2752cf1e7055c784fa04940183496f990e1832a",
+      "sha256": "a2458065221538e4fc5ae390b9ad5959ed7ce46105456def7013c88534bf2529",
       "executable": false
     },
     "src/nectar/meter-definitions.ts": {
@@ -5865,7 +5865,7 @@
       "executable": false
     },
     "src/nectar/ui/customers.ts": {
-      "sha256": "02dd317910c8370b536418a187667ae4f8fd2f8d92a5ef787eb71cc6a718a11a",
+      "sha256": "46e9ff9086ea6bdba6504925b0a7ecde06856e262d2acef28dc5ae48364717fb",
       "executable": false
     },
     "src/nectar/ui/dunning.ts": {
@@ -5885,7 +5885,7 @@
       "executable": false
     },
     "src/nectar/ui/home.ts": {
-      "sha256": "d697e592cd0b6ee31daf3ac5690020f4e05abbb785fde4948f2e8dffac793e47",
+      "sha256": "cf2a5c6a7ada3b1c7e612f4b01546d27478fdfaf2faa5c6895b5560b06577c52",
       "executable": false
     },
     "src/nectar/ui/html.ts": {
@@ -7265,7 +7265,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "dbf476c62f2e2ce10c2fecedf34b00faa0efbd94098636b0220eb2af1085d80c",
+      "sha256": "31a703fb36f55454967e3551f045305679a162da53648ce6ad0459a17d52b3c1",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
@@ -7277,7 +7277,7 @@
       "executable": false
     },
     "wrangler.jsonc": {
-      "sha256": "4cfe00e146680eeb55e08d97e93ac62433ef057ca4729138b7f781e893dc195d",
+      "sha256": "8358998cbcb7cdcae8f87cf748c6fb595249094cb0953c66f3ea124938356cbc",
       "executable": false
     }
   }
