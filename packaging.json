@@ -50,6 +50,7 @@
       "optionalSecretNames": [
         "MAIL_API_KEY",
         "STRIPE_BILLING_SECRET",
+        "NECTAR_RECEIVABLES_S3",
         "QUICKBOOKS_ACCESS_TOKEN",
         "QUICKBOOKS_ENVIRONMENT",
         "QUICKBOOKS_COMPANY_ID",
@@ -59,6 +60,7 @@
       "recovery": "Export domain data and retain private configuration. Restore into fresh empty resources, establish the owner and compare a fresh export before routing traffic. Preserve applied migration history.",
       "providerEffects": [
         "outbound-mail",
+        "outbound-receivables-export",
         "outbound-webhooks"
       ],
       "mail": {

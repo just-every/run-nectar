@@ -30,6 +30,7 @@ import { renewalPublic } from './nectar/renewal-public'
 import { deliverPendingCorrectionMail } from './nectar/credit-correction-mail'
 import { deliverPendingDraftCorrectionMail } from './nectar/draft-correction-mail'
 import { sendScheduledReports } from './nectar/report-mail'
+import { runReceivablesExport } from './nectar/receivables-export'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
 import start from '@tanstack/react-start/server-entry'
@@ -78,6 +79,7 @@ export default withDemo({
         { name: 'certificate-reminders', run: () => sendCertificateReminders(env, controller.scheduledTime) },
         { name: 'alerts', run: () => deliverPendingAlerts(runtimeBindings(env)) },
         { name: 'scheduled-reports', run: () => sendScheduledReports(runtimeBindings(env),controller.scheduledTime) },
+        { name: 'receivables-export', run: () => runReceivablesExport(runtimeBindings(env),controller.scheduledTime) },
         { name: 'correction-mail', run: () => deliverPendingCorrectionMail(runtimeBindings(env)) },
         { name: 'usage-correction-mail', run: () => deliverPendingUsageCorrectionMail(runtimeBindings(env)) },
         { name: 'draft-correction-mail', run: () => deliverPendingDraftCorrectionMail(runtimeBindings(env)) },

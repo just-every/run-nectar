@@ -846,6 +846,12 @@
       "name": "core-0135_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0136_receivables_exports.sql",
+      "sha256": "4d356d04de79f0979df1d2ccc2b260d6d088a814ad115056b16b558f5deb1e70",
+      "sql": "CREATE TABLE nc_receivables_export_schedule (\n  singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),\n  day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 28),\n  revision TEXT NOT NULL\n);\n\nCREATE TABLE nc_receivables_export_runs (\n  period TEXT PRIMARY KEY NOT NULL,\n  id TEXT NOT NULL UNIQUE,\n  status TEXT NOT NULL CHECK(status IN ('running','published','failed','paused')),\n  attempts INTEGER NOT NULL CHECK(attempts>0),\n  started_at INTEGER NOT NULL,\n  finished_at INTEGER,\n  destination_id TEXT,\n  object_key TEXT,\n  as_of TEXT,\n  error_code TEXT\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
@@ -871,6 +877,7 @@
   "optionalSecretNames": [
     "MAIL_API_KEY",
     "STRIPE_BILLING_SECRET",
+    "NECTAR_RECEIVABLES_S3",
     "QUICKBOOKS_ACCESS_TOKEN",
     "QUICKBOOKS_ENVIRONMENT",
     "QUICKBOOKS_COMPANY_ID",
@@ -885,6 +892,7 @@
   "recovery": "Export domain data and retain private configuration. Restore into fresh empty resources, establish the owner and compare a fresh export before routing traffic. Preserve applied migration history.",
   "providerEffects": [
     "outbound-mail",
+    "outbound-receivables-export",
     "outbound-webhooks"
   ],
   "surfaces": {

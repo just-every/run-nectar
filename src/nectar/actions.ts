@@ -83,6 +83,7 @@ import { prepareRetentionPolicy,decideRetentionPolicy } from './retention-policy
 import { prepareTerm,decideTerm,issueCancellationLink } from './renewal-terms'
 import { prepareInvoiceCredit } from './credit-correction'
 import { setReportSchedule } from './report-schedules'
+import { setReceivablesExport } from './receivables-export'
 import { confirmTotp, passkeyOptions, registerPasskey, removeFactor, resetFactors, setPolicy, startTotp, verifyFactor, verifyPasskey } from './mfa'
 import { resolveSetup } from './setup-resolution'
 // Every state change in Nectar, by name. The same handler serves the HTML form
@@ -257,6 +258,7 @@ export const actions: Record<string, Handler> = {
   'imported.collection.reconcile':reconcileImportedCollection,
   'imported.collection.finalize':finalizeImportedCollection,
   'report.schedule':setReportSchedule,
+  'receivables.export.schedule':setReceivablesExport,
   'setup.resolve':resolveSetup,
   'meter.prepare':prepareMetric,
   'meter.preview':previewMetric,

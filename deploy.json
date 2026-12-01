@@ -63,6 +63,11 @@
       "optional": true
     },
     {
+      "binding": "NECTAR_RECEIVABLES_S3",
+      "environment": "NECTAR_RECEIVABLES_S3",
+      "optional": true
+    },
+    {
       "binding": "QUICKBOOKS_ACCESS_TOKEN",
       "environment": "QUICKBOOKS_ACCESS_TOKEN",
       "optional": true

@@ -12,7 +12,7 @@ import { httpListener } from './http-listener.mjs'
 const wrangler = createRequire(import.meta.url)('wrangler')
 const { Miniflare, convertV4MiniflareOptions } = createRequire(createRequire(import.meta.url).resolve('wrangler'))('miniflare')
 
-export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, webhookFetch, persistence, databaseId='nectar', applyMigrations=true, settings={} } = {}) {
+export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, webhookFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, settings={} } = {}) {
   assert.ok(!wallTime || localTime===undefined&&!('NECTAR_LOCAL_TIME' in settings),'Wall-time journeys refuse a simulated clock')
   const secret = () => randomBytes(32).toString('base64url')
   const vars = { AUTH_LOCAL: 'true', OWNER_EMAIL: 'owner@example.test', SESSION_SECRET: secret(), SETUP_TOKEN: secret(), MFA_KEY: secret(), PORTAL_KEY: secret(), MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-resend-key', MAIL_FROM: 'auth@example.test' }
@@ -31,6 +31,14 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
   const mails = [], mailResponses = []
   let nativeMailFetch=null
   const outboundService = async request => {
+    if (bucketOrigin && new URL(request.url).origin === bucketOrigin) {
+      const headers = Object.fromEntries([...request.headers].filter(([name]) =>
+        name.startsWith('x-amz-') || ['authorization', 'content-type', 'if-none-match'].includes(name)))
+      return await fetch(request.url, {
+        method: request.method, headers, redirect: 'manual',
+        ...(request.method === 'PUT' ? { body: await request.arrayBuffer() } : {}),
+      })
+    }
     if(nativeMailFetch&&new URL(request.url).hostname==='api.sendgrid.com')return nativeMailFetch(request)
     if (new URL(request.url).hostname==='receiver.nectar-app.com'&&webhookFetch)return webhookFetch(request)
     if (new URL(request.url).hostname==='api.stripe.com'&&stripeFetch)return stripeFetch(request)
