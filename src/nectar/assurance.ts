@@ -298,7 +298,10 @@ export async function rampCatchUpPlan(env: Bindings, id: string) {
   const description = customerText(customer.language, currency).t('correction.ramp.line')
   const charge = { customer: customer.id, subscription: subscription.id, amountCents, currency, taxable: !!price.taxable, effectiveDate, description }
   const noticeDrafts = [rampCorrectionNotice(customer, proof, charge)]
-  const correctionState = await fingerprint({ proof: proof.basis, pendingCents, customer, subscription: subscription.revision, charge, noticeDrafts })
+  // Keep existing proposals reviewable when their quote and eligibility still hold.
+  const subscriptionBasis = { id: subscription.id, start_date: subscription.start_date, cutover_start: subscription.cutover_start,
+    end_date: subscription.end_date, revision: subscription.revision }
+  const correctionState = await fingerprint({ proof: proof.basis, pendingCents, customer, subscription: subscriptionBasis, charge, noticeDrafts })
   return {
     normalized: { ramp_catchup: true, case: id, customer: customer.id, subscription: subscription.id, noticeDrafts },
     impact: { rampCatchUp: {

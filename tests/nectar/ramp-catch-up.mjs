@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { canonicalJson } from '@runeditrun/rer/modules/portability'
 import { publishPrice } from './price-helper.mjs'
 
 export async function rampCatchUpFlow(h, owner) {
@@ -94,6 +96,14 @@ export async function rampCatchUpFlow(h, owner) {
   assert.match(notice.subject, /Corrección única/)
   assert.match(notice.body, /USD\s+1,161\.29/)
   assert.ok(notice.body.includes(original.number), 'the wording cites the underbilled invoice')
+  const { id: customerId, billing_email, language, currency, revision } = await api('customers/' + customer)
+  const { id: subscriptionId, start_date, cutover_start, end_date, revision: subscriptionRevision } = sub
+  const { amountCents, taxable, effectiveDate, description } = preview
+  const originalBasis = canonicalJson({ proof: examined.evidence.basis, pendingCents: 0,
+    customer: { id: customerId, billing_email, language, currency, revision },
+    subscription: { id: subscriptionId, start_date, cutover_start, end_date, revision: subscriptionRevision },
+    charge: { customer, subscription, amountCents, currency, taxable, effectiveDate, description }, noticeDrafts: [notice] })
+  assert.equal(proposal.basis.correctionState, createHash('sha256').update(originalBasis).digest('hex'), 'an unchanged quote keeps its original approval fingerprint')
   const review = await h.page(path.pathname, finance)
   assert.match(review, /One-time charge preview/)
   assert.match(review, /Approve catch-up and queue email/)
