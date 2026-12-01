@@ -11,6 +11,7 @@ import { ADDRESS_COUNTRIES, US_STATES, business, taxReady } from '../business'
 import { BILLING_CURRENCIES } from '../currency'
 import { all, one, parseJson } from '../core'
 import { money } from '../decimal'
+import { canScheduleReceivablesExport } from '../receivables-export'
 import { audit } from '../views'
 import { MORE, check, checks, details, emptyState, field, form, h, marker, hidden, page, select, table, tag, when } from './html'
 import { policySection } from './policies'
@@ -53,7 +54,10 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
 }
 
 export async function morePage(env: Bindings, actor: Actor, url: URL) {
-  return page('More', actor, h`<h1>More</h1><ul class="more">${MORE.filter(item => item.show(actor)).map(item => h`<li><a href="${item.href}">${item.label}</a><p>${item.about}</p></li>`)}</ul>${await notificationSection(env,actor)}`, { current: '/app/more', url })
+  return page('More', actor, h`<h1>More</h1><ul class="more">
+    ${MORE.filter(item => item.show(actor)).map(item => h`<li><a href="${item.href}">${item.label}</a><p>${item.about}</p></li>`)}
+    ${canScheduleReceivablesExport(actor) ? h`<li><a href="/app/receivables-export">Scheduled receivables export</a><p>Publish monthly snapshots to the installation’s S3-compatible bucket.</p></li>` : ''}
+  </ul>${await notificationSection(env,actor)}`, { current: '/app/more', url })
 }
 
 const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu', 'Australia/Brisbane', 'Australia/Sydney', 'Australia/Melbourne', 'Australia/Hobart', 'Australia/Adelaide', 'Australia/Darwin', 'Australia/Perth', 'UTC']

@@ -33,6 +33,7 @@ import { retentionPage } from './retention'
 import { h,page } from './html'
 import { issueCancellationLink } from '../renewal-terms'
 import { reportSchedulePage,reportDeliveryPage } from './report-schedules'
+import { receivablesExportPage } from './receivables-export'
 import { reportDeliveryCsv } from '../report-schedules'
 import { reportCsv } from '../report-csv'
 import { setupSourceDownload } from '../setup-download'
@@ -96,6 +97,7 @@ export const pages: Record<string, Page> = {
   billingAnswers:(env,actor,_r,url)=>billingAnswersPage(env,actor,url),
   retention:(env,actor,_r,url)=>retentionPage(env,actor,url),
   reportSchedule:(env,actor,_r,url)=>reportSchedulePage(env,actor,url),
+  receivablesExport:(env,actor,_r,url)=>receivablesExportPage(env,actor,url),
   reportDelivery:(env,actor,_r,url,id)=>reportDeliveryPage(env,actor,id,url),
   reportDeliveryCsv:(env,actor,_r,_url,id)=>reportDeliveryCsv(env,actor,id),
   reportCsv:(env,actor,_r,url,id)=>reportCsv(env,actor,id,url),

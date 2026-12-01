@@ -1080,6 +1080,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "recipient": "text",
     "subject": "text"
   },
+  "receivables.export.schedule": {
+    "day": "integer",
+    "enabled": "flag"
+  },
   "reminder.approve": {
     "body": "text",
     "notice": "text",

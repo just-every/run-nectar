@@ -355,6 +355,14 @@
       "commands": [
         "node tests/nectar/feature-journey.mjs ramp-catch-up rampCatchUpFlow"
       ]
+    },
+    {
+      "name": "feat3-nectar-3",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/receivables-export.mjs"
+      ]
     }
   ]
 }

@@ -1,7 +1,7 @@
 ## Nectar implementation claims
 
 Generated from [CONTRACT.md](https://github.com/just-every/run-nectar/blob/main/CONTRACT.md). A partial or missing clause retains the work named in its Gap.
-Status: **132 clauses: 62 done, 47 partial, 23 missing.**
+Status: **132 clauses: 62 done, 48 partial, 22 missing.**
 
 | Clause | Title | Status | Present proof | Gap |
 | --- | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ Status: **132 clauses: 62 done, 47 partial, 23 missing.**
 | RPT-001 | SaaS metrics | partial | `src/nectar/reports.ts`; `tests/nectar/reports.mjs` | A billed monthly recurring revenue snapshot drills to issued lines. Normalized MRR and ARR, movements, historical move-in metrics, churn, retention, cohorts and segmentation remain absent. |
 | RPT-002 | Financial reports | done | `src/nectar/reports.ts`; `src/nectar/financial-reports.ts`; `src/nectar/report-mail.ts`; `tests/nectar/financial-reports.mjs`; `tests/nectar/usage-replay.mjs` — usageDispositionFlow exact attributed tax/AR/carried-liability source and CSV and scheduled parity | Current-record reports, matching scoped CSVs, exact source and aging evidence and self-opted monthly frozen delivery proven; future settlement and refund, net tax, balance and imported-history duties retained by INV-005/PAY-004/INV-006/CAT-004/MOVE-007. |
 | RPT-003 | Drill-through from every figure | done | `src/nectar/reports.ts`; `src/nectar/report-lines.ts`; `src/nectar/ui/reports.ts`; `tests/nectar/reports.mjs` — RPT-003 named public-door journey |  |
-| RPT-004 | Warehouse and BI export | missing |  | No warehouse sync. |
+| RPT-004 | Warehouse and BI export | partial | `src/nectar/receivables-export.ts`; `src/nectar/receivables-export-s3.ts`; `docs/receivables-export.md`; `tests/nectar/receivables-export.mjs` — finance form, daily Worker handler and signed local S3-compatible bucket; conditional replay and interrupted outcome after a real Worker restart; exact schedule audit and refusal before outbound I and O when audit storage fails; separate installation collision refusal, billing entity attribution and independent native aging parity. | General record sync, moved-in source parity, Snowflake and BigQuery delivery, and warehouse MRR parity remain open. |
 | CRM-001 | Closed-won deals become subscriptions | missing |  | No Orbit, Salesforce or HubSpot connection. |
 | CRM-002 | Signed order forms and contracts as inputs | partial | `src/nectar/proposals.ts`; `tests/nectar/flows.mjs` | An agent can propose contract terms quoting a signed agreement (NEC-14); no document intake from Inkwell, Docusign, PandaDoc, Platter or Locket. |
 | INT-001 | Chat alerts and approvals | missing |  | No Slack or Nook messages. |

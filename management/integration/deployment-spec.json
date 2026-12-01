@@ -882,6 +882,12 @@
       "name": "core-0141_invoice_preview_erasure.sql",
       "sha256": "ebdc969aee832443c75e4465a99dfe3493966c0d853c2ce0d8198de522b6d283",
       "sql": "-- Preserve existing estimates and give erasure a stable key for every entry.\nCREATE TABLE nc_invoice_automation_preview_entries_keyed (\n  preview_id TEXT NOT NULL REFERENCES nc_invoice_automation_previews(id) ON DELETE CASCADE,\n  entry_no INTEGER NOT NULL,\n  customer_id TEXT NOT NULL REFERENCES nc_customers(id) ON DELETE CASCADE,\n  period_start TEXT NOT NULL,\n  period_end TEXT NOT NULL,\n  total_cents INTEGER NOT NULL,\n  currency TEXT NOT NULL,\n  exceptions_json TEXT NOT NULL,\n  PRIMARY KEY (preview_id, entry_no)\n);\n\nINSERT INTO nc_invoice_automation_preview_entries_keyed\n  (preview_id, entry_no, customer_id, period_start, period_end, total_cents, currency, exceptions_json)\nSELECT e.preview_id, ROW_NUMBER() OVER (PARTITION BY e.preview_id ORDER BY e.rowid), e.customer_id,\n  e.period_start, e.period_end, e.total_cents, e.currency, e.exceptions_json\nFROM nc_invoice_automation_preview_entries e\nJOIN nc_customers c ON c.id = e.customer_id AND c.erased_at IS NULL;\n\nDROP TABLE nc_invoice_automation_preview_entries;\nALTER TABLE nc_invoice_automation_preview_entries_keyed RENAME TO nc_invoice_automation_preview_entries;\nCREATE INDEX nc_invoice_automation_preview_entries_customer ON nc_invoice_automation_preview_entries(customer_id);\n\nCREATE TRIGGER nc_privacy_owned_nc_invoice_automation_preview_entries_insert\nBEFORE INSERT ON nc_invoice_automation_preview_entries\nWHEN EXISTS(SELECT 1 FROM nc_customers WHERE id=NEW.customer_id AND erased_at IS NOT NULL)\nBEGIN SELECT RAISE(ABORT,'nectar_guard_customer_erased'); END;\n\nCREATE TRIGGER nc_privacy_generation_nc_invoice_automation_preview_entries_insert\nAFTER INSERT ON nc_invoice_automation_preview_entries\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_privacy_generation_nc_invoice_automation_preview_entries_delete\nAFTER DELETE ON nc_invoice_automation_preview_entries\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0142_receivables_exports.sql",
+      "sha256": "4d356d04de79f0979df1d2ccc2b260d6d088a814ad115056b16b558f5deb1e70",
+      "sql": "CREATE TABLE nc_receivables_export_schedule (\n  singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),\n  day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 28),\n  revision TEXT NOT NULL\n);\n\nCREATE TABLE nc_receivables_export_runs (\n  period TEXT PRIMARY KEY NOT NULL,\n  id TEXT NOT NULL UNIQUE,\n  status TEXT NOT NULL CHECK(status IN ('running','published','failed','paused')),\n  attempts INTEGER NOT NULL CHECK(attempts>0),\n  started_at INTEGER NOT NULL,\n  finished_at INTEGER,\n  destination_id TEXT,\n  object_key TEXT,\n  as_of TEXT,\n  error_code TEXT\n);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
@@ -907,6 +913,7 @@
   "optionalSecretNames": [
     "MAIL_API_KEY",
     "STRIPE_BILLING_SECRET",
+    "NECTAR_RECEIVABLES_S3",
     "QUICKBOOKS_ACCESS_TOKEN",
     "QUICKBOOKS_ENVIRONMENT",
     "QUICKBOOKS_COMPANY_ID",
@@ -921,6 +928,7 @@
   "recovery": "Export domain data and retain private configuration. Restore into fresh empty resources, establish the owner and compare a fresh export before routing traffic. Preserve applied migration history.",
   "providerEffects": [
     "outbound-mail",
+    "outbound-receivables-export",
     "outbound-webhooks"
   ],
   "surfaces": {
