@@ -46,6 +46,7 @@ export async function rampCatchUpFlow(h, owner) {
   const decide = (proposal, decision = 'approved', status = 200) => h.api('proposal.decide', finance, { proposal, decision }, status)
   const detail = id => api('proposals/' + id)
   const charges = async (id = customer) => (await api('customers/' + id)).charges
+  const mailCountBefore = h.mails.length
   const customerMail = () => h.mails.filter(mail => [mail.to].flat().some(address => address === contact || address === 'new-' + contact))
 
   await h.api('proposal.create', agent, { ...request, assurance_case: undefined }, 400)
@@ -56,7 +57,7 @@ export async function rampCatchUpFlow(h, owner) {
   await decide(rejected.id, 'approved', 409)
   assert.deepEqual((await detail(rejected.id)).customerMessages, [])
   assert.deepEqual(await charges(), [])
-  assert.equal(customerMail().length, 0)
+  assert.equal(h.mails.length, mailCountBefore)
 
   const billing = await api('customers/' + customer)
   await api('customer.update', { customer, revision: billing.revision, name: billing.name, billing_email: 'new-' + contact, language: 'es-US' })
@@ -64,7 +65,7 @@ export async function rampCatchUpFlow(h, owner) {
   assert.equal((await decide(stale.id, 'approved', 409)).error, 'proposal_stale')
   assert.deepEqual((await detail(stale.id)).customerMessages, [])
   assert.deepEqual(await charges(), [])
-  assert.equal(customerMail().length, 0)
+  assert.equal(h.mails.length, mailCountBefore)
 
   const issuedBeforeApproval = await api('invoices/' + original.id)
   const oldDraft = await invoiceFromRun('2026-08')
@@ -79,6 +80,7 @@ export async function rampCatchUpFlow(h, owner) {
   const preview = proposal.impact.rampCatchUp
   const [notice] = proposal.payload.noticeDrafts
   assert.equal(preview.amountCents, 116129)
+  assert.equal(preview.description, 'Ajuste por cambio de precio')
   assert.equal(proposal.evidence.assurance.case, caseId)
   assert.equal(notice.recipient, 'new-' + contact)
   assert.match(notice.subject, /Corrección única/)
@@ -86,8 +88,15 @@ export async function rampCatchUpFlow(h, owner) {
   assert.ok(notice.body.includes(original.number), 'the wording cites the underbilled invoice')
   const review = await h.page(path.pathname, finance)
   assert.match(review, /One-time charge preview/)
+  assert.match(review, /Approve catch-up and queue email/)
   assert.match(review, /\$1,161\.29/)
   assert.ok(review.includes(notice.subject) && review.includes(notice.recipient))
+
+  await api('portal.configure', { hosts: [h.origin], parents: [] })
+  const sessions = await Promise.all([customer, foreign].map(customer => api('portal.session.issue', { customer, origin: h.origin, audience: 'hosted' })))
+  const customerCorrection = session => h.raw('/portal/corrections/' + id + '?session=' + encodeURIComponent(session.token))
+  const [ownSession, otherSession] = sessions
+  assert.equal((await customerCorrection(ownSession)).status, 404)
 
   const duplicate = await prepare()
   await h.rejectAudit('proposal.approve')
@@ -96,7 +105,7 @@ export async function rampCatchUpFlow(h, owner) {
     assert.equal((await detail(id)).status, 'pending')
     assert.deepEqual((await detail(id)).customerMessages, [])
     assert.deepEqual(await charges(), [])
-    assert.equal(customerMail().length, 0)
+    assert.equal(h.mails.length, mailCountBefore)
   } finally { await h.rejectAudit(null) }
 
   const accepted = await h.submit('proposal.decide', finance, { proposal: id, decision: 'approved' }, path.pathname)
@@ -106,11 +115,17 @@ export async function rampCatchUpFlow(h, owner) {
   assert.equal(approved.decided_by, financeEmail)
   assert.equal(approved.customerMessages.length, 1)
   assert.equal(approved.customerMessages[0].status, 'accepted')
+  const ownCorrection = await customerCorrection(ownSession)
+  assert.equal(ownCorrection.status, 200)
+  const [visible] = (await ownCorrection.json()).corrections
+  assert.deepEqual(visible.charge, { amountCents: preview.amountCents, currency: 'USD', taxable: false })
+  assert.equal(visible.message.body, notice.body)
+  assert.equal((await customerCorrection(otherSession)).status, 404)
   assert.deepEqual(customerMail().map(mail => [mail.to, mail.subject, mail.text]), [[[notice.recipient], notice.subject, notice.body]])
   assert.equal((await detail(duplicate.id)).stale, true)
   await decide(duplicate.id, 'approved', 409)
   await decide(id, 'approved', 409)
-  assert.equal(customerMail().length, 1, 'replays and competing approvals make no second submission')
+  assert.equal(h.mails.length, mailCountBefore + 1, 'replays and competing approvals make no second submission')
   const [staged] = await charges()
   assert.deepEqual([staged.id, staged.subscription_id, staged.amount_cents, staged.invoice_id],
     [approved.result.charge, subscription, preview.amountCents, null])
@@ -123,6 +138,7 @@ export async function rampCatchUpFlow(h, owner) {
   const next = await invoiceFromRun('2026-08')
   const [line] = next.lines.filter(line => line.kind === 'one_time')
   assert.deepEqual([line.amount_cents, line.evidence.charge, line.evidence.rampCatchUpProposal], [preview.amountCents, staged.id, id])
+  assert.equal(line.description, preview.description)
   const billed = await issue(next, '2026-09-01')
   assert.equal(billed.subtotal_cents - oldDraft.subtotal_cents, preview.amountCents)
   assert.deepEqual((await charges()).map(charge => [charge.amount_cents, charge.invoice_id]), [[preview.amountCents, billed.id]])

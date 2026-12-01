@@ -8,6 +8,7 @@ import { cents } from './decimal'
 import { addDays, isMonth } from './dates'
 import { assertSameCurrency, billingCurrency } from './currency'
 import { rampCorrectionNotice } from './draft-correction-mail'
+import { customerText } from './locale'
 import type { Input } from './input'
 import { controlTotals } from './reconciliation'
 import { RAMP_KIND, rampEvidence } from './assurance-ramps'
@@ -241,10 +242,13 @@ export async function rampCatchUpPlan(env: Bindings, id: string) {
   // be attributed to this item and no discount changes the historical difference.
   const ambiguous = ramps.some(other => other.contract !== proof.contract && other.item === proof.item &&
     other.effectiveDate < (proof.windowEnd ?? '9999-12-31') && proof.effectiveDate < (other.windowEnd ?? '9999-12-31'))
-  const unsupported = await one(env, `SELECT 1 FROM nc_invoice_lines l
-    WHERE (l.id IN (SELECT value FROM json_each(?)) AND json_extract(l.evidence_json,'$.item') IS NOT ?)
-       OR (l.invoice_id IN (SELECT value FROM json_each(?)) AND l.kind='discount') LIMIT 1`,
-    JSON.stringify(affected.map(line => line.line)), proof.item, JSON.stringify(affected.map(line => line.invoice)))
+  const unsupported = await one(env, `WITH affected_lines AS (SELECT value FROM json_each(?)),
+    affected_invoices AS (SELECT value FROM json_each(?))
+    SELECT 1 FROM nc_invoice_lines l
+    WHERE (l.id IN affected_lines AND json_extract(l.evidence_json,'$.item') IS NOT ?)
+       OR (l.invoice_id IN affected_invoices AND l.kind='discount')
+    UNION ALL SELECT 1 FROM nc_credit_notes WHERE invoice_id IN affected_invoices AND void_replacement_id IS NOT NULL LIMIT 1`,
+    JSON.stringify(affected.map(line => line.line)), JSON.stringify(proof.billed.map((line: Row) => line.invoice)), proof.item)
   insist(affected.length && !ambiguous && !unsupported, 'assurance_ramp_evidence_ambiguous', 409)
   const pendingCents = await pendingRampCents(env, row.source_id)
   const amountCents = proof.differenceCents - pendingCents
@@ -263,12 +267,15 @@ export async function rampCatchUpPlan(env: Bindings, id: string) {
   const start = subscription.cutover_start || subscription.start_date
   const effectiveDate = lastServiceDay < start ? start : lastServiceDay
   insist(!subscription.end_date || subscription.end_date > addDays(effectiveDate, 1), 'assurance_subscription_ended', 409)
-  const charge = { customer: customer.id, subscription: subscription.id, amountCents, currency, taxable: !!price.taxable, effectiveDate, description: 'Pricing ramp catch-up' }
+  const description = customerText(customer.language, currency).t('correction.ramp.line')
+  const charge = { customer: customer.id, subscription: subscription.id, amountCents, currency, taxable: !!price.taxable, effectiveDate, description }
   const noticeDrafts = [rampCorrectionNotice(customer, proof, charge)]
   const correctionState = await fingerprint({ proof: proof.basis, pendingCents, customer, subscription, charge, noticeDrafts })
   return {
     normalized: { ramp_catchup: true, case: id, customer: customer.id, subscription: subscription.id, noticeDrafts },
-    impact: { rampCatchUp: { ...charge, case: id, netBilledCents: proof.netBilledCents, expectedCents: proof.expectedCents, pendingCents, effectiveStep: proof.effectiveDate } },
+    impact: { rampCatchUp: {
+      ...charge, case: id, netBilledCents: proof.netBilledCents, expectedCents: proof.expectedCents, pendingCents, effectiveStep: proof.effectiveDate,
+    } },
     basis: { subscription: [subscription.id, subscription.revision], correctionState },
     source: row.source_id,
   }
