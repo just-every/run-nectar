@@ -27,7 +27,7 @@ try{
       const file=`${width}-${label}.png`;await page.screenshot({path:`${directory}/${file}`,fullPage:true});captures.push({width,label,file});console.log('BROWSER',width,label)
     }
   }
-  const submit=async(form)=>{await Promise.all([page.waitForNavigation({waitUntil:'load'}),form.getByRole('button').click()]);assert.equal(new URL(page.url()).searchParams.get('error'),null)}
+  const submit=async(form)=>{await Promise.all([page.waitForNavigation({waitUntil:'load'}),form.locator('button[type="submit"]').click()]);assert.equal(new URL(page.url()).searchParams.get('error'),null)}
   if (regional) await regionalSetup(h, owner, page, both, submit)
   else await currencyFlow(h,owner,{
     recordRate:async(payload)=>{

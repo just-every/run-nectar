@@ -6521,7 +6521,7 @@
       "executable": false
     },
     "tests/nectar/currency-browser.mjs": {
-      "sha256": "e6d8ce3fa0ac8b4361857ba85e2f1212bca45c7e620203de911d93acd2a2653e",
+      "sha256": "6ed73a0538b25052895a8e407af4524e80073e105c09dee38dc542a0293ec944",
       "executable": false
     },
     "tests/nectar/currency-sandbox.mjs": {
