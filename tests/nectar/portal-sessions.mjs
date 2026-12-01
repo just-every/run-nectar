@@ -28,7 +28,7 @@ export async function seedPortalRecords(h, owner) {
   await h.api('note.add', owner, { kind: 'customer', record: customers[0], body: 'PRIVATE-OPERATOR-NOTE' })
   const charge = (await h.api('charge.add', owner, { customer: customers[0], amount: '55', description: 'PRIVATE-DRAFT-CHARGE', taxable: false, effective_date: '2026-09-05' })).charge
   const draft = (await h.api('invoice.manual', owner, { customer: customers[0], charges: [charge], service_date: '2026-09-05' })).id
-  return { customers, invoices, invoice, draft }
+  return { customers, invoices, invoice, draft, payment: payment.payment }
 }
 
 export async function portalSessionsFlow(h, owner) {

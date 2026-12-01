@@ -236,6 +236,10 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   await api('payment.allocate', { payment: finalPayment, invoice, amount: '65' })
   const finalReceipt = await api(`payments/${finalPayment}/receipt`)
   const settledLinks = await downloadPaths('Download receipt', 2)
+  const settledPage = await h.page(path(invoice))
+  assert.ok(new RegExp(`<p>Payment recorded · September 3, 2026 · USD 35\\.00 · <a [^>]+>Download receipt ${number}`).test(settledPage), 'The partial receipt link identifies its payment date and combined amount')
+  assert.ok(new RegExp(`<p>Payment recorded · September 4, 2026 · USD 65\\.00 · <a [^>]+>Download receipt ${finalReceipt.number}`).test(settledPage), 'The final receipt link identifies its different payment')
+  assert.ok(!/Payment recorded · September 3, 2026 · USD (10|25)\.00/.test(settledPage), 'Multiple allocations are shown as one payment')
   await checkReceipt(settledLinks.get(number), number, firstLines)
   await checkReceipt(settledLinks.get(finalReceipt.number), finalReceipt.number, [
     `Payment receipt ${finalReceipt.number}`, `Invoice: ${invoiceNumber}`, 'Payment received: September 4, 2026', 'Amount applied: USD 65.00',
