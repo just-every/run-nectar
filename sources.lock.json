@@ -233,7 +233,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "80684feab9ef222a5da9bc4b0a93e7e28fc3913a04c8c9639c2021795a0644b0",
+      "sha256": "97a23b63c74b270b9c5baca9107baaa9acaf9cec67d5f8491d3e19a8c8cddf1d",
       "executable": false
     },
     "docs/bill-runs.md": {
@@ -321,7 +321,7 @@
       "executable": false
     },
     "examples/juniper-legal/README.md": {
-      "sha256": "c7feee46c8b9aed11c38e42186e1b16758e0ffd535a7253314db7d59f0982966",
+      "sha256": "76adbe6c6d5d2b022eca3c15f83526a368dfb6dcddb3731bfcead88e7edfe925",
       "executable": false
     },
     "examples/juniper-legal/rehearse.mjs": {
@@ -7289,7 +7289,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "85834637e0dc40a030a3f50f71740ebb5062e617ae38319b19cd99a589fbbb63",
+      "sha256": "29c10c03e62ba33f80147a3db8cf3cefa07b0adc5fa3cab6ddca908def9eb803",
       "executable": false
     },
     "verification.json": {

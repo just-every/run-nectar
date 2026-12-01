@@ -10,6 +10,9 @@ control of billing policy and access.
 [profile.json](profile.json) holds the synthetic fixtures and reusable
 settings. Finish owner setup in a disposable local checkout. Make these
 changes through the native operator API or the corresponding settings screens.
+To brand the app itself, set `APP_NAME` to `Juniper Legal Billing` and
+`PRIMARY_COLOR` to `#24564C` in the private first-time setup answers. The
+invoice and customer portal have their own settings below.
 
 1. In **More → Business and tax**, set the legal name to **Juniper Legal**, the
    workspace currency to CAD, the invoice prefix to `JL`, and the invoice

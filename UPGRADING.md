@@ -40,20 +40,21 @@ archive preserves portable data.
    edit to an upstream form, route or theme can conflict. Use `git status` to
    list the files, keep the new upstream behaviour and reapply the company
    intent through settings where possible. Review dependency and generated
-   files against the incoming pins. If the migration inventory changed, build
-   and run `rer run delivery:spec` to refresh the generated deployment specification.
+   files against the incoming pins. Run `rer install` with the new checkout's
+   pins. If the migration inventory changed, run `rer build` and
+   `rer run delivery:spec` to refresh the generated deployment specification.
    Regenerate the edition lock even after a clean merge, since it also covers
    the company files. Stage any resolved source files first. The lock tools and
-   generated contract instructions are listed in [AGENTS.md](AGENTS.md).
+   generated contract instructions are listed in [AGENTS.md](AGENTS.md). Commit
+   generated updates with the upgraded company source.
    Keep the names and bytes of migrations already applied. Put company schema
    changes in new migrations. If two branches assigned the same name to
    different migrations and both have already run, stop and resolve the
    histories before starting the app.
-4. Install with the new checkout's pins and run setup with the same saved
-   owner and origin. Run that checkout's quick checks before using the result.
+4. Run setup with the same saved owner and origin. Run that checkout's quick
+   checks before using the result.
 
    ```sh
-   rer install
    rer setup --owner-email owner@example.test
    rer check
    rer dev
