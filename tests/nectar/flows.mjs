@@ -98,7 +98,7 @@ async function auditAutomatedPolicyWrites(h,owner) {
     for(const preview of events.filter(r=>r.action==='invoice.automation.preview')){
       assert.equal(preview.actor,'system:invoices')
       assert.ok(preview.at>=start&&preview.at<=end)
-      assert.deepEqual(JSON.parse(preview.detail),{day:'2026-09-01',policyRevision:1,candidates:4,review:2})
+      assert.deepEqual(JSON.parse(preview.detail),{day:'2026-09-01',policyRevision:1,candidates:5,review:2})
       observed++
     }
     const added=events.filter(r=>r.action!=='invoice.automation.preview')

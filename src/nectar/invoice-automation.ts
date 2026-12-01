@@ -12,7 +12,8 @@ import { requireFreshFactor } from './mfa'
 
 const REVISION='COALESCE((SELECT revision FROM nc_invoice_automation WHERE singleton=1),0)'
 const OTHER="SELECT 1 FROM nc_members WHERE status='active' AND role IN ('owner','finance') AND id<>?"
-export const invoicePreviewHour = (issueHour: number) => Math.max(18, issueHour)
+const EVENING_HOUR = 18
+export const invoicePreviewHour = (issueHour: number) => Math.max(EVENING_HOUR, issueHour)
 export async function invoiceAutomation(env: Bindings) {
   return await one(env,'SELECT * FROM nc_invoice_automation WHERE singleton=1')??{enabled:0,hour:6,revision:0}
 }
@@ -102,9 +103,11 @@ export async function runInvoiceAutomation(env: Bindings, instant=clockInstant(e
   const b=await business(env),policy=await invoiceAutomation(env)
   if(!b||!policy.enabled)return {status:'disabled'}
   const day=localDate(instant,b.timezone),hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:b.timezone,hour:'numeric',hourCycle:'h23'}).format(new Date(instant)))
-  const issue = hour < policy.hour ? { status: 'before_schedule' } : await issueScheduledInvoices(env, policy, day, instant)
-  // Include today's issue outcome in the estimate by previewing after today's
-  // scheduled attempt when the policy sets a later evening issue hour.
+  if (hour < policy.hour) return { status: 'before_schedule' }
+  // A missed daytime attempt stays pending for the next issue window. An
+  // explicitly scheduled evening issue runs before previewing the next day.
+  const previewOnly = hour >= EVENING_HOUR && policy.hour < EVENING_HOUR
+  const issue = previewOnly ? { status: 'preview_window' } : await issueScheduledInvoices(env, policy, day, instant)
   if (hour < invoicePreviewHour(policy.hour)) return issue
   const preview = await saveEveningPreview(env, b, policy, addDays(day, 1), instant)
   return preview ? { ...issue, preview } : issue
