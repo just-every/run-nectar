@@ -64,3 +64,24 @@ price-by-price comparison against Stripe's invoice. When a period shows
 **Reconciled**, the owner presses **Adopt** with a cutover that starts after the
 last period Stripe billed; Nectar refuses an earlier one. Then turn off the
 subscription's schedule in Stripe yourself.
+
+## Recurly accounts
+
+In Recurly, open **Analytics → Exports → Accounts**. Choose the account
+status and date range for the customers you want to move, generate the export,
+and download it. Unzip it and keep the Accounts CSV. In Nectar, open
+**More → Move in → Recurly accounts** as the owner or a finance operator.
+Upload the UTF-8 CSV (up to 6 MB and 10,000 data rows), preview the row results,
+then choose the same file again and select **Apply this exact move**. If the
+move stays in progress, select **Resume this move** in **Moves applied**.
+See [Recurly’s export instructions](https://docs.recurly.com/recurly-subscriptions/docs/export-overview)
+and [Accounts CSV columns](https://docs.recurly.com/recurly-subscriptions/docs/accounts-export).
+
+Nectar uses the Recurly account code as `recurly:<account_code>` and brings in
+customer names, primary account emails, account addresses, and declared tax
+exemptions. Review missing emails, tax exemption evidence, and rows with a
+closure date. Exact duplicate customer rows collapse. Conflicting rows and
+IDs already used by another Nectar customer appear in the preview for review.
+The journal keeps the CSV digest and mapped customer data. Keep the original
+CSV in your own records. This import covers customer accounts. Subscriptions,
+catalog, invoices, account history, and payment details stay in Recurly.

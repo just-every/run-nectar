@@ -1,0 +1,20 @@
+account_code,account_email,account_username,account_company_name,account_first_name,account_last_name,account_has_billing_info,account_created_at,account_address1,account_address2,account_city,account_state,account_postal_code,account_country,account_phone,account_vat_number,account_tax_exempt,modified_at,closed_at,account_acquisition_cost,account_acquisition_currency,account_acquisition_channel,account_acquisition_subchannel,account_acquisition_campaign,account_acquisition_created_at,account_acquisition_modified_at,location_validation_tax_type,account_geo_code,parent_account_code,primary_payment_method,billing_info_id,dunning_campaign_code,dunning_campaign_id,preferred_locale,account_api_id,cc_emails
+AC-001,AR@northstar.example,,"Northstar ""Signals"", Inc.",Inez,Chen,TRUE,2024-06-01 10:23:00 PDT,"12 Market St, Building B","Suite ""A""",Boston,MA,02108,US,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly01,,,en-US,r0account0001,"ap@northstar.example,finance@northstar.example"
+AC-002,eva@lumiere.example,,,Éva,Dvořáková,TRUE,2024-06-02 10:23:00 PDT,5 rue des Fleurs,,Montréal,QC,H2Y 1C6,CA,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly02,,,en-US,r0account0002,
+AC-003,billing@tandem.example,,,,,TRUE,2024-06-03 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly03,,,en-US,r0account0003,
+AC-004,,,Orchard Analytics LLC,,,TRUE,2024-06-04 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly04,,,en-US,r0account0004,
+AC-005,payables@atlas.example,,Atlas Learning Foundation,,,TRUE,2024-06-05 10:23:00 PDT,,,,,,,,,TRUE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly05,,,en-US,r0account0005,
+ap@fern.example,ap@fern.example,,Fern Metrics LLC,,,TRUE,2024-06-06 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly06,,,en-US,r0account0006,
+AC-007,ap@fern.example,,Fern Research LLC,,,TRUE,2024-06-07 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly07,,,en-US,r0account0007,
+AC-008,ap@hikari.example,,光データ株式会社,,,TRUE,2024-06-08 10:23:00 PDT,丸の内1丁目,"ビル8F
+請求部",千代田区,東京都,100-0005,JP,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly08,,,en-US,r0account0008,
+AC-009,ar@pioneer.example,,Pioneer Storage,,,TRUE,2024-06-09 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,2025-11-18 09:40:00 PST,,,,,,,,,,,TRUE,gbs0recurly09,,,en-US,r0account0009,
+,ar@unnamed.example,,Unlinked Services,,,TRUE,2024-06-10 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly10,,,en-US,r0account0010,
+AC-011,billing at velvet.example,,Velvet Systems,,,TRUE,2024-06-11 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly11,,,en-US,r0account0011,
+AC-012,ar@willow.example,,Willow Carbon,,,TRUE,2024-06-12 10:23:00 PDT,,,,,,,,,UNKNOWN,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly12,,,en-US,r0account0012,
+AC-013,billing@birch.example,,Birch Logistics,,,TRUE,2024-06-13 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly13,,,en-US,r0account0013,
+AC-013,billing@birchholdings.example,,Birch Holdings,,,TRUE,2024-06-14 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly14,,,en-US,r0account0014,
+AC-014,billing@ember.example,,Ember Studio,,,TRUE,2024-06-15 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly15,,,en-US,r0account0015,
+AC-PEER,ap@acorn.example,,Acorn Compute,,,TRUE,2024-06-16 10:23:00 PDT,,,,,,,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,TRUE,gbs0recurly16,,,en-US,r0account0016,
+AC-015,ap@beacon.example,,Beacon Sensors,,,FALSE,2024-06-17 10:23:00 PDT,,,,,,,,,,2025-01-08 16:05:10 PST,,,,,,,,,,,,,,,,en-US,r0account0017,
+AC-001,AR@northstar.example,,"Northstar ""Signals"", Inc.",Inez,Chen,TRUE,2024-06-01 10:23:00 PDT,"12 Market St, Building B","Suite ""A""",Boston,MA,02108,US,,,FALSE,2025-01-08 16:05:10 PST,,,,,,,,,,,,FALSE,gbs0annual02,,,en-US,r0account0001,"ap@northstar.example,finance@northstar.example"
