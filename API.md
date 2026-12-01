@@ -997,13 +997,16 @@ authenticator or passkey verification. No notice runs unattended.
 
 A notice is informational: it grants no payment authority. Sender settings,
 recipient, language, source or wording changes invalidate its frozen basis.
-A prepared event cannot be replaced, including after expiry, provider refusal
-or uncertainty. A trial event is identified by its subscription and end date.
-An extension invalidates the previous preview and allows preparation for the
-new end date. Owners can choose the sender, preview, and confirm on the
-subscription page. Local development captures confirmed trial emails in the
-development outbox. Acceptance records provider acceptance. A receipt records
-a payment allocation.
+A trial event is identified by its subscription and end date. An extension
+invalidates the previous preview and allows preparation for the new end date.
+A stale or expired trial preview can be replaced before any send is claimed.
+Once a send is claimed, that trial event cannot be prepared or sent again.
+Invoice notice events retain their original one-preparation rule. Reserved
+trial templates containing invoice fields stay saved and use the customer's
+locale defaults until the owner updates the template. Owners can choose the
+sender, preview and confirm on the subscription page. Local development
+captures confirmed trial emails in the development outbox. Acceptance records
+provider acceptance. A receipt records a payment allocation.
 
 
 ### Partial card payment on an issued invoice

@@ -82,7 +82,8 @@ try {
     h.submit('billing.notice.send', owner, confirm(current), spanish.path),
   ])
   assert.equal(confirmed.filter(url => url.searchParams.get('notice') === 'Saved.').length, 1)
-  assert.ok(confirmed.some(url => ['notice_already_claimed', 'cadence_source_changed'].includes(url.searchParams.get('error'))))
+  const losingError = confirmed.find(url => url.searchParams.get('notice') !== 'Saved.').searchParams.get('error')
+  assert.ok(['notice_already_claimed', 'cadence_source_changed'].includes(losingError), `Concurrent confirmation was refused with ${losingError}`)
   await api('billing.notice.send', confirm(current), 409)
   const [mail, ...others] = await outbox()
   assert.deepEqual(others, [])
@@ -92,6 +93,7 @@ try {
   assert.doesNotMatch(await page(spanish.path), /Confirm and send trial-ending email/)
   const delivery = (await api('billing-notices')).deliveries.find(row => row.id === current.notice)
   assert.deepEqual([delivery.subscription_id, delivery.invoice_id, delivery.amount_cents, delivery.status], [spanish.subscription, null, null, 'suppressed'])
+  assert.equal((await api('billing.notice.prepare', { kind, subscription: spanish.subscription, confirm: true }, 409)).error, 'notice_already_prepared')
 
   const english = await startTrial('english-trial', 'en')
   const englishPreview = await preview(english)
@@ -101,15 +103,50 @@ try {
   const suppressed = await h.submit('billing.notice.send', owner, confirm(englishPreview), english.path)
   assert.equal(suppressed.searchParams.get('error'), 'notice_sender_disabled')
   assert.equal((await outbox()).length, 1, 'The other sender produces no Nectar email')
-  assert.deepEqual(await api('recovery'), recovery, 'Trial notices leave financial recovery facts alone')
+
+  await saveSender(english.path, 'nectar')
+  assert.equal((await api('billing.notice.send', confirm(englishPreview), 409)).error, 'notice_source_changed')
+  assert.match(await page(english.path), /Preview trial-ending email/)
+  const reenabled = await preview(english)
+  assert.notEqual(reenabled.notice, englishPreview.notice)
+  assert.equal((await api('billing.notice.send', confirm(englishPreview), 409)).error, 'notice_already_claimed')
+
+  const customer = await api(`customers/${english.customer}`)
+  const revisedRecipient = 'revised-trial@example.test'
+  await api('customer.update', { customer: customer.id, revision: customer.revision, name: customer.name, billing_email: revisedRecipient, language: 'es-US' })
+  assert.equal((await api('billing.notice.send', confirm(reenabled), 409)).error, 'notice_source_changed')
+  const revised = await preview(english)
+  assert.ok(revised.html.includes(revisedRecipient))
+  assert.match(revised.html, /Tu período de prueba termina el 29 de octubre de 2026/)
+  assert.notEqual(revised.notice, reenabled.notice)
+  assert.equal((await outbox()).length, 1, 'Replacing an unclaimed preview produces no email')
+
+  const later = '2026-10-22T10:16:00Z'
+  await h.advanceClock(later)
+  await api('mfa.verify', { code: totp(factor.secret, Date.parse(later)) })
+  assert.equal((await api('billing.notice.send', confirm(revised), 409)).error, 'notice_preparation_expired')
+  const refreshed = await preview(english)
+  assert.notEqual(refreshed.notice, revised.notice)
+  assert.equal((await api('billing.notice.send', confirm(revised), 409)).error, 'notice_already_claimed')
+  assert.equal((await h.submit('billing.notice.send', owner, confirm(refreshed), english.path)).searchParams.get('notice'), 'Saved.')
+  const refreshedMail = (await outbox()).filter(message => message.to.includes(revisedRecipient))
+  assert.equal(refreshedMail.length, 1)
+  assert.equal(refreshedMail[0].subject, 'Tu período de prueba termina el 29 de octubre de 2026')
+  assert.deepEqual(await api('recovery'), { ...recovery, asOf: Date.parse(later) }, 'Trial notices leave financial recovery facts alone')
   assert.equal(h.mails.length, 0, 'Local mail never reaches an external transport')
 
   const removal = await api('erasure.request', { customer: spanish.customer })
   await api('erasure.verify', { request: removal.id, reason: 'Independently verified synthetic identity',
     evidence: { filename: 'trial-identity.txt', base64: Buffer.from('Synthetic erasure evidence').toString('base64'), type: 'text/plain' } })
   await api('erasure.approve', { request: removal.id, confirm: true })
-  assert.deepEqual(await outbox(), [], 'Customer erasure also removes the local copy of the message')
+  assert.deepEqual(await outbox(), refreshedMail, 'Erasure removes only that customer’s local copy')
   assert.ok((await api('billing-notices')).deliveries.every(row => row.customer_id !== spanish.customer))
+  const secondRemoval = await api('erasure.request', { customer: english.customer })
+  await api('erasure.verify', { request: secondRemoval.id, reason: 'Independently verified synthetic identity',
+    evidence: { filename: 'trial-identity.txt', base64: Buffer.from('Synthetic erasure evidence').toString('base64'), type: 'text/plain' } })
+  await api('erasure.approve', { request: secondRemoval.id, confirm: true })
+  assert.deepEqual(await outbox(), [])
+  await h.assertStorageExcludes([english.recipient, revisedRecipient])
   console.log('Trial-ending notices passed through subscription forms and local outbox')
 } finally {
   await h.close()

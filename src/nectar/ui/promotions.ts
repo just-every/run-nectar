@@ -45,7 +45,7 @@ async function trialNoticeSection(env: Bindings, actor: Actor, subscription: Row
     suppressed: 'Email delivery was suppressed in this environment.', uncertain: 'The delivery outcome is unknown.',
   }
   return h`<div id="trial-ending-notice"><h3>Trial-ending email</h3>
-    <p>Sender choice applies to all trial-ending emails in this workspace. To preview or send, verify your identity in <a href="/app/security">Sign-in security</a>.</p>
+    <p>Sender choice applies to all trial-ending emails in this workspace. Changing the sender, previewing and sending require recent verification in <a href="/app/security">Sign-in security</a>.</p>
     ${form('billing.notice.configure', back, h`${hidden('kind', 'trial_ending')}${hidden('revision', setting.revision)}${hidden('confirm', 'true')}
       ${select('Trial-ending email sender', 'sender', [{ value: 'off', label: 'Off' }, { value: 'nectar', label: 'Nectar' }, { value: 'processor', label: 'Payment processor' }], setting.sender)}`, 'Save sender', { secondary: true })}
     ${canPreview ? form('billing.notice.prepare', back, h`${hidden('kind', 'trial_ending')}${hidden('subscription', subscription.id)}${hidden('confirm', 'true')}`, 'Preview trial-ending email', { secondary: true }) : ''}
