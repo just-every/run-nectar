@@ -433,7 +433,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "c66d6212f0545af327609e44ae1bd072b5a2a3c085a4a0fc437ecf520dce98e3",
+      "sha256": "0d806ac36d9df381e12724985ce74fff0f7a11aac7edecde38570365aa6abf69",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1122,6 +1122,10 @@
     },
     "migrations/core/0167_trial_ending_notices.sql": {
       "sha256": "8c5004927ab1c957d3e68006c17d5d11b9765510b2474dc004d75dfc5feeb460",
+      "executable": false
+    },
+    "migrations/core/0168_orbit_approval_guards.sql": {
+      "sha256": "a2c390ac779bd9825c91c6a9278dd1254a5d86476460197eb5e2240bb79afb7b",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -7205,7 +7209,7 @@
       "executable": false
     },
     "tests/nectar/orbit-drafts.mjs": {
-      "sha256": "beb4a5bf8d5d932779dd5902c19dbc78f7442ec43f9358b23c8b27e31a9d5392",
+      "sha256": "e7639c83bf2f8f902a3389b2a686ee041eecb03bf85d5692fc9b479205b24c88",
       "executable": false
     },
     "tests/nectar/pantry-sync.mjs": {
