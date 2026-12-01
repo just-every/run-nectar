@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "248263510b85fceec02d66276a73f37a9d600bcd59e510b15e716282c36442e7",
+      "sha256": "b2bb1f98ab92e77096643eedac61e287a784cbafcdd0257b93381f02234abfc7",
       "executable": false
     },
     "base-copies.json": {
@@ -397,7 +397,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "8c822de394c98e7f4fe550048f7b0e5504545f5279736c2e60cb48c87903c89f",
+      "sha256": "5ff1b8a13a0f6da4969d4e7e91be99a65ccd239af01bb84578328f04773cb39d",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -4885,11 +4885,11 @@
       "executable": false
     },
     "src/nectar/ledger/pantry-mapping.ts": {
-      "sha256": "3f6c9553403a274b517721625d1625fdf620186ab7455928ed5cb0eac54a5cf6",
+      "sha256": "5b83685e0027ef9e7446872a59f63c39661540b1e9791f0699d635d4e2883518",
       "executable": false
     },
     "src/nectar/ledger/pantry-sync.ts": {
-      "sha256": "b878b7a5f7ea3636f45fc03ef5739fdb256d2e12523c50b9116a4425baaf8e58",
+      "sha256": "f966fac775ece585615b8314507a0b79361853c3e3ada86964b68c17be3a5177",
       "executable": false
     },
     "src/nectar/ledger/pantry.ts": {
@@ -5833,7 +5833,7 @@
       "executable": false
     },
     "src/nectar/ui/billing.ts": {
-      "sha256": "d53282274d41b14b5c4d4685aa8a7559f7cb44ca15f2a52daba0130a1a4fb117",
+      "sha256": "d6115ac6ec2f03a0009c3c161d72cb53316c4bca8b6cea82b1694f3642bb7619",
       "executable": false
     },
     "src/nectar/ui/cadences.ts": {
@@ -5993,7 +5993,7 @@
       "executable": false
     },
     "src/nectar/ui/pantry.ts": {
-      "sha256": "e74370cd9afbcc55e300dcd53c9a02bf8761bdc62cb19eb902c2af4c87d9c9fa",
+      "sha256": "d9018f068a2ad469ef0b97d181870fb4bb8060584915001fb9659fedc4a3498a",
       "executable": false
     },
     "src/nectar/ui/payment-entry.ts": {
@@ -6661,7 +6661,7 @@
       "executable": false
     },
     "tests/nectar/harness.mjs": {
-      "sha256": "59210dce2550772010eae226107f92365b3862700175140af621448af4adbbd7",
+      "sha256": "f16b7dca244492835483f45e531027fcf879654da5c37e9ffdf4a55b5f729ab6",
       "executable": false
     },
     "tests/nectar/hierarchies.mjs": {
@@ -6869,7 +6869,7 @@
       "executable": false
     },
     "tests/nectar/pantry-sync.mjs": {
-      "sha256": "9e22fbc28cabe24ec18189ffc4089adea2a634803e16ebfbd12d0f89870432ed",
+      "sha256": "d96da735a821b898e3f336b37c103811844a0f648ecc43d859cd210f8e5c514b",
       "executable": false
     },
     "tests/nectar/payment-links-browser.mjs": {

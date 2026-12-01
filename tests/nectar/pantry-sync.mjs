@@ -19,6 +19,10 @@ function pantryEdge(fixtureCredential) {
   const attempts = []
   let lose = 'invoices'
   let paymentRefused = false
+  let wrongPaymentResponse = false
+  let unavailableBalance = false
+  const otherBooks = new Set()
+  const credentials = new Set([fixtureCredential])
   let adjustmentCents = 0
   const open = invoice => invoice.total_cents - adjustmentCents - payments.filter(p => p.target === invoice.id)
     .reduce((sum, payment) => sum + payment.amount_cents, 0)
@@ -28,9 +32,16 @@ function pantryEdge(fixtureCredential) {
     invoices, payments, attempts, open,
     loseNext: route => { lose = route },
     refusePayments: value => { paymentRefused = value },
+    wrongPaymentResponse: value => { wrongPaymentResponse = value },
+    unavailableBalance: value => { unavailableBalance = value },
+    registerCredential(credential, sameBook) {
+      credentials.add(credential)
+      if (!sameBook) otherBooks.add(credential)
+    },
     adjustBalance: cents => { adjustmentCents = cents },
     async fetch(request) {
-      assert.ok(request.headers.get('authorization') === `Bearer ${fixtureCredential}`, 'Pantry received its scoped credential')
+      const credential = request.headers.get('authorization')?.slice('Bearer '.length)
+      assert.ok(credentials.has(credential), 'Pantry received its scoped credential')
       const url = new URL(request.url)
       assert.ok(url.pathname.startsWith(prefix))
       const route = url.pathname.slice(prefix.length)
@@ -44,6 +55,8 @@ function pantryEdge(fixtureCredential) {
           contacts: url.searchParams.get('id') === contact ? [{ id: contact, kind: 'customer', active: 1 }] : [], nextCursor: null,
         })
         assert.equal(route, 'invoices')
+        if (unavailableBalance) return new Response(null, { status: 503 })
+        if (otherBooks.has(credential)) return Response.json({ invoices: [], nextCursor: null })
         return Response.json({ invoices: invoices.filter(i => i.id === url.searchParams.get('id')).map(invoiceView), nextCursor: null })
       }
 
@@ -57,7 +70,8 @@ function pantryEdge(fixtureCredential) {
       if (prior) {
         assert.equal(prior.route, route)
         assert.deepEqual(prior.body, body)
-        return Response.json(route === 'invoices' ? invoiceView(prior.record) : prior.record)
+        return Response.json(route === 'invoices' ? invoiceView(prior.record)
+          : wrongPaymentResponse ? { ...prior.record, amount_cents: 1 } : prior.record)
       }
 
       assert.equal(body.post, true)
@@ -68,7 +82,7 @@ function pantryEdge(fixtureCredential) {
         assert.match(body.dueDate, /^2026-08-31$/)
         assert.deepEqual(body.lines, [{ description: `Nectar invoice ${body.number}`, quantity: '1',
           accountId: income, rate: '100.00', taxCode: 'exempt' }])
-        record = { id: 'pantry-invoice-1', number: body.number, total_cents: 10000 }
+        record = { id: 'pantry-invoice-1', number: body.number, customer_id: contact, status: 'issued', total_cents: 10000 }
         assert.equal(invoices.length, 0)
         invoices.push(record)
       } else {
@@ -82,7 +96,8 @@ function pantryEdge(fixtureCredential) {
         assert.equal(body.reference, key)
         assert.deepEqual(body.allocations, [{ targetId: invoices[0].id, amount: '40.00' }])
         assert.equal(payments.length, 0)
-        record = { id: 'pantry-payment-1', amount_cents: 4000, target: invoices[0].id }
+        record = { id: 'pantry-payment-1', amount_cents: 4000, contact_id: contact, direction: 'received', reversal_id: null,
+          target: invoices[0].id, allocations: [{ target_kind: 'invoice', target_id: invoices[0].id, amount_cents: 4000 }] }
         payments.push(record)
       }
       writes.set(key, { route, body, record })
@@ -167,8 +182,21 @@ export async function pantrySyncFlow(h, owner) {
   const uncertain = await read()
   assert.equal(uncertain.postings.find(row => row.kind === 'payment').error, 'pantry_http_502')
   assert.equal(uncertain.balance.openCents, 6000, 'Pantry committed the payment before the response was lost')
+  const originalCredential = h.vars.PANTRY_INTEGRATION_TOKEN
+  const replacement = randomUUID(), foreignCredential = randomUUID()
+  edge.registerCredential(replacement, true)
+  edge.registerCredential(foreignCredential, false)
+  const setCredential = value => h.setBindings({ PANTRY_INTEGRATION_TOKEN: value })
+  await setCredential(replacement)
+  assert.equal((await h.api('pantry.sync', finance, { invoice }, 409)).error, 'pantry_mapping_required')
+  assert.equal((await h.api('pantry.configure', finance, mapping, 403)).error, 'owner_required')
+  assert.equal((await h.api('pantry.configure', owner, mapping, 409)).error, 'pantry_rotation_pending')
+  await setCredential(originalCredential)
   // Remapping accounts cannot change any pending request or duplicate its posting.
   await h.api('pantry.configure', finance, { ...mapping, bank_account: otherClearing })
+  edge.wrongPaymentResponse(true)
+  assert.equal((await sync()).postings.find(row => row.kind === 'payment').error, 'pantry_payment_mismatch')
+  edge.wrongPaymentResponse(false)
   await Promise.all([sync(), sync()])
   const matched = await read()
   assert.deepEqual([matched.balanceCents, matched.balance.openCents, matched.differenceCents], [6000, 6000, 0])
@@ -181,10 +209,20 @@ export async function pantrySyncFlow(h, owner) {
   assert.match(await h.page(back, accountant), /\$60\.00[\s\S]*\$60\.00[\s\S]*Matched/)
   assert.doesNotMatch(await h.page(back, accountant), /action="\/app\/do\/pantry\.sync"/)
 
+  await setCredential(foreignCredential)
+  assert.equal((await h.api('pantry.configure', owner, mapping, 409)).error, 'pantry_book_unverified')
+  await setCredential(replacement)
+  await h.api('pantry.configure', owner, { ...mapping, bank_account: otherClearing })
+  edge.unavailableBalance(true)
+  const stale = await sync()
+  assert.equal(stale.balance.error, 'pantry_http_503')
+  assert.equal(stale.balance.openCents, 6000, 'failed read preserves the last confirmed balance')
+  edge.unavailableBalance(false)
+
   edge.adjustBalance(500)
   const changed = await sync()
   assert.deepEqual([changed.balanceCents, changed.balance.openCents, changed.differenceCents], [6000, 5500, 500])
   assert.equal(changed.pendingAllocations, 0)
-  await h.assertStorageExcludes([h.vars.PANTRY_INTEGRATION_TOKEN])
+  await h.assertStorageExcludes([originalCredential, replacement, foreignCredential])
   assert.match(await h.page(back, accountant), /\$55\.00[\s\S]*\$5\.00[\s\S]*Balance differs/)
 }

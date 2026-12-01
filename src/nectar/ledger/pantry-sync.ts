@@ -1,7 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { actorLabel, can, requireMember, type Actor } from '../actor'
 import { BALANCE_SQL } from '../balance-sql'
-import { all, commit, insist, NectarError, now, one, stmt } from '../core'
+import { all, commit, guard, insist, NectarError, now, one, stmt } from '../core'
 import { plainMoney } from '../decimal'
 import type { Input } from '../input'
 import { pantryClient, pantryOrigin, pantryRecord } from './pantry'
@@ -42,7 +42,8 @@ const invoiceQuery = `
   LEFT JOIN nc_pantry_contacts pc ON pc.customer_id=i.customer_id
   WHERE i.status='issued' AND i.currency='USD' AND i.billing_entity_id IS NULL
     AND c.erased_at IS NULL AND i.number IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id)`
+    AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id)
+    AND NOT EXISTS(SELECT 1 FROM nc_invoice_lines WHERE invoice_id=i.id AND kind='prepaid_purchase')`
 
 export const canReviewPantry = (actor: Actor) =>
   actor.kind === 'member' && (can(actor, 'approve') || actor.role === 'accountant')
@@ -62,14 +63,15 @@ const errorCode = (error: unknown) => {
 }
 
 async function post(env: Bindings, actor: Actor, client: Client, credentialHash: string,
-  invoice: Invoice, kind: PostingKind, source: string, body: () => object) {
+  invoice: Invoice, kind: PostingKind, source: string, body: () => object,
+  validate: (record: Record<string, unknown>, savedBody: string) => void) {
   const id = postingId(kind, source)
   let saved = await posting(env, id)
   if (!saved) {
     await stmt(env, `INSERT INTO nc_pantry_postings(id,invoice_id,kind,body_json,credential_hash)
       SELECT ?,i.id,?,?,? FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
-      WHERE i.id=? AND c.erased_at IS NULL
-      ON CONFLICT(id) DO NOTHING`, id, kind, JSON.stringify(body()), credentialHash, invoice.id).run()
+      WHERE i.id=? AND c.erased_at IS NULL AND EXISTS(SELECT 1 FROM nc_pantry_mapping WHERE connection_hash=?)
+      ON CONFLICT(id) DO NOTHING`, id, kind, JSON.stringify(body()), credentialHash, invoice.id, credentialHash).run()
     saved = await posting(env, id)
   }
   insist(saved, 'pantry_posting_missing', 409)
@@ -79,15 +81,15 @@ async function post(env: Bindings, actor: Actor, client: Client, credentialHash:
   let error: string | null = null
   try {
     insist(saved.credentialHash === credentialHash, 'pantry_retry_credential_changed', 409)
+    await invoiceSource(env, invoice.id)
     const record = pantryRecord(await client.call(kind === 'invoice' ? 'invoices' : 'payments', { key: id, body: saved.body }))
     insist(typeof record.id === 'string' && record.id.length > 0, 'pantry_invalid_response', 502)
-    if (kind === 'invoice') {
-      insist(record.number === invoice.number && record.total_cents === invoice.totalCents, 'pantry_invoice_mismatch', 502)
-    }
+    validate(record, saved.body)
     remoteId = record.id
   } catch (cause) { error = errorCode(cause) }
 
-  await commit(env, [stmt(env, `UPDATE nc_pantry_postings SET remote_id=?,attempts=attempts+1,error_code=?
+  await commit(env, [guard(env, 'pantry_invoice_not_found', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL)', invoice.customerId),
+    stmt(env, `UPDATE nc_pantry_postings SET remote_id=?,attempts=attempts+1,error_code=?
     WHERE id=? AND remote_id IS NULL AND EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL)`,
     remoteId, error, id, invoice.customerId)], {
     actor: actorLabel(actor), action: 'pantry.post', subject: invoice.id, detail: { kind, source, remoteId, error },
@@ -95,7 +97,7 @@ async function post(env: Bindings, actor: Actor, client: Client, credentialHash:
   return (await posting(env, id))!
 }
 
-async function refreshBalance(env: Bindings, client: Client, invoice: Invoice, remoteId: string) {
+async function refreshBalance(env: Bindings, client: Client, invoice: Invoice, remoteId: string, contactId: string) {
   const checkedAt = now()
   let openCents: number | null = null
   let error: string | null = null
@@ -103,7 +105,7 @@ async function refreshBalance(env: Bindings, client: Client, invoice: Invoice, r
     const result = pantryRecord(await client.call(`invoices?${new URLSearchParams({ id: remoteId })}`))
     insist(Array.isArray(result.invoices) && result.invoices.length === 1, 'pantry_invoice_missing', 502)
     const remote = pantryRecord(result.invoices[0])
-    insist(remote.id === remoteId && remote.number === invoice.number && remote.total_cents === invoice.totalCents &&
+    insist(remote.id === remoteId && remote.number === invoice.number && remote.customer_id === contactId && remote.total_cents === invoice.totalCents &&
       typeof remote.open_cents === 'number' && Number.isSafeInteger(remote.open_cents), 'pantry_invoice_mismatch', 502)
     openCents = remote.open_cents
   } catch (cause) { error = errorCode(cause) }
@@ -111,7 +113,8 @@ async function refreshBalance(env: Bindings, client: Client, invoice: Invoice, r
   await stmt(env, `INSERT INTO nc_pantry_balances(invoice_id,open_cents,checked_at,error_code)
     SELECT i.id,?,?,? FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
     WHERE i.id=? AND c.erased_at IS NULL
-    ON CONFLICT(invoice_id) DO UPDATE SET open_cents=excluded.open_cents,checked_at=excluded.checked_at,error_code=excluded.error_code
+    ON CONFLICT(invoice_id) DO UPDATE SET open_cents=COALESCE(excluded.open_cents,nc_pantry_balances.open_cents),
+      checked_at=excluded.checked_at,error_code=excluded.error_code
     WHERE excluded.checked_at>=nc_pantry_balances.checked_at`, openCents, checkedAt, error, invoice.id).run()
 }
 
@@ -122,6 +125,7 @@ export async function syncPantry(env: Bindings, actor: Actor, input: Input) {
   const mapping = await pantryMapping(env)
   insist(mapping?.origin === client.origin, 'pantry_mapping_required', 409)
   const credentialHash = await client.credentialHash()
+  insist(mapping.connectionHash === credentialHash, 'pantry_mapping_required', 409)
   const posted = await post(env, actor, client, credentialHash, invoice, 'invoice', invoice.id, () => {
     insist(invoice.contactId, 'pantry_customer_mapping_required', 409)
     insist(invoice.totalCents > 0, 'pantry_positive_invoice_required', 409)
@@ -131,6 +135,10 @@ export async function syncPantry(env: Bindings, actor: Actor, input: Input) {
       lines: [{ description: `Nectar invoice ${invoice.number}`, quantity: '1', rate: plainMoney(invoice.totalCents),
         accountId: mapping.incomeAccountId, taxCode: 'exempt' }],
     }
+  }, (record, savedBody) => {
+    const { customerId } = JSON.parse(savedBody)
+    insist(record.number === invoice.number && record.customer_id === customerId && record.total_cents === invoice.totalCents,
+      'pantry_invoice_mismatch', 502)
   })
   if (posted.remoteId) {
     // Use the invoice's original contact even after finance remaps the customer.
@@ -145,10 +153,17 @@ export async function syncPantry(env: Bindings, actor: Actor, input: Input) {
       const payment = await post(env, actor, client, credentialHash, invoice, 'payment', allocation.id, () => ({
         direction: 'received', contactId, date: allocation.date, amount, bankAccountId: mapping.bankAccountId,
         reference: postingId('payment', allocation.id), allocations: [{ targetId: posted.remoteId, amount }], post: true,
-      }))
+      }), record => {
+        const allocations = record.allocations
+        insist(record.amount_cents === allocation.amount && record.contact_id === contactId && record.direction === 'received' &&
+          !record.reversal_id && Array.isArray(allocations) && allocations.length === 1, 'pantry_payment_mismatch', 502)
+        const applied = pantryRecord(allocations[0])
+        insist(applied.target_kind === 'invoice' && applied.target_id === posted.remoteId && applied.amount_cents === allocation.amount,
+          'pantry_payment_mismatch', 502)
+      })
       if (!payment.remoteId) break
     }
-    await refreshBalance(env, client, invoice, posted.remoteId)
+    await refreshBalance(env, client, invoice, posted.remoteId, contactId)
   }
   return (await pantrySyncView(env, actor, invoice.id)).invoices[0]
 }
@@ -169,6 +184,7 @@ export async function pantrySyncView(env: Bindings, actor: Actor, invoiceId?: st
     pantryMapping(env),
     invoiceId ? invoiceSource(env, invoiceId).then(row => [row]) : all<Invoice>(env, invoiceQuery + `
       ORDER BY EXISTS(SELECT 1 FROM nc_pantry_postings s WHERE s.invoice_id=i.id AND s.error_code IS NOT NULL) DESC,
+      EXISTS(SELECT 1 FROM nc_pantry_balances b WHERE b.invoice_id=i.id AND b.error_code IS NOT NULL) DESC,
       i.issued_at DESC,i.id DESC LIMIT 100`),
   ])
   const ids = invoices.map(invoice => invoice.id)
@@ -179,8 +195,11 @@ export async function pantrySyncView(env: Bindings, actor: Actor, invoiceId?: st
     SELECT invoice_id AS invoiceId,open_cents AS openCents,checked_at AS checkedAt,error_code AS error
     FROM nc_pantry_balances WHERE invoice_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids))
   const origin = pantryOrigin(env)
+  const connectionChanged = !!origin && !!mapping && (mapping.origin !== origin || mapping.connectionHash !== await pantryClient(env).credentialHash())
   return {
-    connected: origin !== null && (!mapping || mapping.origin === origin),
+    connected: origin !== null && !connectionChanged,
+    canRefreshMapping: !!origin && (!mapping || mapping.origin === origin),
+    connectionChanged,
     mapping: mapping ? { incomeAccountId: mapping.incomeAccountId, bankAccountId: mapping.bankAccountId } : null,
     invoices: invoices.map(invoice => {
       const { customerId, contactId, ...source } = invoice

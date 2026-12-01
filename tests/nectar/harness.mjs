@@ -147,7 +147,13 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     }
   }
 
-  async function advanceClock(instant){assert.ok(!wallTime,'Wall-time journeys cannot advance the clock');assert.ok(Number.isFinite(Date.parse(instant)));vars.NECTAR_LOCAL_TIME=instant;await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...vars}}));await mf.ready;db=await mf.getD1Database('DB')}
+  async function setBindings(settings) {
+    Object.assign(vars, settings)
+    await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...vars}}))
+    await mf.ready
+    db = await mf.getD1Database('DB')
+  }
+  async function advanceClock(instant){assert.ok(!wallTime,'Wall-time journeys cannot advance the clock');assert.ok(Number.isFinite(Date.parse(instant)));await setBindings({NECTAR_LOCAL_TIME:instant})}
   async function configureMail({provider,apiKey,from},transport) {
     Object.assign(vars,{MAIL_PROVIDER:provider,MAIL_API_KEY:apiKey,MAIL_FROM:from});nativeMailFetch=transport
     await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...vars}}));await mf.ready;db=await mf.getD1Database('DB')
@@ -162,7 +168,7 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     await mf.ready
     db = await mf.getD1Database('DB')
   }
-  return { restart,configureMail,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

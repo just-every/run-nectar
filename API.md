@@ -1227,7 +1227,10 @@ Pantry, create an integration credential with `contacts:read`, `invoices:write`,
   balance. Adjustments such as credits and write-offs can produce differences.
 
 Retry a failed posting from the same invoice. Nectar preserves the body and
-Pantry idempotency key across retries. Resolve open posting errors with the
-original credential before rotating or revoking it. Account and contact mapping
-changes apply to new postings. An invoice's payments use the contact already
-saved on its Pantry posting.
+Pantry idempotency key across retries. Before rotating a credential, resolve
+pending writes with the original credential. Install the replacement privately,
+then have the owner save the account mapping again. Nectar verifies a previously
+synced invoice in the same Pantry book before accepting a replacement for a book
+already in use. Account and contact mapping changes apply to new postings. An
+invoice's payments use the contact already saved on its Pantry posting. A failed
+balance refresh preserves the last confirmed balance and shows the refresh error.

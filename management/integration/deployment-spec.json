@@ -864,6 +864,12 @@
       "name": "core-0138_pantry_posting.sql",
       "sha256": "36dc5d3759d9e3b49997e7d2e6c2ce92d92df58103d9269410b7f1947d5c1db1",
       "sql": "CREATE TABLE nc_pantry_contacts (\n  customer_id TEXT PRIMARY KEY REFERENCES nc_customers(id) ON DELETE CASCADE,\n  contact_id TEXT NOT NULL\n);\n\n-- Pantry retains successful idempotency keys per credential. Save the exact\n-- body and credential fingerprint before crossing the network.\nCREATE TABLE nc_pantry_postings (\n  id TEXT PRIMARY KEY,\n  invoice_id TEXT NOT NULL REFERENCES nc_invoices(id),\n  kind TEXT NOT NULL CHECK (kind IN ('invoice', 'payment')),\n  body_json TEXT NOT NULL CHECK (json_valid(body_json)),\n  credential_hash TEXT NOT NULL,\n  remote_id TEXT,\n  attempts INTEGER NOT NULL DEFAULT 0,\n  error_code TEXT\n);\nCREATE INDEX nc_pantry_postings_invoice ON nc_pantry_postings(invoice_id, kind);\n\nCREATE TABLE nc_pantry_balances (\n  invoice_id TEXT PRIMARY KEY REFERENCES nc_invoices(id),\n  open_cents INTEGER,\n  checked_at INTEGER NOT NULL,\n  error_code TEXT\n);\n\nCREATE TRIGGER nc_privacy_generation_nc_pantry_contacts_insert AFTER INSERT ON nc_pantry_contacts\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_pantry_contacts_update AFTER UPDATE ON nc_pantry_contacts\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_pantry_postings_insert AFTER INSERT ON nc_pantry_postings\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_pantry_postings_update AFTER UPDATE ON nc_pantry_postings\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_pantry_balances_insert AFTER INSERT ON nc_pantry_balances\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_pantry_balances_update AFTER UPDATE ON nc_pantry_balances\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0139_pantry_connection.sql",
+      "sha256": "0c08651f56c43cb80b25bae7b589537434d39d4d8d1e2e81a3e4061afd7eccb9",
+      "sql": "-- Bind a mapping to the credential whose Pantry book finance verified.\nALTER TABLE nc_pantry_mapping ADD COLUMN connection_hash TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

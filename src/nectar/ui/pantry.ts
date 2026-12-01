@@ -12,12 +12,17 @@ const invoicePath = (id: string) => `${path}?invoice=${encodeURIComponent(id)}`
 
 const ERROR_LABELS: Record<string, string> = {
   pantry_origin_changed: 'This mapping is already linked to a different Pantry origin.',
+  pantry_mapping_changed: 'The Pantry mapping changed. Reload this page and try again.',
+  pantry_mapping_required: 'Confirm the account mapping with the connected Pantry credential before syncing.',
+  pantry_book_unverified: 'Nectar could not verify the original Pantry book with this credential.',
+  pantry_rotation_pending: 'Restore the original credential and resolve pending postings before rotating it.',
   pantry_customer_contact_unknown: 'Use the ID of an active customer contact in Pantry.',
   pantry_unreachable: 'Pantry did not respond. Retry from this page.',
   pantry_invalid_response: 'Pantry returned an unreadable response.',
   pantry_retry_credential_changed: 'Restore the original Pantry credential before retrying this posting.',
   pantry_invoice_missing: 'Pantry did not return the synced invoice.',
   pantry_invoice_mismatch: 'Pantry returned invoice details that differ from Nectar.',
+  pantry_payment_mismatch: 'Pantry returned payment or allocation details that differ from Nectar.',
   pantry_http_401: 'Pantry rejected the integration credential.',
   pantry_http_403: 'The Pantry credential lacks the required scope.',
   pantry_http_409: 'Pantry refused the posting. Check its period locks and existing records.',
@@ -51,8 +56,10 @@ export async function pantrySyncPage(env: Bindings, actor: Actor, url: URL) {
     ${selected ? h`<p class="crumbs"><a href="${path}">Pantry sync</a> · <a href="/app/invoices/${selected.id}">Nectar invoice ${selected.number}</a></p>` : ''}
     <h1>Pantry sync</h1>
     ${error && ERROR_LABELS[error] ? h`<p role="status">${errorLabel(error)}</p>` : ''}
-    ${!view.connected ? h`<section class="card"><h2>Connection</h2><p>Ask the owner to configure this installation’s Pantry origin and integration credential.</p></section>` : ''}
-    ${editor && view.connected ? h`<section class="card"><h2>Account mapping</h2>
+    ${!view.connected ? h`<section class="card"><h2>Connection</h2><p>${view.connectionChanged
+      ? 'The Pantry connection changed or needs verification. Ask the owner to confirm the account mapping.'
+      : 'Ask the owner to configure this installation’s Pantry origin and integration credential.'}</p></section>` : ''}
+    ${editor && (view.connected || (actor.role === 'owner' && view.canRefreshMapping)) ? h`<section class="card"><h2>Account mapping</h2>
       ${await mappingForm(env, back, view.mapping)}</section>` : ''}
     <section class="card"><h2>Outstanding balances</h2>
       <p>Compare the installation business’s issued USD invoices. Pantry balances reflect the last sync. Differences are Nectar minus Pantry.</p>
@@ -79,7 +86,7 @@ export async function pantrySyncPage(env: Bindings, actor: Actor, url: URL) {
           : selected.contactId || selected.postings.length ? form('pantry.sync', back, hidden('invoice', selected.id), 'Sync invoice and payments', { primary: true }) : ''}
         </section>` : ''}
       <section class="card"><h2>Posting history</h2>
-        ${selected.balance ? h`<p>Last Pantry balance check ${formatInstant(selected.balance.checkedAt, shellOf(actor)?.timezone ?? 'UTC')}.</p>` : ''}
+        ${selected.balance ? h`<p>Last Pantry balance check ${formatInstant(selected.balance.checkedAt, shellOf(actor)?.timezone ?? 'UTC')}.${selected.balance.error && selected.balance.openCents !== null ? ' Showing the last confirmed balance.' : ''}</p>` : ''}
         ${table(['Record', 'Pantry ID', 'Attempts', 'Result'], selected.postings.map(posting =>
           [posting.kind === 'invoice' ? 'Invoice' : 'Payment allocation', posting.remoteId ?? '—', posting.attempts,
             posting.error ? errorLabel(posting.error) : posting.remoteId ? 'Posted' : 'Pending']), { empty: 'No postings attempted.' })}
