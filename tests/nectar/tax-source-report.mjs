@@ -42,7 +42,7 @@ export async function taxSourceReportFlow(h, owner) {
   const last = await issue(customer, '2026-09-30', '200', 0)
   const next = await issue(customer, '2026-10-01', '13', 0)
   assert.deepEqual([first.tax_cents, certificateInvoice.tax_cents, reversed.tax_cents, last.tax_cents], [1000, 0, 300, 2000])
-  await h.advanceClock('2026-09-30T23:59:59Z')
+  await h.advanceClock('2026-10-01T06:59:59Z')
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000' })
   const voidInvoice = invoice => api('invoice.void', { invoice: invoice.id, basis: invoice.source_fingerprint, reason: 'Reviewed full source correction', confirm: true })
   const replacement = await voidInvoice(reversed)
@@ -64,9 +64,15 @@ export async function taxSourceReportFlow(h, owner) {
   assert.ok(!creditQuarter.entries.some(e => [last.id, certificateInvoice.id, taxableVoid.id, exemptVoid.id].includes(e.id)))
   assert.equal((await api(`reports/tax-sources?period=2026-Q4&customer=${exempt}`)).totals.netExemptBaseCents, -5000)
   await api(`reports/tax-sources/${taxableVoid.credit}?period=2026-Q3`, undefined, 404)
+  await api(`reports/tax-sources/${exemptVoid.credit}?period=2026-Q4&customer=${customer}`, undefined, 404)
   const creditSource = await api(`reports/tax-sources/${exemptVoid.credit}?period=2026-Q4`)
   assert.equal(creditSource.evidence.original.fingerprint, certificateInvoice.source_fingerprint)
   assert.equal(creditSource.evidence.credit.subtotalCents, 5500, 'Only the frozen exempt lines reduce the exempt base')
+  assert.deepEqual(creditSource.evidence.allocation, {
+    baseState: 'void_frozen_lines',
+    before: { subtotalCents: 5500, taxableMarkedCents: 5000 },
+    after: { subtotalCents: 0, taxableMarkedCents: 0 },
+  })
   assert.equal(before.timezone, 'America/Los_Angeles')
   assert.deepEqual(before.groups.map(g => g.jurisdiction), ['NY', 'TX'])
   // Independent values derive from the issued invoice lines above, with no
@@ -111,7 +117,7 @@ export async function taxSourceReportFlow(h, owner) {
     assert.equal(source.evidence.original.fingerprint, invoice.source_fingerprint)
     assert.deepEqual(source.evidence.original.lines.map(l => [l.id,l.amount_cents,l.taxable]), invoice.lines.map(l => [l.id,l.amount_cents,l.taxable]))
     if (entry.id === replacement.credit) assert.deepEqual([source.evidence.credit.subtotalCents, source.evidence.credit.taxCents], [3000,300])
-    if (entry.taxState === 'unknown_credit') assert.deepEqual([source.evidence.credit.subtotalCents, source.evidence.credit.taxCents], [null,null])
+    if (entry.taxState === 'unknown_credit') assert.deepEqual([source.evidence.credit.subtotalCents, source.evidence.credit.taxCents, source.evidence.allocation], [null,null,null])
     if (entry.kind === 'invoice') assert.equal(source.evidence.original.lines.reduce((sum,l) => sum+l.amount_cents,0), entry.taxableBaseCents+entry.exemptBaseCents+entry.nonTaxableBaseCents)
     await h.page(entry.href, owner)
   }
@@ -200,7 +206,10 @@ async function browserProof(h, owner, sourcePath, state) {
     const displayed = async (root, label) => root.getByRole('row').filter({has:page.getByRole('cell',{name:label,exact:true})}).getByRole('cell').last().innerText()
     const jurisdiction = label => page.locator('article').filter({has:page.getByRole('heading',{name:label,exact:true})})
     if (state === 'known') {
-      await page.goto(`${h.origin}/app/reports/tax-sources?period=2026-Q4`)
+      await page.goto(`${h.origin}/app/reports/tax`)
+      await page.getByRole('link', {name:'Declared tax sources', exact:true}).click()
+      await page.getByRole('textbox', {name:'Quarter'}).fill('2026-Q4')
+      await page.getByRole('button', {name:'Show quarter'}).click()
       const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link',{name:'Download source CSV'}).click()])
       const exported = csvRows(await readFile(await download.path(),'utf8'))
       const displayCents = text => csvCents(text.replace(/[,$]/g, '').replace('−', '-'))
@@ -212,9 +221,17 @@ async function browserProof(h, owner, sourcePath, state) {
         assert.equal(csvCents(group[field]), expected)
         assert.equal(displayCents(await displayed(jurisdiction(label), name)), csvCents(group[field]))
       }
+      const total = exported.find(row => row.source_kind === 'total')
+      const quarter = page.locator('section').filter({has:page.getByRole('heading', {name:'Quarter totals', exact:true})})
+      assert.equal(displayCents(await displayed(quarter, 'Attributed credit subtotal')), csvCents(total.attributedCreditSubtotalCents))
+      assert.equal(csvCents(total.attributedCreditSubtotalCents), 25500)
       const unallocated = exported.find(row => row.base_state === 'credit_not_allocated')
       assert.deepEqual([csvCents(unallocated.netTaxableBaseCents), csvCents(unallocated.netExemptBaseCents)], [0, 0])
       await page.getByRole('cell', {name:'Credit base not allocated', exact:true}).waitFor()
+      const exemptVoid = exported.find(row => row.base_state === 'void_frozen_lines' && row.frozen_jurisdiction === 'TX')
+      await jurisdiction('TX').getByRole('link', {name:exemptVoid.source, exact:true}).click()
+      const creditLine = page.getByRole('row').filter({has:page.getByRole('cell', {name:'Lines marked taxable', exact:true})})
+      assert.deepEqual(await creditLine.getByRole('cell').allTextContents(), ['Lines marked taxable', '$50.00', '$0.00'])
     }
     for (const width of [1440,390]) for (const [name,path] of [['report','/app/reports/tax-sources?period=2026-Q3'],['source',sourcePath]]) {
       await page.setViewportSize({width,height:950}); await page.goto(`${h.origin}${path}`)

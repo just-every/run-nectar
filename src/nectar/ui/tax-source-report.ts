@@ -11,15 +11,19 @@ const baseEvidence: Record<TaxSourceEntry['baseState'], string> = {
   credit_not_allocated: 'Credit base not allocated',
 }
 
-const netBases = (amounts: TaxSourceAmounts) => [
+const reportFacts = (amounts: TaxSourceAmounts, knownTaxLabel = 'Known tax after attributed adjustments') => [
   ['Net taxable base', cents(amounts.netTaxableBaseCents)],
   ['Net exempt base', cents(amounts.netExemptBaseCents)],
-]
-const originalBases = (amounts: TaxSourceAmounts) => [
   ['Original taxable base', cents(amounts.taxableBaseCents)],
   ['Original exempt base', cents(amounts.exemptBaseCents)],
   ['Original non-taxable base', cents(amounts.nonTaxableBaseCents)],
   ['Unknown original base', cents(amounts.unknownBaseCents)],
+  ['Original tax', cents(amounts.originalTaxCents)],
+  ['Attributed credit tax adjustment', cents(amounts.attributedTaxAdjustmentCents)],
+  [knownTaxLabel, cents(amounts.knownTaxCents)],
+  ['Attributed credit subtotal', cents(amounts.attributedCreditSubtotalCents)],
+  ['Unallocated credit subtotal, tax known', cents(amounts.unallocatedCreditSubtotalCents)],
+  ['Unattributed credits, tax unknown', cents(amounts.unattributedCreditCents)],
 ]
 
 export async function taxSourceReportPage(env: Bindings, actor: Actor, url: URL) {
@@ -28,13 +32,20 @@ export async function taxSourceReportPage(env: Bindings, actor: Actor, url: URL)
     ${can(actor, 'export') ? h`<p><a href="/app/exports/reports/tax-sources.csv${url.search}">Download source CSV</a></p>` : ''}
     <section class="card"><h2>Report basis</h2><p>${r.definition}</p><form method="get">${url.searchParams.has('customer') ? hidden('customer', url.searchParams.get('customer')) : ''}<label>Quarter <input name="period" value="${r.period}" pattern="[0-9]{4}-Q[1-4]" required></label><button type="submit">Show quarter</button></form></section>
     <section class="card"><h2>Frozen declared jurisdictions</h2>
-      ${r.groups.map(g => h`<article><h3>${g.jurisdiction ?? 'Missing declared jurisdiction'}</h3>${table(['Source fact', 'USD'], [...netBases(g), ...originalBases(g), ['Original tax', cents(g.originalTaxCents)], ['Attributed credit tax adjustment', cents(g.attributedTaxAdjustmentCents)], ['Known tax after attributed adjustments', cents(g.knownTaxCents)], ['Unallocated credit subtotal, tax known', cents(g.unallocatedCreditSubtotalCents)], ['Unattributed credits, tax unknown', cents(g.unattributedCreditCents)]])}<p>${g.sourceIds.map(id => { const entry = r.entries.find(e => e.id === id)!; return h`<a href="${entry.href}">${entry.number}</a> ` })}</p></article>`)}
+      ${r.groups.map(g => h`<article><h3>${g.jurisdiction ?? 'Missing declared jurisdiction'}</h3>${table(['Source fact', 'USD'], reportFacts(g))}<p>${g.sourceIds.map(id => { const entry = r.entries.find(e => e.id === id)!; return h`<a href="${entry.href}">${entry.number}</a> ` })}</p></article>`)}
       ${!r.groups.length ? h`<p>No issued source records in this quarter.</p>` : ''}</section>
-    <section class="card"><h2>Quarter totals</h2>${table(['Source fact', 'USD'], [...netBases(r.totals), ['Original tax', cents(r.totals.originalTaxCents)], ['Attributed credit tax adjustment', cents(r.totals.attributedTaxAdjustmentCents)], ['Known tax after attributed adjustments', cents(r.totals.knownTaxCents)], ['Unallocated credit subtotal, tax known', cents(r.totals.unallocatedCreditSubtotalCents)], ['Unattributed credits, tax unknown', cents(r.totals.unattributedCreditCents)]])}</section>
+    <section class="card"><h2>Quarter totals</h2>${table(['Source fact', 'USD'], reportFacts(r.totals))}</section>
     <section class="card"><h2>Source records</h2>${table(['Source', 'Customer', 'Issue date', 'Frozen jurisdiction', 'Base evidence', 'Tax evidence'], r.entries.map(e => [h`<a href="${e.href}">${e.number}</a>`, e.customerName, e.date, e.jurisdiction ?? 'Missing declared jurisdiction', baseEvidence[e.baseState], e.taxState === 'unknown_credit' ? 'Unknown, unnetted' : cents(e.knownTaxCents)]))}</section>
     <section class="card"><h2>Excluded sources</h2><p>Coverage is limited to native USD invoice sources. Use the tax provider’s records for provider transactions and filing exports.</p>${table(['Excluded invoice', 'Currency', 'Reason'], r.unsupported.map(e => [e.number, e.currency, e.reason]), { empty: 'No unsupported native invoice sources in this selection.' })}</section>`, { current: '/app/billing', url })
 }
 export async function taxSourceDetailPage(env: Bindings, actor: Actor, id: string, url: URL) {
   const r = await taxSourceDetail(env, actor, id, url)
-  return page('Declared tax source', actor, h`<p class="crumbs"><a href="/app/reports/tax-sources${url.search}">Back to quarter report</a></p><h1>Declared tax source</h1><p class="lede">${r.entry.number} · ${r.period}</p><section class="card"><h2>Frozen source evidence</h2><p>${r.definition}</p><p>Jurisdiction is ${r.entry.jurisdiction ?? 'missing'}. ${baseEvidence[r.entry.baseState]}.</p>${table(['Source contribution', 'USD'], [...netBases(r.entry), ...originalBases(r.entry), ['Original tax', cents(r.entry.originalTaxCents)], ['Attributed credit tax adjustment', cents(r.entry.attributedTaxAdjustmentCents)], ['Known tax contribution', cents(r.entry.knownTaxCents)], ['Unallocated credit subtotal, tax known', cents(r.entry.unallocatedCreditSubtotalCents)], ['Unattributed credit, tax unknown', cents(r.entry.unattributedCreditCents)]])}${details({ ...r.entry }, 'Report contribution')}${details(r.evidence ?? {}, 'Saved source facts')}</section>`, { current: '/app/billing', url })
+  const allocation = r.evidence?.allocation
+  return page('Declared tax source', actor, h`<p class="crumbs"><a href="/app/reports/tax-sources${url.search}">Back to quarter report</a></p><h1>Declared tax source</h1><p class="lede">${r.entry.number} · ${r.period}</p><section class="card"><h2>Frozen source evidence</h2><p>${r.definition}</p><p>Jurisdiction is ${r.entry.jurisdiction ?? 'missing'}. ${baseEvidence[r.entry.baseState]}.</p>
+    ${table(['Source contribution', 'USD'], reportFacts(r.entry, 'Known tax contribution'))}
+    ${allocation ? h`<h3>Credit line evidence</h3>${table(['Affected lines', 'Before credit', 'After credit'], [
+      ['Subtotal', cents(allocation.before.subtotalCents), cents(allocation.after.subtotalCents)],
+      ['Lines marked taxable', cents(allocation.before.taxableMarkedCents), cents(allocation.after.taxableMarkedCents)],
+    ])}` : ''}
+    ${details({ ...r.entry }, 'Report contribution')}${details(r.evidence ?? {}, 'Saved source facts')}</section>`, { current: '/app/billing', url })
 }
