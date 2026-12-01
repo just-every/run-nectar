@@ -2,7 +2,7 @@
 
 | Role | Can |
 | --- | --- |
-| Owner | Everything, and the only one who changes the business, the tax policy, access, credentials and a move-in cutover |
+| Owner | Everything, including exclusive control of business settings, tax policy, member access and move-in cutover |
 | Finance operator | Keep records, import usage, prepare and approve bill runs, record payments and work receivables |
 | Accountant | Read and export billing records, including reports |
 | Collections | Work receivables and read the related billing records |
