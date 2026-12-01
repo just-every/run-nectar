@@ -79,7 +79,8 @@ export async function propose(env: Bindings, actor: Actor, input: Input) {
 }
 
 /** A draft built behind its own read checks, such as a cited answer's credit suggestion. */
-export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
+export async function proposeDraft(env: Bindings, actor: Actor, input: Input,
+  attachSource?: (proposal: string) => D1PreparedStatement[]) {
   requireCapability(actor, 'propose')
   const kind = input.text('kind', { max: 20 }) as Kind
   insist(KINDS.includes(kind), 'invalid_kind')
@@ -121,7 +122,7 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
   const id = newId()
   try {
   await commit(env, [...await assuranceProposalGuards(env,assurance),...(collectionSeq === null ? [] : [cadenceSourceGuard(env,collectionSeq)]),...await alertStatements(env,'proposals',id,`/app/proposals/${id}`),stmt(env, "INSERT INTO nc_proposals (id, kind, title, payload_json, evidence_json, impact_json, basis_json, status, created_by, created_by_kind, created_at, prepared_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
-    id, kind, title, JSON.stringify(prepared.normalized), JSON.stringify(evidence), JSON.stringify(prepared.impact), JSON.stringify(prepared.basis), actorLabel(actor), actor.kind, now(), actor.id)],
+    id, kind, title, JSON.stringify(prepared.normalized), JSON.stringify(evidence), JSON.stringify(prepared.impact), JSON.stringify(prepared.basis), actorLabel(actor), actor.kind, now(), actor.id), ...(attachSource?.(id) ?? [])],
   { actor: actorLabel(actor), action: 'proposal.create', subject: id, detail: { kind, title } })
   } catch (error) {
     if (kind === 'collection') {

@@ -20,7 +20,7 @@ import { renewalSection } from './renewals'
 import type { Bindings } from '../../auth.server'
 import { metadataLink } from './metadata'
 import { canRead, can, type Actor } from '../actor'
-import { all } from '../core'
+import { all, type Row } from '../core'
 import { customers } from '../customers'
 import { languages } from '../locale'
 import { addDays, formatDate, formatPeriod } from '../dates'
@@ -80,6 +80,12 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
       <div><dt>${hasHistory?'Owed on Nectar invoices':'Owed now'}</dt><dd>${cents(ledger.balanceCents)}</dd></div>${payments?h`<div><dt>Unallocated payments</dt><dd>${cents(ledger.unallocatedCents)}</dd></div>`:''}`:''}
       <div><dt>Tax</dt><dd>${c.tax_exempt ? `Exempt (${c.tax_exempt_ref})` : 'Taxable'}</dd></div><div><dt>Customer language</dt><dd>${languageName(c.language)}</dd></div></dl>
       ${details({ 'Internal id': c.id, Source: c.origin, 'Provider reference': c.provider_ref ?? '—', Revision: c.revision })}</section>
+    ${c.signedOrders?.length ? h`<section class="card"><h2>Signed Inkwell orders</h2>
+      ${table(['Signed document', 'Envelope', 'Billing setup', 'Subscription'], c.signedOrders.map((order: Row) => [
+        h`<a href="/app/proposals/${order.proposal}/source">${order.name}</a>`, order.envelope,
+        h`<a href="/app/proposals/${order.proposal}">${order.status} proposal</a>`,
+        order.subscription ? h`<a href="/app/subscriptions/${order.subscription}">Open subscription</a>` : '—',
+      ]))}</section>` : ''}
     <section class="card" aria-labelledby="subs"><h2 id="subs">Subscriptions</h2>${table(['Subscription', 'Started', 'Billing day$', 'Status'], c.subscriptions.map((s: any) => [canRead(actor, 'subscriptions') ? h`<a href="/app/subscriptions/${s.id}">${s.external_id || `Subscription from ${formatDate(s.start_date)}`}</a>` : (s.external_id || `Subscription from ${formatDate(s.start_date)}`), formatDate(s.start_date), s.anchor_day, tag(subscriptionState(s, today))]), { empty: 'No subscriptions yet.' })}</section>
     ${c.upcoming ? h`<section class="card" aria-labelledby="customer-upcoming"><h2 id="customer-upcoming">Upcoming invoices</h2>
       <p class="hint">Each subscription keeps its own billing period. Preview totals use recorded usage and full-period fixed charges; future usage is not forecast. Issued rows keep their saved calculation. Reading this list prepares no invoices.</p>

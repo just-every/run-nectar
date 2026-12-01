@@ -31,6 +31,15 @@
     ]
   },
   {
+    "name": "inkwellOrders",
+    "steps": [
+      [
+        "inkwell-orders",
+        "inkwellOrders"
+      ]
+    ]
+  },
+  {
     "name": "contractSetup",
     "steps": [
       [

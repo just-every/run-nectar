@@ -552,6 +552,12 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "imported.collection.reconcile": {
     "request": "text"
   },
+  "inkwell.order.signed": {
+    "document": "json",
+    "envelope_id": "text",
+    "terms": "json",
+    "type": "text"
+  },
   "invoice.approve": {
     "acknowledge": "flag",
     "invoice": "text",

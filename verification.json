@@ -18,7 +18,7 @@
         "node tests/nectar/dunning-browser.mjs custody",
         "node tests/nectar/processor-journey.mjs",
         "node tests/nectar/normalized-browser.mjs",
-        "node tests/nectar/sanity.mjs paymentRetriesFlow dunning-sequences portalSessionsFlow planChangesFlow financialReportsFlow metricsFlow contractSetup upcomingFlow assuranceScheduleFlow invoiceContentFlow card-lifecycle enterprise-identity"
+        "node tests/nectar/sanity.mjs paymentRetriesFlow dunning-sequences portalSessionsFlow planChangesFlow financialReportsFlow metricsFlow contractSetup inkwellOrders upcomingFlow assuranceScheduleFlow invoiceContentFlow card-lifecycle enterprise-identity"
       ]
     },
     {

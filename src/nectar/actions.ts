@@ -101,6 +101,7 @@ import { configureCertificatePolicy, remindCertificates } from './certificate-re
 import type { Input } from './input'
 import { adopt, applyImport, importAction, previewImport } from './movein/stripe'
 import { decide, propose } from './proposals'
+import { receiveInkwellOrder } from './inkwell-orders'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
 import { createSubscription, decideAmendment, decideChange, endSubscription, prepareChange, proposeAmendment } from './subscriptions'
 import { acknowledgeControl, recordControl } from './reconciliation'
@@ -380,6 +381,7 @@ export const actions: Record<string, Handler> = {
   'reminder.discard': discardReminder,
   'task.create': createTask,
   'task.complete': completeTask,
+  'inkwell.order.signed': receiveInkwellOrder,
   'proposal.create': propose,
   'proposal.decide': decide,
   'import.preview': previewImport,
