@@ -16,7 +16,7 @@ import { can, canRead, type Actor } from '../actor'
 import { invoiceDetail, runDetail, runs } from '../billruns'
 import { business } from '../business'
 import { addDays, formatDate, formatInstant, formatPeriod, today } from '../dates'
-import { INVOICE_PREVIEW_HOUR, invoiceAutomation, upcomingInvoicePreviews } from '../invoice-automation'
+import { invoiceAutomation, invoicePreviewHour, upcomingInvoicePreviews } from '../invoice-automation'
 import { money, quantityText } from '../decimal'
 import { payments } from '../receivables'
 import { cents, cents as importedCents, check, details, field, form, h, marker, hidden, page, select, table, tag, who, type Html } from './html'
@@ -48,7 +48,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
             canRead(actor, 'customers') ? h`<a href="/app/customers/${entry.customer_id}${can(actor, 'records') ? '#edit' : ''}">${entry.customer_name}</a>` : entry.customer_name,
             formatPeriod(entry.period_start, entry.period_end), cents(entry.total_cents, entry.currency),
             entry.exceptions.length ? entry.exceptions.map(code => EXCEPTION_TITLES[code] ?? code.replaceAll('_', ' ')).join(' · ') : 'No exceptions found',
-          ]), { empty: 'No live invoices are expected.' })}`)}` : h`<p>Nectar prepares the next preview from ${INVOICE_PREVIEW_HOUR}:00 in ${b.timezone}.</p>`}
+          ]), { empty: 'No live invoices are expected.' })}`)}` : h`<p>Nectar prepares the next preview from ${invoicePreviewHour(policy.hour)}:00 in ${b.timezone}.</p>`}
     </section>` : ''}
     ${await invoiceAutomationSection(env,actor,policy)}
     <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })

@@ -12,7 +12,7 @@ import { requireFreshFactor } from './mfa'
 
 const REVISION='COALESCE((SELECT revision FROM nc_invoice_automation WHERE singleton=1),0)'
 const OTHER="SELECT 1 FROM nc_members WHERE status='active' AND role IN ('owner','finance') AND id<>?"
-export const INVOICE_PREVIEW_HOUR = 18
+export const invoicePreviewHour = (issueHour: number) => Math.max(18, issueHour)
 export async function invoiceAutomation(env: Bindings) {
   return await one(env,'SELECT * FROM nc_invoice_automation WHERE singleton=1')??{enabled:0,hour:6,revision:0}
 }
@@ -46,26 +46,30 @@ export async function decideInvoiceAutomation(env: Bindings, actor: Actor, input
     {actor:actorLabel(actor),action:'invoice.automation.apply',subject:row.id,detail:{enabled:!!row.enabled,hour:row.hour,preparedBy:row.prepared_by,approvedBy:actor.id,mode}})
   return {request:row.id,status:'applied',mode}
 }
-export const invoiceAutomationGuard=(env: Bindings, policy: Row)=>guard(env,'invoice_automation_changed',`EXISTS(SELECT 1 FROM nc_invoice_automation p
+const ACTIVE_POLICY = `EXISTS(SELECT 1 FROM nc_invoice_automation p
   JOIN nc_members maker ON maker.id=p.prepared_by AND maker.status='active' AND maker.role='owner'
   JOIN nc_members approver ON approver.id=p.approved_by AND approver.status='active' AND approver.role IN ('owner','finance')
-  WHERE p.singleton=1 AND p.enabled=1 AND p.revision=?)`,policy.revision)
+  WHERE p.singleton=1 AND p.enabled=1 AND p.revision=?)`
+export const invoiceAutomationGuard=(env: Bindings, policy: Row)=>guard(env,'invoice_automation_changed',ACTIVE_POLICY,policy.revision)
 
 const billRunMonths = (day: string) => [addMonths(`${day.slice(0,7)}-01`,-1).slice(0,7), day.slice(0,7)]
 
 async function saveEveningPreview(env: Bindings, b: Business, policy: Row, issueDay: string, instant: number) {
-  if (await one(env, 'SELECT 1 FROM nc_invoice_automation_previews WHERE business_day=? AND policy_revision=? AND timezone=?', issueDay, policy.revision, b.timezone)) return
+  if (!await one(env, `SELECT 1 WHERE ${ACTIVE_POLICY} AND NOT EXISTS(
+    SELECT 1 FROM nc_invoice_automation_previews WHERE business_day=? AND policy_revision=? AND timezone=?
+  )`, policy.revision, issueDay, policy.revision, b.timezone)) return
   const entries: Awaited<ReturnType<typeof previewBillRun>> = []
   for (const month of billRunMonths(issueDay)) entries.push(...await previewBillRun(env, b, month, issueDay))
   const id = newId()
   try {
     await commit(env, [
       invoiceAutomationGuard(env, policy),
-      guard(env, 'invoice_automation_changed', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND timezone=?)', b.timezone),
+      guard(env, 'invoice_automation_changed', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND revision=?)', b.revision),
       stmt(env, 'INSERT INTO nc_invoice_automation_previews(id,business_day,policy_revision,timezone,created_at) VALUES(?,?,?,?,?)', id, issueDay, policy.revision, b.timezone, instant),
       ...entries.map(entry => stmt(env, `INSERT INTO nc_invoice_automation_preview_entries
         (preview_id,customer_id,period_start,period_end,total_cents,currency,exceptions_json) VALUES(?,?,?,?,?,?,?)`,
         id, entry.customer, entry.period.start, entry.period.end, entry.totalCents, entry.currency, JSON.stringify(entry.exceptions))),
+      stmt(env, 'DELETE FROM nc_invoice_automation_previews WHERE business_day < ?', addDays(issueDay, -1)),
     ], {
       actor: 'system:invoices', action: 'invoice.automation.preview', subject: id,
       detail: { day: issueDay, policyRevision: policy.revision, candidates: entries.length, review: entries.filter(entry => entry.exceptions.length).length },
@@ -80,9 +84,9 @@ export async function upcomingInvoicePreviews(env: Bindings, b: Business, policy
   if (!policy.enabled) return []
   const day = localDate(clockInstant(env), b.timezone)
   const previews = await all<{ id: string; business_day: string; created_at: number }>(env, `SELECT p.id,p.business_day,p.created_at FROM nc_invoice_automation_previews p
-    WHERE p.policy_revision=? AND p.timezone=? AND p.business_day IN (?,?)
-    AND NOT EXISTS(SELECT 1 FROM nc_invoice_automation_runs r WHERE r.business_day=p.business_day)
-    ORDER BY p.business_day`, policy.revision, b.timezone, day, addDays(day, 1))
+    WHERE ${ACTIVE_POLICY} AND p.policy_revision=? AND p.timezone=? AND p.business_day IN (?,?)
+    AND NOT EXISTS(SELECT 1 FROM nc_invoice_automation_runs r WHERE r.business_day=p.business_day AND r.status='completed')
+    ORDER BY p.business_day`, policy.revision, policy.revision, b.timezone, day, addDays(day, 1))
   return Promise.all(previews.map(async preview => ({
     day: preview.business_day,
     createdAt: preview.created_at,
@@ -99,8 +103,9 @@ export async function runInvoiceAutomation(env: Bindings, instant=clockInstant(e
   if(!b||!policy.enabled)return {status:'disabled'}
   const day=localDate(instant,b.timezone),hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:b.timezone,hour:'numeric',hourCycle:'h23'}).format(new Date(instant)))
   const issue = hour < policy.hour ? { status: 'before_schedule' } : await issueScheduledInvoices(env, policy, day, instant)
-  // Today's issue and tomorrow's preview are independent, including for an evening issue hour.
-  if (hour < INVOICE_PREVIEW_HOUR) return issue
+  // Include today's issue outcome in the estimate by previewing after today's
+  // scheduled attempt when the policy sets a later evening issue hour.
+  if (hour < invoicePreviewHour(policy.hour)) return issue
   const preview = await saveEveningPreview(env, b, policy, addDays(day, 1), instant)
   return preview ? { ...issue, preview } : issue
 }

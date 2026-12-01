@@ -237,10 +237,11 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
 export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   const api=(path,body,status)=>h.api(path,owner,body,status)
   await h.advanceClock('2026-08-31T12:00:00Z')
-  const tick=async instant=>{
+  const tick=async (instant, deliveries=1)=>{
     await h.advanceClock(instant)
-    const response=await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(instant)}&cron=${encodeURIComponent('* * * * *')}`)
-    assert.equal(response.status,200)
+    const path=`/cdn-cgi/local/scheduled?time=${Date.parse(instant)}&cron=${encodeURIComponent('* * * * *')}`
+    const responses=await Promise.all(Array.from({length:deliveries},()=>h.raw(path)))
+    for(const response of responses)assert.equal(response.status,200)
   }
   const create=async(external_id,invoice_settings={})=>(await api('customer.create',{external_id,name:external_id,billing_email:`${external_id.toLowerCase()}@example.test`,invoice_settings})).id
   const clean=await create('INV001-CLEAN'),exception=await create('INV001-EXCEPTION',{poRequired:true}),fixed=await create('INV001-FIXED',{poRequired:true}),advance=await create('INV001-ADVANCE')
@@ -279,20 +280,29 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   const billing=()=>h.page('/app/billing',owner)
   await tick('2026-09-01T00:59:00Z')
   assert.doesNotMatch(await billing(),/Scheduled for Sep 1, 2026/)
-  await tick('2026-09-01T01:00:00Z')
+  await tick('2026-09-01T01:00:00Z',2)
   const preview=await billing()
   assert.match(preview,/Evening bill run preview/)
   assert.match(preview,/Scheduled for Sep 1, 2026 at 06:00 \(America\/Los_Angeles\)/)
   assert.match(preview,/4 expected · 2 need review/)
   assert.match(preview,/INV001-CLEAN.*?\$108\.00/)
   assert.match(preview,new RegExp(`/app/customers/${fixed}#edit.*?INV001-FIXED.*?Purchase order required`))
+  assert.equal((await h.raw('/app/billing')).status,303,'the preview requires a billing session')
   assert.equal((await invoices()).length,0,'the evening preview issues nothing')
   assert.deepEqual(await api('runs'),runsBeforePreview,'the preview leaves the ordinary draft runs alone')
   await onState?.({label:'automatic-evening-preview',path:'/app/billing',owner})
+  await api('access.give',{email:'inv001-finance@example.test',name:'Finance',role:'finance'})
+  const finance=await h.signIn('inv001-finance@example.test',{requested:true})
+  assert.match(await h.page('/app/billing',finance),/INV001-FIXED.*?Purchase order required/)
+  assert.match(await h.page(`/app/customers/${fixed}`,finance),/Purchase order number/)
   await h.advanceClock('2026-09-01T06:15:00Z')
   await usage('inv001-after-preview','2026-09-01T06:10:00Z','7')
   const customer=await api(`customers/${fixed}`)
-  await api('customer.update',{customer:fixed,revision:customer.revision,name:customer.name,billing_email:customer.billing_email,invoice_settings:{poRequired:true,poNumber:'PO-100'}})
+  const saved=await h.submit('customer.update',finance,{
+    customer:fixed,revision:customer.revision,name:customer.name,billing_email:customer.billing_email,
+    invoice_edit:'yes',invoice_po_required:'yes',invoice_po_number:'PO-100',
+  },`/app/customers/${fixed}`)
+  assert.equal(saved.searchParams.get('notice'),'Saved.')
   await tick('2026-09-01T06:16:00Z')
   assert.match(await billing(),/INV001-CLEAN.*?\$108\.00/,'repeated evening ticks keep the preview as of its cutoff')
   const previews=(await api('audit')).filter(r=>r.action==='invoice.automation.preview')
@@ -300,6 +310,7 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   await tick('2026-09-01T12:59:00Z')
   assert.equal((await invoices()).length,0,'business-local hour controls the schedule')
   await tick('2026-09-01T13:00:00Z')
+  assert.doesNotMatch(await billing(),/Scheduled for Sep 1, 2026/,'completed issue replaces the preview with ordinary bill run review')
   const issued=await invoices()
   assert.deepEqual(issued.map(i=>i.customer_id).sort(),[clean,advance,fixed].sort())
   const first=issued.find(i=>i.customer_id===clean),upfront=issued.find(i=>i.customer_id===advance)
@@ -312,10 +323,7 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   await api('invoice.approve',{invoice:held.id,acknowledge:true},409)
   await onState?.({label:'automatic-run-review',path:`/app/billing/${august.id}`,owner})
   const source=(await api(`invoices/${first.id}`)).source_fingerprint
-  await h.advanceClock('2026-09-01T13:01:00Z')
-  const repeated=`/cdn-cgi/local/scheduled?time=${Date.parse('2026-09-01T13:01:00Z')}&cron=${encodeURIComponent('* * * * *')}`
-  const duplicateTicks=await Promise.all([h.raw(repeated),h.raw(repeated)])
-  for(const response of duplicateTicks)assert.equal(response.status,200)
+  await tick('2026-09-01T13:01:00Z',2)
   assert.deepEqual(await invoices(),issued,'duplicate and overlapping cron ticks never issue twice')
   assert.equal((await api(`runs/${august.id}`)).invoices.find(i=>i.id===held.id).status,'draft')
   assert.equal((await api(`invoices/${first.id}`)).source_fingerprint,source)
@@ -324,8 +332,6 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   const audit=await api('audit')
   assert.ok(audit.some(r=>r.action==='invoice.automation.complete'))
   assert.ok(audit.filter(r=>r.action==='invoice.issue').every(r=>r.actor.startsWith('system:invoice-automation:')))
-  await api('access.give',{email:'inv001-finance@example.test',name:'Finance',role:'finance'})
-  const finance=await h.signIn('inv001-finance@example.test',{requested:true})
   const agent={bearer:(await api('credential.issue',{name:'Scheduling preparer',scopes:['prepare']})).key}
   for(const action of ['invoice.automation.prepare','invoice.automation.decide','invoice.automation.run']){
     await h.api(action,agent,{},403);await h.api(action,null,{},401)
@@ -337,12 +343,14 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   await tick('2026-10-01T13:00:00Z')
   assert.equal((await invoices()).length,3,'disabled policy stops further automatic issue')
   await onState?.({label:'automatic-policy-disabled',path:'/app/billing',owner})
-  // The next scheduler tick rechecks the policy maker as an active owner.
+  // Revoking the approver also ends the active policy's scheduler authority.
   const enable=await api('invoice.automation.prepare',{enabled:true,hour:6})
   await h.api('invoice.automation.decide',finance,{request:enable.request,decision:'approved'})
   const members=await api('members')
   await api('access.end',{member:members.find(m=>m.email==='inv001-finance@example.test').id})
   await tick('2026-10-01T13:01:00Z')
   assert.equal((await invoices()).length,3,'removed approval authority stops scheduled issue')
+  await tick('2026-10-02T01:01:00Z')
+  assert.equal((await api('audit')).filter(r=>r.action==='invoice.automation.preview').length,1,'removed approval authority stops new previews')
   console.log('Prior-evening preview, late usage, resolved and held exceptions, policy consent, advance periods and duplicate tick safety passed')
 }
