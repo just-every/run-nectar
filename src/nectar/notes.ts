@@ -14,7 +14,7 @@ function requireNoteAuthor(actor: Actor) {
   insist(actor.kind === 'member', 'person_required', 403)
 }
 
-const NOTE_FAMILIES: Record<string, RecordFamily> = Object.assign(Object.create(null), { customer: 'customers', invoice: 'invoices', payment: 'payments' })
+const NOTE_FAMILIES: Record<string, RecordFamily> = Object.assign(Object.create(null), { customer: 'customers', invoice: 'invoices', payment: 'payments', dispute: 'invoices' })
 const requireNoteRead = (actor: Actor, kind: string) => { insist(kind in NOTE_FAMILIES, 'invalid_note_kind'); requireRead(actor, NOTE_FAMILIES[kind]) }
 
 // GOV-001: a mention is permitted only for an active member who can read the
@@ -72,9 +72,10 @@ async function deliverMentions(env: Bindings, noteId: string, by: string, href: 
       .bind(now(),noteId,mention.member_id).first()
     if (!claimed) continue
     const member = await one(env, `${MEMBER_SQL} AND m.id=? AND m.email=?`,mention.member_id,mention.email)
+    const erased = note.kind === 'dispute' && await one(env, 'SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NOT NULL', note.customer_id)
     const mail = operatorMail(env)
     let status = 'failed', provider: string | null = null
-    if (member && !readsRecord(member, note.kind)) status = 'suppressed'
+    if (erased || (member && !readsRecord(member, note.kind))) status = 'suppressed'
     else if (member && !(await memberPreferences(env,mention.member_id)).mentions) status = 'suppressed'
     else if (member && mail && env.MAIL_FROM) {
       const link = new URL(href, env.AUTH_ORIGIN).href

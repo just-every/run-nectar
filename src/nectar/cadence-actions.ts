@@ -1,6 +1,6 @@
 import { requireUsdCurrency } from './currency'
 import type { Bindings } from '../auth.server'
-import { requireAny, actorLabel, requireMember, type Actor } from './actor'
+import { requireAny, actorLabel, canReviewDisputes, requireMember, type Actor } from './actor'
 import { all, commit, guard, insist, newId, now, one, stmt, type Row } from './core'
 import { requireDate } from './dates'
 import type { Input } from './input'
@@ -44,7 +44,7 @@ export async function recordDispute(env: Bindings, actor: Actor, input: Input) {
 }
 
 export async function holdPortalDispute(env: Bindings, actor: Actor, input: Input) {
-  requireMember(actor,'receivables')
+  insist(canReviewDisputes(actor), 'forbidden', 403)
   const seq=await cadenceSourceSequence(env), id=input.text('dispute',{max:100})
   const request=await one(env,`SELECT p.* FROM nc_portal_invoice_disputes p JOIN nc_customers c ON c.id=p.customer_id
     WHERE p.id=? AND c.erased_at IS NULL`,id)
@@ -71,9 +71,11 @@ async function openDispute(env: Bindings, actor: Actor, seq: number, request: { 
 export async function resolveDispute(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'receivables')
   const id=input.text('dispute',{max:100})
-  const held=await one(env,'SELECT invoice_id,resolved_at FROM nc_cadence_disputes WHERE id=?',id)
-  const row=held ?? await one(env,`SELECT p.invoice_id,NULL AS resolved_at FROM nc_portal_invoice_disputes p
+  const portal=await one(env,`SELECT p.invoice_id,NULL AS resolved_at FROM nc_portal_invoice_disputes p
     JOIN nc_customers c ON c.id=p.customer_id WHERE p.id=? AND c.erased_at IS NULL`,id)
+  if (portal) insist(canReviewDisputes(actor), 'forbidden', 403)
+  const held=await one(env,'SELECT invoice_id,resolved_at FROM nc_cadence_disputes WHERE id=?',id)
+  const row=held ?? portal
   insist(row,'dispute_not_found',404)
   insist(row.resolved_at===null,'dispute_already_resolved',409)
   const outcome=input.text('outcome',{max:1000}), by=actorLabel(actor), at=now()

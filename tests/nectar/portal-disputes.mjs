@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { chromium } from '@playwright/test'
 
 async function issueInvoice(h, owner, name, language) {
   const date = '2026-09-01'
@@ -26,9 +28,14 @@ export async function portalDisputesFlow(h, owner) {
   const financeEmail = 'dispute-finance@example.test'
   const accountantEmail = 'dispute-accountant@example.test'
   await h.api('access.give', owner, { email: financeEmail, name: 'Dispute reviewer', role: 'finance' })
-  await h.api('access.give', owner, { email: accountantEmail, name: 'Dispute reader', role: 'accountant' })
+  const { id: accountantId } = await h.api('access.give', owner, { email: accountantEmail, name: 'Dispute reader', role: 'accountant' })
+  const collectionsEmail = 'dispute-collections@example.test'
+  await h.api('access.give', owner, { email: collectionsEmail, name: 'Collections', role: 'collections' })
   const finance = await h.signIn(financeEmail, { requested: true })
   const accountant = await h.signIn(accountantEmail, { requested: true })
+  const collections = await h.signIn(collectionsEmail, { requested: true })
+  assert.equal((await h.api('notifications', owner)).preferences.disputes, false, 'Dispute alerts default off')
+  for (const who of [finance, accountant, collections]) await h.api('notification.preferences', who, { disputes: true, mentions: true })
   await h.api('portal.configure', owner, { hosts: [h.origin], parents: [] })
   const issueSession = customer => h.api('portal.session.issue', owner, { customer, origin: h.origin, audience: 'hosted' })
   const firstSession = await issueSession(first.customer)
@@ -47,10 +54,24 @@ export async function portalDisputesFlow(h, owner) {
   assert.equal((await h.raw(portalPath(action), { body: { ...body, line: second.invoice.lines[0].id } })).status, 404)
   assert.equal((await h.raw(portalPath(action), { body: { ...body, amount_cents: 10001 } })).status, 409)
 
-  const form = new URLSearchParams({ line: body.line, amount: '40.00', reason })
-  const submitted = await h.raw(portalPath(action), { form })
-  assert.equal(submitted.status, 303)
-  assert.ok(submitted.headers.get('location') === portalPath(invoicePath), 'The form returns to the same signed invoice')
+  const start = h.mails.length
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
+  const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    await page.goto(h.origin + portalPath(invoicePath))
+    await page.getByLabel('Invoice line').selectOption(body.line)
+    await page.getByLabel('Disputed amount (USD)').fill('40.00')
+    await page.getByLabel('Reason for dispute').fill(reason)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    const [submitted] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === action),
+      page.getByRole('button', { name: 'Submit line dispute' }).click(),
+    ])
+    assert.equal(submitted.status(), 303)
+    assert.ok(submitted.headers().location === portalPath(invoicePath), 'The form returns to the same signed invoice')
+    await page.getByText('Awaiting finance review').waitFor()
+  } finally { await browser.close() }
   assert.equal((await h.raw(portalPath(action), { body })).status, 409, 'A replay creates no duplicate request')
   assert.match(await h.page(portalPath(invoicePath)), /Awaiting finance review/)
   assert.doesNotMatch(await h.page(portalPath(invoicePath, secondSession), undefined, 404), /Implementation|Awaiting finance review/)
@@ -64,9 +85,47 @@ export async function portalDisputesFlow(h, owner) {
   assert.equal(pending.length, 1)
   assert.deepEqual([pending[0].invoice_id, pending[0].line_id, pending[0].amount_cents, pending[0].reason], [id, body.line, 4000, reason])
   const dispute = pending[0].id
+  const disputeHref = `/app/invoices/${id}#dispute-${dispute}`
+  const emails = h.mails.slice(start)
+  assert.deepEqual(emails.flatMap(mail => [mail.to].flat()), [financeEmail], 'Only the opted-in reviewer is emailed')
+  assert.match(emails[0].text, /Customer invoice dispute opened/)
+  assert.ok(emails[0].text.includes(disputeHref))
+  assert.ok(!emails[0].text.includes(reason))
+  const delivery = (await h.api('notifications', finance)).deliveries.find(row => row.event === 'disputes' && row.subject === dispute)
+  assert.deepEqual([delivery.href, delivery.status, delivery.provider_ref], [disputeHref, 'accepted', `test-${start + 1}`])
+  assert.equal((await h.raw(`/app/invoices/${id}`)).status, 303)
+  assert.match(await h.page(`/app/invoices/${id}`, finance), new RegExp(`id="dispute-${dispute}"`))
   assert.deepEqual(await balances(), [15000, 0, 15000])
   assert.match(await h.page(operatorPath, finance), /Hold disputed amount/)
   await h.api('cadence.dispute.hold', accountant, { dispute }, 403)
+  await h.api('cadence.dispute.hold', collections, { dispute }, 403)
+  await h.api('cadence.resolve', collections, { dispute, outcome }, 403)
+
+  const noteStart = h.mails.length
+  const internal = 'Finance compared the signed contract with the hours in the usage log.'
+  const fields = { kind: 'dispute', record: dispute }
+  await h.api('note.add', accountant, { ...fields, body: internal }, 403)
+  const editor = await h.submit('note.add', finance, { ...fields, body: internal, mention: [accountantId, accountantId] }, disputeHref)
+  assert.equal(editor.searchParams.get('error'), null)
+  assert.equal(editor.hash, `#dispute-${dispute}`)
+  const mentionMails = h.mails.slice(noteStart)
+  assert.deepEqual(mentionMails.flatMap(mail => [mail.to].flat()), [accountantEmail])
+  assert.ok(mentionMails[0].text.includes(internal) && mentionMails[0].text.includes(disputeHref))
+  const savedNotes = await h.api(`notes/dispute/${dispute}`, accountant)
+  assert.deepEqual(savedNotes.map(note => [note.record_id, note.author, note.body, note.mentions[0].status]), [[dispute, financeEmail, internal, 'accepted']])
+  assert.ok(Number.isSafeInteger(savedNotes[0].created_at))
+  await h.api('note.add', finance, { ...fields, body: 'Editing is refused', id: savedNotes[0].id }, 400)
+  const followUp = 'Finance attached the review to the customer record.'
+  await h.api('note.add', finance, { ...fields, body: followUp })
+  assert.deepEqual((await h.api(`notes/dispute/${dispute}`, accountant)).map(note => note.body), [internal, followUp])
+  const customer = await h.api(`customers/${first.customer}`, accountant)
+  assert.equal(customer.billingRecord.invoiceDisputes[0].id, dispute)
+  assert.deepEqual(customer.notes.map(note => note.body), [internal, followUp])
+  assert.match(await h.page(`/app/customers/${first.customer}`, accountant), /Customer invoice disputes/)
+  const exportFile = await h.raw('/app/exports/customers.csv', { cookie: accountant })
+  assert.equal(exportFile.status, 200)
+  const customerCsv = await exportFile.text()
+  assert.ok(customerCsv.includes('invoice_disputes_json') && customerCsv.includes(dispute) && customerCsv.includes(internal))
   const held = await h.submit('cadence.dispute.hold', finance, { dispute }, operatorPath)
   assert.equal(held.searchParams.get('error'), null)
   assert.deepEqual(await balances(), [15000, 4000, 11000])
@@ -82,6 +141,7 @@ export async function portalDisputesFlow(h, owner) {
   assert.match(resolvedPage, /Resolved/)
   assert.ok(resolvedPage.includes(outcome))
   assert.ok(!resolvedPage.includes(financeEmail))
+  assert.ok(!resolvedPage.includes(internal))
   assert.ok(!(await h.page(portalPath(invoicePath, secondSession), undefined, 404)).includes(outcome))
 
   const another = await h.raw(portalPath(action), { body: { ...body, line: lines[1].id } })

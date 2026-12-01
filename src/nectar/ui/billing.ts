@@ -10,6 +10,7 @@ import { creditApprovals } from './credit-approvals'
 import { writeOffSection } from './write-offs'
 import { supportLimitCents } from '../credit-policy'
 import { notesSection } from './notes'
+import { disputeHref, invoiceDisputeRecords } from '../invoice-dispute-records'
 import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import { invoiceDetail, runDetail, runs } from '../billruns'
@@ -123,6 +124,19 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${await invoicePartialSection(env,actor,i)}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}
     ${i.status === 'issued' ? writeOffSection(i, actor, pays) : ''}
+    ${i.status === 'issued' ? await invoiceDisputes(env,actor,i) : ''}
     ${await notesSection(env,actor,i.customer_id,'invoice',i.id,`/app/invoices/${i.id}#notes`)}
     ${details({ Invoice: i.id, 'Rating rules': i.calc_version, 'Source fingerprint': i.source_fingerprint, 'Approved fingerprint': i.approved_fingerprint ?? '—', 'Approved by': personName(actor, i.approved_by), 'Issued by': personName(actor, i.issued_by), 'Usage events billed': (i.calculation.consumedEvents ?? []).length }, 'Calculation details')}`, { current: '/app/billing', url })
+}
+
+async function invoiceDisputes(env: Bindings, actor: Actor, invoice: Row) {
+  const rows = await invoiceDisputeRecords(env,'invoice',invoice.id)
+  if (!rows.length) return ''
+  const records = await Promise.all(rows.map(async row => h`<article id="dispute-${row.id}">
+    <h3>${row.description} · ${money(row.amount_cents, row.currency)}</h3>
+    <p>${row.status === 'pending' ? 'Awaiting finance review' : row.status === 'held' ? 'Disputed amount on hold' : 'Resolved'}</p>
+    <p>${row.reason}</p>${row.outcome ? h`<p>Outcome shown to customer: ${row.outcome}</p>` : ''}
+    ${can(actor,'receivables') && row.status !== 'resolved' ? h`<p><a href="/app/cadences?invoice=${invoice.id}#dispute-${row.id}">Open collection review</a></p>` : ''}
+    ${await notesSection(env,actor,invoice.customer_id,'dispute',row.id,disputeHref(invoice.id,row.id))}</article>`))
+  return h`<section class="card"><h2>Customer invoice disputes</h2>${records}</section>`
 }

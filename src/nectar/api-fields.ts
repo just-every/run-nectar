@@ -787,6 +787,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "notification.preferences": {
     "*": "has",
     "billrun_exceptions": "has",
+    "disputes": "has",
     "mentions": "has",
     "payment_mismatch": "has",
     "proposals": "has",
