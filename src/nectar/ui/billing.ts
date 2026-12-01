@@ -3,6 +3,7 @@ import { automaticCollectionSection } from './automatic-collection'
 import { invoiceAutomationSection } from './invoice-automation'
 import { currencyRecord } from '../currency-rates'
 import { nativeCollectionSection } from './native-collection'
+import { apRejectionSection } from './ap-rejections'
 // Billing: bill runs, the bill-run review
 // and one invoice with its lines, calculation evidence, credits and payments.
 import { metadataLink } from './metadata'
@@ -119,6 +120,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `Support credits go up to ${money(supportLimitCents(i.creditPolicy))}, the limit the owner set.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
       ${pays.length && i.balanceCents > 0 ? form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference} — ${money(p.unallocated_cents)} unallocated` })), pays[0].id)}${field('Amount ($)', 'amount')}`, 'Allocate payment', { layout: 'columns', secondary: true }) : ''}</section>` : ''}
     ${await automaticCollectionSection(env,actor,i)}
+    ${await apRejectionSection(env,actor,i)}
     ${await nativeCollectionSection(env,actor,i)}
     ${await invoicePartialSection(env,actor,i)}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}

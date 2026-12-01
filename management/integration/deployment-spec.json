@@ -846,6 +846,12 @@
       "name": "core-0135_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0136_ap_rejections.sql",
+      "sha256": "e669d44e571c5439ea23c28636d231261a117d60f72a61708c12f4443381b951",
+      "sql": "-- Current missing-PO evidence recorded by finance, separate from issued invoices.\nCREATE TABLE nc_ap_rejections (\n  invoice_id TEXT PRIMARY KEY NOT NULL REFERENCES nc_invoices(id),\n  id TEXT NOT NULL UNIQUE,\n  contact_id TEXT NOT NULL REFERENCES nc_contacts(id),\n  reference TEXT NOT NULL,\n  recorded_at INTEGER NOT NULL\n);\n\nCREATE TRIGGER nc_privacy_generation_nc_ap_rejections_insert AFTER INSERT ON nc_ap_rejections\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_ap_rejections_update AFTER UPDATE ON nc_ap_rejections\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_ap_rejections_delete AFTER DELETE ON nc_ap_rejections\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

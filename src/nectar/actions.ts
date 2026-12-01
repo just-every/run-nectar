@@ -76,6 +76,7 @@ import { purgeErasure } from './erasure-purge'
 import { prepareCadencePolicyFromDoor, disputeFromDoor } from './cadence-door'
 import { decideCadencePolicy } from './cadence-policy'
 import { enrollCadence, recordPromise, resolveDispute, approveCadenceStage } from './cadence-actions'
+import { recordApRejection } from './ap-rejections'
 import { runCadencesManually } from './cadence-scheduler'
 import { billingAnswer } from './billing-answers'
 import { proposeAnswerCredit } from './answer-proposals'
@@ -238,6 +239,7 @@ export const actions: Record<string, Handler> = {
   'cadence.enroll':enrollCadence,
   'cadence.promise':recordPromise,
   'cadence.dispute':disputeFromDoor,
+  'collection.ap.rejection.record': recordApRejection,
   'cadence.resolve':resolveDispute,
   'cadence.approve':approveCadenceStage,
   'cadence.run':runCadencesManually,

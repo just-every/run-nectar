@@ -108,8 +108,40 @@ try {
   }})
   else if(kind==='collection-diagnosis') {
     await collectionDiagnosisFlow(h,owner,{
+      recordRejection:async({invoice,contact,reference})=>{
+        const path=`/app/invoices/${invoice}`
+        const record=form('collection.ap.rejection.record')
+        await both('missing-po-record',path,async()=>{
+          await record.getByLabel('Accounts payable contact').selectOption(contact)
+          await record.getByLabel('Rejection reference').fill(reference)
+        })
+        await submit(record)
+        assert.ok((await page.locator('#ap-rejection').innerText()).includes(reference))
+        await submit(form('proposal.create'))
+        assert.ok(new URL(page.url()).pathname.startsWith('/app/proposals/'))
+        assert.ok((await page.locator('main').innerText()).includes('Purchase order request for review'))
+      },
       onState:async state=>{
         const path=`/app/proposals/${state.proposal}`
+        if(state.label.startsWith('missing-po-')) {
+          await both(state.label,path,async()=>{
+            const main=page.locator('main')
+            const text=await main.innerText()
+            if(state.label==='missing-po-review') {
+              assert.ok(text.includes('Missing purchase order') && text.includes(state.review.payload.recipient) && text.includes(state.review.payload.body))
+              assert.equal(await page.getByRole('link',{name:'AP rejection AP-1048'}).getAttribute('href'),`/app/invoices/${state.invoice}#ap-rejection`)
+            } else {
+              assert.equal(await page.getByRole('button',{name:'Approve recipient and wording'}).count(),0)
+              assert.equal(await page.getByRole('link',{name:'Download approved reminder'}).count(),0)
+              assert.ok(text.includes(state.label==='missing-po-paid'?'The approved request is unavailable':'Stale'))
+            }
+          })
+          if(state.label!=='missing-po-review') await both(`${state.label}-invoice`,`/app/invoices/${state.invoice}`,async()=>{
+            assert.equal(await page.getByRole('button',{name:'Prepare purchase order request'}).count(),0)
+            assert.ok((await page.locator('#ap-rejection').innerText()).includes('A purchase order request is currently unavailable.'))
+          })
+          return
+        }
         for(const width of [1440,390]) {
           await page.setViewportSize({width,height:950})
           await page.goto(h.origin+path)

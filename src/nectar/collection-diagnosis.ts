@@ -4,6 +4,7 @@ import { clockInstant } from './clock'
 import { all, canonical, fingerprint, guard, insist, one, parseJson, type Row } from './core'
 import { bindingValidPaymentMethods } from './customer-payment-methods'
 import { memberCapabilities } from './actor'
+import { apRejection } from './ap-rejections'
 
 const MAX_OBSERVATION_AGE = 15 * 60 * 1000
 const definitive = 'requires-payment-method-with-error-and-no-succeeded-charge'
@@ -20,8 +21,17 @@ export async function collectionDiagnosis(env: Bindings, customer: string, invoi
       basisHash: row.basis_hash, proof: parseJson<Row>(row.proof_json, {}) }))
     const providerFailures = await all(env, 'SELECT account_ref,intent_ref,amount_cents,decline_code,attempted_at FROM nc_processor_failures WHERE customer_id=? AND invoice_id=? ORDER BY attempted_at,id', customer, invoice.id)
     const sources = snapshots.map(snapshot => ({ ...snapshot }))
-    const result = (cause: 'expired_card' | 'unknown', reason: string, citations: Row[] = [], card: Row | null = null) =>
+    const result = <Cause extends 'expired_card' | 'missing_po' | 'unknown'>(cause: Cause, reason: string, citations: Row[] = [], card: Row | null = null) =>
       ({ invoice: invoice.id, number: invoice.number, cause, reason, card, citations, evidence, providerFailures, observations: sources })
+    const invoiceCitation = { kind: 'invoice', record: invoice.id, source: `/app/invoices/${invoice.id}`, number: invoice.number, fingerprint: invoice.sourceFingerprint }
+    const rejection = await apRejection(env, customer, invoice.id)
+    if (rejection) return {
+      ...result('missing_po', 'recorded_ap_rejection', [invoiceCitation, {
+        kind: 'ap_rejection', record: rejection.id, source: `/app/invoices/${invoice.id}#ap-rejection`,
+        reference: rejection.reference, contact: rejection.contact_id, observedAt: rejection.recorded_at,
+      }]),
+      apRecipient: rejection.email,
+    }
     if (attempts.length !== 1) return result('unknown', attempts.length ? 'conflicting_payment_evidence' : 'no_definitive_invoice_failure')
     const row = attempts[0], proof = parseJson<Row>(row.proof_json, {}), basis = parseJson<Row>(row.basis_json, {})
     if (row.status !== 'declined' || proof.proof !== definitive || proof.providerStatus !== 'requires_payment_method'
@@ -49,7 +59,7 @@ export async function collectionDiagnosis(env: Bindings, customer: string, invoi
       customer, row.account_ref, row.stripe_customer_ref, row.payment_method_ref, snapshot.fetchedAt)
     if (newer || canonical(card) !== canonical(basis.card) || expiryMonth >= month) return result('unknown', 'payment_method_evidence_conflicts')
     return result('expired_card', 'matched_definitive_failure_and_expired_observation', [
-      { kind: 'invoice', record: invoice.id, source: `/app/invoices/${invoice.id}`, number: invoice.number, fingerprint: invoice.sourceFingerprint },
+      invoiceCitation,
       { kind: 'payment_failure', record: row.id, source: `/app/invoices/${invoice.id}`, intent: row.payment_intent_ref, code: 'expired_card', observedAt: row.reconciled_at },
       { kind: 'payment_method', record: snapshot.snapshot, source: `/app/customers/${customer}`, method: method.methodRef, bindingRevision: snapshot.bindingRevision, observedAt: snapshot.fetchedAt },
     ], card)
