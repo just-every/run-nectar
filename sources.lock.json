@@ -6941,7 +6941,7 @@
       "executable": false
     },
     "tests/nectar/portal-upgrade.mjs": {
-      "sha256": "36f4a17ff40d55cb2df5cca59c6a97ff3771de72dcb41bc0453c5d078fbf0a87",
+      "sha256": "95603dc01705d55864b887099ce8510b10b68d4cb2aa2dcc198475e6554dfef0",
       "executable": false
     },
     "tests/nectar/prepaid-agent-corrections.mjs": {

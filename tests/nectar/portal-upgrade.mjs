@@ -145,7 +145,7 @@ export async function portalUpgradeFlow(h, owner) {
       await page.goto(h.origin + changes(row))
       const previewForm = page.locator('form[action^="/portal/change.preview?"]')
       assert.equal(await page.locator('form[action^="/portal/change.request?"] option').evaluateAll(
-        options => options.some(option => option.value === plus.price), plus.price), false)
+        (options, upgradePrice) => options.some(option => option.value === upgradePrice), plus.price), false)
       await previewForm.locator('select[name="target_price"]').selectOption(plus.price)
       await previewForm.getByRole('button').tap()
       const confirmButton = page.getByRole('button', { name: button, exact: true })
