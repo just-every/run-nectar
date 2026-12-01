@@ -11,6 +11,7 @@ anything for you.
 - Guides for the owner and the finance team: [docs/](docs/overview.md), published on the run site at `/docs`
 - What it does and what it will not do: [CONTRACT.md](CONTRACT.md)
 - What is proven and how: [ACCEPTANCE.md](ACCEPTANCE.md)
+- Adapting the seed to your business: [ADAPTING.md](ADAPTING.md) and the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 - The JSON API and agent credentials: [API.md](API.md)
 - Moving in from Stripe Billing: [IMPORTING.md](IMPORTING.md)
 - The project site: [run-nectar.com](https://run-nectar.com)
@@ -99,7 +100,8 @@ rer describe
 ```
 
 `rer verify` runs the suites listed in `verification.json`, including browser
-journeys. RER provisions Chromium for this check. For a quick local pass, run
+journeys. Run `rer build` first if you have no current production build. RER
+provisions Chromium for verification. For a quick local pass, run
 `rer check --profile first-party` and `rer run typecheck`.
 
 Reset is destructive local cleanup. Import requires an empty destination and
@@ -116,16 +118,19 @@ move-in (`src/modules/import-kit`). Nectar's own code is in `src/nectar`:
 domain modules (rating, bill runs, receivables, collections, proposals,
 move-in), the doors (`http.ts`, `actions.ts`, `views.ts`, `doors.ts`) and
 script-free server-rendered screens (`ui/`, styled by `public/nectar.css` on
-the tokens in `public/fonts/fonts.css`). The schema is `migrations/core/0014_nectar.sql`.
+the tokens in `public/fonts/fonts.css`). The schema starts in
+`migrations/core/0014_nectar.sql` and evolves through the later migrations in
+the same directory.
 
 The browser journey and restore round trip (`tests/nectar/journey.mjs`) run
 from a disposable fresh clone. After installing its locked dependencies, run
 `NECTAR_TEST_CHECKOUT=1 rer run test:journey`.
 
 Local durable data lives in `.wrangler/state`; private settings default to
-`.dev.vars` with mode 0600. `rer export` writes the complete installation
-(every Nectar record, approval, calculation and the audit trail) and excludes
-sign-in sessions, the outbox and private settings. `deploy --dry-run` builds
+`.dev.vars` with mode 0600. `rer export` writes durable billing data, settings and
+calculation evidence. Back up private configuration and source separately. See
+[Backup and restore](docs/backup-and-restore.md) for the archive boundaries.
+`deploy --dry-run` builds
 and validates without provider requests; real deployment needs the owner's
 Cloudflare account and a real mail provider, and local checks do not establish
 hosted acceptance. See `OPERATIONS.md`, `SEED-COMMAND-CONTRACT.md` and

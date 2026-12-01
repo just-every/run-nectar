@@ -104,6 +104,8 @@ flags, private state, deployment inputs and remote limitations.
 Nectar's billing domain and background jobs live in `src/nectar` alongside
 the shared owner/operator auth, D1 and local development mail in `src/base`
 and `src/modules`. Read the product contract before changing a billing rule.
+For installation branding, customer categories, a default workflow and
+upgrading a customised checkout, start with [ADAPTING.md](ADAPTING.md).
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

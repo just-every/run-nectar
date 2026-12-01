@@ -1,0 +1,14 @@
+{
+  "legal_name": "Kettle & Crumb",
+  "timezone": "Pacific/Auckland",
+  "address": "Wholesale bakery, Morningside, Auckland",
+  "billing_email": "wholesale@kettle-and-crumb.example.test",
+  "invoice_prefix": "KC",
+  "payment_terms_days": 14,
+  "customer_category_label": "Delivery run",
+  "invoice_branding": {
+    "color": "#834623",
+    "footer": "Thanks for stocking Kettle & Crumb. Quote your invoice number when you pay.",
+    "remitTo": "For delivery discrepancies or remittance advice, email the wholesale desk."
+  }
+}

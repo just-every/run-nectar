@@ -373,6 +373,24 @@ Run the same `export PATH=…` in a new shell before another RER command. The
 outer `dev` launch and the checkout's pinned setup process both see the same
 versions this way, and a partially completed launch can resume.
 
+### Recover on Linux when the container leaves zombies
+
+If setup reaches “Your application is running locally” and then exits with
+that same step marked failed, check the container's process reaping with
+`ps -p 1 -o comm=` and `ps -eo stat,ppid,comm`. In containers where PID 1
+leaves orphaned Worker processes in state `Z`, retry with a child-process
+reaper. This keeps the app's normal process-ownership and cleanup checks in
+place.
+
+```sh
+python3 scripts/with-linux-reaper.py rer dev --foreground
+```
+
+Use the same prefix for `rer setup` if you are entering owner or branding
+answers. Keep the dev process in the foreground so the reaper stays alive for
+the server's lifetime. An existing Linux init wrapper such as `tini -s --`
+can also supply the reaper.
+
 ## The front door (opt-in)
 
 With the installed `rer` command, one process on one port can serve every

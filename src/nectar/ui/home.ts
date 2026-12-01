@@ -55,19 +55,22 @@ export async function morePage(env: Bindings, actor: Actor, url: URL) {
   return page('More', actor, h`<h1>More</h1><ul class="more">${MORE.filter(item => item.show(actor)).map(item => h`<li><a href="${item.href}">${item.label}</a><p>${item.about}</p></li>`)}</ul>${await notificationSection(env,actor)}`, { current: '/app/more', url })
 }
 
-const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu', 'UTC']
+const ZONES = ['UTC', ...Intl.supportedValuesOf('timeZone')]
 
 export async function settingsPage(env: Bindings, actor: Actor, url: URL) {
   const b = await business(env)
   const owner = actor.role === 'owner'
+  const timezone = b?.timezone ?? 'America/New_York'
+  const zones = [...new Set([...ZONES, timezone])].map(value => ({ value, label: value }))
   const identity = owner
     ? form('business.configure', '/app/settings', h`${b ? hidden('revision', b.revision) : ''}
       ${field('Legal name', 'legal_name', { value: b?.legal_name ?? '' })}
       ${field('Billing address', 'address', { value: b?.address ?? '', required: false })}
       ${field('Billing email (shown on invoices)', 'billing_email', { type: 'email', value: b?.billing_email ?? '', required: false })}
-      ${select('Billing timezone', 'timezone', ZONES.map(zone => ({ value: zone, label: zone })), b?.timezone ?? 'America/New_York', { hint: 'Billing periods start and end at midnight in this timezone. It cannot change once an invoice is issued.' })}
+      ${select('Billing timezone', 'timezone', zones, timezone, { hint: 'Billing periods start and end at midnight in this timezone. It cannot change once an invoice is issued.' })}
       ${field('Invoice number prefix', 'invoice_prefix', { value: b?.invoice_prefix ?? 'INV', hint: 'Letters, digits and dashes. Manage continuation and digit width in the number register.' })}
       ${field('Payment terms (days)', 'payment_terms_days', { type: 'number', value: b?.payment_terms_days ?? 30 })}
+      ${hidden('customer_category_edit', 'yes')}${field('Customer category label', 'customer_category_label', { value: b?.customer_category_label ?? '', required: false, hint: 'Leave blank to hide the category. A label adds an optional field when creating a customer and a column in the customer list.' })}
       ${hidden('invoice_fields_edit','yes')}${invoiceFieldsForm(parseJson(b?.invoice_fields_json, {}))}
       ${invoiceBrandingForm(b?.invoice_branding_json)}${hidden('currency', 'USD')}<p class="hint">Currency: US dollars.</p>`, b ? 'Save business details' : 'Save and continue', { layout: 'columns', multipart: true })
     : h`<p>Only the owner changes the business details.</p>`
