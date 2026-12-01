@@ -358,7 +358,7 @@ Optional `credit_amount` (exact decimal dollars) and `reason` return a validated
 
 Stages use local dates −3/+1/+7/+15 relative to due date. A missed sequence selects only its latest eligible stage. Payments and credits reduce debt before explicit disputed cents are excluded; zero collectible balance or an inclusive promise prevents chase. Human approvals are invalidated by source/policy/recipient changes. The +15 stage assigns an owner task. Actual provider acceptance is never called delivery; claimed, terminal or uncertain sends are not automatically retried. Existing manual reminders and collection proposals honor the same holds.
 
-The signed customer's invoice page displays their own line disputes. `POST /portal/invoices/{id}/disputes?session=TOKEN` requires the session's exact Origin and accepts a visible positive `line`, `reason`, and either form `amount` in decimal currency units or JSON `amount_cents`. A submission awaits finance review with the collection balance unchanged. One request per line can be outstanding at a time.
+The signed customer's issued invoice page displays their own line disputes. `POST /portal/invoices/{id}/disputes?session=TOKEN` requires the session's exact Origin and accepts a visible positive `line`, `reason`, and either form `amount` in decimal currency units or JSON `amount_cents`. A submission awaits finance review with the collection balance unchanged. One request per line can be outstanding at a time. Finance can close a settled-invoice dispute and publish the outcome.
 
 ### Historical usage corrections (USE-004)
 

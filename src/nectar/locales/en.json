@@ -107,7 +107,7 @@
   "portal.dispute.resolved": "Resolved",
   "portal.dispute.reason": "Reason for dispute",
   "portal.dispute.outcome": "Finance outcome",
-  "portal.dispute.help": "Choose the invoice line and amount you dispute. Finance reviews your request before placing a hold.",
+  "portal.dispute.help": "Choose the invoice line and amount you dispute. Finance reviews your request and can hold the disputed amount if there is a balance due.",
   "portal.dispute.line": "Invoice line",
   "portal.dispute.amount": "Disputed amount ({currency})",
   "portal.dispute.submit": "Submit line dispute",

@@ -107,7 +107,7 @@
   "portal.dispute.resolved": "Resuelta",
   "portal.dispute.reason": "Motivo de la disputa",
   "portal.dispute.outcome": "Resultado de la revisión",
-  "portal.dispute.help": "Elija la línea de la factura y el importe que disputa. Finanzas revisará su solicitud antes de suspender el cobro de ese importe.",
+  "portal.dispute.help": "Elija la línea de la factura y el importe que disputa. Finanzas revisará su solicitud y puede suspender el cobro del importe disputado si hay un saldo pendiente.",
   "portal.dispute.line": "Línea de la factura",
   "portal.dispute.amount": "Importe disputado ({currency})",
   "portal.dispute.submit": "Enviar disputa de línea",

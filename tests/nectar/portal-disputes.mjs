@@ -98,4 +98,19 @@ export async function portalDisputesFlow(h, owner) {
     'cadence.dispute.open': financeEmail,
     'cadence.dispute.resolve': financeEmail,
   })
+
+  const settled = second.invoice.id, settledLine = second.invoice.lines[0].id
+  const privateDispute = await h.api('cadence.dispute', finance, { invoice: settled, line: settledLine, amount_cents: 100, reason: 'Internal-only discrepancy' })
+  await h.api('cadence.resolve', finance, { dispute: privateDispute.dispute, outcome: 'Internal-only review' })
+  const { payment } = await h.api('payment.record', finance, { customer: second.customer, amount: '150.00', received_on: '2026-10-02', method: 'bank_transfer', reference: 'AR003-SETTLED' })
+  await h.api('payment.allocate', finance, { payment, invoice: settled, amount: '150.00' })
+  const settledPath = `/portal/invoices/${settled}`
+  const settledRequest = await h.raw(portalPath(`${settledPath}/disputes`, secondSession), { body: { ...body, line: settledLine } })
+  assert.equal(settledRequest.status, 200)
+  const { id: settledDispute } = await settledRequest.json()
+  await h.api('cadence.dispute.hold', finance, { dispute: settledDispute }, 409)
+  await h.api('cadence.resolve', finance, { dispute: settledDispute, outcome: 'Revisamos el importe y confirmamos el pago.' })
+  const settledPage = await h.page(portalPath(settledPath, secondSession))
+  assert.match(settledPage, /Revisamos el importe y confirmamos el pago/)
+  assert.doesNotMatch(settledPage, /Internal-only/)
 }
