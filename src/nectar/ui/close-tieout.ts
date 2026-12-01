@@ -16,6 +16,7 @@ export async function closeTieoutPage(env: Bindings, actor: Actor, url: URL) {
   const prepare = can(actor, 'propose'), approve = can(actor, 'approve') && actor.kind === 'member'
   const returnTo = `/app/close-tieout?period=${packet.period}`
   const { debt, cash, credit, revenue } = packet.totals
+  const payoutAmount = (amount: number | undefined) => amount === undefined ? 'Unavailable' : cents(amount)
   const items = packet.proofs.filter(proof => proof.mismatch || cases.some(row => row.source_id === proof.source))
   return page('Close preparation', actor, h`<p class="crumbs"><a href="/app/revenue">Revenue schedules and period close</a></p>
     <h1>Close preparation</h1><p class="lede">Native USD · ${packet.period}</p>
@@ -28,6 +29,26 @@ export async function closeTieoutPage(env: Bindings, actor: Actor, url: URL) {
       <p>Computed debt <strong>${cents(debt.computedCents)}</strong> · recorded debt ${cents(debt.reportedCents)} · difference ${cents(debt.differenceCents)}.</p></section>
     <section class="card"><h2>Received cash and customer credit</h2><p>Recorded received cash ${cents(cash.receivedCents)} − allocations ${cents(cash.allocatedCents)} − recorded returns ${cents(cash.returnedCents)} = unapplied <strong>${cents(cash.computedUnappliedCents)}</strong>. Difference ${cents(cash.differenceCents)}.</p>
       <p>Goodwill grants ${cents(credit.grantedCents)} − applications ${cents(credit.appliedCents)} = available <strong>${cents(credit.computedGoodwillCents)}</strong>. Difference ${cents(credit.differenceCents)}. Separate available carried correction credit ${cents(credit.carriedCents)}.</p></section>
+    <section class="card"><h2>Payout and fee reconciliation</h2>
+      <p>USD payouts for the selected month use the processor debit date in the company’s billing timezone. Gross charges minus fees and refunds plus other activity equal the itemized net. Confirm paid amounts against your bank statement.</p>
+      ${table(['Payout', 'Gross activity$', 'Fees$', 'Refunds$', 'Other activity$', 'Net deposit$', 'Status'],
+        packet.sources.payouts.map(payout => [
+          h`<a href="${payout.href}">${payout.payoutRef}</a><br>${payout.date}<br><small>${payout.accountRef}</small>
+            ${payout.debit || payout.transactions.length ? h`<details><summary>Source transactions</summary><ul>
+              ${payout.debit ? h`<li><a href="${payout.debit.href}">Payout debit</a></li>` : ''}
+              ${payout.transactions.map(row => h`<li><a href="${row.href}">${row.transactionRef}</a> · ${row.type.replaceAll('_', ' ')}</li>`)}
+            </ul></details>` : ''}`,
+          payoutAmount(payout.itemization?.grossCents),
+          h`${payoutAmount(payout.itemization?.feeCents)}${payout.debit?.feeCents
+            ? h`<br>Debit fee ${cents(payout.debit.feeCents, payout.debit.currency)}` : ''}`,
+          payoutAmount(payout.itemization?.refundCents), payoutAmount(payout.itemization?.otherCents),
+          payout.netDepositCents === null ? h`Unconfirmed<br>Reported payout ${cents(payout.payoutCents)}` : cents(payout.netDepositCents),
+          h`${tag(payout.status === 'tied_out' ? 'Tied out' : 'Needs review')}
+            ${payout.reviewReasons.length ? h`<p>${payout.reviewReasons.join(' ')}</p>` : ''}
+            ${payout.itemization && payout.itemization.differenceCents !== 0
+              ? h`<p>Itemized net ${cents(payout.itemization.computedNetCents)} · difference ${cents(payout.itemization.differenceCents)}</p>` : ''}`,
+        ]), { empty: 'No recorded USD payouts for this month.' })}
+    </section>
     <section class="card"><h2>Revenue roll-forward</h2><p>Opening ${cents(revenue.openingCents)} + net billings ${cents(revenue.netBillingsCents)} − recognition ${cents(revenue.recognizedCents)} = closing <strong>${cents(revenue.closingCents)}</strong>. Report difference ${cents(revenue.differenceCents)}; roll-forward difference ${cents(revenue.rollforwardDifferenceCents)}.</p>
       <p><a href="/app/revenue?period=${packet.period}">Inspect revenue schedules and journals</a></p></section>
     <section class="card"><h2>Coverage</h2>${table(['Area', 'State', 'Boundary'], packet.coverage.map(row => [row.area, tag(row.state.replaceAll('_', ' ')), row.detail]))}</section>

@@ -1,13 +1,13 @@
 // Fake only the paid network edge. Worker, authentication, D1 and reports are real.
 import assert from 'node:assert/strict'
 
-export function processorEdge() {
- const account='synthetic-nectar-account',customerRef='synthetic-nectar-customer',calls=[],events=new Map(),objects=new Map(),transactions=new Map(),payoutMembers=new Map()
+export function processorEdge({account='synthetic-nectar-account',secret='synthetic-nectar-1'}={}) {
+ const customerRef='synthetic-nectar-customer',calls=[],events=new Map(),objects=new Map(),transactions=new Map(),payoutMembers=new Map()
  let fail=false
  const list=data=>({object:'list',data,has_more:false})
  const fetch=async request=>{
   const url=new URL(request.url),path=url.pathname.slice(3)
-  assert.equal(request.headers.get('authorization'),'Bearer synthetic-nectar-1')
+  assert.equal(request.headers.get('authorization'),`Bearer ${secret}`)
   calls.push({method:request.method,path,query:Object.fromEntries(url.searchParams)})
   assert.equal(request.method,'GET','Event observation never initiates a debit, refund or payout')
   if(path==='/account')return Response.json({object:'account',id:account})

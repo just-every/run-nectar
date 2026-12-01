@@ -71,7 +71,8 @@ export async function closeTieoutFlow(h, owner, { onState = async () => {} } = {
   const cash = before.proofs.find(row => row.payment === payment), ledger = before.proofs.find(row => row.posting === posting)
   assert.equal(cash.category, 'review'); assert.equal(ledger.category, 'synchronization_failure')
   assert.equal(ledger.error, 'ledger_unavailable')
-  assert.equal(before.coverage.find(row => row.area === 'Payouts and processor fees').state, 'not_covered')
+  assert.equal(before.coverage.find(row => row.area === 'Payouts and processor fees').state, 'limited')
+  assert.deepEqual(before.sources.payouts, [])
   assert.equal(before.coverage.find(row => row.area === 'Provider tax commitments').state, 'not_covered')
   for (const source of [...before.sources.invoices, ...before.sources.payments, ...before.sources.allocations, ...before.sources.credits, ...before.sources.movements]) {
     const response = await h.raw(source.href, { cookie: owner })

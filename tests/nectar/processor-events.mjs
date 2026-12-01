@@ -7,15 +7,21 @@ import { csvRows } from './financial-reports.mjs'
 import { processorRecoveryEdge, processorRecoveryFlow } from './processor-recovery.mjs'
 import { processorReturnFlow } from './processor-returns.mjs'
 export const webhookSecret='synthetic-nectar-webhook'
-export async function processorSetup(edge=processorRecoveryEdge(processorEdge()),options={}) {
+export async function processorSetup(edge=processorRecoveryEdge(processorEdge()),{timezone='UTC',...options}={}) {
  const h=await harness({assets:true,localTime:'2026-10-22T12:00:00Z',stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',stripeWebhookSecret:webhookSecret,...options})
  await h.raw('/auth/bootstrap',{body:{token:h.vars.SETUP_TOKEN,displayName:'Nectar Owner'}})
  const owner=await h.signIn(h.vars.OWNER_EMAIL)
  await h.raw('/setup',{cookie:owner,form:new URLSearchParams({confirm:'yes'})})
- await h.api('business.configure',owner,{legal_name:'Cedar Finance',timezone:'UTC',invoice_prefix:'PAY',payment_terms_days:30})
+ await h.api('business.configure',owner,{legal_name:'Cedar Finance',timezone,invoice_prefix:'PAY',payment_terms_days:30})
  await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'no_tax',tax_note:'Synthetic processor reconciliation'})
  await h.api('tax.review',owner,{revision:(await h.api('business',owner)).revision})
  return {h,owner,edge}
+}
+async function deliverProcessorEvent(h,event,{signature=true,delta=0,status=200}={}) {
+ const timestamp=Date.parse('2026-10-22T12:00:00Z')/1000+delta,body=JSON.stringify(event)
+ const sig=createHmac('sha256',webhookSecret).update(`${timestamp}.${body}`).digest('hex')
+ const response=await h.raw('/api/nectar/stripe/payment-events',{body:event,headers:{'stripe-signature':`t=${timestamp},v1=${signature?sig:'0'.repeat(64)}`}})
+ const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result
 }
 export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) {
  const api=(path,body,status)=>h.api(path,owner,body,status)
@@ -33,12 +39,7 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  const refund={object:'refund',id:'synthetic-nectar-refund',charge:source.charge.id,payment_intent:source.intent.id,status:'succeeded',amount:2500,currency:'usd',created:edge.at+2,livemode:false,balance_transaction:'synthetic-nectar-txn-refund'}
  edge.objects.set(refund.id,refund);edge.transactions.set(refund.balance_transaction,{object:'balance_transaction',id:refund.balance_transaction,type:'refund',source:refund.id,amount:-2500,fee:0,net:-2500,currency:'usd',status:'available',created:edge.at+2,available_on:edge.at+2})
  const refunded=edge.event('synthetic-nectar-event-refund','refund.created',refund,edge.at+2)
- const deliver=async(event,{signature=true,delta=0,status=200}={})=>{
-  const timestamp=Date.parse('2026-10-22T12:00:00Z')/1000+delta,body=JSON.stringify(event)
-  const sig=createHmac('sha256',webhookSecret).update(`${timestamp}.${body}`).digest('hex')
-  const response=await h.raw('/api/nectar/stripe/payment-events',{body:event,headers:{'stripe-signature':`t=${timestamp},v1=${signature?sig:'0'.repeat(64)}`}})
-  const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));return result
- }
+ const deliver=(event,options)=>deliverProcessorEvent(h,event,options)
  await deliver(paid,{signature:false,status:401});await deliver(paid,{delta:-301,status:401})
  assert.equal((await api(`invoices/${invoice}`)).balanceCents,10000)
  // First arrival is the refund; current charge and immutable invoice metadata
@@ -99,7 +100,45 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  const payout={object:'payout',id:'synthetic-nectar-payout',status:'paid',amount:payoutAmount,currency:'usd',automatic:true,livemode:false,balance_transaction:'synthetic-nectar-txn-payout'}
  edge.objects.set(payout.id,payout);edge.transactions.set(payout.balance_transaction,{object:'balance_transaction',id:payout.balance_transaction,type:'payout',source:payout.id,amount:-payoutAmount,fee:0,net:-payoutAmount,currency:'usd',status:'available',created:edge.at+6,available_on:edge.at+6})
  const payoutEvent=edge.event('synthetic-nectar-event-payout','payout.paid',payout,edge.at+6)
- await deliver(payoutEvent);await deliver(payoutEvent)
+ await deliver(payoutEvent)
+ const closePacket=()=>api('close-tieout?period=2026-10')
+ const beforeReplay=await closePacket(), automatic=beforeReplay.sources.payouts.find(row=>row.payoutRef===payout.id)
+ assert.equal(automatic.status,'tied_out')
+ assert.deepEqual(automatic.reviewReasons,[])
+ assert.equal(automatic.netDepositCents,2670)
+ assert.deepEqual(automatic.itemization,{grossCents:14000,feeCents:1830,refundCents:2500,otherCents:-7000,computedNetCents:2670,differenceCents:0})
+ assert.equal((await deliver(payoutEvent)).replayed,true)
+ const replayed=await closePacket()
+ assert.deepEqual(replayed.sources.payouts,beforeReplay.sources.payouts)
+ assert.equal(replayed.basis,beforeReplay.basis)
+ const manualPayout={...payout,id:'synthetic-nectar-manual-payout',amount:1234,automatic:false,balance_transaction:'synthetic-nectar-txn-manual-payout'}
+ edge.objects.set(manualPayout.id,manualPayout)
+ const firstOfMonth=Date.parse('2026-10-01T00:00:00Z')/1000
+ edge.transactions.set(manualPayout.balance_transaction,{...edge.transactions.get(payout.balance_transaction),id:manualPayout.balance_transaction,source:manualPayout.id,amount:-1234,fee:23,net:-1257,created:firstOfMonth,available_on:firstOfMonth})
+ await deliver(edge.event('synthetic-nectar-event-manual-payout','payout.paid',manualPayout,edge.at+6))
+ const recorded=await closePacket(), unitemized=recorded.sources.payouts.find(row=>row.payoutRef===manualPayout.id)
+ assert.equal(recorded.sources.payouts.length,2)
+ assert.notEqual(recorded.basis,beforeReplay.basis)
+ assert.equal(unitemized.status,'needs_review')
+ assert.match(unitemized.reviewReasons[0],/manual payout/)
+ assert.equal(unitemized.date,'2026-10-01')
+ assert.equal(unitemized.netDepositCents,1234)
+ assert.equal(unitemized.debit.feeCents,23)
+ assert.equal(unitemized.itemization,null)
+ assert.deepEqual(unitemized.transactions,[])
+ assert.deepEqual((await api('close-tieout?period=2026-09')).sources.payouts,[])
+ assert.deepEqual((await api('close-tieout?period=2026-11')).sources.payouts,[])
+ const sourcePage=await h.page('/app/processor-events',owner)
+ for(const evidence of [automatic,automatic.debit,...automatic.transactions,unitemized,unitemized.debit]) {
+  assert.ok(sourcePage.includes(`id="${new URL(evidence.href,h.origin).hash.slice(1)}"`),`Payout evidence has an exact source anchor for ${evidence.href}`)
+ }
+ const priorDebit=edge.transactions.get('synthetic-nectar-prior-payout-debit')
+ const priorPayout={...manualPayout,id:priorDebit.source,amount:1000,balance_transaction:priorDebit.id}
+ edge.objects.set(priorPayout.id,priorPayout)
+ await deliver(edge.event('synthetic-nectar-event-prior-payout','payout.paid',priorPayout))
+ const afterPrior=await closePacket()
+ assert.equal(afterPrior.sources.payouts.find(row=>row.payoutRef===priorPayout.id).debit?.transactionRef,priorDebit.id)
+ assert.deepEqual(afterPrior.sources.payouts.find(row=>row.payoutRef===payout.id),automatic)
  const reconciliation=await api('processor-events'),members=reconciliation.transactions.filter(row=>row.payout_ref===payout.id&&row.transaction_ref!==payout.balance_transaction)
  assert.deepEqual(members.map(row=>row.transaction_ref).sort(),[source.transaction.id,refund.balance_transaction,'synthetic-nectar-txn-dispute',bank.transaction.id,bank.charge.failure_balance_transaction,'synthetic-nectar-prior-payout-debit'].sort())
  assert.equal(members.reduce((sum,row)=>sum+row.net_cents,0),payout.amount)
@@ -116,6 +155,13 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  assert.equal(frozenSettlements.length,2);assert.equal(frozenSettlements.reduce((sum,row)=>sum+row.detail.totalCents,0),13670)
  await h.advanceClock('2026-10-22T12:00:00Z')
  await onState({label:'reconciled',customer,invoice,bankInvoice,delivery:frozen[0].id})
+ manualPayout.status='failed'
+ await deliver(edge.event('synthetic-nectar-event-manual-payout-failed','payout.failed',manualPayout,edge.at+7))
+ const failedPayout=(await closePacket()).sources.payouts.find(row=>row.payoutRef===manualPayout.id)
+ assert.equal(failedPayout.status,'needs_review')
+ assert.equal(failedPayout.payoutCents,1234)
+ assert.equal(failedPayout.netDepositCents,null)
+ assert.ok(failedPayout.reviewReasons.some(reason=>reason.includes('failed')))
  // Failure notifications honour existing per-member choices and action authority.
  const people={}
  for(const [name,role,subscribed] of [['finance','finance',true],['quiet','finance',false],['accountant','accountant',true],['developer','developer',true]]) {
@@ -132,6 +178,8 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  assert.equal(notice.status,'accepted');assert.ok(notice.provider_ref);assert.equal(new URL(notice.href,h.origin).hash,`#${notice.subject}`)
  const linked=await h.page(notice.href,people.finance.who);assert.ok(linked.includes(`id="${notice.subject}"`));assert.equal((await h.raw(notice.href)).status,303)
  const out=await h.api('processor.event.consume',people.accountant.who,{account_ref:edge.account,event_ref:bad.id},403);assert.equal(out.error,'forbidden')
+ assert.deepEqual((await h.api('close-tieout?period=2026-10',people.accountant.who)).sources.payouts,(await closePacket()).sources.payouts)
+ await h.api('close-tieout?period=2026-10',null,undefined,401)
  const agent={bearer:(await api('credential.issue',{name:'Synthetic observer',scopes:['prepare']})).key}
  await h.api('processor.event.consume',agent,{account_ref:edge.account,event_ref:bad.id},403)
  edge.setFailure(false);await h.api('processor.event.consume',people.finance.who,{account_ref:edge.account,event_ref:bad.id})
@@ -149,6 +197,10 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  const hidden=await api(`processor-events?customer=${customer}`)
  assert.deepEqual([hidden.events.length,hidden.transactions.length,hidden.objects.length,hidden.reversals.length],[0,0,0,0])
  assert.equal((await api('customers?search='+encodeURIComponent(refund.id))).length,0)
+ const withdrawn=(await closePacket()).sources.payouts.find(row=>row.payoutRef===payout.id)
+ assert.equal(withdrawn.status,'needs_review')
+ assert.equal(withdrawn.itemization,null)
+ assert.equal(JSON.stringify(withdrawn).includes(refund.balance_transaction),false,'The packet withdraws erased transaction citations')
  const retained=await api(`reports/settlements?period=2026-10&customer=${customer}`)
  assert.equal(retained.totalCents,21350)
  assert.deepEqual([...new Set(retained.entries.map(row=>row.customerName))],['Erased customer'])
@@ -196,6 +248,18 @@ async function payoutArrivalFlow(api,edge,deliver,manual) {
  }
  const firstPayout=payout('first',6033,[first.transaction.id,refundFirst.balance_transaction,dispute.balance_transactions[0],unknown.transaction.id,unrelated.id])
  const secondPayout=payout('second',10890,[second.transaction.id,refundSecond.balance_transaction])
+ const earlier=payout('earlier',1000,[])
+ earlier.automatic=false
+ const later=payout('later',300,[earlier.balance_transaction,'synthetic-nectar-payout-adjustment'])
+ const adjustment=transaction('synthetic-nectar-payout-adjustment','adjustment',null,1300,0)
+ edge.transactions.set(adjustment.id,adjustment)
+ for(const value of [earlier,later])await deliver(edge.event(`${value.id}-observed`,'payout.paid',value))
+ const packet=(await api('close-tieout?period=2026-10')).sources.payouts
+ assert.equal(packet.find(row=>row.payoutRef===earlier.id).debit?.transactionRef,earlier.balance_transaction)
+ const laterPacket=packet.find(row=>row.payoutRef===later.id)
+ assert.equal(laterPacket.status,'tied_out')
+ assert.equal(laterPacket.itemization.computedNetCents,300)
+ assert.ok(laterPacket.transactions.some(row=>row.transactionRef===earlier.balance_transaction))
  const invoicesBefore=(await api(`invoices?customer=${customer}`)).data.map(row=>row.id).sort()
  for(const value of [secondPayout,firstPayout])await deliver(edge.event(`${value.id}-observed`,'payout.paid',value))
  let observed=await api(`processor-events?customer=${customer}`)
@@ -222,7 +286,45 @@ async function payoutArrivalFlow(api,edge,deliver,manual) {
  assert.equal(observed.transactions.find(row=>row.transaction_ref===unrelated.id).source_ref,'')
  assert.deepEqual((await api('payments')).filter(row=>row.customer_id===customer).map(row=>row.amount_cents).sort((a,b)=>a-b),[7300,12000])
 }
+async function payoutAccountScopeFlow() {
+ const stripeSecondarySecret='synthetic-nectar-2'
+ const primary=processorEdge(),secondary=processorEdge({account:'synthetic-nectar-account-secondary',secret:stripeSecondarySecret})
+ const {h,owner}=await processorSetup(primary,{timezone:'America/Los_Angeles',stripeSecondarySecret,
+  stripeFetch:request=>request.headers.get('authorization')===`Bearer ${stripeSecondarySecret}`?secondary.fetch(request):primary.fetch(request)})
+ try {
+  // References intentionally collide. Only the account identifies each payout and its transactions.
+  for(const [edge,instant,amount,fee] of [
+   [primary,'2026-11-01T00:15:00Z',1100,20],
+   [secondary,'2026-11-01T07:00:00Z',2200,40],
+  ]) {
+   const created=Date.parse(instant)/1000
+   const payout={object:'payout',id:'synthetic-shared-payout',status:'paid',amount,currency:'usd',automatic:true,livemode:false,balance_transaction:'synthetic-shared-debit'}
+   const member={object:'balance_transaction',id:'synthetic-shared-member',type:'charge',source:null,amount:amount+fee,fee,net:amount,currency:'usd',status:'available',created,available_on:created}
+   edge.objects.set(payout.id,payout)
+   edge.transactions.set(member.id,member)
+   edge.transactions.set(payout.balance_transaction,{...member,id:payout.balance_transaction,type:'payout',source:payout.id,amount:-amount,fee:0,net:-amount})
+   edge.payoutMembers.set(payout.id,[member.id,payout.balance_transaction])
+   const event=edge.event('synthetic-shared-payout-event','payout.paid',payout)
+   event.account=edge.account
+   await deliverProcessorEvent(h,event)
+  }
+  for(const [period,edge,date,amount,fee] of [
+   ['2026-10',primary,'2026-10-31',1100,20],
+   ['2026-11',secondary,'2026-11-01',2200,40],
+  ]) {
+   const {sources:{payouts}}=await h.api(`close-tieout?period=${period}`,owner)
+   assert.equal(payouts.length,1)
+   const [payout]=payouts
+   assert.deepEqual([payout.accountRef,payout.date,payout.netDepositCents,payout.status],[edge.account,date,amount,'tied_out'])
+   assert.equal(payout.itemization.feeCents,fee)
+   assert.equal(payout.transactions.length,1)
+   assert.ok(payout.href.endsWith(`#payout-${edge.account}/synthetic-shared-payout`))
+  }
+ }finally{await h.close()}
+}
 if(process.argv[1]===new URL(import.meta.url).pathname){
  const {h,owner,edge}=await processorSetup()
  try{await processorEventFlow(h,owner,edge);console.log('Processor events: signed intake, out-of-order refund and recovery, exactly-once cash, fees, reports, CSV and authorized failure alerts passed')}finally{await h.close()}
+ await payoutAccountScopeFlow()
+ console.log('Processor payouts: same-reference accounts remain distinct across the billing timezone month boundary')
 }

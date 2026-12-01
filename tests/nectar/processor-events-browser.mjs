@@ -19,6 +19,7 @@ try {
  const capture=async({label,customer,delivery,bankInvoice})=>{
   const paths=[`/app/processor-events?customer=${customer}`,...(label==='failure-resolved'?['/app/processor-events']:[]),...(label==='cash-applied'||label==='cash-returned'?['/app/receivables']:[]),...(label==='cash-returned'||label==='imported-cash-refunded'?[`/app/reports/refunds?period=2026-10&customer=${customer}`]:[]),...(label==='reconciled'?['/app/receivables','/app/reports/settlements?period=2026-10','/app/reports/refunds?period=2026-10','/app/reports/collections?period=2026-10','/app/report-schedule',`/app/report-deliveries/${delivery}`,`/app/invoices/${bankInvoice}`]:[])]
   if(label==='reconciled')for(const metric of ['settlements','refunds','collections']){const report=await h.api(`reports/${metric}?period=2026-10&customer=${customer}`,owner);assert.ok(report.entries.length);paths.push(report.entries[0].href)}
+  if(label==='reconciled')paths.push('/app/close-tieout?period=2026-10')
   for(const [index,path] of paths.entries()){
    for(const width of [1440,390]){
     await page.setViewportSize({width,height:1000})
@@ -26,6 +27,29 @@ try {
     else await page.goto(h.origin+path)
     assert.equal(await page.locator('h1').count(),1)
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${path} fits ${width} pixels`)
+    if(path.startsWith('/app/close-tieout?')){
+     const section=page.locator('section').filter({has:page.getByRole('heading',{name:'Payout and fee reconciliation',exact:true})})
+     const automatic=section.getByRole('row').filter({has:page.getByRole('link',{name:'synthetic-nectar-payout',exact:true})})
+     const manual=section.getByRole('row').filter({has:page.getByRole('link',{name:'synthetic-nectar-manual-payout',exact:true})})
+     assert.deepEqual(await automatic.locator('td.num').allTextContents(),['$140.00','$18.30','$25.00','−$70.00','$26.70'])
+     await automatic.getByText('Tied out',{exact:true}).waitFor()
+     await manual.getByText('Needs review',{exact:true}).waitFor()
+     assert.deepEqual(await manual.locator('td.num').allInnerTexts(),['Unavailable','Unavailable\nDebit fee $0.23','Unavailable','Unavailable','$12.34'])
+     await automatic.getByText('Source transactions',{exact:true}).click()
+     const refund=automatic.getByRole('link',{name:'synthetic-nectar-txn-refund',exact:true})
+     const refundHref=await refund.getAttribute('href')
+     await refund.click()
+     await page.waitForURL(h.origin+refundHref)
+     assert.equal(await page.locator(':target').textContent(),'synthetic-nectar-txn-refund')
+     await page.goto(h.origin+path)
+     const payout=automatic.getByRole('link',{name:'synthetic-nectar-payout',exact:true})
+     const payoutHref=await payout.getAttribute('href')
+     await payout.click()
+     await page.waitForURL(h.origin+payoutHref)
+     assert.equal(await page.locator(':target').textContent(),'synthetic-nectar-payout')
+     await page.goto(h.origin+path)
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+    }
     const icons=await page.locator('a,button,[role=button]').evaluateAll(nodes=>nodes.filter(node=>!node.textContent.trim()&&node.querySelector('svg,img')&&!node.getAttribute('aria-describedby')).map(node=>node.outerHTML))
     assert.deepEqual(icons,[],'Icon controls have tooltips')
     if(path==='/app/receivables'){
