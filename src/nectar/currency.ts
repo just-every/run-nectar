@@ -2,7 +2,7 @@
 import type { Bindings } from '../auth.server'
 import { guard, insist, one } from './core'
 
-export const BILLING_CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP'] as const
+export const BILLING_CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD'] as const
 export type BillingCurrency = typeof BILLING_CURRENCIES[number]
 export function billingCurrency(value: unknown, fallback: BillingCurrency = 'USD'): BillingCurrency {
   const currency = value === undefined || value === null || value === '' ? fallback : String(value).toUpperCase()
