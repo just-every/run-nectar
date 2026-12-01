@@ -803,6 +803,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "orbit.draft.approve": {
     "draft": "text",
     "quantity": "integer",
+    "review_fingerprint": "text",
     "start_date": "text",
     "term_months": "integer"
   },

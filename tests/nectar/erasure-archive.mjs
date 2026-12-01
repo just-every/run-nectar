@@ -62,6 +62,22 @@ try{
  const policy=await api('retention.policy.prepare',cookie,{...currentPolicy,revision:currentPolicy.revision,enabled:true,save_kind:'discount',save_percent:50,save_months:2,winback_enabled:false})
  await api('retention.policy.decide',cookie,{request:policy.request,decision:'approved',confirm_single:true})
  const peer=(await api('customer.create',cookie,{external_id:'synthetic-nectar-archive-peer',name:'Retained peer',billing_email:(await api('me',cookie)).email})).id
+ const orbitProduct=(await api('product.create',cookie,{code:'orbit-archive',name:'Orbit archive seats'})).id
+ const orbitPrice=(await api('price.create',cookie,{product:orbitProduct,kind:'seat',unit_amount:'12.50',taxable:false})).id
+ await api('orbit.mapping.save',cookie,{product_code:'orbit-archive-sku',won_stage:'won',price:orbitPrice})
+ const orbitCredential=await api('credential.issue',cookie,{name:'Archive test Orbit workflow',scopes:['orbit']})
+ const receiveOrbit=(body,status=200)=>fetch(origin+'/api/nectar/orbit.deal.receive',{
+   method:'POST',headers:{authorization:`Bearer ${orbitCredential.key}`,'content-type':'application/json'},body:JSON.stringify(body),
+ }).then(async response=>{assert.equal(response.status,status);return response.json()})
+ const orbitQuote={deal_id:'orbit-archive-retained-deal',stage:'won',product_code:'orbit-archive-sku',
+   customer_external_id:'synthetic-nectar-archive-peer',quantity:3,term_months:12,start_date:'2026-10-01'}
+ const {id:orbitDraft}=await receiveOrbit(orbitQuote)
+ const erasedOrbitQuote={...orbitQuote,deal_id:'orbit-archive-erased-deal',customer_external_id:customer.external_id}
+ const {id:erasedOrbitDraft}=await receiveOrbit(erasedOrbitQuote)
+ const review=await api(`orbit-drafts/${orbitDraft}`,cookie)
+ await api('orbit.draft.approve',cookie,{draft:orbitDraft,review_fingerprint:review.review_fingerprint,
+   quantity:5,term_months:24,start_date:'2026-10-02'})
+ const orbitDecision=await api(`orbit-drafts/${orbitDraft}`,cookie)
  const peerSub=(await api('subscription.create',cookie,{customer:peer,start_date:'2026-01-01',price:[portalChange.prices[0]],quantity:['10']})).id
  const term=await api('term.prepare',cookie,{subscription:peerSub,revision:(await api(`subscriptions/${peerSub}`,cookie)).revision,term_start:'2026-01-01',months:24,auto_renew:true,notice_days:30,uplift_percent:'0'})
  await api('term.decide',cookie,{term:term.term,decision:'approved',confirm_single:true})
@@ -78,10 +94,17 @@ try{
  assert.ok(!items(await rows(before)).some(i=>i.table==='nc_portal_retention_authority'),'Policy evidence exports without executable portal retention authority')
  assert.ok(items(await rows(before)).some(i=>i.table==='nc_assurance_cases'&&closeCases.some(row=>row.id===i.row.id)),'Close cases export as evidence without financial execution authority')
  assert.ok(!items(await rows(before)).some(i=>i.table==='nc_idempotency'),'DEV-002 the idempotency replay store never enters an archive')
+ assert.ok(items(await rows(before)).some(item=>item.table==='nc_orbit_price_mappings'&&item.row.price_id===orbitPrice))
+ const quotedRow=items(await rows(before)).find(item=>item.table==='nc_orbit_drafts'&&item.row.id===orbitDraft).row
+ assert.deepEqual([quotedRow.deal_ref,quotedRow.won_stage,quotedRow.product_code,quotedRow.customer_external_id,
+   quotedRow.quantity,quotedRow.term_months,quotedRow.start_date,quotedRow.approved_fingerprint],
+ [orbitQuote.deal_id,orbitQuote.stage,orbitQuote.product_code,orbitQuote.customer_external_id,
+   orbitQuote.quantity,orbitQuote.term_months,orbitQuote.start_date,orbitDecision.approved_fingerprint])
  await start()
  const request=await api('erasure.request',cookie,{customer:customer.id})
  await api('erasure.verify',cookie,{request:request.id,reason:'Billing mailbox unreachable; independently compared signed company records',evidence:file('independent-check.txt','Independent verification of the owner request','text/plain')})
  const erased=await api('erasure.approve',cookie,{request:request.id,confirm:true})
+ assert.equal((await receiveOrbit(erasedOrbitQuote,410)).error,'customer_erased')
  assert.ok(erased.receipt.changed.some(r=>r.kind==='nc_incumbent_invoices'))
  assert.equal(erased.receipt.changed.find(r=>r.kind==='nc_portal_change_requests').records,1)
  assert.equal((await h.raw(`/portal/change.request?session=${portalChange.session.token}`,{body:portalChange.body})).status,401,'Erasure withdraws the real request capability')
@@ -100,7 +123,7 @@ try{
  assert.ok(historicalErasure.receipt.changed.some(row=>row.kind==='nc_incumbent_history'))
  assert.deepEqual((await api(`revenue?from=2026-07&to=2027-02&customer=${historicalCustomer.id}`,cookie)).months,historicRevenue.months)
  await stop();await command(root,['export','--output',after])
- const archived=items(await rows(after)),privateValues=[customer.billing_email,customer.address,customer.external_id,'Amelia Privatecontact','amelia.private@gov005.example','private imported customer note GOV005','private metadata GOV005',historicalCustomer.billing_email,historicalCustomer.external_id,'synthetic-nectar-private-7'].filter(Boolean)
+ const archived=items(await rows(after)),privateValues=[customer.billing_email,customer.address,customer.external_id,'Amelia Privatecontact','amelia.private@gov005.example','private imported customer note GOV005','private metadata GOV005',historicalCustomer.billing_email,historicalCustomer.external_id,'synthetic-nectar-private-7',erasedOrbitQuote.deal_id].filter(Boolean)
  for(const item of archived){const serialized=JSON.stringify(item);for(const value of privateValues)assert.ok(!serialized.includes(value),`GOV-005 archive ${item.table} removes personal text`)
   if(item.kind==='row')for(const [column,value] of Object.entries(item.row)){if(typeof value==='object'&&value?.blob){const decoded=Buffer.from(value.blob,'base64').toString();for(const personal of privateValues)assert.ok(!decoded.includes(personal),`GOV-005 retained blob ${item.table}.${column} has no erased personal data`)}}
  }
@@ -115,6 +138,9 @@ try{
  await command(root,['export','--output',restored])
  assert.deepEqual(items(await rows(restored)),archived,'GOV-005 the post-erasure archive restores only anonymized records and exact retained financial custody')
  await start()
+ assert.deepEqual(await api(`orbit-drafts/${orbitDraft}`,cookie),orbitDecision,'The portable quote and approved terms survive restore')
+ await api(`orbit-drafts/${erasedOrbitDraft}`,cookie,undefined,404)
+ await receiveOrbit(orbitQuote,401)
  assert.equal((await h.raw(renewalPath(liveSession),{headers:{accept:'application/json'}})).status,401,'An archived installation never restores its old customer session')
  const restoredPacket=await api('close-tieout?period=2026-09',cookie)
  assert.ok(!restoredPacket.proofs.some(row=>row.customer===closeSources.customer),'Restoration cannot resurrect an erased close source')

@@ -18,6 +18,9 @@ export interface OrbitPriceLabel {
   product_name: string
   version: number
   nickname: string | null
+  unit_amount: string
+  currency: string
+  kind: 'flat' | 'seat'
 }
 type QuoteTerms = { quantity: number; term_months: number; start_date: string }
 type ReceivedDeal = { id: string; won_stage: string; payload_hash: string; erased_at: number | null }
@@ -25,22 +28,29 @@ interface DraftRow extends QuoteTerms, OrbitPriceLabel {
   id: string
   deal_ref: string
   won_stage: string
+  product_code: string | null
   customer_id: string
+  customer_external_id: string
   customer_name: string
+  customer_revision: string
+  customer_status: string
+  billing_entity_id: string | null
+  billing_entity_name: string
+  billing_entity_revision: string | null
+  business_revision: number
   price_id: string
-  kind: 'flat' | 'seat'
-  unit_amount: string
-  currency: string
+  payload_hash: string
   created_at: number
   subscription_id: string | null
   approved_terms_json: string | null
+  approved_fingerprint: string | null
   approved_by: string | null
   approved_at: number | null
 }
 
 export const orbitPrices = async (env: Bindings, actor: Actor) => {
   requireOwner(actor)
-  return await all<OrbitPriceLabel & { id: string }>(env, `SELECT p.id, p.nickname, p.version, product.name AS product_name
+  return await all<OrbitPriceLabel & { id: string }>(env, `SELECT p.id, p.nickname, p.version, p.unit_amount, p.currency, p.kind, product.name AS product_name
     ${PRICE_SOURCE} WHERE ${ELIGIBLE_PRICE} ORDER BY product.name,p.version`)
 }
 
@@ -127,8 +137,8 @@ export async function receiveOrbitDeal(env: Bindings, actor: Actor, input: Input
       guard(env, 'orbit_mapping_changed', 'EXISTS(SELECT 1 FROM nc_orbit_price_mappings WHERE product_code=? AND won_stage=? AND price_id=?)', product, stage, price.id),
       guard(env, 'orbit_customer_changed', "EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND external_id=? AND status='active' AND erased_at IS NULL AND currency=?)", customer.id, external, price.currency),
       priceGuard(env, price.id),
-      stmt(env, `INSERT INTO nc_orbit_drafts(id,deal_key,deal_ref,won_stage,payload_hash,customer_id,price_id,quantity,term_months,start_date,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, id, key, deal, stage, hash, customer.id, price.id, terms.quantity, terms.term_months, terms.start_date, now()),
+      stmt(env, `INSERT INTO nc_orbit_drafts(id,deal_key,deal_ref,won_stage,payload_hash,customer_id,price_id,quantity,term_months,start_date,created_at,product_code,customer_external_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, key, deal, stage, hash, customer.id, price.id, terms.quantity, terms.term_months, terms.start_date, now(), product, external),
     ], { actor: actorLabel(actor), action: 'orbit.draft.receive', subject: id, detail: { deal, stage, product, price: price.id, ...terms } })
   } catch (error) {
     const winner = await existingDraft(env, key)
@@ -139,32 +149,51 @@ export async function receiveOrbitDeal(env: Bindings, actor: Actor, input: Input
 }
 
 const DRAFTS = `SELECT d.id,d.deal_ref,d.won_stage,d.customer_id,c.name AS customer_name,d.price_id,p.nickname,p.kind,p.version,p.unit_amount,p.currency,
-    product.name AS product_name,d.quantity,d.term_months,d.start_date,d.created_at,d.subscription_id,d.approved_terms_json,d.approved_by,d.approved_at
+    product.name AS product_name,d.quantity,d.term_months,d.start_date,d.created_at,d.subscription_id,d.approved_terms_json,d.approved_by,d.approved_at,
+    d.approved_fingerprint,d.payload_hash,c.revision AS customer_revision,c.status AS customer_status,c.billing_entity_id,
+    COALESCE(e.legal_name,b.legal_name) AS billing_entity_name,e.revision AS billing_entity_revision,b.revision AS business_revision,
+    COALESCE(d.customer_external_id,c.external_id) AS customer_external_id,
+    COALESCE(d.product_code,(SELECT json_extract(a.detail,'$.product') FROM nc_audit a
+      WHERE a.subject=d.id AND a.action='orbit.draft.receive' ORDER BY a.seq LIMIT 1)) AS product_code
     FROM nc_orbit_drafts d JOIN nc_customers c ON c.id=d.customer_id
-    JOIN nc_prices p ON p.id=d.price_id JOIN nc_products product ON product.id=p.product_id`
+    JOIN nc_prices p ON p.id=d.price_id JOIN nc_products product ON product.id=p.product_id
+    JOIN nc_business b ON b.singleton=1 LEFT JOIN nc_billing_entities e ON e.id=c.billing_entity_id`
 
-function draftView({ approved_terms_json, ...record }: DraftRow) {
+function draftView({ approved_terms_json, payload_hash, customer_revision, customer_status, billing_entity_revision, business_revision, ...record }: DraftRow) {
   return { ...record, approved_terms: parseJson<QuoteTerms | null>(approved_terms_json, null) }
 }
 
+const reviewFingerprint = (draft: DraftRow) => fingerprint({
+  id: draft.id, quote: draft.payload_hash, price: draft.price_id, customer: draft.customer_id,
+  customer_revision: draft.customer_revision, billing_entity: draft.billing_entity_id,
+  billing_revision: draft.billing_entity_revision ?? draft.business_revision,
+})
+
 export async function orbitDrafts(env: Bindings, actor: Actor) {
   requireMember(actor, 'read')
-  const drafts = await all<DraftRow>(env, `${DRAFTS} WHERE c.erased_at IS NULL ORDER BY d.subscription_id IS NULL DESC,d.created_at DESC,d.id LIMIT 200`)
+  const drafts = await all<DraftRow>(env, `${DRAFTS} WHERE c.erased_at IS NULL ORDER BY d.subscription_id IS NULL DESC,d.created_at DESC,d.id`)
   return drafts.map(draftView)
+}
+
+async function requireDraft(env: Bindings, id: string) {
+  const draft = await one<DraftRow>(env, `${DRAFTS} WHERE d.id=? AND c.erased_at IS NULL`, id)
+  insist(draft, 'orbit_draft_not_found', 404)
+  return draft
 }
 
 export async function orbitDraft(env: Bindings, actor: Actor, id: string) {
   requireMember(actor, 'read')
-  const draft = await one<DraftRow>(env, `${DRAFTS} WHERE d.id=? AND c.erased_at IS NULL`, id)
-  insist(draft, 'orbit_draft_not_found', 404)
-  return draftView(draft)
+  const draft = await requireDraft(env, id)
+  return { ...draftView(draft), review_fingerprint: draft.subscription_id ? null : await reviewFingerprint(draft) }
 }
 
 export async function approveOrbitDraft(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
-  input.only(['draft', 'quantity', 'term_months', 'start_date', 'returnTo'])
-  const draft = await orbitDraft(env, actor, input.text('draft', { max: 100 }))
+  input.only(['draft', 'review_fingerprint', 'quantity', 'term_months', 'start_date', 'returnTo'])
+  const draft = await requireDraft(env, input.text('draft', { max: 100 }))
   insist(!draft.subscription_id, 'orbit_draft_already_approved', 409)
+  const reviewed = await reviewFingerprint(draft)
+  insist(input.text('review_fingerprint', { max: 64 }) === reviewed, 'orbit_review_stale', 409)
   const terms = quoteTerms(input)
   const price = await orbitPrice(env, draft.price_id)
   insist(price.kind === 'seat' || terms.quantity === 1, 'orbit_flat_quantity')
@@ -174,13 +203,21 @@ export async function approveOrbitDraft(env: Bindings, actor: Actor, input: Inpu
     ...(Number(terms.start_date.slice(8)) > 28 ? { billing_anchor_date: terms.start_date } : {}),
   }))
   const by = actorLabel(actor)
+  const approvedFingerprint = await fingerprint({ review: reviewed, terms })
   await commit(env, [
     guard(env, 'orbit_draft_already_approved', 'EXISTS(SELECT 1 FROM nc_orbit_drafts WHERE id=? AND subscription_id IS NULL)', draft.id),
-    guard(env, 'orbit_customer_changed', "EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL)", draft.customer_id),
+    guard(env, 'orbit_review_stale', `EXISTS(SELECT 1 FROM nc_orbit_drafts d JOIN nc_customers c ON c.id=d.customer_id
+      WHERE d.id=? AND d.payload_hash=? AND d.price_id=? AND c.id=? AND c.revision=? AND c.billing_entity_id IS ?
+        AND c.status='active' AND c.erased_at IS NULL)`,
+      draft.id, draft.payload_hash, draft.price_id, draft.customer_id, draft.customer_revision, draft.billing_entity_id),
+    draft.billing_entity_id
+      ? guard(env, 'orbit_review_stale', 'EXISTS(SELECT 1 FROM nc_billing_entities WHERE id=? AND revision=?)', draft.billing_entity_id, draft.billing_entity_revision)
+      : guard(env, 'orbit_review_stale', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND revision=?)', draft.business_revision),
     priceGuard(env, draft.price_id),
     ...subscription.statements,
-    stmt(env, 'UPDATE nc_orbit_drafts SET subscription_id=?,approved_terms_json=?,approved_by=?,approved_at=? WHERE id=?',
-      subscription.id, JSON.stringify(terms), by, now(), draft.id),
-  ], [subscription.audit, { actor: by, action: 'orbit.draft.approve', subject: draft.id, detail: { subscription: subscription.id, ...terms } }])
+    stmt(env, 'UPDATE nc_orbit_drafts SET subscription_id=?,approved_terms_json=?,approved_by=?,approved_at=?,approved_fingerprint=? WHERE id=?',
+      subscription.id, JSON.stringify(terms), by, now(), approvedFingerprint, draft.id),
+  ], [subscription.audit, { actor: by, action: 'orbit.draft.approve', subject: draft.id,
+    detail: { subscription: subscription.id, ...terms, review_fingerprint: reviewed, approved_fingerprint: approvedFingerprint } }])
   return { id: draft.id, subscription: subscription.id }
 }
