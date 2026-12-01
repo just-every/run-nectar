@@ -250,9 +250,7 @@ export async function hostedSetupArchiveJourney() {
     assert.deepEqual(await money(updating.customer),financial)
     console.log('SETUP_ARCHIVE restored completed card and ACH, creating, open and updating histories; replay is inert')
     // Browser proof uses the same restored installation and current customer doors.
-    // Verify's archive runner provides Chrome; local cloud proof uses explicit Chromium.
-    const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||(process.env.CI?'/usr/bin/google-chrome':undefined)
-    browser=await chromium.launch({headless:true,...executablePath?{executablePath}:{},args:['--no-sandbox','--use-mock-keychain','--password-store=basic']})
+    browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox','--use-mock-keychain','--password-store=basic']})
     const page=await browser.newPage(),directory=process.env.NECTAR_EVIDENCE_DIR
     if(directory)await mkdir(directory,{recursive:true})
     for(const [label,target] of [['updating',updating],['creating',creating],['open',open],['failed',failed]])for(const language of ['en','es-US']){

@@ -6909,7 +6909,7 @@
       "executable": false
     },
     "tests/nectar/hosted-setup-archive.mjs": {
-      "sha256": "f0ecd399767775049364fe32a3318b87b48eabe165db088c790a245eae763c64",
+      "sha256": "7e0e9d3c4c3aa95483c3b4ae537584943ef054aa07e6c6dc7f33915dd492cab5",
       "executable": false
     },
     "tests/nectar/hosted-setup-sandbox.mjs": {
