@@ -67,21 +67,29 @@ subscription's schedule in Stripe yourself.
 
 ## Recurly accounts
 
-In Recurly, open **Analytics → Exports → Accounts**. Choose the account
-status and date range for the customers you want to move, generate the export,
+In Recurly, open **Analytics → Exports → Accounts**. Choose version 9 and
+the account status and date range for the customers you want to move, generate the export,
 and download it. Unzip it and keep the Accounts CSV. In Nectar, open
 **More → Move in → Recurly accounts** as the owner or a finance operator.
 Upload the UTF-8 CSV (up to 6 MB and 10,000 data rows), preview the row results,
-then choose the same file again and select **Apply this exact move**. If the
-move stays in progress, select **Resume this move** in **Moves applied**.
+then choose the same file again and select **Apply this exact move**. In
+**Moves applied**, the importing operator or owner can resume a move in
+progress or roll back its untouched records. After completion they can undo
+an untouched move. Large moves can take several resume requests.
 See [Recurly’s export instructions](https://docs.recurly.com/recurly-subscriptions/docs/export-overview)
 and [Accounts CSV columns](https://docs.recurly.com/recurly-subscriptions/docs/accounts-export).
 
-Nectar uses the Recurly account code as `recurly:<account_code>` and brings in
-customer names, primary account emails, account addresses, and declared tax
-exemptions. Review missing emails, tax exemption evidence, and rows with a
-closure date. Exact duplicate customer rows collapse. Conflicting rows and
-IDs already used by another Nectar customer appear in the preview for review.
-The journal keeps the CSV digest and mapped customer data. Keep the original
-CSV in your own records. This import covers customer accounts. Subscriptions,
-catalog, invoices, account history, and payment details stay in Recurly.
+Nectar uses the Recurly account code as `recurly:<account_code>`. It previews
+the customer name, primary account email and combined address for each
+accepted row. It lists omitted columns from the uploaded CSV, including any
+custom columns, additional emails and payment method references. Recurly's
+tax exemption flag is reported for review. Verify the certificate and record
+its reference in Nectar before billing an exempt customer.
+
+Rows with a closure date or a parent payer require manual review in Recurly.
+For accounts with a parent in older exports, use version 9 to confirm who pays.
+Rows with the same account code and matching mapped values collapse.
+Conflicting rows and IDs already used by another Nectar customer appear in
+the preview. The journal keeps the CSV digest and mapped customer data.
+Keep the original CSV in your own records. Subscriptions, catalog, invoices,
+account history and payment details stay in Recurly.

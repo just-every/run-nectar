@@ -8,7 +8,7 @@ import type { Input } from '../input'
 import { RECURLY_ACCOUNTS, RECURLY_ACCOUNTS_FIELD, RECURLY_ACCOUNTS_FILE_BYTES, readRecurlyAccounts } from './recurly-accounts-format'
 import { applyReviewedImport, importContext } from './stripe'
 
-type Account = ReturnType<typeof readRecurlyAccounts>[number]['account']
+type Account = ReturnType<typeof readRecurlyAccounts>['accounts'][number]['account']
 
 function customerValue(account: Account, externalId: string) {
   const name = account.account_company_name?.trim()
@@ -17,29 +17,33 @@ function customerValue(account: Account, externalId: string) {
   const billingEmail = account.account_email?.trim().toLowerCase() ?? ''
   const address = [account.account_address1, account.account_address2, account.account_city,
     account.account_state, account.account_postal_code, account.account_country].map(value => value?.trim()).filter(Boolean).join(', ')
+  const billTo = account.bill_to?.trim().toLowerCase() ?? ''
   const exemption = account.account_tax_exempt?.trim().toUpperCase() ?? ''
-  const taxExempt = exemption === 'TRUE' ? 1 : 0
-  const value = { externalId, name, billingEmail, address, taxExempt, taxExemptRef: taxExempt ? externalId : '', providerRef: externalId }
+  const declaredExemption = exemption === 'TRUE'
+  const value = { externalId, name, billingEmail, address, taxExempt: 0, taxExemptRef: '', providerRef: externalId }
   const issue = account.closed_at?.trim() ? 'Account has a Recurly closure date. Confirm it is open before bringing it in.'
+    : billTo === 'parent' ? 'Recurly bills this account to its parent. Set up the payer relationship in Nectar before billing it.'
+    : billTo && billTo !== 'self' ? 'Billing recipient must be self, parent or blank.'
+    : !billTo && account.parent_account_code?.trim() ? 'This account has a parent and no billing recipient. Export Accounts version 9 to confirm who pays.'
     : billingEmail && (billingEmail.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail)) ? 'Invalid billing email.'
     : name.length > 160 ? 'Customer name is longer than 160 characters.'
     : address.length > 400 ? 'Address is longer than 400 characters.'
     : exemption && exemption !== 'TRUE' && exemption !== 'FALSE' ? 'Tax exemption must be TRUE, FALSE or blank.' : ''
-  return { value, issue }
+  return { value, issue, declaredExemption }
 }
 
 async function build(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'records')
   await requireBusiness(env)
   const file = (await input.file(RECURLY_ACCOUNTS_FIELD, { maxBytes: RECURLY_ACCOUNTS_FILE_BYTES }))!
-  const rows = readRecurlyAccounts(file.bytes)
+  const { accounts, omittedColumns } = readRecurlyAccounts(file.bytes)
   const context = importContext(env, actor, RECURLY_ACCOUNTS)
   const artifact = 'recurly-accounts.csv', artifactHash = sha256(file.bytes)
   const records: SourceRecord[] = [], diagnostics: Diagnostic[] = []
   const diagnostic = (row: number, severity: Diagnostic['severity'], code: string, message: string) =>
     diagnostics.push({ severity, code, message, location: { artifact, row } })
-  const candidates = new Map<string, { row: number; value: ReturnType<typeof customerValue>['value']; issue: string }[]>()
-  for (const { row, account } of rows) {
+  const candidates = new Map<string, ({ row: number } & ReturnType<typeof customerValue>)[]>()
+  for (const { row, account } of accounts) {
     const code = account.account_code?.trim() ?? ''
     if (!code || code.length > 50 || /[\u0000-\u001f\u007f]/.test(code)) {
       diagnostic(row, 'error', 'ACCOUNT_CODE', 'Missing or invalid Recurly account code.')
@@ -64,12 +68,13 @@ async function build(env: Bindings, actor: Actor, input: Input) {
     LEFT JOIN ik_sources s ON s.identity = w.value ->> 'identity'`, JSON.stringify(wanted))).map(row => [row.external_id, row]))
   let newCustomers = 0, existingCustomers = 0, duplicates = 0
   const targets = new Map<string, string>()
+  const customers: { row: number; externalId: string; name: string; billingEmail: string; address: string; alreadyImported: boolean }[] = []
   for (const { externalId, id } of wanted) {
     const group = candidates.get(externalId)!, [first, ...rest] = group
     const native = existing.get(externalId)!
     insist(!native.erased, 'erased_import_source', 409, { row: first.row })
     const payloadHash = sha256(canonicalJson(first.value))
-    const conflict = rest.some(row => row.issue !== first.issue || sha256(canonicalJson(row.value)) !== payloadHash)
+    const conflict = rest.some(row => row.issue !== first.issue || row.declaredExemption !== first.declaredExemption || sha256(canonicalJson(row.value)) !== payloadHash)
     const issue = conflict ? 'This account code occurs with conflicting values. Resolve the conflicting rows in Recurly.'
       : first.issue || (native.id && (native.id !== id || !native.source_hash) ? 'This customer ID is already in use in Nectar.'
       : native.source_hash && native.source_hash !== payloadHash ? 'This Recurly account was already imported with different values. Review its Nectar customer record.' : '')
@@ -80,9 +85,11 @@ async function build(env: Bindings, actor: Actor, input: Input) {
     for (const { row } of rest) diagnostic(row, 'warning', 'DUPLICATE_ACCOUNT', 'Duplicate account code and customer fields. This row adds no customer.')
     duplicates += rest.length
     if (!first.value.billingEmail) diagnostic(first.row, 'warning', 'NO_BILLING_EMAIL', 'Add a billing email before sending invoices.')
-    if (first.value.taxExempt) diagnostic(first.row, 'warning', 'TAX_EXEMPT', 'Recurly marks this account tax exempt. Keep its supporting evidence on file.')
+    if (first.declaredExemption) diagnostic(first.row, 'warning', 'TAX_EXEMPT', 'Recurly marks this account tax exempt. Verify the certificate and record its reference in Nectar before billing.')
     if (native.id) existingCustomers++
     else newCustomers++
+    const { name, billingEmail, address } = first.value
+    customers.push({ row: first.row, externalId, name, billingEmail, address, alreadyImported: Boolean(native.id) })
     const sourceId = `customer:${externalId}`
     targets.set(sourceId, id)
     records.push({ namespace: context.namespace, kind: 'customer', sourceId, payload: first.value, payloadHash, artifactHash, location: { artifact, row: first.row } })
@@ -94,7 +101,7 @@ async function build(env: Bindings, actor: Actor, input: Input) {
     version: context.mappingVersion,
     map: source => ({ effects: [{ targetKind: 'customer', targetId: targets.get(source.sourceId)!, value: source.payload }] }),
   }, context)
-  const preview = { fingerprint: plan.fingerprint, newCustomers, existingCustomers, duplicates, rows: rows.length,
+  const preview = { fingerprint: plan.fingerprint, newCustomers, existingCustomers, duplicates, rows: accounts.length, omittedColumns, customers,
     rejected: diagnostics.filter(item => item.severity === 'error').length, diagnostics: diagnostics.sort((a, b) => a.location!.row! - b.location!.row!) }
   return { plan, context, preview }
 }

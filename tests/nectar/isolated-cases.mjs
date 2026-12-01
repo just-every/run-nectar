@@ -103,4 +103,5 @@ export const isolatedJourneys = [
   { file: 'collection-diagnosis', name: 'collectionDiagnosisFlow', load: () => import('./collection-diagnosis.mjs') },
   { file: 'tax-source-report', name: 'taxSourceReportFlow', load: () => import('./tax-source-report.mjs') },
   { file: 'recurly-accounts', name: 'recurlyAccountsFlow', load: () => import('./recurly-accounts.mjs') },
+  { file: 'recurly-accounts', name: 'recurlyAccountsBulkFlow', load: () => import('./recurly-accounts.mjs') },
 ]

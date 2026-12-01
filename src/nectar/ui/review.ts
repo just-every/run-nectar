@@ -13,7 +13,7 @@ import { FILES, importJobs, previewImport, shadowSubscriptions, type Preview } f
 import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
 import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { proposalDetail, proposals } from '../proposals'
-import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who } from './html'
+import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who, type Html } from './html'
 import { personName } from './shell'
 
 const KIND_LABELS: Record<string, string> = { amendment: 'Contract terms', price_change: 'Price change', usage_correction: 'Usage correction', collection: 'Collections reminder' }
@@ -64,13 +64,27 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
   const zone = (await business(env))!.timezone
+  const jobAction = (job: string, action: string, label: string) =>
+    form('import.job', '/app/import', h`${hidden('job', job)}${hidden('action', action)}`, label, { secondary: true })
   return page('Move in', actor, h`<h1>Move in</h1><p><a href="/app/import/investigations">Review move-in investigations</a></p>
     ${recurlyAccountsUpload()}
     <section class="card" aria-labelledby="upload"><h2 id="upload">Stripe Billing</h2><p class="hint">Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present). The preview writes nothing.</p>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${uploadFields()}<button type="submit">Preview the move</button></form></section>
-    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Moves applied</h2>${table(['Source', 'Applied', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => [j.kit === 'recurly' ? 'Recurly accounts' : 'Stripe Billing', when(j.appliedAt, zone), tag(j.state === 'completed' ? 'Completed' : j.state), j.effects,h`${j.originalFiles.map(file=>file.available?h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>`:h`<p>${file.name}: withdrawn</p>`)}`,
-      j.state === 'completed' ? (j.blockers.length ? h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>` : form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true }))
-        : j.kit === 'recurly' && j.state === 'applying' ? form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Resume this move', { secondary: true }) : '']), { empty: 'Nothing moved in yet.' })}</section>
+    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Moves applied</h2>${table(['Source', 'Applied', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
+      const pending = ['queued', 'applying', 'failed'].includes(j.state)
+      let action: Html | string = ''
+      if (j.canManage !== false && j.state === 'completed') {
+        action = j.blockers.length ? h`<span class="sub">${j.blockers.length} changed or in-use record(s) block undo</span>` : jobAction(j.id, 'undo', 'Undo this move')
+      }
+      if (j.canManage && pending) {
+        action = h`${jobAction(j.id, 'resume', 'Resume this move')}${jobAction(j.id, 'rollback', 'Roll back this move')}`
+      }
+      if (j.canManage && ['undoing', 'rolling_back'].includes(j.state)) action = jobAction(j.id, 'resume', 'Continue undo')
+      return [j.kit === 'recurly' ? 'Recurly accounts' : 'Stripe Billing', when(j.appliedAt, zone),
+        tag(j.state === 'completed' ? 'Completed' : j.state.replaceAll('_', ' ')),
+        pending && j.processed !== undefined ? `${j.processed} of ${j.effects}` : j.effects,
+        h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
+    }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">Stripe shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe already billed and compare. When it agrees, the owner adopts each subscription from a period Stripe has not billed, so no period is billed twice.</p>
       ${table(['Customer', 'Last period Stripe billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, formatDate(s.lastBilledPeriodStart), formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
         owner ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })

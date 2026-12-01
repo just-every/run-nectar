@@ -9,7 +9,7 @@ import { importOriginalFiles } from '../import-originals'
 // be issued until the owner adopts each one at a cutover date after the last
 // period Stripe billed, so a moved-in subscription never bills twice.
 import type { Bindings } from '../../auth.server'
-import { planD1Import, createD1ImportJob, applyD1ImportBatches, resumeD1Import, undoD1Import, canonicalJson, sha256, type D1ImportContext, type ImportPlan, type SourceBundle, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
+import { planD1Import, createD1ImportJob, applyD1ImportBatches, resumeD1Import, undoD1Import, rollbackD1Import, canonicalJson, sha256, type D1ImportContext, type ImportPlan, type SourceBundle, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
 import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity'
 import { actorLabel, requireMember, requireOwner, type Actor } from '../actor'
 import { requireFreshFactor } from '../mfa'
@@ -18,7 +18,7 @@ import { NectarError, all, commit, guard, insist, newId, now, one, parseJson, st
 import { decimalText, micros } from '../decimal'
 import { isDate, localDate, periodContaining } from '../dates'
 import type { Input } from '../input'
-import { KINDS, auditedNectarTargets } from './target'
+import { KINDS, auditedNectarTargets, customerUndoBlockers } from './target'
 import { HISTORY_FILES, duplicateStripeSource, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
 import { RECURLY_ACCOUNTS } from './recurly-accounts-format'
 
@@ -402,8 +402,33 @@ export async function undoBlockers(env: Bindings, jobId: string) {
 export async function importAction(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'records')
   const job = input.text('job', { max: 100 }), action = input.text('action', { max: 10 })
-  const recurly = await one(env, 'SELECT 1 FROM ik_jobs WHERE id = ? AND destination = ? AND namespace = ? AND mapping_version = ?', job, destination, RECURLY_ACCOUNTS.namespace, RECURLY_ACCOUNTS.mappingVersion)
-  const context = importContext(env, actor, recurly ? RECURLY_ACCOUNTS : undefined)
+  const recurly = await one<{ principal_id: string; state: string }>(env,
+    'SELECT principal_id, state FROM ik_jobs WHERE id = ? AND destination = ? AND namespace = ? AND mapping_version = ?',
+    job, destination, RECURLY_ACCOUNTS.namespace, RECURLY_ACCOUNTS.mappingVersion)
+  if (recurly) {
+    insist(actor.role === 'owner' || actor.id === recurly.principal_id, 'forbidden', 403)
+    const context = importContext(env, actor, RECURLY_ACCOUNTS)
+    context.authorization.principalId = recurly.principal_id
+    insist(['resume', 'undo', 'rollback'].includes(action), 'invalid_action')
+    if (action === 'rollback') insist(['queued', 'applying', 'failed', 'rolling_back', 'rolled_back'].includes(recurly.state), 'invalid_import_state', 409)
+    if (action !== 'resume' || ['undoing', 'rolling_back'].includes(recurly.state)) {
+      const blockers = await customerUndoBlockers(env.DB, job)
+      insist(!blockers.length, 'undo_blocked', 409, { blockers })
+    }
+    try {
+      const result = await (action === 'resume' ? resumeD1Import : action === 'rollback' ? rollbackD1Import : undoD1Import)(job, context)
+      if (action !== 'resume' || ['undoing', 'rolling_back'].includes(recurly.state)) {
+        await commit(env, [], { actor: actorLabel(actor), action: action === 'rollback' || recurly.state === 'rolling_back' ? 'import.rollback' : 'import.undo', subject: job, detail: { state: result.state } })
+      }
+      return { job, state: result.state }
+    } catch (error) {
+      if (error instanceof Error && /NATIVE_EDIT_CONFLICT|REVIEW_FINGERPRINT_MISMATCH|SOURCE_ID_CONTENT_CONFLICT|TARGET_REVISION_CONFLICT|IMPORT_ATOMIC_GUARD|(?:FOREIGN KEY|UNIQUE) constraint failed/.test(error.message)) {
+        throw new NectarError('recurly_import_conflict', 409)
+      }
+      throw error
+    }
+  }
+  const context = importContext(env, actor)
   if (action === 'resume') return await resumeD1Import(job, context)
   insist(action === 'undo', 'invalid_action')
   const blockers = await undoBlockers(env, job)
@@ -415,12 +440,22 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
 
 export async function importJobs(env: Bindings, actor: Actor) {
   requireMember(actor, 'records')
-  const jobs = await all<{ id: string; at: number; detail: string; state: string; total: number; namespace: string }>(env,
-    `SELECT j.id, a.at, a.detail, j.state, j.total, j.namespace FROM ik_jobs j JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action='import.apply' AND subject=j.id)
-     WHERE a.action = 'import.apply' AND j.destination = ? AND ((j.namespace = ? AND j.mapping_version = ?) OR (j.namespace = ? AND j.mapping_version = ?))
-     ORDER BY a.at DESC`, destination, namespace, mappingVersion, RECURLY_ACCOUNTS.namespace, RECURLY_ACCOUNTS.mappingVersion)
+  const jobs = await all<{ id: string; at: number | null; detail: string | null; state: string; total: number; checkpoint: number; namespace: string; principal_id: string }>(env,
+    `SELECT j.id, a.at, a.detail, j.state, j.total, j.checkpoint, j.namespace, j.principal_id
+     FROM ik_jobs j LEFT JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action='import.apply' AND subject=j.id)
+     WHERE j.destination = ? AND ((j.namespace = ? AND j.mapping_version = ? AND a.seq IS NOT NULL) OR (j.namespace = ? AND j.mapping_version = ?))
+     ORDER BY a.at DESC, j.rowid DESC`, destination, namespace, mappingVersion, RECURLY_ACCOUNTS.namespace, RECURLY_ACCOUNTS.mappingVersion)
   const result = []
-  for (const job of jobs) result.push({ originalFiles:job.namespace===namespace&&actor.kind==='member'&&actor.role==='owner'?await importOriginalFiles(env,actor,job.id):[],id: job.id, kit: job.namespace, appliedAt: job.at, state: job.state, counts: JSON.parse(job.detail).counts, effects: job.total, blockers: job.state === 'completed' ? await undoBlockers(env, job.id) : [] })
+  for (const job of jobs) {
+    const isRecurly = job.namespace === RECURLY_ACCOUNTS.namespace
+    const blockers = job.state === 'completed' ? await (isRecurly ? customerUndoBlockers(env.DB, job.id) : undoBlockers(env, job.id)) : []
+    result.push({
+      originalFiles: !isRecurly && actor.role === 'owner' ? await importOriginalFiles(env, actor, job.id) : [],
+      id: job.id, kit: job.namespace, appliedAt: job.at, state: job.state,
+      counts: job.detail ? JSON.parse(job.detail).counts : { effects: job.total }, effects: job.total, blockers,
+      ...(isRecurly ? { processed: job.checkpoint, canManage: actor.role === 'owner' || actor.id === job.principal_id } : {}),
+    })
+  }
   return result
 }
 

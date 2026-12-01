@@ -34,12 +34,29 @@ const noDependents = (expression: string, id: string) => ({ text: `${expression.
 
 const CUSTOMER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_subscriptions WHERE customer_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_usage_events WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_contacts WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
-  + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_tasks WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_notices WHERE customer_id = ?1))`
+  + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_tasks WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_notices WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_notes WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_customer_hierarchies WHERE customer_id = ?1 OR parent_id = ?1)
+  + (SELECT COUNT(*) FROM nc_hosted_setup_returns WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_incumbent_revenue WHERE customer_id = ?1))`
 const PRODUCT_DEPENDENTS = `((SELECT COUNT(*) FROM nc_prices WHERE product_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_features WHERE product_id = ?1) + (SELECT COUNT(*) FROM nc_price_requests WHERE product_id = ?1))`
 const METER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_prices WHERE meter_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_usage_events WHERE meter_id = ?1) + (SELECT COUNT(*) FROM nc_price_requests WHERE meter_id = ?1))`
 const PRICE_DEPENDENTS = `((SELECT COUNT(*) FROM nc_items WHERE price_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_amendments WHERE price_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE new_price_id = ?1))`
 const SUBSCRIPTION_DEPENDENTS = `((SELECT COUNT(*) FROM nc_invoices WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_items WHERE subscription_id = ?1 AND origin = 'native')
   + (SELECT COUNT(*) FROM nc_amendments WHERE subscription_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE subscription_id = ?1))`
+
+export async function customerUndoBlockers(db: D1Database, jobId: string) {
+  const { results } = await db.prepare(`SELECT target, reason FROM (
+    SELECT p.target_id AS target, CASE
+      WHEN c.id IS NULL OR c.status <> 'active' THEN 'removed or inactive since import'
+      WHEN c.revision IS NOT json_extract(p.record_json, '$.appliedRevision') THEN 'edited since import'
+      WHEN ${CUSTOMER_DEPENDENTS.replaceAll('?1', 'p.target_id')} > 0 THEN 'later records depend on it'
+    END AS reason
+    FROM ik_provenance p LEFT JOIN nc_customers c ON c.id=p.target_id AND c.origin='import'
+    WHERE p.job_id=? AND p.reversed=0 AND p.target_kind='customer'
+  ) WHERE reason IS NOT NULL`).bind(jobId).all<{ target: string; reason: string }>()
+  return results.map(row => ({ kind: 'customer', ...row }))
+}
 
 const customer: Kind = {
   async read(db, id) {

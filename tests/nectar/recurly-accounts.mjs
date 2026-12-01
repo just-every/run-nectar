@@ -43,9 +43,26 @@ export async function recurlyAccountsFlow(h, owner) {
   assert.match(preview.diagnostics.find(item => item.location.row === 14).message, /conflicting values/)
   assert.match(preview.diagnostics.find(item => item.location.row === 16).message, /already in use/)
   assert.ok(preview.diagnostics.some(item => item.location.row === 5 && item.code === 'NO_BILLING_EMAIL'))
+  assert.ok(preview.diagnostics.some(item => item.location.row === 6 && item.code === 'TAX_EXEMPT'))
   assert.ok(preview.diagnostics.some(item => item.location.row === 19 && item.code === 'DUPLICATE_ACCOUNT'))
+  assert.ok(['account_username', 'account_tax_exempt', 'account_vat_number', 'cc_emails', 'billing_info_id']
+    .every(column => preview.omittedColumns.includes(column)))
   assert.deepEqual(await customers(), before, 'preview leaves native records untouched')
   assert.deepEqual(await h.api('imports', owner), [], 'preview creates no import job')
+
+  const hierarchy = await h.api('import.preview', owner, upload([
+    'account_code,account_email,account_company_name,account_first_name,account_last_name,parent_account_code,bill_to,Custom source field',
+    'PARENT,billing@example.test,Parent Company,,,,self,private source value',
+    'CHILD,child@example.test,Child Company,,,PARENT,parent,private source value',
+    'OLD,old@example.test,Older Child,,,PARENT,,private source value',
+    'SELF,self@example.test,Self-Paying Child,,,PARENT,self,private source value',
+  ].join('\n')))
+  assert.deepEqual(hierarchy.omittedColumns, ['parent_account_code', 'bill_to', 'Custom source field'])
+  assert.deepEqual(hierarchy.customers.map(row => row.externalId), ['recurly:PARENT', 'recurly:SELF'])
+  assert.deepEqual(hierarchy.diagnostics.map(item => item.location.row), [3, 4])
+  assert.match(hierarchy.diagnostics[0].message, /parent/)
+  assert.match(hierarchy.diagnostics[1].message, /version 9/)
+  assert.ok(!JSON.stringify(hierarchy).includes('private source value'))
 
   const changed = upload(fixture.replace('Orchard Analytics LLC', 'Different Orchard LLC'))
   assert.equal((await h.api('import.apply', owner, { ...changed, fingerprint: preview.fingerprint }, 409)).error, 'reviewed_fingerprint_changed')
@@ -53,6 +70,9 @@ export async function recurlyAccountsFlow(h, owner) {
   assert.equal(formPreview.status, 200)
   const html = await formPreview.text()
   assert.match(html, /Recurly accounts preview/)
+  assert.match(html, /CSV columns omitted from customer records/)
+  assert.match(html.replaceAll('<wbr>', ''), /ar@northstar\.example/)
+  assert.match(html, /Orchard Analytics LLC/)
   assert.match(html, /Apply this exact move/)
   assert.equal(html.match(/name="fingerprint" value="([a-f0-9]{64})"/)?.[1], preview.fingerprint)
   const formApply = multipart()
@@ -74,8 +94,8 @@ export async function recurlyAccountsFlow(h, owner) {
   assert.equal(find('AC-002').name, 'Éva Dvořáková')
   assert.equal(find('AC-003').name, 'AC-003')
   assert.equal(find('AC-004').billing_email, '')
-  assert.equal(find('AC-005').tax_exempt, 1)
-  assert.equal((await customerRecord(find('AC-005').id)).tax_exempt_ref, 'recurly:AC-005')
+  assert.equal(find('AC-005').tax_exempt, 0)
+  assert.equal((await customerRecord(find('AC-005').id)).tax_exempt_ref, '')
   assert.equal(find('AC-007').billing_email, find('ap@fern.example').billing_email)
   assert.notEqual(find('AC-007').id, find('ap@fern.example').id)
   assert.equal(find('AC-008').name, '光データ株式会社')
@@ -96,6 +116,7 @@ export async function recurlyAccountsFlow(h, owner) {
   assert.deepEqual(await h.api('import.apply', owner, { ...upload(), fingerprint: repeat.fingerprint }), { job: job.id, state: 'completed' })
   assert.deepEqual(await customers(), records)
   assert.equal(await writeCount(), 10)
+  await h.assertStorageExcludes(['ap@northstar.example', 'gbs0recurly01'])
   const changedPreview = await h.api('import.preview', owner, changed)
   assert.match(changedPreview.diagnostics.find(item => item.location.row === 5 && item.severity === 'error').message, /already imported with different values/)
 
@@ -128,4 +149,47 @@ export async function recurlyAccountsFlow(h, owner) {
   assert.equal((await h.api('import.preview', owner, upload(), 409)).error, 'erased_import_source')
   assert.equal((await customerRecord(find('AC-002').id)).name, 'Éva Dvořáková')
   assert.deepEqual(await customerRecord(peer.id), peerBefore)
+}
+
+export async function recurlyAccountsBulkFlow(h, owner) {
+  await h.api('access.give', owner, { email: 'finance@example.test', name: 'Finance', role: 'finance' })
+  const finance = await h.signIn('finance@example.test', { requested: true })
+  const bulk = upload(['account_code,account_email,account_company_name,account_first_name,account_last_name',
+    ...Array.from({ length: 360 }, (_, i) => `bulk-${i},,Customer ${i},,`)].join('\n'))
+  const preview = await h.api('import.preview', finance, bulk)
+  assert.equal(preview.newCustomers, 360)
+  const move = { ...bulk, fingerprint: preview.fingerprint }
+
+  await h.rejectAudit('import.record.write')
+  try {
+    const failed = await h.raw('/api/nectar/import.apply', { cookie: finance, body: move })
+    assert.ok(failed.status >= 400)
+    assert.deepEqual(await h.api('customers', owner), [])
+  } finally { await h.rejectAudit() }
+  const [queued] = await h.api('imports', owner)
+  assert.equal(queued.state, 'queued')
+  assert.equal(queued.processed, 0)
+  const queuedPage = await h.page('/app/import', owner)
+  assert.match(queuedPage, /Resume this move/)
+  assert.match(queuedPage, /Roll back this move/)
+  assert.equal((await h.api('import.job', owner, { job: queued.id, action: 'rollback' })).state, 'rolled_back')
+
+  let job = await h.api('import.apply', finance, move)
+  assert.equal(job.state, 'applying')
+  assert.notEqual(job.job, queued.id)
+  const pending = (await h.api('imports', owner)).find(entry => entry.id === job.job)
+  assert.ok(pending.processed > 0 && pending.processed < 360)
+  for (let i = 0; i < 10 && job.state === 'applying'; i++) {
+    job = await h.api('import.job', owner, { job: job.job, action: 'resume' })
+  }
+  assert.equal(job.state, 'completed')
+  const imported = await h.api('customers', owner)
+  assert.equal(imported.length, 360)
+  assert.equal((await h.api('import.apply', finance, move)).job, job.job)
+  assert.deepEqual(await h.api('customers', owner), imported)
+  await h.api('note.add', owner, { kind: 'customer', record: imported[0].id, body: 'Finance reviewed this account.' })
+  const blocked = await h.api('import.job', owner, { job: job.job, action: 'undo' }, 409)
+  assert.equal(blocked.error, 'undo_blocked')
+  assert.ok(blocked.detail.blockers.some(item => item.target === imported[0].id))
+  assert.equal((await h.api('customers', owner)).length, 360)
 }

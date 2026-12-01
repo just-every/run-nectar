@@ -24,8 +24,19 @@ export async function recurlyAccountsPreviewPage(env: Bindings, actor: Actor, in
         <div><dt>Already imported</dt><dd>${preview.existingCustomers}</dd></div><div><dt>Duplicate rows</dt><dd>${preview.duplicates}</dd></div>
         <div><dt>Rejected rows</dt><dd>${preview.rejected}</dd></div>
       </dl></section>
+      <section class="card"><h2>What moves</h2>
+        <p>Nectar uses the company name when present, then the account holder’s name, then the account code. It normalizes the account email and combines the address fields.</p>
+        <p>Nectar keeps the CSV digest and mapped customer values. Keep the original CSV for the source details.</p>
+        ${preview.omittedColumns.length ? h`<details><summary>CSV columns omitted from customer records</summary>
+          <ul>${preview.omittedColumns.map(column => h`<li><code>${column || '(unnamed column)'}</code></li>`)}</ul>
+        </details>` : ''}
+      </section>
       ${preview.diagnostics.length ? h`<section class="card"><h2>Rows to review</h2>
         ${table(['CSV row', 'Result', 'Detail'], preview.diagnostics.map(item => [item.location?.row, item.severity === 'error' ? 'Rejected' : 'Check', item.message]))}
+      </section>` : ''}
+      ${preview.customers.length ? h`<section class="card"><h2>Customer records</h2>
+        ${table(['CSV row', 'Result', 'Customer ID', 'Name', 'Billing email', 'Address'], preview.customers.map(customer =>
+          [customer.row, customer.alreadyImported ? 'Already imported' : 'New customer', customer.externalId, customer.name, customer.billingEmail, customer.address]))}
       </section>` : ''}
       ${preview.newCustomers || preview.existingCustomers ? h`<section class="card"><h2>Apply the preview</h2>
         <p>Choose the same CSV again to apply the reviewed import.</p>
