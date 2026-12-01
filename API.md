@@ -1200,3 +1200,34 @@ A pending request has an inactive SCIM reservation with its request identifier. 
 `GET /api/nectar/reports/tax-sources?period=2026-Q3` reads ordinary issued USD invoice sources and credit notes issued in the selected business-local quarter. An optional `customer` selects one customer. The default is the current business-local quarter. Each entry links to `GET /api/nectar/reports/tax-sources/<source-id>` with the same selection; a source outside that selection is refused. Both require current report-read authority. The matching signed-in page is `/app/reports/tax-sources`; `/app/exports/reports/tax-sources.csv` additionally requires export authority.
 
 Groups retain each invoice's exact frozen declared jurisdiction, including a separate missing-jurisdiction group. Original taxable, exempt, non-taxable and unknown bases remain separate from later credit subtotals. Known tax is original invoice tax plus only explicitly saved source-attributed credit tax adjustments. Ordinary credit notes retain their whole amount as unattributed and do not invent a tax reversal or a base allocation. The CSV preserves the same amounts, evidence states and source identities. Policy and exemption edits do not rewrite issued facts; erased calculation facts remain unknown. Unsupported currencies and prepaid funding invoices are listed as excluded. Imported history, provider transaction reconciliation, complete credit attribution and provider filing formats remain owed. Reads issue no invoice, move no money and confer no filing or outbound authority.
+
+### Pantry invoice and payment sync (BOOK-001)
+
+Finance and owners can open **Pantry sync** from More or from an issued invoice.
+Accountants can review the posting history and outstanding balances. Connect
+one Pantry book for the installation billing company using private Worker
+bindings `PANTRY_ORIGIN` and `PANTRY_INTEGRATION_TOKEN`. For local Nectar, put
+these in its private `.dev.vars`. Use the HTTPS origin of the self-hosted Pantry
+installation, or a loopback HTTP origin when Nectar runs in local mode. In
+Pantry, create an integration credential with `contacts:read`, `invoices:write`,
+`payments:write` and `post`. [Pantry sibling integration reference](https://run-pantry.com/docs/integrations)
+
+- `POST pantry.configure` takes `income_account` and `bank_account`, the
+  Pantry chart account ID and the existing bank or clearing account ID.
+- `POST pantry.contact` takes `customer` (the Nectar customer ID) and `contact`
+  (the Pantry customer contact ID). Set the mapping before the first posting.
+- `POST pantry.sync` takes `invoice` (the Nectar invoice ID). It sends a
+  positive issued zero-tax USD invoice as one accounting line, then sends the
+  cash allocated to it. Each allocation creates one Pantry payment for its
+  allocated amount. A sync processes up to 20 pending allocations for that
+  invoice. Run it again if allocations are still pending.
+- `GET pantry-sync` returns recent source balances and posting results with
+  posting errors first. Add `?invoice=ID` for any eligible invoice. The report
+  subtracts the last confirmed Pantry open balance from the current Nectar
+  balance. Adjustments such as credits and write-offs can produce differences.
+
+Retry a failed posting from the same invoice. Nectar preserves the body and
+Pantry idempotency key across retries. Resolve open posting errors with the
+original credential before rotating or revoking it. Account and contact mapping
+changes apply to new postings. An invoice's payments use the contact already
+saved on its Pantry posting.

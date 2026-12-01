@@ -1,5 +1,6 @@
 // Page frame and small form helpers. Every value is escaped; pages need no script.
 import branding from '../../branding.json'
+import { canReviewPantry } from '../ledger/pantry-sync'
 import { can, canRead, roleName, type Actor } from '../actor'
 import { formatInstant } from '../dates'
 import { money } from '../decimal'
@@ -60,6 +61,7 @@ export const MORE: { href: string; label: string; about: string; icon: IconName;
   { href: '/app/proposals', label: 'Proposals', icon: 'proposals', about: 'Work an agent or a colleague prepared for your approval.', show: actor => can(actor, 'read') },
   { href: '/app/numbering', label: 'Number register', icon: 'billing', about: 'Captured and issued invoice numbers, credit notes, gaps and invoice series.', show: actor => canRead(actor, 'invoices') },
   { href: '/app/import', label: 'Move in', icon: 'movein', about: 'Bring Stripe Billing records in, compare in shadow, then cut over.', show: actor => can(actor, 'records') },
+  { href: '/app/pantry', label: 'Pantry sync', icon: 'exports', about: 'Post invoices and allocated payments, then compare outstanding balances.', show: canReviewPantry },
   { href: '/app/exports', label: 'Exports', icon: 'exports', about: 'Invoices, usage, subscriptions and bill runs to keep or hand to your accountant.', show: actor => can(actor, 'export') },
   { href: '/app/audit', label: 'Audit trail', icon: 'audit', about: 'Every change, approval and issue, with who made it.', show: actor => can(actor, 'export') && can(actor, 'read') },
   { href: '/app/settings', label: 'Business and tax', icon: 'settings', about: 'Billing identity, timezone, invoice numbering and the declared tax policy.', show: actor => can(actor, 'read') },

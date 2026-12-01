@@ -1,3 +1,4 @@
+import { pantrySyncPage } from './pantry'
 import { closeTieoutPage } from './close-tieout'
 import { testModePage, testCustomerPage } from './test-mode'
 import { moveInvestigationsPage } from './move-investigations'
@@ -60,6 +61,7 @@ import { reportPage, reportInvoicePage, reportLinePage } from './reports'
 type Page = (env: Bindings, actor: Actor, request: Request, url: URL, id: string) => Promise<Response>
 
 export const pages: Record<string, Page> = {
+  pantrySync: (env, actor, _r, url) => pantrySyncPage(env, actor, url),
   closeTieout: (env,actor,_r,url)=>closeTieoutPage(env,actor,url),
   sandbox: (env,actor,_r,url) => testModePage(env,actor,url),
   sandboxCustomer: (env,actor,_r,url,id) => testCustomerPage(env,actor,url,id),

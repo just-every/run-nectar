@@ -76,6 +76,16 @@
       "binding": "QUICKBOOKS_COMPANY_ID",
       "environment": "QUICKBOOKS_COMPANY_ID",
       "optional": true
+    },
+    {
+      "binding": "PANTRY_ORIGIN",
+      "environment": "PANTRY_ORIGIN",
+      "optional": true
+    },
+    {
+      "binding": "PANTRY_INTEGRATION_TOKEN",
+      "environment": "PANTRY_INTEGRATION_TOKEN",
+      "optional": true
     }
   ],
   "platforms": [

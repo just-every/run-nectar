@@ -1,3 +1,4 @@
+import { canReviewPantry } from '../ledger/pantry-sync'
 import { invoicePartialSection } from './invoice-partial-payments'
 import { automaticCollectionSection } from './automatic-collection'
 import { invoiceAutomationSection } from './invoice-automation'
@@ -89,7 +90,8 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     <div class="title-row"><h1>${title}</h1>${tag(i.voidedBy ? 'Voided' : statusLabel(i.status, i.status === 'draft' ? i.exceptions.length : 0))}</div><p>${metadataLink('invoice',i.id)}</p><p>Invoice currency: ${i.currency}. ${canRead(actor,'reports')?h`<a href="/app/reports/currency">Daily-rate USD reporting</a>`:''}</p>${i.currency!=='USD'?details({transactionAmount:money(i.total_cents,i.currency),usdReporting:i.reporting},'Recorded USD reporting value'):''}
     ${i.status === 'issued' ? h`<p>${[canRead(actor, 'customers') ? h`<a href="/app/answers?customer=${i.customer_id}&invoice=${i.id}">Ask about this invoice</a>` : null,
       i.subscription_id && can(actor, 'read') ? h`<a href="/app/usage/replay?subscription=${i.subscription_id}&period=${i.period_start.slice(0,7)}">Preview usage correction</a>` : null,
-      canRead(actor, 'reports') ? h`<a href="/app/revenue/${i.id}">Revenue schedule</a>` : null].filter(Boolean).map((link, index) => h`${index ? ' · ' : ''}${link}`)}</p>` : ''}
+      canRead(actor, 'reports') ? h`<a href="/app/revenue/${i.id}">Revenue schedule</a>` : null,
+      canReviewPantry(actor) && i.currency === 'USD' && !i.billing_entity_id && !i.retainedFinancial ? h`<a href="/app/pantry?invoice=${i.id}">Pantry sync</a>` : null].filter(Boolean).map((link, index) => h`${index ? ' · ' : ''}${link}`)}</p>` : ''}
     ${i.voidedBy ? h`<section class="card" aria-label="Voided invoice"><h2>Voided by credit ${i.voidedBy.number}</h2><p>The original invoice is preserved. <a href="/app/invoices/${i.voidedBy.void_replacement_id}">Open replacement invoice</a></p></section>` : ''}
     ${i.refunds?.length ? h`<section class="card"><h2>Invoice refunds</h2>${table(['Destination','Amount$','Status','Processor reference'],i.refunds.map((r:Row)=>[r.destination==='balance'?'Customer balance':'Original card',cents(r.amountCents),r.status,r.refundRef??'—']))}</section>` : ''}
     ${i.reissuedFrom ? h`<p>Replacement for <a href="/app/invoices/${i.reissuedFrom.invoice}">the original invoice</a>. The original service and credit evidence are preserved.</p>` : ''}

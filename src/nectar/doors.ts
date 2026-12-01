@@ -28,6 +28,7 @@ export const API_DOORS: [string, string][] = [
   ['^customers/([\\w-]+)/collection-diagnosis$','collectionDiagnosis'],
   ['^promotions$','promotions'],
   ['^write-offs$','writeOffs'],
+  ['^pantry-sync$', 'pantrySync'],
   ['^ledger-postings$','ledgerPostings'],
   ['^trial-collections$','trialCollections'],
   ['^prepaid/refund-notices$','prepaidRefundNotices'],
@@ -70,6 +71,7 @@ export const API_DOORS: [string, string][] = [
 export const LIST_DOORS = ['invoicePartialPayments','ssoLinks','remittances','paymentLinks','automaticCollections','assuranceCases','assuranceRuns','currencyRates','trialCollections','prepaidRefunds','prepaidTopupAuthorizations','prepaidTopupClaims','nativeCollections', 'usageCorrections', 'erasures', 'noteMembers', 'customers', 'batches', 'runs', 'payments', 'notices', 'tasks', 'policies', 'proposals', 'imports', 'shadow', 'members', 'roles', 'credentials', 'audit', 'metadataObjects', 'notes']
 
 export const PAGE_DOORS: [string, string][] = [
+  ['^/app/pantry$', 'pantrySync'],
   ['^/app/close-tieout$', 'closeTieout'],
   ['^/app/settings/test-mode$', 'sandbox'],
   ['^/app/settings/test-mode/([\\w-]+)$', 'sandboxCustomer'],
