@@ -1322,3 +1322,43 @@ Policy and exemption edits preserve issued facts. Erased calculation facts remai
 `GET /api/nectar/reports/tax-nexus` and `/app/reports/tax-nexus` require report-read authority. The owner can use `POST /api/nectar/tax.nexus.configure` with `state`, inclusive `starts_on` and `ends_on`, a positive USD `sales_threshold` as a decimal string or a positive integer `transaction_threshold`, and a `registered` boolean. Both thresholds may be supplied. Set `entity` to a billing entity returned by the report, or omit it to use the default billing business. Periods cannot overlap within the same entity and state. To edit thresholds or registration, submit the same entity and dates with the rule's current `revision`.
 
 The report sums original USD invoice subtotals, counts each matching issued Nectar invoice once, and shows how many transactions used other currencies. Drafts and unknown destinations are excluded. It records the figures at 80% and 100% of either threshold once per unregistered billing entity, state and period and queues mail to the owner. Registered periods show **Registered**. Registration is owner-entered.
+
+### Pantry invoice and payment sync (BOOK-001)
+
+Finance and owners can open **Pantry sync** from More or from an issued invoice.
+Accountants can review the posting history and outstanding balances. Connect
+one Pantry book for the installation billing company using private Worker
+bindings `PANTRY_ORIGIN` and `PANTRY_INTEGRATION_TOKEN`. For local Nectar, put
+these in its private `.dev.vars`. Use the HTTPS origin of the self-hosted Pantry
+installation, or a loopback HTTP origin when Nectar runs in local mode. In
+Pantry, create an integration credential with `contacts:read`, `invoices:write`,
+`payments:write` and `post`. [Pantry sibling integration reference](https://run-pantry.com/docs/integrations)
+
+- `POST pantry.configure` takes `income_account` and `bank_account`, the
+  Pantry chart account ID and the existing bank or clearing account ID. The
+  optional `tax_code` selects an existing Pantry sales tax code for Nectar’s
+  declared sales tax. An empty `tax_code` clears that selection.
+- `POST pantry.contact` takes `customer` (the Nectar customer ID) and `contact`
+  (the Pantry customer contact ID). Set the mapping before the first posting.
+- `POST pantry.sync` takes `invoice` (the Nectar invoice ID). A positive issued
+  zero-tax USD invoice posts as one accounting line. For a positive USD invoice
+  with a supported declared flat-rate tax basis, Nectar sends a Pantry draft
+  with separate taxable and exempt amounts. Review and issue the matching draft
+  in Pantry, then sync again. Nectar checks the issued subtotal, tax and total
+  before sending payments. Each allocation creates one Pantry payment for its
+  allocated amount. A sync processes up to 20 pending allocations for that
+  invoice. Run it again if allocations are still pending. Named billing entities
+  and prepaid funding invoices are excluded.
+- `GET pantry-sync` returns recent source balances and posting results with
+  posting errors first. Add `?invoice=ID` for any eligible invoice. The report
+  subtracts the last confirmed Pantry open balance from the current Nectar
+  balance. Adjustments such as credits and write-offs can produce differences.
+
+Retry a failed posting from the same invoice. Nectar preserves the body and
+Pantry idempotency key across retries. Before rotating a credential, resolve
+pending writes with the original credential. Install the replacement privately,
+then have the owner save the account mapping again. Nectar verifies a previously
+synced invoice in the same Pantry book before accepting a replacement for a book
+already in use. Account and contact mapping changes apply to new postings. An
+invoice's payments use the contact already saved on its Pantry posting. A failed
+balance refresh preserves the last confirmed balance and shows the refresh error.

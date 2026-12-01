@@ -13,7 +13,14 @@ import { createD1DevelopmentOutbox } from '../../src/modules/mail/src/developmen
 const wrangler = createRequire(import.meta.url)('wrangler')
 const { Miniflare, convertV4MiniflareOptions } = createRequire(createRequire(import.meta.url).resolve('wrangler'))('miniflare')
 
-export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, webhookFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, settings={} } = {}) {
+export async function coreMigrations() {
+  const names = (await readdir('migrations/core')).filter(name => name.endsWith('.sql')).sort()
+  return Promise.all(names.map(async name => ({
+    name, statements: wrangler.unstable_splitSqlQuery(await readFile(`migrations/core/${name}`, 'utf8')),
+  })))
+}
+
+export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, settings={} } = {}) {
   assert.ok(!wallTime || localTime===undefined&&!('NECTAR_LOCAL_TIME' in settings),'Wall-time journeys refuse a simulated clock')
   const secret = () => randomBytes(32).toString('base64url')
   const vars = { AUTH_LOCAL: 'true', OWNER_EMAIL: 'owner@example.test', SESSION_SECRET: secret(), SETUP_TOKEN: secret(), MFA_KEY: secret(), PORTAL_KEY: secret(), MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-resend-key', MAIL_FROM: 'auth@example.test' }
@@ -52,6 +59,7 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
       const body = request.method === 'POST' ? await request.arrayBuffer() : undefined
       return fetch(request.url, { method: request.method, redirect: 'manual', headers, body })
     }
+    if (new URL(request.url).origin==='https://pantry.example.test'&&pantryFetch)return pantryFetch(request)
     if (request.url !== 'https://api.resend.com/emails') return new Response('Unexpected outbound request', { status: 599 })
     const message=await request.json();mails.push(message)
     const index=mailResponses.findIndex(response=>!response.to||[message.to].flat().includes(response.to))
@@ -81,9 +89,9 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     setupPhase='database-binding'
     // Every committed migration, as `rer setup` leaves a database.
     db = await mf.getD1Database('DB')
-    for (const name of (applyMigrations?await readdir('migrations/core'):[]).filter(name => name.endsWith('.sql')).sort()) {
+    for (const { name, statements } of applyMigrations ? await coreMigrations() : []) {
       setupPhase=`migration:${name}`
-      await db.batch(wrangler.unstable_splitSqlQuery(await readFile(`migrations/core/${name}`, 'utf8')).map(query => db.prepare(query)))
+      await db.batch(statements.map(query => db.prepare(query)))
     }
     setupPhase='health'
     assert.ok((await fetch(`${origin}/health`)).ok, 'the Worker is healthy')
@@ -166,7 +174,13 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     }
   }
 
-  async function advanceClock(instant){assert.ok(!wallTime,'Wall-time journeys cannot advance the clock');assert.ok(Number.isFinite(Date.parse(instant)));vars.NECTAR_LOCAL_TIME=instant;await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...vars}}));await mf.ready;db=await mf.getD1Database('DB')}
+  async function setBindings(settings) {
+    Object.assign(vars, settings)
+    await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...vars}}))
+    await mf.ready
+    db = await mf.getD1Database('DB')
+  }
+  async function advanceClock(instant){assert.ok(!wallTime,'Wall-time journeys cannot advance the clock');assert.ok(Number.isFinite(Date.parse(instant)));await setBindings({NECTAR_LOCAL_TIME:instant})}
   async function configureMail({provider,apiKey,from},transport) {
     Object.assign(vars,{MAIL_PROVIDER:provider,MAIL_API_KEY:apiKey,MAIL_FROM:from});nativeMailFetch=transport
     await mf.setOptions(convertV4MiniflareOptions({...options,bindings:{...vars}}));await mf.ready;db=await mf.getD1Database('DB')
@@ -182,7 +196,7 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     db = await mf.getD1Database('DB')
   }
   const developmentOutbox = () => createD1DevelopmentOutbox({ db }).list()
-  return { restart,configureMail,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, get database() { return db }, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

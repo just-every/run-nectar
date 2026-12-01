@@ -27,6 +27,7 @@ import { refundNoticeSettings } from './prepaid-refund-mail'
 import { hierarchyView } from './hierarchies'
 import { webhookList,webhookDetail } from './webhooks'
 import { writeOffList } from './write-offs'
+import { pantrySyncView } from './ledger/pantry-sync'
 import { ledgerPostings } from './ledger-postings'
 import { periodCloses } from './period-close'
 import { promotionsView } from './promotions'
@@ -182,6 +183,7 @@ export const views: Record<string, View> = {
   customerBalance: (env, actor, _r, id) => balanceView(env, actor, id),
   promotions: (env, actor) => promotionsView(env, actor),
   writeOffs: (env, actor) => writeOffList(env, actor),
+  pantrySync: (env, actor, _r, _id, url) => pantrySyncView(env, actor, url.searchParams.get('invoice') || undefined),
   ledgerPostings: async (env, actor) => ({ postings: await ledgerPostings(env, actor) }),
   remittances: (env, actor) => readRemittances(env, actor),
   payments: (env, actor,_r,_id,url) => payments(env, actor,undefined,url),

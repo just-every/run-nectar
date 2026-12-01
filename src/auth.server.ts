@@ -54,6 +54,8 @@ export interface Bindings {
  /** Installation-owned Purse host. Supplier links are scoped to an individual PO. */
  PURSE_ORIGIN?: string
  PURSE_CUSTOMER_EXTERNAL_ID?: string
+ PANTRY_ORIGIN?: string
+ PANTRY_INTEGRATION_TOKEN?: string
  MAIL_API_KEY?: string
  MAIL_RESEND_WEBHOOK_SECRET?: string
  MAIL_RELAY_URL?: string
