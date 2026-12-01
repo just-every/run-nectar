@@ -1,3 +1,4 @@
+import { invoiceEmailHistory, reserveIssuedInvoice } from './invoice-delivery'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
 import { currencyRecord } from './currency-rates'
@@ -28,7 +29,7 @@ import { deliverAlerts } from './notification-mail'
 // lists exceptions. A person approves exact drafts; finalising numbers and
 // issues only approved invoices whose recorded inputs still match.
 import type { Bindings } from '../auth.server'
-import { canRead, requireRead, actorLabel, requireCapability, requireMember, type Actor } from './actor'
+import { can, canRead, requireRead, actorLabel, requireCapability, requireMember, type Actor } from './actor'
 import { requireBusiness, taxReady, type Business } from './business'
 import { all, commit, fingerprint as hashInputs, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { addDays, isMonth, periodStartingIn, requireDate, today, zonedStart } from './dates'
@@ -194,7 +195,10 @@ export async function runDetail(env: Bindings, actor: Actor, id: string): Promis
 
 export async function invoiceDetail(env: Bindings, actor: Actor, id: string): Promise<Row> {
   requireRead(actor, 'invoices')
-  return await invoiceRecord(env, actor, id)
+  const record = await invoiceRecord(env, actor, id)
+  return actor.kind === 'member' && can(actor, 'approve') && record.status === 'issued'
+    ? { ...record, emailDeliveries: await invoiceEmailHistory(env, id) }
+    : record
 }
 
 /** An invoice's full record. Callers authorize first: the invoice door, or a
@@ -350,6 +354,7 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
       ...await transferInstructionIssue(env,invoice,allocation.routeJson),
       stmt(env, "UPDATE nc_invoices SET legal_name=(SELECT name FROM nc_customers WHERE id=nc_invoices.customer_id), status = 'issued', number = ?, issue_date = ?, due_date = ?, issued_by = ?, issued_at = ?,billing_entity_id=?,billing_route_json=? WHERE id = ?", number, issueDate, due, actorLabel(actor), now(),allocation.entityId,allocation.routeJson, invoice.id),
       ...await hierarchyIssueStatements(env,invoice),
+      ...await reserveIssuedInvoice(env, { ...invoice, number, due_date: due }, customer, parseJson<Row>(allocation.routeJson, {}).legalName ?? business.legal_name),
       ...prepaidPurchaseIssueStatements(env,invoice,calculation.inputs ?? {}),
       ...await issueApplicationStatements(env,invoice,carried.reduce((n,c)=>n+c.amountCents,0)),
       ...await prepaidIssueStatements(env,invoice,calculation,issueDate),

@@ -1,5 +1,5 @@
 // A saved, explicitly confirmed policy can issue clean invoices. It never
-// authorizes a processor charge or an invoice email.
+// authorizes a processor charge. The separate email policy governs delivery.
 import type { Bindings } from '../auth.server'
 import { actorLabel, memberCapabilities, requireMember, requireOwner, type Actor } from './actor'
 import { approveWithAuthority, finaliseWithAuthority, prepareRun, previewBillRun } from './billruns'

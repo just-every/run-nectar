@@ -119,6 +119,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "file": "file"
   },
   "billing.notice.configure": {
+    "archive_email": "text",
     "body": "text",
     "confirm": "flag",
     "kind": "text",
@@ -574,6 +575,15 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "invoice.automation.run": {},
   "invoice.correction.refresh": {
     "invoice": "text"
+  },
+  "invoice.delivery.approve": {
+    "basis_hash": "text",
+    "confirm": "flag",
+    "notice": "text"
+  },
+  "invoice.delivery.prepare": {
+    "invoice": "text",
+    "recipient": "text"
   },
   "invoice.finalise": {
     "invoice": "text",

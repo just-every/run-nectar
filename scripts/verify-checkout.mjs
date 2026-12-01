@@ -19,7 +19,10 @@ try {
  // operation token belongs only to the source checkout and cannot be reused.
  const env={...process.env,NECTAR_TEST_CHECKOUT:'1'}
  delete env.RER_LOCAL_OPERATION
- const child=spawn(process.execPath,['tests/nectar/recovery.mjs',...process.argv.slice(2).filter(arg=>arg!=='--smoke'),...((process.argv.includes('--smoke')||process.env.NECTAR_RECOVERY_FULL==='0')?['--smoke']:[])],{cwd:target,stdio:'inherit',env})
+ const args=process.argv.slice(2)
+ const journey=args.includes('--invoice-delivery') ? ['tests/nectar/invoice-delivery-archive.mjs'] :
+   ['tests/nectar/recovery.mjs',...args.filter(arg=>arg!=='--smoke'),...((args.includes('--smoke')||process.env.NECTAR_RECOVERY_FULL==='0')?['--smoke']:[])]
+ const child=spawn(process.execPath,journey,{cwd:target,stdio:'inherit',env})
  const code=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('exit',resolve)})
  assert.equal(code,0,'Public CLI recovery journey passes')
  passed=true

@@ -107,6 +107,14 @@ export function page(title: string, actor: Actor | null, body: Html, { current =
 }
 
 const ERRORS: Record<string, string> = {
+  invoice_delivery_settings_changed: 'the invoice email policy changed. Reload and try issuing the invoice again.',
+  invoice_delivery_held: 'this invoice has a payment, promise or dispute hold. Review the receivables record.',
+  invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',
+  invoice_delivery_source_changed: 'the invoice, recipient, mail settings or attachment changed after review.',
+  invoice_delivery_recipient_unchanged: 'enter a corrected address that did not receive the original email.',
+  invoice_delivery_resend_unavailable: 'this invoice is ineligible for another submission.',
+  invoice_delivery_transport_unavailable: 'configure an attachment-capable mail provider and sender.',
+
   stale: 'someone changed this record first. Reload and try again.',
   source_changed: 'the usage, prices, contract terms or tax behind this invoice changed after it was prepared or approved. Prepare the bill run again and review it.',
   already_billed: 'some of this usage has already been billed on an issued invoice.',

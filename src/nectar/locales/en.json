@@ -544,5 +544,8 @@
   "transfer.savings": "Savings",
   "transfer.ach": "ACH credit",
   "transfer.domestic_wire_us": "US domestic wire",
-  "transfer.US": "United States"
+  "transfer.US": "United States",
+  "billing_notice.invoice_issued.subject": "Invoice {invoice} from {merchant}",
+  "billing_notice.invoice_issued.body": "{merchant} issued invoice {invoice} for {amount}, due {date}. The invoice PDF is attached.",
+  "billing_notice.invoice_issued.link": "View invoice"
 }

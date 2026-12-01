@@ -544,5 +544,8 @@
   "transfer.savings": "Cuenta de ahorros",
   "transfer.ach": "Crédito ACH",
   "transfer.domestic_wire_us": "Transferencia nacional de EE. UU.",
-  "transfer.US": "Estados Unidos"
+  "transfer.US": "Estados Unidos",
+  "billing_notice.invoice_issued.subject": "Factura {invoice} de {merchant}",
+  "billing_notice.invoice_issued.body": "{merchant} emitió la factura {invoice} por {amount}, con vencimiento el {date}. Se adjunta la factura en PDF.",
+  "billing_notice.invoice_issued.link": "Ver factura"
 }

@@ -544,5 +544,8 @@
   "transfer.savings": "Compte épargne",
   "transfer.ach": "Crédit ACH",
   "transfer.domestic_wire_us": "Virement national américain",
-  "transfer.US": "États-Unis"
+  "transfer.US": "États-Unis",
+  "billing_notice.invoice_issued.subject": "Facture {invoice} de {merchant}",
+  "billing_notice.invoice_issued.body": "{merchant} a émis la facture {invoice} de {amount}, payable le {date}. La facture PDF est jointe.",
+  "billing_notice.invoice_issued.link": "Voir la facture"
 }

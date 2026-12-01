@@ -52,6 +52,7 @@ export interface Bindings {
  /** Installation-private destination and credentials for the scheduled AR export. */
  NECTAR_RECEIVABLES_S3?: string
  MAIL_API_KEY?: string
+ MAIL_RESEND_WEBHOOK_SECRET?: string
  MAIL_RELAY_URL?: string
  MAIL_ACCOUNT_ID?: string
 }

@@ -10,16 +10,20 @@ import type { CustomerSession } from './portal-session'
 
 export const PORTAL_INVOICE_VISIBLE = "i.customer_id=? AND i.status='issued' AND NOT EXISTS(SELECT 1 FROM nc_hierarchy_sources hs WHERE hs.invoice_id=i.id)"
 
-export async function portalData(env: Bindings, session: CustomerSession, invoiceId?: string) {
+export async function portalData(env: Bindings, session: Pick<CustomerSession, 'customer'>, invoiceId?: string) {
   const customer = await one(env, 'SELECT name,language,currency FROM nc_customers WHERE id=? AND erased_at IS NULL', session.customer)
   insist(customer, 'invalid_customer_session', 401)
-  const merchant = await one(env, 'SELECT legal_name,currency FROM nc_business WHERE singleton=1')
+  let merchant = await one(env, 'SELECT legal_name,currency FROM nc_business WHERE singleton=1')
   const brand = await one(env, 'SELECT brand_name,brand_color FROM nc_portal_policy WHERE singleton=1')
-  const invoices = await all(env, `SELECT i.id,i.number,i.currency,i.issue_date,i.due_date,i.subtotal_cents,i.tax_cents,i.total_cents,i.transfer_instructions_json,${BALANCE_SQL} AS balance_cents,
+  const invoices = await all(env, `SELECT i.id,i.number,i.currency,i.issue_date,i.due_date,i.subtotal_cents,i.tax_cents,i.total_cents,i.transfer_instructions_json,i.billing_route_json,${BALANCE_SQL} AS balance_cents,
     COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id=i.id),0) + COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0) + ${GOODWILL_APPLIED_SQL} AS credited_cents,
     COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0) AS paid_cents
     FROM nc_invoices i WHERE ${PORTAL_INVOICE_VISIBLE} ${invoiceId ? 'AND i.id=?' : ''} ORDER BY i.issue_date DESC,i.number DESC`, session.customer, ...(invoiceId ? [invoiceId] : []))
-  if (invoiceId) insist(invoices.length === 1, 'not_found', 404)
+  if (invoiceId) {
+    insist(invoices.length === 1, 'not_found', 404)
+    const legalName = parseJson<Row>(invoices[0].billing_route_json, {}).legalName
+    if (typeof legalName === 'string' && legalName) merchant = { ...merchant, legal_name: legalName }
+  }
   const calculation=invoiceId?(await one(env,'SELECT calculation_json FROM nc_invoices WHERE id=?',invoiceId))!.calculation_json:'{}'
   const content=invoiceId?customerInvoiceContent(calculation):null
   const selected = invoiceId ? {
@@ -29,5 +33,5 @@ export async function portalData(env: Bindings, session: CustomerSession, invoic
     payments: await all(env, 'SELECT a.amount_cents,p.received_on,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.customer_id=? ORDER BY p.received_on', invoiceId, session.customer),
   } : null
   if(selected)selected.credits.push(...await all(env,`SELECT n.number,a.amount_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_usage_credit_applications a JOIN nc_credit_notes n ON n.id=a.credit_id WHERE a.invoice_id=? AND a.customer_id=? ORDER BY a.applied_at,a.id`,invoiceId,session.customer))
-  return { customer, merchant, brand, invoices:invoices.map(({transfer_instructions_json,...row}): Row=>({...row,transferInstructions:customerTransferInstructions(transfer_instructions_json)})), ...(selected ? selected : {}) }
+  return { customer, merchant, brand, invoices:invoices.map(({transfer_instructions_json,billing_route_json,...row}): Row=>({...row,transferInstructions:customerTransferInstructions(transfer_instructions_json)})), ...(selected ? selected : {}) }
 }

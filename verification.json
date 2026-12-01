@@ -294,7 +294,8 @@
     "tests/nectar/test-mode-archive.mjs": [],
     "tests/nectar/mobile-customer.mjs": [],
     "tests/nectar/currency-browser.mjs": [],
-    "tests/nectar/normalized-browser.mjs": []
+    "tests/nectar/normalized-browser.mjs": [],
+    "tests/nectar/invoice-delivery-archive.mjs": []
   },
   "local": [
     {
@@ -378,6 +379,15 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/sanity.mjs portalUpgradeFlow"
+      ]
+    },
+    {
+      "name": "feat-nectar-1",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs invoiceDeliveryFlow",
+        "node scripts/verify-checkout.mjs --invoice-delivery"
       ]
     }
   ]

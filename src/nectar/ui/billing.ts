@@ -1,3 +1,4 @@
+import { invoiceDeliveryPolicy, invoiceDeliverySection } from './invoice-delivery'
 import { invoicePartialSection } from './invoice-partial-payments'
 import { automaticCollectionSection } from './automatic-collection'
 import { invoiceAutomationSection } from './invoice-automation'
@@ -52,6 +53,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
           ]), { empty: 'No live invoices are expected.' })}`)}` : h`<p>Nectar prepares the next preview from ${invoicePreviewHour(policy.hour)}:00 in ${b.timezone}.</p>`}
     </section>` : ''}
     ${await invoiceAutomationSection(env,actor,policy)}
+    ${await invoiceDeliveryPolicy(env,actor)}
     <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
 }
 
@@ -145,6 +147,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${pays.length && i.balanceCents > 0 ? form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference} — ${cents(p.unallocated_cents)} unallocated` })), pays[0].id)}${field('Amount ($)', 'amount')}`, 'Allocate payment', { layout: 'columns', secondary: true }) : ''}</section>` : ''}
     ${i.currency === 'AUD' && i.status === 'issued' && i.balanceCents > 0 && !i.retainedFinancial && can(actor, 'receivables') ? h`<section class="card"><h2>Record payment</h2><p>Record AUD received outside Nectar, then allocate the payment to this invoice.</p>
       ${form('payment.record', `/app/invoices/${i.id}`, h`${hidden('customer', i.customer_id)}${hidden('currency', i.currency)}${paymentEntryFields(i.currency)}`, 'Record payment', { layout: 'columns' })}</section>` : ''}
+    ${invoiceDeliverySection(env,actor,original)}
     ${i.currency !== 'AUD' ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}
     ${i.status === 'issued' ? writeOffSection(i, actor, pays) : ''}
