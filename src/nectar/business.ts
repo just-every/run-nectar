@@ -73,9 +73,12 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
   const revision = input.integer('revision', { min: 1, max: 1_000_000 })
   insist(revision === current.revision, 'stale', 409)
   insist(timezone === current.timezone || !await one(env, "SELECT 1 FROM nc_invoices WHERE status = 'issued' LIMIT 1"), 'timezone_fixed_after_first_invoice', 409)
+  // Receivables and ageing total in the workspace currency, so it is fixed once an invoice is issued, as the timezone is.
+  insist(currency === current.currency || !await one(env, "SELECT 1 FROM nc_invoices WHERE status = 'issued' LIMIT 1"), 'currency_fixed_after_first_invoice', 409)
   await commit(env, [
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton = 1 AND revision = ?)', current.revision),
     guard(env, 'timezone_fixed_after_first_invoice', "? = (SELECT timezone FROM nc_business) OR NOT EXISTS(SELECT 1 FROM nc_invoices WHERE status = 'issued')", timezone),
+    guard(env, 'currency_fixed_after_first_invoice', "? = (SELECT currency FROM nc_business) OR NOT EXISTS(SELECT 1 FROM nc_invoices WHERE status = 'issued')", currency),
     stmt(env, 'UPDATE nc_business SET legal_name = ?, address = ?, address_country = ?, address_region = ?, billing_email = ?, currency = ?, timezone = ?, invoice_prefix = ?, payment_terms_days = ?, invoice_fields_json = ?, invoice_branding_json = ?, revision = revision + 1, updated_at = ? WHERE singleton = 1', legalName, address, country, region, email, currency, timezone, prefix, terms, invoiceFieldsJson, brandingJson, now()),
   ], { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, country, region, currency, timezone, prefix, terms } })
   return await business(env)

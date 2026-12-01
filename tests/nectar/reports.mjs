@@ -161,7 +161,7 @@ export async function reportsFlow(h, owner) {
   // Put back the policy this flow found. A fresh installation had none, and a declaration cannot be withdrawn,
   // so there the flow's own reviewed California policy stays in place.
   if (before.tax_mode !== 'undeclared') {
-    await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: before.tax_jurisdiction, tax_mode: before.tax_mode, tax_rate: before.tax_rate, tax_note: before.tax_note })
+    await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: before.tax_jurisdiction, tax_mode: before.tax_jurisdiction === 'AU' && before.tax_mode === 'flat_rate' ? 'gst' : before.tax_mode, tax_rate: before.tax_rate, tax_note: before.tax_note })
     await h.api('tax.review', owner, { revision: (await h.api('business', owner)).revision })
   }
   console.log('RPT-003 MRR, billings and AR reconcile through invoice lines to immutable usage evidence passed')

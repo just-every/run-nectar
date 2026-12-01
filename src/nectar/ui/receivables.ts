@@ -84,14 +84,13 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
   const worst = late.reduce((a, b) => b.daysOverdue > a.daysOverdue ? b : a)
   const theirs = late.filter(r => r.customer_id === worst.customer_id)
   const total = theirs.reduce((sum, r) => sum + r.balance_cents, 0)
-  const drafting = operator && desk.currency === 'USD'
   return {
     focus: worst.customer_id,
     panel: h`<aside class="decision" aria-labelledby="decide"><div class="decision-head"><div><h2 id="decide">${worst.customer_name}</h2><p class="sub">${placeOf(worst.address ?? '') || 'Past due'}</p></div>${tooltipLink('/app/receivables?draft=none','Close the panel','close-overdue-panel',icon('close'),'Close panel')}</div>
       <p class="banner">${icon('alert')}<span>${money(total, desk.currency)} is ${plural(worst.daysOverdue, 'day')} past due on ${plural(theirs.length, 'invoice')}.</span></p>
       ${factRows([['Invoice', theirs.map(r => r.number).join(', ')], ['Amount', money(total, desk.currency)], ['Due date', dayText(worst.due_date, true)]])}
-      ${drafting ? h`<p class="hint">Nectar drafts the reminder from these balances; you approve the recipient and wording before anything is exported.</p>
-      ${form('reminder.prepare', '/app/receivables', hidden('customer', worst.customer_id), 'Draft reminder', { primary: true })}` : ''}</aside>`,
+      ${desk.currency === 'USD' ? h`<p class="hint">Nectar drafts the reminder from these balances; you approve the recipient and wording before anything is exported.</p>` : ''}
+      ${operator && desk.currency === 'USD' ? form('reminder.prepare', '/app/receivables', hidden('customer', worst.customer_id), 'Draft reminder', { primary: true }) : ''}</aside>`,
   }
 }
 
