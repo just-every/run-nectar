@@ -988,7 +988,7 @@ The payment receipt API and its native receipt page list both confirmed recorded
 ## Explicit billing notices
 
 The current interim notice commands are owner-only and require a fresh
-authenticator or passkey verification. No notice runs unattended.
+authenticator or passkey verification. The payment notices below require individual confirmation.
 `GET /api/nectar/billing-notices` returns sender settings and delivery outcomes.
 
 - `billing.notice.configure`: `kind`, `sender` (`off`, `nectar` or `processor`), current `revision`, `language`, `confirm:true`; optional paired `subject` and `body` edit that language's template. Empty templates restore the translation defaults. Supported placeholders are `{invoice}`, `{merchant}`, `{amount}` and `{date}`; an edited body must retain every fact.
@@ -1000,6 +1000,21 @@ recipient, language, source or wording changes invalidate its frozen basis.
 A prepared event cannot be replaced, including after expiry, provider refusal
 or uncertainty. Acceptance records provider acceptance rather than mailbox
 delivery. A receipt records an allocation, without claiming settlement.
+
+### Issued invoice email
+
+The owner configures `kind: invoice_issued` with `sender: off` or `nectar`,
+the current `revision`, `confirm: true` and an optional `archive_email` for BCC.
+The next scheduled job can submit each newly issued invoice once. The customer’s
+billing email and `billing` contacts receive it, and `billing_cc` contacts are
+copied. The localized PDF and a 30-day invoice-only link are included.
+
+An owner or finance member can call `invoice.delivery.prepare` with `invoice`
+and a corrected `recipient`. The review returns its `id`, `basis` and the
+message. Call `invoice.delivery.approve` with that ID as `notice`, that basis
+as `basis_hash`, and `confirm: true`. The invoice read returns `emailDeliveries`
+for those members, including distinct provider submission and event outcomes.
+An unconfirmed submission cannot be retried.
 
 
 ### Partial card payment on an issued invoice

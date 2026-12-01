@@ -8,7 +8,7 @@ import { all, insist, one, parseJson, type Row } from './core'
 import { BALANCE_SQL, GOODWILL_APPLIED_SQL } from './receivables'
 import type { CustomerSession } from './portal-session'
 
-export async function portalData(env: Bindings, session: CustomerSession, invoiceId?: string) {
+export async function portalData(env: Bindings, session: Pick<CustomerSession, 'customer'>, invoiceId?: string) {
   const customer = await one(env, 'SELECT name,language,currency FROM nc_customers WHERE id=? AND erased_at IS NULL', session.customer)
   insist(customer, 'invalid_customer_session', 401)
   const merchant = await one(env, 'SELECT legal_name,currency FROM nc_business WHERE singleton=1')

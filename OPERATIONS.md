@@ -70,6 +70,19 @@ resource ownership, migrations, receipt and health checks are defined there.
 Local validation does not prove hosted acceptance, provider delivery or remote
 health.
 
+### Invoice email
+
+In Billing, the owner can enable invoice email for new issues after a recent
+security check. Add billing contacts on the customer record and use the
+`billing_cc` role for copies. Set the optional archive BCC on the Billing form.
+Use a verified sender on Resend, SendGrid or Cloudflare. With Resend, configure
+`POST /api/nectar/mail/resend-events` for `email.delivered`, `email.bounced` and
+`email.opened` (when open tracking is enabled), and supply that endpoint’s signing
+secret as the private `MAIL_RESEND_WEBHOOK_SECRET` binding. For SendGrid and
+Cloudflare, invoice history reports the submission result. Finance can review
+the delivery history and approve a corrected-address resend from the invoice.
+Bounces appear in Receivables → Follow-up tasks.
+
 ## Hosted delivery
 
 The seed-owned `packaging.json` declares the existing Worker, D1 migrations, private configuration and recovery procedure. Build with `pnpm run build`, refresh the import projection with `pnpm delivery:spec`, and check its freshness with `pnpm check:deployment-spec`. Package with `node scripts/delivery/base/cli.mjs package --config packaging.json --output rer-package`. Generated delivery output stays outside source control.

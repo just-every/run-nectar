@@ -1,3 +1,5 @@
+import { runInvoiceDelivery } from './nectar/invoice-delivery'
+import { invoiceDeliveryLink, invoiceMailEvent } from './nectar/invoice-delivery-http'
 import { agentResponse } from './nectar/agent-door/index.ts'
 import { runScheduledJobs } from './nectar/job-runs'
 import { processorWebhook } from './nectar/processor-http'
@@ -66,6 +68,7 @@ export default withDemo({
       { name: 'automatic-collections', run: () => runAutomaticCollections(runtimeBindings(env)) },
       { name: 'payment-retries', run: () => runPaymentRetries(runtimeBindings(env)) },
       { name: 'invoice-automation', run: () => runInvoiceAutomation(runtimeBindings(env),controller.scheduledTime) },
+      { name: 'invoice-delivery', run: () => runInvoiceDelivery(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ...(controller.cron === '* * * * *' ? [] : [
         { name: 'financial-retention', run: () => removeExpiredFinancialRecords(runtimeBindings(env)) },
@@ -88,6 +91,8 @@ export default withDemo({
     ])
   },
   async fetch(request, env, execution) {
+    const invoiceMail = await invoiceMailEvent(request, runtimeBindings(env)) ?? await invoiceDeliveryLink(request, runtimeBindings(env))
+    if (invoiceMail) return invoiceMail
     const paymentEvent=await processorWebhook(request,runtimeBindings(env))
     if(paymentEvent)return paymentEvent
     const cardEvent=await cardLifecycleWebhook(request,runtimeBindings(env))

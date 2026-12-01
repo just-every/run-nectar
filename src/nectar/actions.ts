@@ -1,3 +1,4 @@
+import { approveInvoiceResend, prepareInvoiceResend } from './invoice-delivery'
 import { prepareInvoiceSchedule, executeInvoiceSchedule } from './invoice-payment-schedules'
 import { prepareInvoicePartial, confirmInvoicePartial, revokeInvoicePartial, reconcileInvoicePartial } from './invoice-partial-payments'
 import { prepareMoveRollback,confirmMoveRollback } from './movein/rollback'
@@ -170,6 +171,8 @@ export const actions: Record<string, Handler> = {
   'billing.notice.configure': configureBillingNotice,
   'billing.notice.prepare': prepareBillingNotice,
   'billing.notice.send': sendBillingNotice,
+  'invoice.delivery.prepare': prepareInvoiceResend,
+  'invoice.delivery.approve': approveInvoiceResend,
   'dunning.policy.create': createDunningPolicy,
   'dunning.enroll': enrollDunning,
   'dunning.mail.prepare': prepareDunningMail,

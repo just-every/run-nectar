@@ -58,6 +58,11 @@
       "optional": true
     },
     {
+      "binding": "MAIL_RESEND_WEBHOOK_SECRET",
+      "environment": "MAIL_RESEND_WEBHOOK_SECRET",
+      "optional": true
+    },
+    {
       "binding": "STRIPE_BILLING_SECRET",
       "environment": "STRIPE_BILLING_SECRET",
       "optional": true

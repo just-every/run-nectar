@@ -1,3 +1,4 @@
+import { invoiceDeliveryPolicy, invoiceDeliverySection } from './invoice-delivery'
 import { invoicePartialSection } from './invoice-partial-payments'
 import { automaticCollectionSection } from './automatic-collection'
 import { invoiceAutomationSection } from './invoice-automation'
@@ -36,6 +37,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
     ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Legacy monthly subscriptions use completed periods starting in the selected month. Interval plans use the service components due in that month, including advance fees and completed usage separately. A person approves and finalizes manual runs; a separately confirmed automatic policy may issue clean drafts. Preparing again replaces the draft.</p>
       ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: lastMonth }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}
     ${await invoiceAutomationSection(env,actor)}
+    ${await invoiceDeliveryPolicy(env,actor)}
     <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
 }
 
@@ -118,6 +120,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${approver && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount')}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `Support credits go up to ${money(supportLimitCents(i.creditPolicy))}, the limit the owner set.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
       ${pays.length && i.balanceCents > 0 ? form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference} — ${money(p.unallocated_cents)} unallocated` })), pays[0].id)}${field('Amount ($)', 'amount')}`, 'Allocate payment', { layout: 'columns', secondary: true }) : ''}</section>` : ''}
+    ${invoiceDeliverySection(env,actor,original)}
     ${await automaticCollectionSection(env,actor,i)}
     ${await nativeCollectionSection(env,actor,i)}
     ${await invoicePartialSection(env,actor,i)}

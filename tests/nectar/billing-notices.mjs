@@ -15,7 +15,7 @@ export async function billingNoticeAssertions(h,owner,invoice,{paid=false}={}) {
  await prepare(invoice,409)
  if(!paid) {
   const settings=(await api('billing-notices')).settings
-  assert.deepEqual(settings.map(s=>s.kind).sort(),['authentication_required','payment_failed','payment_method_required','payment_receipt','trial_ending','upcoming_renewal'])
+  assert.deepEqual(settings.map(s=>s.kind).sort(),['authentication_required','invoice_issued','payment_failed','payment_method_required','payment_receipt','trial_ending','upcoming_renewal'])
   assert.ok(settings.every(s=>s.sender==='off'))
   await configure(kind,'nectar',{subject:'Payment for {invoice}',body:'{merchant}: {invoice}, {amount}, {date}'})
  } else await configure(kind,'nectar')

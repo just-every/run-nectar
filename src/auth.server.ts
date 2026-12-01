@@ -50,6 +50,7 @@ export interface Bindings {
  QUICKBOOKS_ENVIRONMENT?: 'sandbox' | 'production'
  QUICKBOOKS_COMPANY_ID?: string
  MAIL_API_KEY?: string
+ MAIL_RESEND_WEBHOOK_SECRET?: string
  MAIL_RELAY_URL?: string
  MAIL_ACCOUNT_ID?: string
 }

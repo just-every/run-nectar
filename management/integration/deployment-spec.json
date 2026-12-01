@@ -846,6 +846,12 @@
       "name": "core-0135_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0136_invoice_delivery.sql",
+      "sha256": "eb5fed5cda06aa382ac99c9835256c3a9ceafb45e77977863e0075f9935209cf",
+      "sql": "INSERT INTO nc_billing_notice_settings(kind) VALUES ('invoice_issued');\nALTER TABLE nc_billing_notice_settings ADD COLUMN archive_email TEXT NOT NULL DEFAULT '';\n\nALTER TABLE nc_billing_notices ADD COLUMN delivery_key_hash TEXT;\nALTER TABLE nc_billing_notices ADD COLUMN mail_provider TEXT;\nALTER TABLE nc_billing_notices ADD COLUMN delivered_at INTEGER;\nALTER TABLE nc_billing_notices ADD COLUMN bounced_at INTEGER;\nALTER TABLE nc_billing_notices ADD COLUMN opened_at INTEGER;\nCREATE INDEX nc_invoice_delivery_queue ON nc_billing_notices(status,prepared_at,id)\n  WHERE kind IN ('invoice_issued','invoice_resend');\nCREATE UNIQUE INDEX nc_invoice_delivery_provider ON nc_billing_notices(mail_provider,provider_ref)\n  WHERE kind IN ('invoice_issued','invoice_resend') AND provider_ref IS NOT NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
@@ -870,6 +876,7 @@
   ],
   "optionalSecretNames": [
     "MAIL_API_KEY",
+    "MAIL_RESEND_WEBHOOK_SECRET",
     "STRIPE_BILLING_SECRET",
     "QUICKBOOKS_ACCESS_TOKEN",
     "QUICKBOOKS_ENVIRONMENT",
