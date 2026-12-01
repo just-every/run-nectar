@@ -59,6 +59,14 @@ export async function rampCatchUpFlow(h, owner) {
   assert.deepEqual(await charges(), [])
   assert.equal(h.mails.length, mailCountBefore)
 
+  const revokedKey = await api('credential.issue', { name: 'Revoked ramp investigator', scopes: ['prepare'] })
+  const revoked = await h.api('proposal.create', { bearer: revokedKey.key }, request)
+  await api('credential.revoke', { key: revokedKey.id })
+  assert.equal((await detail(revoked.id)).stale, true)
+  assert.equal((await decide(revoked.id, 'approved', 409)).error, 'assurance_proposer_unavailable')
+  assert.deepEqual(await charges(), [])
+  assert.equal(h.mails.length, mailCountBefore)
+
   const billing = await api('customers/' + customer)
   await api('customer.update', { customer, revision: billing.revision, name: billing.name, billing_email: 'new-' + contact, language: 'es-US' })
   assert.equal((await detail(stale.id)).stale, true)
@@ -144,4 +152,49 @@ export async function rampCatchUpFlow(h, owner) {
   assert.deepEqual((await charges()).map(charge => [charge.amount_cents, charge.invoice_id]), [[preview.amountCents, billed.id]])
   assert.ok(!(await invoiceFromRun('2026-09')).lines.some(line => line.kind === 'one_time'), 'later recurring invoices cannot consume it again')
   assert.equal((await h.api('assurance.recheck', agent, { case: caseId })).evidence.chargedCents, preview.amountCents)
+
+  await stageRoundingRamp(h, owner)
+  await stageRoundingRamp(h, owner, { cancelled: true })
+}
+
+export async function stageRoundingRamp(h, owner, { cancelled = false } = {}) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const key = cancelled ? 'cancelled-ramp' : 'rounding-ramp'
+  const customer = (await api('customer.create', { external_id: key, name: 'Rounding ramp', billing_email: `${key}@example.test` })).id
+  const product = (await api('product.create', { code: key, name: 'Rounding ramp seat' })).id
+  const price = async amount => (await publishPrice(h, owner, { product, kind: 'seat', unit_amount: amount, taxable: false })).id
+  const old = await price('0.15'), signed = await price('0.30')
+  const subscription = (await api('subscription.create', { customer, start_date: '2026-06-01', anchor_day: 1, price: [old], quantity: ['1'] })).id
+  const sub = await api('subscriptions/' + subscription)
+  await api('contract.prepare', { subscription, revision: sub.revision, clause: 'Signed order: one seat at $0.30 from June 2.',
+    ramps: [{ item: sub.items[0].id, effective_date: '2026-06-02', price: signed, quantity: 1 }] })
+  const { id: run } = await api('billrun.prepare', { period: '2026-06' })
+  const invoice = (await api('runs/' + run)).invoices.find(row => row.customer_id === customer).id
+  await api('invoice.approve', { invoice, acknowledge: true })
+  await api('invoice.finalise', { invoice, issue_date: '2026-07-01' })
+  assert.equal((await api('invoices/' + invoice)).subtotal_cents, 15)
+  await api('assurance.scan', { period: '2026-06', owner: (await api('me')).id })
+  const caseId = (await api('assurance-cases')).find(row => row.customer_id === customer).id
+  const request = { kind: 'amendment', title: 'Catch up June seat', assurance_case: caseId, payload: { ramp_catchup: true } }
+  const { id: proposal } = await api('proposal.create', request)
+  const preview = (await api('proposals/' + proposal)).impact.rampCatchUp
+  // Billing rounds the unchanged day to 1¢ and the 29 days at the new
+  // rate to 29¢. The signed total is 30¢ against the issued 15¢.
+  assert.equal(preview.amountCents, 15)
+  if (cancelled) {
+    const before = h.mails.length
+    await api('subscription.cancel', { subscription, revision: sub.revision, mode: 'immediate', effective_date: '2026-07-01', reason: 'End after final issued invoice' })
+    assert.equal((await api('proposal.create', request, 409)).error, 'assurance_no_eligible_invoice')
+    assert.equal((await api('proposal.decide', { proposal, decision: 'approved' }, 409)).error, 'proposal_stale')
+    assert.deepEqual((await api('customers/' + customer)).charges, [])
+    assert.deepEqual((await api('proposals/' + proposal)).customerMessages, [])
+    assert.equal(h.mails.length, before)
+    return
+  }
+  const approved = await api('proposal.decide', { proposal, decision: 'approved' })
+  const { id: nextRun } = await api('billrun.prepare', { period: '2026-07' })
+  const nextInvoice = (await api('runs/' + nextRun)).invoices.find(row => row.customer_id === customer).id
+  const lines = (await api('invoices/' + nextInvoice)).lines.filter(line => line.kind === 'one_time')
+  assert.deepEqual(lines.map(line => [line.amount_cents, line.evidence.charge]), [[15, approved.charge]])
+  return { proposal, charge: approved.charge, caseId }
 }

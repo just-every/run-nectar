@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "b01cbea4392315247ac98e8f70dbc660d219a1c2483a1407254d4a63c48a1ca7",
+      "sha256": "174cd1bfd8d4059087203654fc32ead934eda71e85d755d8be9a24a62517248a",
       "executable": false
     },
     "agent-surface.json": {
@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "5485418e65ddf7b07213e74a42e4944b9812393f2dc61b0f1a29889c79a0c33a",
+      "sha256": "a1bfc99279b99f1fd399573b773e01578259c9c1c31c71a447a294c7914dd372",
       "executable": false
     },
     "base-copies.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "a1cd7fb34196c44862e9664bea9c6ffe96a7f0e078d41796100d554b1974dfc0",
+      "sha256": "cd12b8f18c4ccc8ed23102e5673ffe33b7beb242acb056be66e54384a7fdb728",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "d2f93af7dbc88f0f66a9c8d435c1c511f4cf9f5b1de0303a44a7722407a71e00",
+      "sha256": "68ca2aa0a51a216f9b504dfd6dc833d6b5b41450180458a11e3dadc829008ec7",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -4389,7 +4389,7 @@
       "executable": false
     },
     "src/nectar/assurance-ramps.ts": {
-      "sha256": "db82a8db9f8015f30bb30834beca042f463894097aa1b2d4873d3f697298dfd5",
+      "sha256": "78795ccd26c62bb6699b7dd84d1b61c8e12e487c5bf8f34b1419fd1870af38f5",
       "executable": false
     },
     "src/nectar/assurance-schedule.ts": {
@@ -4397,7 +4397,7 @@
       "executable": false
     },
     "src/nectar/assurance.ts": {
-      "sha256": "106a3bf766eb7c96541dcd7f4f05bececce9548f29c20d82a629b778ff5963ae",
+      "sha256": "ab6cea9f8072d786d2dba8b826c87724e4b8520e2de203550d0a22094d3a870b",
       "executable": false
     },
     "src/nectar/automatic-collection-events.ts": {
@@ -7081,7 +7081,7 @@
       "executable": false
     },
     "tests/nectar/ramp-catch-up.mjs": {
-      "sha256": "b0a84650e490d1c7942c8ab8dd12cb98c23bcaf9cc97b3abd9a8846c4001742a",
+      "sha256": "59e0114cbac13f4c458289584e409cb1677b17199613c8a709f58ccd35b616ab",
       "executable": false
     },
     "tests/nectar/reconciliation.mjs": {
@@ -7093,7 +7093,7 @@
       "executable": false
     },
     "tests/nectar/recovery.mjs": {
-      "sha256": "802bc5164789619374984a86fa5b67e1ec1d17e05769371ff5b04c65098d34fd",
+      "sha256": "31b4d1350e94141ecb494ee3955f474c6b485fbdfeb79584f046c9e651b6161a",
       "executable": false
     },
     "tests/nectar/remittance-files.mjs": {

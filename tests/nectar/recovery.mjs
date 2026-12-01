@@ -21,6 +21,7 @@ import { command } from './cli.mjs'
 import { harness } from './harness.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { totp } from './mfa.mjs'
+import { stageRoundingRamp } from './ramp-catch-up.mjs'
 
 assert.equal(process.env.NECTAR_TEST_CHECKOUT,'1','Recovery needs a disposable checkout')
 
@@ -112,6 +113,7 @@ try {
  await api('metadata.write',{kind:'customer',record:customer,revision:0,metadata:{private:'Private recovery metadata'}})
  const portalChange=await seedPendingPortalChange(h,owner,customer)
  await (await import('./metadata.mjs')).metadataFlow(h,owner)
+ const ramp=smoke?await stageRoundingRamp(h,owner):null
  await api('mfa.policy',{scope:'all'})
  factor=await api('mfa.totp.start',{})
  await api('mfa.totp.confirm',{factor:factor.factor,code:totp(factor.secret,Date.parse(instant))})
@@ -121,6 +123,10 @@ try {
   const archived=await rows(after)
   assert.ok(!archived.some(row=>row.table==='nc_portal_sessions'),'Customer runtime sessions stay out of portable archives')
   assert.ok(archived.some(row=>row.table==='nc_invoices'&&row.row.id===invoice))
+  assert.ok(archived.some(row=>row.table==='nc_assurance_cases'&&row.row.id===ramp.caseId))
+  assert.ok(archived.some(row=>row.table==='nc_proposals'&&row.row.id===ramp.proposal))
+  assert.ok(archived.some(row=>row.table==='nc_charges'&&row.row.id===ramp.charge&&row.row.invoice_id===null))
+  assert.ok(archived.some(row=>row.table==='nc_draft_correction_mail'&&row.row.proposal_id===ramp.proposal&&row.row.status==='accepted'))
   assert.ok(!JSON.stringify(archived).includes(factor.secret),'The exported factor stays sealed')
   await command(root,['reset','--yes'])
   await refuseCorruptArchive(after)

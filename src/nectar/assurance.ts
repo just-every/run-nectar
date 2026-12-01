@@ -3,6 +3,7 @@ import { MOVE_KIND, moveInvestigationEvidence } from './movein/investigations'
 // steps versus issued invoices. A scan owns only case records. Financial fixes keep their existing approvals.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireMember, type Actor } from './actor'
+import { subscriptionCalendar } from './billing-plan'
 import { all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { cents } from './decimal'
 import { addDays, isMonth } from './dates'
@@ -10,6 +11,8 @@ import { assertSameCurrency, billingCurrency } from './currency'
 import { rampCorrectionNotice } from './draft-correction-mail'
 import { customerText } from './locale'
 import type { Input } from './input'
+import { activeSegments } from './lifecycle-math'
+import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { controlTotals } from './reconciliation'
 import { RAMP_KIND, rampEvidence } from './assurance-ramps'
 import { TRUEUP_KIND, trueUpEvidence } from './assurance-commitments'
@@ -237,18 +240,25 @@ export async function rampCatchUpPlan(env: Bindings, id: string) {
   const ramps = await rampEvidence(env, row.customer_id)
   const proof = ramps.find(entry => entry.source === row.source_id)
   insist(proof?.direction === 'under_billed', 'assurance_fix_source_mismatch', 409)
-  const affected = (proof.billed as Row[]).filter(line => line.billedCents !== line.expectedCents)
+  const billed = proof.billed as Row[]
+  const affected = billed.filter(line => line.billedCents !== line.expectedCents)
   // A gross ramp difference is only an exact charge when its issued lines can
-  // be attributed to this item and no discount changes the historical difference.
-  const ambiguous = ramps.some(other => other.contract !== proof.contract && other.item === proof.item &&
-    other.effectiveDate < (proof.windowEnd ?? '9999-12-31') && proof.effectiveDate < (other.windowEnd ?? '9999-12-31'))
+  // be attributed to one step and no other term changes the historical difference.
+  const affectedLines = new Set(affected.map(line => line.line))
+  const ambiguous = billed.some(line => line.approximateSplit) || ramps.some(other => other.source !== proof.source && other.item === proof.item &&
+    (other.billed.some((line: Row) => affectedLines.has(line.line)) ||
+      (other.effectiveDate < (proof.windowEnd ?? '9999-12-31') && proof.effectiveDate < (other.windowEnd ?? '9999-12-31'))))
   const unsupported = await one(env, `WITH affected_lines AS (SELECT value FROM json_each(?)),
-    affected_invoices AS (SELECT value FROM json_each(?))
+    affected_invoices AS (SELECT value FROM json_each(?)),
+    commitment_windows AS (SELECT json_extract(w.value,'$.from') AS start, json_extract(w.value,'$.to') AS end
+      FROM nc_contracts c, json_each(c.terms_json,'$.commitments') w WHERE c.subscription_id=? AND c.status='approved')
     SELECT 1 FROM nc_invoice_lines l
-    WHERE (l.id IN affected_lines AND json_extract(l.evidence_json,'$.item') IS NOT ?)
+    WHERE (l.id IN affected_lines AND (json_extract(l.evidence_json,'$.item') IS NOT ?
+      OR json_type(l.evidence_json,'$.renewals') IS NOT NULL
+      OR EXISTS(SELECT 1 FROM commitment_windows w WHERE w.start<l.period_end AND w.end>l.period_start)))
        OR (l.invoice_id IN affected_invoices AND l.kind='discount')
     UNION ALL SELECT 1 FROM nc_credit_notes WHERE invoice_id IN affected_invoices AND void_replacement_id IS NOT NULL LIMIT 1`,
-    JSON.stringify(affected.map(line => line.line)), JSON.stringify(proof.billed.map((line: Row) => line.invoice)), proof.item)
+    JSON.stringify([...affectedLines]), JSON.stringify(billed.map(line => line.invoice)), proof.subscription, proof.item)
   insist(affected.length && !ambiguous && !unsupported, 'assurance_ramp_evidence_ambiguous', 409)
   const pendingCents = await pendingRampCents(env, row.source_id)
   const amountCents = proof.differenceCents - pendingCents
@@ -256,7 +266,7 @@ export async function rampCatchUpPlan(env: Bindings, id: string) {
   insist(Number.isSafeInteger(amountCents) && amountCents <= 100_000_000_000, 'invalid_amount')
   const [customer, subscription, price] = await Promise.all([
     one(env, "SELECT id,billing_email,language,currency,revision FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL", row.customer_id),
-    one(env, "SELECT id,start_date,cutover_start,end_date,revision FROM nc_subscriptions WHERE id=? AND customer_id=? AND billing_mode='live'", proof.subscription, row.customer_id),
+    one(env, "SELECT * FROM nc_subscriptions WHERE id=? AND customer_id=? AND billing_mode='live'", proof.subscription, row.customer_id),
     one(env, 'SELECT currency,taxable FROM nc_prices WHERE id=?', proof.signed.price),
   ])
   insist(customer && subscription && price, 'assurance_source_unavailable', 409)
@@ -266,11 +276,29 @@ export async function rampCatchUpPlan(env: Bindings, id: string) {
   const lastServiceDay = addDays(affected.reduce((end: string, line: Row) => line.to > end ? line.to : end, proof.effectiveDate), -1)
   const start = subscription.cutover_start || subscription.start_date
   const effectiveDate = lastServiceDay < start ? start : lastServiceDay
-  insist(!subscription.end_date || subscription.end_date > addDays(effectiveDate, 1), 'assurance_subscription_ended', 409)
+  const [{ basis: calendar }, history, lastInvoice] = await Promise.all([
+    subscriptionCalendar(env, subscription), lifecycleHistory(env, subscription.id),
+    one(env, `SELECT MAX(service_end) AS end FROM (
+      SELECT i.period_end AS service_end FROM nc_invoices i
+      WHERE i.subscription_id=?1 AND i.status='issued' AND i.invoice_kind='recurring'
+        AND json_type(i.calculation_json,'$.inputs.billing') IS NULL
+      UNION ALL SELECT l.period_end FROM nc_invoices i JOIN nc_invoice_lines l ON l.invoice_id=i.id
+      WHERE i.subscription_id=?1 AND i.status='issued' AND i.invoice_kind='recurring'
+        AND json_extract(l.evidence_json,'$.calendar.terms.timing')='arrears' AND l.kind IN ('seat','flat','usage','metric_usage')
+    )`, subscription.id),
+  ])
+  const intervals = lifecycleIntervals(history)
+  const nextService = [start, addDays(effectiveDate, 1), lastInvoice?.end].filter(Boolean).sort().at(-1)!
+  const serviceEnd = [calendar.subscription.endDate, calendar.subscription.contractEndDate, '9999-12-31'].filter(Boolean).sort()[0]!
+  insist(calendar.items.some(item => {
+    const from = item.from > nextService ? item.from : nextService
+    const to = item.to && item.to < serviceEnd ? item.to : serviceEnd
+    return calendar.prices[item.priceId].billing?.timing !== 'advance' && from < to && activeSegments(from, to, intervals).length > 0
+  }), 'assurance_no_eligible_invoice', 409)
   const description = customerText(customer.language, currency).t('correction.ramp.line')
   const charge = { customer: customer.id, subscription: subscription.id, amountCents, currency, taxable: !!price.taxable, effectiveDate, description }
   const noticeDrafts = [rampCorrectionNotice(customer, proof, charge)]
-  const correctionState = await fingerprint({ proof: proof.basis, pendingCents, customer, subscription, charge, noticeDrafts })
+  const correctionState = await fingerprint({ proof: proof.basis, pendingCents, customer, subscription: subscription.revision, charge, noticeDrafts })
   return {
     normalized: { ramp_catchup: true, case: id, customer: customer.id, subscription: subscription.id, noticeDrafts },
     impact: { rampCatchUp: {
