@@ -1,8 +1,48 @@
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import business from '../../examples/kettle-and-crumb/business.json' with { type: 'json' }
 import customers from '../../examples/kettle-and-crumb/customers.json' with { type: 'json' }
 import { harness } from './harness.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+
+function assertUpgradePreservesSettings() {
+  const directory = new URL('../../migrations/core/', import.meta.url)
+  const names = readdirSync(directory).filter(name => name.endsWith('.sql')).sort()
+  const category = '0136_customer_category.sql'
+  const regional = '0136_regional_billing.sql'
+  const reconcile = '0137_customer_category_column_order.sql'
+  const migrations = new Map(names.slice(0, names.indexOf(reconcile) + 1).map(name => [name, readFileSync(new URL(name, directory), 'utf8')]))
+
+  // Main and the adaptation each shipped one migration before the merge.
+  // A fresh restore must see the same schema whichever one ran first.
+  const schemas = [[category, regional], [regional, category]].map(([first, second]) => {
+    const db = new DatabaseSync(':memory:')
+    try {
+      for (const [name, sql] of migrations) if (name < category) db.exec(sql)
+      db.exec(migrations.get(first))
+      db.prepare(`INSERT INTO nc_business (singleton, legal_name, timezone, invoice_prefix, payment_terms_days, updated_at)
+        VALUES (1, ?, ?, ?, ?, 0)`).run(business.legal_name, business.timezone, business.invoice_prefix, business.payment_terms_days)
+      if (first === category) db.prepare('UPDATE nc_business SET customer_category_label = ?').run(business.customer_category_label)
+      if (first === regional) db.exec("UPDATE nc_business SET currency = 'AUD', address_country = 'AU', address_region = 'QLD'")
+      db.exec(migrations.get(second))
+      const before = db.prepare('SELECT * FROM nc_business').get()
+      assert.equal(before.customer_category_label, first === category ? business.customer_category_label : '')
+      assert.equal(before.currency, first === regional ? 'AUD' : 'USD')
+      const generation = () => db.prepare('SELECT value FROM nc_privacy_generation WHERE id = 1').get().value
+      const previous = generation()
+      db.exec(migrations.get(reconcile))
+      assert.deepEqual(db.prepare('SELECT * FROM nc_business').get(), before)
+      assert.equal(generation(), previous)
+      db.exec("UPDATE nc_business SET customer_category_label = 'Route'")
+      assert.equal(generation(), previous + 1)
+      return db.prepare('SELECT name, sql FROM sqlite_schema ORDER BY name').all()
+    } finally {
+      db.close()
+    }
+  })
+  assert.deepEqual(...schemas, 'Both upgrade orders must produce the same archive schema')
+}
 
 async function customerCategory(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status)
@@ -102,6 +142,7 @@ async function customerCategory(h, owner) {
   console.log('Customer category create, list, search and CSV; branded Net 14 invoice passed')
 }
 
+assertUpgradePreservesSettings()
 const h = await harness()
 try {
   assert.equal((await h.raw('/auth/bootstrap', { body: { token: h.vars.SETUP_TOKEN, displayName: 'Nectar Owner' } })).status, 303)

@@ -417,7 +417,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "318dd77a6092cbf93a3bcfeb083997d7b5e2d2da0178af11ef6bdcedf2a6d787",
+      "sha256": "dcac41f42431f74cbb31a13dbf9d0ec8bf6469ba4c386f5a2cdef005b7b7d363",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -986,6 +986,10 @@
     },
     "migrations/core/0136_regional_billing.sql": {
       "sha256": "d94c7b8f63aaeeb2260b08dcc9d5337c63e4d1faff9a3f48d4f44ba22c50b4c5",
+      "executable": false
+    },
+    "migrations/core/0137_customer_category_column_order.sql": {
+      "sha256": "c3ff46ef45cefb79f0bbb4f48e6659fd825c702b7e0d8151ef667975d6cb4a1c",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -6569,7 +6573,7 @@
       "executable": false
     },
     "tests/nectar/customer-category.mjs": {
-      "sha256": "0752f67cd206ac84084ba061464f7f2744762cc20fcca2f7797a19a5b5031a0b",
+      "sha256": "210aea211131ea7fa42dc07ab7c2ae0f1cde8156d0148232893656a143da6e8a",
       "executable": false
     },
     "tests/nectar/customer-child-browser.mjs": {
