@@ -283,6 +283,40 @@ destination empty, as import requires. Import restores the saved domain data;
 setup then establishes the owner and private local configuration excluded from
 the archive. Start development to use the restored installation.
 
+### Restore into a fresh checkout
+
+For a rehearsal or a move, keep the source checkout and archive intact. Clone
+the recorded company commit into a different directory, then install and import
+before running setup. A checkout that has already run `rer dev` or `rer setup`
+may have data or an owner and can be refused as occupied.
+
+```sh
+# In the original checkout
+rer dev --stop
+rer export --output exports/before.rer
+git rev-parse HEAD
+```
+
+```sh
+# In a separate clone of the recorded commit
+rer install
+rer import --input /absolute/path/to/original/exports/before.rer --yes
+rer export --output exports/rehearsal.rer
+node scripts/compare-archives.mjs /absolute/path/to/original/exports/before.rer exports/rehearsal.rer
+rer setup --owner-email owner@example.test
+rer dev
+```
+
+Use the original owner email or a planned replacement. Use a free loopback port
+if the source will also run. Compare the archives before setup or testing
+writes new records. The comparison verifies both archives and compares their
+portable content and schema without printing any row values. It exits 1 for a
+difference and 2 if either archive cannot be verified.
+
+Source and private settings travel separately. See the
+[backup inventory](docs/backup-and-restore.md) for what to re-establish and
+[the upgrade guide](UPGRADING.md) for migration and rollback order.
+
 Other supported operations are `rer verify`, `rer deploy` and `rer describe`.
 
 Use `rer dev --stop` or `rer preview --stop` (or Ctrl-C) before `rer build`,

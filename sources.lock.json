@@ -1129,7 +1129,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "abb7ff924367548dbedf102a55761cfdb44f805aa0f433acd9f343599e401460",
+      "sha256": "f7629a3ffa8f607a10b355c80dfe15bb83d700c0baf67512dba863fa6e2a717a",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1157,7 +1157,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "3797526edf93d95816165b281bcf06f2354b31a21a75ff12a398dbcbc170851f",
+      "sha256": "89b3d5af7fd97ea797e9056834a95e741f55f611c026675861f3bb2206022f21",
       "executable": false
     },
     "scripts/api-fields.mjs": {
@@ -1170,6 +1170,10 @@
     },
     "scripts/check-locales.mjs": {
       "sha256": "87f80d96c82a6fab9dd7a1d089ae495a5de9f5f542502caef1ea28fcfc5f360f",
+      "executable": false
+    },
+    "scripts/compare-archives.mjs": {
+      "sha256": "66ebcc01c8f2693fcb08a7b6741296bab6dc5e4792859fab1d92ba56a3bb71b7",
       "executable": false
     },
     "scripts/contract-docs.mjs": {
@@ -7270,6 +7274,10 @@
     },
     "tsconfig.json": {
       "sha256": "722b028ab0c49191f72308e69f2079d3a62cd6489d0405de50f97ded2f9a4c08",
+      "executable": false
+    },
+    "UPGRADING.md": {
+      "sha256": "6694200275db24c32a9eea5a974f27e398976b299f67c12094755fc4f65a40fc",
       "executable": false
     },
     "verification.json": {
