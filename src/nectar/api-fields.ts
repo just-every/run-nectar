@@ -131,7 +131,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "confirm": "flag",
     "event": "text",
     "invoice": "text",
-    "kind": "text"
+    "kind": "text",
+    "subscription": "text"
   },
   "billing.notice.send": {
     "basis_hash": "text",

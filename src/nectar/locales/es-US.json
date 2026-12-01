@@ -460,6 +460,8 @@
   "portal.change.difference": "Diferencia prorrateada",
   "portal.change.effective": "Fecha de entrada en vigor",
   "portal.change.previewReadOnly": "Esta estimación no cambia su suscripción ni le cobra. Los cambios a un plan inferior se pueden enviar por separado para revisión de la empresa.",
+  "billing_notice.trial_ending.subject": "Tu período de prueba termina el {date}",
+  "billing_notice.trial_ending.body": "Tu período de prueba con {merchant} termina el {date}.",
   "billing_notice.payment_receipt.subject": "Pago registrado para la factura {invoice}",
   "billing_notice.payment_receipt.body": "{merchant} registró un pago de {amount} el {date} para la factura {invoice}.",
   "billing_notice.payment_failed.subject": "Falló el pago de la factura {invoice}",

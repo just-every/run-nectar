@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { createD1DevelopmentOutbox } from '../../src/modules/mail/src/development/index.mjs'
 import { httpListener } from './http-listener.mjs'
 
 // Wrangler's own Miniflare and SQL splitter, so the runtime matches `rer build`.
@@ -161,7 +162,8 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     await mf.ready
     db = await mf.getD1Database('DB')
   }
-  return { restart,configureMail,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  const developmentOutbox = () => createD1DevelopmentOutbox({ db }).list()
+  return { restart,configureMail,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes,developmentOutbox, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

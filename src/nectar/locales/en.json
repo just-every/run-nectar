@@ -460,6 +460,8 @@
   "portal.change.difference": "Prorated difference",
   "portal.change.effective": "Effective date",
   "portal.change.previewReadOnly": "This estimate does not change your subscription or charge you. Downgrades can be sent separately for merchant review.",
+  "billing_notice.trial_ending.subject": "Your trial ends on {date}",
+  "billing_notice.trial_ending.body": "Your trial with {merchant} ends on {date}.",
   "billing_notice.payment_receipt.subject": "Payment recorded for invoice {invoice}",
   "billing_notice.payment_receipt.body": "{merchant} recorded a payment of {amount} on {date} for invoice {invoice}.",
   "billing_notice.payment_failed.subject": "Payment failed for invoice {invoice}",
