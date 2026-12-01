@@ -12,7 +12,7 @@ import { command, devKey, signIn, rerEntry } from './cli.mjs'
 import { seedPortalRecords } from './portal-sessions.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { populateErasureKinds } from './erasure-record-kinds.mjs'
-import { file } from './harness.mjs'
+import { file, harness } from './harness.mjs'
 
 assert.equal(process.env.NECTAR_TEST_CHECKOUT, '1', 'Use a disposable fresh checkout')
 const root = process.cwd(), scratch = await mkdtemp(join(tmpdir(), 'nectar-portal-'))
@@ -99,15 +99,28 @@ try {
   assert.equal(pendingResponse.status,303,'PORT-005 customer proposal prepares without issuing a credit')
   const pendingId=new URL(pendingResponse.headers.get('location'),origin).pathname.split('/').at(-1)
   assert.equal((await h.api(`proposals/${pendingId}`,cookie)).created_by_kind,'customer')
+  assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:'port005-nw@example.test'})})).status, 202)
   await stop()
+  const config = JSON.parse(await readFile('wrangler.jsonc', 'utf8'))
+  const databaseId = config.d1_databases.find(binding => binding.binding === 'DB').database_id
+  const archiveSource = await harness({ persistence: join(root, '.wrangler/state/v3'), databaseId, applyMigrations: false })
+  let signInUrl
+  try {
+    const [capture] = await archiveSource.developmentOutbox()
+    assert.ok(capture, 'The installation has a live email proof and local capture before export')
+    signInUrl = new URL(capture.message.text.split('\n').at(-1))
+    assert.equal((await archiveSource.dispatch(new Request(signInUrl))).status, 200)
+  } finally { await archiveSource.close() }
   const archive = join(scratch,'portal.rer')
   await command(root,['export','--output',archive])
   const bytes = await readFile(archive), records = []
   for await (const record of readArchive(new ReadableStream({ start(controller) { controller.enqueue(bytes);controller.close() } }))) records.push(record)
   assert.ok(!JSON.stringify(records).includes(key), 'PORT-005 dedicated signing key excluded from archive')
   assert.ok(!JSON.stringify(records).includes(session.token), 'PORT-005 bearer tokens excluded from archive')
+  assert.ok(!JSON.stringify(records).includes(signInUrl.searchParams.get('token')), 'PORT-001 raw email proof excluded from archive')
   const items = records.filter(record => record.kind === 'part').flatMap(record => record.items)
   assert.ok(!items.some(item => item.table === 'nc_portal_sessions'), 'PORT-005 live sessions are not portable')
+  assert.ok(!items.some(item => ['nc_portal_sign_in_links', 'rer_mail_development_outbox'].includes(item.table)), 'PORT-001 live email proofs and local captures are not portable')
   assert.ok(items.some(item => item.table === 'nc_portal_policy'), 'PORT-005 owner-approved policy remains portable')
   console.log('PORT-005 archive excludes key and live sessions')
   await command(root,['reset','--yes'])
@@ -119,6 +132,7 @@ try {
   await writeFile('.dev.vars', restoredVars.replace(/^PORTAL_KEY=.*$/m, `PORTAL_KEY=${key}`), { mode:0o600 })
   await start()
   assert.equal((await fetch(session.url)).status,401, 'PORT-005 restore under same key does not resurrect session custody')
+  assert.equal((await fetch(signInUrl)).status,401, 'PORT-001 restore under same key does not resurrect email proofs')
   const restoredProposal=await h.api(`proposals/${pendingId}`,cookie)
   assert.equal(restoredProposal.status,'pending')
   assert.equal(restoredProposal.created_by_kind,'customer','PORT-005 archives preserve honest customer provenance and pending human approval')

@@ -9,6 +9,16 @@
     "record": "An issued invoice with its approved calculation inputs, lines, credits and payment allocations"
   },
   "description": "B2B subscription billing owned by the business: customers, versioned prices and meters, subscriptions with approved contract exceptions, usage with stable ids, deterministic rating, approved and numbered invoices, credit notes, payment evidence, ageing and reminders, agent proposals and a previous-biller move-in kit.",
+  "regionalSetup": {
+    "path": "/app/settings",
+    "countries": ["AU", "US"],
+    "currencies": ["USD", "CAD", "EUR", "GBP", "AUD"],
+    "taxProfiles": {
+      "AU": ["GST", "No tax"],
+      "US": ["State flat rate", "No tax"]
+    },
+    "notes": "The owner configures and reviews one tax declaration before issuing invoices. Australian GST is a single owner-entered rate added to taxable lines. Tax determination, tax-inclusive pricing and filing are unavailable. AUD supports invoices, credit notes and manually recorded payments. AUD payment collection and USD-only billing workflows are unavailable. Currency reports translate into USD using owner-recorded daily rates."
+  },
   "capabilities": [
     {
       "id": "subscription-billing",
@@ -36,8 +46,7 @@
     "Payment collection, card custody or payment retries",
     "Sending invoices or payment reminders",
     "Merchant-of-record service",
-    "Tax determination or filing beyond one declared US state policy",
-    "Multiple entities or currencies",
+    "Tax determination and filing",
     "Revenue recognition",
     "Graduated tiers, commitments and prepaid wallets",
     "Model-generated output in phase one"

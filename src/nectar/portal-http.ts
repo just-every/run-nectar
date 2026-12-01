@@ -17,13 +17,12 @@ import { portalTopupPage } from './portal-prepaid-topups'
 import { portalPrepaidTopupAuthorization, acceptPrepaidTopupAuthorization, revokePortalPrepaidTopupAuthorization } from './prepaid-topup-authorization'
 import { portalPrepaidData, portalPrepaidSource, portalPrepaidPage, portalPrepaidSourcePage, portalPrepaidCsv } from './portal-prepaid'
 import type { Bindings } from '../auth.server'
-import { insist, NectarError } from './core'
+import { insist, NectarError, one } from './core'
 import { customerSession, portalSignInLink, redeemPortalSignIn, requestPortalSignIn } from './portal-session'
 import { portalData } from './portal-data'
 import { customerText } from './locale'
 import { h, type Html } from './ui/html'
 import { portalHeaders, portalPage, portalStyle } from './portal-page'
-import { one } from './core'
 import { Input } from './input'
 import { portalUpcomingPage, portalAdjustmentsPage, portalUsageCsv } from './portal-billing-views'
 import { portalUpcoming, portalUpcomingSubscriptions } from './portal-upcoming'
@@ -36,7 +35,7 @@ import { portalPrivacy, portalPrivacyRequest } from './portal-privacy'
 const signInPath = '/portal/sign-in'
 const confirmPath = `${signInPath}/confirm`
 
-async function portalSignInResponse(request: Request, env: Bindings, url: URL) {
+async function portalSignInResponse(request: Request, env: Bindings, url: URL, execution: ExecutionContext) {
   let L = customerText(null)
   const page = (title: string, body: Html, status = 200) => {
     const response = portalPage(title, h`<header><h1>${title}</h1></header>${body}`, { lang: L.tag, status })
@@ -71,7 +70,7 @@ async function portalSignInResponse(request: Request, env: Bindings, url: URL) {
       input.only(['email'])
       const email = input.text('email').toLowerCase()
       insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'invalid_email')
-      await requestPortalSignIn(env, url.origin, email)
+      await requestPortalSignIn(env, url.origin, email, execution)
       return page(L.t('portal.signIn.sent'), h`<p role="status">${L.t('portal.signIn.sent.body')}</p>`, 202)
     }
     return page(L.t('portal.signIn.heading'), h`<form class="card" method="post" action="${signInPath}">
@@ -85,10 +84,10 @@ async function portalSignInResponse(request: Request, env: Bindings, url: URL) {
   }
 }
 
-export async function portalResponse(request: Request, env: Bindings): Promise<Response | null> {
+export async function portalResponse(request: Request, env: Bindings, execution: ExecutionContext): Promise<Response | null> {
   const url = new URL(request.url)
   if (url.pathname !== '/portal' && !url.pathname.startsWith('/portal/')) return null
-  if (url.pathname === signInPath || url.pathname === confirmPath || (url.pathname === '/portal' && !url.search)) return portalSignInResponse(request, env, url)
+  if (url.pathname === signInPath || url.pathname === confirmPath || (url.pathname === '/portal' && !url.search)) return portalSignInResponse(request, env, url, execution)
   const headers: Record<string,string> = {...portalHeaders}
   let language: string | null = null
   // Public stylesheet for refusal pages has no customer or merchant data.

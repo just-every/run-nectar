@@ -40,7 +40,10 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     const message=await request.json();mails.push(message)
     const index=mailResponses.findIndex(response=>!response.to||[message.to].flat().includes(response.to))
     const queued=index<0?undefined:mailResponses.splice(index,1)[0]
-    if (queued) return Response.json(queued.body, { status: queued.status })
+    if (queued) {
+      await queued.waitFor
+      return Response.json(queued.body, { status: queued.status })
+    }
     return Response.json({ id: `test-${mails.length}` })
   }
   let mf, db

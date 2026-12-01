@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { seedPortalRecords } from './portal-sessions.mjs'
+
+async function waitFor(check) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const value = await check()
+    if (value) return value
+    await delay(50)
+  }
+  assert.fail('Sign-in delivery did not reach the expected state')
+}
 
 export async function portalSignInFlow(h, owner) {
   const instant = Date.parse('2026-10-21T09:00:00Z')
@@ -44,8 +54,9 @@ export async function portalSignInFlow(h, owner) {
   assert.match(await h.page(signIn), /Billing email address/)
   assert.equal((await request(primary, { origin: 'https://billing.example.test' })).status, 403)
   assert.equal((await form(signIn, { email: primary, customer: pinecrest })).status, 400)
-  const accepted = await request(primary.toUpperCase())
+  const [accepted, duplicate] = await Promise.all([request(primary.toUpperCase()), request(primary)])
   assert.equal(accepted.status, 202)
+  assert.equal(duplicate.status, 202)
   const acceptedBody = await accepted.text()
   for (const address of [primary, 'unknown@example.test', 'technical@example.test', 'shared@example.test']) {
     const result = await request(address)
@@ -122,10 +133,87 @@ export async function portalSignInFlow(h, owner) {
   h.vars.MAIL_PROVIDER = 'resend'
   h.vars.MAIL_FROM = 'auth@example.test'
   await at(15 * 60_000)
-  h.mailResponses.push({ to: primary, status: 503, body: { message: 'temporarily unavailable' } })
-  const uncertain = await request(primary)
-  assert.equal(uncertain.status, 202)
-  assert.equal(await uncertain.text(), acceptedBody)
-  const attempted = new URL(h.mails.at(-1).text.split('\n').at(-1))
+  const providerPending = Promise.withResolvers()
+  h.mailResponses.push({ to: primary, status: 503, body: { message: 'temporarily unavailable' }, waitFor: providerPending.promise })
+  let attempted
+  try {
+    const uncertain = await Promise.race([request(primary), delay(3000).then(() => assert.fail('The public form waited for the provider'))])
+    assert.equal(uncertain.status, 202)
+    assert.equal(await uncertain.text(), acceptedBody)
+    const outbound = await waitFor(() => h.mails.slice(outboundBefore).find(message => message.to.includes(primary)))
+    attempted = new URL(outbound.text.split('\n').at(-1))
+    assert.equal((await h.raw(attempted.pathname + attempted.search)).status, 401, 'pending delivery cannot sign in')
+  } finally { providerPending.resolve() }
   assert.equal((await redeem(attempted.searchParams.get('token'))).status, 401, 'an unconfirmed mail attempt cannot sign in')
+  await h.assertStorageExcludes([attempted.searchParams.get('token')])
+
+  const newAddress = 'new-larch@example.test'
+  await at(16 * 60_000)
+  assert.equal((await request(newAddress)).status, 202)
+  const delivered = await waitFor(() => h.mails.slice(outboundBefore).find(message => message.to.includes(newAddress)))
+  const emailed = new URL(delivered.text.split('\n').at(-1))
+  await waitFor(async () => (await h.raw(emailed.pathname + emailed.search)).status === 200)
+  const signedIn = await redeem(emailed.searchParams.get('token'))
+  assert.equal(signedIn.status, 303, 'provider acceptance activates a real sign-in proof')
+  const larchSession = new URL(signedIn.headers.get('location'), h.origin).search
+  assert.deepEqual((await (await h.raw(`/portal/data${larchSession}`)).json()).invoices, [])
+
+  h.vars.MAIL_PROVIDER = 'development'
+  await at(17 * 60_000)
+  assert.equal((await request(newAddress)).status, 202)
+  const pending = await mailLink(newAddress)
+  assert.equal((await h.raw(pending.path)).status, 200)
+  assert.equal((await request(spanish)).status, 202)
+  const peer = await mailLink(spanish)
+  h.vars.MAIL_PROVIDER = 'resend'
+  await at(17 * 60_000)
+  assert.equal((await form(`/portal/privacy${larchSession}`, { confirm: 'yes' })).status, 303)
+  const erasure = (await h.api('erasures', owner)).find(row => row.customer_id === larch)
+  assert.ok(erasure, 'the signed-in customer starts its own privacy request')
+  const verification = h.mails.at(-1).text.match(/https?:\/\/[^\s]+\/erase\/[a-f0-9]+/)[0]
+  assert.equal((await form(new URL(verification).pathname, { confirm: 'yes' })).status, 200)
+  const approved = await h.api('erasure.approve', owner, { request: erasure.id, confirm: true })
+  assert.ok(approved.receipt.changed.some(row => row.kind === 'nc_portal_sign_in_links' && row.records > 0))
+  assert.equal((await redeem(pending.token)).status, 401, 'erasure withdraws the live email proof')
+  assert.equal((await h.raw(`/portal/data${larchSession}`)).status, 401, 'erasure withdraws the passwordless session')
+  await h.assertStorageExcludes([pending.token, newAddress])
+  assert.equal((await h.raw(peer.path)).status, 200, 'another customer keeps their live proof and captured email')
+}
+
+export async function portalSignInBrowserFlow(h, owner) {
+  const { chromium } = await import('@playwright/test')
+  const { invoice } = await seedPortalRecords(h, owner)
+  await h.api('portal.configure', owner, { hosts: [h.origin], parents: [] })
+  await h.configureMail({ provider: 'development', from: 'auth@example.test', apiKey: '' })
+  const browser = await chromium.launch({ headless: true })
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    const tap = async name => {
+      const button = page.getByRole('button', { name })
+      assert.ok((await button.boundingBox())?.height >= 44)
+      await button.tap()
+    }
+    assert.equal((await page.goto(h.origin + '/portal')).status(), 401)
+    await fits()
+    await page.getByLabel('Billing email address').fill('port005-nw@example.test')
+    await tap('Email me a sign-in link')
+    await page.getByRole('heading', { name: 'Check your email' }).waitFor()
+    await fits()
+    const [capture] = await h.developmentOutbox()
+    assert.ok(capture, 'the local browser request captured a sign-in email')
+    const emailed = capture.message.text.split('\n').at(-1)
+    assert.equal((await page.goto(emailed)).status(), 200)
+    await fits()
+    await tap('Open billing portal')
+    await page.getByRole('heading', { name: 'Billing overview' }).waitFor()
+    await fits()
+    assert.match(await page.locator('main').innerText(), /Northwind Robotics/)
+    assert.doesNotMatch(await page.locator('main').innerText(), /Pinecrest Labs/)
+    await page.locator(`a[href^="/portal/invoices/${invoice.id}?"]`).tap()
+    await page.getByRole('heading', { name: 'Charges' }).waitFor()
+    await fits()
+    assert.equal((await page.goto(emailed)).status(), 401)
+    await fits()
+  } finally { await browser.close() }
 }

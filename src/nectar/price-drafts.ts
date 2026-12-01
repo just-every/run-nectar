@@ -7,6 +7,7 @@ import { canonicalDecimal, micros } from './decimal'
 import type { Input } from './input'
 import { readQuantityPrice } from './price-model'
 import { billingCurrency } from './currency'
+import { business } from './business'
 
 export async function readPriceDraft(env: Bindings, input: Input) {
   const product = await one(env, 'SELECT * FROM nc_products WHERE id = ?', input.text('product', { max: 100 }))
@@ -27,7 +28,7 @@ export async function readPriceDraft(env: Bindings, input: Input) {
   const taxable = input.has('taxable') ? input.flag('taxable') : true
   const nickname = input.text('nickname', { max: 80, optional: true })
   const version = ((await one<{ v: number }>(env, 'SELECT COALESCE(MAX(version),0) AS v FROM nc_prices WHERE product_id=?', product.id))!.v) + 1
-  return { currency: billingCurrency(input.text('currency', { max: 3, optional: true })), product: product.id, productCode: product.code, version, kind, amount, meterId, taxable, nickname, pricing: pricing ?? null,dimensions,billing:readBillingTerms(input,kind) }
+  return { currency: billingCurrency(input.text('currency', { max: 3, optional: true }), (await business(env))?.currency), product: product.id, productCode: product.code, version, kind, amount, meterId, taxable, nickname, pricing: pricing ?? null,dimensions,billing:readBillingTerms(input,kind) }
 }
 
 export function priceStatements(env: Bindings, actor: Actor, draft: Row, id: string) {

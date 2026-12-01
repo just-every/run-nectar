@@ -34,7 +34,14 @@ const billingCustomer = (email: '?' | 'l.recipient') => `(SELECT CASE WHEN COUNT
     WHERE x.email=${email} COLLATE NOCASE AND x.role='billing' AND c.erased_at IS NULL
 ))`
 
-export async function requestPortalSignIn(env: Bindings, origin: string, email: string) {
+const currentSignInLink = `FROM nc_portal_sign_in_links l
+  JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=l.policy_revision
+  JOIN nc_customers c ON c.id=l.customer_id
+  WHERE l.token_hash=? AND l.origin=? AND l.redeemed_at IS NULL
+    AND l.issued_at<=? AND l.expires_at>? AND c.id=${billingCustomer('l.recipient')}`
+const validSignInLink = `${currentSignInLink} AND l.sent_at IS NOT NULL`
+
+export async function requestPortalSignIn(env: Bindings, origin: string, email: string, execution: ExecutionContext) {
   const policy = await one(env, 'SELECT revision,hosts_json FROM nc_portal_policy WHERE singleton=1')
   insist(policy && parseJson<string[]>(policy.hosts_json, []).includes(origin), 'portal_host_not_approved', 403)
   await signingKey(env)
@@ -43,20 +50,29 @@ export async function requestPortalSignIn(env: Bindings, origin: string, email: 
   const from = env.MAIL_FROM || (local ? 'billing@localhost.test' : '')
   insist(mail && from && env.MAIL_PROVIDER !== 'none', 'portal_mail_unavailable', 503)
 
+  const delivery = sendPortalSignIn(env, { origin, email, revision: policy.revision, mail, from, local })
+  if (local) await delivery
+  // Provider and eligibility checks must not change public response timing.
+  else execution.waitUntil(delivery.catch(() => console.error('portal_sign_in_delivery_failed')))
+}
+
+async function sendPortalSignIn(env: Bindings, { origin, email, revision, mail, from, local }: {
+  origin: string; email: string; revision: string; mail: NonNullable<ReturnType<typeof operatorMail>>; from: string; local: boolean
+}) {
   const at = clockInstant(env)
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)))
   const hash = await sha256Hex(token)
-  const [, reservation] = await env.DB.batch<{ customer_id: string }>([
+  const [, reservation] = await env.DB.batch([
     stmt(env, 'DELETE FROM nc_portal_sign_in_links WHERE expires_at<=?', at),
     stmt(env, `INSERT INTO nc_portal_sign_in_links (token_hash,customer_id,recipient,origin,policy_revision,issued_at,expires_at)
       SELECT ?,c.id,?,?,p.revision,?,? FROM nc_customers c JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=?
       WHERE c.id=${billingCustomer('?')} AND NOT EXISTS (
         SELECT 1 FROM nc_portal_sign_in_links WHERE recipient=? AND issued_at>?
-      ) RETURNING customer_id`, hash, email, origin, at, at + SIGN_IN_LIFETIME, policy.revision, email, email, email, at - SIGN_IN_COOLDOWN),
+      )`, hash, email, origin, at, at + SIGN_IN_LIFETIME, revision, email, email, email, at - SIGN_IN_COOLDOWN),
   ])
-  const reserved = reservation.results[0]
-  if (!reserved) return
-  const customer = await one(env, 'SELECT language FROM nc_customers WHERE id=? AND erased_at IS NULL', reserved.customer_id)
+  if (!reservation.meta.changes) return
+  const sendAt = clockInstant(env)
+  const customer = await one<{ language: string }>(env, `SELECT c.language ${currentSignInLink}`, hash, origin, sendAt, sendAt)
   if (!customer) return
 
   const link = new URL('/portal/sign-in/confirm', origin)
@@ -64,7 +80,7 @@ export async function requestPortalSignIn(env: Bindings, origin: string, email: 
   const L = customerText(customer.language)
   const body = L.t('portal.signIn.mail.body', { minutes: SIGN_IN_LIFETIME / 60_000 })
   const message = {
-    deliveryId: `portal-sign-in-${newId()}`, from, to: [email], subject: L.t('portal.signIn.heading'),
+    deliveryId: `portal-sign-in-${hash}`, from, to: [email], subject: L.t('portal.signIn.heading'),
     text: `${body}\n\n${link.href}`,
     html: `<p>${esc(body)}</p><p><a href="${esc(link.href)}">${esc(L.t('portal.signIn.confirm'))}</a></p>`,
     headers: { 'Auto-Submitted': 'auto-generated' },
@@ -80,12 +96,6 @@ export async function requestPortalSignIn(env: Bindings, origin: string, email: 
   }
   await stmt(env, 'UPDATE nc_portal_sign_in_links SET sent_at=? WHERE token_hash=?', clockInstant(env), hash).run()
 }
-
-const validSignInLink = `FROM nc_portal_sign_in_links l
-  JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=l.policy_revision
-  JOIN nc_customers c ON c.id=l.customer_id
-  WHERE l.token_hash=? AND l.origin=? AND l.sent_at IS NOT NULL AND l.redeemed_at IS NULL
-    AND l.issued_at<=? AND l.expires_at>? AND c.id=${billingCustomer('l.recipient')}`
 
 export async function portalSignInLink(env: Bindings, origin: string, token: string) {
   insist(/^[A-Za-z0-9_-]{43}$/.test(token), 'invalid_portal_sign_in', 401)
