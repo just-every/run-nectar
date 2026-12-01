@@ -12,6 +12,7 @@ export async function nativeCollectionSource(env: Bindings, invoiceId: string, p
   insist(row && row.status === 'issued' && row.customer_status === 'active' && !row.erased_at
     && !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)', invoiceId, row.customer_id), 'native_issued_invoice_required', 409)
   assertSameCurrency(row.currency, row.customer_currency)
+  insist(row.currency !== 'AUD', 'currency_path_not_supported', 409)
   insist(Number.isSafeInteger(row.balance_cents) && row.balance_cents >= 50 && row.balance_cents <= 99999999, 'native_collectible_balance_required', 409)
   // A recorded dispute pauses collection of exactly its disputed line amounts; the undisputed remainder stays collectible.
   const disputedCents = (await one<{ cents: number }>(env, DISPUTED_SQL, invoiceId))!.cents, collectibleCents = Math.max(0, row.balance_cents - disputedCents)

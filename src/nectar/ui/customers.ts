@@ -7,6 +7,7 @@ import { planChangeSection } from './plan-changes'
 import { balanceSection } from './balance'
 import { clockInstant } from '../clock'
 import { requireBusiness, US_STATES } from '../business'
+import { BILLING_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { trialCollectionSection,trialSection } from './promotions'
 import { intervalLabel } from './intervals'
@@ -45,9 +46,10 @@ const subscriptionState = (s: Record<string, any>, today: string) => s.billing_m
 
 export async function customersPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await customers(env, actor,url)
-  const create = can(actor, 'records') ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
+  const defaultCurrency = can(actor, 'records') ? (await requireBusiness(env)).currency : undefined
+  const create = defaultCurrency ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
     ${field('Customer ID', 'external_id', { hint: 'The id your CRM or previous biller uses; usage files refer to customers by it.' })}${field('Name', 'name')}
-    ${select('Billing currency','currency',['USD','CAD','EUR','GBP'].map(value=>({value,label:value})),'USD')}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
+    ${select('Billing currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),defaultCurrency)}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
     ${taxDestinationSelect(null)}${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
   return page('Customers', actor, h`<h1>Customers</h1>
     <section class="card">${table(['Customer', 'Customer ID', 'Billing email', 'Subscriptions$', 'Source'], rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, r.billing_email || '—', r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar']), { empty: url.searchParams.get('search')?.trim() ? 'No customers match this search.' : 'No customers yet. Add one below, or move in from Stripe under More.', lead: true })}</section>${create}`, { current: '/app/customers', url })

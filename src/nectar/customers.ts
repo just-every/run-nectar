@@ -10,7 +10,7 @@ import { languageInput } from './locale'
 import { invoiceSettingsInput } from './invoice-content'
 import { customerEvidenceMatches } from './customer-search'
 import { billingCurrency } from './currency'
-import { US_STATES } from './business'
+import { business, US_STATES } from './business'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const EXTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/
@@ -65,7 +65,7 @@ export async function createCustomer(env: Bindings, actor: Actor, input: Input) 
   const language = languageInput(input.text('language', { max: 35, optional: true }))
   insist(!await one(env, 'SELECT 1 FROM nc_customers WHERE external_id = ?', externalId), 'external_id_in_use', 409)
   const settings = invoiceSettingsInput(input)
-  const currency = billingCurrency(input.text('currency', { max: 3, optional: true }))
+  const currency = billingCurrency(input.text('currency', { max: 3, optional: true }), (await business(env))?.currency)
   const id = newId()
   await commit(env, [stmt(env, "INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, language, currency, invoice_settings_json, tax_destination_state, origin, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?)",
     id, externalId, name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', language, currency, settings, taxDestinationState(input), newId(), now(), now())],
