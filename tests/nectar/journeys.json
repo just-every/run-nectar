@@ -376,10 +376,6 @@
       [
         "api-platform",
         "apiPlatformFlow"
-      ],
-      [
-        "sdk-typescript",
-        "sdkTypescriptFlow"
       ]
     ]
   },
@@ -438,24 +434,6 @@
     ]
   },
   {
-    "name": "processorCashFlow",
-    "steps": [
-      [
-        "processor-cash",
-        "processorCashFlow"
-      ]
-    ]
-  },
-  {
-    "name": "processorCashImportedFlow",
-    "steps": [
-      [
-        "processor-cash-imported",
-        "processorCashImportedFlow"
-      ]
-    ]
-  },
-  {
     "name": "numberingEntitiesFlow",
     "steps": [
       [
@@ -492,15 +470,6 @@
       [
         "invoice-refund-preview",
         "invoiceRefundPreviewFlow"
-      ]
-    ]
-  },
-  {
-    "name": "invoiceAutomationFlow",
-    "steps": [
-      [
-        "invoice-content",
-        "invoiceAutomationFlow"
       ]
     ]
   },

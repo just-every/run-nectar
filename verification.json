@@ -16,7 +16,6 @@
         "node tests/nectar/payment-retries-browser.mjs churn",
         "node tests/nectar/dunning-browser.mjs",
         "node tests/nectar/dunning-browser.mjs custody",
-        "node tests/nectar/processor-journey.mjs",
         "node tests/nectar/normalized-browser.mjs",
         "node tests/nectar/sanity.mjs paymentRetriesFlow dunning-sequences portalSessionsFlow planChangesFlow financialReportsFlow metricsFlow contractSetup upcomingFlow assuranceScheduleFlow invoiceContentFlow card-lifecycle enterprise-identity"
       ]
@@ -45,19 +44,13 @@
       "browser": true,
       "hosted": false,
       "commands": [
-        "node tests/nectar/processor-events.mjs",
-        "node tests/nectar/processor-cash.mjs",
-        "node tests/nectar/processor-cash-imported.mjs",
         "node tests/nectar/processor-events-browser.mjs",
         "node tests/nectar/processor-events-browser.mjs cash",
         "node tests/nectar/processor-events-browser.mjs imported",
         "node tests/nectar/invoice-void-browser.mjs",
         "node tests/nectar/invoice-void-browser.mjs refunds",
         "node tests/nectar/plan-changes-browser.mjs",
-        "node tests/nectar/flows.mjs --core-only",
-        "node tests/nectar/flows.mjs --audit-only",
-        "node tests/runtime.mjs",
-        "node tests/nectar/sanity.mjs intervalsFlow cadencesFlow promotionsFlow retentionFlow commitments portalPrepaidFlow invoiceAutomationFlow invoiceRefundPreviewFlow periodCloseFlow mfaFlow"
+        "node tests/nectar/sanity.mjs intervalsFlow cadencesFlow promotionsFlow retentionFlow commitments portalPrepaidFlow invoiceRefundPreviewFlow periodCloseFlow mfaFlow"
       ]
     },
     {
@@ -89,7 +82,7 @@
       "name": "sanity-4",
       "browser": false,
       "commands": [
-        "node tests/nectar/sanity.mjs prepaidRefundFlow erasureFlow customerSearchFlow priceMigrations processorCashFlow apiPlatformFlow nativeCollectionFlow cardExpiryNoticesFlow revenueFlow webhooks reconciliationFlow usageReplayFlow"
+        "node tests/nectar/sanity.mjs prepaidRefundFlow erasureFlow customerSearchFlow priceMigrations apiPlatformFlow nativeCollectionFlow cardExpiryNoticesFlow revenueFlow webhooks reconciliationFlow usageReplayFlow"
       ],
       "hosted": false
     },
@@ -100,11 +93,9 @@
         "node tests/nectar/public-door-journey.mjs",
         "node tests/nectar/currency-browser.mjs --regional-setup",
         "node tests/nectar/mfa-passkey.mjs",
-        "node tests/nectar/sanity.mjs entitlementQuotasFlow entitlementVisibilityFlow moveHistoryFlow assuranceDetectorsFlow paymentLinksFlow creditCorrectionFlow processorCashImportedFlow prepaidTopupFlow numberingEntitiesFlow lifecycleFlow",
-        "node tests/nectar/public-door-journey.mjs --browser clause-browser native-collection",
-        "node tests/nectar/public-door-journey.mjs --browser payment-retries-browser",
-        "node tests/nectar/public-door-journey.mjs --browser payment-retries-browser churn",
-        "node tests/nectar/clause-browser.mjs native-collection"
+        "node tests/nectar/sanity.mjs entitlementQuotasFlow entitlementVisibilityFlow moveHistoryFlow assuranceDetectorsFlow paymentLinksFlow creditCorrectionFlow prepaidTopupFlow numberingEntitiesFlow lifecycleFlow",
+        "node tests/nectar/clause-browser.mjs native-collection",
+        "node tests/nectar/clause-browser.mjs transfer-instructions"
       ],
       "hosted": false
     },
@@ -146,7 +137,8 @@
       "browser": true,
       "hosted": false,
       "commands": [
-        "NECTAR_VERIFY_SHARDS=4 NECTAR_VERIFY_CORE_SHARD=2 NECTAR_VERIFY_SHARD=2 node tests/nectar/flows.mjs"
+        "NECTAR_VERIFY_SHARDS=4 NECTAR_VERIFY_CORE_SHARD=2 NECTAR_VERIFY_SHARD=2 node tests/nectar/flows.mjs",
+        "node tests/nectar/test-mode-browser.mjs"
       ]
     },
     {
@@ -156,7 +148,6 @@
       "commands": [
         "NECTAR_VERIFY_SHARDS=4 NECTAR_VERIFY_CORE_SHARD=2 NECTAR_VERIFY_SHARD=3 node tests/nectar/flows.mjs",
         "node tests/nectar/clause-browser.mjs move-investigations",
-        "node tests/nectar/clause-browser.mjs native-collection",
         "node tests/nectar/subscription-states-browser.mjs",
         "node tests/nectar/mobile-customer.mjs"
       ]
@@ -249,14 +240,6 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/portal-prepaid-browser.mjs"
-      ]
-    },
-    {
-      "name": "focused-passkey",
-      "browser": true,
-      "hosted": false,
-      "commands": [
-        "node tests/nectar/mfa-passkey.mjs"
       ]
     },
     {

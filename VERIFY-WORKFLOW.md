@@ -7,7 +7,7 @@ preserving product checks, package pins and the stable `verify` aggregate.
 
 | Entry | Coverage |
 | --- | --- |
-| Branch push, pull request, Verify dispatch | Push shards, unless qualified reuse or light coverage applies |
+| Branch push, Verify dispatch | Push shards, unless qualified reuse or light coverage applies |
 | Monday and Thursday schedule | Nightly shards only |
 | Release tag beginning with `v` | Every push and nightly shard, always |
 | Nightly journeys dispatch | Every push and nightly shard |
@@ -16,10 +16,10 @@ To include the Stripe history sandbox on a manual Nightly acceptance run,
 enable `stripe_sandbox` and supply the repository's `STRIPE_US_TEST_SECRET_KEY`
 GitHub Actions secret. Scheduled and release-tag acceptance run without this key.
 
-Verify retains unrestricted branch pushes and pull requests. Main's concurrency
-key contains its run ID, so main runs cannot replace one another. Other refs
-cancel superseded runs. Event names separate PR planning from its branch push
-producer and separate scheduled and manual runs.
+Verify runs automatically on branch pushes. Opening or updating a pull request
+adds no second run. Main's concurrency key contains its run ID, so main runs
+cannot replace one another. Other refs cancel superseded runs. Event names
+separate push, scheduled and manual runs.
 
 The workflows use Ubuntu 24.04. Keep that image and the edition's exact Node,
 pnpm and frozen lockfile pins. The final aggregate requires successful planning
@@ -33,6 +33,14 @@ The verification manifest has `push` and `nightly` arrays. Each shard has a uniq
 `name`, boolean `browser` and `hosted` fields, and nonempty shell `commands`.
 Exactly one push shard must be hosted. That shard retains RER's hosted-output
 and hydration checks; every other shard uses the app verification path.
+
+Verify checks the 200-case cap in `test-budget.json` before selecting shards.
+The count includes scheduled runs of each case across both tiers and the
+optional Stripe sandbox. The flows and sanity runners count each named case
+they select, including the separate French-language journeys started by sanity.
+Standalone journey scripts count once per invocation. Use
+`node scripts/test-budget.mjs --count` to update the recorded total after
+changing the suite.
 
 Inspect selections from a delivered checkout:
 
@@ -61,14 +69,6 @@ Light and reused runs do not produce it. Tags cannot produce it. Reuse requires
 that proof, successful planning, every required push shard and the successful
 aggregate from the latest attempt. A green aggregate with skipped tests alone
 proves nothing. Skipped optional jobs are permitted; required jobs must succeed.
-
-A same-repository PR waits for its head branch's producer for a bounded period
-within the existing planning deadline. Missing or inaccessible evidence, lookup
-errors, a failed or cancelled producer, or an expired wait selects full coverage.
-Fork PRs run fully. The API run identity, PR head SHA and runner's tested merge
-SHA are handled separately. Both commits must be identifiable and have equal
-Git trees before head-push evidence can replace integration testing. A different
-or ambiguous merge tree runs fully.
 
 A child with one direct parent can reuse that parent's newest full push proof
 only when their Git trees match. The planner never searches earlier ancestors.
