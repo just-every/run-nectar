@@ -976,6 +976,10 @@
       "sha256": "0c08651f56c43cb80b25bae7b589537434d39d4d8d1e2e81a3e4061afd7eccb9",
       "executable": false
     },
+    "migrations/core/0140_pantry_tax_mapping.sql": {
+      "sha256": "178b8cbef4bb125033e8e40bb79f1aadc4e91c3975087ac1a297da92ddcd793f",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
