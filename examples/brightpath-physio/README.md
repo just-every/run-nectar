@@ -1,8 +1,8 @@
 # Brightpath Physio
 
-Brightpath is an invented Leeds physiotherapy group with 30 practitioners across
-four clinics: City Centre (10), Headingley (8), Chapel Allerton (7) and Roundhay
-(5). It bills employers monthly for contracted physiotherapy services. Its finance
+Brightpath is an invented Leeds physiotherapy group with 30 practitioners.
+They work across City Centre (10), Headingley (8), Chapel Allerton (7) and
+Roundhay (5). The group bills employers monthly for contracted physiotherapy services. Its finance
 team assigns every employer account to the clinic responsible for invoice queries.
 The examples use employer billing records. Keep patient and treatment records in
 the clinic's clinical system.

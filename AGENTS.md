@@ -12,6 +12,9 @@ rer dev
 - It installs and sets up a fresh checkout by itself and prints progress; a
   first launch can take several minutes. Give the shell tool at least 10
   minutes. If the tool times out, run the same `rer dev` again: it resumes.
+- If a Linux container fails with `Your application is running locally failed
+  (Error).` after the owner is claimed, use the process-reaping init launch
+  in [README.md](README.md#run-it-locally).
 - Never run install, setup, reset or deploy for this, and never ask for an
   email, port, password or answers file.
 - Give the owner the `RER_READY` address and the `RER_OPEN` link, and ask
@@ -146,5 +149,5 @@ Native-session/runtime evidence: https://github.com/runeditrun/base/tree/79f61fa
 CONTRACT.md is the acceptance and status source. After changing it, run
 `node scripts/contract-docs.mjs write` and `node scripts/contract-docs.mjs check`.
 Commit the generated ACCEPTANCE.md and docs/CLAIMS.md with the source.
-Regenerate the edition source lock last with
+Stage new source files so the authoring tool includes them. Regenerate the edition source lock last with
 `node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock`, then run its `check`.

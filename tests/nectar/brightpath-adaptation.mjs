@@ -64,13 +64,20 @@ async function brightpathAdaptation(h, owner) {
   await api('portal.configure', { ...profile.portal, hosts: [h.origin], parents: [] })
   const session = await api('portal.session.issue', { customer, audience: 'hosted', origin: h.origin })
   const query = new URLSearchParams({ session: session.token })
-  const portal = await h.page(`/portal/invoices/${invoice.id}?${query}`)
+  const portalResponse = await h.raw(`/portal/invoices/${invoice.id}?${query}`)
+  assert.equal(portalResponse.status, 200, 'customer invoice opens in the portal')
+  const portal = await portalResponse.text()
   assert.ok(portal.includes(`<p class="merchant">${branding.name}</p>`))
   assert.ok(portal.includes(profile.business.invoice_branding.footer))
   assert.ok(!portal.includes('Headingley'), 'operator metadata stays out of the customer portal')
+
+  const theme = await h.raw(`/portal/theme.css?${query}`)
+  assert.equal(theme.status, 200, 'portal accent is available to the customer')
+  assert.ok((await theme.text()).includes(`--accent:${branding.primaryColor}`))
   query.set('invoice', invoice.id)
-  const css = await h.page(`/portal/theme.css?${query}`)
-  assert.ok(css.includes(`--accent:${branding.primaryColor}`))
+  const invoiceTheme = await h.raw(`/portal/theme.css?${query}`)
+  assert.equal(invoiceTheme.status, 200, 'issued invoice accent is available to the customer')
+  assert.ok((await invoiceTheme.text()).includes(`--accent:${branding.primaryColor}`))
 }
 
 await runIsolated('brightpath-adaptation', 'brightpathAdaptation', async () => ({

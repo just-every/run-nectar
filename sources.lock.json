@@ -184,6 +184,10 @@
       "sha256": "b49238d28748e8e3117eb56cbc63e0d8ee466d06f817b685dc158ef746ad54a2",
       "executable": false
     },
+    "ADAPTING.md": {
+      "sha256": "ef6c871d4abf48dff9c900b54e0f1a3766fc6522a1310efb23eb61cb66e93526",
+      "executable": false
+    },
     "agent-surface.json": {
       "sha256": "f013cb6369fe759f68533b6633c19b43bdb3bcc2de0807155f9cd7fe0398cd8b",
       "executable": false
@@ -193,7 +197,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "92126db76f48f2e1cbfb511b10f43a12bb3d995d45b8a9462d12df5db467d101",
+      "sha256": "1cfff7ed413bdc9d40b3a849d40a9f153e1c3208ee2304b13fe8c45748ffe53f",
       "executable": false
     },
     "API.md": {
@@ -314,6 +318,18 @@
     },
     "edition.json": {
       "sha256": "edb54c2cc3557a879e43cdbe1206a13a97e497d710126baf328235b65e3ccb36",
+      "executable": false
+    },
+    "examples/brightpath-physio/branding.json": {
+      "sha256": "4475a8f9823c4aee71fdf3a935ee7c88692a7c71119dc87900f7d1a423bb06ab",
+      "executable": false
+    },
+    "examples/brightpath-physio/profile.json": {
+      "sha256": "370ed4635ae03df4b21d3de88dd23952046696ef7937006ac63562a0af3d5770",
+      "executable": false
+    },
+    "examples/brightpath-physio/README.md": {
+      "sha256": "880db9f875583625a712390efcdc87e0ee5a2d6feddc56f5b07e33a2f0f671de",
       "executable": false
     },
     "examples/portal/app.mjs": {
@@ -1125,7 +1141,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "b6b51a74465d03976880383fa3892bf92380c4f57c4833eafaab9a6479a7406e",
+      "sha256": "095008a711ef21f2785d16a5772193496dbb58e522a126ddfabc42fee61998cb",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4588,6 +4604,10 @@
       "sha256": "4a6832b7ec51413458ad364501f05c55cd3ec753a90c02feaaf10c21c633f4d0",
       "executable": false
     },
+    "src/nectar/customer-fields.ts": {
+      "sha256": "99c5c3c72408538b690540db3cef4bbab576fcb8f49e7d1ccc16cb42654d4ad2",
+      "executable": false
+    },
     "src/nectar/customer-invoice.ts": {
       "sha256": "08df2da99861ac0e4aef68a76340b65dc5f05f4b0c26a88292af3a4518f28210",
       "executable": false
@@ -6434,6 +6454,10 @@
     },
     "tests/nectar/billing-roles.mjs": {
       "sha256": "f5a37b98ea0228aac8cd05ca4e40c0cdb6469c5823090c401e3017c2f69fae4b",
+      "executable": false
+    },
+    "tests/nectar/brightpath-adaptation.mjs": {
+      "sha256": "530d54de58a269d85b381bafef506d53765f46cce6cd0e92d3df87f09cfd711a",
       "executable": false
     },
     "tests/nectar/cadences.mjs": {

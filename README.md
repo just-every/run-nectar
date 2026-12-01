@@ -80,6 +80,19 @@ export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$PATH"
 rer dev
 ```
 
+On Linux containers without a process-reaping init, setup can claim the owner
+and then stop with `Your application is running locally failed (Error).`
+Run the same launch under a subreaper to let it finish cleaning up its
+temporary Worker. Use `docker-init` in Codex Cloud images that include it,
+or use `tini` with the same flags:
+
+```sh
+docker-init -s -- rer dev --foreground
+```
+
+The retry uses the saved owner, data and port. The foreground keeps the init
+wrapper active for the lifetime of the dev server.
+
 After `RER_READY`, `dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`.
 Open that URL on this computer: the app opens signed in as the owner and
 finishes first-run setup at `/setup`. Treat the line as a credential.
