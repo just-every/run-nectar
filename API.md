@@ -32,9 +32,11 @@ Customer detail, child accounts and customer exports project invoice facts only 
 
 | Action | Who | Body |
 | --- | --- | --- |
-| `business.configure` | owner | `legal_name`, `timezone`, `invoice_prefix`, `payment_terms_days`, optional `address`, `address_country` (AU or US), `address_region`, `billing_email`, `currency`, `revision` when editing |
+| `business.configure` | owner | `legal_name`, `timezone`, `invoice_prefix`, `payment_terms_days`, optional `address`, `address_country` (AU or US), `address_region`, `billing_email`, `currency`, `customer_category_label`, `revision` when editing |
 | `tax.declare`, `tax.review` | owner | `tax_jurisdiction` (US state code or `AU`), `tax_mode` (`no_tax`, US `flat_rate`, or Australian `gst`), `tax_rate`, `tax_note`; review takes `revision` |
-| `customer.create`, `customer.update`, `contact.add` | owner, finance | `external_id`, `name`, `billing_email`, `address`, `tax_exempt`, `tax_exempt_ref`, optional `language` (PORT-006: a complete translation file's tag, `en` or `es-US` today; default `en`, omitted on update keeps it; anything else is `unsupported_language`); update adds `customer`, `revision` |
+| `customer.create` | owner, finance | `external_id`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `language`, `currency`, `customer_category` |
+| `customer.update` | owner, finance | `customer`, `revision`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `language`, `currency` |
+| `contact.add` | owner, finance | `customer`, `name`, `email`, optional `role` |
 | `exemption.claim` | owner, finance | `customer`, `state`; records a claim while its document is missing |
 | `certificate.collect` | owner, finance | `customer`, `state`, `reference`, `valid_from`, `expires_on` (inclusive), `file` (PDF/PNG/JPEG, max 500 KB) |
 | `certificate.review` | a person with approval | `certificate`, `decision` (`validated`, `rejected`), `review_note`; a decision is permanent |
@@ -281,6 +283,21 @@ The originating write queues each event/member pair atomically. Delivery claims 
 `GET objects/{kind}?metadata_key=...&metadata_value=...` lists records whose latest map contains that exact key and string value. The same filter works on `/app/exports/objects/{kind}.csv`; all six kinds have this CSV. Customer/catalog/payment lists and existing customer/subscription/invoice CSVs also support the filter, and original API records project metadata plus metadata_revision. `GET customers?search=...` searches current values on customer-owned record kinds and subscribed prices, as well as customer name/id/email, by case-insensitive substring. Search never uses superseded metadata. The customer screen exposes that search; record screens and Exports link to metadata editors and the collection browser.
 
 The portable installation archive retains every metadata revision. DEV-003 inherits SDK parity and DEV-001 inherits event-time metadata copies in invoice.paid and other relevant payloads before those capabilities ship.
+
+Customer `language` is the tag of a complete translation file (`en` or
+`es-US` today). Create defaults to `en`. Update keeps the saved language when
+the field is omitted. Unsupported tags return `unsupported_language`.
+
+Set `customer_category_label` (up to 60 characters) in `business.configure` to
+expose a customer category. Use `customer_category_edit: true` with an empty
+label to hide it. While enabled, `customer.create` accepts `customer_category`
+(up to 120 characters, trimmed) and saves it in metadata revision 1 in the
+same transaction. A blank or omitted category leaves metadata at revision 0.
+Change a saved category with `metadata.write`, preserving other keys in the
+replacement map. Use `customers?search=...` for a substring or
+`customers?metadata_key=customer_category&metadata_value=...` for an exact
+match. Both the search and exact parameters also filter
+`/app/exports/customers.csv`.
 
 SUB-003 lifecycle dates use the business timezone and [start, end) intervals. Subscription detail includes append-only `lifecycle`, derived `intervals` and current `lifecyclePolicy`; the subscription CSV includes `lifecycle_json`. Pause bills neither paused service nor paused usage; earlier unbilled usage/fees and contract credits are deferred to resumed service. Cancellation of current in-arrears plans shows full recurring charges less a signed `cancellation_credit` computed from exact earned lines, including discounts; tax uses those signed lines. The existing credit threshold requires another person to approve and issue an invoice above the limit. The saved calculation includes the policy revision, so policy changes invalidate approval. No-credit policy retains the final recurring period, while a later reactivation month only bills active days. Dates touching issued periods are refused. Policy edits use the existing two-person or explicit sole-owner confirmation journal. Future advance-billed cancellations, customer balances and processor refunds remain CAT-001/INV-005/INV-006/PAY-007 obligations.
 

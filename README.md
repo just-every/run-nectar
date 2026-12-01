@@ -11,6 +11,7 @@ anything for you.
 - Guides for the owner and the finance team: [docs/](docs/overview.md), published on the run site at `/docs`
 - What it does and what it will not do: [CONTRACT.md](CONTRACT.md)
 - What is proven and how: [ACCEPTANCE.md](ACCEPTANCE.md)
+- [Adapt Nectar to your business](ADAPTING.md) with the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 - The JSON API and agent credentials: [API.md](API.md)
 - Moving in from Stripe Billing or Chargebee: [IMPORTING.md](IMPORTING.md)
 - The project site: [run-nectar.com](https://run-nectar.com)
@@ -39,6 +40,10 @@ prints `RER_READY` and a sign-in link. To install for a real owner, run `npx -y 
 rer setup --owner-email you@example.com
 rer dev
 ```
+
+If this shell cannot find the launcher after installation, run
+`export PATH="$HOME/.local/bin:$PATH"`. If RER cannot download a pinned
+runtime in a managed container, see [runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download).
 
 Commands that run project work select the exact Node version declared by the
 project. They use an exact matching installed runtime or a checksum-verified
@@ -87,22 +92,22 @@ compatible repeated invocation reuses the server and exits. Stop `dev` with
 
 ```sh
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
 rer describe
 ```
 
-`verify` ends by loading each public page of the production build in Chromium to
-prove its sections hydrate as separate units (`src/base/hydration/README.md`); run
-`pnpm exec playwright install chromium` once on a new machine.
+`rer verify` runs the suites listed in `verification.json`, including browser
+journeys and restore tests. Use an unconfigured, disposable checkout of the
+revision you want to test. Run `rer install` and `rer build` there before
+`rer verify`. RER provisions Chromium for verification. For a quick local pass, run
+`rer check --profile first-party` and `rer run typecheck`.
+If a managed shell picks up a different Playwright installation, follow
+[browser recovery](RUN-LOCALLY.md#recover-the-pinned-test-browser).
 
-Reset is destructive local cleanup. Import requires an empty destination and
-explicit confirmation. Use `rer describe` to inspect the
-checkout's actual commands and flags. The maintained pins are Node 22.20.0 and
-pnpm 10.12.4. Read `RUN-LOCALLY.md` for data custody, deploy requirements and
-remote-transfer support.
+Use `rer describe` to inspect the checkout's actual commands and flags. The
+maintained pins are Node 22.20.0 and pnpm 10.12.4. See
+[Backup and restore](docs/backup-and-restore.md) for the export, reset and
+restore order. Read [Run it locally](RUN-LOCALLY.md) for data custody,
+deployment and remote-transfer support.
 
 ## How it is built
 
@@ -112,17 +117,19 @@ move-in (`src/modules/import-kit`). Nectar's own code is in `src/nectar`:
 domain modules (rating, bill runs, receivables, collections, proposals,
 move-in), the doors (`http.ts`, `actions.ts`, `views.ts`, `doors.ts`) and
 script-free server-rendered screens (`ui/`, styled by `public/nectar.css` on
-the tokens in `public/fonts/fonts.css`). The schema is `migrations/core/0014_nectar.sql`.
+the tokens in `public/fonts/fonts.css`). The schema starts in
+`migrations/core/0014_nectar.sql` and evolves through the later migrations in
+the same directory.
 
-`rer verify` builds, typechecks and runs the Worker checks and every
-acceptance flow (`tests/nectar/flows.mjs`). The browser journey and restore
-round trip (`tests/nectar/journey.mjs`) run from a disposable fresh clone:
-`NECTAR_TEST_CHECKOUT=1 pnpm run test:journey`.
+The browser journey and restore round trip (`tests/nectar/journey.mjs`) run
+from a disposable fresh clone. After installing its locked dependencies, run
+`NECTAR_TEST_CHECKOUT=1 rer run test:journey`.
 
 Local durable data lives in `.wrangler/state`; private settings default to
-`.dev.vars` with mode 0600. `rer export` writes the complete installation
-(every Nectar record, approval, calculation and the audit trail) and excludes
-sign-in sessions, the outbox and private settings. `deploy --dry-run` builds
+`.dev.vars` with mode 0600. `rer export` writes durable billing data, settings and
+calculation evidence. Back up private configuration and source separately. See
+[Backup and restore](docs/backup-and-restore.md) for the archive boundaries.
+`deploy --dry-run` builds
 and validates without provider requests; real deployment needs the owner's
 Cloudflare account and a real mail provider, and local checks do not establish
 hosted acceptance. See `OPERATIONS.md`, `SEED-COMMAND-CONTRACT.md` and

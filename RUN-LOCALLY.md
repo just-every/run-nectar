@@ -13,7 +13,7 @@ curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev <owner/repo>
 Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -y @runeditrun/rer dev <owner/repo>` does the same.
 
 For example, use
-`curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-inkwell`.
+`curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-nectar`.
 It clones the seed into `./<repo>`, installs its dependencies, sets up a local
 owner and starts the app. The clone has every commit and release tag (file
 contents arrive as a checkout needs them), so `git checkout <tag>` adopts an
@@ -206,7 +206,9 @@ after the application health check. With dev identity it then prints
 checkout's dev key in its fragment: opening it signs the browser in through a
 real dev session, and the key is removed from the address bar and kept only as a
 host-only cookie. Treat that line as a credential and open it only on this
-computer. The app name and browser title identify Dev mode.
+computer. The human-readable launch summary also contains the link. For
+transcripts that need only the listener addresses, capture `RER_READY` and
+`RER_SITE` by name. The app name and browser title identify Dev mode.
 `rer dev --as PERSONA` starts as
 another persona or `signed-out`. Legacy `rer dev --login` uses the same automatic
 sign-in. Captured email and its browser UI have been retired.
@@ -372,6 +374,57 @@ The first-party command profile is optional for independently authored
 projects. They may keep their own runtime, tools, installer, commands and
 provider choices. RER executes only their declared operations and does not
 impose Base pins, aliases or state layout.
+
+## Recover a pinned runtime download
+
+Some managed containers can reach their configured npm registry but cannot
+fetch the official Node archive or pnpm through RER's downloader. If `rer dev`
+reports either failure, install the exact pins in user-owned directories and
+put them on PATH for the current shell. Check `.node-version` and
+`package.json` if the pins have changed since this example.
+
+```sh
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4 &&
+  npm install --prefix "$HOME/.rer/node/npm-22.20.0" --no-save node@22.20.0 &&
+  export PATH="$HOME/.rer/node/npm-22.20.0/node_modules/.bin:$HOME/.local/bin:$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$PATH"
+rer dev
+```
+
+Run the same `export PATH=…` in a new shell before another RER command. The
+outer `dev` launch and the checkout's pinned setup process both see the same
+versions this way, and a partially completed launch can resume.
+
+### Recover on Linux when the container leaves zombies
+
+If setup reaches “Your application is running locally” and then exits with
+that same step marked failed, check the container's process reaping with
+`ps -p 1 -o comm=` and `ps -eo stat,ppid,comm`. In containers where PID 1
+leaves orphaned Worker processes in state `Z`, retry with a child-process
+reaper. This keeps the app's normal process-ownership and cleanup checks in
+place.
+
+```sh
+python3 scripts/with-linux-reaper.py rer dev --foreground
+```
+
+Use the same prefix for `rer setup` if you are entering owner or branding
+answers. Keep the dev process in the foreground so the reaper stays alive for
+the server's lifetime. An existing Linux init wrapper such as `tini -s --`
+can also supply the reaper.
+
+### Recover the pinned test browser
+
+If verification reports a missing Chromium executable after RER has already
+downloaded Chromium, check whether the shell sets `NODE_PATH`. A shared
+Playwright installation on that path can select a different browser revision
+from the checkout's tests. Run verification with that inherited module path
+cleared for the command so RER finds Nectar's locked Playwright.
+
+```sh
+env -u NODE_PATH rer verify
+```
+
+Use the same environment adjustment for browser tests run directly.
 
 ## The front door (opt-in)
 

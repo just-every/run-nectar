@@ -1,0 +1,20 @@
+[
+  {
+    "external_id": "KC-101",
+    "name": "Piko Coffee",
+    "billing_email": "accounts@piko-coffee.example.test",
+    "customer_category": "Central Tue/Fri"
+  },
+  {
+    "external_id": "KC-102",
+    "name": "Tui Corner Cafe",
+    "billing_email": "accounts@tui-corner.example.test",
+    "customer_category": "Central Tue/Fri"
+  },
+  {
+    "external_id": "KC-103",
+    "name": "Harbour Steps Coffee",
+    "billing_email": "accounts@harbour-steps.example.test",
+    "customer_category": "North Shore Wed/Sat"
+  }
+]

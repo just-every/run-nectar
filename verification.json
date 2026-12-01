@@ -439,6 +439,30 @@
       "commands": [
         "node tests/nectar/purse-invoices.mjs"
       ]
+    },
+    {
+      "name": "adapt2-nectar",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/customer-category.mjs"
+      ]
+    },
+    {
+      "name": "payout-archive",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/close-tieout.mjs archive"
+      ]
+    },
+    {
+      "name": "adaptation-recovery",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node scripts/verify-checkout.mjs --smoke"
+      ]
     }
   ]
 }

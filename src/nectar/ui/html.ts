@@ -173,6 +173,7 @@ const ERRORS: Record<string, string> = {
   shadow_not_reconciled: 'no shadow period agrees with the previous biller yet. Reconcile, or confirm that you accept the difference.',
   balances_changed: 'the balances changed since this reminder was drafted. Prepare it again.',
   timezone_fixed_after_first_invoice: 'the billing timezone cannot change once an invoice is issued.',
+  customer_category_disabled: 'the owner must set a customer category label in Business and tax first.',
   mfa_required: 'confirm it’s you with your second factor on Sign-in security first.',
   mfa_enrollment_required: 'enroll a second factor on Sign-in security first.',
   mfa_step_up_required: 'your last check is more than 15 minutes old. Confirm it’s you on Sign-in security, then try again.',

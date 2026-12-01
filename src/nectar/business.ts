@@ -17,6 +17,7 @@ export interface Business {
   invoice_number_width: number; next_invoice_number: number; next_credit_number: number; credit_prefix: string | null; credit_number_width: number; payment_terms_days: number; invoice_fields_json: string
   tax_jurisdiction: string; tax_mode: 'undeclared' | 'no_tax' | 'flat_rate'; tax_rate: string; tax_note: string
   tax_reviewed_by: string | null; tax_reviewed_at: number | null; revision: number; updated_at: number
+  customer_category_label: string
 }
 
 export const ADDRESS_COUNTRIES = { AU: 'Australia', US: 'United States' }
@@ -65,9 +66,12 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
   }
   const brandingJson = JSON.stringify(await brandingInput(input, current?.invoice_branding_json))
   const invoiceFieldsJson = input.has('invoice_fields') ? JSON.stringify(invoiceFields(input.json('invoice_fields'))) : input.flag('invoice_fields_edit') ? JSON.stringify(invoiceFieldInput(input)) : current?.invoice_fields_json ?? '{}'
+  const categoryLabel = input.has('customer_category_label') || input.flag('customer_category_edit')
+    ? input.text('customer_category_label', { max: 60, optional: true })
+    : current?.customer_category_label ?? ''
+  const audit = { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, country, region, currency, timezone, prefix, terms, categoryLabel } }
   if (!current) {
-    await commit(env, [stmt(env, 'INSERT INTO nc_business (singleton, legal_name, address, address_country, address_region, billing_email, currency, timezone, invoice_prefix, credit_prefix, payment_terms_days, invoice_fields_json, invoice_branding_json, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', legalName, address, country, region, email, currency, timezone, prefix, `${prefix}-CN-`, terms, invoiceFieldsJson, brandingJson, now())],
-      { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, country, region, currency, timezone, prefix, terms } })
+    await commit(env, [stmt(env, 'INSERT INTO nc_business (singleton, legal_name, address, address_country, address_region, billing_email, currency, timezone, invoice_prefix, credit_prefix, payment_terms_days, invoice_fields_json, invoice_branding_json, customer_category_label, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', legalName, address, country, region, email, currency, timezone, prefix, `${prefix}-CN-`, terms, invoiceFieldsJson, brandingJson, categoryLabel, now())], audit)
     return await business(env)
   }
   const revision = input.integer('revision', { min: 1, max: 1_000_000 })
@@ -76,8 +80,8 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
   await commit(env, [
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton = 1 AND revision = ?)', current.revision),
     guard(env, 'timezone_fixed_after_first_invoice', "? = (SELECT timezone FROM nc_business) OR NOT EXISTS(SELECT 1 FROM nc_invoices WHERE status = 'issued')", timezone),
-    stmt(env, 'UPDATE nc_business SET legal_name = ?, address = ?, address_country = ?, address_region = ?, billing_email = ?, currency = ?, timezone = ?, invoice_prefix = ?, payment_terms_days = ?, invoice_fields_json = ?, invoice_branding_json = ?, revision = revision + 1, updated_at = ? WHERE singleton = 1', legalName, address, country, region, email, currency, timezone, prefix, terms, invoiceFieldsJson, brandingJson, now()),
-  ], { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, country, region, currency, timezone, prefix, terms } })
+    stmt(env, 'UPDATE nc_business SET legal_name = ?, address = ?, address_country = ?, address_region = ?, billing_email = ?, currency = ?, timezone = ?, invoice_prefix = ?, payment_terms_days = ?, invoice_fields_json = ?, invoice_branding_json = ?, customer_category_label = ?, revision = revision + 1, updated_at = ? WHERE singleton = 1', legalName, address, country, region, email, currency, timezone, prefix, terms, invoiceFieldsJson, brandingJson, categoryLabel, now()),
+  ], audit)
   return await business(env)
 }
 

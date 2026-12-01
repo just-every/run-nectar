@@ -7,7 +7,7 @@ import { disputeHref } from '../invoice-dispute-records'
 import { planChangeSection } from './plan-changes'
 import { balanceSection } from './balance'
 import { clockInstant } from '../clock'
-import { requireBusiness, US_STATES } from '../business'
+import { business, requireBusiness, US_STATES } from '../business'
 import { BILLING_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { trialCollectionSection,trialSection } from './promotions'
@@ -22,7 +22,8 @@ import type { Bindings } from '../../auth.server'
 import { metadataLink } from './metadata'
 import { canRead, can, type Actor } from '../actor'
 import { all, type Row } from '../core'
-import { customers } from '../customers'
+import { CUSTOMER_CATEGORY_KEY, customers } from '../customers'
+import { metadataFilter } from '../metadata-query'
 import { languages } from '../locale'
 import { addDays, formatDate, formatPeriod } from '../dates'
 import { lifecycleSection } from './lifecycle'
@@ -47,13 +48,30 @@ const subscriptionState = (s: Record<string, any>, today: string) => s.billing_m
 
 export async function customersPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await customers(env, actor,url)
-  const defaultCurrency = can(actor, 'records') ? (await requireBusiness(env)).currency : undefined
-  const create = defaultCurrency ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
+  const settings = await business(env)
+  const categoryLabel = settings?.customer_category_label
+  const defaultCurrency = settings?.currency ?? 'USD'
+  const filter = metadataFilter(url)
+  const search = url.searchParams.get('search')?.trim()
+  const criteria = new URLSearchParams()
+  if (search) criteria.set('search', search)
+  if (filter) {
+    criteria.set('metadata_key', filter.key)
+    criteria.set('metadata_value', filter.value)
+  }
+  const filterQuery = criteria.size ? '?' + criteria : ''
+  const create = can(actor, 'records') ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
     ${field('Customer ID', 'external_id', { hint: 'The id your CRM or previous biller uses; usage files refer to customers by it.' })}${field('Name', 'name')}
+    ${categoryLabel ? field(categoryLabel, CUSTOMER_CATEGORY_KEY, { required: false }) : ''}
     ${select('Billing currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),defaultCurrency)}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
     ${taxDestinationSelect(null)}${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
+  const categoryCell = (value: string | undefined) => value
+    ? h`<a href="/app/customers?${new URLSearchParams({ metadata_key: CUSTOMER_CATEGORY_KEY, metadata_value: value })}">${value}</a>`
+    : '—'
   return page('Customers', actor, h`<h1>Customers</h1>
-    <section class="card">${table(['Customer', 'Customer ID', 'Billing email', 'Subscriptions$', 'Source'], rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, r.billing_email || '—', r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar']), { empty: url.searchParams.get('search')?.trim() ? 'No customers match this search.' : 'No customers yet. Add one below, or move in from Stripe under More.', lead: true })}</section>${create}`, { current: '/app/customers', url })
+    <section class="card">${filter ? h`<p>${filter.key === CUSTOMER_CATEGORY_KEY && categoryLabel ? categoryLabel : filter.key}: ${filter.value} · <a href="/app/customers">Clear filter</a></p>` : ''}
+    ${can(actor, 'export') ? h`<p><a href="/app/exports/customers.csv${filterQuery}">${filterQuery ? 'Download filtered customer CSV' : 'Download all customers as CSV'}</a></p>` : ''}
+    ${table(['Customer', 'Customer ID', ...(categoryLabel ? [categoryLabel] : []), 'Billing email', 'Subscriptions$', 'Source'], rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, ...(categoryLabel ? [categoryCell(r.metadata[CUSTOMER_CATEGORY_KEY])] : []), r.billing_email || '—', r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar']), { empty: filterQuery ? 'No customers match this search.' : 'No customers yet. Add one below, or move in from Stripe under More.', lead: true })}</section>${create}`, { current: '/app/customers', url })
 }
 
 export async function customerPage(env: Bindings, actor: Actor, id: string, url: URL) {
@@ -61,6 +79,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
   const cents=(value:number|null|undefined)=>value===null||value===undefined?'—':money(value,c.currency??'USD')
   const invoices = canRead(actor, 'invoices'), payments = invoices && canRead(actor, 'payments')
   if(c.erased_at) return page('Erased customer',actor,h`<h1>Erased customer</h1><section class="card"><p>Personal information has been erased.</p>${invoices?h`<p>Required financial records remain until their retention date.</p><p><a href="/app/erasures">Erasure requests and receipts</a></p><h2>Invoices</h2>${table(['Invoice','Issued','Due','Total','Owed'],c.ledger.invoices.map((i:any)=>[h`<a href="/app/invoices/${i.id}">${i.number}</a>`,formatDate(i.issue_date),formatDate(i.due_date),cents(i.total_cents),cents(i.balance_cents)]))}${c.retainedImportedInvoices?.length?h`<h2>Retained moved invoices</h2>${table(['Invoice','Issued','Due','Total','Remaining at capture'],c.retainedImportedInvoices.map((i:any)=>[i.number,formatDate(i.issue_date),formatDate(i.due_date),cents(i.total_cents),cents(i.remaining_cents)]))}`:''}${payments?h`<h2>Payments</h2>${table(['Reference','Received','Amount','Unallocated'],c.ledger.payments.map((p:any)=>[p.reference,formatDate(p.received_on),cents(p.amount_cents),cents(p.unallocated_cents)]))}`:''}`:''}</section>`,{url,current:'/app/customers'})
+  const categoryLabel = (await business(env))?.customer_category_label
   const today = new Date().toISOString().slice(0, 10)
   const named = await all(env, "SELECT p.id,p.currency, pr.name, p.version, p.kind, p.unit_amount, p.pricing_model, p.nickname,b.interval_unit,b.interval_count,b.billing_timing, m.unit_label FROM nc_prices p JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id LEFT JOIN nc_meters m ON m.id = p.meter_id WHERE p.status = 'active' ORDER BY pr.name, p.version DESC")
   const label = (p: Record<string, any>) => `${p.name}${p.nickname ? ` — ${p.nickname}` : ''} v${p.version}: ${priceRate(p)} · ${intervalLabel(p)}`
@@ -80,6 +99,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
   return page(c.name, actor, h`<p class="crumbs"><a href="/app/customers">Customers</a></p><h1>${c.name}</h1><p>Billing currency: ${c.currency??'USD'}.</p>${canRead(actor,'payments')&&canRead(actor,'invoices')?h`<p><a href="/app/prepaid/refunds?customer=${c.id}">Prepaid refund requests</a></p>`:''}<p>${metadataLink('customer',c.id)}</p>
     <section class="card summary"><dl class="figures">
       <div><dt>Customer ID</dt><dd>${c.external_id}</dd></div><div class="wide"><dt>Billing email</dt><dd>${addresses(c.billing_email || '—')}</dd></div>
+      ${categoryLabel ? h`<div><dt>${categoryLabel}</dt><dd>${c.metadata[CUSTOMER_CATEGORY_KEY] || '—'}</dd></div>` : ''}
       ${invoices?h`<div><dt>${hasHistory?'Nectar invoiced':'Invoiced'}</dt><dd>${cents(ledger.invoicedCents)}</dd></div><div><dt>${hasHistory?'Nectar credited':'Credited'}</dt><dd>${cents(ledger.creditedCents)}</dd></div><div><dt>${hasHistory?'Paid on Nectar invoices':'Paid'}</dt><dd>${cents(ledger.paidCents)}</dd></div>
       <div><dt>${hasHistory?'Owed on Nectar invoices':'Owed now'}</dt><dd>${cents(ledger.balanceCents)}</dd></div>${payments?h`<div><dt>Unallocated payments</dt><dd>${cents(ledger.unallocatedCents)}</dd></div>`:''}`:''}
       <div><dt>Tax</dt><dd>${c.tax_exempt ? `Exempt (${c.tax_exempt_ref})` : 'Taxable'}</dd></div><div><dt>Confirmed tax destination</dt><dd>${c.tax_destination_state ?? 'Unknown'}</dd></div><div><dt>Customer language</dt><dd>${languageName(c.language)}</dd></div></dl>

@@ -23,6 +23,9 @@ rer dev
 Without `rer` on PATH, install it once with `npx -y @runeditrun/rer cli install`
 or the installer script: `curl -fsSL https://runeditrun.com/install.sh | sh`.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
+If a pinned Node or pnpm download fails, follow
+[runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download), then rerun
+`rer dev` from the checkout root.
 
 ## Run it locally
 
@@ -81,26 +84,26 @@ signed in as the owner. No external email is sent. Stop `dev` with
 
 ```sh
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
 rer describe
 ```
 
-Reset removes declared local data and settings. Import requires an empty
-destination and explicit confirmation. Read `RUN-LOCALLY.md` for supported
-flags, private state, deployment inputs and remote limitations.
+Follow [Backup and restore](docs/backup-and-restore.md) for the export, reset
+and restore order. Read `RUN-LOCALLY.md` for supported flags, private state,
+deployment inputs and remote limitations.
 
 `pnpm typecheck` and `rer verify` use checkout-local, gitignored
 `.cache/typecheck.tsbuildinfo`; deleting it forces a full check, while
-`rer build` builds the real Worker and assets.
+`rer build` builds the real Worker and assets. Use an unconfigured, disposable
+checkout for full verification. Install and build there before `rer verify`
+so the archive tests can start from empty local state.
 
 ## Work on this foundation
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Nectar's billing domain and background jobs live in `src/nectar` alongside
+the shared owner/operator auth, D1 and local development mail in `src/base`
+and `src/modules`. Read the product contract before changing a billing rule.
+For installation branding, customer categories, a default workflow and
+upgrading a customised checkout, start with [ADAPTING.md](ADAPTING.md).
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

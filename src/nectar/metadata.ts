@@ -3,9 +3,19 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
 import { all, commit, guard, insist, now, stmt } from './core'
 import type { Input } from './input'
-import { metadataRecord, metadataRecordGuard, type Metadata } from './metadata-records'
+import { metadataRecord, metadataRecordGuard, type Metadata, type MetadataKind } from './metadata-records'
 
 export { metadataFor, withMetadata } from './metadata-records'
+
+/** Prepare a revision and its audit for the caller's atomic write batch. */
+export function prepareMetadataRevision(env: Bindings, actor: Actor, kind: MetadataKind, id: string, revision: number, metadata: Metadata) {
+  const by = actorLabel(actor)
+  return {
+    statement: stmt(env, 'INSERT INTO nc_metadata_revisions (kind,record_id,revision,metadata_json,author_id,author,created_at) VALUES (?,?,?,?,?,?,?)',
+      kind, id, revision, JSON.stringify(metadata), actor.id, by, now()),
+    audit: { actor: by, action: 'metadata.replace', subject: id, detail: { kind, revision, metadata } },
+  }
+}
 
 export async function metadataView(env: Bindings, actor: Actor, kind: string, record: string) {
   const target = await metadataRecord(env, actor, kind, record)
@@ -27,12 +37,12 @@ export async function writeMetadata(env: Bindings, actor: Actor, input: Input) {
   const entries = Object.entries(metadata)
   insist(entries.length <= 50 && entries.every(([, value]) => typeof value === 'string'), 'invalid_metadata')
   // Do not trim, normalize or interpret keys/values, including special JS keys.
-  const json = JSON.stringify(Object.fromEntries(entries)), by = actorLabel(actor), at = now()
+  const replacement = Object.fromEntries(entries) as Metadata
+  const next = prepareMetadataRevision(env, actor, target.kind, target.id, revision + 1, replacement)
   await commit(env, [
     metadataRecordGuard(env, target.kind, target.id),
     guard(env, 'stale', '(SELECT COALESCE(MAX(revision),0) FROM nc_metadata_revisions WHERE kind=? AND record_id=?)=?', target.kind, target.id, revision),
-    stmt(env, 'INSERT INTO nc_metadata_revisions (kind,record_id,revision,metadata_json,author_id,author,created_at) VALUES (?,?,?,?,?,?,?)',
-      target.kind, target.id, revision + 1, json, actor.id, by, at),
-  ], { actor: by, action: 'metadata.replace', subject: target.id, detail: { kind: target.kind, revision: revision + 1, metadata: JSON.parse(json) } })
-  return { ...target, revision: revision + 1, metadata: JSON.parse(json) as Metadata }
+    next.statement,
+  ], next.audit)
+  return { ...target, revision: revision + 1, metadata: replacement }
 }

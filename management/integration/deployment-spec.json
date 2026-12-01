@@ -960,6 +960,18 @@
       "name": "core-0154_purse_invoice_submissions.sql",
       "sha256": "fcffb22095df16e80e64c5dfbb9a77d76933b2609839eb34a615a96f08a33178",
       "sql": "CREATE TABLE nc_purse_invoice_submissions (\n  invoice_id TEXT PRIMARY KEY REFERENCES nc_invoices(id),\n  link_hash TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('pending','received','approved','scheduled','paid')),\n  checked_at INTEGER,\n  revision INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_insert AFTER INSERT ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_update AFTER UPDATE ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_delete AFTER DELETE ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0155_customer_category.sql",
+      "sha256": "54bf83c5c6a13562dcf1934c408fde82c6bb91fd54cc71a61fbaa6c601b51749",
+      "sql": "ALTER TABLE nc_business ADD COLUMN customer_category_label TEXT NOT NULL DEFAULT '';\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0156_customer_category_column_order.sql",
+      "sha256": "c3ff46ef45cefb79f0bbb4f48e6659fd825c702b7e0d8151ef667975d6cb4a1c",
+      "sql": "-- The category and regional billing migrations can already be installed in\n-- either order. Put the category column after the regional columns in both\n-- cases so that backups agree on the nc_business schema.\nDROP TRIGGER nc_privacy_generation_nc_business_update;\nALTER TABLE nc_business RENAME COLUMN customer_category_label TO customer_category_before_merge;\nALTER TABLE nc_business ADD COLUMN customer_category_label TEXT NOT NULL DEFAULT '';\nUPDATE nc_business SET customer_category_label = customer_category_before_merge\n  WHERE customer_category_before_merge <> '';\nALTER TABLE nc_business DROP COLUMN customer_category_before_merge;\nCREATE TRIGGER nc_privacy_generation_nc_business_update AFTER UPDATE ON nc_business\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
