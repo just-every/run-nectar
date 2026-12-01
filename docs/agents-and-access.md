@@ -45,6 +45,15 @@ calls the API, repeat its normal read and try a write with the member's
 session. The write should receive HTTP 403. As owner, use **End access** and
 verify that the old member session can no longer read customer records.
 
+### Restore sign-in after a backup
+
+A `.rer` archive retains Nectar roles and membership history. Fresh setup
+establishes the owner and the restored team's native sign-in identities need
+fresh invitations. In **More → Access**, select **Restore sign-in** beside
+each intended member marked **Sign-in needed**. This keeps their existing
+role. To leave a member without access, use **End access** instead. Ask each
+reinstated member to sign in and verify their access.
+
 ## Multi-factor sign-in
 
 Under **More → Access → Multi-factor sign-in**, the owner requires a second

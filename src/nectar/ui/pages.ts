@@ -127,7 +127,7 @@ export const pages: Record<string, Page> = {
   usageFile: (env, actor) => usageCsv(env, actor),
   subscriptionsFile: (env, actor,_r,url) => subscriptionsCsv(env, actor,url),
   sso: (env, actor, _r, url) => ssoPage(env, actor, url),
-  access: (env, actor, _r, url) => accessPage(env, actor, url),
+  access: (env, actor, request, url) => accessPage(env, actor, url, request),
   audit: (env, actor, _r, url) => auditPage(env, actor, url),
   security: (env, actor, _r, url) => securityPage(env, actor, url),
   passkeyScript: () => passkeyScript(),
@@ -147,8 +147,8 @@ export const postPages: Record<string, PostPage> = {
   '/app/answers':(env,actor,input,url)=>billingAnswersPage(env,actor,url,input),
   '/app/renewal-link':async(env,actor,input)=>{const result=await issueCancellationLink(env,actor,input);return page('Cancellation link',actor,h`<h1>Cancellation link</h1><section class="card"><p>The previous link is now inactive. Share this private link only with this subscription’s customer. It allows cancellation of the next renewal only.</p><p><a href="${result.cancelUrl}">Open cancellation page</a></p><p><a href="/app/subscriptions/${result.id}#renewals">Back to subscription</a></p></section>`)},
   '/app/import/preview': (env, actor, input, url) => previewPage(env, actor, input, url),
-  '/app/access/credential': async (env, actor, input, url) => {
+  '/app/access/credential': async (env, actor, input, url, request) => {
     const issued = await issueKey(env, actor, input)
-    return accessPage(env, actor, url, issued)
+    return accessPage(env, actor, url, request, issued)
   },
 }

@@ -23,7 +23,7 @@ lists excluded tables and columns. Keep the archive private because it contains
 customer and financial records. Keep your company Git commit and private
 configuration separately.
 
-Sign-in and portal sessions, the local outbox, private settings and live
+Native sign-in identities and sessions, portal sessions, the local outbox, private settings and live
 provider authorizations or webhook destinations are excluded. Plan to sign in
 again, reauthorize integrations as needed, and verify the restored team access
 before returning to work. On a different origin, review the approved portal
@@ -44,13 +44,14 @@ rer dev
 ```
 
 Import refuses a damaged archive or a destination with existing data.
-Compare exports before setup, then confirm a known record and a member's
-read and download access in the running app.
+Compare exports before setup. Once the owner signs in, visit **More → Access**
+and use **Restore sign-in** for intended members. Then confirm a known record
+and the member's read and download access in the running app.
 
 Authenticator-app secrets travel only sealed under `MFA_KEY` (in `.dev.vars`
 locally, a Worker secret when deployed). Keep that key with the archive; a
 restore under another key or none puts members back at enrollment with the
-reason shown; passkeys keep working.
+reason shown. Passkeys still depend on the relying-party host they were enrolled for.
 
 Use the same procedure on another computer, with your adapted source and
 private configuration available there.

@@ -93,6 +93,12 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `credential.issue`, `credential.revoke`, `credential.version` | owner, developer | `name`, `scopes[]` / `key` / `key`, `api_version` |
 | `credit.issue` (support) | support or a custom role with `credits.limited` | `invoice`, `amount`, `reason`; at most the support credit limit set through `credit.policy` `support_limit` (zero until set) |
 
+After a local archive restore, native sign-in must be re-established for
+restored members. An owner can call `access.give` with the saved email, name,
+role and custom role (if any) for an active member without a native operator.
+The action reissues native sign-in and retains the Nectar member ID and role.
+**More → Access → Restore sign-in** uses the same action.
+
 Amounts are decimal text (`"499.00"`, `"0.0004"`); money is answered in integer
 cents (`total_cents`). Errors answer `{ "error": "code", "detail": … }` with
 400 (invalid input), 401, 403, 404 or 409 (a stale, already-decided or

@@ -39,6 +39,8 @@ archive preserves portable data.
    list the files, keep the new upstream behaviour and reapply the company
    intent through settings where possible. Review dependency and generated
    files against the incoming pins and regenerate them with the repo's tools.
+   Stage the resolved source files before regenerating the edition lock. The
+   lock tools and generated contract instructions are listed in [AGENTS.md](AGENTS.md).
    Keep the names and bytes of migrations already applied. Put company schema
    changes in new migrations. If two branches assigned the same name to
    different migrations and both have already run, stop and resolve the
@@ -53,9 +55,9 @@ archive preserves portable data.
    rer dev
    ```
 
-   Check the company name and invoice wording, representative records and
-   totals, searches and downloads, and what a restricted member can read or
-   change. Stop the app and export a new archive from the upgraded version.
+   Compare the company name and invoice wording, representative record IDs,
+   currencies and totals, searches and downloads, and what a restricted member
+   can read or change. Confirm that each expected migration ran. Stop the app and export a new archive from the upgraded version.
    Rehearse restoring that archive separately before switching over.
 
 Some migrations rewrite data. A newer checkout can refuse an older archive

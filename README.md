@@ -14,6 +14,7 @@ anything for you.
 - The JSON API and agent credentials: [API.md](API.md)
 - Moving in from Stripe Billing: [IMPORTING.md](IMPORTING.md)
 - Upgrading your company's adapted checkout: [UPGRADING.md](UPGRADING.md)
+- A company adaptation and rehearsal: [Juniper Legal](examples/juniper-legal/README.md)
 - The project site: [run-nectar.com](https://run-nectar.com)
 - Source code: [just-every/run-nectar](https://github.com/just-every/run-nectar)
 
@@ -115,15 +116,17 @@ move-in), the doors (`http.ts`, `actions.ts`, `views.ts`, `doors.ts`) and
 script-free server-rendered screens (`ui/`, styled by `public/nectar.css` on
 the tokens in `public/fonts/fonts.css`). The schema is `migrations/core/0014_nectar.sql`.
 
-`rer verify` builds, typechecks and runs the Worker checks and every
-acceptance flow (`tests/nectar/flows.mjs`). The browser journey and restore
+Run `rer build` before `rer verify` on a new checkout. The runtime tests
+need the production Worker under `dist/server`. `rer verify` typechecks
+and runs the Worker checks and acceptance flows (`tests/nectar/flows.mjs`). The browser journey and restore
 round trip (`tests/nectar/journey.mjs`) run from a disposable fresh clone:
 `NECTAR_TEST_CHECKOUT=1 pnpm run test:journey`.
 
 Local durable data lives in `.wrangler/state`; private settings default to
-`.dev.vars` with mode 0600. `rer export` writes the complete installation
-(every Nectar record, approval, calculation and the audit trail) and excludes
-sign-in sessions, the outbox and private settings. `deploy --dry-run` builds
+`.dev.vars` with mode 0600. `rer export` writes portable installation data,
+including saved billing records, approval and calculation evidence and the
+audit trail. See the [backup inventory](docs/backup-and-restore.md) for
+what travels and what you need to handle separately. `deploy --dry-run` builds
 and validates without provider requests; real deployment needs the owner's
 Cloudflare account and a real mail provider, and local checks do not establish
 hosted acceptance. See `OPERATIONS.md`, `SEED-COMMAND-CONTRACT.md` and

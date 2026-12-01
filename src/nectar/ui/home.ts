@@ -3,7 +3,7 @@ import { BALANCE_SQL } from '../receivables'
 // Home (the first-run checklist and today's work), More, business and tax
 // settings, access and credentials, and the audit trail.
 import { invoiceBrandingForm, invoiceFieldsForm } from './invoice-content'
-import type { Bindings } from '../../auth.server'
+import { operatorAuth, type Bindings } from '../../auth.server'
 import { agentKeys, customRoles, members } from '../access'
 import { LATEST_VERSION, VERSIONS } from '../api-versions'
 import { canRead, CUSTOM_CAPABILITIES, ROLE_LABELS, ROLE_NAMES, SCOPES, can, type Actor, type Capability } from '../actor'
@@ -100,7 +100,7 @@ const CAPABILITY_LABELS: Partial<Record<Capability, string>> = {
 }
 const capabilityChoices = () => CUSTOM_CAPABILITIES.map(value => ({ value, label: CAPABILITY_LABELS[value] ?? value }))
 
-export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?: { name: string; key: string }) {
+export async function accessPage(env: Bindings, actor: Actor, url: URL, request: Request, issued?: { name: string; key: string }) {
   // A developer manages credentials here; people, roles and sign-in rules stay with the owner (GOV-001).
   const owner = actor.role === 'owner'
   const keys = await agentKeys(env, actor)
@@ -108,10 +108,18 @@ export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?:
   const scopes = [{ value: 'off', label: 'Not required' }, { value: 'roles', label: 'Required for the chosen roles' }, { value: 'all', label: 'Required for everyone (installation-wide)' }]
   const ownerSections = async () => {
     const people = await members(env, actor), roles = await customRoles(env, actor)
+    const nativeEmails = new Set((await operatorAuth(env).listOperators(request)).map(operator => operator.email.toLowerCase()))
     const policy = await mfaPolicy(env), factors = await memberFactors(env)
     const grantable = (['finance', 'accountant', 'collections', 'sales', 'support', 'developer'] as const).map(role => ({ value: role, label: ROLE_LABELS[role] }))
     return h`<section class="card" aria-labelledby="people"><h2 id="people">People</h2>
-    ${table(['Name', 'Email', 'Role', 'Status', 'Second factor', ''], people.map(m => [m.name, m.email, m.custom_role ?? ROLE_NAMES[m.role], tag(m.status === 'active' ? 'Active' : 'Ended'), factors.get(m.id) ? h`${factors.get(m.id)} enrolled ${form('mfa.reset', '/app/access', hidden('member', m.id), 'Reset factor', { secondary: true })}` : 'None', m.role !== 'owner' && m.status === 'active' ? form('access.end', '/app/access', hidden('member', m.id), 'End access', { secondary: true }) : '']))}
+    ${table(['Name', 'Email', 'Role', 'Status', 'Second factor', ''], people.map(m => {
+      const canEnd = m.role !== 'owner' && m.status === 'active'
+      const needsSignIn = canEnd && !nativeEmails.has(m.email)
+      return [m.name, m.email, m.custom_role ?? ROLE_NAMES[m.role], tag(needsSignIn ? 'Sign-in needed' : m.status === 'active' ? 'Active' : 'Ended'),
+        factors.get(m.id) ? h`${factors.get(m.id)} enrolled ${form('mfa.reset', '/app/access', hidden('member', m.id), 'Reset factor', { secondary: true })}` : 'None',
+        canEnd ? h`${needsSignIn ? form('access.give', '/app/access', h`${hidden('email', m.email)}${hidden('name', m.name)}${hidden('role', m.role)}${m.custom_role_id ? hidden('custom_role', m.custom_role_id) : ''}`, 'Restore sign-in', { secondary: true }) : ''}
+        ${form('access.end', '/app/access', hidden('member', m.id), 'End access', { secondary: true })}` : '']
+    }))}
     <p><a href="/app/sso">Enterprise sign-in and provisioning</a></p><h3>Give someone access</h3><p class="hint">Choose Accountant for someone who needs to read and download billing records. After the invitation, ask them to sign in with their own email.</p>${form('access.give', '/app/access', h`${field('Name', 'name')}${field('Email', 'email', { type: 'email' })}${select('Role', 'role', [...grantable, ...(roles.length ? [{ value: 'custom', label: 'Custom role (choose it below)' }] : [])], '', { blank: 'Choose a role' })}${roles.length ? select('Custom role', 'custom_role', roles.map(r => ({ value: r.id, label: r.name })), '', { required: false, blank: '—' }) : ''}`, 'Invite', { layout: 'columns' })}</section>
     <section class="card" aria-labelledby="roles"><h2 id="roles">Custom roles</h2><p class="hint">A custom role holds only the capabilities ticked here. A change applies to every member in the role from their next request, without signing them out. Custom roles never change settings, access, credentials or approvals.</p>
     ${roles.map(r => h`<article><h3>${r.name}</h3>${form('role.update', '/app/access#roles', h`${hidden('role', r.id)}${hidden('revision', r.revision)}${checks('Capabilities', 'capabilities', capabilityChoices(), r.capabilities)}`, `Save ${r.name}`, { secondary: true })}</article>`)}

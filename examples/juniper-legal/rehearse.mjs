@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const [mode, address, checkout = process.cwd(), ...extra] = process.argv.slice(2)
-assert.ok(['populate', 'check', 'set-cad', 'end-access'].includes(mode) && address &&
+assert.ok(['populate', 'check', 'set-cad', 'restore-access', 'end-access'].includes(mode) && address &&
   (extra.length === 0 || extra.length === 1 && extra[0] === '--v0.1.2'),
-'Usage: node examples/juniper-legal/rehearse.mjs populate|check|set-cad|end-access ORIGIN [CHECKOUT] [--v0.1.2]')
+'Usage: node examples/juniper-legal/rehearse.mjs populate|check|set-cad|restore-access|end-access ORIGIN [CHECKOUT] [--v0.1.2]')
 const legacy = extra.includes('--v0.1.2')
 const base = new URL(address)
 assert.ok(base.origin === address && base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname), 'Use a local HTTP origin')
@@ -37,9 +37,8 @@ async function signIn(as) {
 }
 
 const owner = await signIn('owner')
-if (mode === 'populate') {
-  await request('/setup', { cookie: owner, form: 'confirm=yes', status: 303 })
-}
+// A fresh restore needs first-run confirmation again. The setup form is idempotent.
+await request('/setup', { cookie: owner, form: 'confirm=yes', status: 303 })
 const nectar = (cookie, door, body, status) => request(`/api/nectar/${door}`, { cookie, body, status })
 const api = async (door, body, status) => (await nectar(owner, door, body, status)).json()
 const business = await api('business')
@@ -95,6 +94,19 @@ if (mode === 'populate') {
   const portalTheme = await (await request(`/portal/theme.css${new URL(portal.url).search}`)).text()
   assert.ok(portalTheme.toLowerCase().includes(profile.portal.brand_color.toLowerCase()))
   assert.ok(!portalHtml.includes(profile.customerMetadata.engagement_category))
+
+  if (mode === 'restore-access') {
+    const member = (await api('members')).find(person => person.email === profile.accountant.email)
+    assert.equal(member.role, 'accountant')
+    const access = await (await request('/app/access', { cookie: owner })).text()
+    assert.ok(access.includes('Restore sign-in'), 'The owner can see which saved member needs sign-in')
+    assert.equal((await api('access.give', { ...profile.accountant, role: 'finance' }, 409)).error, 'restored_member_details_mismatch')
+    const restored = await api('access.give', profile.accountant)
+    assert.equal(restored.id, member.id)
+    assert.equal(restored.role, member.role)
+    await api('access.give', profile.accountant, 409)
+    console.log('Restored accountant sign-in with the original member ID and role')
+  }
 
   const accountant = await signIn(profile.accountant.email)
   const list = await (await request(`/app/customers?${search}`, { cookie: accountant })).text()

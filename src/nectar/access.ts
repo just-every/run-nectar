@@ -81,9 +81,19 @@ export async function giveAccess(env: Bindings, actor: Actor, input: Input, requ
   insist(role !== 'custom' || custom, 'role_not_found', 404)
   const customId = custom?.id ?? null
   const existing = await one(env, 'SELECT * FROM nc_members WHERE email = ?', email)
-  insist(!existing || existing.status === 'ended', 'already_has_access', 409)
   const auth = operatorAuth(env), operator = await operatorByEmail(env, request, email)
   insist(operator?.role !== 'owner', 'already_has_access', 409)
+  if (existing && existing.status === 'active') {
+    // Portable billing access keeps the member id and role. Native sign-in
+    // identities are reissued by an owner after restore.
+    insist(existing.role !== 'owner' && !operator, 'already_has_access', 409)
+    insist(existing.role === role && existing.custom_role_id === customId && existing.name === name, 'restored_member_details_mismatch', 409)
+    await auth.invite(request, { email, displayName: name, role: 'member', returnTo: '/app' })
+    await commit(env, [
+      guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND name=? AND role=? AND custom_role_id IS ?)", existing.id, name, role, customId),
+    ], { actor: actorLabel(actor), action: 'access.give', subject: existing.id, detail: { email, role, invited: true, restored: true } })
+    return { id: existing.id, email, role, ...(customId ? { custom_role: customId } : {}) }
+  }
   if (!operator) await auth.invite(request, { email, displayName: name, role: 'member', returnTo: '/app' })
   else if (operator.status === 'inactive') await auth.setOperatorStatus(request, operator.id, 'active')
   const id = existing?.id ?? newId()
