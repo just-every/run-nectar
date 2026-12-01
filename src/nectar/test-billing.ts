@@ -120,13 +120,17 @@ export async function executeSandboxBilling(env: Bindings, actor: Actor, custome
   // An interrupted provider write is a read-only reconciliation job. Advancing
   // again never confirms it or creates another intent for that claim.
   if (await one(env, "SELECT 1 FROM nc_sandbox_attempts WHERE customer_id=? AND status IN ('claimed','unconfirmed')", customer)) return { status: 'unconfirmed' }
-  const previews = (await all(env, 'SELECT preview_json FROM nc_sandbox_previews WHERE customer_id=? ORDER BY due_date,window_key', customer)).map(row => JSON.parse(row.preview_json))
-  for (const p of previews) {
+  const previews = await all(env, 'SELECT preview_json FROM nc_sandbox_previews WHERE customer_id=? ORDER BY due_date,window_key', customer)
+  for (const [index, { preview_json }] of previews.entries()) {
+    const p = JSON.parse(preview_json)
     if (await one(env, 'SELECT 1 FROM nc_sandbox_invoices WHERE customer_id=? AND window_key=?', customer, p.key)) continue
     insist(!p.rating.exceptions.length && p.rating.totalCents >= 0 && Number.isSafeInteger(p.rating.totalCents), 'sandbox_invoice_needs_review', 409)
     const id = `sandbox_invoice_${newId()}`, due = zonedStart(p.dueDate, catalog.configuration.timezone)
-    await commit(env, [memberFence(env, actor), stmt(env, "INSERT INTO nc_sandbox_invoices(id,customer_id,window_key,due_at,invoice_json,status) VALUES(?,?,?,?,?,'open')", id, customer, p.key, due, canonical(p)),
-      event(env, customer, `${id}:renewal`, due, previews.indexOf(p) === 0 ? 'active' : 'renewed', { invoice: id, period: p.period }),
+    await commit(env, [memberFence(env, actor),
+      // Privacy erasure may have replaced usage references since this read.
+      guard(env, 'sandbox_preview_changed', 'EXISTS(SELECT 1 FROM nc_sandbox_previews WHERE customer_id=? AND window_key=? AND preview_json=?)', customer, p.key, preview_json),
+      stmt(env, "INSERT INTO nc_sandbox_invoices(id,customer_id,window_key,due_at,invoice_json,status) VALUES(?,?,?,?,?,'open')", id, customer, p.key, due, canonical(p)),
+      event(env, customer, `${id}:renewal`, due, index === 0 ? 'active' : 'renewed', { invoice: id, period: p.period }),
       event(env, customer, `${id}:issue`, due, 'invoice_issued', { invoice: id, totalCents: p.rating.totalCents, period: p.period }),
     ], { actor: actorLabel(actor), action: 'sandbox.invoice.issue', subject: id, detail: { customer, totalCents: p.rating.totalCents } })
   }

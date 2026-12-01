@@ -1092,7 +1092,11 @@ and the existing fresh-factor requirements. It grants no live financial action.
 - `POST /api/nectar/sandbox.usage.record` accepts `customer`, its copied
   `meter` ID, a synthetic `event_id`, decimal `quantity` text and ISO
   `occurred_at` with an explicit offset. An event must belong to a billing period
-  that is still open on the sandbox customer's clock. The same event ID and
+  that is still open on the sandbox customer's clock and can produce a preview
+  within its clock limits. Periods entirely within a trial have no preview.
+  Usage during the trial portion of a billed period is saved at zero charge.
+  A quantity that would make the resulting preview exceed the rating engine's
+  exact amount range is refused before it is recorded. The same event ID and
   values return `duplicate: true` even after the period closes. Different values
   under the same event ID on that customer return a conflict. Event IDs should
   be synthetic identifiers. An event redacted by customer erasure cannot be

@@ -175,10 +175,13 @@ export async function testModeFlow(h, owner, { onState = async () => {}, copyCat
 export async function testModeUsageFlow(h, owner, { onState = async () => {}, copyCatalog, createSecond, advanceSecond, recordUsage } = {}) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   const meter = await api('meter.create', { code: 'sandbox-api-calls', name: 'API calls meter', unit_label: 'calls' })
+  const weeklyMeter = await api('meter.create', { code: 'sandbox-weekly-calls', name: 'Weekly calls meter', unit_label: 'calls' })
   const product = await api('product.create', { code: 'sandbox-graduated', name: 'API calls' })
   const priceFields = { product: product.id, kind: 'unit', meter: meter.id, taxable: false, pricing_model: 'graduated',
     tiers: [{ up_to: '10', unit_amount: '2' }, { up_to: null, unit_amount: '1.25', flat_amount: '0.25' }] }
   const price = await publishPrice(h, owner, priceFields)
+  const weeklyPrice = await publishPrice(h, owner, { ...priceFields, product: (await api('product.create', { code: 'sandbox-weekly', name: 'Weekly calls' })).id,
+    meter: weeklyMeter.id, billing_interval: 'week', tiers: [{ up_to: null, unit_amount: '1000000' }] })
   const live = await api('customer.create', { external_id: 'live-metered', name: 'Live metered customer', billing_email: address(819) })
   const subscription = await api('subscription.create', { customer: live.id, start_date: '2026-09-01', price: [price.id] })
   const eventId = 'calls-001'
@@ -250,6 +253,22 @@ export async function testModeUsageFlow(h, owner, { onState = async () => {}, co
   assert.deepEqual(next.previews[1].rating.consumedEvents, ['calls-next-period'])
   assert.deepEqual(await read(other.id), untouchedOther)
   assert.deepEqual(await liveState(), untouched, 'Live usage and issued invoices are unchanged even when a sandbox event reuses a live ID')
+
+  const weekly = await api('sandbox.customer.create', { ...fields, label: 'Weekly trial', trial_end: '2027-01-12',
+    price: [catalog.prices.find(p => p.sourceId === weeklyPrice.id).id] })
+  const weeklyEvent = { customer: weekly.id, meter: catalog.meters.find(m => m.sourceId === weeklyMeter.id).id, event_id: 'weekly-calls', quantity: '1' }
+  assert.equal((await api('sandbox.usage.record', { ...weeklyEvent, occurred_at: '2027-01-04T12:00:00Z' }, 409)).error, 'sandbox_usage_no_preview')
+  await api('sandbox.usage.record', { ...weeklyEvent, occurred_at: '2027-01-10T12:00:00Z' })
+  const billable = { ...weeklyEvent, occurred_at: '2027-01-13T12:00:00Z' }
+  await api('sandbox.usage.record', { ...billable, event_id: 'weekly-billable', quantity: '50000000' })
+  assert.equal((await api('sandbox.usage.record', { ...billable, event_id: 'weekly-overflow', quantity: '40071993' }, 400)).error, 'sandbox_usage_amount_too_large')
+  const beyondLimit = new Date(Date.parse('2027-01-01T20:00:00Z') + 121 * 7 * 86400000).toISOString()
+  assert.equal((await api('sandbox.usage.record', { ...weeklyEvent, event_id: 'weekly-over-limit', occurred_at: beyondLimit }, 409)).error, 'sandbox_advance_too_many_previews')
+  await api('sandbox.clock.advance', { customer: weekly.id, revision: 1, clock: '2027-01-15T08:00:00Z', confirm: true })
+  const weeklyState = await read(weekly.id)
+  assert.deepEqual(weeklyState.usage.map(event => event.eventId), ['weekly-calls', 'weekly-billable'])
+  assert.equal(weeklyState.previews[0].rating.lines.find(line => line.kind === 'trial_usage').amountCents, 0)
+  assert.equal(weeklyState.previews[0].rating.totalCents, 5_000_000_000_000_000)
 
   const privateId = 'sandbox-erasure-sample'
   const person = await api('customer.create', { external_id: privateId, name: 'Sandbox erasure fixture', billing_email: address(820) })
