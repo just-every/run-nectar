@@ -54,8 +54,9 @@ export async function addNote(env: Bindings, actor: Actor, input: Input) {
   const id = newId(), at = now()
   await commit(env, [
     ...members.map(m => guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND email=? AND status='active')", m.id, m.email)),
-    stmt(env, 'INSERT INTO nc_notes (id,customer_id,kind,record_id,record_label,body,author_id,author,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-      id,target.customerId,kind,record,target.label,body,actor.id,actorLabel(actor),at),
+    stmt(env, 'INSERT INTO nc_notes (id,customer_id,kind,record_id,record_label,body,author_id,author,created_at,dispute_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      id,target.customerId,kind === 'dispute' ? 'invoice' : kind,target.invoiceId ?? record,target.label,body,actor.id,actorLabel(actor),at,
+      kind === 'dispute' ? record : null),
     ...members.map(m => stmt(env, "INSERT INTO nc_note_mentions (note_id,member_id,email,status,updated_at) VALUES (?,?,?,'pending',?)", id,m.id,m.email,at)),
   ], { actor: actorLabel(actor), action: 'note.add', subject: id, detail: { customer: target.customerId, kind, record, mentions: ids } })
   await deliverMentions(env, id, actorLabel(actor), target.href)
@@ -72,10 +73,11 @@ async function deliverMentions(env: Bindings, noteId: string, by: string, href: 
       .bind(now(),noteId,mention.member_id).first()
     if (!claimed) continue
     const member = await one(env, `${MEMBER_SQL} AND m.id=? AND m.email=?`,mention.member_id,mention.email)
-    const erased = note.kind === 'dispute' && await one(env, 'SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NOT NULL', note.customer_id)
+    // Erasure already suppresses these mentions and fences subsequent updates.
+    if (note.dispute_id && await one(env, 'SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NOT NULL', note.customer_id)) continue
     const mail = operatorMail(env)
     let status = 'failed', provider: string | null = null
-    if (erased || (member && !readsRecord(member, note.kind))) status = 'suppressed'
+    if (member && !readsRecord(member, note.kind)) status = 'suppressed'
     else if (member && !(await memberPreferences(env,mention.member_id)).mentions) status = 'suppressed'
     else if (member && mail && env.MAIL_FROM) {
       const link = new URL(href, env.AUTH_ORIGIN).href

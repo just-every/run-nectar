@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium } from '@playwright/test'
+import { file } from './harness.mjs'
 
 async function issueInvoice(h, owner, name, language) {
   const date = '2026-09-01'
@@ -144,8 +145,10 @@ export async function portalDisputesFlow(h, owner) {
   assert.ok(!resolvedPage.includes(internal))
   assert.ok(!(await h.page(portalPath(invoicePath, secondSession), undefined, 404)).includes(outcome))
 
-  const another = await h.raw(portalPath(action), { body: { ...body, line: lines[1].id } })
-  assert.equal(another.status, 200)
+  const duplicateBody = { ...body, line: lines[1].id }
+  const requests = await Promise.all([h.raw(portalPath(action), { body: duplicateBody }), h.raw(portalPath(action), { body: duplicateBody })])
+  assert.deepEqual(requests.map(response => response.status).sort(), [200, 409])
+  const another = requests.find(response => response.ok)
   const { id: closed } = await another.json()
   await h.api('cadence.resolve', finance, { dispute: closed, outcome: 'Closed after reviewing the training receipt.' })
   assert.deepEqual(await balances(), [15000, 0, 15000])
@@ -165,12 +168,23 @@ export async function portalDisputesFlow(h, owner) {
   const { payment } = await h.api('payment.record', finance, { customer: second.customer, amount: '150.00', received_on: '2026-10-02', method: 'bank_transfer', reference: 'AR003-SETTLED' })
   await h.api('payment.allocate', finance, { payment, invoice: settled, amount: '150.00' })
   const settledPath = `/portal/invoices/${settled}`
-  const settledRequest = await h.raw(portalPath(`${settledPath}/disputes`, secondSession), { body: { ...body, line: settledLine } })
+  const settledReason = 'El recibo de capacitación tiene un importe distinto.'
+  const settledOutcome = 'Revisamos el importe y confirmamos el pago.'
+  const settledRequest = await h.raw(portalPath(`${settledPath}/disputes`, secondSession), { body: { ...body, line: settledLine, reason: settledReason } })
   assert.equal(settledRequest.status, 200)
   const { id: settledDispute } = await settledRequest.json()
   await h.api('cadence.dispute.hold', finance, { dispute: settledDispute }, 409)
-  await h.api('cadence.resolve', finance, { dispute: settledDispute, outcome: 'Revisamos el importe y confirmamos el pago.' })
+  await h.api('cadence.resolve', finance, { dispute: settledDispute, outcome: settledOutcome })
   const settledPage = await h.page(portalPath(settledPath, secondSession))
   assert.match(settledPage, /Revisamos el importe y confirmamos el pago/)
   assert.doesNotMatch(settledPage, /Internal-only/)
+  const erasedNote = 'Private dispute note on the settled invoice.'
+  await h.api('note.add', finance, { kind: 'dispute', record: settledDispute, body: erasedNote })
+  const erasure = await h.api('erasure.request', owner, { customer: second.customer })
+  await h.api('erasure.verify', owner, { request: erasure.id, reason: 'Owner verified the dispute customer', evidence: file('identity.txt', 'Synthetic identity evidence', 'text/plain') })
+  await h.api('erasure.approve', owner, { request: erasure.id, confirm: true })
+  await h.page(portalPath(settledPath, secondSession), undefined, 401)
+  await h.api(`notes/dispute/${settledDispute}`, finance, undefined, 404)
+  await h.assertStorageExcludes([settledReason, settledOutcome, erasedNote])
+  assert.match(await h.page(portalPath(invoicePath)), /Resolved/, 'The other customer retains their dispute history')
 }

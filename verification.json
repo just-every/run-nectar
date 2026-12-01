@@ -77,6 +77,14 @@
       ]
     },
     {
+      "name": "dispute-archive",
+      "browser": true,
+      "hosted": false,
+      "commands": [
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/portal-disputes-archive.mjs"
+      ]
+    },
+    {
       "name": "sanity-3",
       "browser": false,
       "commands": [
