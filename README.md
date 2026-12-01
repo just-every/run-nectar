@@ -92,10 +92,6 @@ compatible repeated invocation reuses the server and exits. Stop `dev` with
 
 ```sh
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
 rer describe
 ```
 
@@ -104,11 +100,11 @@ journeys. Run `rer build` first if you have no current production build. RER
 provisions Chromium for verification. For a quick local pass, run
 `rer check --profile first-party` and `rer run typecheck`.
 
-Reset is destructive local cleanup. Import requires an empty destination and
-explicit confirmation. Use `rer describe` to inspect the
-checkout's actual commands and flags. The maintained pins are Node 22.20.0 and
-pnpm 10.12.4. Read `RUN-LOCALLY.md` for data custody, deploy requirements and
-remote-transfer support.
+Use `rer describe` to inspect the checkout's actual commands and flags. The
+maintained pins are Node 22.20.0 and pnpm 10.12.4. See
+[Backup and restore](docs/backup-and-restore.md) for the export, reset and
+restore order. Read [Run it locally](RUN-LOCALLY.md) for data custody,
+deployment and remote-transfer support.
 
 ## How it is built
 

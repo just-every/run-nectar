@@ -84,16 +84,12 @@ signed in as the owner. No external email is sent. Stop `dev` with
 
 ```sh
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
 rer describe
 ```
 
-Reset removes declared local data and settings. Import requires an empty
-destination and explicit confirmation. Read `RUN-LOCALLY.md` for supported
-flags, private state, deployment inputs and remote limitations.
+Follow [Backup and restore](docs/backup-and-restore.md) for the export, reset
+and restore order. Read `RUN-LOCALLY.md` for supported flags, private state,
+deployment inputs and remote limitations.
 
 `pnpm typecheck` and `rer verify` use checkout-local, gitignored
 `.cache/typecheck.tsbuildinfo`; deleting it forces a full check, while

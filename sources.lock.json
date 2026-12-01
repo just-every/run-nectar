@@ -197,7 +197,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "10d4b91f89956c543e16a53f819f8ace5dbe39b90bb26e9f40fed323aec27d4b",
+      "sha256": "962d2150da8564195c88c65ed906d89fae0c8c375b65bcdbc1b09c0a0642ef8d",
       "executable": false
     },
     "API.md": {
@@ -329,7 +329,7 @@
       "executable": false
     },
     "examples/kettle-and-crumb/README.md": {
-      "sha256": "c1d959a572a6ad3c69f5295ae53ae9fec4c55f2543f2f6cb595cf3e5680577d7",
+      "sha256": "4212921cf855546b282b10c74200905e6155b484cf1d3de18c2f57749b66e354",
       "executable": false
     },
     "examples/kettle-and-crumb/setup.answers.json": {
@@ -993,7 +993,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "0f50b59581c9e25e2892974122fe40aa295efcb3db7363e8ac44b317f3932cfe",
+      "sha256": "87fbf3422632aaf1d195aa90063a96b713cd86b2e01d9ab9cb56cf8e090e0875",
       "executable": false
     },
     "package.json": {
@@ -1149,7 +1149,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "43b2483a46ab2d4e5970181acfcc9a62051b113256ec7f0aeb793f398f57e3e1",
+      "sha256": "20ae3a446fb9bdeb4d11427eb15957fbaba3e5c83d2ce6956be7cedddd6e2781",
       "executable": false
     },
     "release-history/0.1.0.json": {

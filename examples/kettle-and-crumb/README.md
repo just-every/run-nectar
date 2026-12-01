@@ -25,6 +25,9 @@ rer setup --answers .rer/local/kettle-and-crumb-answers.json --non-interactive
 rer dev
 ```
 
+If the container lacks the runtime pins or leaves orphaned Workers unreaped,
+follow [runtime recovery](../../RUN-LOCALLY.md#recover-a-pinned-runtime-download).
+
 Open the private sign-in link on the same machine and finish first-run setup.
 In **Business and tax**, enter the fields from [business.json](business.json),
 including **Pacific/Auckland**, the **Delivery run** label, **Payment terms

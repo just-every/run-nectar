@@ -1,4 +1,4 @@
-# Foundation operations
+# Nectar operations
 
 Run all first-party operations from the composed, runnable edition checkout
 with `rer`. To get a runnable checkout, run `npx -y @runeditrun/rer dev just-every/run-nectar` (set up only: `npx -y @runeditrun/rer setup just-every/run-nectar`; without Node: `curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-nectar`). Inside that checkout, `rer dev` alone launches it for review. The detailed flags and effects are in
@@ -18,10 +18,6 @@ opens signed in as the owner and no external email is sent. Stop `dev` with
 
 ```sh
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
 rer describe
 ```
 
@@ -39,14 +35,12 @@ is suppressed. Private settings are
 kept in `.dev.vars` with mode 0600 and are not copied into build output.
 
 Local export creates a private archive with an integrity receipt and explicit
-exclusions. The foundation has no product-domain tables or background jobs; an
-edition's archive contains the supported domain tables and resources that its
-adapter declares. Owner/auth, outbox, bookkeeping, private settings and
-transient runtime state are excluded. Import validates and restores atomically
-into an empty destination; confirmed reset preserves export archives. Run setup
-after restore to establish a fresh owner. Each first-party seed verifies local
-export/import/export equivalence across its supported resources. Remote transfer
-is available only when the adapter declares complete resource coverage.
+exclusions. Nectar's archive includes supported billing records, business
+settings, customer metadata and calculation evidence. A customised checkout
+also needs its source revision and private configuration to recover. Follow
+[Backup and restore](docs/backup-and-restore.md) for the commands and
+[Adapting Nectar](ADAPTING.md#keep-an-adaptation-through-an-upgrade) to rehearse
+an upgrade. Nectar's archive commands work on local data.
 
 Preserve ambiguous state and applied migration history. Never place a remote
 credential, owner secret or local resource ID in source. A schema change needs
