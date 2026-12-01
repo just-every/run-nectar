@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "8987483265bcff5f29ce6deea10c266be8b8edfbca176faea31c6ed8a04c19c8",
+      "sha256": "0856392d92cd1c820be92dd4cbebea793ebadbb49f9749fe506ac7e975dbe43b",
       "executable": false
     },
     "base-copies.json": {
@@ -4821,7 +4821,7 @@
       "executable": false
     },
     "src/nectar/invoice-delivery.ts": {
-      "sha256": "0f88b86847ec1f1e34b7d1f477eadda44b034a6260b806ca98fee97193393f2f",
+      "sha256": "6b08c8b2af0af68bef16af90d411394aadfce4734857fdc17b3564bf0116c14e",
       "executable": false
     },
     "src/nectar/invoice-expansions.ts": {
@@ -5925,7 +5925,7 @@
       "executable": false
     },
     "src/nectar/ui/invoice-delivery.ts": {
-      "sha256": "813a24da8dd0feb885db0ccb1464de02573e15124d744948bdb38587a92beb19",
+      "sha256": "e3ea823cf4d0ca4d9c50acf483b3a0ba160fd9094791c719c2e7360cfbbc7ac4",
       "executable": false
     },
     "src/nectar/ui/invoice-partial-payments.ts": {
@@ -6685,7 +6685,7 @@
       "executable": false
     },
     "tests/nectar/invoice-delivery.mjs": {
-      "sha256": "4b5eba97bb03562e2b7da11dae4a4e701a92badadffff85ad20d6f4bcb2c6688",
+      "sha256": "6e0b1deca414c73629132dba3a9a30cf2ce10d70a17f2160b02fcf89d187f16a",
       "executable": false
     },
     "tests/nectar/invoice-pagination.mjs": {

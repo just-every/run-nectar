@@ -137,8 +137,17 @@ export async function invoiceDeliveryFlow(h, owner) {
   const approval = { notice: resend.id, basis_hash: resend.basis_hash, confirm: 'yes' }
   await h.api('invoice.delivery.approve', finance, { ...approval, basis_hash: 'wrong' }, 409)
   await h.api('invoice.delivery.approve', support, approval, 403)
-  assert.equal((await h.submit('invoice.delivery.approve', finance, approval, back)).searchParams.get('notice'), 'Saved.')
+  const source = await api(`customers/${original}`)
+  await api('customer.update', { customer: original, revision: source.revision, name: source.name, billing_email: correct, language: source.language })
+  assert.equal((await h.api('invoice.delivery.approve', finance, approval, 409)).error, 'invoice_delivery_source_changed')
+  const refreshed = await h.api('invoice.delivery.prepare', finance, request)
+  assert.equal(refreshed.id, resend.id)
+  assert.notEqual(refreshed.basis, resend.basis_hash)
   await h.api('invoice.delivery.approve', finance, approval, 409)
+  const freshApproval = { ...approval, basis_hash: refreshed.basis }
+  assert.equal((await h.submit('invoice.delivery.approve', finance, freshApproval, back)).searchParams.get('notice'), 'Saved.')
+  await h.api('invoice.delivery.approve', finance, freshApproval, 409)
+  await h.api('invoice.delivery.prepare', finance, request, 409)
   await tick()
   assert.equal(invoiceMails().length, 3)
   const corrected = invoiceMails().at(-1)

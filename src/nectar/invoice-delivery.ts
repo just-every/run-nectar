@@ -46,9 +46,15 @@ async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Ro
 type Envelope = Awaited<ReturnType<typeof envelope>>
 type Review = { message: Envelope; hold: string; pdfHash: string }
 
-async function reserve(env: Bindings, invoice: Row, message: Envelope, kind: string, event: string, status: string, at: number, expires: number, review?: Review, actor?: Actor) {
-  const id = newId(), basis = canonical(review ?? message), hash = await sha256Hex(basis)
-  const statements = [
+async function reserve(env: Bindings, invoice: Row, message: Envelope, kind: string, event: string, status: string, at: number, expires: number, review?: Review, actor?: Actor, existing?: Row) {
+  const id = existing?.id ?? newId(), basis = canonical(review ?? message), hash = await sha256Hex(basis)
+  const statements = existing ? [
+    guard(env, 'invoice_delivery_already_claimed', "EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status='prepared' AND claimed_at IS NULL AND basis_hash=?)", id, existing.basis_hash),
+    stmt(env, `UPDATE nc_billing_notices SET recipient=?,language=?,basis_hash=?,prepared_at=?,expires_at=? WHERE id=?`,
+      message.to[0], message.language, hash, at, expires, id),
+    stmt(env, 'UPDATE nc_billing_notice_authority SET owner_session_id=?,basis_json=?,subject=?,body=? WHERE id=?',
+      actor?.sessionId ?? '', basis, message.subject, message.body, id),
+  ] : [
     stmt(env, `INSERT INTO nc_billing_notices(id,kind,invoice_id,customer_id,event_key,recipient,language,amount_cents,basis_hash,status,prepared_at,expires_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, kind, invoice.id, invoice.customer_id, event, message.to[0], message.language, invoice.total_cents, hash, status, at, expires),
     stmt(env, 'INSERT INTO nc_billing_notice_authority(id,customer_id,owner_session_id,basis_json,subject,body) VALUES(?,?,?,?,?,?)',
@@ -101,14 +107,16 @@ export async function prepareInvoiceResend(env: Bindings, actor: Actor, input: I
   insist(INVOICE_MAILBOX.test(recipient), 'invoice_delivery_recipient_required')
   const original = await one(env, `${noticeSql} WHERE n.kind='invoice_issued' AND n.invoice_id=?`, invoiceId)
   insist(original && invoiceDeliveryOriginalCanResend(original.status), 'invoice_delivery_resend_unavailable', 409)
+  const existing = await one(env, "SELECT id,status,basis_hash FROM nc_billing_notices WHERE kind='invoice_resend' AND event_key=?", original.id)
+  insist(!existing || existing.status === 'prepared', 'invoice_delivery_resend_unavailable', 409)
   const previous: Envelope = JSON.parse(original.basis_json)
   insist(![...previous.to, ...previous.cc, ...previous.bcc].includes(recipient), 'invoice_delivery_recipient_unchanged', 409)
   const { invoice, message, review } = await currentInvoiceMail(env, invoiceId, recipient)
   const at = clockInstant(env)
-  const { id, hash, statements } = await reserve(env, invoice, message, 'invoice_resend', original.id, 'prepared', at, at + RESEND_REVIEW_LIFETIME, review, actor)
+  const { id, hash, statements } = await reserve(env, invoice, message, 'invoice_resend', original.id, 'prepared', at, at + RESEND_REVIEW_LIFETIME, review, actor, existing ?? undefined)
   await commit(env, [activeFinanceGuard(env, actor), cadenceSourceGuard(env, seq),
-    guard(env, 'invoice_delivery_resend_unavailable', "NOT EXISTS(SELECT 1 FROM nc_billing_notices WHERE kind='invoice_resend' AND event_key=?)", original.id),
-    ...statements], { actor: actorLabel(actor), action: 'invoice.delivery.prepare', subject: id, detail: { invoice: invoiceId, original: original.id, basisHash: hash } })
+    ...(!existing ? [guard(env, 'invoice_delivery_resend_unavailable', "NOT EXISTS(SELECT 1 FROM nc_billing_notices WHERE kind='invoice_resend' AND event_key=?)", original.id)] : []),
+    ...statements], { actor: actorLabel(actor), action: 'invoice.delivery.prepare', subject: id, detail: { invoice: invoiceId, original: original.id, basisHash: hash, replacedBasis: existing?.basis_hash } })
   return { id, basis: hash, recipient, subject: message.subject, body: message.body, bcc: message.bcc }
 }
 

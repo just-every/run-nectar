@@ -1014,7 +1014,8 @@ and a corrected `recipient`. The review returns its `id`, `basis` and the
 message. Call `invoice.delivery.approve` with that ID as `notice`, that basis
 as `basis_hash`, and `confirm: true`. The invoice read returns `emailDeliveries`
 for those members, including distinct provider submission and event outcomes.
-An unconfirmed submission cannot be retried.
+Finance can refresh a resend review before it is claimed. An unconfirmed
+submission cannot be retried.
 
 
 ### Partial card payment on an issued invoice

@@ -39,8 +39,8 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
         ${observed('Delivered', row.delivered_at)}${observed('Opened', row.opened_at)}${observed('Bounced', row.bounced_at)}
         ${row.bounced_at?h` <a href="/app/receivables#tasks">Review follow-up</a>`:''}`,
     ]),{empty:'No invoice email was reserved.'})}
-    ${!resend && initial && invoiceDeliveryOriginalCanResend(initial.status) ? form('invoice.delivery.prepare',back,h`
-      ${hidden('invoice',invoice.id)}${field('Corrected billing address','recipient',{type:'email'})}`,'Review resend',{secondary:true}) : ''}
+    ${(!resend || resend.status === 'prepared') && initial && invoiceDeliveryOriginalCanResend(initial.status) ? form('invoice.delivery.prepare',back,h`
+      ${hidden('invoice',invoice.id)}${field('Corrected billing address','recipient',{type:'email',value:resend?.recipient})}`,resend?'Refresh resend review':'Review resend',{secondary:true}) : ''}
     ${resend?.status === 'prepared' ? resend.expires_at > clockInstant(env) ? h`<article><h3>Review corrected-address resend</h3>
       <p><strong>${resend.subject}</strong></p><p>${resend.body}</p><p>The invoice PDF and a new invoice link will be included.</p>
       ${form('invoice.delivery.approve',back,h`${hidden('notice',resend.id)}${hidden('basis_hash',resend.basis_hash)}
