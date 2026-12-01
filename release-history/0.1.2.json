@@ -1,0 +1,14 @@
+{
+  "version": "0.1.2",
+  "publicReleaseNotes": "Pair Nectar to a Business and inspect native setup readiness with its owner-authorized MCP door. Add 0131_business_settings.sql, 0132_business_people.sql, 0133_agent_door.sql, 0134_agent_door_relay_upgrade.sql, 0135_business_retired.sql.",
+  "previousVersion": "0.1.1",
+  "breaking": false,
+  "agentUpdateInstructions": "Back up the installation, update to the tagged source and apply all new migrations with rer setup or rer deploy. Pair through the Business using the installation owner. Apply setup changes through the existing native screens.",
+  "migrations": [
+    "migrations/core/0131_business_settings.sql",
+    "migrations/core/0132_business_people.sql",
+    "migrations/core/0133_agent_door.sql",
+    "migrations/core/0134_agent_door_relay_upgrade.sql",
+    "migrations/core/0135_business_retired.sql"
+  ]
+}

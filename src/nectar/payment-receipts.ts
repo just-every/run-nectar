@@ -5,6 +5,31 @@ import { UNALLOCATED_SQL } from './receivables'
 
 export const paymentReceiptPath = (payment: string) => `/app/payments/${encodeURIComponent(payment)}/receipt`
 
+export type CustomerInvoiceReceipt = {
+  payment: string
+  number: string
+  invoiceNumber: string
+  receivedOn: string
+  amountCents: number
+  currency: string
+}
+
+export async function readCustomerInvoiceReceipts(env: Bindings, customer: string, invoice: string, payment?: string) {
+  return all<CustomerInvoiceReceipt>(env, `SELECT p.id AS payment,r.number,i.number AS invoiceNumber,p.received_on AS receivedOn,
+    SUM(a.amount_cents) AS amountCents,i.currency
+    FROM nc_allocations a
+    JOIN nc_invoices i ON i.id=a.invoice_id
+    JOIN nc_payments p ON p.id=a.payment_id AND p.customer_id=i.customer_id
+    JOIN nc_payment_receipts r ON r.payment_id=p.id
+    JOIN nc_customers c ON c.id=i.customer_id
+    WHERE i.customer_id=? AND i.id=? AND i.status='issued' AND c.erased_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM nc_hierarchy_sources hs WHERE hs.invoice_id=i.id)
+      AND NOT EXISTS(SELECT 1 FROM nc_erased_records e WHERE e.record_id IN(a.id,i.id,p.id,c.id))
+      ${payment ? 'AND p.id=?' : ''}
+    GROUP BY p.id,r.number,i.number,p.received_on,i.currency,r.sequence
+    ORDER BY p.received_on,r.sequence`, customer, invoice, ...(payment ? [payment] : []))
+}
+
 /** Closed financial projection. No reference, evidence, provider JSON or actor narrative. */
 export async function readPaymentReceipts(env: Bindings, actor: Actor, customer: string, payment: string | null = null) {
   requireRead(actor, 'payments'); requireRead(actor, 'invoices')

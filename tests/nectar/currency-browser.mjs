@@ -159,6 +159,15 @@ async function regionalSetup(h, owner, page, capture, submit) {
   const ap = await api('contact.add', { customer, name: 'Synthetic AP', email: 'ap@example.test' })
   const rejection = await api('collection.ap.rejection.record', { invoice: invoiceId, contact: ap.contact, reference: 'AU-AP-1' }, 409)
   assert.equal(rejection.error, 'currency_path_not_supported')
+  // The company's invoice list reads its AUD invoices without any US setup or USD rate.
+  assert.equal((await go('/app/receivables')).status(), 200)
+  assert.match(await page.locator('[aria-label="Invoices"]').innerText(), /AUD 162\.50/)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 950 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `receivables fits ${width}`)
+    await page.screenshot({ path: `${directory}/${width}-au-receivables.png`, fullPage: true })
+  }
+  await go(invoicePath)
 
   const payment = 'payment.record'
   await control(payment, 'amount').fill('162.50')

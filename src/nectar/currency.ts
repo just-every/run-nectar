@@ -25,9 +25,15 @@ export async function requireUsdCurrency(env: Bindings, scope: { customerId?: st
     : await one(env, 'SELECT currency FROM nc_customers WHERE id=?', scope.customerId ?? '')
   insist(row && billingCurrency(row.currency) === 'USD', 'currency_path_not_supported', 409)
 }
-export async function requireUsdReporting(env: Bindings, customer: string | null = null) {
+/** Use before a total that adds amounts without converting them: every record in scope is in `currency`, or the
+ * caller refuses and the daily-rate currency report is the place to read them. */
+export async function requireReportingCurrency(env: Bindings, currency: BillingCurrency, customer: string | null = null) {
   customer=customer||null
-  insist(!await one(env, `SELECT 1 FROM nc_invoices WHERE currency<>'USD' AND status<>'discarded' AND (? IS NULL OR customer_id=?)
-    UNION ALL SELECT 1 FROM nc_payments WHERE currency<>'USD' AND (? IS NULL OR customer_id=?)
-    UNION ALL SELECT 1 FROM nc_customers c JOIN nc_subscriptions s ON s.customer_id=c.id WHERE c.currency<>'USD' AND (? IS NULL OR c.id=?) LIMIT 1`,customer,customer,customer,customer,customer,customer), 'usd_report_requires_currency_report', 409)
+  insist(!await one(env, `SELECT 1 FROM nc_invoices WHERE currency<>? AND status<>'discarded' AND (? IS NULL OR customer_id=?)
+    UNION ALL SELECT 1 FROM nc_payments WHERE currency<>? AND (? IS NULL OR customer_id=?)
+    UNION ALL SELECT 1 FROM nc_customers c JOIN nc_subscriptions s ON s.customer_id=c.id WHERE c.currency<>? AND (? IS NULL OR c.id=?) LIMIT 1`,currency,customer,customer,currency,customer,customer,currency,customer,customer),
+    currency === 'USD' ? 'usd_report_requires_currency_report' : 'mixed_currency_report_requires_currency_report', 409)
+}
+export async function requireUsdReporting(env: Bindings, customer: string | null = null) {
+  await requireReportingCurrency(env, 'USD', customer)
 }

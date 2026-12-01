@@ -4,6 +4,7 @@ import { customerLineFacts } from './customer-invoice'
 import { insist, type Row } from './core'
 import { customerText } from './locale'
 import { jpegSize } from './invoice-branding'
+import type { CustomerInvoiceReceipt } from './payment-receipts'
 
 export function invoicePdf(data: Row): Uint8Array {
   const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language)
@@ -19,6 +20,20 @@ export function invoicePdf(data: Row): Uint8Array {
     ...data.credits.map((credit:Row)=>`${credit.number}: ${money(credit.amount_cents)}`),
     ...data.payments.map((payment:Row)=>`${L.t('portal.payment')} ${L.day(payment.received_on)}: ${money(payment.amount_cents)}`),
     `${L.t('portal.credited')}: ${money(row.credited_cents)}`,`${L.t('portal.paid')}: ${money(row.paid_cents)}`,`${L.t('portal.owed')}: ${money(row.balance_cents)}`,brand.footer]
+  return customerPdf(rows, brand)
+}
+
+export function invoiceReceiptPdf(receipt: CustomerInvoiceReceipt, language: string): Uint8Array {
+  const L = customerText(language, receipt.currency)
+  return customerPdf([
+    L.t('receipt.title', { number: receipt.number }),
+    L.t('receipt.invoice', { number: receipt.invoiceNumber }),
+    L.t('receipt.receivedOn', { date: L.day(receipt.receivedOn) }),
+    L.t('receipt.applied', { amount: L.money(receipt.amountCents) }),
+  ], { color: '#202923', logo: '' })
+}
+
+function customerPdf(rows: string[], brand: { color: string; logo: string }): Uint8Array {
   const wrap=(line:string)=>{
     const wrapped:string[]=[];let current=''
     for(const word of line.split(/\s+/)){

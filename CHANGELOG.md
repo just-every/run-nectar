@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3 — 2026-12-02
+
+Set up an Australian workspace: country and region, AUD as the workspace currency, and one owner-reviewed declaration of Australian GST (a single rate on taxable lines) or no tax. Invoices, credit notes and manually recorded payments are in AUD. Receivables and ageing total in the workspace's own currency, so an Australian company reads and issues its invoices with no US tax policy or USD rate. A US workspace behaves exactly as before. Add 0136_regional_billing.sql.
+
+The RPT-003 reports journey (`tests/nectar/reports.mjs`) now runs on its own against a fresh installation: it keeps its reviewed California declaration when the installation had none to restore.
+
+Nectar pins rer 0.2.158, which fixes process identity checks for builds in workspace sandboxes.
+
+Back up the installation, update to the tagged source and apply the new migration with rer setup or rer deploy.
+
 ## 0.1.2 — 2026-11-30
 
 Pair Nectar to a Business and inspect native setup readiness with its owner-authorized MCP door. Add 0131_business_settings.sql, 0132_business_people.sql, 0133_agent_door.sql, 0134_agent_door_relay_upgrade.sql, 0135_business_retired.sql.

@@ -30,7 +30,7 @@ export async function portalData(env: Bindings, session: Pick<CustomerSession, '
     content,
     lines: customerInvoiceLines(await all(env, `SELECT l.* FROM nc_invoice_lines l WHERE l.invoice_id=? ORDER BY l.seq`, invoiceId), !!content?.hideUsageDetail, parseJson<any>(calculation,{}).inputs?.prices??{}),
     credits: await all(env, `SELECT n.number,COALESCE(n.applied_cents,n.amount_cents) AS amount_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_credit_notes n WHERE n.invoice_id=? AND n.customer_id=? ORDER BY n.issued_at,n.number,n.id`, invoiceId, session.customer),
-    payments: await all(env, 'SELECT a.amount_cents,p.received_on,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.customer_id=? ORDER BY p.received_on', invoiceId, session.customer),
+    payments: await all(env, 'SELECT a.amount_cents,p.id AS payment_id,p.received_on,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.customer_id=? ORDER BY p.received_on', invoiceId, session.customer),
   } : null
   if(selected)selected.credits.push(...await all(env,`SELECT n.number,a.amount_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_usage_credit_applications a JOIN nc_credit_notes n ON n.id=a.credit_id WHERE a.invoice_id=? AND a.customer_id=? ORDER BY a.applied_at,a.id`,invoiceId,session.customer))
   return { customer, merchant, brand, invoices:invoices.map(({transfer_instructions_json,billing_route_json,...row}): Row=>({...row,transferInstructions:customerTransferInstructions(transfer_instructions_json)})), ...(selected ? selected : {}) }

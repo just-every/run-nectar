@@ -61,6 +61,15 @@ try {
   assert.ok(pendingBank)
   const settings={...h.vars},writes=edge.calls.filter(c=>c.method==='POST').length
   const originalInvoice=await api(`invoices/${invoices[0].id}`),originalReceipt=await api(`payments/${captured.payment}/receipt`)
+  const receiptPath = `/portal/invoices/${invoices[0].id}/receipts/${captured.payment}.pdf`
+  const receiptPdf = async session => {
+    const response = await h.raw(`${receiptPath}?session=${encodeURIComponent(session.token)}`)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), 'application/pdf')
+    assert.equal(response.headers.get('content-disposition'), `attachment; filename="${originalReceipt.number}.pdf"`)
+    return Buffer.from(await response.arrayBuffer())
+  }
+  const originalPdf = await receiptPdf(sessions[0])
   await h.close();h=null
   await command(root,['export','--output',path('populated')])
   const archive=await items('populated'),serialized=JSON.stringify(archive)
@@ -78,6 +87,9 @@ try {
   // The listening origin changes after restart; re-approval of that origin is
   // explicit owner configuration, and does not recreate old payment authority.
   await api('portal.configure',{hosts:[h.origin],parents:[]})
+  assert.equal((await h.raw(`${receiptPath}?session=${encodeURIComponent(sessions[0].token)}`)).status, 401)
+  const restoredCustomer = await api('portal.session.issue', { customer: customers[0], origin: h.origin, audience: 'hosted' })
+  assert.deepEqual(await receiptPdf(restoredCustomer), originalPdf, 'The restored customer receives the identical numbered PDF')
   assert.equal((await h.raw(`/portal/invoice-payment/start?session=${sessions[2].token}`,{body:{request:preparations[2].id,basis_hash:preparations[2].basisHash,accept:true}})).status,401)
   const fresh=await api('portal.session.issue',{customer:customers[2],origin:h.origin,audience:'hosted'})
   const oldAcceptance=await h.raw(`/portal/invoice-payment/start?session=${fresh.token}`,{body:{request:preparations[2].id,basis_hash:preparations[2].basisHash,accept:true}})
@@ -123,5 +135,5 @@ try {
   await h.api('invoice.partial.reconcile',owner,{request:preparations[2].id},404)
   assert.equal((await h.api('payments',owner)).length,3,'Restored anonymous custody does not invent cash')
   assert.equal(edge.calls.filter(c=>c.method==='POST').length,writes)
-  console.log('Partial invoice archive: exact cash and receipt restoration, inert approvals, retained uncertain reservations, read-only original capture, erasure and older-archive refusal passed')
+  console.log('Partial invoice archive: exact cash and receipt PDF restoration, inert approvals, retained uncertain reservations, read-only original capture, erasure and older-archive refusal passed')
 } finally {await h?.close();await rm(scratch,{recursive:true,force:true})}

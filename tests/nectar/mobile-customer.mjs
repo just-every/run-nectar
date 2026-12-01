@@ -209,10 +209,17 @@ async function nativeMethods() {
 
 async function nativeInvoices() {
   await installation({ localTime: '2026-10-21T09:00:00Z' }, async (h, owner, page) => {
-    const { customers, invoices, invoice } = await seedPortalRecords(h, owner)
+    const { customers, invoices, invoice, payment } = await seedPortalRecords(h, owner)
     await h.api('portal.configure', owner, { hosts: [h.origin], parents: [] })
     const issue = customer => h.api('portal.session.issue', owner, { customer, origin: h.origin, audience: 'hosted' })
     const session = await issue(customers[0]), foreign = invoices.find(row => row.customer_id === customers[1])
+    const receipt = await h.api(`payments/${payment}/receipt`, owner)
+    const receiptPath = `/portal/invoices/${invoice.id}/receipts/${payment}.pdf`
+    const pdfLines = bytes => {
+      const pdf = bytes.toString('latin1')
+      assert.match(pdf, /^%PDF-1\.4/)
+      return [...pdf.matchAll(/<([0-9a-f]+)> Tj/g)].map(m => Buffer.from(m[1], 'hex').toString('latin1'))
+    }
     for (const language of ['en', 'es-US']) {
       const current = await h.api(`customers/${customers[0]}`, owner)
       await h.api('customer.update', owner, { customer: current.id, revision: current.revision, name: current.name, billing_email: current.billing_email, language })
@@ -227,17 +234,29 @@ async function nativeInvoices() {
       assert.doesNotMatch(text, /Pinecrest|PRIVATE-|INTERNAL-/)
       const [download] = await Promise.all([page.waitForEvent('download'), tap(page.locator('a[href*="format=pdf"]'))])
       assert.equal(await download.failure(), null)
-      const bytes = await readFile(await download.path())
-      assert.match(bytes.toString('latin1'), /^%PDF-1.4/)
-      const pdfText = [...bytes.toString('latin1').matchAll(/<([0-9a-f]+)> Tj/g)].map(m => Buffer.from(m[1], 'hex').toString('latin1')).join('\n')
+      const pdfText = pdfLines(await readFile(await download.path())).join('\n')
       for (const fact of ['Northwind Robotics', 'USD 300.00', 'USD 25.00', 'USD 100.00', 'USD 175.00']) assert.ok(pdfText.includes(fact), `Downloaded PDF shows ${fact}`)
       assert.doesNotMatch(pdfText, /Pinecrest|PRIVATE-|INTERNAL-/)
       await fit(page, `invoice-${language}-downloaded`)
+      const receiptLink = page.getByRole('link', { name: language === 'en' ? `Download receipt ${receipt.number} (PDF)` : `Descargar recibo ${receipt.number} (PDF)` })
+      assert.ok((await receiptLink.boundingBox()).height >= 44, 'The receipt link is tappable')
+      const [receiptDownload] = await Promise.all([page.waitForEvent('download'), tap(receiptLink)])
+      assert.equal(await receiptDownload.failure(), null)
+      assert.equal(receiptDownload.suggestedFilename(), `${receipt.number}.pdf`)
+      const receiptText = pdfLines(await readFile(await receiptDownload.path()))
+      assert.deepEqual(receiptText, language === 'en' ? [
+        `Payment receipt ${receipt.number}`, `Invoice: ${receipt.allocations[0].invoiceNumber}`, 'Payment received: September 3, 2026', 'Amount applied: USD 100.00',
+      ] : [
+        `Recibo de pago ${receipt.number}`, `Factura: ${receipt.allocations[0].invoiceNumber}`, 'Pago recibido: 3 de septiembre de 2026', 'Importe aplicado: USD 100.00',
+      ])
     }
     const before = await h.api(`invoices/${invoice.id}`, owner)
     assert.equal((await page.goto(`${h.origin}/portal/invoices/${foreign.id}?session=${encodeURIComponent(session.token)}`)).status(), 404)
     await fit(page, 'invoice-foreign-refused')
     assert.equal((await h.raw(`/portal/invoices/${foreign.id}?session=${encodeURIComponent(session.token)}&format=pdf`)).status, 404)
+    const foreignSession = await issue(customers[1])
+    assert.equal((await page.goto(`${h.origin}${receiptPath}?session=${encodeURIComponent(foreignSession.token)}`)).status(), 404)
+    await fit(page, 'receipt-foreign-refused')
     await h.api('portal.session.revoke', owner, { session: session.id })
     assert.equal((await page.goto(`${h.origin}/portal?session=${encodeURIComponent(session.token)}`)).status(), 401)
     await fit(page, 'invoice-revoked-refused')
@@ -247,6 +266,7 @@ async function nativeInvoices() {
     await fit(page, 'invoice-expired-refused')
     for (const token of [session.token, expired.token, 'synthetic-nectar-altered']) {
       assert.equal((await h.raw(`/portal/invoices/${invoice.id}?session=${encodeURIComponent(token)}&format=pdf`)).status, 401)
+      assert.equal((await h.raw(`${receiptPath}?session=${encodeURIComponent(token)}`)).status, 401)
     }
     assert.deepEqual(await h.api(`invoices/${invoice.id}`, owner), before, 'Refusals and downloads change no financial evidence')
   })
@@ -327,7 +347,7 @@ try {
   await nativeMethods()
   console.log('Mobile native payment method consent, defaults and removal passed')
   await nativeInvoices()
-  console.log('Mobile own-customer invoices, PDF downloads and capability refusals passed')
+  console.log('Mobile own-customer invoices, invoice and receipt PDF downloads and capability refusals passed')
   await nativeMessages()
   console.log(`mobileCustomerJourney passed: ${states} native states at 390 by 844, ${taps} taps; provider payment and mailbox delivery remain unqualified`)
 } finally { await browser.close() }

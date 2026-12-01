@@ -182,10 +182,80 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   assert.equal((await checkPdf(invoice)).text,before,'issued PDF retains original content after settings edits')
   const css=await h.raw(`/portal/theme.css?session=${encodeURIComponent(sessions.get(first))}&invoice=${invoice}`)
   assert.ok((await css.text()).includes('--accent:#245c46'),'page color uses the saved image')
-  const payment=await api('payment.record',{customer:first,amount:'100',received_on:'2026-09-03',method:'bank_transfer',reference:'synthetic-nectar-invoice-payment',evidence:'Synthetic bank receipt'})
-  await api('payment.allocate',{payment:payment.payment,invoice,amount:'100'})
+  const recordPayment = async (amount, date, reference) => {
+    const { payment } = await api('payment.record', { customer: first, amount, received_on: date, method: 'bank_transfer', reference, evidence: 'Synthetic bank receipt' })
+    return payment
+  }
+  const partial = await recordPayment('55', '2026-09-03', 'synthetic-nectar-invoice-partial')
+  const unallocated = await api(`payments/${partial}/receipt`)
+  const partialPath = `/portal/invoices/${invoice}/receipts/${partial}.pdf`
+  assert.equal((await h.raw(`${partialPath}?session=${sessions.get(first)}`)).status, 404, 'An unapplied payment has no invoice receipt download')
+  assert.doesNotMatch(await h.page(path(invoice)), /Download receipt/)
+  for (const amount of ['10', '25']) await api('payment.allocate', { payment: partial, invoice, amount })
+  assert.match((await checkPdf(invoice)).text, /Balance owed: USD 65.00/)
+
+  const downloadPaths = async (label, count) => {
+    const page = await h.page(path(invoice))
+    const links = [...page.matchAll(new RegExp(`href="([^"]+)">${label} (RCT-[0-9]+) \\(PDF\\)</a>`, 'g'))]
+    assert.equal(links.length, count)
+    return new Map(links.map(([, href, number]) => [number, href]))
+  }
+  const checkReceipt = async (href, number, expectedLines) => {
+    assert.ok(href, 'The hosted invoice links to the saved receipt')
+    const response = await h.raw(href)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), 'application/pdf')
+    assert.equal(response.headers.get('content-disposition'), `attachment; filename="${number}.pdf"`)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.match(bytes.toString('latin1'), /^%PDF-1\.4/)
+    assert.deepEqual(pdfText(bytes).split('\n'), expectedLines)
+  }
+  const partialLinks = await downloadPaths('Download receipt', 1)
+  const firstReceipt = await api(`payments/${partial}/receipt`)
+  assert.equal(firstReceipt.number, unallocated.number)
+  assert.equal(firstReceipt.receivedOn, '2026-09-03')
+  assert.equal(firstReceipt.allocations.reduce((sum, allocation) => sum + allocation.amountCents, 0), 3500)
+  const number = firstReceipt.number
+  const invoiceNumber = firstReceipt.allocations[0].invoiceNumber
+  const firstLines = [`Payment receipt ${number}`, `Invoice: ${invoiceNumber}`, 'Payment received: September 3, 2026', 'Amount applied: USD 35.00']
+  const receiptLink = partialLinks.get(number)
+  await checkReceipt(receiptLink, number, firstLines)
+  for (const [target, status] of [
+    [receiptLink.replace(sessions.get(first), sessions.get(second)), 404],
+    [receiptLink.replace(invoice, otherInvoice).replace(sessions.get(first), sessions.get(second)), 404],
+    [receiptLink.replace(sessions.get(first), 'altered'), 401],
+    [partialPath, 401],
+  ]) {
+    const response = await h.raw(target)
+    assert.equal(response.status, status)
+    assert.doesNotMatch(await response.text(), /RCT-|USD 35\.00/)
+  }
+
+  const finalPayment = await recordPayment('65', '2026-09-04', 'synthetic-nectar-invoice-final')
+  await api('payment.allocate', { payment: finalPayment, invoice, amount: '65' })
+  const finalReceipt = await api(`payments/${finalPayment}/receipt`)
+  const settledLinks = await downloadPaths('Download receipt', 2)
+  const settledPage = await h.page(path(invoice))
+  assert.ok(new RegExp(`<p>Payment recorded · September 3, 2026 · USD 35\\.00 · <a [^>]+>Download receipt ${number}`).test(settledPage), 'The partial receipt link identifies its payment date and combined amount')
+  assert.ok(new RegExp(`<p>Payment recorded · September 4, 2026 · USD 65\\.00 · <a [^>]+>Download receipt ${finalReceipt.number}`).test(settledPage), 'The final receipt link identifies its different payment')
+  assert.ok(!/Payment recorded · September 3, 2026 · USD (10|25)\.00/.test(settledPage), 'Multiple allocations are shown as one payment')
+  await checkReceipt(settledLinks.get(number), number, firstLines)
+  await checkReceipt(settledLinks.get(finalReceipt.number), finalReceipt.number, [
+    `Payment receipt ${finalReceipt.number}`, `Invoice: ${invoiceNumber}`, 'Payment received: September 4, 2026', 'Amount applied: USD 65.00',
+  ])
   assert.match((await checkPdf(invoice)).text,/Balance owed: USD 0.00/)
   await onState?.({label:'paid-customer-invoice',path:path(invoice),pdfPath:path(invoice,first,'pdf')})
+  const setLanguage = async language => {
+    const customer = await api(`customers/${first}`)
+    await api('customer.update', { customer: first, revision: customer.revision, name: customer.name, billing_email: customer.billing_email, language })
+  }
+  await setLanguage('es-US')
+  const spanishLinks = await downloadPaths('Descargar recibo', 2)
+  await checkReceipt(spanishLinks.get(number), number, [
+    `Recibo de pago ${number}`, `Factura: ${invoiceNumber}`, 'Pago recibido: 3 de septiembre de 2026', 'Importe aplicado: USD 35.00',
+  ])
+  await setLanguage('en')
 
   // Real tiered usage remains in operator evidence, but each customer summary
   // contains a single metered-price total across current and late service lines.
@@ -232,6 +302,7 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   await onState?.({label:'hidden-usage-english',path:path(draft.id,hidden),pdfPath:path(draft.id,hidden,'pdf')})
   await api('portal.session.revoke',{session:sessionIds.get(first)})
   assert.equal((await h.raw(path(invoice,first,'pdf'))).status,401,'revocation withdraws the PDF too')
+  assert.equal((await h.raw(receiptLink)).status,401,'revocation withdraws the receipt download')
 }
 
 export async function invoiceAutomationFlow(h,owner,{onState}={}) {
