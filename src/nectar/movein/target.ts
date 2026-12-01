@@ -38,6 +38,7 @@ const CUSTOMER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_subscriptions WHERE custo
   + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_contacts WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_tasks WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_notices WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_notes WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?1)
   + (SELECT COUNT(*) FROM nc_customer_hierarchies WHERE customer_id = ?1 OR parent_id = ?1)
   + (SELECT COUNT(*) FROM nc_hosted_setup_returns WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_incumbent_revenue WHERE customer_id = ?1))`

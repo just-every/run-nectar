@@ -1,6 +1,10 @@
 # Adapt Nectar to your business
 
-Start with `rer dev` from the checkout. [Run it locally](RUN-LOCALLY.md) covers
+For a review, start with `rer dev` from the checkout. For a company installation,
+choose the owner and app branding before the first launch. Run `rer install`,
+create `.rer/local` with `mkdir -p .rer/local`, and use `install -m 600`
+to place your answers at `.rer/local/answers.json` inside the checkout. Run
+`rer setup --answers .rer/local/answers.json --non-interactive`, then `rer dev`. [Run it locally](RUN-LOCALLY.md) covers
 runtime recovery and local owner sign-in. Read the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 for a complete set of sample choices.
 

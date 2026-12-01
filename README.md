@@ -73,8 +73,9 @@ Dev applies the selected host and port to both the listener and runtime bindings
 readiness is bounded and failure stops the owned processes.
 
 Missing non-interactive setup answers exit 3 and name the manifest fields.
-Read `rer-setup.json` and pass a private, mode-0600 JSON object keyed by those
-names using `rer setup --answers PATH --non-interactive`,
+Read `rer-setup.json` and place a mode-0600 JSON answers file inside the checkout,
+for example `.rer/local/answers.json`. Pass its checkout-relative path with
+`rer setup --answers .rer/local/answers.json --non-interactive`. Use the manifest field names,
 for example `{"OWNER_EMAIL":"owner@example.com"}`. Secret values stay in
 private inputs and never go in command arguments. A setup rerun with the saved
 owner and origin preserves existing owner/data and exact private settings.
