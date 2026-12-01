@@ -353,7 +353,7 @@
   "pricingTable.once": "{amount} one time",
   "pricingTable.beforePromotion": "Before promotion",
   "pricingTable.choose": "Choose",
-  "pricingTable.open": "Checkout for {offer}",
+  "pricingTable.open": "Choose {offer}",
   "pricingTable.empty": "No offers are available right now.",
   "pricingTable.unavailable": "Pricing is temporarily unavailable.",
   "paymentLink.terms": "These are full-month prices before any promotion. Your first invoice uses the subscription's service dates and trial; it may be prorated. Tax follows the reviewed policy shown here. Future invoices are billed by Nectar. Any automatic card collection requires separate authorization and approval.",

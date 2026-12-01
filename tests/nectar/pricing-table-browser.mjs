@@ -27,11 +27,11 @@ try {
   const oldProduct = (await api('product.create', { code: 'legacy-workspace', name: 'Legacy workspace' })).id
   const seat = (await api('price.create', { product, kind: 'seat', unit_amount: '12.50', taxable: true })).id
   const legacy = (await api('price.create', { product: oldProduct, kind: 'flat', unit_amount: '28.25', taxable: true })).id
-  const createLink = (name, price, quantity) => api('payment_link.create', {
+  const createLink = (name, price, quantity, maxUses) => api('payment_link.create', {
     name, price: [price], quantity: [quantity], months: 1, auto_renew: true, notice_days: 7,
-    uplift_percent: '0', confirm: true, confirm_single: true,
+    uplift_percent: '0', confirm: true, confirm_single: true, max_uses: maxUses,
   })
-  const team = await createLink('Team & collaborators', seat, '3')
+  const team = await createLink('Team & collaborators', seat, '3', 1)
   const old = await createLink('Legacy workspace', legacy, '1')
   const privateLink = await createLink('Private offer', seat, '7')
   const path = '/pay-links/pricing'
@@ -102,7 +102,7 @@ try {
   assert.equal((await h.raw(old.path)).status, 409)
 
   const popup = merchant.waitForEvent('popup')
-  await teamRow.getByRole('link', { name: 'Checkout for Team & collaborators' }).click()
+  await teamRow.getByRole('link', { name: 'Choose Team & collaborators' }).click()
   const checkout = await popup
   assert.equal(new URL(checkout.url()).pathname, team.path)
   assert.equal(new URL(checkout.url()).origin, h.origin)
@@ -139,6 +139,8 @@ try {
   assert.equal(state.status, 'complete')
   const subscription = await api(`subscriptions/${state.subscription}`)
   assert.deepEqual(subscription.items.map(item => [item.price_id, item.quantity]), [[seat, 3]])
+  await merchant.reload()
+  await expect(table.getByText('No offers are available right now.')).toBeVisible()
   console.log('DEV-003 pricing table browser journey passed')
 } finally {
   await browser?.close()

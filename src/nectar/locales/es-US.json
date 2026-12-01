@@ -353,7 +353,7 @@
   "pricingTable.once": "{amount} en un solo pago",
   "pricingTable.beforePromotion": "Antes de la promoción",
   "pricingTable.choose": "Elegir",
-  "pricingTable.open": "Pagar la oferta {offer}",
+  "pricingTable.open": "Elegir {offer}",
   "pricingTable.empty": "En este momento no hay ofertas disponibles.",
   "pricingTable.unavailable": "Los precios no están disponibles temporalmente.",
   "paymentLink.terms": "Estos son precios de un mes completo antes de aplicar promociones. La primera factura usa las fechas de servicio y de prueba de la suscripción; puede ser prorrateada. Los impuestos siguen la política revisada que se muestra aquí. Nectar factura los períodos futuros. Los cobros automáticos a la tarjeta requieren autorización y aprobación por separado.",

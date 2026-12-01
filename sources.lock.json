@@ -4921,11 +4921,11 @@
       "executable": false
     },
     "src/nectar/locales/en.json": {
-      "sha256": "bc21842e84f38ee447b83ba2018607e9991bb02784c2d026a07d3ea10a731284",
+      "sha256": "07171acc9fdb1a4661b715415a6cdc83978d173e7b8630a6f5a5ebdb886f7852",
       "executable": false
     },
     "src/nectar/locales/es-US.json": {
-      "sha256": "73ed3854043ea28136656b735a2641ebc0ab71b8c63552b72d89618ec60c7754",
+      "sha256": "252dae089af7eb6005e3e19aa2042c916ee8b0f29e0a2695a0dafc29bc6a16e5",
       "executable": false
     },
     "src/nectar/manual-invoices.ts": {
@@ -7025,7 +7025,7 @@
       "executable": false
     },
     "tests/nectar/pricing-table-browser.mjs": {
-      "sha256": "e7096aa6a57100f1e5ac6931efc8786233f9acfbdf690d53c7353bb174a1c7b7",
+      "sha256": "a99d56e984118a582ad7887443e428e61f42de3dd5f60f8156391ceeec9563a6",
       "executable": false
     },
     "tests/nectar/processor-archive.mjs": {
