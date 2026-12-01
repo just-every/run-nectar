@@ -1,0 +1,10 @@
+{
+  "version": "0.1.3",
+  "publicReleaseNotes": "Set up an Australian workspace with AUD invoices and one reviewed GST or no-tax declaration, and read its receivables and ageing in AUD without any US tax setup. Add 0136_regional_billing.sql. Pin rer 0.2.158.",
+  "previousVersion": "0.1.2",
+  "breaking": false,
+  "agentUpdateInstructions": "Back up the installation, update to the tagged source and apply the new migration with rer setup or rer deploy. An Australian workspace sets its country, region and AUD currency in Settings, then declares and reviews GST or no tax before issuing invoices. US workspaces are unchanged.",
+  "migrations": [
+    "migrations/core/0136_regional_billing.sql"
+  ]
+}
