@@ -5,7 +5,7 @@
 import { runtimeBindings, type Bindings } from '../auth.server'
 import { AuthError, safeReturnTo } from '../modules/operator-auth/index.mjs'
 import { actions } from './actions'
-import { canRead,currentActor,requireCapability,requireRead, type Actor } from './actor'
+import { can,canRead,currentActor,requireCapability,requireRead, type Actor } from './actor'
 import { NectarError,insist,one } from './core'
 import { business } from './business'
 import { Input } from './input'
@@ -83,7 +83,9 @@ async function apiResponse(env: Bindings, actor: Actor, request: Request, url: U
   const path = url.pathname.slice('/api/nectar/'.length)
   const version = requestVersion(actor, request)
   const send = (body: unknown, extra: Record<string, string> = {}) => json(present(version, body), 200, { 'nectar-version': version, ...extra })
-  if (request.method === 'POST') {
+  const read = request.method === 'POST' ? null : route(path)
+  if (actor.kind === 'agent' && can(actor, 'happytohelp.read')) insist(read?.name === 'supportContext', 'forbidden', 403)
+  if (!read) {
     const action = Object.hasOwn(actions, path) ? actions[path] : undefined
     if (!action) throw new NectarError('not_found', 404)
     const key = request.headers.get('idempotency-key')
@@ -91,7 +93,7 @@ async function apiResponse(env: Bindings, actor: Actor, request: Request, url: U
     const stored = await idempotent(env, actor, request, key, `${path}\n${version}`, async () => await action(env, actor, await Input.from(request), request))
     return send(stored.body, stored.replayed ? { 'idempotent-replayed': 'true' } : {})
   }
-  const { name, view, id } = route(path)
+  const { name, view, id } = read
   insist(name === 'invoices' || LIST_DOORS.includes(name) || (!url.searchParams.has('limit') && !url.searchParams.has('cursor')), 'not_a_list')
   // Check the reader's family before saying anything about an erased record (GOV-001).
   if (/^proposals\//.test(path)) requireCapability(actor,'read')

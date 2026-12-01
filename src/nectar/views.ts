@@ -1,3 +1,4 @@
+import { supportContext } from './support-context'
 import { partialPaymentRows } from './invoice-partial-payments'
 import { moveRollbackPlans } from './movein/rollback'
 import { taxSourceReport, taxSourceDetail } from './tax-source-report'
@@ -109,6 +110,7 @@ export async function customerView(env: Bindings, actor: Actor, id: string, url?
 }
 
 export const views: Record<string, View> = {
+  supportContext: (env, actor, _request, id) => supportContext(env, actor, id),
   invoicePartialPayments:(env,actor,_r,_id,url)=>partialPaymentRows(env,actor,url.searchParams.get('customer')??undefined),
   moveRollbacks: (env,actor,_r,id)=>moveRollbackPlans(env,actor,id),
   sandbox: (env,actor) => sandboxView(env,actor),

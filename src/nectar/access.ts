@@ -62,7 +62,7 @@ export async function updateRole(env: Bindings, actor: Actor, input: Input) {
 
 export async function agentKeys(env: Bindings, actor: Actor) {
   requireCapability(actor, 'credentials')
-  return await all(env, 'SELECT id, name, scopes, api_version, created_by, created_at, last_used_at, revoked_at FROM nc_agent_keys ORDER BY created_at DESC')
+  return await all(env, 'SELECT id, name, scopes, support_customer_id, api_version, created_by, created_at, last_used_at, revoked_at FROM nc_agent_keys ORDER BY created_at DESC')
 }
 
 async function operatorByEmail(env: Bindings, request: Request, email: string) {
@@ -123,14 +123,19 @@ export async function issueKey(env: Bindings, actor: Actor, input: Input) {
   requireMemberCredentials(actor)
   await requireFreshFactor(env, actor)
   const name = input.text('name', { max: 80 })
-  const scopes = input.list('scopes')
+  const scopes = [...new Set(input.list('scopes'))]
   insist(scopes.length > 0 && scopes.every(scope => Object.hasOwn(SCOPES, scope)), 'invalid_scopes')
+  const support = scopes.includes('happytohelp.read')
+  insist(support ? scopes.length === 1 : !input.has('customer'), 'invalid_scopes')
+  const customer = support ? input.text('customer', { max: 100 }) : null
+  if (support) insist(await one(env, 'SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL', customer), 'customer_not_found', 404)
+  const binding = support ? { customer } : {}
   const version = checkVersion(input.text('api_version', { optional: true, max: 20 }) || LATEST_VERSION)
   const key = `nectar_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
   const id = newId()
-  await commit(env, [stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...new Set(scopes)].sort().join(' '), version, actorLabel(actor), now())],
-    { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: { name, scopes, api_version: version } })
-  return { id, name, scopes: scopes as Scope[], api_version: version, key }
+  await commit(env, [stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, support_customer_id, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...scopes].sort().join(' '), customer, version, actorLabel(actor), now())],
+    { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: { name, scopes, ...binding, api_version: version } })
+  return { id, name, scopes: scopes as Scope[], ...binding, api_version: version, key }
 }
 
 export async function revokeKey(env: Bindings, actor: Actor, input: Input) {

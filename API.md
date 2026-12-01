@@ -8,8 +8,9 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: every read below, `answer.read`, `answer.propose` and `proposal.create`.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose` and `proposal.create`.
   - `usage`: `usage.submit` and `usage.control` only.
+  - `happytohelp.read` grants ticket billing context for one customer. Issue it on its own with the internal `customer` ID.
 
   A credential never approves, finalises, issues a credit, edits a record or manages access; those calls answer `403`. A revoked key answers `401`.
 
@@ -27,6 +28,14 @@ collections, sales, support or custom-role member gets 403 `forbidden` on
 records their role does not read.
 
 Customer detail, child accounts and customer exports project invoice facts only with `read.invoices`. Customer-context payment references and `GET /api/nectar/customers/{id}/balance` require both `read.invoices` and `read.payments`; `read.customers` continues to open the customer record. Financial notes, metadata search and retained anonymized invoice facts follow the same gates.
+
+### HappyToHelp ticket context
+
+`GET /api/nectar/customers/{id}/support-context` returns the customer's ID, name and currency, the subscription items in effect on the business-local date (`planItems`), and issued invoices with a positive remaining balance (`openInvoices`). Each invoice carries its number, due date, original total and remaining balance in cents. `outstanding` sums those balances separately per currency and shows zero in the customer's currency when all invoices are settled. Imported open invoices use their recorded remainder after collections.
+
+Under **More → Access → HappyToHelp ticket access**, enter the customer ID from the customer's Nectar URL. A ticket backend can then read context for that customer with the issued credential. Other customers and billing writes return `403`. **Revoke** in Access makes the next request return `401`. Members who can read customers, subscriptions, invoices and payments can also inspect the endpoint.
+
+Run the [local HappyToHelp ticket fixture](examples/happytohelp/README.md) to see the response alongside a ticket.
 
 ## Actions (POST, JSON body)
 
@@ -90,7 +99,7 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `subscription.adopt` | owner | `subscription`, `cutover_start`, `acknowledge_unreconciled` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member` |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
-| `credential.issue`, `credential.revoke`, `credential.version` | owner, developer | `name`, `scopes[]` / `key` / `key`, `api_version` |
+| `credential.issue`, `credential.revoke`, `credential.version` | owner, developer | `name`, `scopes[]`, `customer` for `happytohelp.read` / credential ID in `key` / `key`, `api_version` |
 | `credit.issue` (support) | support or a custom role with `credits.limited` | `invoice`, `amount`, `reason`; at most the support credit limit set through `credit.policy` `support_limit` (zero until set) |
 
 Amounts are decimal text (`"499.00"`, `"0.0004"`); money is answered in integer

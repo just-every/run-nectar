@@ -15,7 +15,7 @@ export type RecordFamily = typeof RECORD_FAMILIES[number]
 
 export const CAPABILITIES = ['read', 'records', 'usage', 'approve', 'receivables', 'export', 'propose', 'settings',
   'read.customers', 'read.catalog', 'read.subscriptions', 'read.invoices', 'read.payments', 'read.reports',
-  'notes', 'draft', 'credits.limited', 'credentials'] as const
+  'notes', 'draft', 'credits.limited', 'credentials', 'happytohelp.read'] as const
 export type Capability = typeof CAPABILITIES[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -52,8 +52,8 @@ export function memberCapabilities(role: Role, custom: string | null | undefined
   return new Set(String(custom ?? '').split(' ').filter((c): c is Capability => CUSTOM_CAPABILITIES.includes(c as Capability)))
 }
 
-/** Credential scopes: `prepare` reads and proposes; `usage` submits usage events. Neither approves. */
-export const SCOPES = { prepare: ['read', 'propose'], usage: ['usage'] } as const satisfies Record<string, Capability[]>
+/** HappyToHelp reads a single customer's ticket context. Its scope is issued alone. */
+export const SCOPES = { prepare: ['read', 'propose'], usage: ['usage'], 'happytohelp.read': ['happytohelp.read'] } as const satisfies Record<string, Capability[]>
 export type Scope = keyof typeof SCOPES
 
 export interface Actor {
@@ -69,6 +69,7 @@ export interface Actor {
   capabilities: Set<Capability>
   /** A credential's pinned dated API version (DEV-002); members use the latest unless a request names one. */
   apiVersion?: string
+  supportCustomer?: string | null
 }
 
 export const can = (actor: Actor, capability: Capability) => actor.capabilities.has(capability)
@@ -136,9 +137,9 @@ async function ensureOwnerMember(env: Bindings, email: string, name: string) {
 }
 
 async function agentActor(env: Bindings, key: string): Promise<Actor> {
-  const row = await one<{ id: string; name: string; scopes: string; api_version: string; revoked_at: number | null }>(env, 'SELECT id, name, scopes, api_version, revoked_at FROM nc_agent_keys WHERE key_hash = ?', await sha256Hex(key))
+  const row = await one<{ id: string; name: string; scopes: string; api_version: string; support_customer_id: string | null; revoked_at: number | null }>(env, 'SELECT id, name, scopes, api_version, support_customer_id, revoked_at FROM nc_agent_keys WHERE key_hash = ?', await sha256Hex(key))
   if (!row || row.revoked_at) throw new NectarError('invalid_credential', 401)
   await env.DB.prepare('UPDATE nc_agent_keys SET last_used_at = ? WHERE id = ?').bind(now(), row.id).run()
   const capabilities = new Set<Capability>(row.scopes.split(' ').flatMap(scope => Object.hasOwn(SCOPES, scope) ? SCOPES[scope as Scope] : []))
-  return { id: row.id, kind: 'agent', name: row.name, email: '', role: null, sessionId: null, capabilities, apiVersion: row.api_version }
+  return { id: row.id, kind: 'agent', name: row.name, email: '', role: null, sessionId: null, capabilities, apiVersion: row.api_version, supportCustomer: row.support_customer_id }
 }

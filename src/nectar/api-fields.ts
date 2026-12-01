@@ -336,6 +336,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "credential.issue": {
     "api_version": "text",
+    "customer": "text",
     "name": "text",
     "scopes": "list"
   },
