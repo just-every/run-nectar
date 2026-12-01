@@ -131,6 +131,9 @@ export async function intervalCancellationFlow(h, owner, { onState = async () =>
   assert.deepEqual(mixedCorrected.calculation, mixedOriginal.calculation)
   assert.deepEqual(mixedCorrected.lines, mixedOriginal.lines)
   assert.equal(mixedCorrected.balanceCents, 660075, 'The remaining balance includes earned annual service, unchanged prior usage and their exact original tax')
+  const taxSources = await h.api(`reports/tax-sources?period=2026-Q3&customer=${mixedCustomer}`, owner)
+  assert.deepEqual(taxSources.entries.map(e => [e.id, e.jurisdiction, e.baseState, e.netTaxableBaseCents, e.netExemptBaseCents, e.knownTaxCents]),
+    [[mixedCorrected.credits[0].id, 'CA', 'saved_credit_allocation', -604932, 0, -60493]])
 
   const rejected = await make(70), rejectedOriginal = await issue(rejected.customer)
   const rejectedPlan = await cancel(rejected.subscription)

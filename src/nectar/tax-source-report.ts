@@ -2,11 +2,11 @@ import type { Bindings } from '../auth.server'
 import { requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { all, insist, parseJson, type Row } from './core'
+import { all, insist, one, parseJson, type Row } from './core'
 import { localDate, today, zonedStart } from './dates'
 import { attributedCreditTax } from './financial-reports'
 
-export const TAX_SOURCE_DEFINITION = 'Read-only USD source report. Quarter membership uses invoice issue dates and credit issue dates in the business billing timezone. Jurisdiction is the exact frozen declared label, never a customer destination or a validated filing jurisdiction. Bases are original signed invoice lines, before later credit notes. Only explicitly attributed saved credit tax adjusts known tax; credit bases are not spread across taxability classes. Missing jurisdiction and unknown attribution stay visible. This report establishes no provider reconciliation, filing format, registration, remittance or compliance.'
+export const TAX_SOURCE_DEFINITION = 'Read-only USD source report. Invoice bases count in the invoice issue quarter. Credits count in the credit issue quarter, using the business billing timezone and the original invoice’s frozen declared jurisdiction. Net bases include full voids and credits with exact saved line evidence. Credits with missing base evidence stay flagged and are excluded from net bases. Known tax uses saved, source-attributed credit tax. Provider reconciliation and filing formats are outside this report.'
 export interface TaxSourceAmounts {
   taxableBaseCents: number
   exemptBaseCents: number
@@ -17,6 +17,9 @@ export interface TaxSourceAmounts {
   knownTaxCents: number
   attributedCreditSubtotalCents: number
   unattributedCreditCents: number
+  netTaxableBaseCents: number
+  netExemptBaseCents: number
+  unallocatedCreditSubtotalCents: number
 }
 export interface TaxSourceEntry extends TaxSourceAmounts {
   id: string
@@ -28,13 +31,14 @@ export interface TaxSourceEntry extends TaxSourceAmounts {
   customerName: string
   date: string
   jurisdiction: string | null
-  baseState: 'frozen_lines' | 'unknown' | 'credit_not_allocated'
+  baseState: 'frozen_lines' | 'void_frozen_lines' | 'saved_credit_allocation' | 'unknown' | 'credit_not_allocated'
   taxState: 'original' | 'attributed_credit' | 'unknown_credit'
   amountCents: number
   href: string
 }
-const amounts = (): TaxSourceAmounts => ({ taxableBaseCents: 0, exemptBaseCents: 0, nonTaxableBaseCents: 0, unknownBaseCents: 0, originalTaxCents: 0, attributedTaxAdjustmentCents: 0, knownTaxCents: 0, attributedCreditSubtotalCents: 0, unattributedCreditCents: 0 })
-const add = (target: TaxSourceAmounts, source: TaxSourceAmounts) => { for (const key of Object.keys(target) as (keyof TaxSourceAmounts)[]) target[key] += source[key] }
+const amounts = (): TaxSourceAmounts => ({ taxableBaseCents: 0, exemptBaseCents: 0, nonTaxableBaseCents: 0, unknownBaseCents: 0, originalTaxCents: 0, attributedTaxAdjustmentCents: 0, knownTaxCents: 0, attributedCreditSubtotalCents: 0, unattributedCreditCents: 0, netTaxableBaseCents: 0, netExemptBaseCents: 0, unallocatedCreditSubtotalCents: 0 })
+const amountKeys = Object.keys(amounts()) as (keyof TaxSourceAmounts)[]
+const add = (target: TaxSourceAmounts, source: TaxSourceAmounts) => { for (const key of amountKeys) target[key] += source[key] }
 
 async function selection(env: Bindings, url: URL) {
   for (const key of url.searchParams.keys()) insist(['period', 'customer'].includes(key) && url.searchParams.getAll(key).length === 1, 'invalid_selection')
@@ -67,8 +71,63 @@ function frozen(invoice: Row, lines: Row[]) {
     // marked lines remain taxable base even when their declared rate is zero.
     base[input.exempt ? 'exemptBaseCents' : 'taxableBaseCents'] = taxable
     base.nonTaxableBaseCents = invoice.subtotal_cents - taxable
+    base.netTaxableBaseCents = base.taxableBaseCents
+    base.netExemptBaseCents = base.exemptBaseCents
   }
   return { jurisdiction, known, base, tax: { mode: tax.mode ?? null, rate: input.rate ?? null, exempt: typeof input.exempt === 'boolean' ? input.exempt : null }, fingerprint: invoice.source_fingerprint }
+}
+
+function lineBases(lines: unknown) {
+  if (!Array.isArray(lines) || !lines.every(line => Number.isSafeInteger(line?.amountCents) && typeof line.taxable === 'boolean')) return null
+  const subtotal = lines.reduce((sum, line) => sum + line.amountCents, 0)
+  const taxable = lines.reduce((sum, line) => sum + (line.taxable ? line.amountCents : 0), 0)
+  return Number.isSafeInteger(subtotal) && Number.isSafeInteger(taxable) ? { subtotal, taxable } : null
+}
+
+async function savedCreditLines(env: Bindings, credit: Row, invoice: Row, lines: Row[]) {
+  if (credit.cancellation_id) {
+    const saved = await one(env, 'SELECT basis_json FROM nc_revenue_credits WHERE credit_id=? AND invoice_id=? AND customer_id=?',
+      credit.id, invoice.id, invoice.customer_id)
+    const basis = parseJson<Row>(saved?.basis_json, {})
+    if (basis.method !== 'unused-advance-service-credit' || basis.cancellation !== credit.cancellation_id
+        || basis.originalInvoice !== invoice.id || basis.taxDeltaCents !== -credit.tax_cents) return null
+    return { before: lineBases(basis.original), after: lineBases(basis.earned) }
+  }
+  if (credit.correction_id) {
+    // Replay IDs preserve the same predecessor order used when the credit issued.
+    const replay = await one(env, `SELECT r.lines_json, c.plan_json, (
+      SELECT p.lines_json FROM nc_usage_replays p WHERE p.invoice_id=r.invoice_id
+      AND p.customer_id=r.customer_id AND p.id<r.id ORDER BY p.id DESC LIMIT 1
+    ) AS previous_lines_json FROM nc_usage_replays r JOIN nc_usage_corrections c ON c.id=r.correction_id
+      WHERE r.correction_id=? AND r.invoice_id=? AND r.customer_id=? AND c.customer_id=r.customer_id AND c.status='approved'`,
+    credit.correction_id, invoice.id, invoice.customer_id)
+    if (!replay) return null
+    const plan = parseJson<Row>(replay.plan_json, {})
+    const period = Array.isArray(plan.periods) && plan.periods.find(p => p?.invoice === invoice.id)
+    if (!period || period.originalFingerprint !== invoice.source_fingerprint || period.subtotalCents !== -credit.subtotal_cents
+        || period.taxCents !== -credit.tax_cents || period.totalCents !== -credit.amount_cents) return null
+    const before = replay.previous_lines_json === null
+      ? { subtotal: invoice.subtotal_cents, taxable: lines.reduce((sum, line) => sum + (line.taxable === 1 ? line.amount_cents : 0), 0) }
+      : lineBases(parseJson(replay.previous_lines_json, null))
+    const after = lineBases(parseJson(replay.lines_json, null))
+    if (before?.subtotal === period.before?.subtotalCents && after?.subtotal === period.after?.subtotalCents) return { before, after }
+  }
+  return null
+}
+
+async function creditBases(env: Bindings, credit: Row, invoice: Row, lines: Row[], basis: ReturnType<typeof frozen>, tax: number | null) {
+  if (!basis.known || !basis.jurisdiction || tax === null) return null
+  if (credit.void_replacement_id) {
+    if (credit.amount_cents === invoice.total_cents && credit.subtotal_cents === invoice.subtotal_cents && tax === invoice.tax_cents) {
+      return { baseState: 'void_frozen_lines' as const, netTaxableBaseCents: -basis.base.taxableBaseCents, netExemptBaseCents: -basis.base.exemptBaseCents }
+    }
+    return null
+  }
+  const allocation = await savedCreditLines(env, credit, invoice, lines)
+  if (!allocation?.before || !allocation.after || allocation.before.subtotal - allocation.after.subtotal !== credit.subtotal_cents) return null
+  const delta = allocation.after.taxable - allocation.before.taxable
+  if (!Number.isSafeInteger(delta)) return null
+  return { baseState: 'saved_credit_allocation' as const, netTaxableBaseCents: basis.tax.exempt ? 0 : delta, netExemptBaseCents: basis.tax.exempt ? delta : 0 }
 }
 
 async function sources(env: Bindings, url: URL) {
@@ -96,10 +155,12 @@ async function sources(env: Bindings, url: URL) {
     const credits = await all(env, 'SELECT * FROM nc_credit_notes WHERE invoice_id=? AND issued_at>=? AND issued_at<? ORDER BY issued_at,id', invoice.id, zonedStart(start, business.timezone), zonedStart(end, business.timezone))
     for (const credit of credits) {
       const tax = attributedCreditTax(credit)
+      const allocated = await creditBases(env, credit, invoice, lines, basis, tax)
       const entry: TaxSourceEntry = { ...amounts(), ...common, id: credit.id, kind: 'credit_note', number: credit.number, date: localDate(credit.issued_at, business.timezone),
-        baseState: 'credit_not_allocated', taxState: tax === null ? 'unknown_credit' : 'attributed_credit', amountCents: credit.amount_cents,
+        baseState: 'credit_not_allocated', ...allocated, taxState: tax === null ? 'unknown_credit' : 'attributed_credit', amountCents: credit.amount_cents,
         attributedTaxAdjustmentCents: tax === null ? 0 : -tax, knownTaxCents: tax === null ? 0 : -tax,
-        attributedCreditSubtotalCents: tax === null ? 0 : credit.subtotal_cents, unattributedCreditCents: tax === null ? credit.amount_cents : 0, href: href(credit.id) }
+        attributedCreditSubtotalCents: tax === null ? 0 : credit.subtotal_cents, unattributedCreditCents: tax === null ? credit.amount_cents : 0,
+        unallocatedCreditSubtotalCents: tax !== null && !allocated ? credit.subtotal_cents : 0, href: href(credit.id) }
       entries.push(entry); evidence.set(entry.id, { original, credit: { id: credit.id, number: credit.number, amountCents: credit.amount_cents, subtotalCents: tax === null ? null : credit.subtotal_cents, taxCents: tax, correctionId: credit.correction_id, cancellationId: credit.cancellation_id, voidReplacementId: credit.void_replacement_id } })
     }
   }
@@ -108,14 +169,12 @@ async function sources(env: Bindings, url: URL) {
     add(totals, entry)
     let group = groups.get(entry.jurisdiction)
     if (!group) { group = { ...amounts(), jurisdiction: entry.jurisdiction, sourceIds: [] }; groups.set(entry.jurisdiction, group) }
-    const values = amounts(); for (const key of Object.keys(values) as (keyof TaxSourceAmounts)[]) values[key] = entry[key]
-    // Sum only monetary fields; labels and source identities are not amounts.
-    for (const key of Object.keys(values) as (keyof TaxSourceAmounts)[]) group[key] += values[key]
+    add(group, entry)
     group.sourceIds.push(entry.id)
   }
   return { report: { metric: 'tax-sources', title: 'Declared tax sources', definition: TAX_SOURCE_DEFINITION, period, start, end, timezone: business.timezone,
     totals, groups: [...groups.values()].sort((a, b) => (a.jurisdiction ?? '').localeCompare(b.jurisdiction ?? '')), entries, unsupported,
-    coverage: { providerReconciliation: 'not_covered', filingFormat: 'not_covered', importedHistory: 'not_covered', creditBaseAllocation: 'not_covered' } }, evidence }
+    coverage: { providerReconciliation: 'not_covered', filingFormat: 'not_covered', importedHistory: 'not_covered', creditBaseAllocation: 'partial' } }, evidence }
 }
 
 export async function taxSourceReport(env: Bindings, actor: Actor, url: URL) {

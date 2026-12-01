@@ -7,6 +7,8 @@ import { applyPolicy } from './policy-helper.mjs'
 import { csvRows } from './financial-reports.mjs'
 import { file } from './harness.mjs'
 
+const csvCents = text => Math.round(Number(text.replace(/^'/, '')) * 100)
+
 export const harnessOptions = () => ({ assets: true, localTime: '2026-10-15T20:00:00Z' })
 export async function taxSourceReportFlow(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status)
@@ -42,24 +44,41 @@ export async function taxSourceReportFlow(h, owner) {
   assert.deepEqual([first.tax_cents, certificateInvoice.tax_cents, reversed.tax_cents, last.tax_cents], [1000, 0, 300, 2000])
   await h.advanceClock('2026-09-30T23:59:59Z')
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000' })
-  const replacement = await api('invoice.void', { invoice: reversed.id, basis: reversed.source_fingerprint, reason: 'Reviewed full source correction', confirm: true })
+  const voidInvoice = invoice => api('invoice.void', { invoice: invoice.id, basis: invoice.source_fingerprint, reason: 'Reviewed full source correction', confirm: true })
+  const replacement = await voidInvoice(reversed)
   const credit = await api('credit.issue', { invoice: first.id, amount: '11', reason: 'Ordinary credit with unknown tax attribution' })
   await h.advanceClock('2026-10-01T07:00:00Z')
   await api('credit.issue', { invoice: outside.id, amount: '1', reason: 'Credit outside selected local quarter' })
   const path = 'reports/tax-sources?period=2026-Q3'
   const read = () => api(path)
   const before = await read()
+  await policy('WA')
+  const taxableVoid = await voidInvoice(last), exemptVoid = await voidInvoice(certificateInvoice)
+  assert.deepEqual(await read(), before, 'Cross-quarter voids leave the original quarter unchanged')
+  const creditQuarter = await api('reports/tax-sources?period=2026-Q4')
+  assert.deepEqual(creditQuarter.groups.map(g => [g.jurisdiction, g.taxableBaseCents, g.exemptBaseCents, g.netTaxableBaseCents, g.netExemptBaseCents, g.knownTaxCents]),
+    [['NY', 1300, 0, -18700, 0, -1870], ['TX', 0, 0, 0, -5000, 0]])
+  const crossQuarterCredits = creditQuarter.entries.filter(e => e.baseState === 'void_frozen_lines')
+  assert.deepEqual(crossQuarterCredits.map(e => [e.id, e.netTaxableBaseCents, e.netExemptBaseCents]).sort(),
+    [[taxableVoid.credit, -20000, 0], [exemptVoid.credit, 0, -5000]].sort())
+  assert.ok(!creditQuarter.entries.some(e => [last.id, certificateInvoice.id, taxableVoid.id, exemptVoid.id].includes(e.id)))
+  assert.equal((await api(`reports/tax-sources?period=2026-Q4&customer=${exempt}`)).totals.netExemptBaseCents, -5000)
+  await api(`reports/tax-sources/${taxableVoid.credit}?period=2026-Q3`, undefined, 404)
+  const creditSource = await api(`reports/tax-sources/${exemptVoid.credit}?period=2026-Q4`)
+  assert.equal(creditSource.evidence.original.fingerprint, certificateInvoice.source_fingerprint)
+  assert.equal(creditSource.evidence.credit.subtotalCents, 5500, 'Only the frozen exempt lines reduce the exempt base')
   assert.equal(before.timezone, 'America/Los_Angeles')
   assert.deepEqual(before.groups.map(g => g.jurisdiction), ['NY', 'TX'])
   // Independent values derive from the issued invoice lines above, with no
   // proportional allocation of the 11-dollar ordinary credit.
-  assert.deepEqual(before.totals, { taxableBaseCents: 33000, exemptBaseCents: 5000, nonTaxableBaseCents: 2500, unknownBaseCents: 0, originalTaxCents: 3300, attributedTaxAdjustmentCents: -300, knownTaxCents: 3000, attributedCreditSubtotalCents: 3000, unattributedCreditCents: 1100 })
+  assert.deepEqual(before.totals, { taxableBaseCents: 33000, exemptBaseCents: 5000, nonTaxableBaseCents: 2500, unknownBaseCents: 0, originalTaxCents: 3300, attributedTaxAdjustmentCents: -300, knownTaxCents: 3000, attributedCreditSubtotalCents: 3000, unattributedCreditCents: 1100, netTaxableBaseCents: 30000, netExemptBaseCents: 5000, unallocatedCreditSubtotalCents: 0 })
   const tx = before.groups.find(g => g.jurisdiction === 'TX'), ny = before.groups.find(g => g.jurisdiction === 'NY')
   assert.deepEqual([tx.taxableBaseCents, tx.exemptBaseCents, tx.nonTaxableBaseCents, tx.knownTaxCents, ny.taxableBaseCents, ny.knownTaxCents], [13000,5000,2500,1000,20000,2000])
   assert.deepEqual(before.entries.filter(e => e.kind === 'invoice').map(e => e.id).sort(), [first.id, certificateInvoice.id, reversed.id, last.id].sort())
   assert.ok(!before.entries.some(e => [draft.id, outside.id, next.id, replacement.id].includes(e.id)))
   const unknown = before.entries.find(e => e.taxState === 'unknown_credit')
   assert.equal(unknown.amountCents, 1100); assert.equal(unknown.knownTaxCents, 0)
+  assert.deepEqual([unknown.baseState, unknown.netTaxableBaseCents, unknown.netExemptBaseCents], ['credit_not_allocated', 0, 0])
   assert.equal(before.entries.find(e => e.id === replacement.credit).knownTaxCents, -300)
   assert.equal((await api('reports/tax-sources')).period, '2026-Q4', 'Default quarter uses the pinned installation clock')
   const financialSnapshot = async () => ({ invoices: await Promise.all([first, certificateInvoice, reversed, last, outside, next, draft].map(i => api(`invoices/${i.id}`))), payments: await api('payments'), tax: await api('reports/tax?period=2026-09'), audit: await api('audit') })
@@ -69,15 +88,18 @@ export async function taxSourceReportFlow(h, owner) {
   assert.equal(response.status, 200)
   const rows = csvRows(await response.text()), total = rows.find(row => row.source === 'TOTAL')
   for (const [field, value] of Object.entries(before.totals)) {
-    const cents = text => Math.round(Number(text.replace(/^'/, '')) * 100)
-    assert.equal(cents(total[field]), value, `CSV total ${field}`)
-    assert.equal(rows.filter(row => row.source_kind !== 'total').reduce((sum, row) => sum + cents(row[field]), 0), value, `CSV source sum ${field}`)
+    assert.equal(csvCents(total[field]), value, `CSV total ${field}`)
+    assert.equal(rows.filter(row => ['invoice', 'credit_note'].includes(row.source_kind)).reduce((sum, row) => sum + csvCents(row[field]), 0), value, `CSV source sum ${field}`)
+    for (const group of before.groups) {
+      assert.equal(csvCents(rows.find(row => row.source_kind === 'jurisdiction' && row.frozen_jurisdiction === group.jurisdiction)[field]), group[field])
+    }
   }
   for (const entry of before.entries) {
     const csv = rows.find(row => row.source_id === entry.id)
     assert.equal(csv.invoice_id, entry.invoiceId)
     assert.equal(Math.round(Number(csv.source_amount.replace(/^'/, '')) * 100), entry.amountCents)
     assert.equal(csv.frozen_jurisdiction, entry.jurisdiction)
+    assert.equal(csv.base_state, entry.baseState)
   }
   const pageHtml = await h.page('/app/reports/tax-sources?period=2026-Q3', owner)
   for (const entry of before.entries) {
@@ -130,7 +152,6 @@ export async function taxSourceReportFlow(h, owner) {
   assert.deepEqual(afterRefusals.payments, original.payments)
   assert.deepEqual(afterRefusals.tax, original.tax, 'All permission refusals preserve financial sources')
 
-  await policy('WA')
   const record = await api(`customers/${exempt}`)
   await api('customer.update', { customer: exempt, revision:record.revision, name:record.name, billing_email:email, tax_exempt:false, address:'Changed destination' })
   assert.deepEqual(await read(), before, 'Policy and exemption changes cannot rewrite issued tax evidence')
@@ -151,6 +172,9 @@ export async function taxSourceReportFlow(h, owner) {
   assert.equal(erased.totals.knownTaxCents, 3000)
   const erasedEntry = erased.entries.find(e => e.id === certificateInvoice.id)
   assert.equal(erasedEntry.customerName, 'Erased customer'); assert.equal(erasedEntry.baseState, 'unknown')
+  const erasedCredit = (await api('reports/tax-sources?period=2026-Q4')).entries.find(e => e.id === exemptVoid.credit)
+  assert.deepEqual([erasedCredit.jurisdiction, erasedCredit.baseState, erasedCredit.netExemptBaseCents, erasedCredit.unallocatedCreditSubtotalCents],
+    [null, 'credit_not_allocated', 0, 5500], 'A saved void with withdrawn line classification still flags its unallocated subtotal')
   const erasedSource = await api(erasedEntry.href.replace('/app/',''))
   assert.ok(!JSON.stringify(erasedSource).includes('Certificate source customer'))
   assert.ok(!JSON.stringify(erasedSource).includes('Changed destination'))
@@ -160,7 +184,7 @@ export async function taxSourceReportFlow(h, owner) {
   assert.equal(erasedCsv.customer, 'Erased customer')
   assert.deepEqual(await read(), erased, 'Replayed reads cannot resurrect erased source facts')
   await browserProof(h, owner, erasedEntry.href, 'missing')
-  console.log('PROBE TAX-003 native quarter: API, page, source and CSV equal frozen bases 33000, 5000, 2500 and tax 3300 less attributed 300; ordinary credit 1100 remains unnetted')
+  console.log('PROBE TAX-003 native quarter: API, page and CSV apply taxable and exempt voids in their credit quarter and flag unallocated credits')
   console.log('PROBE TAX-003 authority: current role, revoked credential, source membership and export refusals preserve financial records')
   return { customer, exempt, invoice:first.id, credit:credit.credit, member:member.id }
 }
@@ -173,6 +197,25 @@ async function browserProof(h, owner, sourcePath, state) {
     const context = await browser.newContext()
     await context.addCookies(owner.split('; ').map(value => {const i=value.indexOf('=');return {name:value.slice(0,i),value:value.slice(i+1),url:h.origin}}))
     const page = await context.newPage()
+    const displayed = async (root, label) => root.getByRole('row').filter({has:page.getByRole('cell',{name:label,exact:true})}).getByRole('cell').last().innerText()
+    const jurisdiction = label => page.locator('article').filter({has:page.getByRole('heading',{name:label,exact:true})})
+    if (state === 'known') {
+      await page.goto(`${h.origin}/app/reports/tax-sources?period=2026-Q4`)
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link',{name:'Download source CSV'}).click()])
+      const exported = csvRows(await readFile(await download.path(),'utf8'))
+      const displayCents = text => csvCents(text.replace(/[,$]/g, '').replace('−', '-'))
+      for (const [label, field, name, expected] of [
+        ['NY', 'netTaxableBaseCents', 'Net taxable base', -18700],
+        ['TX', 'netExemptBaseCents', 'Net exempt base', -5000],
+      ]) {
+        const group = exported.find(row => row.source_kind === 'jurisdiction' && row.frozen_jurisdiction === label)
+        assert.equal(csvCents(group[field]), expected)
+        assert.equal(displayCents(await displayed(jurisdiction(label), name)), csvCents(group[field]))
+      }
+      const unallocated = exported.find(row => row.base_state === 'credit_not_allocated')
+      assert.deepEqual([csvCents(unallocated.netTaxableBaseCents), csvCents(unallocated.netExemptBaseCents)], [0, 0])
+      await page.getByRole('cell', {name:'Credit base not allocated', exact:true}).waitFor()
+    }
     for (const width of [1440,390]) for (const [name,path] of [['report','/app/reports/tax-sources?period=2026-Q3'],['source',sourcePath]]) {
       await page.setViewportSize({width,height:950}); await page.goto(`${h.origin}${path}`)
       await page.getByRole('heading',{name:name==='report'?'Declared tax sources':'Declared tax source',exact:true}).waitFor()
@@ -180,9 +223,7 @@ async function browserProof(h, owner, sourcePath, state) {
       if (width===1440) {
         if(name==='report') {
           await page.getByRole('heading',{name:'TX',exact:true}).waitFor();await page.getByRole('heading',{name:'NY',exact:true}).waitFor()
-          const tx = page.locator('article').filter({has:page.getByRole('heading',{name:'TX',exact:true})})
-          const ny = page.locator('article').filter({has:page.getByRole('heading',{name:'NY',exact:true})})
-          const displayed = async (root, label) => root.getByRole('row').filter({has:page.getByRole('cell',{name:label,exact:true})}).getByRole('cell').last().innerText()
+          const tx = jurisdiction('TX'), ny = jurisdiction('NY')
           assert.equal(await displayed(tx,'Taxable base'),'$130.00')
           assert.equal(await displayed(tx,'Exempt base'),state==='known'?'$50.00':'$0.00')
           assert.equal(await displayed(tx,'Non-taxable base'),state==='known'?'$25.00':'$20.00')

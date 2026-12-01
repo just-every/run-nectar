@@ -158,6 +158,10 @@ export async function usageDispositionFlow(h,owner,ctx) {
   const taxCredits=await api(`reports/tax?period=${issueMonth}&customer=${ctx.customer}`)
   assert.equal(taxCredits.totalCents,-358,'USE-004 attributed tax report reverses the exact saved 10% deltas and leaves originals in their original issue months')
   for(const entry of taxCredits.entries){const detail=await api(entry.href.replace('/app/',''));assert.equal(detail.components.reduce((n,c)=>n+c.amountCents,0),entry.amountCents)}
+  const quarter = `${issueMonth.slice(0,4)}-Q${Math.ceil(Number(issueMonth.slice(5,7))/3)}`
+  const taxSources = await api(`reports/tax-sources?period=${quarter}&customer=${ctx.customer}`)
+  assert.deepEqual(taxSources.entries.map(e => [e.jurisdiction, e.baseState, e.netTaxableBaseCents, e.netExemptBaseCents, e.knownTaxCents]),
+    [['CA', 'saved_credit_allocation', -2081, 0, -208], ['CA', 'saved_credit_allocation', -1500, 0, -150]])
   const creditRevenue=await api(`revenue?period=${issueMonth}&customer=${ctx.customer}`)
   assert.deepEqual([creditRevenue.netBillingsCents,creditRevenue.recognizedCents],[-3581,-3581],'USE-004 tax is excluded from the actual credit contra-revenue journal')
   await observe('tax-revenue',[`/app/reports/tax?period=${issueMonth}&customer=${ctx.customer}`,`/app/revenue?period=${issueMonth}&customer=${ctx.customer}`,'/app/settings#policy-changes'])

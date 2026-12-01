@@ -21,7 +21,7 @@ export const monthEnd = () => story('month-end', 's-close',
   + item('clock', 'Open · 3 invoices · Net 60 · due Mon Nov 30', close.open, true)
   + item('coins', 'Stripe payouts · 6', `${close.payouts} + ${close.fees} fees`)
   + item('ledger', 'QuickBooks Online', `${run.invoices} invoices · ${close.paid} payments · 0 errors`)
-  + item('percent', 'Sales tax · 14 states', `${run.tax} · report ready to file`)
+  + item('percent', 'Sales tax · declared jurisdictions', `${run.tax} · quarterly source report`)
   + item('chart', 'Deferred revenue', '$96,000 → $88,000')
   + `</ul><p class="break"><span class="spark-in" aria-hidden="true"></span><span><b>1 break found:</b> Fri Oct 9 payout fee $38.12 missing in QuickBooks → synced</span>${TICK}</p>`
   + `<p class="locked">Locked by Dana Brooks · Mon Nov 2, 4:30 pm</p>${cursor('marcus', 'cu-close')}${sticky(['done by', 'Monday!'], 'st-close', true)}${spark('sp-close')}</article>`)
