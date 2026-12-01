@@ -18,7 +18,7 @@ export function correctionImpactRows(periods:Row[]){
 export function draftCorrectionMessages(p:Row){
   const notices=p.payload.noticeDrafts??[]
   return h`${notices.map((m:Row)=>h`<section class="card"><h2>Customer explanation after approval</h2><p>To: ${m.recipient}</p><p>Subject: ${m.subject}</p><pre class="message">${m.body}</pre><ul>${m.citations.map((c:Row)=>h`<li><a href="${c.source}">${c.quote}</a></li>`)}</ul>
-    <p>Mail outcome: ${p.customerMessages?.find((r:Row)=>r.customer_id===m.customer)?.status??'Awaiting human approval'}. Provider acceptance does not confirm mailbox delivery.</p></section>`)}`
+    <p>Mail outcome: ${p.customerMessages?.find((r:Row)=>r.customer_id===m.customer)?.status??(p.status==='rejected'?'Proposal rejected':'Awaiting human approval')}. Provider acceptance does not confirm mailbox delivery.</p></section>`)}`
 }
 
 function revenueEffect(periods:Row[],policy:string){

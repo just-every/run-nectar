@@ -24,10 +24,10 @@ async function linkedFixes(env: Bindings, caseId: string | null, source: string)
 }
 
 /** One evidence record per signed ramp step that has issued service in its window. */
-export async function rampEvidence(env: Bindings) {
+export async function rampEvidence(env: Bindings, customer: string | null = null) {
   const contracts = await all(env, `SELECT c.id,c.status,c.terms_json,s.id AS subscription,s.customer_id FROM nc_contracts c
     JOIN nc_subscriptions s ON s.id=c.subscription_id JOIN nc_customers u ON u.id=s.customer_id
-    WHERE c.status IN ('proposed','approved') AND u.erased_at IS NULL ORDER BY c.created_at,c.id`)
+    WHERE c.status IN ('proposed','approved') AND u.erased_at IS NULL AND (? IS NULL OR u.id=?) ORDER BY c.created_at,c.id`, customer, customer)
   const found: Row[] = []
   for (const contract of contracts) {
     const ramps = parseJson<{ ramps?: Ramp[] }>(contract.terms_json, {}).ramps ?? []
