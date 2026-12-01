@@ -190,15 +190,3 @@ export function stripeCreditEvidence(source: Row, zone: string): CaptureResult<{
     return { sourceJson: JSON.stringify(source), issueDate: stripeDate(source.created, zone), dueDate: null, currency: currency(source.currency), taxCents }
   })
 }
-
-/** Conflicting duplicates cannot influence relationship lookups before planning. */
-export function duplicateStripeSource(rows: Row[]): string | null {
-  const seen = new Map<string, string>()
-  for (const row of rows) {
-    if (!row || typeof row.id !== 'string' || !row.id.trim()) return 'source object has no id'
-    const json = canonicalJson(row), previous = seen.get(row.id)
-    if (previous !== undefined && previous !== json) return `conflicting duplicate source id ${row.id}`
-    seen.set(row.id, json)
-  }
-  return null
-}

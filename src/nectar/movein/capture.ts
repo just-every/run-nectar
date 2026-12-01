@@ -1,5 +1,5 @@
-import { sha256, type SourceBundle, type Json } from '../../modules/import-kit/src/d1/index'
-import { insist, NectarError } from '../core'
+import { canonicalJson, sha256, type SourceBundle, type Json } from '../../modules/import-kit/src/d1/index'
+import { insist, NectarError, type Row } from '../core'
 import type { Input } from '../input'
 import type { MoveSource } from './sources'
 
@@ -49,4 +49,16 @@ export async function readCapture<Name extends string>(input: Input, names: read
     catch { throw new NectarError('invalid_json_file', 400, { file: name }) }
   }
   return { files, carry, artifacts, parsed, hashes }
+}
+
+/** Conflicting duplicates cannot influence relationship lookups before planning. */
+export function duplicateCapturedSource(rows: Row[]): string | null {
+  const seen = new Map<string, string>()
+  for (const row of rows) {
+    if (!row || typeof row.id !== 'string' || !row.id.trim()) return 'source object has no id'
+    const json = canonicalJson(row), previous = seen.get(row.id)
+    if (previous !== undefined && previous !== json) return `conflicting duplicate source id ${row.id}`
+    seen.set(row.id, json)
+  }
+  return null
 }

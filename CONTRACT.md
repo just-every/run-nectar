@@ -582,7 +582,7 @@ Every capability claim on the owner-approved homepage (`src/site/homepage/`, des
 | 69 | Moving in | "the previous biller bills no September period" | `MOVE-006` | Live source connection and two-sided cutover |
 | 70 | Moving in | "Numbering continues · FN-1834 → FN-1835" | `MOVE-011` | partial |
 | 71 | Moving in | Terminal: `npx -y @runeditrun/rer dev just-every/run-nectar` starts Nectar | — | done |
-| 72 | Moving in | "Also moves in from the item-price source biller, the add-on source biller, the component source biller, the first usage source biller and the second usage source biller" | `MOVE-001`, `MOVE-002`, `MOVE-003`, `MOVE-004` | missing |
+| 72 | Moving in | "Import a Chargebee capture and compare a month in shadow." | `MOVE-001` | done |
 | 73 | Closing | "100% free and open source. MIT licensed." | — | done |
 | 74 | Closing | October close · Locked | `REV-002` | missing |
 | 75 | Closing | December bill run · scheduled · 6:00 am | `INV-001` | partial |
@@ -603,8 +603,8 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 16 | 0 | 0 | 16 |
-| Target and push further | 46 | 41 | 29 | 116 |
-| All | 62 | 41 | 29 | 132 |
+| Target and push further | 46 | 42 | 28 | 116 |
+| All | 62 | 42 | 28 | 132 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -707,10 +707,10 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | `INT-001` | Chat alerts and approvals | target | missing |  | No Slack or Nook messages. |
 | `INT-002` | Workflow automation and support context | target | missing |  | No Crank or Zapier triggers and no support or success read integration. |
 | `INT-003` | Team email notifications | target | done | `src/nectar/notifications.ts`; `src/nectar/notification-mail.ts`; `src/nectar/notes.ts`; `tests/nectar/notifications.mjs`; `tests/nectar/notes.mjs` — named INT-003 public-door journeys | Current event kinds complete under ct 19 October ruling; AR-003/PAY-004/DEV-001 carry future event obligations in text and acceptance. |
-| `MOVE-001` | Item-price billing source move-in | target | missing |  | Stripe Billing is the only move-in source. |
-| `MOVE-002` | Add-on billing source move-in | target | missing |  | Stripe Billing is the only move-in source. |
-| `MOVE-003` | Component billing source move-in | target | missing |  | Stripe Billing is the only move-in source. |
-| `MOVE-004` | Two usage-billing source move-ins | target | missing |  | Stripe Billing is the only move-in source. |
+| `MOVE-001` | Item-price billing source move-in | target | partial | `tests/nectar/chargebee-move.mjs` — chargebeeMoveFlow: captured customers, monthly USD item prices, subscriptions and invoices through web preview and reviewed apply, idempotent replay, line and total comparison, and shadow issuance refusal. | Live Chargebee capture and cutover, other catalogue terms, credit notes, unbilled charges, and live discounts, credits and collections remain. |
+| `MOVE-002` | Add-on billing source move-in | target | missing |  | No capture adapter for Recurly. |
+| `MOVE-003` | Component billing source move-in | target | missing |  | No capture adapter for Maxio. |
+| `MOVE-004` | Two usage-billing source move-ins | target | missing |  | No capture adapter for Orb or Metronome. |
 | `MOVE-005` | Payment methods move with the customer | target | missing |  | Stripe payment-method references are not used and no token migration exists. |
 | `MOVE-006` | Live source connection and two-sided cutover | target | partial | `src/nectar/movein/stripe.ts`; `tests/nectar/flows.mjs` | Uploaded Stripe captures, shadow comparison and adoption from an unbilled period ship; no live API sync, no cancellation of the Stripe subscription at cutover and no listing of open Stripe quotes. |
 | `MOVE-007` | Moved-in history counts from day one | target | done | `tests/nectar/move-history.mjs` — moveHistoryFlow: typed immutable subscription/payment/refund/dispute/credit history, source labels, 18-month MRR/billings, CSV/drill/frozen snapshots, opening eight-month annual liability, monthly recognition and no native rating/approval/issue. moveHistoryErasureFlow: complete imported families plus 10,000 native events, exact financial retention/removal. `tests/nectar/import-originals.mjs` — importOriginalsFlow: owner-only audited attachment bytes/digests, all nonowner/agent/signed-out refusals and erasure withdrawal. `tests/nectar/move-collection.mjs` — moveCollectionFlow: unchanged open original collected once, paid/void refusals, current source/authority, separately confirmed mirror, uncertainty/read-only reconciliation and no second charge. `tests/nectar/stripe-history-sandbox.mjs` — held-key live 18-month Stripe clock/import/report/annual-recognition/originals/native-charge/separate-mirror journey; generated preliminary receipt `docs/evidence/stripe-history-sandbox.json`, exact-candidate external run c22-landing-1c-sandbox retained with campaign evidence. `tests/nectar/clause-browser.mjs` — history/collection modes at 1440/390. Exact-candidate scale run c22-landing-1c-scale (HEAD logged by clause-runner). `tests/nectar/move-history.mjs` — additional retained history assertions. | Native collection is the ct-approved owner-confirmed saved-default-card first slice of MOVE-009; the full automatic/multi-provider duties stay with MOVE-009. Provider free text/metadata never enter ordinary projections; raw originals remain owner-only attachments under ct 21 October 22:35Z. |

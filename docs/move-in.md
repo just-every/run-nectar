@@ -2,6 +2,8 @@ Nectar moves your records in from Stripe Billing and compares its own invoices
 with Stripe's before you switch. It moves records, not billing: nothing is
 billed twice, and card details stay with Stripe.
 
+For a Chargebee capture, follow the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
+
 ## Capture your Stripe records
 
 With a restricted, read-only Stripe key, save each list response as JSON. Follow

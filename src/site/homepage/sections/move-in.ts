@@ -28,4 +28,4 @@ export const moveIn = () => story('moving-in', 's-move',
   + '<p class="body">Nectar reads your Stripe account, bills August in shadow beside it and takes over at the period boundary. Cards stay where they are.</p></div>'
   + connector('cn-move at', '0 0 100 110', 'M2 2C40 10 50 80 90 104', true)
   + `<figure class="terminal at"><p class="dots" aria-hidden="true"><i></i><i></i><i></i></p><pre aria-label="Start Nectar"><code><span class="prompt" aria-hidden="true">$ </span>${words(startLine)}\n<span class="comment"># ${words(`Already have Node 22 or later? ${run.clone}`)}</span></code></pre>${spark('sp-term')}</figure>`
-  + '<p class="also at">Also moves in from Chargebee, Recurly, Maxio, Orb and Metronome</p>')
+  + '<p class="also at">Import a Chargebee capture and compare a month in shadow.</p>')

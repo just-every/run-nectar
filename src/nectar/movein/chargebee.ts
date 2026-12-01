@@ -1,14 +1,13 @@
 // Chargebee Product Catalog 2.0 list captures for a single company's shadow run.
 import type { Bindings } from '../../auth.server'
-import { canonicalJson, planD1Import, sha256, type D1ImportContext, type Json, type SourceRecord } from '../../modules/import-kit/src/d1/index'
+import { canonicalJson, planD1Import, sha256, type D1ImportContext, type Json, type MappingResult, type SourceRecord } from '../../modules/import-kit/src/d1/index'
 import { requireBusiness } from '../business'
 import { all, insist, type Row } from '../core'
 import { isDate, localDate, periodContaining } from '../dates'
 import { decimalText } from '../decimal'
 import type { Input } from '../input'
-import { readCapture, type Preview } from './capture'
+import { duplicateCapturedSource, readCapture, type Preview } from './capture'
 import { historyReference } from './history-reports'
-import { duplicateStripeSource as duplicateCapturedSource } from './history'
 import { MOVE_SOURCES } from './sources'
 
 export const CHARGEBEE_FILES = ['manifest', 'customers', 'item_prices', 'subscriptions', 'invoices'] as const
@@ -27,7 +26,7 @@ const captureDate = (value: unknown, zone: string) => {
 const lineEnd = (value: unknown, zone: string) => timestamp(value) ? captureDate(value + 1, zone) : null
 const statuses: Record<string, string> = { paid: 'paid', posted: 'open', payment_due: 'open', not_paid: 'open', voided: 'void' }
 
-function invoiceLines(invoice: Row, zone: string) {
+function invoiceLines(invoice: Row, prices: Map<string, Row>, zone: string) {
   if (!Array.isArray(invoice.line_items) || !invoice.line_items.length) return null
   const seen = new Set<string>()
   const lines: Row[] = []
@@ -37,12 +36,16 @@ function invoiceLines(invoice: Row, zone: string) {
     if (!start || !end || end < start) return null
     seen.add(line.id)
     const recurring = ['plan_item_price', 'addon_item_price'].includes(line.entity_type)
+    const price = recurring ? prices.get(line.entity_id) : undefined
+    if (recurring && (!price || !['day', 'week', 'month', 'year'].includes(price.period_unit) || !integer(price.period) || price.period < 1)) return null
+    if (line.discount_amount != null && line.discount_amount !== 0) return null
     lines.push({
       source_id: line.id, price_ref: historyReference(line.entity_id) ? line.entity_id : null,
       subscription_ref: historyReference(line.subscription_id) ? line.subscription_id : null,
       quantity: integer(line.quantity) ? line.quantity : null, amount_cents: line.amount,
       period_start: start, period_end: end, recurring,
-      discount_amount_cents: integer(line.discount_amount) ? line.discount_amount : null,
+      amount_excluding_tax_cents: line.amount, discount_amount_cents: 0,
+      interval_unit: price?.period_unit ?? null, interval_count: price?.period ?? null,
     })
   }
   return lines
@@ -89,7 +92,7 @@ export async function buildChargebeeImport(env: Bindings, input: Input, context:
   const mappedSubscriptions = new Map<string, { id: string; anchorDay: number }>()
   const plan = await planD1Import({ artifacts, records, diagnostics: [] }, {
     version: MOVE_SOURCES.chargebee,
-    map(source) {
+    map(source): MappingResult {
       const o = source.payload as Row
       const location = `${source.location.artifact} #${source.location.row} (${o.id})`
       const reject = (reason: string) => { rejected.push({ location, reason }); return { effects: [], rejection: reason } }
@@ -144,7 +147,7 @@ export async function buildChargebeeImport(env: Bindings, input: Input, context:
         const anchor = captureDate(o.current_term_start ?? o.next_billing_at ?? o.started_at, zone)
         const anchorDay = anchor ? Number(anchor.slice(8)) : 0
         const trialEnd = captureDate(o.trial_end, zone)
-        const end = captureDate(o.status === 'non_renewing' ? o.current_term_end : o.cancelled_at, zone)
+        const end = o.status === 'non_renewing' ? lineEnd(o.current_term_end, zone) : captureDate(o.cancelled_at, zone)
         if (!start || anchorDay < 1 || anchorDay > 28 || (o.status === 'in_trial' && (!trialEnd || trialEnd <= start))
           || (['cancelled', 'non_renewing'].includes(o.status) && (!end || end <= start)))
           return reject('missing service dates or monthly anchor outside days 1–28')
@@ -177,8 +180,12 @@ export async function buildChargebeeImport(env: Bindings, input: Input, context:
         return reject('invoice needs a supported final status, date and USD amounts in integer cents')
       const customerId = mappedCustomers.get(o.customer_id)
       if (!customerId) return reject('invoice needs its captured customer')
-      const lines = invoiceLines(o, zone)
-      if (!lines) return reject('invoice needs complete, uniquely identified lines with dates and cent amounts')
+      if (o.price_type === 'tax_inclusive' || o.discount || (o.tax && o.price_type !== 'tax_exclusive'))
+        return reject('invoice comparison needs tax-exclusive lines without discounts')
+      const lines = invoiceLines(o, captured.get('item_price')!, zone)
+      if (!lines) return reject('invoice needs complete undiscounted lines with dates, cent amounts and captured recurring item prices')
+      if (lines.reduce((sum, line) => sum + BigInt(line.amount_cents), BigInt(o.tax)) !== BigInt(o.total))
+        return reject('invoice line amounts and tax do not add up to the captured total')
       const refs = new Set([o.subscription_id, ...lines.map(line => line.subscription_ref)].filter(Boolean))
       if ([...refs].some(ref => !historyReference(ref) || captured.get('subscription')!.get(ref)?.customer_id !== o.customer_id))
         return reject('invoice subscription references must belong to the captured customer')
@@ -187,11 +194,9 @@ export async function buildChargebeeImport(env: Bindings, input: Input, context:
       const period = sub ? periodContaining(sub.anchorDay, starts[0]) : null
       const comparable = status !== 'void' && period && lines.every(line =>
         line.period_start === period.start && line.period_end === period.end && line.recurring && line.quantity > 0
-        && mappedPrices.has(line.price_ref) && !line.discount_amount_cents)
+        && mappedPrices.has(line.price_ref))
         && new Set(lines.map(line => line.price_ref)).size === lines.length
-        && o.price_type !== 'tax_inclusive' && !o.discount
-        && lines.reduce((sum, line) => sum + line.amount_cents, 0) + o.tax === o.total
-      if (!comparable) note('retained as history; shadow comparison requires one full period of undiscounted recurring lines and a matching invoice total')
+      if (!comparable) note('retained as history. Shadow comparison requires a full period of recurring lines for one subscription.')
       const existing = invoices.get(o.id)
       if (existing && existing !== id) return reject('the original invoice number is already used as a source reference')
       if (issuedNumbers.has(o.id)) return reject('the original invoice number is already used for a Nectar document')

@@ -7,9 +7,9 @@ import { NectarError, all, insist, type Row } from '../core'
 import { decimalText, micros } from '../decimal'
 import { localDate, periodContaining } from '../dates'
 import type { Input } from '../input'
-import { readCapture, type Preview } from './capture'
+import { duplicateCapturedSource, readCapture, type Preview } from './capture'
 import { KINDS } from './target'
-import { HISTORY_FILES, duplicateStripeSource, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
+import { HISTORY_FILES, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
 
 const namespace = 'stripe'
 export const STRIPE_FILES = ['manifest', 'customers', 'products', 'prices', 'meters', 'subscriptions', 'invoices', 'credit_notes', ...HISTORY_FILES] as const
@@ -54,7 +54,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
     const declared = manifest.files?.[name]
     const hasMore = parsed[name]?.has_more === true || declared?.has_more === true
     coverage.push({ file: name, manifest: typeof declared?.count === 'number' ? declared.count : null, found: lists[name].length, complete: !hasMore && declared?.count === lists[name].length })
-    const invalid = duplicateStripeSource(lists[name])
+    const invalid = duplicateCapturedSource(lists[name])
     insist(!invalid, 'invalid_capture_source', 400, { file: name, reason: invalid })
   }
   insist(!manifest.files?.credit_notes?.count || !!parsed.credit_notes, 'capture_incomplete')
