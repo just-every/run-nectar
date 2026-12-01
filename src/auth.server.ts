@@ -49,6 +49,8 @@ export interface Bindings {
  QUICKBOOKS_ACCESS_TOKEN?: string
  QUICKBOOKS_ENVIRONMENT?: 'sandbox' | 'production'
  QUICKBOOKS_COMPANY_ID?: string
+ PANTRY_ORIGIN?: string
+ PANTRY_INTEGRATION_TOKEN?: string
  MAIL_API_KEY?: string
  MAIL_RELAY_URL?: string
  MAIL_ACCOUNT_ID?: string

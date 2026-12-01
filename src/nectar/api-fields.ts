@@ -791,6 +791,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "proposals": "has",
     "webhook_failure": "has"
   },
+  "pantry.configure": {
+    "bank_account": "text",
+    "income_account": "text"
+  },
   "payment_link.activate": {
     "confirm": "flag",
     "link": "text",

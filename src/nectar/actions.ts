@@ -46,6 +46,7 @@ import { setHierarchy,prepareConsolidation,recordHierarchyCommitment } from './h
 import { registerWebhook,rotateWebhook,disableWebhook,replayWebhook,dispatchWebhookDoor } from './webhooks'
 import { issueWriteOff, prepareWriteOff, approveWriteOff, recoverWriteOff } from './write-offs'
 import { postPendingLedger } from './ledger-postings'
+import { configurePantry } from './ledger/pantry-mapping'
 import { closePeriod } from './period-close'
 import { applyBalance, approveBalanceRequest, grantGoodwill, prepareBalanceRequest, returnBalance } from './balance'
 import { createCoupon, createPromotionCode } from './promotions'
@@ -357,6 +358,7 @@ export const actions: Record<string, Handler> = {
   'writeoff.approve': approveWriteOff,
   'writeoff.recover': recoverWriteOff,
   'ledger.post': postPendingLedger,
+  'pantry.configure': configurePantry,
   'revenue.close': closePeriod,
   'balance.goodwill': grantGoodwill,
   'balance.return': returnBalance,
