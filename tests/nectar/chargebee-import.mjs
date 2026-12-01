@@ -163,6 +163,8 @@ export async function chargebeeImportFlow(h, owner) {
 
   const { revision } = await api(`customers/${recovered.id}`)
   await api('customer.update', { customer: recovered.id, revision, name: 'Updated Company', billing_email: 'updated@example.test' })
+  const editedJob = (await api('imports')).find(entry => entry.id === pending.id)
+  assert.deepEqual(editedJob.blockers, [{ kind: 'customer', target: recovered.id, reason: 'edited since import' }])
   const nextPayload = upload('customer[id],customer[company]\nrecovery,Recovery Company\nextra,Another Company\n')
   const next = await api('import.preview', nextPayload)
   assert.deepEqual(next.chargebee.customersToCreate.map(row => row.externalId), ['chargebee:extra'])

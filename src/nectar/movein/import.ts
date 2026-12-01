@@ -7,7 +7,7 @@ import type { Input } from '../input'
 import { buildChargebeeImport } from './chargebee'
 import { billingDestination, importContext, knownImportSource } from './import-context'
 import { buildStripeImport } from './stripe'
-import { KINDS } from './target'
+import { KINDS, readImportedCustomers } from './target'
 
 export interface Preview {
   fingerprint: string
@@ -62,10 +62,11 @@ export async function applyImport(env: Bindings, actor: Actor, input: Input) {
 /** Every imported entity that has since been edited or built on: undo is refused until each is reversed. */
 export async function undoBlockers(env: Bindings, jobId: string) {
   const rows = await all(env, 'SELECT target_kind, target_id, record_json FROM ik_provenance WHERE job_id = ? AND reversed = 0', jobId)
+  const customers = await readImportedCustomers(env.DB, rows.filter(row => row.target_kind === 'customer').map(row => row.target_id))
   const blockers: { kind: string; target: string; reason: string }[] = []
   for (const row of rows) {
     const recorded = JSON.parse(row.record_json)
-    const current = await KINDS[row.target_kind].read(env.DB as never, row.target_id)
+    const current = row.target_kind === 'customer' ? customers.get(row.target_id) : await KINDS[row.target_kind].read(env.DB, row.target_id)
     if (!current) blockers.push({ kind: row.target_kind, target: row.target_id, reason: 'removed since import' })
     else if ('dependents' in current.value) blockers.push({ kind: row.target_kind, target: row.target_id, reason: `${current.value.dependents} later record(s) depend on it` })
     else if (current.revision !== recorded.appliedRevision || sha256(canonicalJson(current.value as Json)) !== recorded.valueHash) blockers.push({ kind: row.target_kind, target: row.target_id, reason: 'edited since import' })
