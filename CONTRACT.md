@@ -515,7 +515,7 @@ Every capability claim on the owner-approved homepage (`src/site/homepage/`, des
 | 2 | Hero | "sends exact invoices" | `NEC-07`, `NEC-10`, `INV-001`, `INV-002` | partial |
 | 3 | Hero | "collects by card and ACH through your processor" | `PAY-001`, `PAY-003` | partial |
 | 4 | Hero | "recovers failed payments" | `DUN-001`, `DUN-002` | partial |
-| 5 | Hero | "ties out the month" | `AGENT-008`, `REV-002` | missing |
+| 5 | Hero | "ties out the month" | `AGENT-008`, `REV-002` | partial |
 | 6 | Hero | "100% free, open source alternative to Stripe Billing, Chargebee and Recurly" | — | done |
 | 7 | Hero cards | October bill run · 212 invoices · issued 6:00 am · 100% | `INV-001`, `NEC-09` | partial |
 | 8 | Hero cards | Lakeview Freight · 48 seats · 1.2M API calls · $6,840.00 · Paid by card | `NEC-07`, `PAY-003` | partial |
@@ -564,9 +564,9 @@ Every capability claim on the owner-approved homepage (`src/site/homepage/`, des
 | 51 | Revenue assurance | Signed order form §3.2 quoted as the source | `CRM-002` | partial |
 | 52 | Revenue assurance | Seat ramp $95 → $120 and the catch-up | `CAT-003` | done |
 | 53 | Revenue assurance | Customer email drafted and sent with the fix | `AGENT-002` | done |
-| 54 | Month-end | "The close agent ties invoices, payments, payouts, tax, the ledger and revenue together" | `AGENT-008` | missing |
-| 55 | Month-end | "and hands your accountant one packet" · Locked | `AGENT-008`, `REV-002` | missing |
-| 56 | Month-end | Stripe payouts · 6 · amounts + fees | `PAY-004` | missing |
+| 54 | Month-end | "The close agent ties invoices, payments, payouts, tax, the ledger and revenue together" | `AGENT-008` | partial |
+| 55 | Month-end | "and hands your accountant one packet" · Locked | `AGENT-008`, `REV-002` | partial |
+| 56 | Month-end | Stripe payouts · 6 · amounts + fees | `PAY-004`, `AGENT-008` | partial |
 | 57 | Month-end | QuickBooks Online · 212 invoices · 209 payments · 0 errors | `BOOK-001` | missing |
 | 58 | Month-end | Sales tax · 14 states · report ready to file | `TAX-003` | missing |
 | 59 | Month-end | Deferred revenue $96,000 → $88,000 | `CAT-001`, `CAT-004` | partial |
@@ -603,8 +603,8 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 16 | 0 | 0 | 16 |
-| Target and push further | 46 | 41 | 29 | 116 |
-| All | 62 | 41 | 29 | 132 |
+| Target and push further | 46 | 42 | 28 | 116 |
+| All | 62 | 42 | 28 | 132 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -737,6 +737,6 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | `AGENT-005` | Migration followed through to the first settled cycle | push-further | partial | `src/nectar/movein/stripe.ts`; `tests/nectar/flows.mjs`; `tests/nectar/move-investigations.mjs` — moveInvestigationsFlow; `tests/nectar/clause-browser.mjs` — move-investigations; `tests/nectar/flows.mjs` — NEC-16 Stripe Billing move-in with dry run, journal, undo and shadow cutover | Shadow comparison and non-overlapping adoption ship; no agent investigation or settled-cycle verification. |
 | `AGENT-006` | Contract-to-billing setup | push-further | done | `src/nectar/setup-plan.ts`; `src/nectar/setup-source.ts`; `src/nectar/setup-preview.ts`; `src/nectar/setup-apply.ts`; `src/nectar/setup-resolution.ts`; `src/nectar/setup-download.ts`; `src/nectar/ui/contract-setup.ts`; `tests/nectar/contract-setup.mjs` | Current executed-order setup complete under ct ruling; SET-001/CAT-001/INV-004 retain future capability obligations. |
 | `AGENT-007` | Cited billing answers for staff and customers | push-further | done | `src/nectar/billing-answers.ts`; `src/nectar/billing-answer-sources.ts`; `src/nectar/answer-proposals.ts`; `src/nectar/ui/billing-answers.ts`; `tests/nectar/billing-answers.mjs` | Current-door completion approved by ct 19 October 18:06Z; PORT-001/PORT-002/GOV-001 retain customer and scoped-role acceptance before shipping. |
-| `AGENT-008` | Month-end close tie-out | push-further | missing |  | No close tie-out. |
+| `AGENT-008` | Month-end close tie-out | push-further | partial | `tests/nectar/close-tieout.mjs` — native close preparation and governed review of unapplied cash and bad-debt journal sync. `tests/nectar/processor-events.mjs` and `tests/nectar/processor-events-browser.mjs` — the close packet shows recorded USD payouts with gross charges, fees, refunds, other activity, paid amounts and source links. A payout with a refund ties to the cent, replay preserves evidence and totals, and a manual payout with no itemization needs review. | Bank-statement matching, missing fees in the external ledger, credit-note synchronization and provider tax commitment failures still need end-to-end evidence and approved fixes. |
 | `AGENT-009` | Agent-assisted case resolution with approval beyond proposals | push-further | missing |  | No agent-assisted resolution beyond proposals; no automatic financial or outbound action authorized. |
 | `AGENT-010` | Scheduled assurance comparisons and disputed-item collection pauses | push-further | done | `tests/nectar/assurance-detectors.mjs` — assuranceScheduleFlow plants the same mismatches, then drives the real scheduled Worker entry point: a tick that fails at its commit opens no partial case and is recorded as failed with its error code, the next tick recovers and opens one case per mismatch, repeat ticks open none, a tick whose outcome was never written stays visible as running and does not overlap a second tick, after ten minutes the next tick marks it interrupted and restarts with the same cases, ticks prepare no bill run and apply no payment, issue no invoice and send no message, and an ordinary fix is rechecked on the next tick but closed only after a person confirms its exact basis. `tests/nectar/native-collection.mjs` — nativeCollectionFlow records a partial and a whole-invoice dispute: the partly disputed invoice freezes and charges only its undisputed remainder at the provider, the wholly disputed invoice is refused before any provider call, a dispute recorded after review refuses the pending charge, issued invoice evidence, debt and tax stay unchanged, and resolving a dispute restores the full owed balance only where the once-only native claim does not still stop it. `tests/nectar/cadences.mjs` keeps proving AR-001's line-amount holds for reminders and the scheduled cadence. |  |

@@ -7,7 +7,7 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, fingerprint, insist, NectarError, one, type Row } from './core'
 import { requireUsdReporting } from './currency'
-import { isMonth, localDate } from './dates'
+import { addMonths, isMonth, localDate, zonedStart } from './dates'
 import type { Input } from './input'
 import { UNALLOCATED_SQL } from './receivables'
 import { nativeRevenueContributions, revenueReport } from './revenue-reports'
@@ -24,6 +24,73 @@ const sum = (rows: Row[], field: string) => {
   const result = rows.reduce((n, row) => n + BigInt(row[field] ?? 0), 0n)
   insist(result >= BigInt(Number.MIN_SAFE_INTEGER) && result <= BigInt(Number.MAX_SAFE_INTEGER), 'close_total_out_of_range', 409)
   return Number(result)
+}
+
+async function payoutSources(env: Bindings, period: string, timezone: string) {
+  const start = zonedStart(`${period}-01`, timezone)
+  const end = zonedStart(addMonths(`${period}-01`, 1), timezone)
+  const rows = await all(env, `WITH payouts AS (
+    SELECT p.*, COALESCE((SELECT MIN(d.occurred_at) FROM nc_processor_transactions d
+      WHERE d.account_ref=p.account_ref AND d.payout_ref=p.object_ref AND d.source_ref=p.object_ref AND d.type='payout'), p.observed_at) AS payout_at
+    FROM nc_processor_objects p WHERE p.kind='payout' AND p.currency='usd'
+  )
+  SELECT p.account_ref,p.object_ref,p.amount_cents AS payout_cents,p.status AS payout_status,p.code,p.payout_at,
+    t.id,t.transaction_ref,t.source_ref,t.type,t.amount_cents,t.fee_cents,t.net_cents,t.currency,
+    c.erased_at IS NOT NULL OR EXISTS(SELECT 1 FROM nc_erased_records e WHERE e.record_id IN (t.id,t.customer_id)) AS withdrawn
+  FROM payouts p
+  LEFT JOIN nc_processor_transactions t ON t.account_ref=p.account_ref AND t.payout_ref=p.object_ref
+  LEFT JOIN nc_customers c ON c.id=t.customer_id
+  WHERE p.payout_at>=? AND p.payout_at<?
+  ORDER BY p.payout_at,p.account_ref,p.object_ref,t.transaction_ref`, start, end)
+
+  const groups = new Map<string, { payout: Row; transactions: Row[] }>()
+  for (const row of rows) {
+    const key = `${row.account_ref}/${row.object_ref}`
+    const group = groups.get(key) ?? { payout: row, transactions: [] }
+    if (row.id) group.transactions.push(row)
+    groups.set(key, group)
+  }
+  return [...groups.values()].map(({ payout, transactions }) => {
+    const isDebit = (row: Row) => row.type === 'payout' && row.source_ref === payout.object_ref
+    const debits = transactions.filter(row => isDebit(row) && !row.withdrawn)
+    const debit = debits.length === 1 ? debits[0] : undefined
+    const members = transactions.filter(row => !isDebit(row) && !row.withdrawn && row.currency === 'usd')
+    const reviewReasons: string[] = []
+    if (!debit) reviewReasons.push('A single payout debit could not be verified.')
+    else if (debit.currency !== 'usd' || debit.amount_cents !== -payout.payout_cents) reviewReasons.push('The recorded payout amount differs from its processor debit.')
+
+    const manual = payout.code === 'manual_payout_constituents_unavailable'
+    const incomplete = members.length !== transactions.filter(row => !isDebit(row)).length || !members.length
+    if (manual) reviewReasons.push('The processor did not supply itemization for this manual payout.')
+    else if (incomplete) reviewReasons.push('Some or all payout transactions are unavailable for this packet.')
+
+    const isGross = (row: Row) => ['charge', 'payment'].includes(row.type)
+    const isRefund = (row: Row) => ['refund', 'payment_refund'].includes(row.type)
+    const itemization = manual || incomplete ? null : {
+      grossCents: sum(members.filter(isGross), 'amount_cents'),
+      feeCents: sum(members, 'fee_cents'),
+      refundCents: 0 - sum(members.filter(isRefund), 'amount_cents'),
+      otherCents: sum(members.filter(row => !isGross(row) && !isRefund(row)), 'amount_cents'),
+      computedNetCents: sum(members, 'net_cents'),
+      differenceCents: sum([...members, { net_cents: -payout.payout_cents }], 'net_cents'),
+    }
+    if (itemization && itemization.differenceCents !== 0) reviewReasons.push('The itemized net differs from the recorded payout amount.')
+    if (payout.payout_status !== 'paid') reviewReasons.push('The processor has not marked this payout paid.')
+
+    return {
+      accountRef: payout.account_ref, payoutRef: payout.object_ref, date: localDate(payout.payout_at, timezone),
+      href: `/app/processor-events#payout-${payout.account_ref}/${payout.object_ref}`,
+      status: reviewReasons.length ? 'needs_review' : 'tied_out', processorStatus: payout.payout_status, reviewReasons,
+      payoutCents: payout.payout_cents, netDepositCents: payout.payout_status === 'paid' ? payout.payout_cents : null,
+      debit: debit ? { href: `/app/processor-events#${debit.id}`, transactionRef: debit.transaction_ref,
+        feeCents: debit.fee_cents, amountCents: debit.amount_cents, currency: debit.currency.toUpperCase() } : null,
+      itemization,
+      transactions: members.map(row => ({
+        href: `/app/processor-events#${row.id}`, transactionRef: row.transaction_ref, type: row.type,
+        amountCents: row.amount_cents, feeCents: row.fee_cents, netCents: row.net_cents,
+      })),
+    }
+  })
 }
 
 export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: string) {
@@ -92,6 +159,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
   const reported = (await revenueReport(env, actor, new URL(`https://nectar.invalid/?period=${period}`), { nativeActiveOnly: true })).months[0]
   const ledger = (await all(env, `SELECT l.id,l.kind,l.invoice_id,l.customer_id,l.amount_cents,l.status,l.error_code,l.external_ref,l.attempts,l.entries_json
     FROM nc_ledger_postings l JOIN nc_customers c ON c.id=l.customer_id WHERE c.erased_at IS NULL AND l.kind IN ('bad_debt','bad_debt_recovery') ORDER BY l.id`)).filter(row => invoiceIds.has(row.invoice_id))
+  const payouts = await payoutSources(env, period, configuration.timezone)
   const proofs: Row[] = []
   for (const payment of payments) {
     const proof = { kind: CLOSE_CASH_KIND, source: `close:${period}:cash:${payment.id}`, period, customer: payment.customer_id,
@@ -121,7 +189,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
     { area: 'Revenue roll-forward', state: 'native_sources', detail: 'Active native issued schedules and credit contributions with existing closed-period adjustments. Imported and erased sources are excluded.' },
     { area: 'Bad-debt journal synchronization', state: 'limited', detail: 'Only existing bad-debt and recovery journal outcomes. No live ledger balance or credit-note synchronization qualification.' },
     { area: 'Erased customer sources', state: 'excluded', detail: 'Operational sources and cases are withdrawn. Required anonymous financial facts remain in ordinary retained reports and archives.' },
-    { area: 'Payouts and processor fees', state: 'not_covered', detail: 'Complete payout and fee reconciliation remains unqualified.' },
+    { area: 'Payouts and processor fees', state: 'limited', detail: 'Recorded USD payouts and linked processor transactions in the selected month. Review incomplete itemization and compare paid amounts with the bank statement.' },
     { area: 'Provider tax commitments', state: 'not_covered', detail: 'Native declared tax is not provider commitment proof.' },
     { area: 'Connectors, entities and currencies', state: 'limited', detail: 'USD native preparation only. Complete connector and entity qualification and other currencies remain required.' },
   ]
@@ -133,7 +201,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
     writeOffs: writeOffs.map(invoiceLink), recoveries: recoveries.map(invoiceLink), reversals: reversals.map(invoiceLink),
     movements: movements.map(row => ({ ...row, href: `/api/nectar/customers/${row.customer_id}/balance` })),
     balances: balances.map(row => ({ ...row, href: `/api/nectar/customers/${row.customer}/balance` })),
-    revenue: revenueSources.map(({ customerName: _name, entityName: _entity, ...row }) => row), ledger }
+    revenue: revenueSources.map(({ customerName: _name, entityName: _entity, ...row }) => row), ledger, payouts }
   const basis = await fingerprint({ period, definition: CLOSE_DEFINITION, sources, totals, coverage })
   insist(await closeSequence(env) === seq, 'close_source_changed', 409)
   return { period, currency: 'USD', definition: CLOSE_DEFINITION, basis, totals, coverage, sources, proofs }
