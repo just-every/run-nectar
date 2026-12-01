@@ -79,10 +79,17 @@ async function sendPortalSignIn(env: Bindings, { origin, email, revision, mail, 
   link.searchParams.set('token', token)
   const L = customerText(customer.language)
   const body = L.t('portal.signIn.mail.body', { minutes: SIGN_IN_LIFETIME / 60_000 })
+  const html = `<!doctype html><html lang="${esc(L.tag)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+    <body style="margin:0;padding:16px;font:16px/1.5 system-ui,sans-serif">
+      <main style="max-width:560px;margin:auto;overflow-wrap:anywhere">
+        <p>${esc(body)}</p>
+        <p><a href="${esc(link.href)}" style="display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 18px;background:#245c46;color:#fff;border-radius:6px">${esc(L.t('portal.signIn.confirm'))}</a></p>
+      </main>
+    </body></html>`
   const message = {
     deliveryId: `portal-sign-in-${hash}`, from, to: [email], subject: L.t('portal.signIn.heading'),
     text: `${body}\n\n${link.href}`,
-    html: `<p>${esc(body)}</p><p><a href="${esc(link.href)}">${esc(L.t('portal.signIn.confirm'))}</a></p>`,
+    html,
     headers: { 'Auto-Submitted': 'auto-generated' },
   }
   try {

@@ -238,8 +238,9 @@ export async function portalResponse(request: Request, env: Bindings, execution:
     const known = language !== null && ![401,403].includes(error.status)
     const L = customerText(known ? language : null)
     const title = L.t(known ? 'portal.request.unavailable' : 'portal.unavailable')
-    const help = error.status === 401 ? h`<a href="${signInPath}">${L.t('portal.signIn.startOver')}</a>` : L.t(known ? 'portal.request.unavailable.body' : 'portal.unavailable.body')
-    const response = portalPage(title, h`<h1>${title}</h1><p>${help}</p>`, { status: error.status, lang: L.tag })
+    const help = L.t(known ? 'portal.request.unavailable.body' : 'portal.unavailable.body')
+    const signIn = error.status === 401 ? h`<p><a href="${signInPath}">${L.t('portal.signIn.startOver')}</a></p>` : h``
+    const response = portalPage(title, h`<h1>${title}</h1><p>${help}</p>${signIn}`, { status: error.status, lang: L.tag })
     return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers: { ...Object.fromEntries(response.headers), ...headers, 'content-security-policy': "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } })
   }
 }
