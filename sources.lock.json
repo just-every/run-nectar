@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "50e3b4c6336ec7cc1e354ff770da36e7a6a50fad6a5aacdb25f72c7aaa35f7c9",
+      "sha256": "0e41cf859bf5b8355c459650f296f3cbf64dd72d93a44371ab0ce45e1d4054bd",
       "executable": false
     },
     "agent-surface.json": {
@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "06fdcc26c03a22fb836e97cd6ddfecc72427504668786e2e86a6e9ae53d03011",
+      "sha256": "6d1e9ef895d63cb1f8d23c0d55a7dedd8c6c0a25e40fa6516c4f725e8e43db51",
       "executable": false
     },
     "base-copies.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "21e07ccb74877010116d0f22c079ed9b14ec328625d892ea5b4ca794a9659b43",
+      "sha256": "b6ad7397c7408f1cf2f5b23f5493524c2b11ccfcb619356cd9ce752b0480eac3",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "39d030b8d7782cae4480e1375716b8eeb15aee61d5598d3483641d633305ad5e",
+      "sha256": "810e3fa6ec4c21bcce9ae463544df73b470465a1e400bd95e3e6156a070bc777",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -5709,7 +5709,7 @@
       "executable": false
     },
     "src/nectar/report-csv.ts": {
-      "sha256": "6e8c41eeee94407ec58a6c5638676621377edeecbd3157b609c6c9b20f363617",
+      "sha256": "75731373ec77c9e62648f767ab2e5611135e6e7d0046b2696d4d4c38715c2f06",
       "executable": false
     },
     "src/nectar/report-lines.ts": {
@@ -5905,7 +5905,7 @@
       "executable": false
     },
     "src/nectar/tax-source-report.ts": {
-      "sha256": "bbefdc67f1a3288d24bb447c805d9fe3d8a7f8865d35abdc5b86101bdda0fb69",
+      "sha256": "19339b1c0fd0bbdc862a0185a356bc6793c3443a500dbfe197ba4e8f54465056",
       "executable": false
     },
     "src/nectar/test-billing.ts": {
@@ -6277,7 +6277,7 @@
       "executable": false
     },
     "src/nectar/ui/tax-source-report.ts": {
-      "sha256": "62ce26bfbf694404b43019b6687ab797009c0ee53c60635a8b33ec0c99d4353c",
+      "sha256": "b4fbd37b34ee78778adbf05c5352871ad97d00aaece75ad7cb0919e5a25fb0f7",
       "executable": false
     },
     "src/nectar/ui/test-mode.ts": {
@@ -6437,7 +6437,7 @@
       "executable": false
     },
     "src/site/homepage/sections/close.ts": {
-      "sha256": "cb70c3d26b99f467af0bae9d094637fd3c12b456c50bda68d3e8c3c59d8251af",
+      "sha256": "08ff5d2907bce3ce113cfbb2d273ae428dbae20542de77ce712a8101cf3782d9",
       "executable": false
     },
     "src/site/homepage/sections/closing.ts": {
@@ -6873,7 +6873,7 @@
       "executable": false
     },
     "tests/nectar/interval-cancel.mjs": {
-      "sha256": "b8dd33feaeeb0577c8ce6812237e088996dd8f8f61c85cc32d530e01614237e9",
+      "sha256": "797741070fb9acb94f37f8702298e0068de7cabf8ea4828c195db0b79cece412",
       "executable": false
     },
     "tests/nectar/intervals.mjs": {
@@ -7465,7 +7465,7 @@
       "executable": false
     },
     "tests/nectar/tax-source-report.mjs": {
-      "sha256": "827ad3774e677bd28b3f42ed89a3f2fc2e609e3a3b3e11fcfb9235d4166eb16a",
+      "sha256": "327ec099063eda8741f496d153c70616cdcad2c3a0ef0af8689328333e9db7a4",
       "executable": false
     },
     "tests/nectar/test-mode-archive.mjs": {
@@ -7501,7 +7501,7 @@
       "executable": false
     },
     "tests/nectar/usage-replay.mjs": {
-      "sha256": "76175e384e5c8f957498406b947742fc54050c67669cabdd69262f80dd3856b2",
+      "sha256": "85b63915a9a96b8813ef982db9e5f70d1131f8ba5f96ef5c44c53b7987dfa232",
       "executable": false
     },
     "tests/nectar/webhook-restore.mjs": {
@@ -7537,7 +7537,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "f7ca8d19a0eee5a93c68a18a1821998acb628581d0d43be4077908264f2e284f",
+      "sha256": "c75811a0611ce3a6d7ea5f0460e9d85607e7dd4a0a6f4e148f38b2cdeb27543e",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

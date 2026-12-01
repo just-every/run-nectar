@@ -158,6 +158,13 @@ export async function usageDispositionFlow(h,owner,ctx) {
   const taxCredits=await api(`reports/tax?period=${issueMonth}&customer=${ctx.customer}`)
   assert.equal(taxCredits.totalCents,-358,'USE-004 attributed tax report reverses the exact saved 10% deltas and leaves originals in their original issue months')
   for(const entry of taxCredits.entries){const detail=await api(entry.href.replace('/app/',''));assert.equal(detail.components.reduce((n,c)=>n+c.amountCents,0),entry.amountCents)}
+  const quarter = `${issueMonth.slice(0,4)}-Q${Math.ceil(Number(issueMonth.slice(5,7))/3)}`
+  const taxSources = await api(`reports/tax-sources?period=${quarter}&customer=${ctx.customer}`)
+  assert.deepEqual(taxSources.entries.map(e => [e.jurisdiction, e.baseState, e.netTaxableBaseCents, e.netExemptBaseCents, e.knownTaxCents]),
+    [['CA', 'saved_credit_allocation', -2081, 0, -208], ['CA', 'saved_credit_allocation', -1500, 0, -150]])
+  const sourceEvidence = async () => Promise.all(taxSources.entries.map(async entry => (await api(entry.href.replace('/app/', ''))).evidence.allocation))
+  const savedAllocations = await sourceEvidence()
+  assert.deepEqual(savedAllocations.map(({ before, after }) => after.taxableMarkedCents - before.taxableMarkedCents), [-2081, -1500])
   const creditRevenue=await api(`revenue?period=${issueMonth}&customer=${ctx.customer}`)
   assert.deepEqual([creditRevenue.netBillingsCents,creditRevenue.recognizedCents],[-3581,-3581],'USE-004 tax is excluded from the actual credit contra-revenue journal')
   await observe('tax-revenue',[`/app/reports/tax?period=${issueMonth}&customer=${ctx.customer}`,`/app/revenue?period=${issueMonth}&customer=${ctx.customer}`,'/app/settings#policy-changes'])
@@ -177,6 +184,9 @@ export async function usageDispositionFlow(h,owner,ctx) {
   assert.deepEqual(positive.plan.delta,{subtotalCents:9791,taxCents:979,totalCents:10770},'USE-004 maximum/latest/time-weighted second correction bills only the independently calculated cumulative delta')
   const corrected=await decision(positive.id,finance)
   assert.ok(corrected.invoice,'USE-004 correcting policy creates a real separate invoice')
+  assert.deepEqual(await api(`reports/tax-sources?period=${quarter}&customer=${ctx.customer}`), taxSources,
+    'A newer replay does not replace either saved credit allocation')
+  assert.deepEqual(await sourceEvidence(), savedAllocations, 'The credit source retains its original before and after amounts')
   let debit=await read(corrected.invoice)
   assert.deepEqual([debit.subtotal_cents,debit.tax_cents,debit.total_cents],[9791,979,10770])
   assert.ok(debit.lines.filter(l=>l.kind==='usage_correction').every(l=>l.evidence.eventIds.includes(high.event_id)))

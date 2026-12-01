@@ -1,7 +1,7 @@
 ## Nectar implementation claims
 
 Generated from [CONTRACT.md](https://github.com/just-every/run-nectar/blob/main/CONTRACT.md). A partial or missing clause retains the work named in its Gap.
-Status: **132 clauses: 62 done, 51 partial, 19 missing.**
+Status: **132 clauses: 62 done, 52 partial, 18 missing.**
 
 | Clause | Title | Status | Present proof | Gap |
 | --- | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ Status: **132 clauses: 62 done, 51 partial, 19 missing.**
 | PORT-006 | Customer-facing language | done | `src/nectar/locale.ts`; `src/nectar/locale-keys.ts`; `src/nectar/locales/en.json`; `src/nectar/locales/es-US.json`; `scripts/check-locales.mjs`; `migrations/core/0038_customer_language.sql`; `tests/nectar/customer-language.mjs` | Pattern 1 over today's customer mail and pages (SUB-004/005, TAX-002, AGENT-002 notices, AR-001 facts); portal, invoice mail, hosted page and PDF, checkout, payment links, dunning and MOB-003 inherit before they ship. |
 | TAX-001 | US sales tax through a tax provider | partial | `src/nectar/business.ts`; `src/nectar/rating.ts`; `tests/nectar/flows.mjs` | One reviewed flat state rate with exemptions ships (NEC-01); no Stripe Tax, Avalara, Anrok or TaxJar calculation, commit or reversal. |
 | TAX-002 | Exemption certificates | done | `src/nectar/certificates.ts`; `src/nectar/certificate-reminders.ts`; `tests/nectar/certificates.mjs` — TAX-002 public HTTP and scheduled-event journey |  |
-| TAX-003 | Tax reports for filing | missing |  | No tax reports. |
+| TAX-003 | Tax reports for filing | partial | `src/nectar/tax-source-report.ts`; `src/nectar/ui/tax-source-report.ts`; `src/nectar/report-csv.ts`; `tests/nectar/tax-source-report.mjs`; `tests/nectar/interval-cancel.mjs`; `tests/nectar/usage-replay.mjs` | Native USD quarterly reports and CSV show net taxable and exempt bases using full voids and exact saved allocations. Provider reconciliation and filing formats remain outstanding. |
 | TAX-004 | Economic-nexus monitoring | partial | `tests/nectar/tax-nexus.mjs` — taxNexusFlow; `tests/nectar/tax-nexus-archive.mjs` — portable evidence round trip | The native dashboard reconciles issued invoices and warns the owner at both milestones. Stripe Tax and Avalara nexus and registration synchronization remain required. |
 | BOOK-001 | QuickBooks Online, Xero and Pantry sync | missing |  | No QuickBooks Online, Xero or Pantry sync; CSV exports only. |
 | BOOK-002 | NetSuite and Sage Intacct sync | missing |  | No NetSuite or Sage Intacct sync. |

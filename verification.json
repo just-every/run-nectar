@@ -423,6 +423,14 @@
         "node tests/nectar/sanity.mjs portalSignInFlow",
         "node tests/nectar/sanity.mjs --clause portal-sign-in portalSignInBrowserFlow"
       ]
+    },
+    {
+      "name": "feat5-nectar-3",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/feature-journey.mjs tax-source-report taxSourceReportFlow"
+      ]
     }
   ]
 }
