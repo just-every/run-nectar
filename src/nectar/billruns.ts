@@ -328,7 +328,7 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
       ...await transferInstructionIssue(env,invoice,allocation.routeJson),
       stmt(env, "UPDATE nc_invoices SET legal_name=(SELECT name FROM nc_customers WHERE id=nc_invoices.customer_id), status = 'issued', number = ?, issue_date = ?, due_date = ?, issued_by = ?, issued_at = ?,billing_entity_id=?,billing_route_json=? WHERE id = ?", number, issueDate, due, actorLabel(actor), now(),allocation.entityId,allocation.routeJson, invoice.id),
       ...await hierarchyIssueStatements(env,invoice),
-      ...await reserveIssuedInvoice(env, { ...invoice, number, due_date: due }, customer, business.legal_name),
+      ...await reserveIssuedInvoice(env, { ...invoice, number, due_date: due }, customer, parseJson<Row>(allocation.routeJson, {}).legalName ?? business.legal_name),
       ...prepaidPurchaseIssueStatements(env,invoice,calculation.inputs ?? {}),
       ...await issueApplicationStatements(env,invoice,carried.reduce((n,c)=>n+c.amountCents,0)),
       ...await prepaidIssueStatements(env,invoice,calculation,issueDate),

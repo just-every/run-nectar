@@ -1,21 +1,23 @@
 // Owner-prepared policy changes: saved exact values, separate confirmation,
 // revision guards and an explicit, audited single-owner confirmation path.
 import type { Bindings } from '../auth.server'
-import { actorLabel, requireCapability, requireMember, requireOwner, type Actor } from './actor'
+import { actorLabel, can, requireCapability, requireMember, requireOwner, type Actor } from './actor'
 import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import type { Input } from './input'
 import { requireFreshFactor } from './mfa'
 
-type Kind = 'credit' | 'certificate' | 'tax' | 'lifecycle' | 'feature' | 'usage' | 'portal_change'
-const TABLES: Record<Kind, string> = { credit: 'nc_credit_policy', certificate: 'nc_certificate_policy', tax: 'nc_business', lifecycle: 'nc_lifecycle_policy', feature: 'nc_feature_policy_revision', usage: 'nc_usage_policy', portal_change: 'nc_portal_change_policy' }
-const revisionSQL = (kind: Kind) => `COALESCE((SELECT revision FROM ${TABLES[kind]} WHERE singleton=1),0)`
+type Kind = 'credit' | 'certificate' | 'tax' | 'lifecycle' | 'feature' | 'usage' | 'portal_change' | 'invoice_delivery'
+const TABLES: Record<Exclude<Kind, 'invoice_delivery'>, string> = { credit: 'nc_credit_policy', certificate: 'nc_certificate_policy', tax: 'nc_business', lifecycle: 'nc_lifecycle_policy', feature: 'nc_feature_policy_revision', usage: 'nc_usage_policy', portal_change: 'nc_portal_change_policy' }
+const revisionSQL = (kind: Kind) => kind === 'invoice_delivery'
+  ? "(SELECT revision FROM nc_billing_notice_settings WHERE kind='invoice_issued')"
+  : `COALESCE((SELECT revision FROM ${TABLES[kind]} WHERE singleton=1),0)`
 const OTHER_APPROVERS = "SELECT 1 FROM nc_members WHERE status='active' AND role IN ('owner','finance') AND id<>?"
 
-export async function preparePolicyChange(env: Bindings, actor: Actor, kind: Kind, payload: Row) {
+export async function preparePolicyChange(env: Bindings, actor: Actor, kind: Kind, payload: Row, fences: D1PreparedStatement[] = [], expectedRevision?: number) {
   requireOwner(actor)
-  const revision = (await one(env, `SELECT ${revisionSQL(kind)} AS revision`))!.revision
+  const revision = expectedRevision ?? (await one(env, `SELECT ${revisionSQL(kind)} AS revision`))!.revision
   const id = newId()
-  await commit(env, [guard(env, 'policy_changed', `${revisionSQL(kind)}=?`, revision),
+  await commit(env, [...fences, guard(env, 'policy_changed', `${revisionSQL(kind)}=?`, revision),
     stmt(env, 'INSERT INTO nc_policy_changes (id,kind,payload_json,base_revision,prepared_by_id,prepared_by,prepared_at) VALUES (?,?,?,?,?,?,?)', id, kind, JSON.stringify(payload), revision, actor.id, actorLabel(actor), now())],
   { actor: actorLabel(actor), action: 'policy.prepare', subject: id, detail: { kind, payload, revision } })
   return { request: id, status: 'pending', kind, payload }
@@ -32,9 +34,10 @@ export async function policySettings(env: Bindings, actor: Actor) {
 
 export async function policyChanges(env: Bindings, actor: Actor) {
   requireCapability(actor, 'read')
-  const rows = await all(env, 'SELECT * FROM nc_policy_changes ORDER BY prepared_at DESC,id DESC LIMIT 200')
+  const rows = await all(env, "SELECT * FROM nc_policy_changes WHERE kind<>'invoice_delivery' OR ? ORDER BY prepared_at DESC,id DESC LIMIT 200",
+    actor.kind === 'member' && can(actor, 'approve') ? 1 : 0)
   const other = await one(env, OTHER_APPROVERS, actor.id)
-  const revisions = (await one(env, `SELECT ${revisionSQL('credit')} AS credit,${revisionSQL('certificate')} AS certificate,${revisionSQL('tax')} AS tax,${revisionSQL('lifecycle')} AS lifecycle,${revisionSQL('feature')} AS feature,${revisionSQL('usage')} AS usage,${revisionSQL('portal_change')} AS portal_change`))!
+  const revisions = (await one(env, `SELECT ${revisionSQL('credit')} AS credit,${revisionSQL('certificate')} AS certificate,${revisionSQL('tax')} AS tax,${revisionSQL('lifecycle')} AS lifecycle,${revisionSQL('feature')} AS feature,${revisionSQL('usage')} AS usage,${revisionSQL('portal_change')} AS portal_change,${revisionSQL('invoice_delivery')} AS invoice_delivery`))!
   const result: Row[] = []
   for (const row of rows) result.push({ ...row, payload: parseJson<Row>(row.payload_json, {}), payload_json: undefined,
     stale: row.status === 'pending' && row.base_revision !== revisions[row.kind],
@@ -88,6 +91,8 @@ export async function decidePolicyChange(env: Bindings, actor: Actor, input: Inp
       stmt(env, 'UPDATE nc_feature_policy_revision SET revision=revision+1 WHERE singleton=1'))
   }
   if (kind === 'portal_change') statements.push(stmt(env, 'INSERT INTO nc_portal_change_policy(singleton,prices_json,minimum_seats,pause_allowed,revision) VALUES(1,?,?,?,1) ON CONFLICT(singleton) DO UPDATE SET prices_json=excluded.prices_json,minimum_seats=excluded.minimum_seats,pause_allowed=excluded.pause_allowed,revision=revision+1', JSON.stringify(payload.prices), payload.minimumSeats, payload.pauseAllowed ? 1 : 0))
+  if (kind === 'invoice_delivery') statements.push(stmt(env,
+    "UPDATE nc_billing_notice_settings SET sender=?,archive_email=?,revision=revision+1 WHERE kind='invoice_issued'", payload.sender, payload.archiveEmail))
   if (kind === 'usage') statements.push(stmt(env, 'UPDATE nc_usage_policy SET disposition=?,revision=revision+1 WHERE singleton=1', payload.disposition))
   if (kind === 'tax') statements.push(stmt(env, 'UPDATE nc_business SET tax_jurisdiction=?,tax_mode=?,tax_rate=?,tax_note=?,tax_reviewed_by=NULL,tax_reviewed_at=NULL,revision=revision+1,updated_at=? WHERE singleton=1', payload.jurisdiction, payload.mode, payload.rate, payload.note, at))
   statements.push(stmt(env, "UPDATE nc_policy_changes SET status='applied',decided_by_id=?,decided_by=?,decided_at=?,approval_mode=? WHERE id=?", actor.id, by, at, mode, row.id))

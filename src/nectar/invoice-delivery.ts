@@ -4,7 +4,7 @@ import { actorLabel, requireMember, type Actor } from './actor'
 import { collectibleInvoice } from './cadence-holds'
 import { activeFinanceGuard, cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
-import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, sha256Hex, stmt, type Row } from './core'
+import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
 import type { Input } from './input'
 import { invoicePdf } from './invoice-pdf'
 import { customerText } from './locale'
@@ -27,11 +27,19 @@ export async function invoiceDeliverySettings(env: Bindings) {
   return (await one(env, "SELECT sender,revision,archive_email FROM nc_billing_notice_settings WHERE kind='invoice_issued'"))!
 }
 
+export function invoiceDeliveryTransportAvailable(env: Bindings) {
+  if (!env.MAIL_FROM) return false
+  if (env.RER_DEMO === '1' || (env.AUTH_LOCAL === 'true' && env.MAIL_PROVIDER === 'development')) return true
+  return !!env.MAIL_API_KEY && (env.MAIL_PROVIDER === 'resend' || env.MAIL_PROVIDER === 'sendgrid' ||
+    (env.MAIL_PROVIDER === 'cloudflare' && !!env.MAIL_ACCOUNT_ID))
+}
+
 async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string) {
   const contacts = corrected ? [] : await all(env,
     "SELECT email,role FROM nc_contacts WHERE customer_id=? AND role IN ('billing','billing_cc') ORDER BY email", customer.id)
-  const to = [...new Set(corrected ? [corrected] : [customer.billing_email, ...contacts.filter(c => c.role === 'billing').map(c => c.email)])]
-  const cc = contacts.filter(c => c.role === 'billing_cc' && !to.includes(c.email)).map(c => c.email)
+  const primary = corrected ? [corrected] : [customer.billing_email, ...contacts.filter(c => c.role === 'billing').map(c => c.email)]
+  const to = [...new Set(primary.map(email => email.toLowerCase()))]
+  const cc = [...new Set(contacts.filter(c => c.role === 'billing_cc').map(c => c.email.toLowerCase()))].filter(email => !to.includes(email))
   const archive = settings.archive_email
   const bcc = archive && ![...to, ...cc].includes(archive) ? [archive] : []
   const L = customerText(customer.language, invoice.currency)
@@ -47,28 +55,31 @@ type Envelope = Awaited<ReturnType<typeof envelope>>
 type Review = { message: Envelope; hold: string; pdfHash: string }
 
 async function reserve(env: Bindings, invoice: Row, message: Envelope, kind: string, event: string, status: string, at: number, expires: number, review?: Review, actor?: Actor, existing?: Row) {
-  const id = existing?.id ?? newId(), basis = canonical(review ?? message), hash = await sha256Hex(basis)
+  const id = existing?.id ?? newId(), basis = canonical(review ? { ...review, nonce: newId() } : message), hash = await sha256Hex(basis)
+  const { to, cc, bcc, subject, body } = message
+  const snapshot = canonical({ to, cc, bcc, subject, body })
   const statements = existing ? [
     guard(env, 'invoice_delivery_already_claimed', "EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status='prepared' AND claimed_at IS NULL AND basis_hash=?)", id, existing.basis_hash),
-    stmt(env, `UPDATE nc_billing_notices SET recipient=?,language=?,basis_hash=?,prepared_at=?,expires_at=? WHERE id=?`,
-      message.to[0], message.language, hash, at, expires, id),
-    stmt(env, 'UPDATE nc_billing_notice_authority SET owner_session_id=?,basis_json=?,subject=?,body=? WHERE id=?',
-      actor?.sessionId ?? '', basis, message.subject, message.body, id),
+    stmt(env, `UPDATE nc_billing_notices SET recipient=?,language=?,basis_hash=?,prepared_at=?,expires_at=?,invoice_message_json=? WHERE id=?`,
+      message.to[0], message.language, hash, at, expires, snapshot, id),
   ] : [
-    stmt(env, `INSERT INTO nc_billing_notices(id,kind,invoice_id,customer_id,event_key,recipient,language,amount_cents,basis_hash,status,prepared_at,expires_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, id, kind, invoice.id, invoice.customer_id, event, message.to[0], message.language, invoice.total_cents, hash, status, at, expires),
-    stmt(env, 'INSERT INTO nc_billing_notice_authority(id,customer_id,owner_session_id,basis_json,subject,body) VALUES(?,?,?,?,?,?)',
-      id, invoice.customer_id, actor?.sessionId ?? '', basis, message.subject, message.body),
+    stmt(env, `INSERT INTO nc_billing_notices(id,kind,invoice_id,customer_id,event_key,recipient,language,amount_cents,basis_hash,status,prepared_at,expires_at,invoice_message_json)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, kind, invoice.id, invoice.customer_id, event, message.to[0], message.language, invoice.total_cents, hash, status, at, expires, snapshot),
   ]
+  statements.push(stmt(env, `INSERT INTO nc_billing_notice_authority(id,customer_id,owner_session_id,basis_json,subject,body) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET owner_session_id=excluded.owner_session_id,basis_json=excluded.basis_json,subject=excluded.subject,body=excluded.body`,
+    id, invoice.customer_id, actor?.sessionId ?? '', basis, subject, body))
   return { id, hash, statements }
 }
 
 /** Called inside the issue batch. Off applies prospectively and never backfills. */
 export async function reserveIssuedInvoice(env: Bindings, invoice: Row, customer: Row, merchant: string) {
   const settings = await invoiceDeliverySettings(env)
-  if (settings.sender !== 'nectar' || customer.status !== 'active' || customer.erased_at) return []
+  const policy = guard(env, 'invoice_delivery_settings_changed',
+    "EXISTS(SELECT 1 FROM nc_billing_notice_settings WHERE kind='invoice_issued' AND revision=?)", settings.revision)
+  if (settings.sender !== 'nectar' || customer.status !== 'active' || customer.erased_at) return [policy]
   const message = await envelope(env, settings, invoice, customer, merchant), at = clockInstant(env)
-  return (await reserve(env, invoice, message, 'invoice_issued', invoice.id, 'pending', at, at + INVOICE_LINK_LIFETIME)).statements
+  return [policy, ...(await reserve(env, invoice, message, 'invoice_issued', invoice.id, 'pending', at, at + INVOICE_LINK_LIFETIME)).statements]
 }
 
 async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: string) {
@@ -78,9 +89,9 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
   insist(customer && settings.sender === 'nectar' &&
     !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)', invoiceId, customer.id), 'invoice_delivery_unavailable', 409)
   insist(!invoice.hold && !invoice.disputedCents, 'invoice_delivery_held', 409)
-  const message = await envelope(env, settings, invoice, customer, invoice.business.legal_name, corrected)
-  insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const data = await portalData(env, { customer: customer.id }, invoiceId)
+  const message = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected)
+  insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const pdf = invoicePdf(data)
   return { invoice, message, pdf, review: { message, hold: invoice.basis, pdfHash: await sha256Hex(pdf) } }
 }
@@ -88,14 +99,19 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
 const noticeSql = `SELECT n.*,a.basis_json,a.subject,a.body FROM nc_billing_notices n
   JOIN nc_billing_notice_authority a ON a.id=n.id`
 
-export const invoiceDeliveryOriginalCanResend = (status: string) => RESENDABLE.includes(status)
+const deliverySnapshot = (row: Row) => parseJson<Pick<Envelope, 'to' | 'cc' | 'bcc' | 'subject' | 'body'> | null>(row.invoice_message_json, null)
+export const invoiceDeliveryOriginalCanResend = (row: Row) => row.messageAvailable &&
+  (RESENDABLE.includes(row.status) || row.status === 'pending' && !row.localAuthority)
 
-export async function invoiceEmailHistory(env: Bindings, invoice: string) {
-  const rows = await all(env, `${noticeSql} WHERE n.invoice_id=? AND n.kind IN ('invoice_issued','invoice_resend')
+export async function invoiceEmailHistory(env: Bindings, invoice: string): Promise<Row[]> {
+  const rows = await all(env, `SELECT n.*,a.id IS NOT NULL AS local_authority FROM nc_billing_notices n
+    LEFT JOIN nc_billing_notice_authority a ON a.id=n.id
+    WHERE n.invoice_id=? AND n.kind IN ('invoice_issued','invoice_resend')
     ORDER BY CASE n.kind WHEN 'invoice_issued' THEN 0 ELSE 1 END`, invoice)
-  return rows.map(({ basis_json, delivery_key_hash, ...row }) => {
-    const message: Envelope = row.kind === 'invoice_issued' ? JSON.parse(basis_json) : JSON.parse(basis_json).message
-    return { ...row, to: message.to, cc: message.cc, bcc: message.bcc }
+  return rows.map(({ invoice_message_json, local_authority, ...row }) => {
+    const message = deliverySnapshot({ invoice_message_json })
+    return { ...row, ...(message ?? { to: [row.recipient], cc: [], bcc: [], subject: null, body: null }),
+      messageAvailable: !!message, localAuthority: !!local_authority }
   })
 }
 
@@ -105,12 +121,11 @@ export async function prepareInvoiceResend(env: Bindings, actor: Actor, input: I
   const seq = await cadenceSourceSequence(env)
   const invoiceId = input.text('invoice', { max: 100 }), recipient = input.text('recipient').toLowerCase()
   insist(INVOICE_MAILBOX.test(recipient), 'invoice_delivery_recipient_required')
-  const original = await one(env, `${noticeSql} WHERE n.kind='invoice_issued' AND n.invoice_id=?`, invoiceId)
-  insist(original && invoiceDeliveryOriginalCanResend(original.status), 'invoice_delivery_resend_unavailable', 409)
+  const original = (await invoiceEmailHistory(env, invoiceId))[0]
+  insist(original && invoiceDeliveryOriginalCanResend(original), 'invoice_delivery_resend_unavailable', 409)
   const existing = await one(env, "SELECT id,status,basis_hash FROM nc_billing_notices WHERE kind='invoice_resend' AND event_key=?", original.id)
   insist(!existing || existing.status === 'prepared', 'invoice_delivery_resend_unavailable', 409)
-  const previous: Envelope = JSON.parse(original.basis_json)
-  insist(![...previous.to, ...previous.cc, ...previous.bcc].includes(recipient), 'invoice_delivery_recipient_unchanged', 409)
+  insist(![...original.to, ...original.cc, ...original.bcc].includes(recipient), 'invoice_delivery_recipient_unchanged', 409)
   const { invoice, message, review } = await currentInvoiceMail(env, invoiceId, recipient)
   const at = clockInstant(env)
   const { id, hash, statements } = await reserve(env, invoice, message, 'invoice_resend', original.id, 'prepared', at, at + RESEND_REVIEW_LIFETIME, review, actor, existing ?? undefined)
@@ -126,13 +141,14 @@ async function submitInvoiceMail(env: Bindings, row: Row, current: Awaited<Retur
   const url = new URL(`/invoice-delivery/${row.id}`, message.origin)
   url.searchParams.set('key', key)
   const mail = operatorMail(env), from = env.MAIL_FROM
-  insist(mail && from && ['resend', 'sendgrid', 'cloudflare', 'development'].includes(env.MAIL_PROVIDER ?? ''),
+  insist(mail && from && invoiceDeliveryTransportAvailable(env),
     'invoice_delivery_transport_unavailable', 409)
   await commit(env, [cadenceSourceGuard(env, seq), ...(actor ? [activeFinanceGuard(env, actor)] : []),
-    guard(env, 'invoice_delivery_already_claimed', `EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status=? AND claimed_at IS NULL AND expires_at>?)`,
-      row.id, actor ? 'prepared' : 'pending', at),
-    stmt(env, "UPDATE nc_billing_notices SET status='sending',claimed_at=?,delivery_key_hash=?,mail_provider=? WHERE id=?",
-      at, await sha256Hex(key), env.MAIL_PROVIDER, row.id),
+    guard(env, 'invoice_delivery_already_claimed', `EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status=? AND basis_hash=? AND claimed_at IS NULL AND expires_at>?)`,
+      row.id, actor ? 'prepared' : 'pending', row.basis_hash, at),
+    stmt(env, "UPDATE nc_billing_notices SET status='sending',claimed_at=?,mail_provider=? WHERE id=?",
+      at, env.RER_DEMO === '1' ? 'development' : env.MAIL_PROVIDER, row.id),
+    stmt(env, 'UPDATE nc_billing_notice_authority SET delivery_key_hash=? WHERE id=?', await sha256Hex(key), row.id),
   ], { actor: actor ? actorLabel(actor) : SYSTEM, action: 'invoice.delivery.claim', subject: row.id, detail: { invoice: row.invoice_id, basisHash: row.basis_hash } })
   let status = 'uncertain', provider: string | null = null
   try {
@@ -162,7 +178,8 @@ export async function approveInvoiceResend(env: Bindings, actor: Actor, input: I
   insist(row?.status === 'prepared' && row.expires_at > clockInstant(env) && input.flag('confirm') &&
     input.text('basis_hash', { max: 100 }) === row.basis_hash, 'invoice_delivery_review_required', 409)
   const current = await currentInvoiceMail(env, row.invoice_id, row.recipient)
-  insist(canonical(current.review) === row.basis_json, 'invoice_delivery_source_changed', 409)
+  const { message, hold, pdfHash } = JSON.parse(row.basis_json) as Review
+  insist(canonical(current.review) === canonical({ message, hold, pdfHash }), 'invoice_delivery_source_changed', 409)
   return submitInvoiceMail(env, row, current, seq, actor)
 }
 

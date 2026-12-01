@@ -107,6 +107,7 @@ export function page(title: string, actor: Actor | null, body: Html, { current =
 }
 
 const ERRORS: Record<string, string> = {
+  invoice_delivery_settings_changed: 'the invoice email policy changed. Reload and try issuing the invoice again.',
   invoice_delivery_held: 'this invoice has a payment, promise or dispute hold. Review the receivables record.',
   invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',
   invoice_delivery_source_changed: 'the invoice, recipient, mail settings or attachment changed after review.',

@@ -111,7 +111,8 @@
       "name": "recovery",
       "browser": false,
       "commands": [
-        "node scripts/verify-checkout.mjs"
+        "node scripts/verify-checkout.mjs",
+        "node scripts/verify-checkout.mjs --invoice-delivery"
       ],
       "hosted": false
     },
@@ -296,6 +297,7 @@
     "tests/nectar/processor-archive.mjs": [],
     "tests/nectar/portal-journey.mjs": [],
     "tests/nectar/erasure-archive.mjs": [],
+    "tests/nectar/invoice-delivery-archive.mjs": [],
     "tests/nectar/mfa-archive.mjs": [],
     "tests/nectar/prepaid-topup-browser.mjs": [],
     "tests/nectar/prepaid-refund-browser.mjs": [],

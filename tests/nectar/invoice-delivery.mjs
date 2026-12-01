@@ -14,6 +14,16 @@ export const harnessOptions = () => ({
   settings: { MAIL_RESEND_WEBHOOK_SECRET: `whsec_${signingKey.toString('base64')}` },
 })
 
+export async function issueDeliveryInvoice(h, owner, customer, description) {
+  const api = (path, body) => h.api(path, owner, body)
+  const date = instant.slice(0, 10)
+  const { charge } = await api('charge.add', { customer, amount: '1234.56', description, effective_date: date, taxable: false })
+  const { id } = await api('invoice.manual', { customer, charges: [charge], service_date: date })
+  await api('invoice.approve', { invoice: id, acknowledge: true })
+  await api('invoice.finalise', { invoice: id })
+  return api(`invoices/${id}`)
+}
+
 export async function invoiceDeliveryFlow(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   const factor = await api('mfa.totp.start', {})
@@ -25,13 +35,7 @@ export async function invoiceDeliveryFlow(h, owner) {
   }
   const finance = await access('finance'), support = await access('support')
   const customer = async (name, billing_email, language = 'en') => (await api('customer.create', { external_id: name.toLowerCase().replaceAll(' ', '-'), name, billing_email, language })).id
-  async function issue(customer, description) {
-    const { charge } = await api('charge.add', { customer, amount: '1234.56', description, effective_date: '2026-10-15', taxable: false })
-    const { id } = await api('invoice.manual', { customer, charges: [charge], service_date: '2026-10-15' })
-    await api('invoice.approve', { invoice: id, acknowledge: true })
-    await api('invoice.finalise', { invoice: id })
-    return api(`invoices/${id}`)
-  }
+  const issue = (customer, description) => issueDeliveryInvoice(h, owner, customer, description)
   const tick = async () => {
     const response = await h.raw(`/cdn-cgi/local/scheduled?time=${timestamp}&cron=${encodeURIComponent('* * * * *')}`)
     assert.equal(response.status, 200, response.ok ? undefined : JSON.stringify((await api('job-runs')).runs.flatMap(run => run.jobs.filter(job => job.status === 'failed'))))
@@ -54,7 +58,14 @@ export async function invoiceDeliveryFlow(h, owner) {
   assert.match(await h.page('/app/billing', owner), /Archive BCC/)
   const enable = { kind: 'invoice_issued', sender: 'nectar', archive_email: archive, revision: settings.revision, confirm: 'yes' }
   await h.api('billing.notice.configure', finance, enable, 403)
-  const saved = await h.submit('billing.notice.configure', owner, enable, '/app/billing#invoice-delivery')
+  const proposal = await api('billing.notice.configure', enable)
+  assert.equal(proposal.status, 'pending')
+  assert.equal((await api('billing-notices')).settings.find(row => row.kind === 'invoice_issued').sender, 'off')
+  const decision = { request: proposal.request, decision: 'approved' }
+  await api('policy.decide', { ...decision, confirm_single: true }, 409)
+  await h.api('policy.decide', support, decision, 403)
+  assert.match(await h.page('/app/settings', finance), /Archive BCC archive@invoice.example/)
+  const saved = await h.submit('policy.decide', finance, decision, '/app/settings#policy-changes')
   assert.equal(saved.searchParams.get('notice'), 'Saved.', saved.searchParams.get('error') ?? saved.pathname)
   const issued = await issue(original, 'Servicios de octubre')
   const unconfirmed = await issue(other, 'Separate customer service')
@@ -70,6 +81,7 @@ export async function invoiceDeliveryFlow(h, owner) {
   assert.deepEqual((await api(`invoices/${off.id}`)).emailDeliveries, [], 'Enabling delivery never backfills prior issues')
   assert.equal((await api(`invoices/${heldInvoice.id}`)).emailDeliveries[0].status, 'blocked')
   const [first] = (await api(`invoices/${issued.id}`)).emailDeliveries
+  assert.equal((await h.api(`invoices/${issued.id}`, support)).emailDeliveries, undefined)
   const [uncertain] = (await api(`invoices/${unconfirmed.id}`)).emailDeliveries
   assert.equal(first.status, 'accepted')
   assert.equal(uncertain.status, 'uncertain')
@@ -89,6 +101,7 @@ export async function invoiceDeliveryFlow(h, owner) {
   const relative = url => url.pathname + url.search
   const document = await h.page(relative(link))
   assert.match(document, /lang="es-US"/)
+  assert.doesNotMatch(document, /Separate customer service/)
   assert.match(document, /Servicios de octubre/)
   assert.match(document, /USD 1,234\.56/)
   const pdf = new URL(link)

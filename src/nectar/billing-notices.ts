@@ -8,7 +8,8 @@ import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { collectibleInvoice } from './cadence-holds'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import { customerText, languageInput } from './locale'
-import { INVOICE_MAILBOX } from './invoice-delivery'
+import { preparePolicyChange } from './policy-changes'
+import { INVOICE_MAILBOX, invoiceDeliveryTransportAvailable } from './invoice-delivery'
 import { STEP_UP_MS } from './mfa'
 import type { Input } from './input'
 import { esc } from './ui/html'
@@ -20,7 +21,7 @@ const expand=(text:string,values:Record<string,string>)=>text.replace(/\{(\w+)\}
 export async function billingNotices(env:Bindings,actor:Actor) {
  requireOwner(actor)
  return {settings:await all(env,'SELECT * FROM nc_billing_notice_settings ORDER BY kind'),
-  deliveries:await all(env,`SELECT n.id,n.kind,n.invoice_id,n.customer_id,n.event_key,n.recipient,n.language,n.amount_cents,n.basis_hash,n.status,n.prepared_at,n.expires_at,n.claimed_at,n.finished_at,n.provider_ref,n.mail_provider,n.delivered_at,n.bounced_at,n.opened_at,a.subject,a.body FROM nc_billing_notices n JOIN nc_customers c ON c.id=n.customer_id LEFT JOIN nc_billing_notice_authority a ON a.id=n.id
+  deliveries:await all(env,`SELECT n.id,n.kind,n.invoice_id,n.customer_id,n.event_key,n.recipient,n.language,n.amount_cents,n.basis_hash,n.status,n.prepared_at,n.expires_at,n.claimed_at,n.finished_at,n.provider_ref,n.mail_provider,n.delivered_at,n.bounced_at,n.opened_at,COALESCE(json_extract(n.invoice_message_json,'$.subject'),a.subject) AS subject,COALESCE(json_extract(n.invoice_message_json,'$.body'),a.body) AS body FROM nc_billing_notices n JOIN nc_customers c ON c.id=n.customer_id LEFT JOIN nc_billing_notice_authority a ON a.id=n.id
    WHERE c.status='active' AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.customer_id,n.invoice_id)) ORDER BY n.prepared_at,n.id`)}
 }
 
@@ -33,7 +34,11 @@ export async function configureBillingNotice(env:Bindings,actor:Actor,input:Inpu
  insist(['off','nectar','processor'].includes(sender),'invalid_notice_sender')
  const archive=input.text('archive_email',{optional:true}).toLowerCase()
  insist(!archive||kind==='invoice_issued'&&INVOICE_MAILBOX.test(archive),'invalid_invoice_archive_email')
- if(kind==='invoice_issued')insist(sender!=='processor'&&!input.has('subject')&&!input.has('body'),'invalid_invoice_delivery_settings')
+ if(kind==='invoice_issued'){
+  insist(sender!=='processor'&&!input.has('subject')&&!input.has('body'),'invalid_invoice_delivery_settings')
+  insist(sender==='off'||invoiceDeliveryTransportAvailable(env),'invoice_delivery_transport_unavailable',409)
+  return preparePolicyChange(env,actor,'invoice_delivery',{sender,archiveEmail:archive},setupOwnerFence(env,actor),input.integer('revision',{max:Number.MAX_SAFE_INTEGER})!)
+ }
  const subject=input.text('subject',{max:200,optional:true}),body=input.text('body',{max:6000,optional:true})
  insist((!subject&&!body)||(subject&&body),'notice_template_pair_required')
  insist(!/[\r\n]/.test(subject),'invalid_notice_subject')
@@ -46,8 +51,8 @@ export async function configureBillingNotice(env:Bindings,actor:Actor,input:Inpu
  if(body)templates[language]={subject,body};else delete templates[language]
  await commit(env,[...setupOwnerFence(env,actor),
   guard(env,'notice_settings_changed','EXISTS(SELECT 1 FROM nc_billing_notice_settings WHERE kind=? AND revision=?)',kind,revision),
-  stmt(env,'UPDATE nc_billing_notice_settings SET sender=?,templates_json=?,archive_email=?,revision=revision+1 WHERE kind=?',sender,JSON.stringify(templates),archive,kind)],
-  {actor:actorLabel(actor),action:'billing.notice.configure',subject:kind,detail:{sender,language,subject,body,archive,revision:Number(revision)+1}})
+  stmt(env,'UPDATE nc_billing_notice_settings SET sender=?,templates_json=?,revision=revision+1 WHERE kind=?',sender,JSON.stringify(templates),kind)],
+  {actor:actorLabel(actor),action:'billing.notice.configure',subject:kind,detail:{sender,language,subject,body,revision:Number(revision)+1}})
  return {kind,sender,revision:Number(revision)+1}
 }
 

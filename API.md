@@ -1003,9 +1003,11 @@ delivery. A receipt records an allocation, without claiming settlement.
 
 ### Issued invoice email
 
-The owner configures `kind: invoice_issued` with `sender: off` or `nectar`,
-the current `revision`, `confirm: true` and an optional `archive_email` for BCC.
-The next scheduled job can submit each newly issued invoice once. The customer’s
+The owner prepares `billing.notice.configure` with `kind: invoice_issued`,
+`sender: off` or `nectar`, the current `revision`, `confirm: true` and an
+optional `archive_email` for BCC. Confirm the returned request through
+`policy.decide` as a separate approver, or use the explicit sole-owner path.
+Once enabled, the scheduled job can submit each newly issued invoice once. The customer’s
 billing email and `billing` contacts receive it, and `billing_cc` contacts are
 copied. The localized PDF and a 30-day invoice-only link are included.
 
@@ -1015,7 +1017,8 @@ message. Call `invoice.delivery.approve` with that ID as `notice`, that basis
 as `basis_hash`, and `confirm: true`. The invoice read returns `emailDeliveries`
 for those members, including distinct provider submission and event outcomes.
 Finance can refresh a resend review before it is claimed. An unconfirmed
-submission cannot be retried.
+submission cannot be retried. Restored history retains the recorded message
+and outcome, with `localAuthority: false` for old links and send approvals.
 
 
 ### Partial card payment on an issued invoice

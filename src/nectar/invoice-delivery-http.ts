@@ -25,7 +25,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
   if (url.origin !== env.AUTH_ORIGIN || url.searchParams.getAll('key').length !== 1 || !key || !/^[\w-]{43}$/.test(key)) return absent()
   const notice = await one(env, `SELECT n.invoice_id,n.customer_id,a.basis_json,n.kind,c.revision
     FROM nc_billing_notices n JOIN nc_billing_notice_authority a ON a.id=n.id JOIN nc_customers c ON c.id=n.customer_id
-    WHERE n.id=? AND n.kind IN ('invoice_issued','invoice_resend') AND n.delivery_key_hash=?
+    WHERE n.id=? AND n.kind IN ('invoice_issued','invoice_resend') AND a.delivery_key_hash=?
       AND n.status IN ('sending','accepted','uncertain') AND n.bounced_at IS NULL AND n.claimed_at BETWEEN ? AND ?
       AND c.status='active' AND c.erased_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.invoice_id,n.customer_id))
