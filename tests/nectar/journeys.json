@@ -716,6 +716,15 @@
     ]
   },
   {
+    "name": "portalSignInFlow",
+    "steps": [
+      [
+        "portal-sign-in",
+        "portalSignInFlow"
+      ]
+    ]
+  },
+  {
     "name": "remittanceFilesFlow",
     "steps": [
       [

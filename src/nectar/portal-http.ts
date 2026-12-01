@@ -17,11 +17,11 @@ import { portalTopupPage } from './portal-prepaid-topups'
 import { portalPrepaidTopupAuthorization, acceptPrepaidTopupAuthorization, revokePortalPrepaidTopupAuthorization } from './prepaid-topup-authorization'
 import { portalPrepaidData, portalPrepaidSource, portalPrepaidPage, portalPrepaidSourcePage, portalPrepaidCsv } from './portal-prepaid'
 import type { Bindings } from '../auth.server'
-import { NectarError } from './core'
-import { customerSession } from './portal-session'
+import { insist, NectarError } from './core'
+import { customerSession, portalSignInLink, redeemPortalSignIn, requestPortalSignIn } from './portal-session'
 import { portalData } from './portal-data'
 import { customerText } from './locale'
-import { h } from './ui/html'
+import { h, type Html } from './ui/html'
 import { portalHeaders, portalPage, portalStyle } from './portal-page'
 import { one } from './core'
 import { Input } from './input'
@@ -33,9 +33,62 @@ import { portalAnswer, portalAnswersPage } from './portal-answers'
 import { customerAnswerInvoice, customerAnswerLine } from './portal-answer-data'
 import { portalPrivacy, portalPrivacyRequest } from './portal-privacy'
 
+const signInPath = '/portal/sign-in'
+const confirmPath = `${signInPath}/confirm`
+
+async function portalSignInResponse(request: Request, env: Bindings, url: URL) {
+  let L = customerText(null)
+  const page = (title: string, body: Html, status = 200) => {
+    const response = portalPage(title, h`<header><h1>${title}</h1></header>${body}`, { lang: L.tag, status })
+    // Native forms need an origin-only referrer to submit with an Origin header.
+    response.headers.set('referrer-policy', 'strict-origin')
+    response.headers.set('content-security-policy', "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+    return new Response(request.method === 'HEAD' ? null : response.body, { status, headers: response.headers })
+  }
+  const allow = url.pathname === '/portal' ? 'GET, HEAD' : 'GET, HEAD, POST'
+  if (!allow.split(', ').includes(request.method)) return new Response(null, { status: 405, headers: { ...portalHeaders, allow } })
+  try {
+    if (request.method === 'POST') insist(request.headers.get('origin') === url.origin, 'forbidden', 403)
+    if (url.pathname === confirmPath) {
+      if (request.method === 'POST') {
+        insist(!url.search, 'unexpected_input')
+        const input = await Input.from(request)
+        input.only(['token'])
+        const location = await redeemPortalSignIn(env, url.origin, input.text('token', { max: 43 }))
+        return new Response(null, { status: 303, headers: { ...portalHeaders, location } })
+      }
+      const tokens = url.searchParams.getAll('token')
+      insist(tokens.length === 1 && [...url.searchParams.keys()].length === 1, 'invalid_portal_sign_in', 401)
+      const link = await portalSignInLink(env, url.origin, tokens[0])
+      L = customerText(link.language)
+      return page(L.t('portal.signIn.heading'), h`<form class="card" method="post" action="${confirmPath}">
+        <input type="hidden" name="token" value="${tokens[0]}"><button>${L.t('portal.signIn.confirm')}</button>
+      </form>`)
+    }
+    if (request.method === 'POST') {
+      insist(!url.search, 'unexpected_input')
+      const input = await Input.from(request)
+      input.only(['email'])
+      const email = input.text('email').toLowerCase()
+      insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'invalid_email')
+      await requestPortalSignIn(env, url.origin, email)
+      return page(L.t('portal.signIn.sent'), h`<p role="status">${L.t('portal.signIn.sent.body')}</p>`, 202)
+    }
+    return page(L.t('portal.signIn.heading'), h`<form class="card" method="post" action="${signInPath}">
+      <p><label for="billing-email">${L.t('portal.signIn.email')}</label><br><input id="billing-email" name="email" type="email" autocomplete="email" maxlength="200" required></p>
+      <button>${L.t('portal.signIn.send')}</button>
+    </form>`, url.pathname === '/portal' ? 401 : 200)
+  } catch (error) {
+    if (!(error instanceof NectarError)) throw error
+    const message = error.status === 401 ? 'portal.signIn.expired' : 'portal.signIn.unavailable'
+    return page(L.t('portal.signIn.heading'), h`<p>${L.t(message)}</p><p><a href="${signInPath}">${L.t('portal.signIn.startOver')}</a></p>`, error.status)
+  }
+}
+
 export async function portalResponse(request: Request, env: Bindings): Promise<Response | null> {
   const url = new URL(request.url)
   if (url.pathname !== '/portal' && !url.pathname.startsWith('/portal/')) return null
+  if (url.pathname === signInPath || url.pathname === confirmPath || (url.pathname === '/portal' && !url.search)) return portalSignInResponse(request, env, url)
   const headers: Record<string,string> = {...portalHeaders}
   let language: string | null = null
   // Public stylesheet for refusal pages has no customer or merchant data.
@@ -186,7 +239,8 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
     const known = language !== null && ![401,403].includes(error.status)
     const L = customerText(known ? language : null)
     const title = L.t(known ? 'portal.request.unavailable' : 'portal.unavailable')
-    const response = portalPage(title, h`<h1>${title}</h1><p>${L.t(known ? 'portal.request.unavailable.body' : 'portal.unavailable.body')}</p>`, { status: error.status, lang: L.tag })
+    const help = error.status === 401 ? h`<a href="${signInPath}">${L.t('portal.signIn.startOver')}</a>` : L.t(known ? 'portal.request.unavailable.body' : 'portal.unavailable.body')
+    const response = portalPage(title, h`<h1>${title}</h1><p>${help}</p>`, { status: error.status, lang: L.tag })
     return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers: { ...Object.fromEntries(response.headers), ...headers, 'content-security-policy': "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" } })
   }
 }
