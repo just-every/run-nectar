@@ -864,10 +864,13 @@ tax before any promotion. Checkout opens in a separate tab and uses the selected
 payment link. The optional `language` query parameter selects `en` or `es-US`.
 
 The owner JSON action `payment_link.pricing` takes `link`, `revision` and
-`decision` (`publish` or `unpublish`). Publication requires a fresh factor
-and a usable payment link. The table omits links with retired prices, changed
-terms or no remaining capacity. Deactivation withdraws publication. A fresh
-activation or a restored installation requires the owner to publish again.
+`decision` (`publish` or `unpublish`). Pass the link's `pricingRevision` from
+`GET /api/nectar/payment-links`. Each successful change returns a new
+`revision`. Publication requires a fresh factor and a usable payment link.
+The table omits links with retired prices, changed terms, invalid trial dates
+or no remaining capacity. Deactivation withdraws publication. Archives keep
+link configuration and exclude the live activation with its publication. After
+restore, an owner activates the link and publishes it again.
 
 DEV-003 still requires the other six language SDKs and samples, embedded
 checkout and portal components, a Stripe test-mode purchase, and the unchanged

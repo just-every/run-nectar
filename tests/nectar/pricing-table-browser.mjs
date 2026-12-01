@@ -27,19 +27,30 @@ try {
   const oldProduct = (await api('product.create', { code: 'legacy-workspace', name: 'Legacy workspace' })).id
   const seat = (await api('price.create', { product, kind: 'seat', unit_amount: '12.50', taxable: true })).id
   const legacy = (await api('price.create', { product: oldProduct, kind: 'flat', unit_amount: '28.25', taxable: true })).id
-  const createLink = (name, price, quantity, maxUses) => api('payment_link.create', {
+  const createLink = (name, price, quantity, options = {}) => api('payment_link.create', {
     name, price: [price], quantity: [quantity], months: 1, auto_renew: true, notice_days: 7,
-    uplift_percent: '0', confirm: true, confirm_single: true, max_uses: maxUses,
+    uplift_percent: '0', confirm: true, confirm_single: true, ...options,
   })
-  const team = await createLink('Team & collaborators', seat, '3', 1)
+  const team = await createLink('Team & collaborators', seat, '3', { max_uses: 1 })
   const old = await createLink('Legacy workspace', legacy, '1')
   const privateLink = await createLink('Private offer', seat, '7')
+  const invalidTrial = await createLink('Trial outside the term', seat, '1', { trial_days: 45 })
+  const rollingTrial = await createLink('Thirty-day trial', seat, '1', { trial_days: 30 })
+  const paymentLink = async link => (await api('payment-links')).find(row => row.id === link.id)
   const path = '/pay-links/pricing'
-  await h.api('payment_link.pricing', null, { link: privateLink.id, revision: privateLink.revision, decision: 'publish' }, 401)
+  await h.api('payment_link.pricing', null, { link: privateLink.id, revision: (await paymentLink(privateLink)).pricingRevision, decision: 'publish' }, 401)
+  const trialRefusal = await api('payment_link.pricing', {
+    link: invalidTrial.id, revision: (await paymentLink(invalidTrial)).pricingRevision, decision: 'publish',
+  }, 409)
+  assert.equal(trialRefusal.error, 'invalid_trial_end')
+  assert.equal((await h.raw(invalidTrial.path)).status, 409)
   const head = await h.raw(path, { method: 'HEAD' })
   assert.equal(head.status, 200)
   assert.equal(await head.text(), '')
   assert.equal(head.headers.get('cache-control'), 'no-store')
+  const wrongOrigin = new URL(path, h.origin)
+  wrongOrigin.hostname = 'localhost'
+  assert.equal((await h.dispatch(new Request(wrongOrigin))).status, 403)
   assert.match((await h.raw(team.path)).headers.get('content-security-policy'), /frame-ancestors 'none'/)
   const refused = await h.raw(path, { method: 'POST' })
   assert.equal(refused.status, 405)
@@ -66,6 +77,7 @@ try {
   const table = merchant.frameLocator('iframe[title=Pricing]')
   const teamRow = table.getByRole('row', { name: /Team & collaborators/ })
   const oldRow = table.getByRole('row', { name: /Legacy workspace/ })
+  const trialRow = table.getByRole('row', { name: /Thirty-day trial/ })
   await expect(table.getByText('No offers are available right now.')).toBeVisible()
 
   async function toggle(link, label) {
@@ -77,20 +89,34 @@ try {
   }
 
   await toggle(team, 'Publish to pricing table')
+  const oldUnpublished = await paymentLink(old)
   await toggle(old, 'Publish to pricing table')
+  const oldPublished = await paymentLink(old)
   await merchant.reload()
   await expect(teamRow.getByRole('cell', { name: 'USD 39.00 / month', exact: true })).toBeVisible()
   await expect(oldRow.getByRole('cell', { name: 'USD 29.38 / month', exact: true })).toBeVisible()
   await expect(table.getByRole('table')).toHaveCSS('border-collapse', 'collapse')
+  const spanish = await (await h.raw(path + '?language=es-US')).text()
+  assert.match(spanish, /lang="es-US"/)
+  assert.match(spanish, /39\.00 al mes/)
   const published = await (await h.raw(path)).text()
   assert.ok(!published.includes(privateLink.id) && !published.includes('Private offer'))
   assert.equal(edge.calls.length, 0)
 
   await toggle(old, 'Unpublish from pricing table')
+  const stalePublish = await api('payment_link.pricing', {
+    link: old.id, revision: oldUnpublished.pricingRevision, decision: 'publish',
+  }, 409)
+  assert.equal(stalePublish.error, 'stale')
   await merchant.reload()
   await expect(teamRow).toBeVisible()
   await expect(oldRow).toHaveCount(0)
   await toggle(old, 'Publish to pricing table')
+  const staleUnpublish = await api('payment_link.pricing', {
+    link: old.id, revision: oldPublished.pricingRevision, decision: 'unpublish',
+  }, 409)
+  assert.equal(staleUnpublish.error, 'stale')
+  assert.equal((await paymentLink(old)).revision, oldUnpublished.revision)
   await merchant.reload()
   await expect(oldRow).toBeVisible()
   await api('price.retire', { price: legacy })
@@ -100,6 +126,18 @@ try {
   await expect(teamRow).toBeVisible()
   await expect(oldRow).toHaveCount(0)
   assert.equal((await h.raw(old.path)).status, 409)
+
+  await toggle(rollingTrial, 'Publish to pricing table')
+  const activeTrial = await paymentLink(rollingTrial)
+  await api('payment_link.deactivate', { link: rollingTrial.id, revision: activeTrial.revision })
+  await api('payment_link.activate', { link: rollingTrial.id, revision: (await paymentLink(rollingTrial)).revision, confirm: true })
+  assert.equal((await paymentLink(rollingTrial)).pricingPublished, false)
+  await merchant.reload()
+  await expect(trialRow).toHaveCount(0)
+  await toggle(rollingTrial, 'Publish to pricing table')
+  await merchant.reload()
+  await expect(trialRow).toBeVisible()
+  assert.equal((await h.raw(rollingTrial.path)).status, 200)
 
   const popup = merchant.waitForEvent('popup')
   await teamRow.getByRole('link', { name: 'Choose Team & collaborators' }).click()
@@ -139,6 +177,13 @@ try {
   assert.equal(state.status, 'complete')
   const subscription = await api(`subscriptions/${state.subscription}`)
   assert.deepEqual(subscription.items.map(item => [item.price_id, item.quantity]), [[seat, 3]])
+  await merchant.reload()
+  await expect(teamRow).toHaveCount(0)
+  await expect(trialRow).toBeVisible()
+
+  // The same thirty-day trial runs through the end of a shorter monthly term.
+  await h.advanceClock('2026-11-26T10:00:00Z')
+  assert.equal((await h.raw(rollingTrial.path)).status, 409)
   await merchant.reload()
   await expect(table.getByText('No offers are available right now.')).toBeVisible()
   console.log('DEV-003 pricing table browser journey passed')

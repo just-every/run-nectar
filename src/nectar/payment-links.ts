@@ -7,6 +7,7 @@ import { actorLabel, requireOwner,requireMember, type Actor } from './actor'
 import { requireBusiness, taxReady, type Business } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, stmt, type Row } from './core'
+import { addDays, addMonthsClamped, today } from './dates'
 import { cents, lineCents, micros, percentOf, SCALE } from './decimal'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import type { Input } from './input'
@@ -74,15 +75,25 @@ export function paymentLinkHasCapacity(link: Row) {
   return link.max_uses === null || link.used_count + link.reserved_count < link.max_uses
 }
 
+export function paymentLinkCheckoutDates(terms: LinkTerms, at: number) {
+  const start = today(terms.timezone, at)
+  const trialEnd = terms.trialDays ? addDays(start, terms.trialDays) : null
+  const termEnd = terms.renewal ? addMonthsClamped(start, terms.renewal.months) : null
+  insist(!trialEnd || (termEnd && trialEnd < termEnd), 'invalid_trial_end', 409)
+  return { start, trialEnd, termEnd }
+}
+
 export async function pricingTableOffers(env: Bindings) {
   const rows = await all(env, `SELECT l.* ${activePaymentLinks} AND a.pricing_published=1
     AND (l.max_uses IS NULL OR l.used_count+l.reserved_count<l.max_uses) ORDER BY l.name COLLATE NOCASE,l.id`)
   if (!rows.length) return []
   const [business, prices] = await Promise.all([requireBusiness(env), paymentLinkPrices(env)])
+  const at = clockInstant(env)
   const offers = []
   for (const row of rows) {
     try {
       const terms = await checkedLinkTerms(env, row, business, prices)
+      paymentLinkCheckoutDates(terms, at)
       offers.push({ id: row.id, name: row.name, kind: terms.kind, currency: terms.currency,
         totalCents: terms.totalCents, hasPromotion: terms.promotion !== null })
     } catch (error) {
@@ -155,7 +166,7 @@ export async function activatePaymentLink(env:Bindings,actor:Actor,input:Input) 
   const terms=await currentLinkTerms(env,row,false);await paymentLinkStripe(env,row.account_ref)
   await commit(env,[...setupOwnerFence(env,actor),...linkTermsGuards(env,terms),guard(env,'stale','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND revision=?)',row.id,row.revision),
     stmt(env,"UPDATE nc_payment_links SET status='active',deactivated_at=NULL,revision=? WHERE id=?",newId(),id),
-    stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?) ON CONFLICT(link_id) DO UPDATE SET id=excluded.id,created_by=excluded.created_by,factor_ref=excluded.factor_ref,created_at=excluded.created_at,pricing_published=0',newId(),id,actor.id,factor.reference,clockInstant(env))],
+    stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?) ON CONFLICT(link_id) DO UPDATE SET id=excluded.id,created_by=excluded.created_by,factor_ref=excluded.factor_ref,created_at=excluded.created_at,pricing_published=0,pricing_revision=NULL',newId(),id,actor.id,factor.reference,clockInstant(env))],
     {actor:actorLabel(actor),action:'payment_link.activate',subject:id,detail:{basis:row.basis_hash,testMode:true}})
   return {id}
 }
@@ -173,20 +184,22 @@ export async function setPaymentLinkPricing(env: Bindings, actor: Actor, input: 
     const link = await requireActivePaymentLink(env, id)
     insist(paymentLinkHasCapacity(link), 'payment_link_exhausted', 409)
     const terms = await currentLinkTerms(env, link, false)
+    paymentLinkCheckoutDates(terms, clockInstant(env))
     statements.push(...setupOwnerFence(env, actor), linkOwnerGuard(env, link), ...linkTermsGuards(env, terms),
       guard(env, 'payment_link_exhausted', `EXISTS(SELECT 1 FROM nc_payment_links WHERE id=?
         AND (max_uses IS NULL OR used_count+reserved_count<max_uses))`, id))
   } else statements.push(collectionAuthority(env, actor))
+  const nextRevision = newId()
   await commit(env, [...statements,
     guard(env, 'stale', `EXISTS(SELECT 1 FROM nc_payment_links l JOIN nc_payment_link_activations a ON a.link_id=l.id
-      WHERE l.id=? AND l.revision=? AND l.status='active' AND a.pricing_published=?)`, id, revision, publish ? 0 : 1),
-    stmt(env, 'UPDATE nc_payment_link_activations SET pricing_published=? WHERE link_id=?', publish ? 1 : 0, id)],
+      WHERE l.id=? AND COALESCE(a.pricing_revision,a.id)=? AND l.status='active' AND a.pricing_published=?)`, id, revision, publish ? 0 : 1),
+    stmt(env, 'UPDATE nc_payment_link_activations SET pricing_published=?,pricing_revision=? WHERE link_id=?', publish ? 1 : 0, nextRevision, id)],
     { actor: actorLabel(actor), action: `payment_link.pricing.${decision}`, subject: id })
-  return { id, published: publish }
+  return { id, published: publish, revision: nextRevision }
 }
 
 export async function readPaymentLinks(env: Bindings, actor: Actor) {
   requireMember(actor,'approve')
-  return (await all(env,`SELECT l.*,a.id AS activation_id,a.pricing_published FROM nc_payment_links l
-    LEFT JOIN nc_payment_link_activations a ON a.link_id=l.id ORDER BY l.created_at DESC,l.id`)).map(row=>({id:row.id,name:row.name,status:row.status,approvalStatus:row.approval_status,preparedBy:row.created_by,approvedBy:row.approved_by,approvalMode:row.approval_mode,basis:row.basis_hash,activated:!!row.activation_id,pricingPublished:!!row.pricing_published,revision:row.revision,path:`/pay-links/${row.id}`,maxUses:row.max_uses,uses:row.used_count,reserved:row.reserved_count,terms:linkTerms(row)}))
+  return (await all(env,`SELECT l.*,a.id AS activation_id,a.pricing_published,COALESCE(a.pricing_revision,a.id) AS pricing_revision FROM nc_payment_links l
+    LEFT JOIN nc_payment_link_activations a ON a.link_id=l.id ORDER BY l.created_at DESC,l.id`)).map(row=>({id:row.id,name:row.name,status:row.status,approvalStatus:row.approval_status,preparedBy:row.created_by,approvedBy:row.approved_by,approvalMode:row.approval_mode,basis:row.basis_hash,activated:!!row.activation_id,pricingPublished:!!row.pricing_published,pricingRevision:row.pricing_revision,revision:row.revision,path:`/pay-links/${row.id}`,maxUses:row.max_uses,uses:row.used_count,reserved:row.reserved_count,terms:linkTerms(row)}))
 }
