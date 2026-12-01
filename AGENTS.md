@@ -23,6 +23,9 @@ rer dev
 Without `rer` on PATH, install it once with `npx -y @runeditrun/rer cli install`
 or the installer script: `curl -fsSL https://runeditrun.com/install.sh | sh`.
 For the current shell, run `export PATH="$HOME/.local/bin:$PATH"` after installing.
+If a pinned Node or pnpm download fails, follow
+[runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download), then rerun
+`rer dev` from the checkout root.
 
 ## Run it locally
 
@@ -98,9 +101,9 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on this foundation
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Nectar's billing domain and background jobs live in `src/nectar` alongside
+the shared owner/operator auth, D1 and local development mail in `src/base`
+and `src/modules`. Read the product contract before changing a billing rule.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

@@ -40,6 +40,10 @@ rer setup --owner-email you@example.com
 rer dev
 ```
 
+If this shell cannot find the launcher after installation, run
+`export PATH="$HOME/.local/bin:$PATH"`. If RER cannot download a pinned
+runtime in a managed container, see [runtime recovery](RUN-LOCALLY.md#recover-a-pinned-runtime-download).
+
 Commands that run project work select the exact Node version declared by the
 project. They use an exact matching installed runtime or a checksum-verified
 copy cached at `~/.rer/node/node-vVERSION-PLATFORM-ARCH/`; when needed on
@@ -94,9 +98,9 @@ rer deploy
 rer describe
 ```
 
-`verify` ends by loading each public page of the production build in Chromium to
-prove its sections hydrate as separate units (`src/base/hydration/README.md`); run
-`pnpm exec playwright install chromium` once on a new machine.
+`rer verify` runs the suites listed in `verification.json`, including browser
+journeys. RER provisions Chromium for this check. For a quick local pass, run
+`rer check --profile first-party` and `rer run typecheck`.
 
 Reset is destructive local cleanup. Import requires an empty destination and
 explicit confirmation. Use `rer describe` to inspect the
@@ -114,10 +118,9 @@ move-in), the doors (`http.ts`, `actions.ts`, `views.ts`, `doors.ts`) and
 script-free server-rendered screens (`ui/`, styled by `public/nectar.css` on
 the tokens in `public/fonts/fonts.css`). The schema is `migrations/core/0014_nectar.sql`.
 
-`rer verify` builds, typechecks and runs the Worker checks and every
-acceptance flow (`tests/nectar/flows.mjs`). The browser journey and restore
-round trip (`tests/nectar/journey.mjs`) run from a disposable fresh clone:
-`NECTAR_TEST_CHECKOUT=1 pnpm run test:journey`.
+The browser journey and restore round trip (`tests/nectar/journey.mjs`) run
+from a disposable fresh clone. After installing its locked dependencies, run
+`NECTAR_TEST_CHECKOUT=1 rer run test:journey`.
 
 Local durable data lives in `.wrangler/state`; private settings default to
 `.dev.vars` with mode 0600. `rer export` writes the complete installation
