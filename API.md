@@ -402,6 +402,10 @@ With the exact session Origin, POST to the list with `meter` (id) and `threshold
 
 The crossing queues one email to the account's on-file billing address and one signed `usage.threshold_crossed` event for registered endpoints. The event has `data.kind: "customer_usage_alert"`, the customer and alert ids, meter code, and exact decimal strings `threshold` and `used`. The event id is the crossing receipt id. Mail queued for a changed address is suppressed. Archives preserve alert settings and crossing history and exclude pending and sent mail custody.
 
+### PORT-001 passwordless sign-in
+
+On an approved portal origin with mail configured, customers can start at `/portal/sign-in` with the primary billing address or a listed billing contact's email. The mailbox must identify exactly one live customer. The same request receipt appears for unknown, shared and recently requested addresses. A link expires ten minutes after issuance. Opening it displays a confirmation and only an exact-origin form submission consumes it and starts a hosted customer session. A policy revision or loss of current billing eligibility withdraws unused proofs. Installation archives exclude sign-in proofs and local mail captures. Customer erasure withdraws their proofs, local sign-in mail and sessions.
+
 ### Metered feature policies (ENT-002)
 
 After `feature.grant`, the owner posts `feature.policy` with `product`, `feature`,

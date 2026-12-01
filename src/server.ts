@@ -113,7 +113,7 @@ export default withDemo({
     if(recovery)return recovery
     const automatic=await automaticCollectionResponse(request,runtimeBindings(env))
     if(automatic)return automatic
-    const portal = await portalResponse(request, runtimeBindings(env))
+    const portal = await portalResponse(request, runtimeBindings(env), execution)
     if (portal) return portal
     const agent = await agentResponse(request, env)
     if (agent) return agent

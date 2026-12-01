@@ -558,5 +558,15 @@
   "transfer.US": "États-Unis",
   "billing_notice.invoice_issued.subject": "Facture {invoice} de {merchant}",
   "billing_notice.invoice_issued.body": "{merchant} a émis la facture {invoice} de {amount}, payable le {date}. La facture PDF est jointe.",
-  "billing_notice.invoice_issued.link": "Voir la facture"
+  "billing_notice.invoice_issued.link": "Voir la facture",
+  "portal.signIn.heading": "Se connecter à la facturation",
+  "portal.signIn.email": "Adresse e-mail de facturation",
+  "portal.signIn.send": "M’envoyer un lien de connexion",
+  "portal.signIn.sent": "Consultez votre messagerie",
+  "portal.signIn.sent.body": "Si cette adresse est enregistrée pour la facturation, vous recevrez un lien de connexion.",
+  "portal.signIn.confirm": "Ouvrir le portail de facturation",
+  "portal.signIn.expired": "Ce lien de connexion est invalide, a expiré ou a déjà été utilisé.",
+  "portal.signIn.unavailable": "Nous n’avons pas pu traiter votre demande de connexion.",
+  "portal.signIn.startOver": "Demander un nouveau lien de connexion",
+  "portal.signIn.mail.body": "Utilisez ce lien pour ouvrir votre portail de facturation. Il expire dans {minutes} minutes et ne peut être utilisé qu’une fois. Si vous n’avez rien demandé, ignorez ce message."
 }

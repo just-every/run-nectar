@@ -558,5 +558,15 @@
   "transfer.US": "Estados Unidos",
   "billing_notice.invoice_issued.subject": "Factura {invoice} de {merchant}",
   "billing_notice.invoice_issued.body": "{merchant} emitió la factura {invoice} por {amount}, con vencimiento el {date}. Se adjunta la factura en PDF.",
-  "billing_notice.invoice_issued.link": "Ver factura"
+  "billing_notice.invoice_issued.link": "Ver factura",
+  "portal.signIn.heading": "Inicia sesión para ver tu facturación",
+  "portal.signIn.email": "Correo electrónico de facturación",
+  "portal.signIn.send": "Enviarme un enlace de inicio de sesión",
+  "portal.signIn.sent": "Revisa tu correo electrónico",
+  "portal.signIn.sent.body": "Si esta dirección está registrada para la facturación, recibirás un enlace para iniciar sesión.",
+  "portal.signIn.confirm": "Abrir el portal de facturación",
+  "portal.signIn.expired": "Este enlace de inicio de sesión no es válido, caducó o ya se usó.",
+  "portal.signIn.unavailable": "No pudimos completar la solicitud de inicio de sesión.",
+  "portal.signIn.startOver": "Solicitar un enlace nuevo",
+  "portal.signIn.mail.body": "Usa este enlace para abrir tu portal de facturación. Caduca en {minutes} minutos y solo se puede usar una vez. Si no lo solicitaste, ignora este correo."
 }

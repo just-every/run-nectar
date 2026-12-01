@@ -738,5 +738,14 @@
         "taxNexusFlow"
       ]
     ]
+  },
+  {
+    "name": "portalSignInFlow",
+    "steps": [
+      [
+        "portal-sign-in",
+        "portalSignInFlow"
+      ]
+    ]
   }
 ]

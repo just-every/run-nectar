@@ -414,6 +414,15 @@
       "commands": [
         "node tests/nectar/pricing-table-browser.mjs"
       ]
+    },
+    {
+      "name": "feat3-nectar-1",
+      "browser": true,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs portalSignInFlow",
+        "node tests/nectar/sanity.mjs --clause portal-sign-in portalSignInBrowserFlow"
+      ]
     }
   ]
 }

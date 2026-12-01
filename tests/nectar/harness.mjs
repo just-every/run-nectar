@@ -7,6 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { httpListener } from './http-listener.mjs'
+import { createD1DevelopmentOutbox } from '../../src/modules/mail/src/development/index.mjs'
 
 // Wrangler's own Miniflare and SQL splitter, so the runtime matches `rer build`.
 const wrangler = createRequire(import.meta.url)('wrangler')
@@ -47,7 +48,10 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     const message=await request.json();mails.push(message)
     const index=mailResponses.findIndex(response=>!response.to||[message.to].flat().includes(response.to))
     const queued=index<0?undefined:mailResponses.splice(index,1)[0]
-    if (queued) return Response.json(queued.body, { status: queued.status })
+    if (queued) {
+      await queued.waitFor
+      return Response.json(queued.body, { status: queued.status })
+    }
     return Response.json({ id: `test-${mails.length}` })
   }
   let mf, db
@@ -169,7 +173,8 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     await mf.ready
     db = await mf.getD1Database('DB')
   }
-  return { restart,configureMail,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  const developmentOutbox = () => createD1DevelopmentOutbox({ db }).list()
+  return { restart,configureMail,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

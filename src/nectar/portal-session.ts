@@ -1,11 +1,17 @@
 // PORT-005: installation-signed, short-lived, revocable customer capabilities.
 // Never resolve an operator Actor from one of these tokens.
 import type { Bindings } from '../auth.server'
+import { operatorMail } from '../mail.server.mjs'
+import { createD1DevelopmentOutbox } from '../modules/mail/src/development/index.mjs'
 import { clockInstant } from './clock'
-import { guard, insist, one, sha256Hex, type Row } from './core'
+import { commit, guard, insist, NectarError, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
+import { customerText } from './locale'
 import { b64url, fromB64url } from './mfa-crypto'
+import { esc } from './ui/html'
 
 export const PORTAL_LIFETIME = 15 * 60 * 1000
+const SIGN_IN_LIFETIME = 10 * 60 * 1000
+const SIGN_IN_COOLDOWN = 60 * 1000
 export type PortalClaims = { v: 1; iss: string; jti: string; customer: string; origin: string; audience: 'embedded' | 'hosted'; parent: string; iat: number; exp: number }
 export type CustomerSession = PortalClaims & { language: string;currency:string }
 
@@ -31,6 +37,113 @@ export async function signPortalUpgradeQuote(env: Bindings, session: CustomerSes
 export async function verifyPortalUpgradeQuote(env: Bindings, session: CustomerSession, basis: string, signature: string) {
   return /^[A-Za-z0-9_-]{43}$/.test(signature) &&
     await crypto.subtle.verify('HMAC', await signingKey(env), fromB64url(signature) as BufferSource, upgradeQuoteMessage(session, basis))
+}
+
+// A shared address is only eligible when it identifies exactly one customer.
+const billingCustomer = (email: '?' | 'l.recipient') => `(SELECT CASE WHEN COUNT(*)=1 THEN MIN(id) END FROM (
+  SELECT id FROM nc_customers WHERE billing_email=${email} COLLATE NOCASE AND erased_at IS NULL
+  UNION
+  SELECT c.id FROM nc_contacts x JOIN nc_customers c ON c.id=x.customer_id
+    WHERE x.email=${email} COLLATE NOCASE AND x.role='billing' AND c.erased_at IS NULL
+))`
+
+const currentSignInLink = `FROM nc_portal_sign_in_links l
+  JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=l.policy_revision
+  JOIN nc_customers c ON c.id=l.customer_id
+  WHERE l.token_hash=? AND l.origin=? AND l.redeemed_at IS NULL
+    AND l.issued_at<=? AND l.expires_at>? AND c.id=${billingCustomer('l.recipient')}`
+const validSignInLink = `${currentSignInLink} AND l.sent_at IS NOT NULL`
+
+export async function requestPortalSignIn(env: Bindings, origin: string, email: string, execution: ExecutionContext) {
+  const policy = await one(env, 'SELECT revision,hosts_json FROM nc_portal_policy WHERE singleton=1')
+  insist(policy && parseJson<string[]>(policy.hosts_json, []).includes(origin), 'portal_host_not_approved', 403)
+  await signingKey(env)
+  const mail = operatorMail(env)
+  const local = env.AUTH_LOCAL === 'true' && env.MAIL_PROVIDER === 'development' && env.RER_DEMO !== '1'
+  const from = env.MAIL_FROM || (local ? 'billing@localhost.test' : '')
+  insist(mail && from && env.MAIL_PROVIDER !== 'none', 'portal_mail_unavailable', 503)
+
+  const delivery = sendPortalSignIn(env, { origin, email, revision: policy.revision, mail, from, local })
+  if (local) await delivery
+  // Provider and eligibility checks must not change public response timing.
+  else execution.waitUntil(delivery.catch(() => console.error('portal_sign_in_delivery_failed')))
+}
+
+async function sendPortalSignIn(env: Bindings, { origin, email, revision, mail, from, local }: {
+  origin: string; email: string; revision: string; mail: NonNullable<ReturnType<typeof operatorMail>>; from: string; local: boolean
+}) {
+  const at = clockInstant(env)
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)))
+  const hash = await sha256Hex(token)
+  const [, reservation] = await env.DB.batch([
+    stmt(env, 'DELETE FROM nc_portal_sign_in_links WHERE expires_at<=?', at),
+    stmt(env, `INSERT INTO nc_portal_sign_in_links (token_hash,customer_id,recipient,origin,policy_revision,issued_at,expires_at)
+      SELECT ?,c.id,?,?,p.revision,?,? FROM nc_customers c JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=?
+      WHERE c.id=${billingCustomer('?')} AND NOT EXISTS (
+        SELECT 1 FROM nc_portal_sign_in_links WHERE recipient=? AND issued_at>?
+      )`, hash, email, origin, at, at + SIGN_IN_LIFETIME, revision, email, email, email, at - SIGN_IN_COOLDOWN),
+  ])
+  if (!reservation.meta.changes) return
+  const sendAt = clockInstant(env)
+  const customer = await one<{ language: string }>(env, `SELECT c.language ${currentSignInLink}`, hash, origin, sendAt, sendAt)
+  if (!customer) return
+
+  const link = new URL('/portal/sign-in/confirm', origin)
+  link.searchParams.set('token', token)
+  const L = customerText(customer.language)
+  const body = L.t('portal.signIn.mail.body', { minutes: SIGN_IN_LIFETIME / 60_000 })
+  const html = `<!doctype html><html lang="${esc(L.tag)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+    <body style="margin:0;padding:16px;font:16px/1.5 system-ui,sans-serif">
+      <main style="max-width:560px;margin:auto;overflow-wrap:anywhere">
+        <p>${esc(body)}</p>
+        <p><a href="${esc(link.href)}" style="display:inline-block;box-sizing:border-box;min-height:44px;padding:12px 18px;background:#245c46;color:#fff;border-radius:6px">${esc(L.t('portal.signIn.confirm'))}</a></p>
+      </main>
+    </body></html>`
+  const message = {
+    deliveryId: `portal-sign-in-${hash}`, from, to: [email], subject: L.t('portal.signIn.heading'),
+    text: `${body}\n\n${link.href}`,
+    html,
+    headers: { 'Auto-Submitted': 'auto-generated' },
+  }
+  try {
+    const delivery = await mail.send(message)
+    if (local && delivery.status === 'development') {
+      await createD1DevelopmentOutbox({ db: env.DB }).put(message)
+    } else if (delivery.status !== 'accepted') return
+  } catch {
+    // Give all addresses the same response. Unconfirmed mail leaves no usable proof.
+    return
+  }
+  await stmt(env, 'UPDATE nc_portal_sign_in_links SET sent_at=? WHERE token_hash=?', clockInstant(env), hash).run()
+}
+
+export async function portalSignInLink(env: Bindings, origin: string, token: string) {
+  insist(/^[A-Za-z0-9_-]{43}$/.test(token), 'invalid_portal_sign_in', 401)
+  const hash = await sha256Hex(token), at = clockInstant(env)
+  const link = await one<{ customer_id: string; policy_revision: string; language: string }>(env,
+    `SELECT l.customer_id,l.policy_revision,c.language ${validSignInLink}`, hash, origin, at, at)
+  insist(link, 'invalid_portal_sign_in', 401)
+  return { ...link, hash }
+}
+
+export async function redeemPortalSignIn(env: Bindings, origin: string, proof: string) {
+  const link = await portalSignInLink(env, origin, proof)
+  const iat = clockInstant(env), exp = iat + PORTAL_LIFETIME, id = newId()
+  const token = await signPortalSession(env, { v: 1, iss: env.AUTH_ORIGIN, jti: id, customer: link.customer_id, origin, audience: 'hosted', parent: '', iat, exp })
+  const sessionHash = await sha256Hex(token)
+  try {
+    const at = clockInstant(env)
+    await commit(env, [
+      guard(env, 'invalid_portal_sign_in', `EXISTS(SELECT 1 ${validSignInLink})`, link.hash, origin, at, at),
+      stmt(env, 'UPDATE nc_portal_sign_in_links SET redeemed_at=? WHERE token_hash=?', at, link.hash),
+      stmt(env, `INSERT INTO nc_portal_sessions(id,customer_id,token_hash,origin,audience,parent_origin,policy_revision,issued_at,expires_at)
+        VALUES(?,?,?,?,'hosted','',?,?,?)`, id, link.customer_id, sessionHash, origin, link.policy_revision, iat, exp),
+    ], { actor: 'customer:portal-sign-in', action: 'portal.session.issue', subject: id, detail: { customer: link.customer_id, origin, audience: 'hosted', expiresAt: exp } })
+  } catch (error) {
+    if (error instanceof NectarError && error.code === 'invalid_portal_sign_in') throw new NectarError(error.code, 401)
+    throw error
+  }
+  return `/portal?session=${encodeURIComponent(token)}`
 }
 
 /** This is the only entrance to customer data, shared by HTML and JSON. */
