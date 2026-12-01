@@ -2,6 +2,7 @@ import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
 import { createD1DevelopmentOutbox } from '../modules/mail/src/development/index.mjs'
 import { actorLabel, requireOwner, type Actor } from './actor'
+import { requireBillingEntity } from './billing-entities'
 import { requireBusiness } from './business'
 import { today, zonedStart } from './dates'
 import { clockInstant } from './clock'
@@ -20,7 +21,6 @@ const knownPlaceholders=(text:string,facts:string[])=>!/[{}]/.test(text.replace(
 const expand=(text:string,values:Record<string,string>)=>text.replace(/\{(\w+)\}/g,(_,key:string)=>values[key])
 const trialEvent=(subscription:string,date:string)=>`${subscription}:${date}`
 const trialColumns="n.*, 'trial_ending' AS kind, NULL AS invoice_id, NULL AS amount_cents"
-const unclaimedTrial="status='prepared' AND claimed_at IS NULL"
 
 export const runningTrialForNotice=(sub:Row,day:string)=>sub.billing_mode==='live' && sub.start_date<=day &&
  !!sub.trial_end && sub.trial_end>day && !sub.trial_outcome && (!sub.end_date || sub.end_date>sub.trial_end)
@@ -106,8 +106,9 @@ async function basis(env:Bindings,kind:string,id:string,eventKey?:string) {
  const event=trial??await invoiceSource(env,kind,invoice!,eventKey)
  insist(!eventKey||eventKey===event.key,'notice_event_changed',409)
  insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.billing_email),'notice_recipient_required',409)
+ const entity=trial&&customer.billing_entity_id?await requireBillingEntity(env,customer.billing_entity_id):null
  const L=customerText(customer.language,event.currency)
- const values:Record<string,string>={merchant:event.merchant,date:L.day(event.date)}
+ const values:Record<string,string>={merchant:entity?.legal_name??event.merchant,date:L.day(event.date)}
  if('invoice' in event)Object.assign(values,{invoice:event.number,amount:L.money(event.amount)})
  const savedTemplate=JSON.parse(settings.templates_json)[L.tag]
  // Reserved trial settings used to accept invoice placeholders. Keep that
@@ -117,34 +118,27 @@ async function basis(env:Bindings,kind:string,id:string,eventKey?:string) {
  const body=template?expand(template.body,values):L.t(`billing_notice.${kind}.body`,values)
  const source={kind,...('invoice' in event?{invoice:event.invoice,holdBasis:event.holdBasis}:{subscription:event.subscription}),
   key:event.key,customer:customer.id,revision:customer.revision,recipient:customer.billing_email,language:L.tag,
-  sourceEvent:event.sourceEvent,amount:event.amount,date:event.date,settingsRevision:settings.revision,subject,body,from:env.MAIL_FROM??'',provider:env.MAIL_PROVIDER??'',
+  sourceEvent:trial?{...trial.sourceEvent,entity:entity&&{id:entity.id,revision:entity.revision}}:event.sourceEvent,
+  amount:event.amount,date:event.date,settingsRevision:settings.revision,subject,body,from:env.MAIL_FROM??'',provider:env.MAIL_PROVIDER??'',
   mailBinding:await fingerprint([env.MAIL_PROVIDER??'',env.MAIL_FROM??'',env.MAIL_API_KEY??'',
    ...(kind==='trial_ending'?[env.MAIL_RELAY_URL??'',env.MAIL_ACCOUNT_ID??'',env.RER_DEMO??'',env.AUTH_LOCAL??'']:[])])}
  const endsAt='subscription' in event?zonedStart(event.date,event.sourceEvent.timezone):Infinity
  return {source,basis:canonical(source),endsAt}
 }
 
-function trialPreview(env:Bindings,event:string) {
- return one(env,`SELECT n.*,a.owner_session_id,a.basis_json,a.subject,a.body
-   FROM nc_trial_ending_notices n LEFT JOIN nc_trial_ending_notice_authority a ON a.id=n.id
-   WHERE n.event_key=? AND n.status<>'superseded'`,event)
-}
-
-function currentTrialPreview(row:Row,actor:Actor,basisJson:string,at:number) {
- return row.expires_at>at && row.owner_session_id===actor.sessionId && row.basis_json===basisJson
-}
-
 export async function trialNoticeView(env:Bindings,actor:Actor,subscription:Row) {
  requireOwner(actor)
  const kind='trial_ending',setting=await noticeSetting(env,kind)
  if(setting.sender!=='nectar')return {setting}
- const row=await trialPreview(env,trialEvent(subscription.id,subscription.trial_end))
+ const row=await one(env,`SELECT n.*,a.owner_session_id,a.basis_json,a.subject,a.body
+   FROM nc_trial_ending_notices n LEFT JOIN nc_trial_ending_notice_authority a ON a.id=n.id WHERE n.event_key=?`,
+  trialEvent(subscription.id,subscription.trial_end))
  if(row && row.status!=='prepared')return {setting,status:row.status as string}
  try {
   const current=await basis(env,kind,subscription.id)
   if(!row)return {setting,canPreview:true}
-  if(currentTrialPreview(row,actor,current.basis,clockInstant(env)))return {setting,preview:row}
-  return {setting,canPreview:true,error:'notice_preview_unavailable'}
+  if(row.expires_at>clockInstant(env) && row.owner_session_id===actor.sessionId && row.basis_json===current.basis)return {setting,preview:row}
+  return {setting,error:'notice_preview_unavailable'}
  } catch(error) {
   if(error instanceof NectarError)return {setting,error:error.code}
   throw error
@@ -160,17 +154,10 @@ export async function prepareBillingNotice(env:Bindings,actor:Actor,input:Input)
  const current=await basis(env,kind,sourceId,input.text('event',{max:100,optional:true})||undefined)
  const s=current.source,id=newId(),at=clockInstant(env),expires=Math.min(at+STEP_UP_MS,factor.verifiedAt+STEP_UP_MS,current.endsAt),hash=await fingerprint(current.basis)
  const statements=[...setupOwnerFence(env,actor),cadenceSourceGuard(env,seq)]
- let supersedes:string|undefined
  if(trial) {
   insist(expires>at,'notice_preparation_expired',409)
-  const previous=await trialPreview(env,s.key)
-  if(previous) {
-   insist(previous.status==='prepared'&&previous.claimed_at===null&&!currentTrialPreview(previous,actor,current.basis,at),'notice_already_prepared',409)
-   supersedes=previous.id
-   statements.push(guard(env,'notice_already_claimed',`EXISTS(SELECT 1 FROM nc_trial_ending_notices WHERE id=? AND ${unclaimedTrial})`,supersedes),
-    stmt(env,"UPDATE nc_trial_ending_notices SET status='superseded',finished_at=? WHERE id=?",at,supersedes))
-  }
-  statements.push(guard(env,'notice_already_prepared',"NOT EXISTS(SELECT 1 FROM nc_trial_ending_notices WHERE event_key=? AND status<>'superseded')",s.key),
+  insist(!await one(env,'SELECT 1 FROM nc_trial_ending_notices WHERE event_key=?',s.key),'notice_already_prepared',409)
+  statements.push(guard(env,'notice_already_prepared','NOT EXISTS(SELECT 1 FROM nc_trial_ending_notices WHERE event_key=?)',s.key),
    stmt(env,`INSERT INTO nc_trial_ending_notices(id,subscription_id,customer_id,event_key,recipient,language,basis_hash,status,prepared_at,expires_at) VALUES(?,?,?,?,?,?,?,'prepared',?,?)`,
     id,sourceId,s.customer,s.key,s.recipient,s.language,hash,at,expires))
  } else {
@@ -181,7 +168,7 @@ export async function prepareBillingNotice(env:Bindings,actor:Actor,input:Input)
  const authority=trial?'nc_trial_ending_notice_authority':'nc_billing_notice_authority'
  statements.push(stmt(env,`INSERT INTO ${authority}(id,customer_id,owner_session_id,basis_json,subject,body) VALUES(?,?,?,?,?,?)`,id,s.customer,actor.sessionId,current.basis,s.subject,s.body))
  await commit(env,statements,
-  {actor:actorLabel(actor),action:'billing.notice.prepare',subject:id,detail:{kind,[idField]:sourceId,event:s.key,supersedes,wordingVersion:'billing-notice-1',recipient:s.recipient,language:s.language,amountCents:s.amount,approvedWording:{subject:s.subject,body:s.body},basisHash:hash,factorReference:factor.reference,factorVerifiedAt:factor.verifiedAt,expiresAt:expires}})
+  {actor:actorLabel(actor),action:'billing.notice.prepare',subject:id,detail:{kind,[idField]:sourceId,event:s.key,wordingVersion:'billing-notice-1',recipient:s.recipient,language:s.language,amountCents:s.amount,approvedWording:{subject:s.subject,body:s.body},basisHash:hash,factorReference:factor.reference,factorVerifiedAt:factor.verifiedAt,expiresAt:expires}})
  return {id,basis:hash,subject:s.subject,body:s.body,recipient:s.recipient,amountCents:s.amount,language:s.language}
 }
 
@@ -196,10 +183,17 @@ export async function sendBillingNotice(env:Bindings,actor:Actor,input:Input) {
  const trial=!invoice,ledger=trial?'nc_trial_ending_notices':'nc_billing_notices',deliveryId=`${trial?'trial-ending-notice':'billing-notice'}-${row.id}`
  const current=await basis(env,row.kind,trial?row.subscription_id:row.invoice_id,row.event_key)
  insist(input.text('basis_hash')===row.basis_hash&&current.basis===row.basis_json&&await fingerprint(current.basis)===row.basis_hash,'notice_source_changed',409)
- await commit(env,[...setupOwnerFence(env,actor),cadenceSourceGuard(env,seq),
-  guard(env,'notice_already_claimed',`EXISTS(SELECT 1 FROM ${ledger} WHERE id=? AND status='prepared' AND claimed_at IS NULL AND expires_at>?)`,row.id,clockInstant(env)),
-  stmt(env,`UPDATE ${ledger} SET status='sending',claimed_at=? WHERE id=?`,clockInstant(env),row.id)],
-  {actor:actorLabel(actor),action:'billing.notice.claim',subject:row.id,detail:{kind:row.kind,...(trial?{subscription:row.subscription_id}:{invoice:row.invoice_id}),basisHash:row.basis_hash,deliveryId}})
+ try {
+  await commit(env,[...setupOwnerFence(env,actor),cadenceSourceGuard(env,seq),
+   guard(env,'notice_already_claimed',`EXISTS(SELECT 1 FROM ${ledger} WHERE id=? AND status='prepared' AND claimed_at IS NULL AND expires_at>?)`,row.id,clockInstant(env)),
+   stmt(env,`UPDATE ${ledger} SET status='sending',claimed_at=? WHERE id=?`,clockInstant(env),row.id)],
+   {actor:actorLabel(actor),action:'billing.notice.claim',subject:row.id,detail:{kind:row.kind,...(trial?{subscription:row.subscription_id}:{invoice:row.invoice_id}),basisHash:row.basis_hash,deliveryId}})
+ } catch(error) {
+  // The shared D1 guard can report a generic conflict when another send wins.
+  if(trial && error instanceof NectarError && error.code==='precondition_failed' &&
+   await one(env,'SELECT 1 FROM nc_trial_ending_notices WHERE id=? AND claimed_at IS NOT NULL',row.id))throw new NectarError('notice_already_claimed',409)
+  throw error
+ }
  let status='failed',provider:string|null=null
  try {
   const mail=operatorMail(env)

@@ -5,10 +5,8 @@ CREATE TABLE nc_trial_ending_notices(
  customer_id TEXT NOT NULL REFERENCES nc_customers(id),event_key TEXT NOT NULL,
  recipient TEXT NOT NULL,language TEXT NOT NULL,
  basis_hash TEXT NOT NULL,status TEXT NOT NULL,prepared_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,
- claimed_at INTEGER,finished_at INTEGER,provider_ref TEXT,
- CHECK (status<>'superseded' OR claimed_at IS NULL)
+ claimed_at INTEGER,finished_at INTEGER,provider_ref TEXT,UNIQUE(event_key)
 );
-CREATE UNIQUE INDEX nc_trial_ending_notice_event ON nc_trial_ending_notices(event_key) WHERE status<>'superseded';
 CREATE TABLE nc_trial_ending_notice_authority(
  id TEXT PRIMARY KEY REFERENCES nc_trial_ending_notices(id),customer_id TEXT NOT NULL REFERENCES nc_customers(id),
  owner_session_id TEXT NOT NULL,basis_json TEXT NOT NULL,subject TEXT NOT NULL,body TEXT NOT NULL
