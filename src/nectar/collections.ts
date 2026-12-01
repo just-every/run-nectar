@@ -142,7 +142,10 @@ export async function exportReminder(env: Bindings, actor: Actor, id: string) {
 
 export async function notices(env: Bindings, actor: Actor) {
   requireAny(actor, ['read', 'receivables'])
-  return await all(env, 'SELECT n.*, c.name AS customer_name FROM nc_notices n JOIN nc_customers c ON c.id = n.customer_id ORDER BY n.created_at DESC LIMIT 100')
+  return await all(env, `SELECT n.*, c.name AS customer_name, json_extract(p.payload_json, '$.invoice') AS purchase_order_invoice
+    FROM nc_notices n JOIN nc_customers c ON c.id = n.customer_id
+    LEFT JOIN nc_proposals p ON p.id = n.proposal_id AND p.kind = 'collection'
+    ORDER BY n.created_at DESC LIMIT 100`)
 }
 
 export async function tasks(env: Bindings, actor: Actor) {
