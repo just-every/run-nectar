@@ -98,9 +98,10 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on this foundation
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Nectar's billing domain lives in `src/nectar` and uses D1, native
+owner/operator auth and a local development outbox. Start an adaptation with
+installation settings and the native API. Keep reusable company files in a
+company directory. See [UPGRADING.md](UPGRADING.md) for source and data upgrades.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

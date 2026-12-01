@@ -4,20 +4,51 @@
 | --- | --- |
 | Owner | Everything, and the only one who changes the business, the tax policy, access, credentials and a move-in cutover |
 | Finance operator | Keep records, import usage, prepare and approve bill runs, record payments and work receivables |
-| Accountant | Read and export |
+| Accountant | Read and export billing records, including reports |
+| Collections | Work receivables and read the related billing records |
+| Sales | Read customers, catalogue and subscriptions and draft changes for approval |
+| Support | Read customer billing records, add notes and issue credits up to the owner-set limit |
+| Developer | Read billing records and manage agent credentials and webhooks |
+| Custom | Use the capabilities the owner selects under **Custom roles** |
 
 Every page, form, API call and download checks the role itself.
 
 ## Give someone access
 
 Open **More → Access → Give someone access** with their name, email and role,
-and press **Invite**. They sign in with their email. **End access** ends their
-access and every session they hold.
+and press **Invite**. For someone who reconciles the books, choose
+**Accountant**. Choose a custom role if they should see only selected
+record types. In a hosted installation with mail configured, the member
+opens the invitation and subsequently signs in with their own email.
+**End access** ends their access and every session they hold.
+
+### Rehearse locally with the invited member
+
+Local delivery stays in the outbox. After inviting the member, keep the app
+running and open a second terminal in the same checkout:
+
+```sh
+rer dev --as maya@example.test
+```
+
+Use the exact invited email. Open the resulting private sign-in link in a
+separate browser profile or private window to keep the owner session.
+If your launcher reports a conflicting running server, stop it with
+`rer dev --stop` and start it as the member. Start again with
+`rer dev --as owner` for the owner. Honor any configured second factor
+in each fresh session.
+
+As the accountant, open **Customers**, search for a known customer and
+download their records from **More → Exports**. Check that **Add a customer**
+and the owner's people-management controls are absent. If your integration
+calls the API, repeat its normal read and try a write with the member's
+session. The write should receive HTTP 403. As owner, use **End access** and
+verify that the old member session can no longer read customer records.
 
 ## Multi-factor sign-in
 
 Under **More → Access → Multi-factor sign-in**, the owner requires a second
-factor for chosen roles (by default Owner and Finance) or for everyone. A
+factor for chosen roles (the suggested selection includes Owner, Finance, Support and Developer) or for everyone. A
 required member opens **More → Sign-in security**, adds an authenticator app or
 a passkey, and keeps the ten one-time recovery codes shown once. Until they
 have a factor and have confirmed it in their current session, every page,

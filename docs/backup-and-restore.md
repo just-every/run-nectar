@@ -2,7 +2,8 @@
 
 **More → Exports** downloads, for your records or your accountant:
 
-- issued invoices, usage events and subscriptions as CSV,
+- issued invoices, usage events, subscriptions and customer billing records as CSV,
+- current metadata for six record types as CSV, with an optional exact key and value filter,
 - any bill run as one JSON document with every invoice's lines, calculation
   inputs, fingerprint, approval and issue events.
 
@@ -15,29 +16,41 @@ rer dev --stop
 rer export --output exports/nectar.rer
 ```
 
-The archive holds every Nectar record, approval, calculation and the audit
-trail. It leaves out sign-in sessions, the local outbox and private settings.
-Keep it somewhere safe; it contains your customers and their invoices.
+The archive holds portable billing records, approval and calculation evidence,
+the audit trail, business identity, invoice and portal branding, payment
+defaults, customer metadata history and configured Nectar roles. Its manifest
+lists excluded tables and columns. Keep the archive private because it contains
+customer and financial records. Keep your company Git commit and private
+configuration separately.
+
+Sign-in and portal sessions, the local outbox, private settings and live
+provider authorizations or webhook destinations are excluded. Plan to sign in
+again, reauthorize integrations as needed, and verify the restored team access
+before returning to work. On a different origin, review the approved portal
+origins before issuing customer links.
 
 ## Restore
 
-Restore into an empty installation, then set the owner up again:
+In a fresh clone of the recorded company commit, install and import before
+creating an owner:
 
 ```sh
-rer reset --yes
-rer import --input exports/nectar.rer --yes
+rer install
+rer import --input /absolute/path/to/nectar.rer --yes
+rer export --output exports/restored.rer
+node scripts/compare-archives.mjs /absolute/path/to/nectar.rer exports/restored.rer
 rer setup
 rer dev
 ```
 
-`rer reset` removes this checkout's local data, so export first. Import refuses
-a damaged archive and refuses to restore over existing data. Every portable row,
-including each invoice's calculation evidence, comes back unchanged.
+Import refuses a damaged archive or a destination with existing data.
+Compare exports before setup, then confirm a known record and a member's
+read and download access in the running app.
 
 Authenticator-app secrets travel only sealed under `MFA_KEY` (in `.dev.vars`
 locally, a Worker secret when deployed). Keep that key with the archive; a
 restore under another key or none puts members back at enrollment with the
 reason shown; passkeys keep working.
 
-To move to another computer, clone Nectar there, copy the archive into its
-`exports/` folder and run the import and setup steps.
+Use the same procedure on another computer, with your adapted source and
+private configuration available there.
