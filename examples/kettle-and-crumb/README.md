@@ -32,9 +32,11 @@ Open the private sign-in link on the same machine and finish first-run setup.
 In **Business and tax**, enter the fields from [business.json](business.json),
 including **Pacific/Auckland**, the **Delivery run** label, **Payment terms
 (days)** of `14`, and the invoice color, footer and remit-to text under
-**Invoice branding**. **Save and continue** applies the settings. The same
-file is a JSON request body for the owner action `business.configure` on a
-fresh installation.
+**Invoice branding**. Leave the country choice at **Use the full billing
+address**, leave the state or region blank, and choose **USD** as the
+workspace currency for the rehearsal. **Save and continue** applies the
+settings. The same file is a JSON request body for the owner action
+`business.configure` on a fresh installation, where currency defaults to USD.
 
 The legal name appears in the customer portal and on invoices. For a matching
 portal overview accent, configure an approved local portal origin with
@@ -48,8 +50,9 @@ portal overview accent, configure an approved local portal origin with
    `customer.create` body.
 2. Search for `central tue` in **Find a customer**. Piko Coffee and Tui Corner
    Cafe appear, each with **Central Tue/Fri** in the **Delivery run** column.
-3. Click **Central Tue/Fri**, then **Download filtered customer CSV**. The
-   download contains the two accounts, each with
+3. Select **Download filtered customer CSV** from the search results. You
+   can also click **Central Tue/Fri** for an exact filter. The download
+   contains the two accounts, each with
    `"customer_category":"Central Tue/Fri"` in its `metadata_json` cell.
 4. Stop the server and back up the installation with
    `rer export --output exports/kettle-and-crumb.rer`. In an empty checkout of

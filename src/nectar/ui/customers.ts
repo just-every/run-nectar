@@ -7,6 +7,7 @@ import { planChangeSection } from './plan-changes'
 import { balanceSection } from './balance'
 import { clockInstant } from '../clock'
 import { business, requireBusiness } from '../business'
+import { BILLING_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { trialCollectionSection,trialSection } from './promotions'
 import { intervalLabel } from './intervals'
@@ -43,7 +44,9 @@ const subscriptionState = (s: Record<string, any>, today: string) => s.billing_m
 
 export async function customersPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await customers(env, actor,url)
-  const categoryLabel = (await business(env))?.customer_category_label
+  const settings = await business(env)
+  const categoryLabel = settings?.customer_category_label
+  const defaultCurrency = settings?.currency ?? 'USD'
   const filter = metadataFilter(url)
   const search = url.searchParams.get('search')?.trim()
   const criteria = new URLSearchParams()
@@ -56,7 +59,7 @@ export async function customersPage(env: Bindings, actor: Actor, url: URL) {
   const create = can(actor, 'records') ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
     ${field('Customer ID', 'external_id', { hint: 'The id your CRM or previous biller uses; usage files refer to customers by it.' })}${field('Name', 'name')}
     ${categoryLabel ? field(categoryLabel, CUSTOMER_CATEGORY_KEY, { required: false }) : ''}
-    ${select('Billing currency','currency',['USD','CAD','EUR','GBP'].map(value=>({value,label:value})),'USD')}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
+    ${select('Billing currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),defaultCurrency)}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
     ${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
   const categoryCell = (value: string | undefined) => value
     ? h`<a href="/app/customers?${new URLSearchParams({ metadata_key: CUSTOMER_CATEGORY_KEY, metadata_value: value })}">${value}</a>`

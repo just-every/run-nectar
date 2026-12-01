@@ -10,12 +10,14 @@ async function customerCategory(h, owner) {
   const unconfigured = await h.raw('/app/customers', { cookie: owner })
   assert.equal(unconfigured.status, 303)
   assert.equal(new URL(unconfigured.headers.get('location')).pathname, '/app/settings')
+  const setupPage = await h.page('/app/settings', owner)
+  assert.match(setupPage, /name="address_country"><option value="">Use the full billing address/)
+  assert.match(setupPage, /value="Pacific\/Auckland"/)
   const legacy = await api('customer.create', { external_id: 'LEGACY', name: 'Uncategorised Cafe', billing_email: 'ap@example.test' })
   await api('business.configure', { legal_name: 'Cedar Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'CD', payment_terms_days: 30 })
   const generic = await api('business')
   assert.equal(generic.customer_category_label, '')
   assert.equal(generic.payment_terms_days, 30)
-  assert.match(await h.page('/app/settings', owner), /value="Pacific\/Auckland"/)
   const unadapted = await h.page('/app/customers', owner)
   assert.match(unadapted, /Uncategorised Cafe/)
   assert.doesNotMatch(unadapted, /name="customer_category"/)
@@ -25,8 +27,15 @@ async function customerCategory(h, owner) {
   assert.equal(disabled.error, 'customer_category_disabled')
   assert.deepEqual((await api('customers')).map(row => row.id), [legacy.id], 'a refused category must leave no customer')
 
-  await api('business.configure', { ...business, revision: generic.revision })
+  const { invoice_branding: branding, ...identity } = business
+  const settings = await h.submit('business.configure', owner, {
+    ...identity, revision: generic.revision, currency: 'USD', address_country: '', address_region: '',
+    customer_category_edit: 'yes', invoice_branding_edit: 'yes',
+    invoice_color: branding.color, invoice_footer: branding.footer, invoice_remit_to: branding.remitTo,
+  }, '/app/settings')
+  assert.equal(settings.searchParams.has('error'), false)
   assert.match(await h.page('/app/settings', owner), /value="Pacific\/Auckland" selected/)
+  assert.equal((await api('business')).address, business.address)
   assert.match(await h.page('/app/customers', owner), /Delivery run[\s\S]*name="customer_category"/)
   const result = await h.submit('customer.create', owner, first, '/app/customers/{id}')
   assert.equal(result.searchParams.has('error'), false)
@@ -80,6 +89,7 @@ async function customerCategory(h, owner) {
   const presented = await h.page(`/portal/invoices/${invoice.id}?${query}`)
   assert.ok(presented.includes('Kettle &amp; Crumb'), 'customer sees the merchant name')
   assert.ok(presented.includes(business.invoice_branding.footer.replace('&', '&amp;')), 'customer sees the saved wording')
+  assert.ok(presented.includes(branding.remitTo), 'customer sees the saved remittance text')
   assert.match(presented, /Net 14/)
   assert.doesNotMatch(presented, /Central Tue\/Fri/, 'the category is operator metadata')
   const style = await h.page(`/portal/theme.css?${query}&invoice=${invoice.id}`)

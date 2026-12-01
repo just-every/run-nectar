@@ -47,11 +47,12 @@ precedence over the applicable business or billing-entity default. Reprepare
 affected drafts after a change and review them before issuing. Issued invoices
 retain their due date.
 
-Set the billing timezone before issuing the first invoice. The business
-currency and sales-tax policy are US-oriented. Customer transaction currencies
-are USD, CAD, EUR and GBP on the supported paths, and the tax declaration
-accepts US states. A local example can exercise the settings without
-representing a supported NZD or New Zealand GST installation.
+Set the billing timezone before issuing the first invoice. Choose **Use the
+full billing address** to enter a free-form address, or select a supported
+country and enter its state or region. Currency options include USD, CAD,
+EUR, GBP and AUD, with capabilities varying by currency. The manual tax
+declaration covers US states and Australia. The bakery example uses USD
+for invoice rehearsal. NZD and New Zealand GST are unavailable.
 
 ## Keep an adaptation through an upgrade
 

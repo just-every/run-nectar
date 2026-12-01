@@ -143,6 +143,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "business.configure": {
     "address": "text",
+    "address_country": "text",
+    "address_region": "text",
     "billing_email": "text",
     "currency": "text",
     "customer_category_edit": "flag",
