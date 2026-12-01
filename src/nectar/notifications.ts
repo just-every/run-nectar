@@ -1,8 +1,9 @@
 // Member-owned email choices and durable delivery custody. Events are queued
 // in the originating domain transaction, before any network request.
 import type { Bindings } from '../auth.server'
-import { memberCapabilities, requirePerson, actorLabel, type Actor, type Capability, type Role } from './actor'
-import { all, commit, insist, now, one, stmt } from './core'
+import { memberCapabilities, requireMember, requirePerson, requireRead, actorLabel, type Actor, type Capability, type Role } from './actor'
+import { all, commit, insist, newId, now, one, stmt } from './core'
+import { clockInstant } from './clock'
 import type { Input } from './input'
 
 export const NOTIFICATION_EVENTS = ['mentions', 'payment_mismatch', 'billrun_exceptions', 'proposals', 'webhook_failure'] as const
@@ -57,4 +58,41 @@ export async function eligibleRecipient(env: Bindings, event: AlertEvent, id: st
   const row = await one<{ id: string; email: string; role: Role; custom: string | null }>(env, ALERT_SQL(event, ' AND m.id=? AND m.email=?'), id, email)
   const processor=subject&&event==='webhook_failure'?await one(env,'SELECT 1 FROM nc_processor_events WHERE id=?',subject):null
   return row && authorized(event, row) && (!processor||['owner','finance'].includes(row.role)) ? { id: row.id } : null
+}
+
+export const NOOK_ALERTS = {
+  payment_failed: 'Payment failed',
+  billrun_exceptions: 'Bill-run exceptions waiting',
+} as const
+export type NookEvent = keyof typeof NOOK_ALERTS
+export const nookReviewPath = (id: string) => `/app/nook-alerts/${id}`
+
+export function nookAlertStatement(env: Bindings, source: { event: 'billrun_exceptions'; run: string } |
+  { event: 'payment_failed'; collection: string; attempt: number; invoice: string }) {
+  const at = clockInstant(env)
+  const payment = source.event === 'payment_failed' ? source : null
+  return stmt(env, `INSERT INTO nc_nook_alerts(id,event,subject,attempt,invoice_id,destination_revision,review_origin,next_at,updated_at)
+    SELECT ?,?,?,?,?,revision,?,?,? FROM nc_nook_alert_destination WHERE singleton=1
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=? AND c.erased_at IS NULL))
+    ON CONFLICT(event,subject,attempt) DO NOTHING`,
+  newId(), source.event, source.event === 'billrun_exceptions' ? source.run : source.collection,
+  payment?.attempt ?? 0, payment?.invoice ?? null, new URL(env.AUTH_ORIGIN).origin, at, at, payment?.invoice ?? null, payment?.invoice ?? null)
+}
+
+export async function nookAlertForReview(env: Bindings, actor: Actor, id: string) {
+  requireMember(actor, 'approve')
+  requireRead(actor, 'invoices')
+  const alert = await one<{ event: NookEvent; subject: string; attempt: number; invoice_id: string | null }>(env,
+    'SELECT event,subject,attempt,invoice_id FROM nc_nook_alerts WHERE id=?', id)
+  insist(alert, 'nook_alert_not_found', 404)
+  if (alert.event === 'billrun_exceptions') return { event: alert.event, run: alert.subject } as const
+
+  requireRead(actor, 'payments')
+  const attempt = await one<{ attempt: number; attempted_at: number; decline_code: string; invoice_id: string; number: string }>(env,
+    `SELECT a.attempt,a.attempted_at,a.decline_code,a.invoice_id,i.number
+      FROM nc_retry_attempts a JOIN nc_invoices i ON i.id=a.invoice_id JOIN nc_customers c ON c.id=i.customer_id
+      WHERE a.collection_id=? AND a.attempt=? AND a.invoice_id=? AND a.outcome='failed' AND c.erased_at IS NULL`,
+    alert.subject, alert.attempt, alert.invoice_id)
+  insist(attempt, 'nook_alert_not_found', 404)
+  return { event: alert.event, attempt } as const
 }

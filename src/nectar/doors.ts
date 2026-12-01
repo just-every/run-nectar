@@ -70,6 +70,8 @@ export const API_DOORS: [string, string][] = [
 export const LIST_DOORS = ['invoicePartialPayments','ssoLinks','remittances','paymentLinks','automaticCollections','assuranceCases','assuranceRuns','currencyRates','trialCollections','prepaidRefunds','prepaidTopupAuthorizations','prepaidTopupClaims','nativeCollections', 'usageCorrections', 'erasures', 'noteMembers', 'customers', 'batches', 'runs', 'payments', 'notices', 'tasks', 'policies', 'proposals', 'imports', 'shadow', 'members', 'roles', 'credentials', 'audit', 'metadataObjects', 'notes']
 
 export const PAGE_DOORS: [string, string][] = [
+  ['^/app/settings/nook-alerts$', 'nookAlertSettings'],
+  ['^/app/nook-alerts/([\\w-]+)$', 'nookAlertReview'],
   ['^/app/close-tieout$', 'closeTieout'],
   ['^/app/settings/test-mode$', 'sandbox'],
   ['^/app/settings/test-mode/([\\w-]+)$', 'sandboxCustomer'],

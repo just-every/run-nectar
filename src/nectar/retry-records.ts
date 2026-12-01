@@ -4,6 +4,7 @@ import { canonical,commit,guard,newId,one,stmt,type Row } from './core'
 import { automaticQuote } from './automatic-collection-records'
 import { nextRetry,DAY } from './retry-policy'
 import { collectionHold } from './cadence-holds'
+import { nookAlertStatement } from './notifications'
 
 export async function retryState(env:Bindings,invoice:string){
  const row=await one(env,`SELECT r.*,a.status AS collection_status,EXISTS(SELECT 1 FROM nc_automatic_collection_authorizations z WHERE z.id=a.id AND z.basis_hash=a.basis_hash) AS authorized,(NOT EXISTS(SELECT 1 FROM nc_card_lifecycle l WHERE l.account_ref=a.account_ref AND l.stripe_customer_ref=a.stripe_customer_ref AND l.payment_method_ref=a.payment_method_ref AND l.unusable_at IS NOT NULL) OR EXISTS(SELECT 1 FROM nc_retry_method_recovery_authorizations z WHERE z.collection_id=a.id AND z.status='active')) AS method_allowed FROM nc_retry_series r JOIN nc_automatic_collections a ON a.id=r.collection_id WHERE r.invoice_id=?`,invoice)
@@ -28,7 +29,8 @@ export async function recordRetryFailure(env:Bindings,row:Row,code:string){
  await commit(env,[guard(env,'retry_state_changed',prior?'EXISTS(SELECT 1 FROM nc_retry_series WHERE collection_id=? AND revision=?)':'NOT EXISTS(SELECT 1 FROM nc_retry_series WHERE collection_id=?)',row.id,...(prior?[prior.revision]:[])),
  stmt(env,`INSERT INTO nc_retry_series(collection_id,invoice_id,customer_id,first_failed_at,next_at,deadline,attempts,decline_code,advice_code,status,policy_json,revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(collection_id) DO UPDATE SET next_at=excluded.next_at,decline_code=excluded.decline_code,advice_code=excluded.advice_code,status=excluded.status,revision=excluded.revision`,row.id,row.invoice_id,row.customer_id,first,next,deadline,attempts,code,row.retry_advice_code??null,status,canonical(policy),revision),
  stmt(env,`INSERT INTO nc_retry_attempts(collection_id,invoice_id,customer_id,attempt,attempted_at,outcome,decline_code,advice_code,amount_cents) VALUES(?,?,?,?,?,'failed',?,?,?) ON CONFLICT(collection_id,attempt) DO UPDATE SET outcome='failed',decline_code=excluded.decline_code,advice_code=excluded.advice_code`,row.id,row.invoice_id,row.customer_id,attempts,at,code,row.retry_advice_code??null,row.amount_cents),
- stmt(env,'INSERT INTO nc_webhook_events(id,type,customer_id,subject,payload_json,created_at) VALUES(?,?,?,?,?,?)',event,'invoice.payment_failed',row.customer_id,row.invoice_id,canonical({type:'invoice.payment_failed',data}),at)],
+ stmt(env,'INSERT INTO nc_webhook_events(id,type,customer_id,subject,payload_json,created_at) VALUES(?,?,?,?,?,?)',event,'invoice.payment_failed',row.customer_id,row.invoice_id,canonical({type:'invoice.payment_failed',data}),at),
+ nookAlertStatement(env,{event:'payment_failed',collection:row.id,attempt:attempts,invoice:row.invoice_id})],
  {actor:'system:retries',action:'retry.failure',subject:row.invoice_id,detail:data})
 }
 export async function recordRetrySuccess(env:Bindings,row:Row){

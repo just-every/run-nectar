@@ -4,6 +4,7 @@ import { moveInvestigationsPage } from './move-investigations'
 import { portalChangeSettingsPage } from './portal-changes'
 import { processorEventsPage } from './processor-events'
 import { dunningPage } from './dunning'
+import { nookAlertReviewPage, nookAlertSettingsPage } from './nook-alerts'
 import { retryRecoveryPage } from './retry-report'
 import { ssoPage, ssoPost } from './sso'
 import { paymentLinksScreen } from './payment-links'
@@ -68,6 +69,8 @@ export const pages: Record<string, Page> = {
   processorEvents:(env,actor,_r,url)=>processorEventsPage(env,actor,url),
   paymentLinks:async(env,actor,_r,url)=>page('Payment links',actor,await paymentLinksScreen(env,actor),{current:'/app/settings',url}),
   dunning:(env,actor,_r,url)=>dunningPage(env,actor,url),
+  nookAlertSettings: (env, actor, _r, url) => nookAlertSettingsPage(env, actor, url),
+  nookAlertReview: (env, actor, _r, url, id) => nookAlertReviewPage(env, actor, id, url),
   retryRecovery:(env,actor,_r,url)=>retryRecoveryPage(env,actor,url),
   paymentReceipt:(env,actor,_r,url,id)=>paymentReceiptPage(env,actor,id,url),
   currencyReport:(env,actor,_r,url)=>currencyPage(env,actor,url),

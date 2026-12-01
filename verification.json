@@ -46,6 +46,7 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/processor-events.mjs",
+        "node tests/nectar/sanity.mjs --clause nook-alerts nookAlertsFlow",
         "node tests/nectar/processor-cash.mjs",
         "node tests/nectar/processor-cash-imported.mjs",
         "node tests/nectar/processor-events-browser.mjs",

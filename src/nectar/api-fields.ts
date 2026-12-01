@@ -777,6 +777,12 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "processor_ref": "text",
     "subscription": "text"
   },
+  "nook.alerts.configure": {
+    "channel": "text",
+    "origin": "text",
+    "token": "text"
+  },
+  "nook.alerts.disconnect": {},
   "note.add": {
     "body": "text",
     "kind": "text",

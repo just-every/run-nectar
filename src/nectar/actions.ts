@@ -92,6 +92,7 @@ import type { Bindings } from '../auth.server'
 import type { Actor } from './actor'
 import { defineRole, endAccess, giveAccess, issueKey, pinKeyVersion, revokeKey, updateRole } from './access'
 import { approve, finalise, prepareRun } from './billruns'
+import { configureNookAlerts, disconnectNookAlerts } from './notification-nook'
 import { configureBusiness, declareTax, reviewTax } from './business'
 import { createMeter, createPrice, createProduct, grantFeature, retirePrice } from './catalog'
 import { approveReminder, completeTask, createTask, discardReminder, prepareReminder } from './collections'
@@ -330,6 +331,8 @@ export const actions: Record<string, Handler> = {
   'usage.control': recordControl,
   'usage.acknowledge': acknowledgeControl,
   'billrun.prepare': prepareRun,
+  'nook.alerts.configure': configureNookAlerts,
+  'nook.alerts.disconnect': disconnectNookAlerts,
   'invoice.correction.refresh': refreshCorrectingInvoice,
   'processor.event.consume': consumeProcessorEvent,
   'processor.cash.allocate': allocateProcessorCash,

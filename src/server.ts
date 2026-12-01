@@ -43,6 +43,7 @@ import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
 import { sendCertificateReminders } from './nectar/certificate-reminders'
 import { deliverPendingAlerts } from './nectar/notification-mail'
+import { deliverPendingNookAlerts } from './nectar/notification-nook'
 import { nectarResponse } from './nectar/http'
 
 const api = new Hono<{ Bindings: Bindings }>()
@@ -85,6 +86,7 @@ export default withDemo({
         { name: 'assurance', run: () => runAssurance(runtimeBindings(env),controller.scheduledTime) },
         { name: 'subscription-states-final', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ]),
+      { name: 'nook-alerts', run: () => deliverPendingNookAlerts(runtimeBindings(env)) },
     ])
   },
   async fetch(request, env, execution) {

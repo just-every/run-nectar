@@ -20,7 +20,7 @@ import { revenueIssueStatements } from './revenue-records'
 import { clockInstant } from './clock'
 import { cancellationApproval } from './lifecycle-approval'
 import { metadataFor,withMetadata } from './metadata'
-import { alertStatements } from './notifications'
+import { alertStatements, nookAlertStatement } from './notifications'
 import { deliverAlerts } from './notification-mail'
 // Flows 9 and 10: a bill run drafts one invoice per subscription period that
 // started in the chosen month and has ended, compares each with the previous
@@ -146,7 +146,10 @@ export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, newId(), invoiceId, index + 1, line.kind, line.description, line.quantity, line.unitAmount, line.amountCents, line.taxable ? 1 : 0, line.priceId, line.meterId, line.periodStart, line.periodEnd, JSON.stringify(line.evidence))))
   }
   const notify = Object.keys(exceptionCounts).length > 0
-  if (notify) statements.push(...await alertStatements(env,'billrun_exceptions',runId,`/app/billing/${runId}`))
+  if (notify) statements.push(
+    ...await alertStatements(env,'billrun_exceptions',runId,`/app/billing/${runId}`),
+    nookAlertStatement(env, { event: 'billrun_exceptions', run: runId }),
+  )
   await commit(env, statements, { actor: actorLabel(actor), action: 'billrun.prepare', subject: runId, detail: { period: month, invoices: drafts.length, totals, replaced: prior?.id ?? null } })
   if (notify) await deliverAlerts(env,'billrun_exceptions',runId,actorLabel(actor))
   return { id: runId, period: month, summary }
