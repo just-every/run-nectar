@@ -1,10 +1,11 @@
 import type { Bindings } from '../auth.server'
+import { localDate } from './dates'
 import { customerText } from './locale'
 import type { CustomerSession } from './portal-session'
 import { portalUsageAlert, portalUsageAlerts } from './usage-alerts'
 import { h, hidden } from './ui/html'
 
-export async function portalUsageAlertsPage(env: Bindings, session: CustomerSession, link: (path: string) => string, id?: string) {
+export async function portalUsageAlertsPage(env: Bindings, session: CustomerSession, link: (path: string) => string, timezone: string, id?: string) {
   const L = customerText(session.language, session.currency), route = '/portal/usage-alerts'
   const heading = L.t('portal.usageAlerts.heading')
   const field = (value = '') => h`<label>${L.t('portal.usageAlerts.threshold')}
@@ -23,7 +24,7 @@ export async function portalUsageAlertsPage(env: Bindings, session: CustomerSess
         </form>
       </section>
       ${alert.crossings.length ? h`<section class="card"><h2>${L.t('portal.usageAlerts.history')}</h2><ul>
-        ${alert.crossings.map(crossing => h`<li>${L.day(new Date(crossing.crossedAt).toISOString().slice(0, 10))} · ${L.t('portal.usageAlerts.crossed', {
+        ${alert.crossings.map(crossing => h`<li>${L.day(localDate(crossing.crossedAt, timezone))} · ${L.t('portal.usageAlerts.crossed', {
           used: L.percent(crossing.used), threshold: L.percent(crossing.threshold), unit: alert.meter.unit_label })}</li>`)}
       </ul></section>` : ''}`
   }

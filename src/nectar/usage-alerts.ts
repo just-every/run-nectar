@@ -57,6 +57,7 @@ export async function savePortalUsageAlert(env: Bindings, session: CustomerSessi
   const threshold = micros(input.text('threshold', { max: 19 }), 'threshold')
   insist(threshold > 0n, 'invalid_threshold')
   const limit = threshold.toString(), revision = newId()
+  const actor = `customer:portal:${session.customer}`
   const checks = [
     customerSessionGuard(env, session),
     guard(env, 'billing_contact_unavailable', `EXISTS(SELECT 1 FROM nc_customers
@@ -69,7 +70,7 @@ export async function savePortalUsageAlert(env: Bindings, session: CustomerSessi
       WHERE id=? AND customer_id=? AND (revision=? OR limit_micros=?))`, id, session.customer, input.text('revision', { max: 100 }), limit))
     await commit(env, [...checks, stmt(env, `UPDATE nc_usage_alerts SET limit_micros=?,used_micros='0',revision=?
       WHERE id=? AND customer_id=? AND limit_micros<>?`, limit, revision, id, session.customer, limit)],
-    { actor: 'customer:usage-alert', action: 'usage.alert.save', subject: id, detail: { threshold: decimal(limit) } })
+    { actor, action: 'usage.alert.save', subject: id, detail: { threshold: decimal(limit) } })
     return await portalUsageAlert(env, session, id)
   }
   const meter = input.text('meter', { max: 100 }), scope = await meterScope(env, session)
@@ -81,7 +82,7 @@ export async function savePortalUsageAlert(env: Bindings, session: CustomerSessi
       WHERE customer_id=? AND meter_id=? AND limit_micros<>?)`, session.customer, meter, limit),
     stmt(env, `INSERT INTO nc_usage_alerts(id,customer_id,meter_id,limit_micros,revision) VALUES(?,?,?,?,?)
       ON CONFLICT(customer_id,meter_id) DO NOTHING`, newId(), session.customer, meter, limit, revision),
-  ], { actor: 'customer:usage-alert', action: 'usage.alert.save', subject: session.customer, detail: { meter, threshold: decimal(limit) } })
+  ], { actor, action: 'usage.alert.save', subject: session.customer, detail: { meter, threshold: decimal(limit) } })
   const saved = await one(env, 'SELECT id FROM nc_usage_alerts WHERE customer_id=? AND meter_id=?', session.customer, meter)
   insist(saved, 'not_found', 404)
   return await portalUsageAlert(env, session, saved.id)

@@ -11,7 +11,7 @@ export const harnessOptions = () => ({
 })
 
 export async function usageAlertsFlow(h, owner) {
-  const clock = '2026-11-18T18:00:00.000Z'
+  const clock = '2026-11-18T02:00:00.000Z'
   await h.advanceClock(clock)
   const api = (door, body, status) => h.api(door, owner, body, status)
   const customer = async (external_id, name, billing_email) =>
@@ -31,7 +31,7 @@ export async function usageAlertsFlow(h, owner) {
   const historical = usage('usage-alert-history', '1000000')
   assert.equal((await send(historical)).accepted, 1)
   const endpoint = await api('webhook.register', { url: 'https://receiver.nectar-app.com/webhooks', consent: true })
-  await api('portal.configure', { hosts: [h.origin], parents: [] })
+  await api('portal.configure', { hosts: [h.origin], parents: [], brand_name: 'Cedar Billing' })
   const issue = account => api('portal.session.issue', { customer: account, origin: h.origin, audience: 'hosted' })
   const own = await issue(cedar), other = await issue(birch)
   const path = '/portal/usage-alerts'
@@ -50,6 +50,7 @@ export async function usageAlertsFlow(h, owner) {
   assert.equal(page.headers.get('referrer-policy'), 'strict-origin')
   const markup = await page.text()
   assert.match(markup, /<form method="post" action="\/portal\/usage-alerts\?session=/)
+  assert.match(markup, /class="merchant">Cedar Billing/)
   assert.match(markup, /API calls/)
   assert.doesNotMatch(markup, /Private build minutes/)
   assert.equal((await json(own, path, { meter: foreignMeter.id, threshold: '1000000' })).status, 404)
@@ -101,7 +102,10 @@ export async function usageAlertsFlow(h, owner) {
   const [crossing] = crossed.crossings
   assert.deepEqual([crossing.used, crossing.threshold, crossing.crossedAt], ['1000000.00', '1000000.00', Date.parse(clock)])
   assert.match(await (await portal(own, path)).text(), /Limit reached: 1,000,000 calls recorded/)
-  assert.match(await (await portal(own, recordPath)).text(), /Past crossings/)
+  const history = await (await portal(own, recordPath)).text()
+  assert.match(history, /Past crossings/)
+  assert.match(history, /November 17, 2026/)
+  assert.doesNotMatch(history, /November 18, 2026/)
   const notices = await h.page('/app/more', owner)
   assert.match(notices, /Customer usage alerts[\s\S]*Cedar Computing[\s\S]*API calls[\s\S]*1,000,000/)
   assert.doesNotMatch(await (await portal(other, path)).text(), /Cedar Computing|Limit reached/)
@@ -135,6 +139,7 @@ export async function usageAlertsFlow(h, owner) {
   assert.deepEqual([edited.threshold, edited.used, edited.crossed, edited.crossings], ['2000000.00', '0.00', false, [crossing]])
   assert.equal((await json(own, recordPath, { revision: crossed.revision, threshold: '2000000' })).status, 200)
   assert.equal((await json(own, recordPath, { revision: crossed.revision, threshold: '1000000' })).status, 409)
+  assert.ok((await api('audit')).some(row => row.action === 'usage.alert.save' && row.subject === alert.id && row.actor === `customer:portal:${cedar}`))
   await api('portal.session.revoke', { session: own.id })
   assert.equal((await json(own, recordPath, { revision: edited.revision, threshold: '1' })).status, 401)
 

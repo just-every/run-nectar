@@ -17,6 +17,7 @@ import { portalTopupPage } from './portal-prepaid-topups'
 import { portalPrepaidTopupAuthorization, acceptPrepaidTopupAuthorization, revokePortalPrepaidTopupAuthorization } from './prepaid-topup-authorization'
 import { portalPrepaidData, portalPrepaidSource, portalPrepaidPage, portalPrepaidSourcePage, portalPrepaidCsv } from './portal-prepaid'
 import type { Bindings } from '../auth.server'
+import { requireBusiness } from './business'
 import { NectarError } from './core'
 import { customerSession } from './portal-session'
 import { portalData } from './portal-data'
@@ -68,7 +69,14 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
         return request.method === 'HEAD' ? new Response(null, { headers: response.headers }) : response
       }
       const L = customerText(language, session.currency)
-      const response = portalPage(L.t('portal.usageAlerts.heading'), await portalUsageAlertsPage(env, session, link, id), { lang: L.tag, style: link('/portal/theme.css') })
+      const [business, brand] = await Promise.all([
+        requireBusiness(env),
+        one(env, 'SELECT brand_name FROM nc_portal_policy WHERE singleton=1'),
+      ])
+      const body = await portalUsageAlertsPage(env, session, link, business.timezone, id)
+      const response = portalPage(L.t('portal.usageAlerts.heading'), body, {
+        lang: L.tag, name: brand?.brand_name || business.legal_name, style: link('/portal/theme.css'),
+      })
       return new Response(request.method === 'HEAD' ? null : response.body, { headers: { ...Object.fromEntries(response.headers), ...headers,
         'referrer-policy': 'strict-origin', 'content-security-policy': `default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors ${session.audience === 'embedded' ? session.parent : "'none'"}; base-uri 'none'`,
       } })

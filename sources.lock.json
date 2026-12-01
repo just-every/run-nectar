@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "9a8de6425958b3500b38c7b84cb54f1561662df367ddfb962ce78350a2eb65a6",
+      "sha256": "2510d2f80d407dfae2d1a2775c8eb261477265c84069fb642957d9242f96f6c9",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "2fc4a55094e223454ca21f85eb5a33759d54aad36d3e776fd07a7d42f1779f98",
+      "sha256": "6430ba4cf51d1dbd668ce6214b7f485f2878ba7c73a55b59dc8a717c79b93c86",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "96101cf3d897b7e088ab43774364ac27e8edec85f38ebbab08330a5058ea5132",
+      "sha256": "a84b15dcfc0c28d009c352517af76d70d6ed1d0ed9538fd47f9c49f3ff6ac057",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -5245,7 +5245,7 @@
       "executable": false
     },
     "src/nectar/portal-http.ts": {
-      "sha256": "79aa9e162cc8844f9985e64617ee7b3c71536f1447992504829024f755387584",
+      "sha256": "f5f6f58a6bb423a378fa95e494714ac4e4c52c788ee49c9c58f344675503d270",
       "executable": false
     },
     "src/nectar/portal-method-actions-page.ts": {
@@ -5297,7 +5297,7 @@
       "executable": false
     },
     "src/nectar/portal-usage-alerts-page.ts": {
-      "sha256": "a89d9faabe45e8bfdd3e4601afee7c3f5d83ecc5d338e54c79b34c13575a762c",
+      "sha256": "438f1e0781fabcf544b073a8c940c870b6b936f837c961d44b1b0245736c918c",
       "executable": false
     },
     "src/nectar/portal-winback.ts": {
@@ -6141,7 +6141,7 @@
       "executable": false
     },
     "src/nectar/usage-alerts.ts": {
-      "sha256": "b3dda92fa010406e29e1e456bb5f6fc4fac44ecc4f38a53a4e28fadc51a5bd57",
+      "sha256": "59ad0ebf99bf3841fd7abda4a49b45b5f2a5974dd7bc30087754e47b2b081b30",
       "executable": false
     },
     "src/nectar/usage-correction-records.ts": {
@@ -6921,7 +6921,7 @@
       "executable": false
     },
     "tests/nectar/portal-journey.mjs": {
-      "sha256": "4eb54fd42aff5acf9d75a0fd67e81d0f14ce6b796996511f16e2c36063385e8d",
+      "sha256": "9b7db83d6f679a4383daac95631adf5b8d4eefcd23f58cce407ae13d568bffe9",
       "executable": false
     },
     "tests/nectar/portal-method-actions.mjs": {
@@ -7245,7 +7245,7 @@
       "executable": false
     },
     "tests/nectar/usage-alerts.mjs": {
-      "sha256": "f5495a47e8e824cd8aec18018a348507774d1efd48da7c682f37c0b111a6bc45",
+      "sha256": "d118ad9c9691c17da1e2b0636eb8da668056d40d2d359be5bbb0a62860bab5ab",
       "executable": false
     },
     "tests/nectar/usage-replay.mjs": {
