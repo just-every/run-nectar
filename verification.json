@@ -300,6 +300,14 @@
   },
   "local": [
     {
+      "name": "trial-ending-notices",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/trial-ending-notices.mjs"
+      ]
+    },
+    {
       "name": "pantry-sync",
       "browser": false,
       "hosted": false,

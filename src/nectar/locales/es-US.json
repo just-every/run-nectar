@@ -508,6 +508,8 @@
   "portal.change.nextInvoice": "Total de la próxima factura",
   "portal.change.confirmBody": "El cambio a su nuevo plan entra en vigor el {date}. La diferencia prorrateada de {amount} se incluirá en su próxima factura.",
   "portal.change.confirmButton": "Confirmar cambio a un plan superior",
+  "billing_notice.trial_ending.subject": "Tu período de prueba termina el {date}",
+  "billing_notice.trial_ending.body": "Tu período de prueba con {merchant} termina el {date}.",
   "billing_notice.payment_receipt.subject": "Pago registrado para la factura {invoice}",
   "billing_notice.payment_receipt.body": "{merchant} registró un pago de {amount} el {date} para la factura {invoice}.",
   "billing_notice.payment_failed.subject": "Falló el pago de la factura {invoice}",

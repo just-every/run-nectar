@@ -508,6 +508,8 @@
   "portal.change.nextInvoice": "Total de la prochaine facture",
   "portal.change.confirmBody": "Votre nouveau forfait entre en vigueur le {date}. La différence au prorata de {amount} figurera sur votre prochaine facture.",
   "portal.change.confirmButton": "Confirmer le changement de forfait",
+  "billing_notice.trial_ending.subject": "Votre période d’essai se termine le {date}",
+  "billing_notice.trial_ending.body": "Votre période d’essai avec {merchant} se termine le {date}.",
   "billing_notice.payment_receipt.subject": "Paiement enregistré pour la facture {invoice}",
   "billing_notice.payment_receipt.body": "{merchant} a enregistré un paiement de {amount} le {date} pour la facture {invoice}.",
   "billing_notice.payment_failed.subject": "Échec du paiement de la facture {invoice}",

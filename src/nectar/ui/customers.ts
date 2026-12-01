@@ -153,7 +153,7 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
       ${s.billing_mode === 'shadow' ? h`<p class="hint">${s.created_by === 'import:chargebee' ? 'Moved in from Chargebee. Nectar rates it for comparison while Chargebee handles billing.' : 'Moved in from Stripe. Nectar rates it in shadow for comparison and issues nothing until the owner adopts it under Move in.'}</p>` : ''}
       ${details({ 'Internal id': s.id, Revision: s.revision, 'Provider reference': s.provider_ref ?? '—', 'Provider schedule': s.provider_schedule_ref ?? '—', 'Provider collection': s.provider_collection ?? '—' })}</section>
     <section class="card" aria-labelledby="state-history"><h2 id="state-history">State history</h2>${table(['Previous','State','Observed','Cause'],s.stateHistory.map((event:any)=>[event.previous_state?.replaceAll('_',' ')??'Initial',event.state.replaceAll('_',' '),new Date(event.observed_at).toISOString(),details(event.cause,'Source facts')]),{empty:'No scheduled state observations yet.'})}</section>
-    ${trialSection(s, actor, trialDay)}
+    ${await trialSection(env, s, actor, trialDay)}
     ${await trialCollectionSection(env,actor,s)}
     <section class="card" aria-labelledby="items"><h2 id="items">Plan</h2>${table(['Price', 'Quantity$', 'From', 'Until'], s.items.map((i: any) => [`${i.product_name}${i.nickname ? ` — ${i.nickname}` : ''} v${i.version} (${priceRate(i)} · ${intervalLabel(i)})`, i.quantity, formatDate(i.effective_from), formatDate(i.effective_to)]))}</section>
     ${await upcomingSection(env,actor,s,url)}

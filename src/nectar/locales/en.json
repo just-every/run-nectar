@@ -508,6 +508,8 @@
   "portal.change.nextInvoice": "Next invoice total",
   "portal.change.confirmBody": "Your upgrade takes effect on {date}. The prorated difference of {amount} will be included on your next invoice.",
   "portal.change.confirmButton": "Confirm upgrade",
+  "billing_notice.trial_ending.subject": "Your trial ends on {date}",
+  "billing_notice.trial_ending.body": "Your trial with {merchant} ends on {date}.",
   "billing_notice.payment_receipt.subject": "Payment recorded for invoice {invoice}",
   "billing_notice.payment_receipt.body": "{merchant} recorded a payment of {amount} on {date} for invoice {invoice}.",
   "billing_notice.payment_failed.subject": "Payment failed for invoice {invoice}",

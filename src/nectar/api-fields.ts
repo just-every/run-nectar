@@ -129,9 +129,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "subject": "text"
   },
   "billing.notice.prepare": {
+    "*": "has",
     "confirm": "flag",
     "event": "text",
-    "invoice": "text",
     "kind": "text"
   },
   "billing.notice.send": {

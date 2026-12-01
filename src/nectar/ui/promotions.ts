@@ -1,12 +1,13 @@
 // Catalog coupons and promotion codes, and a trial's extension control.
 import type { Bindings } from '../../auth.server'
 import { can, type Actor } from '../actor'
+import { runningTrialForNotice, trialNoticeView } from '../billing-notices'
 import type { Row } from '../core'
 import { formatDate } from '../dates'
 import { promotionsView } from '../promotions'
 import { readTrialCollections } from '../trial-collection'
 import { cents } from './html'
-import { check, field, form, h, hidden, select, table, tag } from './html'
+import { check, describeError, field, form, h, hidden, select, table, tag } from './html'
 
 const duration = (c: Row) => c.duration === 'once' ? 'once' : c.duration === 'forever' ? 'forever' : `for ${c.months} months`
 const value = (c: Row) => c.kind === 'percent' ? `${c.value}%` : `$${c.value}`
@@ -26,15 +27,34 @@ export async function promotionsSection(env: Bindings, actor: Actor, products: R
 }
 
 /** A running trial's end date and the operator's 14-day (or other) extension. */
-export function trialSection(s: Row, actor: Actor, today: string) {
+export async function trialSection(env: Bindings, s: Row, actor: Actor, today: string) {
   if (!s.trial_end) return ''
   const running = s.trial_end > today && !s.trial_outcome
   const outcome = s.trial_outcome === 'converted' ? 'Converted to paid at its end date' : s.trial_outcome === 'ended_unpaid' ? 'Ended unpaid: no payment method was on file' : running ? 'Running' : 'Ended; awaiting its outcome'
   return h`<section class="card" aria-labelledby="trial"><h2 id="trial">Trial</h2>
     <p>Ends ${formatDate(s.trial_end)}. Recorded payment-method choice: ${s.trial_payment === 'card' ? 'card' : s.trial_payment === 'none' ? 'none' : 'not recorded'}. This choice does not verify a processor card. ${outcome}. Fixed and seat charges start on the end date; extending the trial moves the first charge with it.</p>
-    ${running && can(actor, 'records') && actor.kind === 'member' ? form('trial.extend', `/app/subscriptions/${s.id}`, h`${hidden('subscription', s.id)}${field('Extend by (days)', 'days', { type: 'number', value: '14' })}`, 'Extend trial', { layout: 'columns', secondary: true }) : ''}</section>`
+    ${running && can(actor, 'records') && actor.kind === 'member' ? form('trial.extend', `/app/subscriptions/${s.id}`, h`${hidden('subscription', s.id)}${field('Extend by (days)', 'days', { type: 'number', value: '14' })}`, 'Extend trial', { layout: 'columns', secondary: true }) : ''}
+    ${actor.kind === 'member' && actor.role === 'owner' && runningTrialForNotice(s, today) ? await trialNoticeSection(env, actor, s) : ''}</section>`
 }
 
+async function trialNoticeSection(env: Bindings, actor: Actor, subscription: Row) {
+  const { setting, canPreview, preview, status, error } = await trialNoticeView(env, actor, subscription)
+  const back = `/app/subscriptions/${subscription.id}`
+  const outcomes: Record<string, string> = {
+    sending: 'The email is being submitted.', accepted: 'The mail provider accepted the email.',
+    suppressed: 'Email delivery was suppressed in this environment.', uncertain: 'The delivery outcome is unknown.',
+  }
+  return h`<div id="trial-ending-notice"><h3>Trial-ending email</h3>
+    <p>Sender choice applies to all trial-ending emails in this workspace. Changing the sender, previewing and sending require recent verification in <a href="/app/security">Sign-in security</a>.</p>
+    ${form('billing.notice.configure', back, h`${hidden('kind', 'trial_ending')}${hidden('revision', setting.revision)}${hidden('confirm', 'true')}
+      ${select('Trial-ending email sender', 'sender', [{ value: 'off', label: 'Off' }, { value: 'nectar', label: 'Nectar' }, { value: 'processor', label: 'Payment processor' }], setting.sender)}`, 'Save sender', { secondary: true })}
+    ${canPreview ? form('billing.notice.prepare', back, h`${hidden('kind', 'trial_ending')}${hidden('subscription', subscription.id)}${hidden('confirm', 'true')}`, 'Preview trial-ending email', { secondary: true }) : ''}
+    ${preview ? h`<div lang="${preview.language}"><p><strong>${preview.subject}</strong></p><p style="white-space:pre-wrap">${preview.body}</p></div>
+      <p>To ${preview.recipient}</p>
+      ${form('billing.notice.send', back, h`${hidden('notice', preview.id)}${hidden('basis_hash', preview.basis_hash)}${hidden('confirm', 'true')}`, 'Confirm and send trial-ending email', { primary: true })}` : ''}
+    ${status ? h`<p>${outcomes[status] ?? 'The email could not be sent.'}</p>` : ''}
+    ${error ? h`<p>${describeError(error)}</p>` : ''}</div>`
+}
 
 /** A separate exact-term policy; ordinary invoices retain manual collection. */
 export async function trialCollectionSection(env: Bindings, actor: Actor, subscription: Row) {
