@@ -1,0 +1,33 @@
+{
+  "business": {
+    "legal_name": "Juniper Legal",
+    "address": "100 Example Avenue, Toronto, ON M5H 2N2, Canada",
+    "billing_email": "billing@juniper.example.test",
+    "timezone": "America/Toronto",
+    "currency": "CAD",
+    "invoice_prefix": "JL",
+    "payment_terms_days": 15,
+    "invoice_branding": {
+      "color": "#24564C",
+      "footer": "Quote your Juniper Legal invoice number when contacting Billing about this engagement."
+    }
+  },
+  "portal": {
+    "brand_name": "Juniper Legal Client Billing",
+    "brand_color": "#24564C"
+  },
+  "customer": {
+    "external_id": "JL-0042",
+    "name": "Alder Transit Co.",
+    "billing_email": "accounts@alder.example.test",
+    "currency": "CAD"
+  },
+  "customerMetadata": {
+    "engagement_category": "Workplace policy advisory"
+  },
+  "accountant": {
+    "name": "Maya Chen",
+    "email": "maya@juniper.example.test",
+    "role": "accountant"
+  }
+}

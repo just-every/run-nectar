@@ -4,6 +4,7 @@
 
 - issued invoices, usage events and subscriptions as CSV,
 - customers as CSV, including their current category in `metadata_json`,
+- current metadata for six record types as CSV, with an optional exact key and value filter,
 - any bill run as one JSON document with every invoice's lines, calculation
   inputs, fingerprint, approval and issue events.
 
@@ -16,42 +17,56 @@ rer dev --stop
 rer export --output exports/nectar.rer
 ```
 
-The archive holds billing data, business settings (including default terms,
-invoice branding and the category label), customer metadata revisions,
-approvals, calculations and the billing audit trail. See
-`scripts/installer/local.mjs` for the archive policy, including excluded
-ephemeral authorities. Store it privately away from the app.
+The archive holds portable billing records, approval and calculation evidence,
+the audit trail, business identity, invoice and portal branding, payment
+defaults, the customer category label, customer metadata history and configured Nectar roles. Its manifest
+lists excluded tables and columns. Keep the archive private because it contains
+customer and financial records. Keep your company Git commit and private
+configuration separately. Keep `src/branding.json` or its two nonsecret
+setup answers with your company source.
 
-Keep the exact source revision and any adapted source, including
-`src/branding.json` or its two nonsecret setup answers. The archive also
-excludes private settings, sign-in sessions and the local outbox. Retain
-recovery keys and provider configuration separately in private storage.
+Native sign-in identities and sessions, portal sessions, the local outbox,
+private settings, live provider authorizations and webhook destinations are excluded. Plan to sign in
+again, reauthorize integrations as needed, and verify the restored team access
+before returning to work. Enterprise SSO and SCIM configuration is excluded.
+An owner should plan enterprise identity recovery separately. On a different
+origin, review the approved portal origins before issuing customer links.
+
+Nectar agent credentials retain their verifiers and revocation history.
+Credentials with the `prepare` and `usage` scopes remain valid in a restored
+copy until revoked. Orbit intake authority belongs to its installation.
+Reissue dedicated Orbit credentials after restore. Use the archive to restore
+the same company. For a different company, start with an empty checkout and
+apply its own settings.
 
 ## Restore
 
-In a separate checkout of the source revision that wrote the archive, install
-the locked dependencies and place the archive in `exports/`. Then restore it.
+Make a fresh clone of the recorded company commit. Install and import
+before creating an owner.
 
 ```sh
 rer install
-rer import --input exports/nectar.rer --yes
-rer setup --owner-email you@example.com
+rer import --input /absolute/path/to/nectar.rer --yes
+rer export --output exports/restored.rer
+rer run --script ./scripts/compare-archives.mjs /absolute/path/to/nectar.rer exports/restored.rer
+rer setup
 rer dev
 ```
 
-Import refuses a damaged archive or a destination that already holds data.
-When restoring in place, verify your backup before stopping the app and using
-`rer reset --yes` to empty the destination. After restore, compare a known
-customer, invoice calculation and settings, and download a new customer CSV.
-An archive and a customer CSV serve different purposes. CSV downloads contain
-the current reporting view, and `rer import` accepts the `.rer` archive.
+Import refuses a damaged archive or a destination with existing data.
+Compare exports before setup. Once the owner signs in, visit **More → Access**
+and use **Restore sign-in** for intended members. Then confirm a known record
+and the member's read and download access in the running app.
 
 Authenticator-app secrets travel only sealed under `MFA_KEY` (in `.dev.vars`
 locally, a Worker secret when deployed). Keep that key with the archive; a
 restore under another key or none puts members back at enrollment with the
-reason shown; passkeys keep working.
+reason shown. Passkeys still depend on the relying-party host they were enrolled for.
 
 If you are moving to a newer version too, restore at the archive's revision
 first. Stop the restored app, update the adapted checkout, and run setup with
 the same owner and origin to apply pending migrations. Check its data again
 before replacing a working installation.
+
+Use the same procedure on another computer, with your adapted source and
+private configuration available there.

@@ -119,6 +119,7 @@ const ERRORS: Record<string, string> = {
   invoice_delivery_transport_unavailable: 'configure an attachment-capable mail provider and sender.',
 
   stale: 'someone changed this record first. Reload and try again.',
+  restored_member_details_mismatch: 'use Restore sign-in on the member’s saved row to keep their existing role and name.',
   source_changed: 'the usage, prices, contract terms or tax behind this invoice changed after it was prepared or approved. Prepare the bill run again and review it.',
   already_billed: 'some of this usage has already been billed on an issued invoice.',
   exceeds_balance: 'that is more than the invoice still owes.',

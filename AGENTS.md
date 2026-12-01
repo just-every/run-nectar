@@ -53,8 +53,9 @@ Help, check, describe, doctor and stop do not select or acquire Node.
 After `RER_READY`, `dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`.
 Open that URL on this computer: the app opens signed in as the owner and
 finishes first-run setup at `/setup`. Treat the line as a credential.
-`dev --as PERSONA` starts as a persona or signed out. Until first-run
-completion is stored durably, app routes send the signed-in owner to `/setup`;
+For a local role rehearsal, open `/signin` in a separate profile that
+has opened the private owner link, then select the invited member. Until
+first-run completion is stored durably, app routes send the signed-in owner to `/setup`;
 signed-out visitors sign in and return there. Once complete, `/setup` opens the
 app or settings. Local mail is suppressed; no external email is sent.
 
@@ -104,6 +105,8 @@ the shared owner/operator auth, D1 and local development mail in `src/base`
 and `src/modules`. Read the product contract before changing a billing rule.
 For installation branding, customer categories, a default workflow and
 upgrading a customised checkout, start with [ADAPTING.md](ADAPTING.md).
+Keep reusable company files in a company directory. See [UPGRADING.md](UPGRADING.md)
+for source and data upgrades.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct

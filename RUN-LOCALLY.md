@@ -138,15 +138,17 @@ Until first-run completion is stored durably, app routes send the signed-in owne
 to `/setup`; signed-out visitors sign in and return there. Once complete,
 `/setup` opens the app or settings.
 
-Invite another person from the app's operator access screen, then choose
-**Sign in as <name>** beside that person. The same action appears at `/signin`;
-it accepts their current invitation and opens `/app` with their assigned role.
-After opening `RER_OPEN`, this browser can switch people without email. A fresh
-browser profile first opens `RER_OPEN` to receive this checkout's key cookie.
-`rer dev --as person@example.com` also selects an invited or active person, including one invited at a built-in persona's address (the persona name selects them too);
-for an email that is no one in the local database, it lists the people it takes.
-Local dev and demos silently suppress mail; there is no mail-reading step.
-Cancelled or expired invitations and inactive people cannot use these actions.
+Invite another person from **More → Access**. In a separate local browser
+profile, privately open the regular `RER_OPEN` link, then visit `/signin`
+and choose **Sign in as** followed by their name. This accepts their current
+invitation and opens the app with their assigned role. The regular owner link
+authorizes the local account chooser. Keep it private and switch accounts only
+on the machine running the checkout. Local dev and demos suppress mail.
+Cancelled or expired invitations and inactive people cannot sign in here.
+
+This checkout's dev identity accepts the regular owner link. The launcher's
+scoped `rer dev --as` links use an exchange the bundled auth copy does not
+implement. Use the account chooser for role rehearsals.
 
 The saved local port is used; a first setup saves the first free port from 8787. Explicit ports are decimal
 integers from 1 through 65535 and must be free; a busy requested port fails
@@ -209,9 +211,8 @@ host-only cookie. Treat that line as a credential and open it only on this
 computer. The human-readable launch summary also contains the link. For
 transcripts that need only the listener addresses, capture `RER_READY` and
 `RER_SITE` by name. The app name and browser title identify Dev mode.
-`rer dev --as PERSONA` starts as
-another persona or `signed-out`. Legacy `rer dev --login` uses the same automatic
-sign-in. Captured email and its browser UI have been retired.
+Use the local account chooser above to rehearse another role. Legacy
+`rer dev --login` uses the same automatic owner sign-in.
 
 Dev and preview are managed servers. In a terminal the first invocation stays
 active while serving; without one, `rer dev` returns once the app is ready and
@@ -303,6 +304,40 @@ its domain data before reset removes the local installation. Reset makes the
 destination empty, as import requires. Import restores the saved domain data;
 setup then establishes the owner and private local configuration excluded from
 the archive. Start development to use the restored installation.
+
+### Restore into a fresh checkout
+
+For a rehearsal or a move, keep the source checkout and archive intact. Clone
+the recorded company commit into a different directory, then install and import
+before running setup. A checkout that has already run `rer dev` or `rer setup`
+may have data or an owner and can be refused as occupied.
+
+```sh
+# In the original checkout
+rer dev --stop
+rer export --output exports/before.rer
+git rev-parse HEAD
+```
+
+```sh
+# In a separate clone of the recorded commit
+rer install
+rer import --input /absolute/path/to/original/exports/before.rer --yes
+rer export --output exports/rehearsal.rer
+rer run --script ./scripts/compare-archives.mjs /absolute/path/to/original/exports/before.rer exports/rehearsal.rer
+rer setup --owner-email owner@example.test
+rer dev
+```
+
+Use the original owner email or a planned replacement. Use a free loopback port
+if the source will also run. Compare the archives before setup or testing
+writes new records. The comparison verifies both archives and compares their
+portable content and schema without printing any row values. It exits 1 for a
+difference and 2 if either archive cannot be verified.
+
+Source and private settings travel separately. See the
+[backup inventory](docs/backup-and-restore.md) for what to re-establish and
+[the upgrade guide](UPGRADING.md) for migration and rollback order.
 
 Other supported operations are `rer verify`, `rer deploy` and `rer describe`.
 
