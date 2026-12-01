@@ -57,7 +57,8 @@
         "node tests/nectar/flows.mjs --core-only",
         "node tests/nectar/flows.mjs --audit-only",
         "node tests/runtime.mjs",
-        "node tests/nectar/sanity.mjs intervalsFlow cadencesFlow promotionsFlow retentionFlow commitments portalPrepaidFlow invoiceAutomationFlow invoiceRefundPreviewFlow periodCloseFlow mfaFlow"
+        "node tests/nectar/sanity.mjs intervalsFlow cadencesFlow promotionsFlow retentionFlow commitments portalPrepaidFlow invoiceAutomationFlow invoiceRefundPreviewFlow periodCloseFlow mfaFlow",
+        "node tests/nectar/sanity.mjs --clause invoice-content invoiceAutomationEveningIssueFlow"
       ]
     },
     {

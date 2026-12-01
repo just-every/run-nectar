@@ -237,9 +237,9 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
 export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   const api=(path,body,status)=>h.api(path,owner,body,status)
   await h.advanceClock('2026-08-31T12:00:00Z')
-  const tick=async (instant, deliveries=1)=>{
+  const tick=async (instant, deliveries=1, scheduledAt=instant)=>{
     await h.advanceClock(instant)
-    const path=`/cdn-cgi/local/scheduled?time=${Date.parse(instant)}&cron=${encodeURIComponent('* * * * *')}`
+    const path=`/cdn-cgi/local/scheduled?time=${Date.parse(scheduledAt)}&cron=${encodeURIComponent('* * * * *')}`
     const responses=await Promise.all(Array.from({length:deliveries},()=>h.raw(path)))
     for(const response of responses)assert.equal(response.status,200)
   }
@@ -282,7 +282,7 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   const billing=()=>h.page('/app/billing',owner)
   await h.advanceClock('2026-09-01T00:59:00Z')
   assert.doesNotMatch(await billing(),/Scheduled for Sep 1, 2026/)
-  await tick('2026-09-01T01:00:00Z',2)
+  await tick('2026-09-01T01:00:00Z',2,'2026-09-01T00:59:00Z')
   const preview=await billing()
   assert.match(preview,/Evening bill run preview/)
   assert.match(preview,/Scheduled for Sep 1, 2026 at 06:00 \(America\/Los_Angeles\)/)
@@ -290,7 +290,7 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   assert.match(preview,/INV001-CLEAN.*?\$108\.00/)
   assert.match(preview,new RegExp(`/app/customers/${fixed}#edit.*?INV001-FIXED.*?Purchase order required`))
   assert.equal((await h.raw('/app/billing')).status,303,'the preview requires a billing session')
-  assert.equal((await invoices()).length,0,'the evening preview issues nothing even when the daytime tick was missed')
+  assert.equal((await invoices()).length,0,'the evening preview issues nothing even when a daytime tick is delivered late')
   assert.deepEqual(await api('runs'),runsBeforePreview,'the preview leaves the ordinary draft runs alone')
   await onState?.({label:'automatic-evening-preview',path:'/app/billing',owner})
   await api('access.give',{email:'inv001-finance@example.test',name:'Finance',role:'finance'})
@@ -354,5 +354,50 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   assert.equal((await invoices()).length,4,'removed approval authority stops scheduled issue')
   await tick('2026-10-02T01:01:00Z')
   assert.equal((await api('audit')).filter(r=>r.action==='invoice.automation.preview').length,1,'removed approval authority stops new previews')
+
+  const request=await api('erasure.request',{customer:exception})
+  const mail=h.mails.findLast(message=>[message.to].flat().includes('inv001-exception@example.test'))
+  const verification=new URL(mail.text.match(/https?:\/\/[^\s]+\/erase\/[a-f0-9]+/)[0]).pathname
+  assert.equal((await h.raw(verification,{form:new URLSearchParams({confirm:'yes'})})).status,200)
+  const erased=await api('erasure.approve',{request:request.id,confirm:true})
+  assert.equal(erased.receipt.changed.find(row=>row.kind==='nc_invoice_automation_preview_entries')?.records,1,
+    'customer erasure removes its saved estimate and preserves peer estimates')
   console.log('Prior-evening preview, late usage, resolved and held exceptions, policy consent, advance periods and duplicate tick safety passed')
+}
+
+export async function invoiceAutomationEveningIssueFlow(h,owner) {
+  const api=(path,body)=>h.api(path,owner,body)
+  const tick=async(instant,deliveries=1)=>{
+    await h.advanceClock(instant)
+    const path=`/cdn-cgi/local/scheduled?time=${Date.parse(instant)}&cron=${encodeURIComponent('* * * * *')}`
+    for(const response of await Promise.all(Array.from({length:deliveries},()=>h.raw(path)))) assert.equal(response.status,200)
+  }
+  await h.advanceClock('2026-08-31T12:00:00Z')
+  const product=(await api('product.create',{code:'evening-issue',name:'Advance service'})).id
+  const price=(await api('price.create',{product,kind:'flat',unit_amount:'100',taxable:false,interval_unit:'month',interval_count:1,billing_timing:'advance'})).id
+  const subscribe=async(name,day)=>{
+    const customer=(await api('customer.create',{external_id:name,name,billing_email:`${name}@example.test`})).id
+    await api('subscription.create',{customer,start_date:day,billing_anchor_date:day,price:[price]})
+    return customer
+  }
+  const dueToday=await subscribe('due-today','2026-08-31')
+  await subscribe('due-tomorrow','2026-09-01')
+  const {request}=await api('invoice.automation.prepare',{enabled:true,hour:20})
+  await api('invoice.automation.decide',{request,decision:'approved',confirm_single:true})
+  await tick('2026-09-01T01:00:00Z')
+  assert.doesNotMatch(await h.page('/app/billing',owner),/Scheduled for Sep 1, 2026/)
+  assert.equal((await api('invoices')).data.length,0)
+
+  await tick('2026-09-01T03:00:00Z',2)
+  assert.deepEqual((await api('invoices')).data.map(invoice=>invoice.customer_id),[dueToday])
+  const preview=await h.page('/app/billing',owner)
+  assert.match(preview,/Scheduled for Sep 1, 2026 at 20:00/)
+  assert.match(preview,/1 expected · 0 need review/)
+  assert.match(preview,/due-tomorrow.*?\$100\.00/)
+  assert.doesNotMatch(preview,/due-today/)
+  const audit=await api('audit')
+  const previews=audit.filter(row=>row.action==='invoice.automation.preview')
+  const complete=audit.find(row=>row.action==='invoice.automation.complete')
+  assert.equal(previews.length,1)
+  assert.ok(previews[0].seq>complete.seq,'overlapping ticks preview after the evening issue completes')
 }
