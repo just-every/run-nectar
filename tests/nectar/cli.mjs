@@ -11,7 +11,10 @@ const foregroundArgs = args => args[0] === 'dev' && !args.some(arg => ['--foregr
 // the command's output with dev keys and sign-in tokens redacted.
 const env = () => ({ ...process.env, WRANGLER_SEND_METRICS: 'false' })
 
-const redact = output => output.replace(/(rer-dev=|token=|RER_DEV_KEY=)[^&\s"']+/g, '$1[redacted]').slice(-4000)
+export const redactCliOutput = output => output
+  .replace(/^(RER_OPEN|RER_OWNER_OPEN) [^\n]+/gm, '$1 [redacted]')
+  .replace(/(rer-dev=|token=|RER_DEV_KEY=|MFA_KEY=|PORTAL_KEY=)[^&\s"']+/g, '$1[redacted]')
+  .slice(-4000)
 
 export async function command(root, args, { refuse = false } = {}) {
   const started=Date.now()
@@ -26,7 +29,7 @@ export async function command(root, args, { refuse = false } = {}) {
     await new Promise(resolve => setTimeout(resolve, 3000))
   }
   if (refuse) assert.notEqual(code, 0, `${args[0]} must refuse`)
-  else assert.equal(code, 0, `rer ${args[0]} failed (exit ${code}):\n${redact(output)}`)
+  else assert.equal(code, 0, `rer ${args[0]} failed (exit ${code}):\n${redactCliOutput(output)}`)
   console.log(`CLI PASS ${args[0]} ${((Date.now()-started)/1000).toFixed(2)}s`)
   return output
 }
@@ -36,9 +39,11 @@ export async function serving(root, verb, port, extra = []) {
   const child = spawn(process.execPath, [rerEntry, ...foregroundArgs([verb, '--port', String(port), ...extra])], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: env() })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk })
-  for (let attempt = 0; attempt < 1200; attempt++) {
-    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`${verb} stopped before readiness (exit ${child.exitCode}):\n${redact(output)}`)
-    if (output.includes('RER_READY')) {
+  let launchError
+  child.once('error', error => { launchError = error })
+  // RER bounds startup itself and reports either readiness or the failure.
+  while (!launchError && child.exitCode === null && child.signalCode === null) {
+    if (/^RER_READY \S+$/m.test(output)) {
       return {
         output: () => output,
         open: () => output.match(/RER_OPEN (\S+)/)?.[1],
@@ -48,15 +53,20 @@ export async function serving(root, verb, port, extra = []) {
           const stopped = new Promise(resolve => child.once('exit', resolve))
           child.kill('SIGTERM')
           // Stop only this owned foreground process if graceful cleanup stalls.
-          const deadline = setTimeout(() => { if (!exited()) child.kill('SIGKILL') }, 30_000)
+          let forced = false
+          const deadline = setTimeout(() => {
+            if (exited()) return
+            forced = true
+            child.kill('SIGKILL')
+          }, 30_000)
           try { await stopped } finally { clearTimeout(deadline) }
+          if (forced) throw new Error(`${verb} did not stop after SIGTERM`)
         },
       }
     }
     await new Promise(resolve => setTimeout(resolve, 250))
   }
-  child.kill('SIGTERM')
-  throw new Error(`${verb} readiness timeout`)
+  throw new Error(`${verb} stopped before readiness (${launchError?.code ?? child.signalCode ?? `exit ${child.exitCode}`}):\n${redactCliOutput(output)}`)
 }
 
 export async function devKey(root) {

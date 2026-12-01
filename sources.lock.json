@@ -6741,7 +6741,7 @@
       "executable": false
     },
     "tests/nectar/cli.mjs": {
-      "sha256": "288bf6154b1f9e21461e916728aab623c4fb7c8b6b78273081a5dc05f17429cc",
+      "sha256": "c5724625c89620c28275e5c6e2649e7de4212ca5bf56866efeec7554147c7ded",
       "executable": false
     },
     "tests/nectar/close-tieout-browser.mjs": {
@@ -6873,7 +6873,7 @@
       "executable": false
     },
     "tests/nectar/erasure-archive.mjs": {
-      "sha256": "ee95dd78207b6ddc4e5c99b24ffe4a2143d18061bb712a8622a67aad0cb5667a",
+      "sha256": "1844d8c269c61085e9e7f32a5e7a8640416efbe25e1e22523a1d7e9b9ec9c2c8",
       "executable": false
     },
     "tests/nectar/erasure-record-kinds.mjs": {
@@ -7045,7 +7045,7 @@
       "executable": false
     },
     "tests/nectar/mfa-archive.mjs": {
-      "sha256": "f603b5020fdfba5b35a92ac295fa6628cd4302025eda0430ad606ab579f9ea88",
+      "sha256": "a61582c025b562880a534571dcc296c1e41f05b5a9ed3aef4019d4e144d3c6f8",
       "executable": false
     },
     "tests/nectar/mfa-passkey.mjs": {
@@ -7193,7 +7193,7 @@
       "executable": false
     },
     "tests/nectar/portal-journey.mjs": {
-      "sha256": "ad96a1268a36b088825564f570746d2b5cad5211c0c7a81addacabd401db02dc",
+      "sha256": "c3806c8ce5d7b0e5574d4cc825d1c332492eea44a4a6575d7a899793406c770c",
       "executable": false
     },
     "tests/nectar/portal-method-actions.mjs": {
@@ -7401,7 +7401,7 @@
       "executable": false
     },
     "tests/nectar/recovery.mjs": {
-      "sha256": "07b8e4a90a1d52e1dd908efa4dd02d6c38157626a5ab842be0170255cdc0b69a",
+      "sha256": "21ee9c2f56851a5d963915e4fac360b7f63c70262ccc537c02005f5331b1399b",
       "executable": false
     },
     "tests/nectar/recurly-accounts.mjs": {

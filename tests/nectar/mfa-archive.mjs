@@ -4,29 +4,25 @@
 // per-session check rows); a restore under another key puts the owner back at
 // enrollment with the reason shown, and the original key opens it again.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readArchive } from '@runeditrun/rer/modules/portability'
-import { command, devKey, signIn, rerEntry } from './cli.mjs'
+import { command, devKey, signIn, serving } from './cli.mjs'
 import { totp } from './mfa.mjs'
 assert.equal(process.env.NECTAR_TEST_CHECKOUT, '1', 'Use only a disposable checkout')
 const root = process.cwd(), scratch = await mkdtemp(join(tmpdir(), 'nectar-mfa-archive-'))
 await access(join(root, '.dev.vars')).then(() => { throw new Error('A fresh unconfigured checkout is required') }, e => { if (e.code !== 'ENOENT') throw e })
 const socket = createServer(); await new Promise(r => socket.listen(0, '127.0.0.1', r)); const port = socket.address().port; await new Promise(r => socket.close(r))
-const origin = `http://127.0.0.1:${port}`, entry = rerEntry
+const origin = `http://127.0.0.1:${port}`
 let server, cookie
 async function start() {
-  const child = spawn(process.execPath, [entry, 'dev', '--foreground', '--port', String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
-  let output = ''; for (const stream of [child.stdout, child.stderr]) stream.on('data', b => { output += b })
-  server = child
-  for (let attempt = 0; !output.includes('RER_READY'); attempt++) { assert.equal(child.exitCode, null, 'GOV-007 dev remains alive: ' + output.replace(/RER_OPEN [^\n]+/g, 'RER_OPEN [redacted]').replace(/(token=|rer-dev=|RER_DEV_KEY=|MFA_KEY=)[^&\s"']+/g, '$1[redacted]').slice(-3000)); assert.ok(attempt < 600, 'GOV-007 dev becomes ready'); await new Promise(r => setTimeout(r, 250)) }
+  server = await serving(root, 'dev', port)
   cookie = await signIn(origin, await devKey(root))
   await fetch(origin + '/setup', { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes' })
 }
-async function stop() { if (!server) return; const child = server; server = null; if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise(r => child.once('exit', r)) } }
+async function stop() { await server?.stop(); server = null }
 async function api(path, body, status = 200) {
   const response = await fetch(`${origin}/api/nectar/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, ...(body === undefined ? {} : { origin, 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
   const text = await response.text()

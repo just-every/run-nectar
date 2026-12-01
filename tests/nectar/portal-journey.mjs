@@ -1,14 +1,13 @@
 // PORT-005: use the real rer installation in a browser at desktop and phone,
 // then export/reset/import. Customer capabilities and the signer never travel.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 import { readArchive } from '@runeditrun/rer/modules/portability'
-import { command, devKey, signIn, rerEntry } from './cli.mjs'
+import { command, devKey, signIn, serving } from './cli.mjs'
 import { seedPortalRecords } from './portal-sessions.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { populateErasureKinds } from './erasure-record-kinds.mjs'
@@ -20,7 +19,7 @@ const evidence = process.env.NECTAR_EVIDENCE_DIR ?? join(root, '.evidence/portal
 await mkdir(evidence, { recursive: true })
 await access(join(root, '.dev.vars')).then(() => { throw new Error('A fresh unconfigured checkout is required') }, error => { if (error.code !== 'ENOENT') throw error })
 const socket = createServer(); await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve)); const port = socket.address().port; await new Promise(resolve => socket.close(resolve))
-const origin = `http://127.0.0.1:${port}`, entry = rerEntry
+const origin = `http://127.0.0.1:${port}`
 let server, cookie, browser, runtimeOrigin, completed = false
 const h = { origin, raw(path, { cookie: who, form, method = form ? 'POST' : 'GET', headers = {} } = {}) {
   const scheduled=path.startsWith('/cdn-cgi/local/scheduled')
@@ -31,15 +30,12 @@ const h = { origin, raw(path, { cookie: who, form, method = form ? 'POST' : 'GET
   const text = await response.text(); assert.equal(response.status, status, `PORT-005 ${path}: ${text.slice(0,300)}`); return JSON.parse(text)
 } }
 async function start() {
-  const child = spawn(process.execPath, [entry, 'dev', '--foreground', '--port', String(port)], { cwd: root, stdio: ['ignore','pipe','pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
-  let output = ''; for (const stream of [child.stdout,child.stderr]) stream.on('data', bytes => { output += bytes })
-  server = child
-  for (let attempt = 0; !output.includes('RER_READY'); attempt++) { assert.equal(child.exitCode, null, 'PORT-005 dev remains running: ' + output.replace(/RER_OPEN [^\n]+/g, 'RER_OPEN [redacted]').replace(/(token=|rer-dev=|RER_DEV_KEY=|PORTAL_KEY=)[^&\s"']+/g, '$1[redacted]').slice(-3500)); assert.ok(attempt < 1200, 'PORT-005 dev becomes ready'); await new Promise(resolve => setTimeout(resolve,250)) }
-  runtimeOrigin=output.replace(/\x1b\[[0-9;]*m/g,'').match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1]
+  server = await serving(root, 'dev', port)
+  runtimeOrigin=server.output().replace(/\x1b\[[0-9;]*m/g,'').match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1]
   cookie = await signIn(origin, await devKey(root))
   await fetch(origin + '/setup', { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes' })
 }
-async function stop() { if (!server) return; const child = server; server = null; if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise(resolve => child.once('exit',resolve)) } }
+async function stop() { await server?.stop(); server = null }
 const issue = (customer, audience = 'hosted') => h.api('portal.session.issue', cookie, { customer, origin, audience, ...(audience === 'embedded' ? { parent: origin } : {}) })
 const shot = async (page, name) => { await page.waitForLoadState('load'); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `PORT-005 ${name} fits`); await page.screenshot({ path: join(evidence, `${page.viewportSize().width}-${name}.jpg`), fullPage: true, type: 'jpeg', quality: 82 }) }
 const archiveItems = async path => {

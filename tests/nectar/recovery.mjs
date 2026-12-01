@@ -252,14 +252,13 @@ async function portalJourneyJourney(mode) {
 // PORT-005: use the real rer installation in a browser at desktop and phone,
 // then export/reset/import. Customer capabilities and the signer never travel.
 const { default: assert } = await import('node:assert/strict')
-const { spawn } = await import('node:child_process')
 const { createServer } = await import('node:net')
 const { access, mkdir, mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises')
 const { tmpdir } = await import('node:os')
 const { join } = await import('node:path')
 const { chromium } = await import('@playwright/test')
 const { readArchive } = await import('@runeditrun/rer/modules/portability')
-const { command, devKey, signIn, rerEntry } = await import('./cli.mjs')
+const { command, devKey, signIn, serving } = await import('./cli.mjs')
 const { seedPortalRecords } = await import('./portal-sessions.mjs')
 const { applyPolicy } = await import('./policy-helper.mjs')
 const { populateErasureKinds } = await import('./erasure-record-kinds.mjs')
@@ -271,7 +270,7 @@ const evidence = process.env.NECTAR_EVIDENCE_DIR ?? join(root, '.evidence/portal
 await mkdir(evidence, { recursive: true })
 await access(join(root, '.dev.vars')).then(() => { throw new Error('A fresh unconfigured checkout is required') }, error => { if (error.code !== 'ENOENT') throw error })
 const socket = createServer(); await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve)); const port = socket.address().port; await new Promise(resolve => socket.close(resolve))
-const origin = `http://127.0.0.1:${port}`, entry = rerEntry
+const origin = `http://127.0.0.1:${port}`
 let server, cookie, browser, runtimeOrigin, completed = false
 const h = { origin, raw(path, { cookie: who, form, method = form ? 'POST' : 'GET', headers = {} } = {}) {
   const scheduled=path.startsWith('/cdn-cgi/local/scheduled')
@@ -282,15 +281,12 @@ const h = { origin, raw(path, { cookie: who, form, method = form ? 'POST' : 'GET
   const text = await response.text(); assert.equal(response.status, status, `PORT-005 ${path}: ${text.slice(0,300)}`); return JSON.parse(text)
 } }
 async function start() {
-  const child = spawn(process.execPath, [entry, 'dev', '--foreground', '--port', String(port)], { cwd: root, stdio: ['ignore','pipe','pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
-  let output = ''; for (const stream of [child.stdout,child.stderr]) stream.on('data', bytes => { output += bytes })
-  server = child
-  for (let attempt = 0; !output.includes('RER_READY'); attempt++) { assert.equal(child.exitCode, null, 'PORT-005 dev remains running: ' + output.replace(/RER_OPEN [^\n]+/g, 'RER_OPEN [redacted]').replace(/(token=|rer-dev=|RER_DEV_KEY=|PORTAL_KEY=)[^&\s"']+/g, '$1[redacted]').slice(-3500)); assert.ok(attempt < 1200, 'PORT-005 dev becomes ready'); await new Promise(resolve => setTimeout(resolve,250)) }
-  runtimeOrigin=output.replace(/\x1b\[[0-9;]*m/g,'').match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1]
+  server = await serving(root, 'dev', port)
+  runtimeOrigin=server.output().replace(/\x1b\[[0-9;]*m/g,'').match(/Local:\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1]
   cookie = await signIn(origin, await devKey(root))
   await fetch(origin + '/setup', { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes' })
 }
-async function stop() { if (!server) return; const child = server; server = null; if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise(resolve => child.once('exit',resolve)) } }
+async function stop() { await server?.stop(); server = null }
 const issue = (customer, audience = 'hosted') => h.api('portal.session.issue', cookie, { customer, origin, audience, ...(audience === 'embedded' ? { parent: origin } : {}) })
 const shot = async (page, name) => { await page.waitForLoadState('load'); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `PORT-005 ${name} fits`); await page.screenshot({ path: join(evidence, `${page.viewportSize().width}-${name}.jpg`), fullPage: true, type: 'jpeg', quality: 82 }) }
 const archiveItems = async path => {
@@ -469,13 +465,12 @@ async function erasureArchiveJourney(mode) {
 // GOV-005: public rer commands over a real populated installation. Use a
 // disposable checkout only; the journey deliberately resets and restores it.
 const { default: assert } = await import('node:assert/strict')
-const { spawn } = await import('node:child_process')
 const { createServer } = await import('node:net')
 const { access,appendFile,mkdir,mkdtemp,readFile,rm,writeFile } = await import('node:fs/promises')
 const { tmpdir } = await import('node:os')
 const { join } = await import('node:path')
 const { readArchive } = await import('@runeditrun/rer/modules/portability')
-const { command,devKey,signIn, rerEntry } = await import('./cli.mjs')
+const { command,devKey,signIn, serving, redactCliOutput } = await import('./cli.mjs')
 const { file } = await import('./harness.mjs')
 const { applyPolicy } = await import('./policy-helper.mjs')
 const { seedPendingPortalChange } = await import('./portal-change-requests.mjs')
@@ -484,18 +479,15 @@ assert.equal(process.env.NECTAR_TEST_CHECKOUT,'1','Use only a disposable checkou
 const root=process.cwd(),scratch=await mkdtemp(join(tmpdir(),'nectar-erasure-archive-'))
 await access(join(root,'.dev.vars')).then(()=>{throw new Error('A fresh unconfigured checkout is required')},e=>{if(e.code!=='ENOENT')throw e})
 const socket=createServer();await new Promise(r=>socket.listen(0,'127.0.0.1',r));const port=socket.address().port;await new Promise(r=>socket.close(r))
-const origin=`http://127.0.0.1:${port}`,entry = rerEntry
-let server,cookie,serverOutput=()=>''
-async function start(){
- const child=spawn(process.execPath,[entry,'dev','--foreground','--port',String(port)],{cwd:root,stdio:['ignore','pipe','pipe'],env:{...process.env,WRANGLER_SEND_METRICS:'false'}})
- let output='';serverOutput=()=>output;for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{output+=b})
- server=child
- for(let attempt=0;attempt<600;attempt++){assert.equal(child.exitCode,null,'GOV-005 dev remains alive: '+output.replace(/RER_OPEN [^\n]+/g,'RER_OPEN [redacted]').replace(/(token=|rer-dev=|RER_DEV_KEY=)[^&\s"']+/g,'$1[redacted]').slice(-3000));if(output.includes('RER_READY'))break;await new Promise(r=>setTimeout(r,250));assert.ok(attempt<599,'GOV-005 dev becomes ready')}
+const origin=`http://127.0.0.1:${port}`
+let server,cookie
+async function start() {
+ server=await serving(root,'dev',port)
  console.log('GOV-005 real rer dev ready')
  cookie=await signIn(origin,await devKey(root))
 }
-async function stop(){if(!server)return;const child=server;server=null;if(child.exitCode===null){child.kill('SIGTERM');await Promise.race([new Promise(r=>child.once('exit',r)),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Owned dev process did not stop')),30000).unref())])}}
-async function api(path,who,body,status=200){const response=await fetch(`${origin}/api/nectar/${path}`,{method:body===undefined?'GET':'POST',headers:{cookie:who??cookie,...(body===undefined?{}:{origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});if(response.status!==status)console.error(serverOutput().replace(/RER_OPEN [^\n]+/g,'RER_OPEN [redacted]').replace(/(token=|rer-dev=|RER_DEV_KEY=)[^&\s"']+/g,'$1[redacted]').slice(-4000));assert.equal(response.status,status,`GOV-005 ${path} status`);return response.json()}
+async function stop() { await server?.stop(); server = null }
+async function api(path,who,body,status=200){const response=await fetch(`${origin}/api/nectar/${path}`,{method:body===undefined?'GET':'POST',headers:{cookie:who??cookie,...(body===undefined?{}:{origin,'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});if(response.status!==status)console.error(redactCliOutput(server?.output()??''));assert.equal(response.status,status,`GOV-005 ${path} status`);return response.json()}
 const rows=async path=>{const bytes=await readFile(path),records=[];for await(const record of readArchive(new ReadableStream({start(c){c.enqueue(bytes);c.close()}})))records.push(record);return records}
 const items=records=>records.filter(r=>r.kind==='part').flatMap(r=>r.items).map(({index,...item})=>item)
 try{
@@ -589,29 +581,25 @@ async function mfaArchiveJourney(mode) {
 // per-session check rows); a restore under another key puts the owner back at
 // enrollment with the reason shown, and the original key opens it again.
 const { default: assert } = await import('node:assert/strict')
-const { spawn } = await import('node:child_process')
 const { createServer } = await import('node:net')
 const { access, mkdir, mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises')
 const { tmpdir } = await import('node:os')
 const { join } = await import('node:path')
 const { readArchive } = await import('@runeditrun/rer/modules/portability')
-const { command, devKey, signIn, rerEntry } = await import('./cli.mjs')
+const { command, devKey, signIn, serving } = await import('./cli.mjs')
 const { totp } = await import('./mfa.mjs')
 assert.equal(process.env.NECTAR_TEST_CHECKOUT, '1', 'Use only a disposable checkout')
 const root = process.cwd(), scratch = await mkdtemp(join(tmpdir(), 'nectar-mfa-archive-'))
 await access(join(root, '.dev.vars')).then(() => { throw new Error('A fresh unconfigured checkout is required') }, e => { if (e.code !== 'ENOENT') throw e })
 const socket = createServer(); await new Promise(r => socket.listen(0, '127.0.0.1', r)); const port = socket.address().port; await new Promise(r => socket.close(r))
-const origin = `http://127.0.0.1:${port}`, entry = rerEntry
+const origin = `http://127.0.0.1:${port}`
 let server, cookie
 async function start() {
-  const child = spawn(process.execPath, [entry, 'dev', '--foreground', '--port', String(port)], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } })
-  let output = ''; for (const stream of [child.stdout, child.stderr]) stream.on('data', b => { output += b })
-  server = child
-  for (let attempt = 0; !output.includes('RER_READY'); attempt++) { assert.equal(child.exitCode, null, 'GOV-007 dev remains alive: ' + output.replace(/RER_OPEN [^\n]+/g, 'RER_OPEN [redacted]').replace(/(token=|rer-dev=|RER_DEV_KEY=|MFA_KEY=)[^&\s"']+/g, '$1[redacted]').slice(-3000)); assert.ok(attempt < 600, 'GOV-007 dev becomes ready'); await new Promise(r => setTimeout(r, 250)) }
+  server = await serving(root, 'dev', port)
   cookie = await signIn(origin, await devKey(root))
   await fetch(origin + '/setup', { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes' })
 }
-async function stop() { if (!server) return; const child = server; server = null; if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise(r => child.once('exit', r)) } }
+async function stop() { await server?.stop(); server = null }
 async function api(path, body, status = 200) {
   const response = await fetch(`${origin}/api/nectar/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { cookie, ...(body === undefined ? {} : { origin, 'content-type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) })
   const text = await response.text()
