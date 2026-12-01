@@ -1,4 +1,5 @@
 import { approveInvoiceResend, prepareInvoiceResend } from './invoice-delivery'
+import { configureTaxNexus } from './tax-nexus'
 import { prepareInvoiceSchedule, executeInvoiceSchedule } from './invoice-payment-schedules'
 import { prepareInvoicePartial, confirmInvoicePartial, revokeInvoicePartial, reconcileInvoicePartial } from './invoice-partial-payments'
 import { prepareMoveRollback,confirmMoveRollback } from './movein/rollback'
@@ -280,6 +281,7 @@ export const actions: Record<string, Handler> = {
   'invoice.series.capture-live':captureLiveCustomerNumberingSource,
   'tax.declare': declareTax,
   'tax.review': reviewTax,
+  'tax.nexus.configure': configureTaxNexus,
   'mfa.policy': setPolicy,
   'mfa.reset': resetFactors,
   'mfa.remove': removeFactor,

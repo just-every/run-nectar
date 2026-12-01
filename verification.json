@@ -389,6 +389,15 @@
         "node tests/nectar/sanity.mjs invoiceDeliveryFlow",
         "node scripts/verify-checkout.mjs --invoice-delivery"
       ]
+    },
+    {
+      "name": "feat2-nectar-3",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs taxNexusFlow",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/tax-nexus-archive.mjs"
+      ]
     }
   ]
 }

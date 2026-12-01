@@ -1,6 +1,7 @@
 import { partialPaymentRows } from './invoice-partial-payments'
 import { moveRollbackPlans } from './movein/rollback'
 import { taxSourceReport, taxSourceDetail } from './tax-source-report'
+import { taxNexusReport } from './tax-nexus'
 import { closeTieout } from './close-tieout'
 import { sandboxView } from './test-mode'
 import { sandboxCustomerView } from './test-clock'
@@ -198,7 +199,11 @@ export const views: Record<string, View> = {
   credentials: (env, actor) => agentKeys(env, actor),
   audit: (env, actor) => audit(env, actor),
   mfa: (env, actor) => mfaView(env, actor),
-  report: (env, actor, _r, id, url) => id === 'tax-sources' ? taxSourceReport(env, actor, url) : report(env, actor, id, url),
+  report: (env, actor, _r, id, url) => {
+    if (id === 'tax-nexus') return taxNexusReport(env, actor)
+    if (id === 'tax-sources') return taxSourceReport(env, actor, url)
+    return report(env, actor, id, url)
+  },
   reportInvoice: (env, actor, _r, id, url) => { const [metric, invoice] = id.split('/'); return metric === 'tax-sources' ? taxSourceDetail(env, actor, invoice, url) : reportInvoice(env, actor, metric, invoice, url) },
   reportLine: (env, actor, _r, id) => { const [invoice, , line] = id.split('/'); return reportLine(env, actor, invoice, line) },
 }

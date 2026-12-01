@@ -729,5 +729,14 @@
         "remittanceFilesFlow"
       ]
     ]
+  },
+  {
+    "name": "taxNexusFlow",
+    "steps": [
+      [
+        "tax-nexus",
+        "taxNexusFlow"
+      ]
+    ]
   }
 ]

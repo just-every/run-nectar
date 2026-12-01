@@ -392,6 +392,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice_terms_days": "integer",
     "language": "text",
     "name": "text",
+    "tax_destination_state": "text",
     "tax_exempt": "flag",
     "tax_exempt_ref": "text"
   },
@@ -421,6 +422,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "language": "text",
     "name": "text",
     "revision": "text",
+    "tax_destination_state": "text",
     "tax_exempt": "flag",
     "tax_exempt_ref": "text"
   },
@@ -1346,6 +1348,16 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "tax_mode": "text",
     "tax_note": "text",
     "tax_rate": "text"
+  },
+  "tax.nexus.configure": {
+    "ends_on": "text",
+    "entity": "text",
+    "registered": "flag",
+    "revision": "text",
+    "sales_threshold": "text",
+    "starts_on": "text",
+    "state": "text",
+    "transaction_threshold": "integer"
   },
   "tax.review": {
     "revision": "integer"

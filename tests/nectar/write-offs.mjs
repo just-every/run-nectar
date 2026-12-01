@@ -3,6 +3,7 @@
 // QuickBooks at the network edge and stops reminders; a partial recovery
 // reverses part of it; GOV-002's two-person limit governs every write-off door.
 import assert from 'node:assert/strict'
+import { csvRows } from './financial-reports.mjs'
 import { quickbooksEdge } from './quickbooks-edge.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
@@ -105,7 +106,9 @@ export async function writeOffFlow(h, owner, {onRecord=async()=>{}}={}) {
   const customerLedger = customerRecord.ledger
   assert.equal(customerLedger.writtenOffCents, 150000); assert.equal(customerLedger.balanceCents, 0)
   const csv = await (await h.raw('/app/exports/invoices.csv', { cookie: owner })).text()
-  assert.match(csv, /,0\.00,[^\n]*,1500\.00\r\n/, 'the invoice export shows the net write-off')
+  const exportedInvoice = csvRows(csv).find(row => row.invoice_id === first)
+  assert.equal(exportedInvoice.balance, '0.00')
+  assert.equal(exportedInvoice.written_off, '1500.00', 'the invoice export shows the net write-off')
   const audit = (await h.api('audit', owner)).filter(row => row.action.startsWith('writeoff.'))
   assert.deepEqual(audit.map(row => row.action).sort(), ['writeoff.execute', 'writeoff.recover'])
 

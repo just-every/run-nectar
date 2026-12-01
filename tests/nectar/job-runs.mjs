@@ -85,7 +85,7 @@ export async function jobRunsFlow(h, owner) {
   assert.equal((await tick()).status, 200)
   let [first] = await read()
   assert.equal(first.status, 'completed')
-  assert.deepEqual(first.jobs.map(job => job.job), ['subscription-states-before', 'webhooks', 'usage-alert-mail', 'payment-link-expiry', 'automatic-collections', 'payment-retries', 'invoice-automation', 'invoice-delivery', 'subscription-states-after-invoices'])
+  assert.deepEqual(first.jobs.map(job => job.job), ['subscription-states-before', 'webhooks', 'usage-alert-mail', 'payment-link-expiry', 'automatic-collections', 'payment-retries', 'invoice-automation', 'invoice-delivery', 'tax-nexus-alerts', 'subscription-states-after-invoices'])
   assert.ok(first.jobs.every(job => job.status === 'completed' && job.started_at === instant && job.finished_at === instant && job.error_code === null))
   assert.equal(first.cron, '* * * * *'); assert.equal(first.scheduled_at, instant)
   assert.equal(JSON.stringify([await api('runs'), await api('payments'), await api('audit'), h.mails.length]), before)
@@ -99,12 +99,12 @@ export async function jobRunsFlow(h, owner) {
     const [failed] = await read(), assurance = failed.jobs.find(job => job.job === 'assurance')
     assert.equal(failed.status, 'failed'); assert.equal(failed.error_code, 'storage_failure')
     assert.equal(assurance.status, 'failed'); assert.equal(assurance.error_code, 'storage_failure')
-    assert.deepEqual(failed.jobs.at(-1), { ordinal: 25, job: 'subscription-states-final', status: 'not_started', started_at: null, finished_at: null, error_code: null })
+    assert.deepEqual(failed.jobs.at(-1), { ordinal: 26, job: 'subscription-states-final', status: 'not_started', started_at: null, finished_at: null, error_code: null })
     assert.deepEqual(await api('assurance-runs'), [])
   } finally { await h.rejectAudit() }
   assert.equal((await tick('0 14 * * *')).status, 200)
   const dailyJobs = (await read())[0].jobs
-  assert.equal(dailyJobs.length, 26)
+  assert.equal(dailyJobs.length, 27)
   assert.equal(dailyJobs.find(job => job.job === 'receivables-export').status, 'completed')
   assert.equal((await api('assurance-runs'))[0].status, 'completed')
 

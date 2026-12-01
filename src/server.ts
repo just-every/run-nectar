@@ -47,6 +47,7 @@ import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
 import { sendCertificateReminders } from './nectar/certificate-reminders'
 import { deliverPendingAlerts } from './nectar/notification-mail'
+import { deliverNexusAlerts } from './nectar/tax-nexus-mail'
 import { nectarResponse } from './nectar/http'
 
 const api = new Hono<{ Bindings: Bindings }>()
@@ -72,6 +73,7 @@ export default withDemo({
       { name: 'payment-retries', run: () => runPaymentRetries(runtimeBindings(env)) },
       { name: 'invoice-automation', run: () => runInvoiceAutomation(runtimeBindings(env),controller.scheduledTime) },
       { name: 'invoice-delivery', run: () => runInvoiceDelivery(runtimeBindings(env)) },
+      { name: 'tax-nexus-alerts', run: () => deliverNexusAlerts(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ...(controller.cron === '* * * * *' ? [] : [
         { name: 'financial-retention', run: () => removeExpiredFinancialRecords(runtimeBindings(env)) },

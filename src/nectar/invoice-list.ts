@@ -33,7 +33,7 @@ export async function invoiceList(env: Bindings, actor: Actor, url: URL) {
   const snapshot = cursor?.snapshot ?? (await one<{ seq: number }>(env, "SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit WHERE action='invoice.issue'"))!.seq
   const after = cursor?.after ?? 0
   const rows = await all(env, `SELECT i.id,i.number,i.customer_id,i.subscription_id,i.invoice_kind,i.period_start,i.period_end,
-    i.issue_date,i.due_date,i.status,i.currency,i.subtotal_cents,i.tax_cents,i.total_cents,a.seq AS issue_sequence
+    i.issue_date,i.due_date,i.status,i.currency,i.subtotal_cents,i.tax_cents,i.total_cents,i.tax_destination_state,i.billing_entity_id,a.seq AS issue_sequence
     FROM nc_audit a JOIN nc_invoices i ON i.id=a.subject
     WHERE a.action='invoice.issue' AND i.status='issued' AND a.seq>? AND a.seq<=?
       ${customer ? 'AND i.customer_id=?' : ''}
