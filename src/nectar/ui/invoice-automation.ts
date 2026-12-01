@@ -1,11 +1,10 @@
 import type { Bindings } from '../../auth.server'
 import { can, type Actor } from '../actor'
-import { all } from '../core'
-import { invoiceAutomation } from '../invoice-automation'
+import { all, type Row } from '../core'
 import { check,field,form,h,hidden,table,tag } from './html'
 
-export async function invoiceAutomationSection(env: Bindings, actor: Actor) {
-  const policy=await invoiceAutomation(env),requests=await all(env,"SELECT * FROM nc_invoice_automation_requests ORDER BY prepared_at DESC,id LIMIT 30")
+export async function invoiceAutomationSection(env: Bindings, actor: Actor, policy: Row) {
+  const requests=await all(env,"SELECT * FROM nc_invoice_automation_requests ORDER BY prepared_at DESC,id LIMIT 30")
   return h`<section class="card" aria-labelledby="invoice-automation"><h2 id="invoice-automation">Automatic clean invoices</h2>
     <p>${tag(policy.enabled?'Enabled':'Off')} · Daily from ${String(policy.hour).padStart(2,'0')}:00 in the business billing timezone.</p>
     <p class="hint">Only drafts with no exceptions issue. Every exception waits for review. This policy sends no invoice email and charges no payment method. Each business day is attempted once; after an interrupted attempt, review the run before the next day.</p>

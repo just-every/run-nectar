@@ -93,15 +93,24 @@ async function auditAutomatedPolicyWrites(h,owner) {
     const before=await h.api('audit',owner),start=Date.now()
     const response=await raw(path,options),end=Date.now()
     const after=await h.api('audit',owner)
-    const added=await assertStateAudits(h,owner,after.filter(r=>!before.some(old=>old.seq===r.seq)),start,end)
+    const events=await assertStateAudits(h,owner,after.filter(r=>!before.some(old=>old.seq===r.seq)),start,end)
     assert.deepEqual(after.filter(r=>r.seq<=before[0]?.seq),before,'scheduled writes preserve the prior audit')
+    for(const preview of events.filter(r=>r.action==='invoice.automation.preview')){
+      assert.equal(preview.actor,'system:invoices')
+      assert.ok(preview.at>=start&&preview.at<=end)
+      assert.deepEqual(JSON.parse(preview.detail),{day:'2026-09-01',policyRevision:1,candidates:4,review:2})
+      observed++
+    }
+    const added=events.filter(r=>r.action!=='invoice.automation.preview')
     const reserve=added.find(r=>r.action==='invoice.automation.reserve')
     if(added.length) {
       assert.ok(reserve,'every new scheduled execution has its reservation')
       const policyActor=`system:invoice-automation:${reserve.subject}`
       const reserved=JSON.parse(reserve.detail)
       assert.equal(reserve.actor,'system:invoices')
-      assert.equal(reserved.day,'2026-09-01');assert.equal(reserved.policyRevision,1)
+      const scheduled=Number(new URL(path,h.origin).searchParams.get('time'))
+      const businessDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'}).format(scheduled)
+      assert.equal(reserved.day,businessDay);assert.equal(reserved.policyRevision,1)
       const issued=[] ,runs=[]
       for(const event of added) {
         assert.ok(event.at>=start&&event.at<=end,'scheduled audit time belongs to this request')
