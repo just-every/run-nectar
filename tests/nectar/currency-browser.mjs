@@ -4,7 +4,8 @@ import {mkdir,writeFile} from 'node:fs/promises'
 import {chromium} from '@playwright/test'
 import {harness} from './harness.mjs'
 import {currencyFlow,harnessOptions} from './currency.mjs'
-const directory=process.env.NECTAR_EVIDENCE_DIR??'.evidence/currency'
+const regional = process.argv.includes('--regional-setup')
+const directory=process.env.NECTAR_EVIDENCE_DIR??(regional ? '.evidence/regional-setup' : '.evidence/currency')
 await mkdir(directory,{recursive:true})
 const h=await harness({assets:true,...harnessOptions()}),captures=[]
 let browser
@@ -12,7 +13,7 @@ try{
   await h.raw('/auth/bootstrap',{body:{token:h.vars.SETUP_TOKEN,displayName:'Nectar Owner'}})
   const owner=await h.signIn(h.vars.OWNER_EMAIL)
   await h.raw('/setup',{cookie:owner,form:new URLSearchParams({confirm:'yes'})})
-  await h.api('business.configure',owner,{legal_name:'Alder Research Software',timezone:'UTC',invoice_prefix:'ALDER',payment_terms_days:30})
+  if (!regional) await h.api('business.configure',owner,{legal_name:'Alder Research Software',timezone:'UTC',invoice_prefix:'ALDER',payment_terms_days:30})
   browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
   const context=await browser.newContext(),page=await context.newPage()
   await context.addCookies(owner.split('; ').map(value=>{const i=value.indexOf('=');return {name:value.slice(0,i),value:value.slice(i+1),url:h.origin}}))
@@ -27,7 +28,8 @@ try{
     }
   }
   const submit=async(form)=>{await Promise.all([page.waitForNavigation({waitUntil:'load'}),form.getByRole('button').click()]);assert.equal(new URL(page.url()).searchParams.get('error'),null)}
-  await currencyFlow(h,owner,{
+  if (regional) await regionalSetup(h, owner, page, both, submit)
+  else await currencyFlow(h,owner,{
     recordRate:async(payload)=>{
       await page.goto(h.origin+'/app/reports/currency?from=2026-10-01&to=2026-10-23')
       const form=page.locator('form[action="/app/do/currency.rate.record"]')
@@ -67,5 +69,113 @@ try{
       }
     },
   })
-  await writeFile(`${directory}/screens.json`,JSON.stringify({journey:'CAT-008 current currency doors',captures},null,2))
+  await writeFile(`${directory}/screens.json`,JSON.stringify({journey:regional?'Regional setup and first invoice':'CAT-008 current currency doors',captures},null,2))
 }finally{await browser?.close();await h.close()}
+
+async function regionalSetup(h, owner, page, capture, submit) {
+  const form = action => page.locator(`form[action="/app/do/${action}"]`)
+  const control = (action, name) => form(action).locator(`[name="${name}"]`)
+  const api = (action, body, status) => h.api(action, owner, body, status)
+  const go = path => page.goto(h.origin + path)
+
+  await capture('au-first-run', '/app/settings')
+  const identity = 'business.configure'
+  for (const name of ['address_country', 'currency', 'timezone']) {
+    assert.equal(await control(identity, name).inputValue(), '')
+  }
+  const proposed = { legal_name: 'Synthetic Ashgrove Studio', address_country: 'AU', timezone: 'Australia/Brisbane', invoice_prefix: 'AU', payment_terms_days: 30 }
+  assert.equal((await api(identity, proposed, 400)).error, 'address_region_required')
+  assert.equal((await api(identity, { ...proposed, address_region: 'QLD' }, 400)).error, 'workspace_currency_required')
+  await control(identity, 'legal_name').fill(proposed.legal_name)
+  await control(identity, 'address').fill('1 Example St, Ashgrove 4060')
+  await control(identity, 'address_country').selectOption('AU')
+  await control(identity, 'address_region').fill('QLD')
+  await control(identity, 'currency').selectOption('AUD')
+  await control(identity, 'timezone').selectOption('Australia/Brisbane')
+  await submit(form(identity))
+  await capture('au-billing-identity-saved', '/app/settings')
+  const saved = await api('business')
+  assert.deepEqual([saved.address_country, saved.address_region, saved.currency, saved.timezone], ['AU', 'QLD', 'AUD', 'Australia/Brisbane'])
+  assert.equal(saved.taxReady, false)
+  assert.equal(await control('tax.declare', 'tax_jurisdiction').inputValue(), '')
+  assert.equal(await control('tax.declare', 'tax_mode').inputValue(), '')
+  await api('tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'gst', tax_rate: '10', tax_note: 'Synthetic example' }, 400)
+
+  const tax = 'tax.declare'
+  await control(tax, 'tax_jurisdiction').selectOption('AU')
+  await control(tax, 'tax_mode').selectOption('gst')
+  await control(tax, 'tax_rate').fill('10')
+  await control(tax, 'tax_note').fill('Synthetic tax-exclusive rate for this test business')
+  await submit(form(tax))
+  await capture('au-pending-gst', '/app/settings')
+  const confirmation = form('policy.decide').filter({ has: page.locator('input[value="approved"]') })
+  await confirmation.locator('[name=confirm_single]').check()
+  await submit(confirmation)
+  assert.equal((await api('business')).taxReady, false)
+
+  const product = (await api('product.create', { code: 'ashgrove-services', name: 'Synthetic services' })).id
+  const price = (await api('price.create', { product, kind: 'flat', unit_amount: '125' })).id
+  assert.equal((await api('catalog')).prices.find(row => row.id === price).currency, 'AUD')
+  await capture('au-catalog', '/app/catalog')
+  for (const currency of await control('price.create', 'currency').all()) assert.equal(await currency.inputValue(), 'AUD')
+  await capture('au-customers', '/app/customers')
+  const customerForm = 'customer.create'
+  assert.equal(await control(customerForm, 'currency').inputValue(), 'AUD')
+  await control(customerForm, 'external_id').fill('TEST-AU-1')
+  await control(customerForm, 'name').fill('Synthetic Brisbane customer')
+  await control(customerForm, 'billing_email').fill('brisbane@example.test')
+  await submit(form(customerForm))
+  const customer = new URL(page.url()).pathname.split('/').at(-1)
+
+  const serviceDate = '2026-10-22'
+  const taxable = await api('charge.add', { customer, price, effective_date: serviceDate })
+  await api('charge.add', { customer, amount: '25', description: 'Synthetic non-taxable fee', taxable: false, effective_date: serviceDate })
+  await capture('au-customer-record', `/app/customers/${customer}`)
+  const manual = form('invoice.manual')
+  assert.equal(await manual.locator(`[value="${taxable.charge}"]`).count(), 1)
+  for (const charge of await manual.locator('[name=charges]').all()) await charge.check()
+  await control('invoice.manual', 'service_date').fill(serviceDate)
+  await submit(manual)
+  const invoicePath = new URL(page.url()).pathname
+  const invoiceId = invoicePath.split('/').at(-1)
+  await submit(form('invoice.approve'))
+  const beforeReview = await api('invoice.finalise', { invoice: invoiceId, issue_date: serviceDate }, 409)
+  assert.equal(beforeReview.error, 'tax_not_reviewed')
+  await go('/app/settings')
+  await submit(form('tax.review'))
+  assert.equal((await api('business')).taxReady, true)
+  await capture('au-reviewed-gst', '/app/settings')
+  await go(invoicePath)
+  await control('invoice.finalise', 'issue_date').fill(serviceDate)
+  await submit(form('invoice.finalise'))
+  const invoice = await api(invoicePath.slice('/app/'.length))
+  assert.deepEqual([invoice.status, invoice.currency, invoice.subtotal_cents, invoice.tax_cents, invoice.total_cents], ['issued', 'AUD', 15000, 1250, 16250])
+  assert.equal(invoice.calculation.tax.jurisdiction, 'AU')
+  assert.equal(invoice.calculation.tax.taxableBaseCents, 12500)
+  const issuer = JSON.parse(invoice.billing_route_json)
+  assert.deepEqual([issuer.addressCountry, issuer.addressRegion], ['AU', 'QLD'])
+  await capture('au-issued-invoice', invoicePath)
+
+  const payment = 'payment.record'
+  await control(payment, 'amount').fill('162.50')
+  await control(payment, 'received_on').fill(serviceDate)
+  await control(payment, 'reference').fill('SYNTHETIC-AU-PAYMENT')
+  await submit(form(payment))
+  await control('payment.allocate', 'amount').fill('162.50')
+  await submit(form('payment.allocate'))
+  const paid = await api(invoicePath.slice('/app/'.length))
+  assert.equal(paid.balanceCents, 0)
+  assert.equal((await api(`customers/${customer}`)).ledger.payments[0].currency, 'AUD')
+
+  const reportPath = `/app/reports/currency?from=${serviceDate}&to=${serviceDate}`
+  await go(reportPath)
+  const rate = 'currency.rate.record'
+  await control(rate, 'currency').selectOption('AUD')
+  await control(rate, 'rate_date').fill(serviceDate)
+  await control(rate, 'usd_per_unit').fill('0.70')
+  await control(rate, 'source').fill('Synthetic worksheet for the local fixture')
+  await submit(form(rate))
+  const report = await api(reportPath.slice('/app/'.length))
+  assert.deepEqual([report.totals.invoice, report.totals.payment], [11375, 11375])
+  await capture('au-currency-report', reportPath)
+}

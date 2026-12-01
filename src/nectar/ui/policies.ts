@@ -11,7 +11,7 @@ const value = (row: Row) => row.kind === 'portal_change' ? `${row.payload.prices
   ? row.payload.twoPersonAboveCents === null ? 'No second-person credit threshold' : h`Second person above ${cents(row.payload.twoPersonAboveCents)}`
   : row.kind === 'certificate' ? row.payload.enabled ? 'Enabled' : 'Disabled'
   : row.kind === 'lifecycle' ? `${row.payload.creditUnused ? 'Credit unused recurring service' : 'No unused-service credit'}; reactivate within ${row.payload.reactivationDays} days; plan changes: ${({invoice_now:'prorate and invoice now',next_invoice:'prorate on next invoice',none:'no proration'} as Record<string,string>)[row.payload.prorationPolicy]??(row.payload.prorationPolicy===null?'not configured':'unchanged')}`
-  : `${row.payload.jurisdiction}: ${row.payload.mode === 'no_tax' ? 'No sales tax' : `${row.payload.rate}% flat rate`}. ${row.payload.note}`
+  : `${row.payload.jurisdiction}: ${row.payload.mode === 'no_tax' ? 'No tax applies' : `${row.payload.rate}% ${row.payload.jurisdiction === 'AU' ? 'GST' : 'flat rate'}`}. ${row.payload.note}`
 
 export async function policySection(env: Bindings, actor: Actor) {
   const rows = await policyChanges(env, actor)
