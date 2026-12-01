@@ -57,6 +57,7 @@ export const isolatedJourneys = [
   { file: 'normalized-metrics', name: 'normalizedMetricsFlow', load: () => import('./normalized-metrics.mjs') },
   { file: 'move-history', name: 'moveHistoryFlow', load: () => import('./move-history.mjs') },
   { file: 'import-originals', name: 'importOriginalsFlow', load: () => import('./import-originals.mjs') },
+  { file: 'chargebee-import', name: 'chargebeeImportFlow', load: () => import('./chargebee-import.mjs') },
   { file: 'move-collection', name: 'moveCollectionFlow', load: () => import('./move-collection.mjs') },
   { file: 'entitlement-quotas', name: 'entitlementQuotasFlow', load: () => import('./entitlement-quotas.mjs') },
   { file: 'portal-sessions', name: 'portalSessionsFlow', load: () => import('./portal-sessions.mjs') },

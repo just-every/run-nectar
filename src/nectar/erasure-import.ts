@@ -2,6 +2,9 @@ import type { Bindings } from '../auth.server'
 import { retireD1ImportCustody, type D1ImportContext, type D1Sql, type D1TargetAdapter, type Json } from '../modules/import-kit/src/d1/index'
 import { requireOwner, type Actor } from './actor'
 import { insist, NectarError, type Row } from './core'
+import { chargebeeCustomerId } from './movein/chargebee'
+import { readChargebeeCustomers } from './movein/chargebee-csv'
+import { billingDestination, importSources } from './movein/import-context'
 import { nectarTargets } from './movein/target'
 
 /** Exact leaves, including object keys, cover expanded Stripe customer objects
@@ -49,7 +52,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
     params: selectedColumns.map(column => customer[column] ?? null),
   }
   const context: D1ImportContext = {
-    destination: 'billing', namespace: 'stripe', mappingVersion: 'stripe-billing-1',
+    destination: billingDestination, ...importSources.stripe,
     originalErasurePolicy: 'withdraw-affected-artifacts',
     storage: { database: env.DB, targets: erasureTargets(customer.id) },
     authorization: {
@@ -67,10 +70,20 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
   const result = await retireD1ImportCustody({
     target: { kind: 'customer', id: customer.id }, values,
     related: {
-      source: record => identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities),
-      // Every retained artifact accepted by Nectar's Stripe door is JSON.
-      // Invalid custody must abort, rather than leave an unexamined copy.
-      original: bytes => holdsIdentity(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), personalValues),
+      source: record => record.namespace === importSources.chargebee.namespace
+        ? chargebeeCustomerId(record.sourceId) === customer.id
+        : identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities),
+      original: (bytes, { name }) => {
+        let json: unknown
+        try {
+          json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+        } catch (error) {
+          // Stripe uploads can have arbitrary filenames, so try JSON first.
+          if (!/\.csv$/i.test(name)) throw error
+          return readChargebeeCustomers(bytes).some(({ cells }) => chargebeeCustomerId(cells['customer[id]'].trim()) === customer.id)
+        }
+        return holdsIdentity(json, personalValues)
+      },
     },
   }, [selectionGuard, ...nativeStatements], context, checkpoint).catch(error=>{
     const message=error instanceof Error?error.message:String(error)

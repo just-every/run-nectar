@@ -3,10 +3,11 @@ import { DoorError } from '../../modules/import-kit/src/door/protocol'
 import { insist, NectarError } from '../core'
 
 export const CHARGEBEE_CUSTOMERS_BYTES = 2_000_000
+export const CHARGEBEE_CUSTOMERS_FIELD = 'chargebee_customers'
 const addressFields = ['line1', 'line2', 'line3', 'city', 'state', 'state_code', 'zip', 'country'] as const
 const fields = [
   'customer[id]', 'customer[first_name]', 'customer[last_name]', 'customer[company]', 'customer[email]',
-  'customer[preferred_currency_code]', 'customer[taxability]', 'customer[exempt_number]',
+  'customer[preferred_currency_code]', 'customer[taxability]', 'customer[exempt_number]', 'subscription[id]',
   ...addressFields.map(field => `billing_address[${field}]`),
 ]
 
@@ -33,7 +34,9 @@ export function readChargebeeCustomers(bytes: Uint8Array) {
     throw error
   }
   insist(rows.length, 'chargebee_csv_has_no_customer_rows', 422)
-  insist(Object.hasOwn(rows[0].cells, 'customer[id]'), 'chargebee_csv_missing_customer_id_header', 422)
+  const headers = rows[0].cells
+  insist(Object.hasOwn(headers, 'customer[id]') && Object.hasOwn(headers, 'customer[email]')
+    && !Object.hasOwn(headers, 'subscription[id]'), 'chargebee_csv_expected_customer_headers', 422)
   return rows
 }
 

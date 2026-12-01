@@ -9,7 +9,9 @@ import { runs } from '../billruns'
 import { business } from '../business'
 import { formatDate, formatPeriod } from '../dates'
 import type { Input } from '../input'
-import { FILES, importJobs, previewImport, shadowSubscriptions, type Preview } from '../movein/stripe'
+import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
+import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
+import { shadowSubscriptions } from '../movein/stripe'
 import { proposalDetail, proposals } from '../proposals'
 import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who } from './html'
 import { personName } from './shell'
@@ -62,29 +64,38 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
   const zone = (await business(env))!.timezone
-  return page('Move in', actor, h`<h1>Move in from Stripe Billing</h1><p><a href="/app/import/investigations">Review move-in investigations</a></p>
-    <section class="card" aria-labelledby="upload"><h2 id="upload">1. Preview</h2><p class="hint">Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present). The preview writes nothing.</p>
+  return page('Move in', actor, h`<h1>Move in</h1><p><a href="/app/import/investigations">Review move-in investigations</a></p>
+    <section class="card" aria-labelledby="upload"><h2 id="upload">Stripe Billing</h2><p class="hint">Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present). The preview writes nothing.</p>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${uploadFields()}<button type="submit">Preview the move</button></form></section>
-    <section class="card" aria-labelledby="jobs"><h2 id="jobs">2. Moves applied</h2>${table(['Applied', 'State', 'Records$', 'Originals', 'Undo'], jobs.map((j: any) => [when(j.appliedAt, zone), tag(j.state === 'completed' ? 'Completed' : j.state), j.effects,h`${(j.originalFiles??[]).map((file:any)=>file.available?h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>`:h`<p>${file.name}: withdrawn</p>`)}`,
-      j.state === 'completed' ? (j.blockers.length ? h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>` : form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })) : '']), { empty: 'Nothing moved in yet.' })}</section>
-    <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe already billed and compare. When it agrees, the owner adopts each subscription from a period Stripe has not billed, so no period is billed twice.</p>
+    <section class="card" aria-labelledby="chargebee-upload"><h2 id="chargebee-upload">Chargebee customers</h2>
+      <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
+    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Moves applied</h2>${table(['Applied', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.effects,h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`,
+      j.state === 'completed' ? (j.blockers.length ? h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>` : form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true }))
+        : ['queued', 'applying', 'failed', 'undoing'].includes(j.state) ? form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Continue this move', { secondary: true }) : '']), { empty: 'Nothing moved in yet.' })}</section>
+    <section class="card" aria-labelledby="shadow"><h2 id="shadow">Stripe shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe already billed and compare. When it agrees, the owner adopts each subscription from a period Stripe has not billed, so no period is billed twice.</p>
       ${table(['Customer', 'Last period Stripe billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, formatDate(s.lastBilledPeriodStart), formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
         owner ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {
   let preview: Preview
-  try { preview = await previewImport(env, actor, input) } catch (error: any) {
+  let source: string
+  try {
+    source = importSourceName(input)
+    preview = await previewImport(env, actor, input)
+  } catch (error: any) {
     const detail = error?.detail ? JSON.stringify(error.detail) : ''
-    return page('Move in', actor, h`<h1>Move in from Stripe Billing</h1><p class="flash error" role="alert">That did not work: ${String(error?.code ?? error?.message ?? 'error').replace(/_/g, ' ')}. ${detail}</p><p><a class="button" href="/app/import">Back</a></p>`, { current: '/app/import', url, status: error?.status ?? 400 })
+    return page('Move in', actor, h`<h1>Move in</h1><p class="flash error" role="alert">That did not work: ${String(error?.code ?? error?.message ?? 'error').replace(/_/g, ' ')}. ${detail}</p><p><a class="button" href="/app/import">Back</a></p>`, { current: '/app/import', url, status: error?.status ?? 400 })
   }
   return page('Move-in preview', actor, h`<h1>Move-in preview</h1>
     <section class="card summary"><dl class="figures">${Object.entries(preview.create).map(([kind, n]) => h`<div><dt>New ${kind.replaceAll('_',' ')}s</dt><dd>${n}</dd></div>`)}<div><dt>Rejected</dt><dd>${preview.rejected.length}</dd></div></dl></section>
-    <section class="card"><h2>Capture coverage</h2>${table(['File', 'Manifest count$', 'Found$', 'Complete'], preview.coverage.map(c => [c.file, c.manifest ?? '—', c.found, tag(c.complete ? 'Reconciled' : 'Not reconciled')]))}</section>
+    <section class="card"><h2>Capture coverage</h2>${source === 'chargebee'
+      ? table(['File', 'Rows read$'], preview.coverage.map(c => [c.file, c.found]))
+      : table(['File', 'Manifest count$', 'Found$', 'Complete'], preview.coverage.map(c => [c.file, c.manifest ?? '—', c.found, tag(c.complete ? 'Reconciled' : 'Not reconciled')]))}</section>
     ${preview.rejected.length ? h`<section class="card"><h2>Not moved</h2>${table(['Record', 'Reason'], preview.rejected.map(r => [r.location, r.reason]))}</section>` : ''}
     ${preview.attention.length ? h`<section class="card"><h2>Check after the move</h2>${table(['Record', 'Note'], preview.attention.map(r => [r.location, r.reason]))}</section>` : ''}
     <section class="card"><h2>Before you apply</h2><ul>${preview.gaps.map(g => h`<li>${g}</li>`)}</ul>
-      <form method="post" action="/app/do/import.apply">${hidden('returnTo', '/app/import')}${hidden('fingerprint', preview.fingerprint)}${FILES.filter(name => preview.carry[`${name}_b64`]).map(name => h`${hidden(`${name}_b64`, preview.carry[`${name}_b64`])}${hidden(`${name}_name`, preview.carry[`${name}_name`])}`)}<button type="submit">Apply this exact move</button></form>
+      <form method="post" action="/app/do/import.apply">${hidden('returnTo', '/app/import')}${hidden('source', source)}${hidden('fingerprint', preview.fingerprint)}${Object.entries(preview.carry).map(([name, value]) => hidden(name, value))}<button type="submit">Apply this exact move</button></form>
       ${details({ Fingerprint: preview.fingerprint, Counts: preview.counts })}</section>`, { current: '/app/import', url })
 }
 

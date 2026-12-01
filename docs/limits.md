@@ -23,6 +23,6 @@ Nectar is an invoicing engine. These are outside its first release.
 
 ## Moving in
 
-- Stripe Billing only. Chargebee, Recurly and Maxio records cannot be moved in
-  yet.
+- Chargebee move-in covers the customer CSV. Stripe Billing includes catalog,
+  subscriptions and billing history. Recurly and Maxio move-in is pending.
 - Stripe subscription schedules are recorded, not carried out.
