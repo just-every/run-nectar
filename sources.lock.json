@@ -6921,7 +6921,7 @@
       "executable": false
     },
     "tests/nectar/portal-journey.mjs": {
-      "sha256": "9b7db83d6f679a4383daac95631adf5b8d4eefcd23f58cce407ae13d568bffe9",
+      "sha256": "71f8cdeabbf20857324b7c27a70b0e64af293b1fe302e686a8ec6244e8f65e1d",
       "executable": false
     },
     "tests/nectar/portal-method-actions.mjs": {

@@ -64,7 +64,8 @@ try {
   await h.api('portal.configure',cookie,{ hosts:[origin],parents:[origin] })
   const session = await issue(customers[0]), spanish = await issue(customers[1]), empty = await issue(customers[2]), revoked = await issue(customers[0])
   await h.api('portal.session.revoke',cookie,{ session:revoked.id })
-  const meter = await h.api('meter.create', cookie, { code: 'portal-calls', name: 'Portal API calls', unit_label: 'calls' })
+  const meterName = 'Portal API calls'
+  const meter = await h.api('meter.create', cookie, { code: 'portal-calls', name: meterName, unit_label: 'calls' })
   const usage = (customer, stage, quantity) => ({ event_id: `portal-alert-${customer}-${stage}`,
     customer, meter: meter.code, quantity, occurred_at: '2026-09-03T12:00:00Z' })
   await h.api('usage.submit', cookie, { events: ['PORT005-NW', 'PORT005-PC'].map(customer => usage(customer, 'history', '1')) })
@@ -115,7 +116,7 @@ try {
     await page.locator('select[name="meter"]').selectOption(meter.id)
     await page.getByLabel(limit).fill('1.000001')
     await page.getByRole('button', { name: save }).click()
-    await page.getByRole('heading', { name: meter.name }).waitFor()
+    await page.getByRole('heading', { level: 1, name: meterName, exact: true }).waitFor()
     const path = new URL(page.url()).pathname
     assert.match(path, /^\/portal\/usage-alerts\/[\w-]+$/)
     await h.api('usage.submit', cookie, { events: [usage(customer, 'cross', '1.000001')] })
@@ -124,7 +125,7 @@ try {
     await shot(page, 'usage-alert-crossed')
     await page.getByLabel(limit).fill('2')
     await page.getByRole('button', { name: save }).click()
-    await page.getByRole('heading', { name: meter.name }).waitFor()
+    await page.locator('input[name="threshold"][value="2.00"]').waitFor()
     await h.api('usage.submit', cookie, { events: [usage(customer, 'progress', '0.123456')] })
     const saved = await readAlert(capability, path)
     assert.deepEqual([saved.threshold, saved.used, saved.crossings.length], ['2.00', '0.123456', 1])
