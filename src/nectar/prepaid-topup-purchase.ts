@@ -39,7 +39,8 @@ export async function issueAuthorizedPrepaidTopupPurchase(env:Bindings,actor:Act
     stmt(env,"UPDATE nc_invoices SET status='approved',approved_fingerprint=source_fingerprint,approved_by=?,approved_at=? WHERE id=?",`prepaid-policy:${row.id}:${row.approved_by_id}`,row.approved_at,invoice),
     guard(env,'native_collection_already_claimed','NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)',invoice),
     ...await transferInstructionIssue(env,{...invoiceRow,currency:'USD'},allocation.routeJson),
-    stmt(env,"UPDATE nc_invoices SET status='issued',number=?,issue_date=?,due_date=?,issued_by=?,issued_at=?,legal_name=?,billing_entity_id=?,billing_route_json=? WHERE id=?",allocation.number,date,addDays(date,q.content.paymentTermsDays),actorLabel(actor),at,customer.name,allocation.entityId,allocation.routeJson,invoice),
+    stmt(env,`UPDATE nc_invoices SET (legal_name, tax_destination_state)=(SELECT name, tax_destination_state FROM nc_customers WHERE id=nc_invoices.customer_id),
+      status='issued',number=?,issue_date=?,due_date=?,issued_by=?,issued_at=?,billing_entity_id=?,billing_route_json=? WHERE id=?`,allocation.number,date,addDays(date,q.content.paymentTermsDays),actorLabel(actor),at,allocation.entityId,allocation.routeJson,invoice),
     ...prepaidPurchaseIssueStatements(env,invoiceRow,calculation.input),
     stmt(env,"UPDATE nc_prepaid_topup_claims SET invoice_id=?,status='issued' WHERE id=?",invoice,claimId),
     stmt(env,"UPDATE nc_bill_runs SET status='finalised',finalised_by=?,finalised_at=? WHERE id=?",actorLabel(actor),at,run)]
