@@ -314,27 +314,3 @@ export async function automaticCollectionArchiveJourney(){
  }finally{await h?.close();await rm(scratch,{recursive:true,force:true})}
 }
 if(process.argv[1]===new URL(import.meta.url).pathname)await automaticCollectionArchiveJourney()
-
-// Verify's existing processor-archive command also exercises this archive
-// family in an independent fresh directory; neither journey resets the other.
-export async function isolatedAutomaticCollectionArchiveJourney(){
- const { cp, copyFile, symlink }=await import('node:fs/promises')
- const { tmpdir }=await import('node:os')
- const { execFile }=await import('node:child_process')
- const { promisify }=await import('node:util')
- const run=promisify(execFile),home=process.cwd()
- const root=await mkdtemp(join(tmpdir(),'nectar-automatic-archive-'))
- try{
-  const {stdout}=await run('git',['ls-files','-z'],{cwd:home})
-  for(const path of stdout.split('\0').filter(Boolean)){
-   await mkdir(join(root,path,'..'),{recursive:true})
-   await copyFile(join(home,path),join(root,path))
-  }
-  await cp(join(home,'dist'),join(root,'dist'),{recursive:true})
-  await symlink(join(home,'node_modules'),join(root,'node_modules'))
-  const result=await run(process.execPath,[join(home,'tests/nectar/automatic-collection-archive.mjs')],{
-   cwd:root,env:{...process.env,NECTAR_TEST_CHECKOUT:'1'},maxBuffer:4*1024*1024
-  })
-  console.log(result.stdout)
- }finally{await rm(root,{recursive:true,force:true})}
-}

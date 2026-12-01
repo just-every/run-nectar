@@ -14,6 +14,7 @@ import { processorCashReturnEdge, processorCashReturnFlow } from './processor-ca
 import { importedCashEdge, processorCashImportedFlow } from './processor-cash-imported.mjs'
 import { totp } from './mfa.mjs'
 import { hostedSetupArchiveJourney } from './hosted-setup-archive.mjs'
+import { run as runVerification } from '../../scripts/verify-app.mjs'
 
 const eventKinds=['nc_processor_events','nc_processor_transactions','nc_processor_objects','nc_processor_failures','nc_processor_reversals']
 const cashKinds=['nc_processor_events','nc_processor_cash_applications','nc_processor_cash_balances','nc_processor_cash_transactions','nc_processor_cash_unmatched','nc_processor_cash_escalations']
@@ -284,5 +285,5 @@ if(process.argv[1]===new URL(import.meta.url).pathname){
   await command(process.cwd(),['reset','--yes'])
  }
  if(phase!=='hosted')await processorArchiveJourney()
- if(!phase||phase==='supplemental')await (await import('./automatic-collection-archive.mjs')).isolatedAutomaticCollectionArchiveJourney()
+ if(!phase||phase==='supplemental')runVerification('NECTAR_TEST_CHECKOUT=1 node tests/nectar/automatic-collection-archive.mjs')
 }

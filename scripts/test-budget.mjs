@@ -14,7 +14,7 @@ const [plan, flows, sanityFile, locale, enterprise, nightly, budgetFile] = await
 ]);
 const sanity = JSON.parse(sanityFile);
 const coreCases = [...flows.matchAll(/^  await check\(/gm)].length;
-const enterpriseCases = [...enterprise.matchAll(/^ +await run\('tests\//gm)].length;
+const enterpriseCases = [...enterprise.matchAll(/^ +(?:await run\('tests\/|runVerification\('NECTAR_TEST_CHECKOUT=1 node tests\/)/gm)].length;
 // The localization check builds and starts a fresh Worker for each French case.
 const localeCases = [...locale.matchAll(/^ +journey\('/gm)].length;
 const checks = new Set([

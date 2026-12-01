@@ -1977,7 +1977,7 @@
       "executable": false
     },
     "scripts/test-budget.mjs": {
-      "sha256": "69f2ee73a5367ac01c569c0c6688c10c22323ecdce71da7652e2adb5d336ac9c",
+      "sha256": "29c9c8fd514ca963e13df52d5e7ad76bc8ffe6dad0ed56d14490315a6d5d1544",
       "executable": false
     },
     "scripts/verify-app.mjs": {
@@ -1985,7 +1985,7 @@
       "executable": false
     },
     "scripts/verify-checkout.mjs": {
-      "sha256": "b0a7e13874463a9d90b06061c99b181e269e189f6b24eb4926ba2fdb421ce919",
+      "sha256": "18c4ab01040f62853bfa1a38a91846836c1d2b1be15dfdbe60a45df493cb9e9d",
       "executable": false
     },
     "scripts/verify-ci.mjs": {
@@ -6661,7 +6661,7 @@
       "executable": false
     },
     "tests/nectar/automatic-collection-archive.mjs": {
-      "sha256": "e8fd07928421ad5aee6d19abbbf9082ebc1c7efa60a7bb5cb63da12072465514",
+      "sha256": "f49eac789972704f80322409df7beeca3bb5a28ce27d44bf1137b11b00f55fa6",
       "executable": false
     },
     "tests/nectar/automatic-collection-browser.mjs": {
@@ -6853,7 +6853,7 @@
       "executable": false
     },
     "tests/nectar/enterprise-linking-verify.mjs": {
-      "sha256": "d2c28b41a8022de77c0bc0cd97b84852a7230fef4a66d8dba712329a84e7c909",
+      "sha256": "3164a60db044d38445c29e9ab89ca1939d6dadfe60826439f976ac5836e2114a",
       "executable": false
     },
     "tests/nectar/enterprise-linking.mjs": {
@@ -7317,7 +7317,7 @@
       "executable": false
     },
     "tests/nectar/processor-archive.mjs": {
-      "sha256": "860592cf28f7e2e7f9f5187cabc20bd740dd39ca4a5dba245fd43195cd99dce1",
+      "sha256": "fff8e5ed33a10250c04f71f127a2baaa4abb4b96df126196f18680152769e824",
       "executable": false
     },
     "tests/nectar/processor-cash-imported-sandbox.mjs": {
