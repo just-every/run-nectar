@@ -21,7 +21,7 @@ import { BALANCE_SQL, CARRIED_APPLICATION_SQL, GOODWILL_APPLIED_SQL, WRITE_OFF_N
 import { cents, plainMoney } from './decimal'
 import { addDays, daysBetween, requireDate, today } from './dates'
 import { Input } from './input'
-import { assertSameCurrency, billingCurrency, customerCurrencyGuard, requireUsdReporting } from './currency'
+import { assertSameCurrency, billingCurrency, customerCurrencyGuard, requireReportingCurrency } from './currency'
 import { currencyRecord } from './currency-rates'
 import { localDate } from './dates'
 
@@ -240,12 +240,12 @@ export async function customerLedger(env: Bindings, actor: Actor, customerId: st
 }
 
 /** The receivables desk: every issued invoice still owed, those settled in the last 30 days with how they
- * were paid, the latest invoicing month's counts and what arrived this month. */
+ * were paid, the latest invoicing month's counts and what arrived this month, totalled in the workspace currency. */
 export async function receivablesDesk(env: Bindings, actor: Actor) {
   requireRead(actor, 'invoices')
   requireRead(actor, 'payments')
-  await requireUsdReporting(env)
   const business = await requireBusiness(env)
+  await requireReportingCurrency(env, business.currency)
   const day = today(business.timezone, clockInstant(env)), month = day.slice(0, 7)
   const rows = await all(env, `SELECT i.id, i.number, i.customer_id, c.name AS customer_name, c.address, i.issue_date, i.due_date, i.currency, i.total_cents, ${BALANCE_SQL} AS balance_cents,
     COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id = i.id), 0) - ${PROCESSOR_REVERSED_SQL} AS paid_cents, ${WRITE_OFF_NET_SQL} AS written_off_cents,
@@ -258,7 +258,7 @@ export async function receivablesDesk(env: Bindings, actor: Actor) {
   const ofMonth = rows.filter(row => issueMonth && row.issue_date.startsWith(issueMonth))
   const collected = await one<{ cents: number }>(env, 'SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM nc_payments WHERE received_on >= ? AND received_on <= ?', `${month}-01`, day)
   return {
-    day, month, open, settled, issueMonth,
+    day, month, currency: business.currency, open, settled, issueMonth,
     issued: ofMonth.length, paid: ofMonth.filter(row => row.balance_cents <= 0).length,
     owedCents: open.reduce((sum, row) => sum + row.balance_cents, 0),
     overdueCents: open.filter(row => row.daysOverdue > 0).reduce((sum, row) => sum + row.balance_cents, 0),

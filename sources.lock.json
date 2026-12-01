@@ -205,7 +205,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "7118ce1860376efcd113a7ea6836fe0b369811aafd00a6a384940168c26b388d",
+      "sha256": "7373e85c49f82ad7cdf464e03e8e1196729e30a9b1685bd0a00d9e59de802c64",
       "executable": false
     },
     "CONTRACT.md": {
@@ -977,7 +977,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "327db6a878311c617aebb1325c3b029fab3d8682cb1268ac9f937f9055b7e459",
+      "sha256": "73a48a52ffbffd557c5749b361569db5526b22a264bdc41675da733c9194687b",
       "executable": false
     },
     "packaging.json": {
@@ -985,7 +985,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "d01c4b908003675b0da70be1ba1772a510ac28e4fdd277552fd752b1ac04c085",
+      "sha256": "3b6c388f2a4be508bd9ba137ad2af8966ec0edf309948747c40d38742ea423f4",
       "executable": false
     },
     "public/brand/apple-touch-icon.png": {
@@ -1140,8 +1140,12 @@
       "sha256": "8ae78c54c977b7a0fd115c252c574a9343221e878e3dabbe3cc62b36d55a57d1",
       "executable": false
     },
-    "RELEASE.json": {
+    "release-history/0.1.2.json": {
       "sha256": "edf9a6c9f797b461e388dcaa506a937c5e4db17931613d2ccba28a87f3a8d164",
+      "executable": false
+    },
+    "RELEASE.json": {
+      "sha256": "c35065745e41d3d4b18def582ff1948118e7fab57210f3f3fc54e3e39437aff9",
       "executable": false
     },
     "rer-project.json": {
@@ -1953,7 +1957,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "927251356bedcaf4ed4528ef276aa4364a6feb07c4413258a464842239a23c2f",
+      "sha256": "b5d43187ed151d529fa78d1346874243d9d4ecaae3166d9789970dd400d4d9be",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -4549,7 +4553,7 @@
       "executable": false
     },
     "src/nectar/collections.ts": {
-      "sha256": "5df991968c8e4c621030f70e62c0b338c0f91bcdc00aa24b504ab9af1339e5af",
+      "sha256": "eb3ba57aa1c4789e56681a39a5bbbe2ecd3ab0995e90795d22b26010714ff82d",
       "executable": false
     },
     "src/nectar/commitment-rating.ts": {
@@ -4585,7 +4589,7 @@
       "executable": false
     },
     "src/nectar/currency.ts": {
-      "sha256": "03f5163879001f201cbf8a8bf626acc6bb860dbbf7e4f553cc7de82fc5da8e15",
+      "sha256": "9ac546e188513cc552248f0f0549292b71503f8e960d1096c14f6de826c9b7c7",
       "executable": false
     },
     "src/nectar/customer-billing-record.ts": {
@@ -4861,7 +4865,7 @@
       "executable": false
     },
     "src/nectar/invoice-tax.ts": {
-      "sha256": "82db6f82096fa7f4c00161bb1732476fb9d2d20bea10efd9f3fe1121dcb03498",
+      "sha256": "2df61262e2a5940612c8b40499093754a6372bf499dd945fa85014daf2b8e5d3",
       "executable": false
     },
     "src/nectar/invoice-voids.ts": {
@@ -5513,7 +5517,7 @@
       "executable": false
     },
     "src/nectar/receivables.ts": {
-      "sha256": "e9c4e75b4af7463ef26613690c83350e899d67e4bb30dc7ea014f538d38a00ed",
+      "sha256": "9ca424c11e75998a209503529b8ba58bfbb390e71c79ad434bd940dadc3884ae",
       "executable": false
     },
     "src/nectar/reconciliation.ts": {
@@ -6045,7 +6049,7 @@
       "executable": false
     },
     "src/nectar/ui/receivables.ts": {
-      "sha256": "8a63788521d9d226f7acc92a166099d41a934488fe9df9a02b586c0525917de5",
+      "sha256": "eefdc6b8b497ce5f4861d54015054a9b4d68188084230ee229231f33571c940f",
       "executable": false
     },
     "src/nectar/ui/remittances.ts": {
@@ -6521,7 +6525,7 @@
       "executable": false
     },
     "tests/nectar/currency-browser.mjs": {
-      "sha256": "6ed73a0538b25052895a8e407af4524e80073e105c09dee38dc542a0293ec944",
+      "sha256": "0a8a7c6b0ff6f77040a250d7b2bb70b758a0c7e3195443b6529acd20a1a6b002",
       "executable": false
     },
     "tests/nectar/currency-sandbox.mjs": {
@@ -7113,7 +7117,7 @@
       "executable": false
     },
     "tests/nectar/reports.mjs": {
-      "sha256": "6282bfb4cfbfdfd510da5f3d54882f7d07fd3beb83162b51ec569cba743ac033",
+      "sha256": "47e512b6730b71f3a0db800a3bc52f1f0109ac2980834627cde26fc12ab79bae",
       "executable": false
     },
     "tests/nectar/retention.mjs": {

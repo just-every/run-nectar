@@ -155,6 +155,15 @@ async function regionalSetup(h, owner, page, capture, submit) {
   const issuer = JSON.parse(invoice.billing_route_json)
   assert.deepEqual([issuer.addressCountry, issuer.addressRegion], ['AU', 'QLD'])
   await capture('au-issued-invoice', invoicePath)
+  // The company's invoice list reads its AUD invoices without any US setup or USD rate.
+  assert.equal((await go('/app/receivables')).status(), 200)
+  assert.match(await page.locator('[aria-label="Invoices"]').innerText(), /AUD 162\.50/)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 950 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `receivables fits ${width}`)
+    await page.screenshot({ path: `${directory}/${width}-au-receivables.png`, fullPage: true })
+  }
+  await go(invoicePath)
 
   const payment = 'payment.record'
   await control(payment, 'amount').fill('162.50')

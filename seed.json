@@ -1,7 +1,7 @@
 {
   "id": "nectar",
   "name": "Nectar",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "maturity": "first-release-local",
   "category": "billing",
   "spine": {
@@ -17,7 +17,7 @@
       "AU": ["GST", "No tax"],
       "US": ["State flat rate", "No tax"]
     },
-    "notes": "The owner configures and reviews one tax declaration before issuing invoices. Australian GST is a single owner-entered rate added to taxable lines. Tax determination, tax-inclusive pricing and filing are unavailable. AUD supports invoices, credit notes and manually recorded payments. AUD payment collection and USD-only billing workflows are unavailable. Currency reports translate into USD using owner-recorded daily rates."
+    "notes": "The owner configures and reviews one tax declaration before issuing invoices. Australian GST is a single owner-entered rate added to taxable lines. Tax determination, tax-inclusive pricing and filing are unavailable. AUD supports invoices, credit notes and manually recorded payments. AUD payment collection and USD-only billing workflows are unavailable. Currency reports translate into USD using owner-recorded daily rates. An AUD workspace reads its receivables and ageing in AUD; the AR and MRR reports, reminder drafts and lockbox remittances stay USD-only."
   },
   "capabilities": [
     {

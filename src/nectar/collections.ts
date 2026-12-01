@@ -1,6 +1,6 @@
 import { collectionPlan } from './proposals'
 import { collectionProposerGuards } from './collection-diagnosis'
-import { requireUsdCurrency,requireUsdReporting } from './currency'
+import { requireReportingCurrency, requireUsdCurrency } from './currency'
 // Flow 12: ageing of open balances, reminder drafts and follow-up tasks.
 // A reminder records the balances it states; it is approved by a person only
 // while those balances still hold, and approval exports it for the operator
@@ -23,8 +23,8 @@ const bucket = (overdue: number) => overdue <= 0 ? 'current' : overdue <= 30 ? '
 
 export async function ageing(env: Bindings, actor: Actor) {
   requireRead(actor, 'invoices')
-  await requireUsdReporting(env)
   const business = await requireBusiness(env)
+  await requireReportingCurrency(env, business.currency)
   const day = today(business.timezone, clockInstant(env))
   const rows = (await openInvoices(env)).map((row): Row => ({ ...row, daysOverdue: Math.max(0, daysBetween(row.due_date, day)), bucket: bucket(daysBetween(row.due_date, day)) }))
   const customers = new Map<string, Row>()
@@ -34,7 +34,7 @@ export async function ageing(env: Bindings, actor: Actor) {
     customers.set(row.customer_id, entry)
   }
   const totals = Object.fromEntries([...BUCKETS, 'total'].map(key => [key, [...customers.values()].reduce((sum, entry) => sum + entry[key], 0)]))
-  return { asOf: day, invoices: rows, customers: [...customers.values()].sort((a, b) => b.oldest - a.oldest), totals }
+  return { asOf: day, currency: business.currency, invoices: rows, customers: [...customers.values()].sort((a, b) => b.oldest - a.oldest), totals }
 }
 
 /** The facts a reminder states: overdue invoices and their balances now, plus recent payment evidence. */
