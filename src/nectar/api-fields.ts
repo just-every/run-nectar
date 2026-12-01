@@ -866,7 +866,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "portal.change.policy": {
     "minimum_seats": "integer",
     "pause_allowed": "flag",
-    "prices": "list"
+    "prices": "list",
+    "upgrades_allowed": "flag"
   },
   "portal.configure": {
     "brand_color": "text",

@@ -443,6 +443,7 @@
   "portal.change.seats": "Places",
   "portal.change.minimum": "Nombre minimum de places",
   "portal.change.target": "Forfait et prix unitaire demandés",
+  "portal.change.previewTarget": "Forfait à prévisualiser",
   "portal.change.submit": "Demander un examen",
   "portal.change.unavailable": "Aucun forfait approuvé ne peut être demandé.",
   "portal.change.requests": "Vos demandes",

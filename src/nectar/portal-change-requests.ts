@@ -6,7 +6,7 @@ import { all, commit, fingerprint, guard, insist, NectarError, newId, one, stmt,
 import { today } from './dates'
 import { micros } from './decimal'
 import type { Input } from './input'
-import { portalChangePolicy } from './portal-change-policy'
+import { portalChangePolicy, portalUpgradeEnabled } from './portal-change-policy'
 import type { CustomerSession } from './portal-session'
 
 // The same complete source image is read for the page and compared inside the
@@ -35,17 +35,21 @@ export async function changeBasis(env: Bindings, session: CustomerSession, subsc
   insist(current, 'portal_change_requires_review', 409)
   const policy = await portalChangePolicy(env)
   const compatible = prices.filter(p => policy.prices.includes(p.id) && p.kind === current.kind && p.currency === current.currency)
-  const allowed = compatible.filter(p => p.product_id === current.product_id || micros(p.unit_amount) > micros(current.unit_amount))
-  const targets = allowed.filter(p => p.product_id === current.product_id && micros(p.unit_amount) <= micros(current.unit_amount))
+  const allowed = compatible.filter(p => p.product_id === current.product_id)
+  const targets = allowed.filter(p => micros(p.unit_amount) <= micros(current.unit_amount))
+  const upgradesAllowed = session.audience === 'hosted' && !!await portalUpgradeEnabled(env, policy.revision)
+  const previewTargets = upgradesAllowed
+    ? compatible.filter(p => p.product_id === current.product_id || micros(p.unit_amount) > micros(current.unit_amount))
+    : allowed
   const basis = await fingerprint({ source: row.source, day, current, targets, allowed, policy })
-  return { subscription, source: row.source as string, sourceData: source, day, item: active[0], current, targets, allowed, policy, basis }
+  return { subscription, source: row.source as string, sourceData: source, day, item: active[0], current, targets, previewTargets, policy, basis, upgradesAllowed }
 }
 
 const projection = (row: Row) => ({ id: row.id, subscription: row.subscription_id, item: row.item_id, targetPrice: row.target_price_id, quantity: row.quantity, targetName: row.target_label, unitAmount: row.unit_amount, currency: row.currency, status: 'pending', requestedOn: row.requested_on, belowContractMinimum: !!row.below_minimum })
 
 export async function portalChangeOptions(env: Bindings, session: CustomerSession, subscription: string) {
   const data = await changeBasis(env, session, subscription)
-  return { subscription, item: data.item.id as string, quantity: data.item.quantity as number, current: data.current, targets: data.targets, previewTargets: data.allowed,
+  return { subscription, item: data.item.id as string, quantity: data.item.quantity as number, current: data.current, targets: data.targets, previewTargets: data.previewTargets,
     policy: { revision: data.policy.revision, minimumSeats: data.policy.minimumSeats, pauseAllowed: data.policy.pauseAllowed }, basis: data.basis, day: data.day,
     requests: (await all(env, 'SELECT * FROM nc_portal_change_requests WHERE customer_id=? AND subscription_id=? ORDER BY requested_at,id', session.customer, subscription)).map(row => ({ ...projection(row), current: row.basis_hash === data.basis })) }
 }

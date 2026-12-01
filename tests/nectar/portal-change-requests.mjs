@@ -139,7 +139,7 @@ export async function portalChangeRequestsFlow(h, owner) {
     assert.match(await page.locator('main').innerText(), /Below|below your signed minimum/)
     await capture('english-pending')
     await page.getByLabel('Requested plan and unit price').selectOption(prices[0])
-    await page.getByLabel('Seats', { exact: true }).fill('5')
+    await page.locator('form[action^="/portal/change.request?"]').getByLabel('Seats', { exact: true }).fill('5')
     await page.getByRole('button', { name: 'Request downgrade review' }).click()
     await page.getByRole('heading', { name: 'Plan change requests' }).waitFor()
     assert.equal((await options()).requests.length, 2, 'The native form records the exact seat reduction for review')

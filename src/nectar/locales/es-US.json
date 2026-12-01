@@ -443,6 +443,7 @@
   "portal.change.seats": "Asientos",
   "portal.change.minimum": "Mínimo de asientos",
   "portal.change.target": "Plan solicitado y precio unitario",
+  "portal.change.previewTarget": "Plan para la estimación",
   "portal.change.submit": "Solicitar revisión del cambio",
   "portal.change.unavailable": "No hay planes aprobados disponibles para solicitar.",
   "portal.change.requests": "Sus solicitudes",

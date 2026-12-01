@@ -24,18 +24,18 @@ export async function portalUpgradeFlow(h, owner) {
   await api('feature.grant', { product: basic.product, feature: 'workspace' })
   await api('feature.grant', { product: plus.product, feature: 'workspace' })
   await api('feature.grant', { product: plus.product, feature: 'export' })
-  const approvePolicy = (pause_allowed = false) => applyPolicy(h, owner, 'portal.change.policy', {
-    prices: [basic.price, plus.price], minimum_seats: 1, pause_allowed,
+  const approvePolicy = (upgrades_allowed, pause_allowed = false) => applyPolicy(h, owner, 'portal.change.policy', {
+    prices: [basic.price, plus.price], minimum_seats: 1, upgrades_allowed, pause_allowed,
   })
-  await approvePolicy()
+  await approvePolicy(false)
   await api('portal.configure', { hosts: [h.origin], parents: [] })
 
   const issue = customer => api('portal.session.issue', { customer, origin: h.origin, audience: 'hosted' })
-  async function workspace(code, language) {
+  async function workspace(code, language, start_date = '2026-01-01') {
     const customer = (await api('customer.create', {
       external_id: `portal-upgrade-${code}`, name: `Workspace ${code}`, billing_email: h.vars.OWNER_EMAIL, language,
     })).id
-    const subscription = (await api('subscription.create', { customer, start_date: '2026-01-01', price: [basic.price] })).id
+    const subscription = (await api('subscription.create', { customer, start_date, price: [basic.price] })).id
     return { customer, subscription, session: await issue(customer) }
   }
   const en = await workspace('english', 'en'), es = await workspace('spanish', 'es-US')
@@ -48,10 +48,13 @@ export async function portalUpgradeFlow(h, owner) {
       ledger: (await api(`customers/${row.customer}`)).ledger, access: await entitlement(row) }
   }
 
-  async function preview(row) {
+  async function optionsFor(row) {
     const response = await h.raw(changes(row), { headers: { accept: 'application/json' } })
     assert.equal(response.status, 200)
-    const options = await response.json()
+    return response.json()
+  }
+  async function preview(row, confirmable = true) {
+    const options = await optionsFor(row)
     assert.ok(options.previewTargets.some(price => price.id === plus.price))
     const selection = { subscription: row.subscription, item: options.item, target_price: plus.price, quantity: 1 }
     const result = await h.raw(portalPath('/portal/change.preview', row.session), {
@@ -59,7 +62,8 @@ export async function portalUpgradeFlow(h, owner) {
     })
     assert.equal(result.status, 200)
     const quote = await result.json()
-    assert.equal(typeof quote.confirmation, 'string')
+    if (confirmable) assert.equal(typeof quote.confirmation, 'string')
+    else assert.equal(quote.confirmation, null)
     return { quote, body: { ...selection, quote: quote.confirmation, confirm: true } }
   }
   const confirm = (session, body, headers = {}) => h.raw(portalPath('/portal/change.confirm', session), { body, headers })
@@ -69,6 +73,8 @@ export async function portalUpgradeFlow(h, owner) {
     if (code) assert.deepEqual(await result.json(), { error: code })
   }
 
+  assert.ok(!(await optionsFor(en)).previewTargets.some(price => price.id === plus.price))
+  await approvePolicy(true)
   const beforeEn = await facts(en), beforeEs = await facts(es)
   const beforeAudit = await api('audit'), beforeMail = h.mails.length
   assert.equal(beforeEn.access, false)
@@ -95,8 +101,18 @@ export async function portalUpgradeFlow(h, owner) {
   await api('portal.session.revoke', { session: replacementSession.id })
   await reject(replacementSession, body, 401, 'invalid_customer_session')
 
-  await approvePolicy(true)
+  await approvePolicy(false)
   await reject(en.session, body, 409, 'portal_change_stale')
+  await approvePolicy(true, true)
+  await reject(en.session, body, 409, 'portal_change_stale')
+  const originalProration = await preview(es)
+  const prorationPolicy = proration_policy => applyPolicy(h, owner, 'lifecycle.policy', {
+    credit_unused: true, reactivation_days: 30, proration_policy,
+  })
+  await prorationPolicy('none')
+  await preview(es, false)
+  await reject(es.session, originalProration.body, 409, 'portal_change_stale')
+  await prorationPolicy('next_invoice')
   const oldSource = await preview(en)
   const customer = await api(`customers/${en.customer}`)
   await api('customer.update', {
@@ -127,8 +143,11 @@ export async function portalUpgradeFlow(h, owner) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
     async function openQuote(row, language, button, date) {
       await page.goto(h.origin + changes(row))
-      await page.locator('select[name="target_price"]').selectOption(plus.price)
-      await page.locator('button[formaction]').tap()
+      const previewForm = page.locator('form[action^="/portal/change.preview?"]')
+      assert.equal(await page.locator('form[action^="/portal/change.request?"] option').evaluateAll(
+        options => options.some(option => option.value === plus.price), plus.price), false)
+      await previewForm.locator('select[name="target_price"]').selectOption(plus.price)
+      await previewForm.getByRole('button').tap()
       const confirmButton = page.getByRole('button', { name: button, exact: true })
       await confirmButton.waitFor()
       assert.equal(await page.locator('html').getAttribute('lang'), language)
@@ -197,5 +216,14 @@ export async function portalUpgradeFlow(h, owner) {
   }
   const repeatedRun = await api('billrun.prepare', { period: '2026-01' })
   assert.equal((await api(`runs/${repeatedRun.id}`)).invoices.length, 0)
+
+  await h.advanceClock('2026-01-16T16:00:00Z')
+  const overdue = await workspace('overdue', 'en', '2025-12-01')
+  await preview(overdue, false)
+  const overdueRun = await api('billrun.prepare', { period: '2025-12' })
+  const overdueInvoice = (await api(`runs/${overdueRun.id}`)).invoices.find(invoice => invoice.subscription_id === overdue.subscription)
+  await api('invoice.approve', { invoice: overdueInvoice.id, acknowledge: true })
+  await api('invoice.finalise', { invoice: overdueInvoice.id, issue_date: '2026-01-16' })
+  assert.deepEqual((await preview(overdue)).quote.after, quote.after)
   console.log('PORT-003 portal upgrade, immediate access, exact issued proration and confirmation custody passed')
 }

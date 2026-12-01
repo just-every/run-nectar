@@ -7,7 +7,9 @@ import { addDays, periodContaining, today } from './dates'
 import { micros } from './decimal'
 import type { Input } from './input'
 import { pricesById, ratingInputs } from './inputs'
+import { lifecyclePolicy } from './lifecycle-policy'
 import { customerText } from './locale'
+import { portalUpgradeGuard } from './portal-change-policy'
 import { changeBasis } from './portal-change-requests'
 import { customerSessionGuard, signPortalUpgradeQuote, verifyPortalUpgradeQuote, type CustomerSession } from './portal-session'
 import { rate } from './rating'
@@ -16,9 +18,21 @@ import { h } from './ui/html'
 
 type ChangeBasis = Awaited<ReturnType<typeof changeBasis>>
 
+async function hasOlderUnbilledPeriod(env: Bindings, subscription: string, first: string, current: string) {
+  if (first === current) return false
+  return !!await one(env, `WITH RECURSIVE periods(start) AS (
+      VALUES(?) UNION ALL SELECT date(start, '+1 month') FROM periods WHERE date(start, '+1 month') < ?
+    )
+    SELECT 1 FROM periods p WHERE NOT EXISTS (
+      SELECT 1 FROM nc_invoices i WHERE i.subscription_id=? AND i.period_start=p.start AND i.invoice_kind='recurring' AND i.status='issued'
+    ) AND NOT EXISTS (
+      SELECT 1 FROM nc_hierarchy_consumed h WHERE h.subscription_id=? AND h.period_start=p.start
+    ) LIMIT 1`, first, current, subscription, subscription)
+}
+
 async function changeQuote(env: Bindings, session: CustomerSession, data: ChangeBasis, input: Input) {
   const { subscription, day, item } = data
-  const target = data.allowed.find(p => p.id === input.text('target_price', { max: 100 }))
+  const target = data.previewTargets.find(p => p.id === input.text('target_price', { max: 100 }))
   insist(target, 'plan_not_allowed', 409)
   const quantity = input.integer('quantity', { min: 1, max: 1_000_000 })!
   insist(target.kind === 'seat' ? quantity >= data.policy.minimumSeats : quantity === 1, 'seat_minimum', 409)
@@ -52,11 +66,13 @@ async function changeQuote(env: Bindings, session: CustomerSession, data: Change
     taxCents: after.taxCents - before.taxCents,
     totalCents: after.totalCents - before.totalCents,
   }
-  const basis = await fingerprint({ beforeInput, afterInput, selection: data.basis })
+  const proration = data.upgradesAllowed ? await lifecyclePolicy(env) : null
+  const basis = await fingerprint({ beforeInput, afterInput, selection: data.basis, proration })
   // The approved target list authorizes a price increase on an ordinary live
   // subscription. Contract, lifecycle and consolidated billing need review.
-  const eligible = session.audience === 'hosted' && sub.customer_status === 'active' && !!sub.billing_email &&
-    sub.origin === 'native' && !sub.cutover_start && (!sub.trial_end || sub.trial_end <= day) &&
+  const eligible = data.upgradesAllowed && (!proration?.prorationPolicy || proration.prorationPolicy === 'next_invoice') &&
+    sub.customer_status === 'active' && !!sub.billing_email && sub.origin === 'native' && !sub.cutover_start &&
+    !sub.contract_end_date && (!sub.trial_end || sub.trial_end <= day) &&
     item.from < day && target.id !== data.current.id && quantity === item.quantity &&
     micros(target.unit_amount) > micros(data.current.unit_amount) && difference.totalCents > 0 &&
     !data.sourceData.renewals.length && !beforeInput.contracts && !beforeInput.lifecycle && !beforeInput.prepaid &&
@@ -64,7 +80,8 @@ async function changeQuote(env: Bindings, session: CustomerSession, data: Change
     beforeInput.invoiceContent?.hierarchyPayer?.mode !== 'consolidated' &&
     !await one(env, 'SELECT 1 FROM nc_hierarchy_consumed WHERE subscription_id=? AND period_start=?', subscription, period.start) &&
     !Object.values(beforeInput.prices).some(price => price.kind === 'unit') &&
-    !(await subscriptionCalendar(env, sub)).enabled
+    !(await subscriptionCalendar(env, sub)).enabled &&
+    !await hasOlderUnbilledPeriod(env, subscription, periodContaining(sub.anchor_day, sub.start_date).start, period.start)
   return {
     eligible, business, revision: sub.revision,
     view: {
@@ -97,13 +114,14 @@ export async function confirmPortalUpgrade(env: Bindings, request: Request, sess
   // A fresh quote comparison still permits unrelated writes before this request.
   const generation = (await one(env, 'SELECT value FROM nc_privacy_generation WHERE id=1'))!.value
   const data = await changeBasis(env, session, input.text('subscription', { max: 100 }))
-  insist(input.text('item', { max: 100 }) === data.item.id, 'portal_change_stale', 409)
+  insist(data.upgradesAllowed && input.text('item', { max: 100 }) === data.item.id, 'portal_change_stale', 409)
   const { eligible, view, business, revision } = await changeQuote(env, session, data, input)
   insist(eligible && await verifyPortalUpgradeQuote(env, session, view.basis, signature), 'portal_change_stale', 409)
   const at = clockInstant(env), id = newId(), actor = `customer:portal:${session.customer}`
   insist(today(business.timezone, at) === view.effectiveDate, 'portal_change_stale', 409)
   await commit(env, [
     customerSessionGuard(env, session),
+    portalUpgradeGuard(env, data.policy.revision),
     guard(env, 'portal_change_stale', '(SELECT value FROM nc_privacy_generation WHERE id=1)=?', generation),
     notIssuedGuard(env, view.subscription, view.effectiveDate),
     stmt(env, `INSERT INTO nc_changes (id, subscription_id, item_id, new_price_id, new_quantity, effective_date, subscription_revision, preview_json, status, created_by, created_at, decided_by, decided_at)

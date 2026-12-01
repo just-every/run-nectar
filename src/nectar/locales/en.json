@@ -443,6 +443,7 @@
   "portal.change.seats": "Seats",
   "portal.change.minimum": "Minimum seats",
   "portal.change.target": "Requested plan and unit price",
+  "portal.change.previewTarget": "Plan to preview",
   "portal.change.submit": "Request downgrade review",
   "portal.change.unavailable": "No approved plan choices are available for a request.",
   "portal.change.requests": "Your requests",
