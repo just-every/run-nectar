@@ -61,8 +61,14 @@ supported paths before adapting the seed to a market outside the US.
 
 ## Check the result
 
-Run `rer dev --stop` before building or verifying. Run `rer check`,
-`pnpm run typecheck` and the journeys that cover the settings and data paths
-you changed. `rer verify` runs the full push and nightly plan. For changes
-under `src/nectar`, regenerate the edition source lock and run its check as
-described in [AGENTS.md](AGENTS.md#lander-regenerate).
+Run `rer dev --stop` before building or verifying. Run `rer build` to emit the
+Worker used by the runtime tests. If you changed a public Worker binding, run
+`rer run delivery:spec` after building. Stage new files, then regenerate the
+edition source lock and run its check as described in
+[AGENTS.md](AGENTS.md#lander-regenerate). The lock covers branding and Worker
+configuration as well as source.
+
+Run `rer check`, `rer run typecheck` and the journeys that cover the settings
+and data paths you changed. `rer verify` runs the full push and nightly plan.
+In a Linux container that needs the init wrapper for launch, use
+`docker-init -s -- rer verify` as well.

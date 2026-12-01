@@ -18,12 +18,12 @@ The foundation edition owns:
   the product presentation for setup surfaces;
 - `src/branding.json`, which stores the app's actual name and color.
 
-The current manifest collects `APP_NAME`, `PRIMARY_COLOR`, `OWNER_EMAIL`,
-`SESSION_SECRET` and `SETUP_TOKEN`. The owner email is required; the local CLI
-may prompt for it or accept the documented owner-email flag. Managed secrets
-are kept private. The branding hook writes application values before the real
-build; the owner-claim step uses the declared owner and setup-token fields.
-Keep setup defaults factual and do not infer owner identity or credentials.
+`APP_NAME` and `PRIMARY_COLOR` set the installed app identity before the real
+build. The owner-claim step uses `OWNER_EMAIL` and `SETUP_TOKEN`. The local CLI
+may prompt for the owner email or accept the documented owner-email flag. See
+`rer-setup.json` for the managed credentials and the optional identity and mail
+settings. Keep setup defaults factual and do not infer owner identity or
+credentials. See [ADAPTING.md](ADAPTING.md) for invoice and portal branding.
 
 The adapter exports `install` and `commandAdapter`. The command adapter points
 to the same root manifest and declares the real internal targets: build,

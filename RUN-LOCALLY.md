@@ -13,7 +13,7 @@ curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev <owner/repo>
 Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -y @runeditrun/rer dev <owner/repo>` does the same.
 
 For example, use
-`curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-inkwell`.
+`curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-nectar`.
 It clones the seed into `./<repo>`, installs its dependencies, sets up a local
 owner and starts the app. The clone has every commit and release tag (file
 contents arrive as a checkout needs them), so `git checkout <tag>` adopts an

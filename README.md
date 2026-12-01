@@ -129,19 +129,16 @@ compatible repeated invocation reuses the server and exits. Stop `dev` with
 `rer preview --stop` before build or verification.
 
 ```sh
+rer build
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
-rer describe
 ```
 
-`rer verify` runs the full push and nightly verification plan. It includes
-the hosted production build and Chromium hydration checks. RER installs its
-browser on first use. To install it explicitly after installing dependencies,
-run `pnpm exec playwright install chromium` with the pinned pnpm on PATH.
-See [VERIFY-WORKFLOW.md](VERIFY-WORKFLOW.md) for individual shards.
+Build first so the runtime tests use the current Worker in `dist/`. `rer verify`
+runs the full push and nightly plan, including hosted-output and Chromium
+hydration checks. RER installs its browser on first use. To install it explicitly
+after installing dependencies, run `pnpm exec playwright install chromium` with
+the pinned pnpm on PATH. See [VERIFY-WORKFLOW.md](VERIFY-WORKFLOW.md) for
+individual shards.
 
 Reset is destructive local cleanup. Import requires an empty destination and
 explicit confirmation. Use `rer describe` to inspect the

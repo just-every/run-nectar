@@ -83,17 +83,13 @@ signed in as the owner. No external email is sent. Stop `dev` with
 `rer preview --stop` before build or verification.
 
 ```sh
+rer build
 rer verify
-rer reset --yes
-rer export --output exports/installation.rer
-rer import --input exports/installation.rer --yes
-rer deploy
-rer describe
 ```
 
-Reset removes declared local data and settings. Import requires an empty
-destination and explicit confirmation. Read `RUN-LOCALLY.md` for supported
-flags, private state, deployment inputs and remote limitations.
+Build first so runtime tests exercise the current Worker in `dist/`.
+Read `RUN-LOCALLY.md` for export, import, reset and deploy, including private
+state, supported flags and remote limitations.
 
 `pnpm typecheck` and `rer verify` use checkout-local, gitignored
 `.cache/typecheck.tsbuildinfo`; deleting it forces a full check, while
