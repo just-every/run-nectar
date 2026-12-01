@@ -36,7 +36,8 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
   const goodwill=await all(env,`SELECT g.request_id,SUM(d.amount_cents) AS amount_cents,MAX(d.created_at) AS spent_at
     FROM nc_hierarchy_goodwill_debits d JOIN nc_balance_entries g ON g.id=d.grant_id
     WHERE d.customer_id=? GROUP BY g.request_id`,customer.id)
-  const dates=[...goodwill.map(record=>localDate(record.spent_at,b.timezone)),...processorMoney.map(record=>localDate(record.occurred_at,b.timezone)),...cashReturns.flatMap(record=>[record.provider_created_at,record.completed_at].filter(Boolean).map(at=>localDate(at,b.timezone))),...collected.map(record=>record.collected_on),...importedMoney.map(record=>record.occurred_on),...incumbent.map(record=>record.issue_date).filter(Boolean),...invoices.map(i=>i.issue_date),...payments.map(p=>p.received_on),...credits.map(c=>localDate(c.issued_at,b.timezone))].filter(Boolean).sort()
+  const goodwillReceipts=await all(env,'SELECT id,amount_cents,approved_at FROM nc_hierarchy_goodwill_receipts WHERE customer_id=? AND approved_at IS NOT NULL',customer.id)
+  const dates=[...goodwillReceipts.map(record=>localDate(record.approved_at,b.timezone)),...goodwill.map(record=>localDate(record.spent_at,b.timezone)),...processorMoney.map(record=>localDate(record.occurred_at,b.timezone)),...cashReturns.flatMap(record=>[record.provider_created_at,record.completed_at].filter(Boolean).map(at=>localDate(at,b.timezone))),...collected.map(record=>record.collected_on),...importedMoney.map(record=>record.occurred_on),...incumbent.map(record=>record.issue_date).filter(Boolean),...invoices.map(i=>i.issue_date),...payments.map(p=>p.received_on),...credits.map(c=>localDate(c.issued_at,b.timezone))].filter(Boolean).sort()
   const legacyAnchor=incumbent.some(record=>!record.issue_date)?localDate(at,b.timezone):null
   if(legacyAnchor)dates.push(legacyAnchor)
   dates.sort()
@@ -60,6 +61,7 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
   for(const record of processorMoney)retained.push([id,'processor-cash',record.id,customer.name,record.amount_cents,0,localDate(record.occurred_at,b.timezone),until,'{}'])
   for(const record of cashReturns)retained.push([id,'processor-cash-return',record.id,customer.name,-record.amount_cents,0,localDate(record.completed_at??record.provider_created_at,b.timezone),until,'{}'])
   for(const record of goodwill)retained.push([id,'parent-goodwill',record.request_id,customer.name,record.amount_cents,0,localDate(record.spent_at,b.timezone),until,'{}'])
+  for(const record of goodwillReceipts)retained.push([id,'division-goodwill',record.id,customer.name,record.amount_cents,0,localDate(record.approved_at,b.timezone),until,'{}'])
   statements.push(...erasureInsertStatements('nc_erasure_financial',['request_id','kind','record_id','legal_name','amount_cents','tax_cents','document_date','retain_until','tax_json'],retained))
   // Every request for this customer loses its recipient/token, not just the one
   // approved. No pending mail or public link can revive an erased identity.

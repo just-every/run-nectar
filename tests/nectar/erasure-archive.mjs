@@ -41,6 +41,18 @@ try{
  const h={api,origin,raw:(path,{body,headers={}}={})=>fetch(origin+path,{method:body===undefined?'GET':'POST',redirect:'manual',headers:{...(body===undefined?{}:{origin,'content-type':'application/json'}),...headers},body:body===undefined?undefined:JSON.stringify(body)})};await applyPolicy(h,cookie,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'no_tax',tax_note:'Reviewed GOV-005 archive journey'})
  await api('tax.review',cookie,{revision:(await api('business',cookie)).revision})
  const closeSources=await seedCloseSources(h,cookie)
+ const goodwillParent=(await api('customer.create',cookie,{external_id:'archive-goodwill-parent',name:'Archived goodwill parent',billing_email:'archive-goodwill-parent@example.test'})).id
+ const goodwillDivision=(await api('customer.create',cookie,{external_id:'archive-goodwill-division',name:'Archived goodwill division',billing_email:'archive-goodwill-division@example.test'})).id
+ await api('hierarchy.configure',cookie,{customer:goodwillDivision,parent:goodwillParent,billing_mode:'separate',revision:0,consent:true})
+ const goodwillCharge=(await api('charge.add',cookie,{customer:goodwillDivision,amount:'50',description:'Division service',effective_date:'2026-10-28',taxable:false})).charge
+ const goodwillInvoice=(await api('invoice.manual',cookie,{customer:goodwillDivision,charges:[goodwillCharge],service_date:'2026-10-28'})).id
+ await api('invoice.approve',cookie,{invoice:goodwillInvoice,acknowledge:true})
+ await api('invoice.finalise',cookie,{invoice:goodwillInvoice,issue_date:'2026-10-28'})
+ await api('balance.goodwill',cookie,{customer:goodwillParent,amount:'100',reason:'Archive goodwill grant'})
+ const goodwillGrant=(await api(`customers/${goodwillParent}/balance`,cookie)).grants[0].id
+ const goodwillApplication=(await api('hierarchy.goodwill.prepare',cookie,{invoice:goodwillInvoice,grant:goodwillGrant,amount:'40'})).request
+ await api('hierarchy.goodwill.approve',cookie,{request:goodwillApplication})
+ const pendingGoodwill=(await api('hierarchy.goodwill.prepare',cookie,{invoice:goodwillInvoice,grant:goodwillGrant,amount:'10'})).request
  const closeBasis=(await api('close-tieout?period=2026-09',cookie)).basis
  await api('close.scan',cookie,{period:'2026-09',basis:closeBasis,owner:(await api('me',cookie)).id})
  const closeCases=(await api('assurance-cases',cookie)).filter(row=>row.customer_id===closeSources.customer)
@@ -107,6 +119,8 @@ try{
  assert.ok(!archived.some(r=>['nc_assurance_cases','nc_assurance_observations'].includes(r.table)&&r.row?.customer_id===closeSources.customer),'Erased close investigations never restore')
  assert.ok(archived.some(r=>r.table==='nc_ledger_postings'&&r.row?.id===closeSources.posting),'Minimal financial posting custody remains in the archive')
  assert.ok(!archived.some(r=>r.table==='nc_portal_change_requests'),'Erased requests never enter the anonymized restore')
+ assert.deepEqual(archived.filter(r=>r.table==='nc_hierarchy_goodwill_receipts').map(r=>r.row.id).sort(),[goodwillApplication,pendingGoodwill].sort())
+ assert.equal(archived.find(r=>r.table==='nc_hierarchy_goodwill_debits'&&r.row.application_id===goodwillApplication)?.row.amount_cents,4000)
  assert.ok(archived.some(r=>r.kind==='row'&&r.table==='nc_incumbent_revenue'),'MOVE-007 anonymous revenue schedules are in the actual archive')
  assert.ok(archived.some(r=>r.kind==='row'&&r.table==='ik_d1_erasure_journal'),'GOV-005 import custody retirement is journalled')
  await command(root,['reset','--yes'])
@@ -115,6 +129,13 @@ try{
  await command(root,['export','--output',restored])
  assert.deepEqual(items(await rows(restored)),archived,'GOV-005 the post-erasure archive restores only anonymized records and exact retained financial custody')
  await start()
+ const restoredGoodwill=await api(`invoices/${goodwillInvoice}`,cookie)
+ assert.deepEqual([restoredGoodwill.creditedCents,restoredGoodwill.balanceCents],[4000,1000])
+ assert.equal((await api(`customers/${goodwillParent}/balance`,cookie)).goodwillCents,6000)
+ await api('hierarchy.goodwill.approve',cookie,{request:goodwillApplication},409)
+ await api('hierarchy.goodwill.approve',cookie,{request:pendingGoodwill})
+ assert.equal((await api(`invoices/${goodwillInvoice}`,cookie)).balanceCents,0)
+ assert.equal((await api(`customers/${goodwillParent}/balance`,cookie)).goodwillCents,5000)
  assert.equal((await h.raw(renewalPath(liveSession),{headers:{accept:'application/json'}})).status,401,'An archived installation never restores its old customer session')
  const restoredPacket=await api('close-tieout?period=2026-09',cookie)
  assert.ok(!restoredPacket.proofs.some(row=>row.customer===closeSources.customer),'Restoration cannot resurrect an erased close source')

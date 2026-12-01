@@ -192,6 +192,15 @@
     ]
   },
   {
+    "name": "hierarchyGoodwillFlow",
+    "steps": [
+      [
+        "hierarchies",
+        "hierarchyGoodwillFlow"
+      ]
+    ]
+  },
+  {
     "name": "planChangesFlow",
     "steps": [
       [

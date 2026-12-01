@@ -178,7 +178,7 @@ export async function hierarchyGoodwillFlow(h, owner) {
   await api('customer.entity',{revision:(await api('business')).revision,customer:crossEntity,entity,confirm:true})
   const differentEntity = await issue(crossEntity,'1500')
   await api(prepare,{...payload,invoice:differentEntity},409)
-
+  assert.equal((await api('customer.entity',{revision:(await api('business')).revision,customer:parent,entity,confirm:true},409)).error,'customer_entity_fixed_after_goodwill')
 
   // An ordinary form creates the request. Even the owner needs a second
   // person above the limit, and a stale hierarchy decision cannot spend.
@@ -199,6 +199,20 @@ export async function hierarchyGoodwillFlow(h, owner) {
   const request = financeScreen.match(/name="request" value="([^"]+)"/)[1]
   assert.notEqual(request,stale)
   assert.equal((await api(approve,{request},409)).error,'second_approver_required')
+
+  // The invoice was issued yesterday. Approval is a later financial event.
+  await h.advanceClock('2026-11-04T20:00:00Z')
+  await h.rejectAudit(approve)
+  try {
+    const refused = await h.raw(`/api/nectar/${approve}`,{cookie:finance,body:{request}})
+    assert.equal(refused.status,500)
+    await refused.text()
+    assert.equal((await balance(parent)).goodwillCents,200000)
+    assert.equal((await api(`invoices/${invoice}`)).balanceCents,150000)
+    assert.equal((await api('webhooks')).deliveries.filter(row=>row.type==='invoice.paid' && row.subject===invoice).length,0)
+  } finally {
+    await h.rejectAudit()
+  }
 
   // Race the page form against the JSON API. Exactly one approval is audited.
   const results = await Promise.all([
@@ -230,8 +244,11 @@ export async function hierarchyGoodwillFlow(h, owner) {
     return await api('erasure.approve',{request,confirm:true})
   }
   const erased = await erase(division)
+  assert.equal(erased.receipt.retained.until,'2033-11-04','retention starts from the latest approved credit, even on an older invoice')
   assert.equal((await api(`invoices/${invoice}`)).balanceCents,0,'the division receipt survives while its invoice is retained')
   assert.equal((await balance(parent)).goodwillCents,50000)
+  await h.advanceClock('2033-11-03T20:00:00Z')
+  assert.ok(!(await api('erasure.purge',{})).removed.includes(erased.id))
   await h.advanceClock(`${erased.receipt.retained.until}T20:00:00Z`)
   assert.ok((await api('erasure.purge',{})).removed.includes(erased.id))
   await api(`invoices/${invoice}`,undefined,404)
@@ -258,7 +275,7 @@ export async function hierarchyGoodwillFlow(h, owner) {
   await api('balance.goodwill',{customer:parent,amount:'25',reason:'Second parent service adjustment'})
   const laterGrant = (await balance(parent)).grants[0].id
   const laterInvoice = await issue(laterDivision,'35',erased.receipt.retained.until)
-  const laterRequest = (await api(prepare,{invoice:laterInvoice,grant:laterGrant,amount:'25'})).request
+  const laterRequest = (await h.api(prepare,finance,{invoice:laterInvoice,grant:laterGrant,amount:'25'})).request
   await h.api(approve,finance,{request:laterRequest})
   assert.equal((await api(`invoices/${laterInvoice}`)).balanceCents,1000)
   const payment = (await api('payment.record',{customer:laterDivision,amount:'10',received_on:erased.receipt.retained.until,
@@ -276,7 +293,6 @@ export async function hierarchyGoodwillFlow(h, owner) {
   assert.deepEqual([survivingInvoice.creditedCents,survivingInvoice.paidCents,survivingInvoice.balanceCents],[2500,1000,0])
   assert.match(await h.page(`/app/invoices/${laterInvoice}`,finance),/Parent goodwill applied/)
   assert.doesNotMatch(await h.page(page,finance),/Goodwill parent/)
-
 
   console.log('hierarchyGoodwillFlow: finance approval once, scoped balances, and independent custody after division financial expiry passed')
 }
