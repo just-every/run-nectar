@@ -3,7 +3,8 @@ Finance and the owner can open **Scheduled receivables export** from
 by default. Pick a day from 1 to 28 in the business billing timezone. The
 daily job starts the export on or after that local day, with the previous
 month as its period label. Aging uses the date on which Nectar reads the
-current ledger. Each snapshot includes issued invoices from all dates.
+current ledger. Each snapshot includes issued invoices from all dates and
+all billing entities in the installation.
 
 ## Configure the bucket
 
@@ -38,7 +39,9 @@ upload whose response was lost using the existing object's run ID and aging
 date metadata. A conflicting object is reported as a failure. Once an upload
 is attempted, retries for that period stay tied to the same destination.
 Subsequent periods use the current configuration. Disabling the schedule stops
-new uploads after any in-flight request finishes.
+new attempts. An in-flight request may still finish. If a Worker stops before it
+records the outcome, the next daily tick can identify that run as interrupted
+even after the period's retry window closes. Publication is then unconfirmed.
 
 ## JSON schema, version 1
 
@@ -47,11 +50,12 @@ The object has top-level fields `schema_version` (integer `1`), `run_id`
 (Unix milliseconds) and `timezone` (IANA billing timezone). Each table is
 an array, including when empty. Amount fields are integers in the invoice
 currency's minor unit. Fields ending in `_at` are Unix milliseconds. All
-IDs, invoice numbers, dates, and currency codes are strings.
+IDs, invoice numbers, dates, and currency codes are strings. A null
+`billing_entity_id` identifies the installation's default business.
 
 | Array | Fields |
 | --- | --- |
-| `invoices` | `id`, `number`, `customer_id`, `issue_date`, `due_date`, `currency`, `total_cents` (includes tax), `tax_cents` |
+| `invoices` | `id`, `number`, `customer_id`, `billing_entity_id`, `issue_date`, `due_date`, `currency`, `total_cents` (includes tax), `tax_cents` |
 | `credits` | `id`, `invoice_id`, `amount_cents`, `applied_cents`, `issued_at` |
 | `allocations` | `id`, `invoice_id`, `payment_id`, `amount_cents`, `allocated_at` |
 | `write_offs` | `id`, `invoice_id`, `amount_cents`, `approved_at` |
@@ -66,11 +70,15 @@ application. Add back write-off recoveries and allocation reversals. A
 write-off recovery carries its own allocation, so both rows contribute.
 Keep positive balances. Age each from `due_date` to `as_of` in calendar
 days: current (zero or less), 1–30, 31–60, 61–90, and over 90. Sum within
-each currency. For a USD-only company, compare the native invoice contributions
+each currency, and group on `billing_entity_id` for entity-level aging. For a
+USD-only company, compare the native invoice contributions
 with **Accounts receivable** on the snapshot's aging date. The in-app report
 can also include moved-in history. Use the invoice IDs to open the original
 records at `/app/invoices/<id>`.
 
+Load the JSON into a BI tool or warehouse using the schema above. For
+installation recovery, use the separate [backup and restore](backup-and-restore.md)
+workflow with a `.rer` archive. Nectar has no importer for these S3 snapshots.
 Snapshots contain typed native financial facts and stable IDs. Customer
 names and contacts, invoice descriptions, payment evidence, approval notes
 and imported source documents stay in Nectar.

@@ -7,6 +7,7 @@ function outcome(status: string, error: string | null) {
   if (status === 'published') return 'Published'
   if (status === 'running') return 'In progress'
   if (status === 'paused') return 'Paused after schedule changed'
+  if (error === 'export_interrupted') return 'Interrupted · Publication unconfirmed'
   if (error === 'bucket_not_configured') return 'Failed · Bucket settings required'
   if (error === 'bucket_destination_changed') return 'Failed · Restore the destination used for this period'
   if (error === 'bucket_object_conflict') return 'Failed · Another object already uses this key'
@@ -21,7 +22,7 @@ export async function receivablesExportPage(env: Bindings, actor: Actor, url: UR
     <p class="crumbs"><a href="/app/reports/ar">Accounts receivable</a></p>
     <h1>Scheduled receivables export</h1>
     <section class="card"><h2>Monthly schedule</h2>
-      <p>Publish one JSON snapshot to the installation’s S3-compatible bucket. Nectar labels it with the previous month and ages balances as of the day it captures them, using the billing timezone.</p>
+      <p>Publish one JSON snapshot for all billing entities to the installation’s S3-compatible bucket. Nectar labels it with the previous month and ages balances as of the day it captures them, using the billing timezone.</p>
       ${!view.configured ? h`<p>The installation owner needs to configure the S3 destination before you can enable this schedule.</p>` : ''}
       ${form('receivables.export.schedule', '/app/receivables-export', h`
         ${check('Enable monthly receivables export', 'enabled', { checked: view.schedule.enabled })}

@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "d026f3dbe2bdcce1b759a34af2b0800efc049eb973d9c5ae86c6d7108de38860",
+      "sha256": "38d6c83ad579f80cf2d6b6210647e2fcf1d51be2810808c2c6cd4e1457182d27",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "62e0a9f926cdedbac2302546b76e5cec405d0261b906d2a8eda6125605a4f33b",
+      "sha256": "b99ed5f10ad06c43be298d98a2276ebddeda87ae258376228d931683f8bb4483",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "70c6d65368af4df6e1c58fcff30c147160c046c9c53d7d8e889e9193bf845049",
+      "sha256": "4f50b483570ed23201a74fe9c29c41ff9cf502c4663876441f441b75e6adbf08",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -289,7 +289,7 @@
       "executable": false
     },
     "docs/receivables-export.md": {
-      "sha256": "078f0fd57af0e8de0c2ef67b85ba9fd2bcdc3b97effb76092868afce2dd93d37",
+      "sha256": "67006c8439aa90a7b60a40b86831176cd779c095c89fbc40d5796880319ba651",
       "executable": false
     },
     "docs/receivables.md": {
@@ -5521,7 +5521,7 @@
       "executable": false
     },
     "src/nectar/receivables-export.ts": {
-      "sha256": "4d96e8e1071119e7464cebd6b0c65cc0789d650699525a71c8e61a9d159f2999",
+      "sha256": "1e21c3fc9d2aa74d8243688da7056ca24cdab5c8b5f3188069ac65c2c0042747",
       "executable": false
     },
     "src/nectar/receivables.ts": {
@@ -6053,7 +6053,7 @@
       "executable": false
     },
     "src/nectar/ui/receivables-export.ts": {
-      "sha256": "1709abf4b6e448ed09074b6d54e51f520e50835e243aa382318a15bce6a13784",
+      "sha256": "79e1e9e9a99b0e9292bde7f4182a403a5977a4a4840349e25a4aaa5bdf942c46",
       "executable": false
     },
     "src/nectar/ui/receivables.ts": {
@@ -7101,7 +7101,7 @@
       "executable": false
     },
     "tests/nectar/receivables-export.mjs": {
-      "sha256": "8dc13dfc58adb3d4799e4a0b3088dd5d2e0a3450bc57919c9682d33293dbc789",
+      "sha256": "8e521dcf6af0656ac5f79110af27fb8939ff3ee967373f19ed6c45ea19f145dd",
       "executable": false
     },
     "tests/nectar/reconciliation.mjs": {

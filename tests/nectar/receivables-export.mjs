@@ -3,7 +3,10 @@
 import assert from 'node:assert/strict'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { runIsolated } from './isolated.mjs'
 
 const digest = data => createHash('sha256').update(data).digest('hex')
@@ -13,6 +16,7 @@ const secretAccessKey = randomBytes(32).toString('hex')
 const region = 'us-east-1'
 const objects = new Map(), requests = []
 let loseResponse = true
+let holdUpload
 
 const bucket = createServer(async (req, res) => {
   const chunks = []
@@ -49,6 +53,10 @@ const bucket = createServer(async (req, res) => {
       'x-amz-meta-nectar-run': req.headers['x-amz-meta-nectar-run'],
       'x-amz-meta-nectar-as-of': req.headers['x-amz-meta-nectar-as-of'],
     } })
+    if (holdUpload) {
+      holdUpload.entered()
+      await holdUpload.release
+    }
     res.writeHead(loseResponse ? 503 : 200).end()
     loseResponse = false
   } else res.writeHead(400).end()
@@ -81,8 +89,10 @@ async function receivablesExportFlow(h, owner) {
   const settingsPath = '/app/receivables-export'
   const save = 'receivables.export.schedule'
   const view = who => h.api('receivables-export', who ?? owner)
-  const tick = async (iso, cron = '0 14 * * *') => {
-    const result = await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(iso)}&cron=${encodeURIComponent(cron)}`)
+  const scheduled = (iso, cron = '0 14 * * *') =>
+    h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(iso)}&cron=${encodeURIComponent(cron)}`)
+  const tick = async (iso, cron) => {
+    const result = await scheduled(iso, cron)
     assert.equal(result.status, 200)
     await result.text()
   }
@@ -111,9 +121,19 @@ async function receivablesExportFlow(h, owner) {
   const customer = (await api('customer.create', {
     external_id: 'EXPORT-TEST', name: 'Sensitive customer label', billing_email: 'private-contact@example.test',
   })).id
-  const makeInvoice = async (date, issue = true) => {
-    const { charge } = await api('charge.add', { customer, amount: '120.00', description: 'Sensitive invoice line', effective_date: date })
-    const { id } = await api('invoice.manual', { customer, charges: [charge], service_date: date })
+  const subsidiary = (await api('customer.create', {
+    external_id: 'EXPORT-SUB', name: 'Sensitive subsidiary customer', billing_email: 'private-subsidiary@example.test',
+  })).id
+  const revision = async () => (await api('business')).revision
+  const entity = (await api('entity.create', {
+    revision: await revision(), legal_name: 'Sensitive subsidiary issuer', address: '1 Sensitive Street',
+    ein: '12-3456789', invoice_prefix: 'SUB', invoice_number_width: 4, payment_terms_days: 30,
+    processor_account_ref: 'synthetic-processor', ledger_company_ref: 'synthetic-ledger', tax_registration: 'synthetic-tax',
+  })).id
+  await api('customer.entity', { revision: await revision(), customer: subsidiary, entity, confirm: true })
+  const makeInvoice = async (date, { issue = true, billedCustomer = customer } = {}) => {
+    const { charge } = await api('charge.add', { customer: billedCustomer, amount: '120.00', description: 'Sensitive invoice line', effective_date: date })
+    const { id } = await api('invoice.manual', { customer: billedCustomer, charges: [charge], service_date: date })
     if (issue) {
       await api('invoice.approve', { invoice: id, acknowledge: true })
       await api('invoice.finalise', { invoice: id, issue_date: date })
@@ -124,9 +144,9 @@ async function receivablesExportFlow(h, owner) {
   await makeInvoice('2026-07-01')
   await makeInvoice('2026-08-01')
   await makeInvoice('2026-09-01')
-  await makeInvoice('2026-09-30')
+  const subsidiaryInvoice = await makeInvoice('2026-09-30', { billedCustomer: subsidiary })
   const writtenOff = await makeInvoice('2026-05-01')
-  const draft = await makeInvoice('2026-09-30', false)
+  const draft = await makeInvoice('2026-09-30', { issue: false })
   const payment = (amount, reference) => api('payment.record', {
     customer, amount, reference, received_on: '2026-10-04', method: 'bank_transfer', evidence: 'Sensitive bank evidence',
   })
@@ -137,6 +157,8 @@ async function receivablesExportFlow(h, owner) {
   const off = await api('writeoff.issue', { invoice: writtenOff, amount: '120.00', reason: 'Sensitive write-off reason' })
   const recovery = await payment('24.00', 'TEST-RECOVERY')
   await api('writeoff.recover', { write_off: off.writeOff, payment: recovery.payment, amount: '24.00' })
+  await api('balance.goodwill', { customer: subsidiary, amount: '5.00', reason: 'Sensitive goodwill reason' })
+  await api('balance.apply', { invoice: subsidiaryInvoice })
 
   await tick('2026-10-05T06:00:00Z') // Still October 4 in Los Angeles.
   await tick('2026-10-05T14:00:00Z', '* * * * *')
@@ -154,17 +176,24 @@ async function receivablesExportFlow(h, owner) {
   assert.equal(payload.captured_at, Date.parse(due))
   assert.equal(payload.invoices.length, 6)
   assert.ok(!payload.invoices.some(row => row.id === draft))
+  assert.deepEqual(payload.invoices.find(row => row.id === subsidiaryInvoice), {
+    id: subsidiaryInvoice, number: 'SUB-0001', customer_id: subsidiary, billing_entity_id: entity,
+    issue_date: '2026-09-30', due_date: '2026-10-30', currency: 'USD', total_cents: 12000, tax_cents: 0,
+  })
+  assert.ok(payload.invoices.filter(row => row.id !== subsidiaryInvoice).every(row => row.billing_entity_id === null))
   assert.equal(payload.credits[0].applied_cents, 1200)
   assert.deepEqual(payload.allocations.map(row => row.amount_cents).sort(), [2000, 2400])
   assert.equal(payload.write_offs[0].amount_cents, 12000)
   assert.equal(payload.write_off_recoveries[0].amount_cents, 2400)
-  assert.ok(!/Sensitive|private-contact|TEST-ALLOCATED/.test(stored.body.toString()))
+  assert.equal(payload.goodwill_credit_applications[0].amount_cents, 500)
+  assert.ok(!/Sensitive|private-contact|TEST-ALLOCATED|synthetic-processor|synthetic-ledger/.test(stored.body.toString()))
+  await h.assertStorageExcludes([accessKeyId, secretAccessKey])
 
   const aged = age(payload)
   assert.deepEqual(aged[overdue], { balance: 8800, band: '90+' })
   assert.equal(aged[writtenOff], undefined)
   const total = rows => rows.reduce((sum, row) => sum + row.balance, 0)
-  assert.equal(total(Object.values(aged)), 56_800)
+  assert.equal(total(Object.values(aged)), 56_300)
   const report = await api('reports/ar')
   assert.equal(report.period, payload.as_of)
   assert.equal(report.totalCents, total(Object.values(aged)))
@@ -193,6 +222,17 @@ async function receivablesExportFlow(h, owner) {
   assert.deepEqual([history[0].status, history[0].attempts, history[0].as_of, history[0].object_key],
     ['published', 2, payload.as_of, 'finance/nectar-receivables/v1/2026-09.json'])
   assert.match(await h.page(settingsPath, people.finance), /2026-09[\s\S]*2026-10-05[\s\S]*Published/)
+  const audit = await api('audit')
+  const scheduleEvent = audit.find(row => row.action === save)
+  assert.equal(scheduleEvent.actor, 'finance@receivables.example.test')
+  const publishEvents = audit.filter(row => row.action === 'receivables.export.publish').reverse()
+  assert.deepEqual(publishEvents.map(row => [row.actor, row.subject, JSON.parse(row.detail).attempt]),
+    [1, 2].map(attempt => ['system:receivables-export', payload.run_id, attempt]))
+  const policy = JSON.parse(publishEvents[0].detail)
+  assert.deepEqual(JSON.parse(publishEvents[1].detail), { ...policy, attempt: 2 })
+  assert.deepEqual(JSON.parse(scheduleEvent.detail), { ...enabled, revision: policy.scheduleRevision })
+  assert.equal(policy.period, payload.period)
+  assert.match(policy.scheduleRevision, /^[0-9a-f-]{36}$/)
 
   // A foreign object with the right key is never classified as our snapshot.
   const foreign = { body: Buffer.from('{}'), metadata: {} }
@@ -212,18 +252,82 @@ async function receivablesExportFlow(h, owner) {
   assert.deepEqual([nextRun.period, nextRun.status, nextRun.attempts, nextRun.as_of],
     ['2026-11', 'published', 1, '2026-12-05'])
   assert.ok(objects.has('/test-ar/finance/nectar-receivables/v1/2026-11.json'))
+
+  // Refused audit storage must stop the upload before it leaves Nectar.
+  const interrupted = '2027-01-28T14:00:00Z'
+  await h.advanceClock(interrupted)
+  const interruptedKey = '/test-ar/finance/nectar-receivables/v1/2026-12.json'
+  await h.rejectAudit('receivables.export.publish')
+  try {
+    await tick(interrupted)
+    assert.equal((await view()).runs[0].status, 'failed')
+    assert.ok(!objects.has(interruptedKey))
+  } finally { await h.rejectAudit() }
+
+  // Stop workerd after the emulator accepts a PUT but before it replies.
+  const entered = new Promise(resolve => { holdUpload = { entered: resolve } })
+  let release
+  holdUpload.release = new Promise(resolve => { release = resolve })
+  const pending = scheduled(interrupted).then(response => response.status, () => 0)
+  try {
+    await Promise.race([entered, pending.then(() => assert.fail('Scheduled tick ended before its PUT'))])
+    assert.equal((await view()).runs[0].status, 'running')
+    await h.restart('2027-02-01T14:00:00Z')
+  } finally {
+    release()
+    holdUpload = undefined
+  }
+  await pending
+  await api(save, { enabled: false, day: 5 })
+  await tick('2027-02-01T14:00:00Z')
+  const expired = (await view()).runs[0]
+  assert.deepEqual([expired.period, expired.status, expired.attempts, expired.error_code],
+    ['2026-12', 'failed', 2, 'export_interrupted'])
+  assert.match(await h.page(settingsPath, people.finance), /Interrupted · Publication unconfirmed/)
+  assert.ok(objects.has(interruptedKey))
   console.log('RPT-004 scheduled S3 export, retries, visible outcomes and independent native AR aging passed')
+}
+
+async function separateInstallationFlow(h, owner) {
+  const api = (name, body, status) => h.api(name, owner, body, status)
+  const view = () => api('receivables-export')
+  const schedule = { enabled: true, day: 5 }
+  assert.deepEqual(await view(), { configured: false, schedule: { enabled: false, day: 1 }, runs: [] })
+  assert.equal((await api('receivables.export.schedule', schedule, 409)).error, 'receivables_bucket_not_configured')
+
+  const retainedKey = '/test-ar/finance/nectar-receivables/v1/2026-09.json'
+  const original = objects.get(retainedKey)
+  assert.ok(original)
+  const date = '2026-10-05T14:00:00Z'
+  h.vars.NECTAR_RECEIVABLES_S3 = bucketSettings('finance')
+  await h.restart(date)
+  await api('receivables.export.schedule', schedule)
+  const tick = await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(date)}&cron=${encodeURIComponent('0 14 * * *')}`)
+  assert.equal(tick.status, 200)
+  const history = (await view()).runs
+  assert.deepEqual(history.map(row => [row.status, row.error_code, row.as_of]), [['failed', 'bucket_object_conflict', null]])
+  assert.equal(objects.get(retainedKey), original)
+  assert.deepEqual((await api('invoices')).data, [])
+  console.log('RPT-004 separate installation refuses a missing destination and cannot confirm another installation’s object')
 }
 
 bucket.listen(0, '127.0.0.1')
 await once(bucket, 'listening')
 const bucketOrigin = `http://127.0.0.1:${bucket.address().port}`
+const bucketSettings = prefix =>
+  JSON.stringify({ endpoint: bucketOrigin, bucket: 'test-ar', prefix, region, accessKeyId, secretAccessKey })
+const persistence = await mkdtemp(join(tmpdir(), 'nectar-receivables-'))
 try {
   const harnessOptions = () => ({
-    bucketOrigin, localTime: '2026-10-05T06:00:00Z',
-    settings: { NECTAR_RECEIVABLES_S3: JSON.stringify({ endpoint: bucketOrigin, bucket: 'test-ar', prefix: 'finance', region, accessKeyId, secretAccessKey }) },
+    bucketOrigin, persistence: join(persistence, 'original'), localTime: '2026-10-05T06:00:00Z',
+    settings: { NECTAR_RECEIVABLES_S3: bucketSettings('finance') },
   })
   await runIsolated('receivables-export', 'receivablesExportFlow', async () => ({ harnessOptions, receivablesExportFlow }))
+  await runIsolated('receivables-export', 'separateInstallationFlow', async () => ({
+    harnessOptions: () => ({ bucketOrigin, persistence: join(persistence, 'separate'), localTime: '2026-10-05T14:00:00Z' }),
+    separateInstallationFlow,
+  }))
 } finally {
   await new Promise((resolve, reject) => bucket.close(error => error ? reject(error) : resolve()))
+  await rm(persistence, { recursive: true, force: true })
 }
