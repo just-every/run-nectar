@@ -1,5 +1,6 @@
 import { normalizedSourceBody, saasBody } from './normalized'
 import { taxSourceReportPage, taxSourceDetailPage } from './tax-source-report'
+import { taxNexusPage } from './tax-nexus'
 import type { ReportCurrencyEvidence } from '../currency-report-translation'
 // The existing table/card language, with every total leading to its sources.
 import type { Bindings } from '../../auth.server'
@@ -22,11 +23,13 @@ const tabs = (search: string, actor: Actor) => { const params = new URLSearchPar
 const valuation = (value: ReportCurrencyEvidence) => value.reporting ? h`${cents(value.nativeAmountCents,value.nativeCurrency)}<br>${value.reporting.rate} USD / ${value.nativeCurrency} · ${value.reporting.rateDate}<br>${value.reporting.source}` : 'USD'
 
 export async function reportPage(env: Bindings, actor: Actor, metric: string, url: URL) {
+  if (metric === 'tax-nexus') return taxNexusPage(env, actor, url)
   if (metric === 'tax-sources') return taxSourceReportPage(env, actor, url)
   const r = await report(env, actor, metric, url)
   const normalized = metric === 'normalized-mrr' || metric === 'normalized-arr'
   const translated=r.entries.some(entry=>entry.reporting)
   return page(r.title, actor, h`${tabs(url.search, actor)}<h1>${r.title}</h1><p class="lede">${r.period}</p>
+    ${metric === 'tax' ? h`<p><a href="/app/reports/tax-nexus">Economic nexus</a></p>` : ''}
     ${can(actor,'export') ? h`<p><a href="/app/exports/reports/${metric}.csv${url.search}">Download CSV</a> · ${actor.kind==='member'?h`<a href="/app/report-schedule">Your monthly email schedule</a>`:''}</p>` : ''}
     <section class="card"><h2>Report basis</h2><p>${r.definition}</p>${translated?h`<p>Reporting currency: USD. Original transactions use their recorded daily source and rate, with one conversion per transaction.</p>`:''}
       ${!['ar','credit-balances'].includes(metric) ? h`<form method="get">${url.searchParams.has('customer')?hidden('customer',url.searchParams.get('customer')):''}<label>Month <input type="month" name="period" value="${r.period}" required></label>${r.filterOptions ? h`${select('Plan price','plan',r.filterOptions.plans,r.filters?.plan ?? '',{required:false,blank:'All plan prices'})}${canRead(actor,'customers')?select('Customer segment','segment',r.filterOptions.segments,r.filters?.segment ?? '',{required:false,blank:'All segments'}):''}${select('Billing entity','entity',r.filterOptions.entities,r.filters?.entity ?? '',{required:false,blank:'All entities'})}`:''}<button type="submit">Show month</button></form>` : ''}

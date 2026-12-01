@@ -1,5 +1,14 @@
 [
   {
+    "name": "taxNexusFlow",
+    "steps": [
+      [
+        "tax-nexus",
+        "taxNexusFlow"
+      ]
+    ]
+  },
+  {
     "name": "intervalsFlow",
     "steps": [
       [
