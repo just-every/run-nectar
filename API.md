@@ -991,15 +991,19 @@ The current interim notice commands are owner-only and require a fresh
 authenticator or passkey verification. No notice runs unattended.
 `GET /api/nectar/billing-notices` returns sender settings and delivery outcomes.
 
-- `billing.notice.configure`: `kind`, `sender` (`off`, `nectar` or `processor`), current `revision`, `language`, `confirm:true`; optional paired `subject` and `body` edit that language's template. Empty templates restore the translation defaults. Supported placeholders are `{invoice}`, `{merchant}`, `{amount}` and `{date}`; an edited body must retain every fact.
-- `billing.notice.prepare`: `kind`, `invoice`, `confirm:true`; optionally `event` selects a specific positive allocation for a receipt. Current send kinds are `payment_failed` and `payment_receipt`. The other four settings reserve their sender choices but their send doors remain unavailable.
+- `billing.notice.configure` takes `kind`, `sender` (`off`, `nectar` or `processor`), the current `revision`, and `confirm:true`. Specify `language` with paired `subject` and `body` to edit a template. Empty templates restore the translation defaults. Trial-ending templates use `{merchant}` and `{date}`. Invoice templates also use `{invoice}` and `{amount}`. An edited body must retain every fact. For `trial_ending`, omitting the language and template fields changes only the sender.
+- `billing.notice.prepare` takes `kind` and `confirm:true`. For `trial_ending`, pass the running trial's `subscription`. For `payment_failed` or `payment_receipt`, pass `invoice`. The optional receipt `event` selects a specific positive allocation.
 - `billing.notice.send`: the prepared `notice`, its `basis_hash` and a separate `confirm:true`.
 
 A notice is informational: it grants no payment authority. Sender settings,
 recipient, language, source or wording changes invalidate its frozen basis.
 A prepared event cannot be replaced, including after expiry, provider refusal
-or uncertainty. Acceptance records provider acceptance rather than mailbox
-delivery. A receipt records an allocation, without claiming settlement.
+or uncertainty. A trial event is identified by its subscription and end date.
+An extension invalidates the previous preview and allows preparation for the
+new end date. Owners can choose the sender, preview, and confirm on the
+subscription page. Local development captures confirmed trial emails in the
+development outbox. Acceptance records provider acceptance. A receipt records
+a payment allocation.
 
 
 ### Partial card payment on an issued invoice

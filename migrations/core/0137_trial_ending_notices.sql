@@ -31,7 +31,7 @@ CREATE TRIGGER nc_billing_notice_authority_generation_delete AFTER DELETE ON nc_
 -- Erasure removes local copies and fences a capture racing with the erasure.
 CREATE TRIGGER nc_trial_notice_outbox_claim BEFORE INSERT ON rer_mail_development_outbox
  WHEN json_extract(NEW.message,'$.deliveryId') GLOB 'trial-ending-notice-*'
- AND NOT EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=substr(json_extract(NEW.message,'$.deliveryId'),21)
+ AND NOT EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=substr(json_extract(NEW.message,'$.deliveryId'),length('trial-ending-notice-')+1)
    AND kind='trial_ending' AND status='sending')
  BEGIN SELECT RAISE(ABORT,'trial_notice_claim_required'); END;
 CREATE TRIGGER nc_trial_notice_outbox_delete AFTER DELETE ON nc_billing_notices WHEN OLD.kind='trial_ending'

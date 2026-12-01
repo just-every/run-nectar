@@ -460,6 +460,8 @@
   "portal.change.difference": "Différence au prorata",
   "portal.change.effective": "Date d’effet",
   "portal.change.previewReadOnly": "Cette estimation ne modifie pas votre abonnement et ne vous facture rien. Les demandes de réduction peuvent être envoyées séparément au marchand pour examen.",
+  "billing_notice.trial_ending.subject": "Votre période d’essai se termine le {date}",
+  "billing_notice.trial_ending.body": "Votre période d’essai avec {merchant} se termine le {date}.",
   "billing_notice.payment_receipt.subject": "Paiement enregistré pour la facture {invoice}",
   "billing_notice.payment_receipt.body": "{merchant} a enregistré un paiement de {amount} le {date} pour la facture {invoice}.",
   "billing_notice.payment_failed.subject": "Échec du paiement de la facture {invoice}",

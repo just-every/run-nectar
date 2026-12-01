@@ -3,7 +3,7 @@ import { operatorMail } from '../mail.server.mjs'
 import { createD1DevelopmentOutbox } from '../modules/mail/src/development/index.mjs'
 import { actorLabel, requireOwner, type Actor } from './actor'
 import { requireBusiness } from './business'
-import { today } from './dates'
+import { today, zonedStart } from './dates'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
@@ -52,6 +52,7 @@ export async function configureBillingNotice(env:Bindings,actor:Actor,input:Inpu
  const row=await noticeSetting(env,kind)
  const revision=input.integer('revision',{max:Number.MAX_SAFE_INTEGER})
  insist(revision===row.revision,'notice_settings_changed',409)
+ if(senderOnly && sender===row.sender)return {kind,sender,revision}
  const templates=JSON.parse(row.templates_json)
  if(language) {
   if(body)templates[language]={subject,body};else delete templates[language]
@@ -105,8 +106,10 @@ async function basis(env:Bindings,kind:string,id:string,eventKey?:string) {
  const source={kind,...('invoice' in event?{invoice:event.invoice,holdBasis:event.holdBasis}:{subscription:event.subscription}),
   key:event.key,customer:customer.id,revision:customer.revision,recipient:customer.billing_email,language:L.tag,
   sourceEvent:event.sourceEvent,amount:event.amount,date:event.date,settingsRevision:settings.revision,subject,body,from:env.MAIL_FROM??'',provider:env.MAIL_PROVIDER??'',
-  mailBinding:await fingerprint([env.MAIL_PROVIDER??'',env.MAIL_FROM??'',env.MAIL_API_KEY??''])}
- return {source,basis:canonical(source)}
+  mailBinding:await fingerprint([env.MAIL_PROVIDER??'',env.MAIL_FROM??'',env.MAIL_API_KEY??'',
+   ...(kind==='trial_ending'?[env.MAIL_RELAY_URL??'',env.MAIL_ACCOUNT_ID??'',env.RER_DEMO??'',env.AUTH_LOCAL??'']:[])])}
+ const endsAt='subscription' in event?zonedStart(event.date,event.sourceEvent.timezone):Infinity
+ return {source,basis:canonical(source),endsAt}
 }
 
 export async function trialNoticeView(env:Bindings,actor:Actor,subscription:Row) {
@@ -135,7 +138,7 @@ export async function prepareBillingNotice(env:Bindings,actor:Actor,input:Input)
  insist(input.flag('confirm'),'notice_confirmation_required')
  const idField=trial?'subscription':'invoice',sourceId=input.text(idField,{max:100})
  const current=await basis(env,kind,sourceId,input.text('event',{max:100,optional:true})||undefined)
- const s=current.source,id=newId(),at=clockInstant(env),expires= Math.min(at+STEP_UP_MS,factor.verifiedAt+STEP_UP_MS),hash=await fingerprint(current.basis)
+ const s=current.source,id=newId(),at=clockInstant(env),expires=Math.min(at+STEP_UP_MS,factor.verifiedAt+STEP_UP_MS,current.endsAt),hash=await fingerprint(current.basis)
  await commit(env,[...setupOwnerFence(env,actor),cadenceSourceGuard(env,seq),
   guard(env,'notice_already_prepared','NOT EXISTS(SELECT 1 FROM nc_billing_notices WHERE kind=? AND event_key=?)',kind,s.key),
   stmt(env,`INSERT INTO nc_billing_notices(id,kind,invoice_id,subscription_id,customer_id,event_key,recipient,language,amount_cents,basis_hash,status,prepared_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,'prepared',?,?)`,

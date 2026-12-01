@@ -14,6 +14,7 @@ try {
   const api = (path, body, status) => h.api(path, owner, body, status)
   await h.raw('/setup', { cookie: owner, form: new URLSearchParams({ confirm: 'yes' }) })
   await api('business.configure', { legal_name: 'Cedar Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'CD', payment_terms_days: 30 })
+  assert.equal((await api('billing.notice.configure', { kind, sender: 'nectar', revision: 0, confirm: true }, 403)).error, 'mfa_step_up_required')
   const factor = await api('mfa.totp.start', {})
   await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse(instant)) })
   const product = (await api('product.create', { code: 'trial-notice', name: 'Trial plan' })).id
@@ -72,6 +73,9 @@ try {
   const body = 'Tu período de prueba con Cedar Software Inc termina el 12 de noviembre de 2026.'
   assert.match(current.html, new RegExp(subject))
   assert.ok(current.html.includes(body))
+  const revision = (await setting()).revision
+  await saveSender(spanish.path, 'nectar')
+  assert.equal((await setting()).revision, revision, 'Saving the same sender leaves an open preview valid')
   await h.api('billing.notice.send', undefined, confirm(current), 401)
   const confirmed = await Promise.all([
     h.submit('billing.notice.send', owner, confirm(current), spanish.path),
@@ -99,6 +103,13 @@ try {
   assert.equal((await outbox()).length, 1, 'The other sender produces no Nectar email')
   assert.deepEqual(await api('recovery'), recovery, 'Trial notices leave financial recovery facts alone')
   assert.equal(h.mails.length, 0, 'Local mail never reaches an external transport')
+
+  const removal = await api('erasure.request', { customer: spanish.customer })
+  await api('erasure.verify', { request: removal.id, reason: 'Independently verified synthetic identity',
+    evidence: { filename: 'trial-identity.txt', base64: Buffer.from('Synthetic erasure evidence').toString('base64'), type: 'text/plain' } })
+  await api('erasure.approve', { request: removal.id, confirm: true })
+  assert.deepEqual(await outbox(), [], 'Customer erasure also removes the local copy of the message')
+  assert.ok((await api('billing-notices')).deliveries.every(row => row.customer_id !== spanish.customer))
   console.log('Trial-ending notices passed through subscription forms and local outbox')
 } finally {
   await h.close()
