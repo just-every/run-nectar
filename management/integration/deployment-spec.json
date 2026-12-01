@@ -936,6 +936,18 @@
       "name": "core-0150_ap_rejections.sql",
       "sha256": "dfb5423752dc5c2b3e397cf1d55255b9d560ede55bb7be8c41d53a5216c84a79",
       "sql": "-- Missing-PO evidence recorded by finance, separate from issued invoices.\nCREATE TABLE nc_ap_rejections (\n  id TEXT PRIMARY KEY NOT NULL,\n  invoice_id TEXT NOT NULL REFERENCES nc_invoices(id),\n  revision INTEGER NOT NULL,\n  contact_id TEXT NOT NULL REFERENCES nc_contacts(id),\n  reference TEXT NOT NULL,\n  recorded_at INTEGER NOT NULL,\n  UNIQUE (invoice_id, revision)\n);\n\nCREATE TRIGGER nc_privacy_generation_nc_ap_rejections_insert AFTER INSERT ON nc_ap_rejections\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_ap_rejections_update AFTER UPDATE ON nc_ap_rejections\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_ap_rejections_delete AFTER DELETE ON nc_ap_rejections\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0151_pricing_table.sql",
+      "sha256": "66299883f3b43abf2f724d38a045c12dba2e8b0e92e8f6ec9fea8823b203c245",
+      "sql": "-- Publication belongs to the live activation and is withdrawn with it.\nALTER TABLE nc_payment_link_activations\n  ADD COLUMN pricing_published INTEGER NOT NULL DEFAULT 0 CHECK(pricing_published IN (0,1));\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0152_pricing_publication_revision.sql",
+      "sha256": "e214f090050a422dced861925e369e2ae9ce038c3f230d576fdae86984912ee6",
+      "sql": "-- A publication change has its own revision so it cannot interrupt checkout.\nALTER TABLE nc_payment_link_activations ADD COLUMN pricing_revision TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

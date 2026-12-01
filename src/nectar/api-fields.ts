@@ -849,6 +849,11 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "link": "text",
     "revision": "text"
   },
+  "payment_link.pricing": {
+    "decision": "text",
+    "link": "text",
+    "revision": "text"
+  },
   "payment.ach_evidence.record": {
     "account_ref": "text",
     "confirm": "flag",

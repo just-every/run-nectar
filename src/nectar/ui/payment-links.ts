@@ -1,13 +1,20 @@
 import type { Bindings } from '../../auth.server'
 import { requireMember, type Actor } from '../actor'
+import { pricingTablePath } from '../pricing-table-http'
 import { form, h, hidden, type Html } from './html'
 import { paymentLinkPrices, readPaymentLinks } from '../payment-links'
 
 export async function paymentLinksScreen(env: Bindings, actor: Actor): Promise<Html> {
   requireMember(actor,'approve')
   const [prices,links]=await Promise.all([paymentLinkPrices(env),readPaymentLinks(env,actor)])
+  const pricingUrl = new URL(pricingTablePath, env.AUTH_ORIGIN).href
+  const embed = `<iframe src="${pricingUrl}" title="Pricing" width="100%" height="480" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>`
   return h`<header><h1>Payment links</h1><p>Share a test signup link. Stripe securely saves the customer's card; Nectar creates the subscription. Saving a card does not authorize any debit. Automatic trial collection needs its separate confirmation and approval.</p></header>
-    ${actor.role==='owner'?h`<section class="card"><h2>Create a signup link</h2><p>Simple USD monthly fixed and seat prices. Tax uses your reviewed business policy.</p>
+    ${actor.role==='owner'?h`<section class="card"><h2>Embeddable pricing table</h2>
+      <p>Publish the links you want to show. Paste this iframe into your site and adjust its height to fit your offers.</p>
+      <label>Embed code<textarea rows="3" readonly>${embed}</textarea></label>
+      <p><a href="${pricingUrl}">Preview pricing table</a></p>
+    </section><section class="card"><h2>Create a signup link</h2><p>Simple USD monthly fixed and seat prices. Tax uses your reviewed business policy.</p>
     ${form('payment_link.create','/app/payment-links',h`<label>Link name<input name="name" required maxlength="160"></label>
       ${Array.from({length:5},(_,index)=>h`<fieldset><legend>Plan item ${index+1}</legend><label>Monthly price<select name="price"${index===0?' required':''}><option value="">Choose a price</option>${prices.map(price=>h`<option value="${price.id}">${price.product_name} · ${price.nickname} · USD ${price.unit_amount} (${price.billing_timing??'arrears'})</option>`)}</select></label><label>Quantity<input name="quantity" type="number" min="1" max="1000000" value="1"></label></fieldset>`)}
       <fieldset><legend>Renewal terms</legend><label>Term length in months<input name="months" type="number" min="1" max="120" value="1" required></label><label>At term end<select name="auto_renew"><option value="true">Renew automatically</option><option value="false">End subscription</option></select></label><label>Notice days before renewal<input name="notice_days" type="number" min="1" max="365" value="7" required></label><label>Renewal uplift percent<input name="uplift_percent" value="0" required></label><label class="check"><input type="checkbox" name="confirm_single"> If no other owner or finance approver exists, I explicitly approve these renewal terms as sole approver.</label></fieldset><label>Trial days<input name="trial_days" type="number" min="0" max="365" value="14" required></label><label>Promotion code<input name="promotion_code" maxlength="40"></label><p>Use an existing code, or leave empty. Redemption follows the native coupon rules.</p><label>Maximum completed signups<input name="max_uses" type="number" min="1" max="1000000"></label><p>Leave empty for no limit. Pending processor outcomes reserve capacity.</p>
@@ -16,6 +23,8 @@ export async function paymentLinksScreen(env: Bindings, actor: Actor): Promise<H
       ${link.terms.kind==='subscription'?h`<ul>${link.terms.items.map(item=>h`<li>${item.description} · ${item.quantity} × USD ${item.unitAmount} · ${item.timing} · ${item.taxable?'Taxable':'Not taxable'}</li>`)}</ul>`:h`<p>${link.terms.oneTime?.description}</p>`}
       <p>Tax policy: ${link.terms.tax.jurisdiction} · ${link.terms.tax.mode} · ${link.terms.tax.rate}% · Total USD ${(link.terms.totalCents/100).toFixed(2)}. ${link.terms.promotion?h`Promotion ${link.terms.promotion.code}: ${link.terms.promotion.value} ${link.terms.promotion.kind} · ${link.terms.promotion.duration} ${link.terms.promotion.months??''}`:'No promotion.'}</p>
       <p>${link.terms.kind==='one_time'?'One-time payment':`${link.terms.trialDays} trial days · Full monthly price before promotion`} · Subtotal USD ${(link.terms.subtotalCents/100).toFixed(2)} · Tax USD ${(link.terms.taxCents/100).toFixed(2)}</p>
+      ${actor.role==='owner'&&link.status==='active'&&link.activated?h`<p>Pricing table · ${link.pricingPublished?'Published when available':'Unpublished'}</p>
+        ${form('payment_link.pricing','/app/payment-links',h`${hidden('link',link.id)}${hidden('revision',link.pricingRevision)}${hidden('decision',link.pricingPublished?'unpublish':'publish')}`,link.pricingPublished?'Unpublish from pricing table':'Publish to pricing table',{secondary:true})}`:''}
       ${link.approvalStatus==='pending'?form('payment_link.approve','/app/payment-links',h`${hidden('link',link.id)}${hidden('basis_hash',link.basis)}${hidden('decision','approved')}<p>Renewal: ${link.terms.renewal?.months} months · ${link.terms.renewal?.auto_renew?'Renews':'Ends'} · ${link.terms.renewal?.notice_days} notice days · ${link.terms.renewal?.uplift_percent}% uplift</p><label class="check"><input type="checkbox" name="confirm" required> Approve these exact prices, quantities, tax, trial and renewal terms.</label>${actor.id===link.preparedBy?h`<label class="check"><input type="checkbox" name="confirm_single"> I am the sole available approver and explicitly confirm.</label>`:''}`,'Approve link policy',{secondary:true}):''}
       ${actor.role==='owner'&&link.approvalStatus==='approved'?(link.status==='active'&&link.activated?form('payment_link.deactivate','/app/payment-links',h`${hidden('link',link.id)}${hidden('revision',link.revision)}`,'Deactivate',{secondary:true}):form('payment_link.activate','/app/payment-links',h`${hidden('link',link.id)}${hidden('revision',link.revision)}<label class="check"><input type="checkbox" name="confirm" required> Authorize these retained terms with a fresh sign-in factor</label>`,'Activate')):''}</section>`)}`
 }

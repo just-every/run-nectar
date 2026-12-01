@@ -5,13 +5,15 @@ import { Input } from './input'
 import { customerText, languages } from './locale'
 import { portalHeaders, portalPage } from './portal-page'
 import { h, hidden } from './ui/html'
-import { linkTerms, requireActivePaymentLink } from './payment-links'
+import { linkTerms, paymentLinkHasCapacity, requireActivePaymentLink } from './payment-links'
 import { attemptCookie, beginPaymentLink, newPaymentLinkToken, paymentLinkAttempt, paymentLinkAttemptView, paymentLinkOffer } from './payment-links-state'
 import { createPaymentLinkCustomer, operatePaymentLink } from './payment-links-provider'
+import { pricingTablePath, pricingTableResponse } from './pricing-table-http'
 
 export async function paymentLinksResponse(request: Request, env: Bindings): Promise<Response|null> {
   const url=new URL(request.url)
   if(!url.pathname.startsWith('/pay-links/'))return null
+  if(url.pathname===pricingTablePath)return pricingTableResponse(request,env,url)
   const headers:Record<string,string>={...portalHeaders,'referrer-policy':'strict-origin',
     'content-security-policy':"default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none'; base-uri 'none'"}
   let language: string|null=null
@@ -74,7 +76,7 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
     if(match[2])throw new NectarError('not_found',404)
     language=url.searchParams.get('language')??'en'
     const offer=await paymentLinkOffer(env,link,language),L=customerText(offer.language),oneTime=offer.terms.kind==='one_time'
-    if(link.max_uses!==null&&link.used_count+link.reserved_count>=link.max_uses)throw new NectarError('payment_link_exhausted',409)
+    if(!paymentLinkHasCapacity(link))throw new NectarError('payment_link_exhausted',409)
     const attemptToken=newPaymentLinkToken()
     if(json)return Response.json({id:link.id,name:link.name,terms:offer.terms,start:offer.start,trialEnd:offer.trialEnd,language:offer.language,offerHash:offer.hash,attemptToken},{headers})
     const response=portalPage(L.t('paymentLink.heading'),h`<header><h1>${link.name}</h1><p>${offer.terms.merchant}</p></header>

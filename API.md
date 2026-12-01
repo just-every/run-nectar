@@ -873,10 +873,26 @@ in provider setup mode; a one-time payment link uses the existing test-payment
 flow. Portal issuance requires the existing fresh owner session and approved
 host, and returns a short-lived private capability that must not be logged.
 
-This repository slice does not complete DEV-003. The other six language SDKs
-and samples, embedded components and live-catalog test purchase, and the unchanged
-metering journey across the full MOVE-010 relay and adoption boundary remain
-required. Current wrappers preserve those existing API and provider boundaries.
+### Embeddable pricing table
+
+Owners can publish and unpublish offers on **Payment links**, which supplies
+the iframe for a merchant site. `GET /pay-links/pricing` serves the installation's
+published offers without a session. It quotes the full price including reviewed
+tax before any promotion. Checkout opens in a separate tab and uses the selected
+payment link. The optional `language` query parameter selects `en` or `es-US`.
+
+The owner JSON action `payment_link.pricing` takes `link`, `revision` and
+`decision` (`publish` or `unpublish`). Pass the link's `pricingRevision` from
+`GET /api/nectar/payment-links`. Each successful change returns a new
+`revision`. Publication requires a fresh factor and a usable payment link.
+The table omits links with retired prices, changed terms, invalid trial dates
+or no remaining capacity. Deactivation withdraws publication. Archives keep
+link configuration and exclude the live activation with its publication. After
+restore, an owner activates the link and publishes it again.
+
+DEV-003 still requires the other six language SDKs and samples, embedded
+checkout and portal components, a Stripe test-mode purchase, and the unchanged
+metering journey across the full MOVE-010 relay and adoption boundary.
 
 
 ### Normalized subscription analytics

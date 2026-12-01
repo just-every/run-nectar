@@ -62,7 +62,7 @@ try {
       const before=await h.api('payment-links',owner)
       await operator.goto(`${h.origin}/app/payment-links`)
       if(action==='payment_link.deactivate') {
-        const form=operator.locator('form').filter({has:operator.locator(`input[name=link][value="${payload.link}"]`)})
+        const form=operator.locator('form[action="/app/do/payment_link.deactivate"]').filter({has:operator.locator(`input[name=link][value="${payload.link}"]`)})
         const response=operator.waitForResponse(value=>value.url().endsWith('/app/do/payment_link.deactivate')&&value.request().method()==='POST')
         await form.getByRole('button').click();assert.equal((await response).status(),303)
         await operator.waitForURL('**/app/payment-links**');return {id:payload.link}

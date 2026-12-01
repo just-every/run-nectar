@@ -2,16 +2,13 @@ import type { Bindings } from '../auth.server'
 import { canRead, type Actor } from './actor'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
-import { addDays,addMonthsClamped, today } from './dates'
 import { customerText, languageInput } from './locale'
-import { activeLinkGuard, currentLinkTerms, linkOwnerGuard, linkTermsGuards, type LinkTerms } from './payment-links'
+import { activeLinkGuard, currentLinkTerms, linkOwnerGuard, linkTermsGuards, paymentLinkCheckoutDates, type LinkTerms } from './payment-links'
 import type { Input } from './input'
 
 export async function paymentLinkOffer(env: Bindings, link: Row, language: string) {
-  const terms=await currentLinkTerms(env,link),L=customerText(languageInput(language)),start=today(terms.timezone,clockInstant(env))
-  const trialEnd=terms.trialDays?addDays(start,terms.trialDays):null
-  const termEnd=terms.renewal?addMonthsClamped(start,terms.renewal.months):null
-  insist(!trialEnd||!!termEnd&&trialEnd<termEnd,'invalid_trial_end',409)
+  const terms=await currentLinkTerms(env,link),L=customerText(languageInput(language))
+  const {start,trialEnd,termEnd}=paymentLinkCheckoutDates(terms,clockInstant(env))
   const oneTime=terms.kind==='one_time'
   const wording={merchant:terms.merchant,kind:terms.kind,oneTime:terms.oneTime,terms:L.t(oneTime?'paymentLink.oneTime.terms':'paymentLink.terms'),save:L.t(oneTime?'paymentLink.oneTime.pay':'paymentLink.save'),default:L.t('paymentLink.default'),
     noDebit:L.t(oneTime?'paymentLink.oneTime.noRecurring':'paymentLink.noDebit'),currency:terms.currency,monthlyTotal:terms.totalCents,start,trialEnd,
