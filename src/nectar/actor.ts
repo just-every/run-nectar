@@ -72,6 +72,8 @@ export interface Actor {
 }
 
 export const can = (actor: Actor, capability: Capability) => actor.capabilities.has(capability)
+export const canReviewDisputes = (actor: Actor) => actor.kind === 'member'
+  && (actor.role === 'owner' || actor.role === 'finance') && can(actor, 'receivables')
 
 /** Full `read` reads every family; a scoped role reads only the families it holds. */
 export const canRead = (actor: Actor, family: RecordFamily) => can(actor, 'read') || can(actor, `read.${family}`)

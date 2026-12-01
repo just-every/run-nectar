@@ -8,6 +8,8 @@ import { all, insist, one, parseJson, type Row } from './core'
 import { BALANCE_SQL, GOODWILL_APPLIED_SQL } from './receivables'
 import type { CustomerSession } from './portal-session'
 
+export const PORTAL_INVOICE_VISIBLE = "i.customer_id=? AND i.status='issued' AND NOT EXISTS(SELECT 1 FROM nc_hierarchy_sources hs WHERE hs.invoice_id=i.id)"
+
 export async function portalData(env: Bindings, session: CustomerSession, invoiceId?: string) {
   const customer = await one(env, 'SELECT name,language,currency FROM nc_customers WHERE id=? AND erased_at IS NULL', session.customer)
   insist(customer, 'invalid_customer_session', 401)
@@ -16,7 +18,7 @@ export async function portalData(env: Bindings, session: CustomerSession, invoic
   const invoices = await all(env, `SELECT i.id,i.number,i.currency,i.issue_date,i.due_date,i.subtotal_cents,i.tax_cents,i.total_cents,i.transfer_instructions_json,${BALANCE_SQL} AS balance_cents,
     COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id=i.id),0) + COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0) + ${GOODWILL_APPLIED_SQL} AS credited_cents,
     COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0) AS paid_cents
-    FROM nc_invoices i WHERE i.customer_id=? AND i.status='issued' AND NOT EXISTS(SELECT 1 FROM nc_hierarchy_sources hs WHERE hs.invoice_id=i.id) ${invoiceId ? 'AND i.id=?' : ''} ORDER BY i.issue_date DESC,i.number DESC`, session.customer, ...(invoiceId ? [invoiceId] : []))
+    FROM nc_invoices i WHERE ${PORTAL_INVOICE_VISIBLE} ${invoiceId ? 'AND i.id=?' : ''} ORDER BY i.issue_date DESC,i.number DESC`, session.customer, ...(invoiceId ? [invoiceId] : []))
   if (invoiceId) insist(invoices.length === 1, 'not_found', 404)
   const calculation=invoiceId?(await one(env,'SELECT calculation_json FROM nc_invoices WHERE id=?',invoiceId))!.calculation_json:'{}'
   const content=invoiceId?customerInvoiceContent(calculation):null

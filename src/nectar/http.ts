@@ -139,5 +139,5 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
 function redirect(env: Bindings, target: string, key: 'notice' | 'error', value: string) {
   const location = new URL(target, env.AUTH_ORIGIN)
   location.searchParams.set(key, value)
-  return new Response(null, { status: 303, headers: { location: location.pathname + location.search, 'cache-control': 'no-store' } })
+  return new Response(null, { status: 303, headers: { location: location.pathname + location.search + location.hash, 'cache-control': 'no-store' } })
 }

@@ -219,6 +219,15 @@
     ]
   },
   {
+    "name": "portalDisputesFlow",
+    "steps": [
+      [
+        "portal-disputes",
+        "portalDisputesFlow"
+      ]
+    ]
+  },
+  {
     "name": "cadencesFlow",
     "steps": [
       [

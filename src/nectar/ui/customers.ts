@@ -3,6 +3,7 @@ import { customerPaymentMethodsSection } from './customer-payment-methods'
 import { customerChildRecordsSection } from './customer-child-records'
 import { money } from '../decimal'
 import { customerBillingRecordSection } from './customer-billing-record'
+import { disputeHref } from '../invoice-dispute-records'
 import { planChangeSection } from './plan-changes'
 import { balanceSection } from './balance'
 import { clockInstant } from '../clock'
@@ -20,7 +21,7 @@ import { renewalSection } from './renewals'
 import type { Bindings } from '../../auth.server'
 import { metadataLink } from './metadata'
 import { canRead, can, type Actor } from '../actor'
-import { all } from '../core'
+import { all, type Row } from '../core'
 import { customers } from '../customers'
 import { languages } from '../locale'
 import { addDays, formatDate, formatPeriod } from '../dates'
@@ -87,6 +88,12 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
       ${table(['Subscription', 'Period', 'State', 'Subtotal$', 'Tax$', 'Total$', 'Review'], c.upcoming.map((row: any) => [h`<a href="${row.sourcePath}">${row.externalId || `Subscription from ${formatDate(row.startDate)}`}</a>`, formatPeriod(row.period.start, row.period.end), tag(row.state === 'unavailable' ? 'Unavailable' : row.state === 'issued' ? 'Issued' : row.state === 'shadow' ? 'Shadow' : 'Preview'), row.subtotalCents === null ? '—' : cents(row.subtotalCents), row.taxCents === null ? '—' : cents(row.taxCents), row.totalCents === null ? '—' : cents(row.totalCents), row.reason === 'previous_biller_period' ? 'Previous biller owns this period.' : row.reason === 'subscription_not_in_period' ? 'Outside service dates.' : row.exceptions.map((e: any) => e.message).join(' · ') || 'No calculation exceptions.']), { empty: 'No subscriptions to preview.' })}
     </section>` : ''}
     ${await customerPaymentMethodsSection(env,actor,c)}${await achPaymentEvidenceSection(env,actor,c)}${customerBillingRecordSection(c,actor)}${customerChildRecordsSection(c,actor)}${newSubscription}
+    ${c.billingRecord.invoiceDisputes?.length ? h`<section class="card"><h2>Customer invoice disputes</h2>
+      ${table(['Invoice','Line','Amount','Status'],c.billingRecord.invoiceDisputes.map((dispute: Row) => [
+        h`<a href="${disputeHref(dispute.invoice_id,dispute.id)}">${dispute.invoice_number}</a>`,
+        dispute.description,money(dispute.amount_cents,dispute.currency),
+        dispute.status === 'pending' ? 'Awaiting finance review' : dispute.status === 'held' ? 'Amount on hold' : 'Resolved',
+      ]))}</section>` : ''}
     ${await notesSection(env,actor,c.id,'customer',c.id,`/app/customers/${c.id}#notes`)}
     ${certificateSection(c, actor)}
     ${chargeSection(c, named, actor, today)}

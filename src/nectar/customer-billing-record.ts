@@ -9,6 +9,7 @@ import { readPaymentReceipts } from './payment-receipts'
 import { readAchPaymentEvidence } from './ach-payment-evidence'
 import { readCustomerPaymentMethods } from './customer-payment-methods'
 import { customerSubscriptionHistory,customerWriteOffHistory } from './customer-record-history'
+import { invoiceDisputeRecords } from './invoice-dispute-records'
 // CUS-001 composition of existing financial sources. Only closed projections
 // cross this boundary: processor proof, approval narratives and audit detail do not.
 import type { Bindings } from '../auth.server'
@@ -71,7 +72,7 @@ export async function customerBillingRecord(env: Bindings, actor: Actor, custome
   requireRead(actor, 'customers')
   const row = await one(env, 'SELECT id,erased_at FROM nc_customers WHERE id=?', customer)
   insist(row, 'customer_not_found', 404)
-  const empty = { processorPayments: null, paymentMethods: null, prepaid: null, refunds: null, creditBalance: null, subscriptionHistory:null,writeOffs:null,savedPaymentMethods:null,achPaymentEvidence:null,receipts:null,hostedSetups:null,cardLifecycle:null,cardExpiryNotices:null,auditEvents: [] }
+  const empty = { processorPayments: null, paymentMethods: null, prepaid: null, refunds: null, invoiceDisputes: null, creditBalance: null, subscriptionHistory:null,writeOffs:null,savedPaymentMethods:null,achPaymentEvidence:null,receipts:null,hostedSetups:null,cardLifecycle:null,cardExpiryNotices:null,auditEvents: [] }
   // Do not parse retained processor or narrative bytes after erasure.
   if (row.erased_at || await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id=?', customer)) return empty
   const invoices = canRead(actor, 'invoices'), payments = invoices && canRead(actor, 'payments'), subscriptions = canRead(actor, 'subscriptions')
@@ -95,5 +96,6 @@ export async function customerBillingRecord(env: Bindings, actor: Actor, custome
   return { processorEvents:payments&&invoices?await processorEvents(env,actor,customer):null,processorPayments, paymentMethods: processorPayments?.filter(payment => payment.card).map(payment => ({
     collection: payment.id, invoice: payment.invoice, card: payment.card, verifiedAt: payment.verifiedAt })) ?? null,
     prepaid, refunds: refunds?.flat().filter(refund => refund.customer === customer).map(typedRefund) ?? null,
+    invoiceDisputes: invoices ? await invoiceDisputeRecords(env,'customer',customer) : null,
     cardExpiryNotices:payments&&invoices?await readCardExpiryNotices(env,actor,customer):null,cardLifecycle:payments&&invoices?await readCardLifecycle(env,actor,customer):null,creditBalance, auditEvents,subscriptionHistory,writeOffs,savedPaymentMethods,achPaymentEvidence,receipts,hostedSetups,paymentLinks:await customerPaymentLinks(env,actor,customer),automaticCollections:payments&&invoices?(await automaticCollections(env,actor,customer)).map(({id,invoice,status,amountCents,method,paymentIntentRef,payment,settledAt,quote,recoveries})=>({id,invoice,status,amountCents,method,paymentIntentRef,payment,settledAt,recoveries,summary:quote.method.summary})):null }
 }

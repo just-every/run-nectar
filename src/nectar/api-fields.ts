@@ -177,6 +177,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "line": "text",
     "reason": "text"
   },
+  "cadence.dispute.hold": {
+    "dispute": "text"
+  },
   "cadence.enroll": {
     "invoice": "text",
     "segment": "text",
@@ -788,6 +791,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "notification.preferences": {
     "*": "has",
     "billrun_exceptions": "has",
+    "disputes": "has",
     "mentions": "has",
     "payment_mismatch": "has",
     "proposals": "has",

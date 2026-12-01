@@ -330,6 +330,15 @@
         "node tests/nectar/feature-journey.mjs close-tieout closeTieoutFlow",
         "node tests/nectar/processor-events.mjs"
       ]
+    },
+    {
+      "name": "feat4-nectar-3",
+      "browser": true,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs portalDisputesFlow",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/portal-disputes-archive.mjs"
+      ]
     }
   ]
 }

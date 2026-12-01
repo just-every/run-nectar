@@ -1,8 +1,9 @@
 import type { Bindings } from '../../auth.server'
-import { can, type Actor } from '../actor'
+import { can, canReviewDisputes, type Actor } from '../actor'
 import { cadenceReport } from '../cadence-actions'
 import type { Row } from '../core'
 import { money, plainMoney } from '../decimal'
+import { disputeHref } from '../invoice-dispute-records'
 import { area, check, details, field, form, h, hidden, page, select, table } from './html'
 
 const outcome: Record<string, string> = { awaiting_approval: 'Needs human approval', pending: 'Approved; awaiting send', sending: 'Send claimed; outcome not recorded',
@@ -13,9 +14,13 @@ const stageLabel = (stage: number) => stage < 0 ? `${-stage} days before due` : 
 export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
   const report = await cadenceReport(env, actor)
   const worker = actor.kind === 'member' && can(actor, 'receivables')
+  const disputeReviewer = canReviewDisputes(actor)
   const approver = actor.kind === 'member' && can(actor, 'approve')
   const invoice = report.invoices.find(row => row.id === url.searchParams.get('invoice')) ?? report.invoices[0]
   const target = invoice ? `/app/cadences?invoice=${invoice.id}` : '/app/cadences'
+  const invoiceMoney = (amount: number) => money(amount, invoice?.currency)
+  const reviewTarget = (row: Row) => `/app/cadences?invoice=${row.invoice_id}#dispute-${row.id}`
+  const resolve = (row: Row, customerFacing: boolean) => form('cadence.resolve', reviewTarget(row), h`${hidden('dispute', row.id)}${field(customerFacing ? 'Outcome shown to the customer' : 'Resolution evidence', 'outcome')}`, 'Resolve dispute')
   const rules = report.policy.rules.length ? [...report.policy.rules, { segment: '', minimum_cents: 0, subject: '', body: '' }] : [
     { segment: 'standard', minimum_cents: 0, subject: 'Payment reminder: {invoice}', body: 'Please arrange payment of {balance} to {business}.' },
     { segment: '', minimum_cents: 0, subject: '', body: '' },
@@ -26,9 +31,9 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
     ${ruleTable(request.payload.rules)}${request.status === 'pending' && approver ? h`${form('cadence.policy.decide', target, h`${hidden('request', request.id)}${hidden('decision', 'approved')}${request.singleAllowed ? check('I confirm this exact policy as the only available approver', 'confirm_single') : ''}`, 'Approve exact policy')}
       ${form('cadence.policy.decide', target, h`${hidden('request', request.id)}${hidden('decision', 'rejected')}`, 'Reject policy', { secondary: true })}` : ''}</section>`)
   const chosen = invoice ? h`<section class="card"><h2>Invoice ${invoice.number}</h2><p>${invoice.customer_name} · Due ${invoice.due_date}</p>
-    <p><strong>Collectible now: ${money(invoice.collectibleCents)}</strong> · Invoice balance: ${money(invoice.balanceCents)} · Disputed: ${money(invoice.disputedCents)}</p>
+    <p><strong>Collectible now: ${invoiceMoney(invoice.collectibleCents)}</strong> · Invoice balance: ${invoiceMoney(invoice.balanceCents)} · Disputed: ${invoiceMoney(invoice.disputedCents)}</p>
     <p>${invoice.hold === 'paid' ? 'Paid: collection stopped.' : invoice.hold === 'written_off' ? 'Written off as bad debt: collection stopped.' : invoice.hold === 'promise' ? `Promise hold through ${invoice.promisedThrough}, inclusive.` : invoice.hold === 'disputed' ? 'Collection paused: the remaining amount is disputed.' : 'No current collection hold.'}</p>
-    ${details({ 'Invoice balance': money(invoice.balanceCents), 'Disputed amount': money(invoice.disputedCents), 'Collectible amount': money(invoice.collectibleCents), 'Promise through': invoice.promisedThrough ?? 'None', 'Collection hold': invoice.hold ?? 'None', Segment: invoice.segment ?? 'Not enrolled' })}
+    ${details({ 'Invoice balance': invoiceMoney(invoice.balanceCents), 'Disputed amount': invoiceMoney(invoice.disputedCents), 'Collectible amount': invoiceMoney(invoice.collectibleCents), 'Promise through': invoice.promisedThrough ?? 'None', 'Collection hold': invoice.hold ?? 'None', Segment: invoice.segment ?? 'Not enrolled' })}
     <p><a href="/app/invoices/${invoice.id}">Open invoice and recorded payments</a></p>
     ${worker && !invoice.segment ? form('cadence.enroll', target, h`${hidden('invoice', invoice.id)}${field('Customer segment', 'segment', { value: 'standard' })}${field('Recorded transfer terms', 'transfer_terms', { hint: 'Record the customer’s agreed transfer terms. This does not verify a bank account or payment.' })}`, 'Enroll invoice') : ''}
     ${worker && invoice.balanceCents > 0 ? h`<h3>Promise to pay</h3><p>Reminders pause through this date in the business timezone and resume the following day.</p>
@@ -53,8 +58,12 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
       ${rules.map((rule, index) => h`<fieldset><legend>Rule ${index + 1}</legend>${field('Segment', 'rule_segment', { value: rule.segment, required: false })}${field('Minimum collectible balance ($)', 'rule_minimum', { value: plainMoney(rule.minimum_cents), required: false })}${field('Subject', 'rule_subject', { value: rule.subject, required: false })}${area('Reminder wording', 'rule_body', rule.body, false)}</fieldset>`)}`, 'Prepare exact policy')}
     </section>` : ''}${policyRequests}
     <section class="card"><h2>Choose an invoice</h2>${report.invoices.length ? h`<form method="get" action="/app/cadences">${select('Issued invoice', 'invoice', report.invoices.map(row => ({ value: row.id, label: `${row.number} · ${row.customer_name}` })), invoice?.id)}<button type="submit">Open collection record</button></form>` : h`<p>No issued invoices yet.</p>`}</section>${chosen}
-    <section class="card"><h2>Dispute history</h2>${table(['Invoice', 'Disputed', 'Reason', 'Outcome'], report.disputes.map(row => [h`<a href="/app/invoices/${row.invoice_id}">Open invoice</a>`, money(row.amount_cents), row.reason,
-      row.resolved_at ? row.outcome : worker ? form('cadence.resolve', target, h`${hidden('dispute', row.id)}${field('Resolution evidence', 'outcome')}`, 'Resolve dispute') : 'Open']))}</section>
+    ${report.disputeRequests.length ? h`<section class="card"><h2>Customer disputes awaiting review</h2>${report.disputeRequests.map(row => h`<article id="dispute-${row.id}">
+      <h3><a href="${disputeHref(row.invoice_id,row.id)}">${row.invoice_number} · ${row.customer_name}</a></h3>
+      <p>${row.line_description} · ${money(row.amount_cents,row.currency)}</p><p>${row.reason}</p>
+      ${disputeReviewer ? h`${form('cadence.dispute.hold', reviewTarget(row), hidden('dispute', row.id), 'Hold disputed amount')}${resolve(row,true)}` : ''}</article>`)}</section>` : ''}
+    <section class="card"><h2>Dispute history</h2>${table(['Invoice', 'Disputed', 'Reason', 'Outcome'], report.disputes.map(row => [h`<a id="dispute-${row.id}" href="${row.portal_request ? disputeHref(row.invoice_id,row.id) : `/app/invoices/${row.invoice_id}`}">Open invoice</a>`, money(row.amount_cents,row.currency), row.reason,
+      row.resolved_at ? row.outcome : (row.portal_request ? disputeReviewer : worker) ? resolve(row,!!row.portal_request) : 'Open']))}</section>
     <section class="card"><h2>Owner escalations</h2>${table(['Invoice', 'Assigned owner', 'Task'], report.escalations.map(row => [h`<a href="/app/invoices/${row.invoice_id}">Open invoice</a>`, row.owner_name, h`<a href="/app/receivables#tasks">${row.task_status}</a>`]))}</section>
     <h2>Reminder custody</h2>${deliveries.length ? deliveries : h`<section class="card"><p>No cadence reminders reserved.</p></section>`}`, { current: '/app/cadences', url })
 }
