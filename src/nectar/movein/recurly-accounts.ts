@@ -3,10 +3,11 @@ import { canonicalJson, planD1Import, sha256, type Diagnostic, type SourceRecord
 import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity'
 import { requireMember, type Actor } from '../actor'
 import { requireBusiness } from '../business'
-import { all, insist, NectarError } from '../core'
+import { insist, NectarError } from '../core'
 import type { Input } from '../input'
 import { RECURLY_ACCOUNTS, RECURLY_ACCOUNTS_FIELD, RECURLY_ACCOUNTS_FILE_BYTES, readRecurlyAccounts } from './recurly-accounts-format'
 import { applyReviewedImport, importContext } from './stripe'
+import { existingCustomerImports } from './target'
 
 type Account = ReturnType<typeof readRecurlyAccounts>['accounts'][number]['account']
 
@@ -60,12 +61,7 @@ async function build(env: Bindings, actor: Actor, input: Input) {
     id: sha256(`nectar:recurly:customer:${externalId}`).slice(0, 32),
     identity: sourceIdentity(context.destination, context.namespace, 'customer', `customer:${externalId}`),
   }))
-  const existing = new Map((await all<{ external_id: string; id: string | null; source_hash: string | null; erased: number }>(env, `
-    SELECT w.value ->> 'externalId' AS external_id, c.id, s.source_hash,
-      EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id = w.value ->> 'id') AS erased
-    FROM json_each(?) w
-    LEFT JOIN nc_customers c ON c.external_id = w.value ->> 'externalId'
-    LEFT JOIN ik_sources s ON s.identity = w.value ->> 'identity'`, JSON.stringify(wanted))).map(row => [row.external_id, row]))
+  const existing = await existingCustomerImports(env.DB, wanted)
   let newCustomers = 0, existingCustomers = 0, duplicates = 0
   const targets = new Map<string, string>()
   const customers: { row: number; externalId: string; name: string; billingEmail: string; address: string; alreadyImported: boolean }[] = []
@@ -77,7 +73,8 @@ async function build(env: Bindings, actor: Actor, input: Input) {
     const conflict = rest.some(row => row.issue !== first.issue || row.declaredExemption !== first.declaredExemption || sha256(canonicalJson(row.value)) !== payloadHash)
     const issue = conflict ? 'This account code occurs with conflicting values. Resolve the conflicting rows in Recurly.'
       : first.issue || (native.id && (native.id !== id || !native.source_hash) ? 'This customer ID is already in use in Nectar.'
-      : native.source_hash && native.source_hash !== payloadHash ? 'This Recurly account was already imported with different values. Review its Nectar customer record.' : '')
+      : native.source_hash && native.source_hash !== payloadHash ? 'This Recurly account was already imported with different values. Review its Nectar customer record.'
+      : native.changed ? 'This Recurly account is already imported and has been edited or used in Nectar. The existing customer will be kept.' : '')
     if (issue) {
       for (const { row } of group) diagnostic(row, 'error', 'ACCOUNT_NOT_IMPORTED', issue)
       continue

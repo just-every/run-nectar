@@ -192,4 +192,16 @@ export async function recurlyAccountsBulkFlow(h, owner) {
   assert.equal(blocked.error, 'undo_blocked')
   assert.ok(blocked.detail.blockers.some(item => item.target === imported[0].id))
   assert.equal((await h.api('customers', owner)).length, 360)
+  const used = imported[0].external_id.slice('recurly:'.length)
+  const followUp = upload([
+    'account_code,account_email,account_company_name,account_first_name,account_last_name',
+    `${used},,${imported[0].name},,`,
+    'follow-up,,A new customer,,',
+  ].join('\n'))
+  const next = await h.api('import.preview', owner, followUp)
+  assert.equal(next.newCustomers, 1)
+  assert.equal(next.rejected, 1)
+  assert.match(next.diagnostics.find(item => item.severity === 'error').message, /edited or used/)
+  assert.equal((await h.api('import.apply', owner, { ...followUp, fingerprint: next.fingerprint })).state, 'completed')
+  assert.equal((await h.api('customers', owner)).length, 361)
 }

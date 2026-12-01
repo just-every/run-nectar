@@ -45,6 +45,29 @@ const PRICE_DEPENDENTS = `((SELECT COUNT(*) FROM nc_items WHERE price_id = ?1 AN
 const SUBSCRIPTION_DEPENDENTS = `((SELECT COUNT(*) FROM nc_invoices WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_items WHERE subscription_id = ?1 AND origin = 'native')
   + (SELECT COUNT(*) FROM nc_amendments WHERE subscription_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE subscription_id = ?1))`
 
+export async function existingCustomerImports(db: D1Database, wanted: { externalId: string; id: string; identity: string }[]) {
+  const lookup = db.prepare(`SELECT w.value ->> 'externalId' AS external_id, c.id, s.source_hash,
+      EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id = w.value ->> 'id') AS erased,
+      CASE WHEN s.identity IS NOT NULL AND c.id IS NOT NULL THEN
+        c.status <> 'active' OR c.revision IS NOT json_extract(p.record_json, '$.appliedRevision')
+        OR ${CUSTOMER_DEPENDENTS.replaceAll('?1', 'c.id')} > 0
+      ELSE 0 END AS changed
+    FROM json_each(?) w
+    LEFT JOIN nc_customers c ON c.external_id = w.value ->> 'externalId'
+    LEFT JOIN ik_sources s ON s.identity = w.value ->> 'identity'
+    LEFT JOIN ik_provenance p ON p.source_identity=s.identity AND p.job_id=s.job_id AND p.target_id=c.id AND p.reversed=0
+  `)
+  type Existing = { external_id: string; id: string | null; source_hash: string | null; erased: number; changed: number }
+  const existing = new Map<string, Existing>()
+  // Keep the bound JSON below D1's value limit even for long, multibyte account codes.
+  const pageSize = 1_000
+  for (let offset = 0; offset < wanted.length; offset += pageSize) {
+    const { results } = await lookup.bind(JSON.stringify(wanted.slice(offset, offset + pageSize))).all<Existing>()
+    for (const row of results) existing.set(row.external_id, row)
+  }
+  return existing
+}
+
 export async function customerUndoBlockers(db: D1Database, jobId: string) {
   const { results } = await db.prepare(`SELECT target, reason FROM (
     SELECT p.target_id AS target, CASE
