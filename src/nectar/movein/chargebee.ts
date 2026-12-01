@@ -13,7 +13,9 @@ import { billingDestination, importContext, importSources } from './import-conte
 
 const { namespace, mappingVersion } = importSources.chargebee
 export const chargebeeCustomerId = (id: string) => sha256(`nectar:chargebee:customer:${id}`).slice(0, 32)
-const externalCustomerId = (id: string) => `chargebee:${id}`
+// Capture references use colons to delimit the site and record kind.
+const csvSourceId = (id: string) => id.replaceAll(':', '%3A')
+const externalCustomerId = (id: string) => `chargebee:${csvSourceId(id)}`
 
 function customerValue(id: string, cells: Record<string, string>) {
   const get = (field: string) => cells[`customer[${field}]`]?.trim() ?? ''
@@ -66,7 +68,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     groups.set(id, group)
   }
   const keys = JSON.stringify([...groups.keys()].map(id => [chargebeeCustomerId(id), externalCustomerId(id),
-    sourceIdentity(billingDestination, namespace, 'customer', id)]))
+    sourceIdentity(billingDestination, namespace, 'customer', csvSourceId(id))]))
   const matches = await all<{ id: string; external_id: string; erased_at: number | null; source_hash: string | null; same_upload: number }>(env, `
     SELECT c.id, c.external_id, c.erased_at, s.source_hash,
       EXISTS(SELECT 1 FROM ik_originals o JOIN ik_jobs j ON j.id = o.job_id
@@ -112,8 +114,9 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     // Rebuild the original plan on exact replay. Other uploads keep existing
     // customers out of the write plan, including customers since edited in Nectar.
     if (prior && !prior.same_upload) continue
-    for (const entry of group) records.push({ namespace, kind: 'customer', sourceId: id, payload: value, payloadHash, artifactHash: hash, location: location(entry.row) })
-    effects.set(id, { targetKind: 'customer', targetId, value })
+    const sourceId = csvSourceId(id)
+    for (const entry of group) records.push({ namespace, kind: 'customer', sourceId, payload: value, payloadHash, artifactHash: hash, location: location(entry.row) })
+    effects.set(sourceId, { targetKind: 'customer', targetId, value })
   }
   const context = importContext(env, actor, importSources.chargebee)
   const plan = await planD1Import({ artifacts, records, diagnostics }, {

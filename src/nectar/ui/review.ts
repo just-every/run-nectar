@@ -144,7 +144,7 @@ export async function previewPage(env: Bindings, actor: Actor, input: Input, url
   const back = preview.source === 'chargebee' ? '/app/import?source=chargebee' : '/app/import'
   return page('Move-in preview', actor, h`<h1>Move-in preview</h1>${preview.source === 'chargebee' ? h`<p>Chargebee</p>` : ''}
     <section class="card summary"><dl class="figures">${Object.entries(preview.create).map(([kind, n]) => h`<div><dt>New ${kind.replaceAll('_',' ')}s</dt><dd>${n}</dd></div>`)}<div><dt>Rejected</dt><dd>${preview.rejected.length}</dd></div></dl></section>
-    <section class="card"><h2>Capture coverage</h2>${source === 'chargebee'
+    <section class="card"><h2>Capture coverage</h2>${preview.chargebee
       ? table(['File', 'Rows read$'], preview.coverage.map(c => [c.file, c.found]))
       : table(['File', 'Manifest count$', 'Found$', 'Complete'], preview.coverage.map(c => [c.file, c.manifest ?? '—', c.found, tag(c.complete ? 'Reconciled' : 'Not reconciled')]))}</section>
     ${preview.chargebee?.customersToCreate.length ? h`<section class="card"><h2>Customers to create</h2>${table(['Record', 'Customer ID', 'Name', 'Billing email', 'Billing address', 'Currency', 'Exemption reference'], preview.chargebee.customersToCreate.map(customer => [customer.location, customer.externalId, customer.name, customer.billingEmail || '—', customer.address || '—', customer.currency, customer.taxExemptRef || '—']))}</section>` : ''}

@@ -73,6 +73,7 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal(response.status, 200)
   const review = await response.text()
   assert.match(review, /Capture coverage/)
+  assert.match(review, /Manifest count/)
   assert.match(review, /Records to move/)
   assert.match(review, /only USD item prices billed every month are supported/)
   assert.match(review, /source field\(s\) are retained in the original file only/)
@@ -193,6 +194,21 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.deepEqual(await api('import.apply', { ...upload, fingerprint }), { job: job.id, state: 'completed' })
   assert.equal((await api('import.job', { job: job.id, action: 'undo' }, 409)).error, 'undo_blocked')
 
+  const captureId = `${source.manifest.site}:${source.customers.list[0].customer.id}`
+  const csvUpload = {
+    source: 'chargebee',
+    chargebee_customers: file('customers.csv', [
+      'customer[id],customer[email],customer[company]',
+      `${captureId},csv-company@example.test,CSV Company`,
+      `customer:${captureId},csv-record@example.test,CSV Record`,
+    ].join('\n'), 'text/csv'),
+  }
+  const csvPreview = await api('import.preview', csvUpload)
+  assert.equal(csvPreview.create.customer, 2, 'CSV IDs and capture keys can coexist')
+  const csvApply = await api('import.apply', { ...csvUpload, fingerprint: csvPreview.fingerprint })
+  const csvCustomer = (await api('customers')).find(row => row.name === 'CSV Company')
+  assert.equal(csvCustomer.external_id, `chargebee:${captureId.replaceAll(':', '%3A')}`)
+
   const peer = structuredClone(source)
   peer.manifest.site = 'maple'
   peer.customers.list[0].customer = { id: source.customers.list[0].customer.id, company: 'Maple Imports', email: 'maple@example.test' }
@@ -216,6 +232,9 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal(unavailable.headers.get('content-disposition'), null)
   assert.equal((await api('import.preview', upload, 409)).error, 'erased_import_source')
   await h.assertStorageExcludes(['Cedar private original value', 'billing@cedar.example.test'])
+  const csvJob = (await api('imports')).find(entry => entry.id === csvApply.job)
+  assert.equal(csvJob.originalFiles[0].available, true, 'Erasing the captured customer leaves the separate CSV customer intact')
+  assert.equal((await api(`customers/${csvCustomer.id}`)).name, 'CSV Company')
   const peerJob = (await api('imports')).find(entry => entry.id === peerApply.job)
   const peerInvoiceFile = peerJob.originalFiles.find(original => original.name === 'invoices.json')
   assert.equal((await h.raw(`/app/import/${peerJob.id}/originals/${peerInvoiceFile.id}`, { cookie: owner })).status, 200)

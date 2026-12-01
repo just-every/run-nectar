@@ -76,7 +76,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
         if (record.namespace !== importSources.chargebee.namespace) {
           return identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities)
         }
-        if (!chargebee) return chargebeeCustomerId(record.sourceId) === customer.id
+        if (!chargebee) return chargebeeCustomerId(record.sourceId.replaceAll('%3A', ':')) === customer.id
         if (!record.sourceId.startsWith(`${record.kind}:${chargebee.site}:`)) return false
         const data = record.payload as Row
         const ownerRef = record.kind === 'customer' ? data.id : data.customer_id

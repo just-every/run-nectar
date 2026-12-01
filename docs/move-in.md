@@ -12,7 +12,8 @@ export, split it into CSVs with the same header and keep repeated IDs together.
 Review the new customer records, skipped rows and fields kept only in the
 original CSV, then choose **Apply this exact move**.
 
-Nectar creates customers with a `chargebee:` prefix on their Customer IDs.
+Nectar creates customers with a `chargebee:` prefix on their Customer IDs and
+shows any colons inside the original ID as `%3A`.
 It imports their names, billing emails and addresses, supported currencies, and
 exemptions with a reference. Repeat uploads keep existing customers, including
 any edits made in Nectar. The owner can download the retained CSV from the move

@@ -64,9 +64,9 @@ export async function cardLifecycleWebhookFlow(h,owner) {
   await post(JSON.stringify({...original,type:'payment_method.updated'}),{status:400})
   await post(JSON.stringify({...original,account:'synthetic-unconfigured-account'}),{status:409})
   await post(JSON.stringify({...original,data:{object:{...original.data.object,customer:'synthetic-unbound-customer'}}}),{status:409})
-  const huge=JSON.stringify({...original,discarded:'x'.repeat(1024*1024)})
-  // A direct Worker HTTP request avoids the local proxy's early-response upload
-  // race while exercising the same public receiver and bounded-body refusal.
+  // Cross the receiver's 128 KiB limit at the end of the payload so the
+  // response can reach the client before workerd closes the upload socket.
+  const huge=JSON.stringify({...original,discarded:'x'.repeat(128*1024)})
   const oversized=await h.dispatch(new Request(h.origin+path,{method:'POST',headers:{'content-type':'application/json','stripe-signature':signature(huge)},body:huge}))
   assert.equal(oversized.status,413)
   assert.equal((await oversized.json()).error,'card_event_too_large')
