@@ -1,12 +1,13 @@
 import { intervalFields } from './intervals'
+import { BILLING_CURRENCIES, type BillingCurrency } from '../currency'
 // Catalogue input and readable invoice evidence for immutable quantity prices.
 import { dimensionFields } from './meters'
 import type { Row } from '../core'
 import { check, field, form, h, hidden, select, table } from './html'
 
-export function quantityPriceForm(product: string, meters: Row[], initial = false) {
+export function quantityPriceForm(product: string, meters: Row[], currency: BillingCurrency, initial = false) {
   return h`<details><summary>${initial ? 'Add a tiered price version' : 'Prepare a tiered price version'}</summary><p class="hint">Enter bands in order. Leave the final band's upper quantity blank for no limit. Package pricing uses one band and a block size. Zero units have no charge; fees apply once per occupied band.</p>
-    ${form('price.create', '/app/catalog', h`${hidden('product', product)}${select('Currency','currency',['USD','CAD','EUR','GBP'].map(value=>({value,label:value})),'USD')}${select('Kind', 'kind', [{ value: 'seat', label: 'Per seat' }, { value: 'unit', label: 'Metered usage' }])}
+    ${form('price.create', '/app/catalog', h`${hidden('product', product)}${select('Currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),currency)}${select('Kind', 'kind', [{ value: 'seat', label: 'Per seat' }, { value: 'unit', label: 'Metered usage' }])}
       ${select('Pricing model', 'pricing_model', [{ value: 'graduated', label: 'Graduated: each band at its rate' }, { value: 'volume', label: 'Volume: all units at the band reached' }, { value: 'package', label: 'Package: round up to whole blocks' }, { value: 'stair_step', label: 'Stair-step: flat fee for the band reached' }])}
       ${intervalFields()}${select('Meter (usage only)', 'meter', meters.map(m => ({ value: m.id, label: m.code })), '', { required: false, blank: '—' })}
       ${dimensionFields()}${field('Block size (package only)', 'package_size', { required: false })}${field('Name for this price', 'nickname', { required: false })}
