@@ -27,7 +27,7 @@ export async function consumeStripeWebhookEvent(env: Bindings, actor: Actor, inp
   insist(input.flag('consent'),'stripe_event_consent_required')
   const customer=await one(env,"SELECT id,provider_ref,revision FROM nc_customers WHERE id=? AND origin='import' AND status='active' AND erased_at IS NULL",input.text('customer',{max:100}))
   insist(customer&&!await one(env,'SELECT 1 FROM nc_erased_records WHERE record_id=?',customer.id),'shadow_customer_required',409)
-  const shadows=await all(env,"SELECT id,provider_ref,revision FROM nc_subscriptions WHERE customer_id=? AND billing_mode='shadow'",customer.id)
+  const shadows=await all(env,"SELECT id,provider_ref,revision FROM nc_subscriptions WHERE customer_id=? AND created_by='import:stripe' AND billing_mode='shadow'",customer.id)
   insist(shadows.length>0,'shadow_customer_required',409)
   const accountRef=providerReference(input.text('account_ref',{max:255})),eventRef=providerReference(input.text('event_ref',{max:255}))
   const prior=await one(env,'SELECT event_id,customer_id FROM nc_webhook_stripe_receipts WHERE account_ref=? AND provider_event_ref=?',accountRef,eventRef)
@@ -78,7 +78,7 @@ export async function consumeStripeWebhookEvent(env: Bindings, actor: Actor, inp
   const id=newId(),at=clockInstant(env)
   try{
     await commit(env,[
-      guard(env,'stripe_event_source_changed',"EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL AND status='active') AND EXISTS(SELECT 1 FROM nc_subscriptions WHERE customer_id=? AND billing_mode='shadow') AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=?)",customer.id,customer.revision,customer.id,customer.id),
+      guard(env,'stripe_event_source_changed',"EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL AND status='active') AND EXISTS(SELECT 1 FROM nc_subscriptions WHERE customer_id=? AND created_by='import:stripe' AND billing_mode='shadow') AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=?)",customer.id,customer.revision,customer.id,customer.id),
       ...(subscription?[guard(env,'stripe_event_source_changed',"EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=? AND billing_mode='shadow')",subscription.id,subscription.revision)]:[]),
       stmt(env,'INSERT INTO nc_webhook_stripe_receipts(account_ref,provider_event_ref,customer_id,event_id) VALUES(?,?,?,?)',accountRef,eventRef,customer.id,id),
       stmt(env,`INSERT INTO nc_webhook_events(id,type,customer_id,subject,payload_json,created_at)

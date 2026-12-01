@@ -11,7 +11,7 @@ import { historyReference } from './history-reports'
 async function snapshot(env: Bindings, subscription: string, cutover: string) {
   const sub = await one(env, `SELECT s.*,c.provider_ref AS customer_ref,c.revision AS customer_revision,c.erased_at
     FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=?`,subscription)
-  insist(sub && sub.origin==='import' && sub.billing_mode==='shadow' && !sub.erased_at && historyReference(sub.provider_ref) && historyReference(sub.customer_ref), 'shadow_subscription_required',409)
+  insist(sub && sub.origin==='import' && sub.created_by==='import:stripe' && sub.billing_mode==='shadow' && !sub.erased_at && historyReference(sub.provider_ref) && historyReference(sub.customer_ref), 'shadow_subscription_required',409)
   insist(isDate(cutover) && Number(cutover.slice(8))===sub.anchor_day, 'cutover_must_start_a_period')
   const sources=await all(env,`SELECT i.id,i.provider_ref,i.source_json,i.lines_json,i.revision FROM nc_incumbent_invoices i WHERE i.subscription_id=? ORDER BY i.id`,sub.id)
   const comparisons=(await moveInvestigationEvidence(env)).filter(proof=>proof.subscription===sub.id || ['customer','payment-method'].includes(proof.category)&&proof.customer===sub.customer_id)

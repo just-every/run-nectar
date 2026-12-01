@@ -38,14 +38,16 @@ import { creditPolicy, creditRequests } from './credit-policy'
 import { reconciliationFor } from './reconciliation'
 import { RATING_VERSION, type Exception, type Rating } from './rating'
 import { Input } from './input'
+import { compareChargebeeInvoice } from './movein/chargebee-comparison'
 
 const BLOCKING = new Set(['historical_usage_correction','usage_correction_pending','po_required','tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation','commitment_prior_periods','metric_late_correction','metric_duplicate_selection','metric_negative_quantity'])
 
 interface Draft { sub: Row; period: { start: string; end: string }; rating: Rating; fingerprint: string; input: { version: string;currency?:string }; comparison: Row; exceptions: Exception[] }
 
-async function incumbentComparison(env: Bindings, sub: Row, period: { start: string }, rating: Rating) {
+async function incumbentComparison(env: Bindings, sub: Row, period: { start: string; end: string }, rating: Rating) {
   if (!sub.provider_ref) return null
   const invoices = await all(env, "SELECT * FROM nc_incumbent_invoices WHERE document_kind='invoice' AND subscription_id = ?", sub.id)
+  if (sub.created_by === 'import:chargebee') return compareChargebeeInvoice(env, invoices, period, rating)
   const lines = invoices.flatMap(invoice => parseJson<Row[]>(invoice.lines_json, []).map((line): Row => ({ ...line, invoice: invoice.number || invoice.provider_ref })))
     .filter(line => line.period_start === period.start)
   if (!lines.length) return { found: false }

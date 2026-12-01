@@ -525,14 +525,16 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "import.apply": {
     "*": "has",
-    "fingerprint": "text"
+    "fingerprint": "text",
+    "source": "text"
   },
   "import.job": {
     "action": "text",
     "job": "text"
   },
   "import.preview": {
-    "*": "has"
+    "*": "has",
+    "source": "text"
   },
   "imported.collection.execute": {
     "basis_hash": "text",

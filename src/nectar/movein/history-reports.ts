@@ -34,7 +34,7 @@ const choice = (...values: string[]) => (value: unknown) => typeof value === 'st
 const fields = (source: Row, allowed: Record<string, (value: unknown) => boolean>): Row => Object.fromEntries(Object.entries(allowed).filter(([key, valid]) => source[key] === null || valid(source[key])).map(([key]) => [key, source[key]]))
 const status = choice('open','paid','uncollectible','void','issued','succeeded','pending','failed','requires_action','canceled','warning_needs_response','warning_under_review','warning_closed','needs_response','under_review','won','lost','prevented','active','trialing','past_due','unpaid','incomplete','incomplete_expired','paused')
 export function historicalFinancialFacts(row: Row) {
-  return fields(row, { id: historyReference, provider: choice('stripe','retained'), provider_ref: historyReference,
+  return fields(row, { id: historyReference, provider: choice('stripe','chargebee','retained'), provider_ref: historyReference,
     customer_id: historyReference, subscription_id: historyReference, number: historyReference,
     document_kind: choice('invoice','credit-note'), kind: choice('payment','refund','dispute','subscription-event'),
     status, currency, issue_date: date, due_date: date, period_start: date, period_end: date, occurred_on: date,

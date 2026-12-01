@@ -4,6 +4,7 @@ import { canonicalJson, readD1ImportOriginals, sha256, type D1ImportContext, typ
 import { actorLabel, requireOwner, type Actor } from './actor'
 import { commit, guard, insist, NectarError, one } from './core'
 import { nectarTargets } from './movein/target'
+import { MOVE_DESTINATION, isMoveSource } from './movein/sources'
 
 export const importOriginalFileId = (original: Pick<RetainedOriginal, 'kind' | 'key'>) => sha256(canonicalJson([original.kind, original.key]))
 
@@ -28,7 +29,7 @@ async function retainedFiles(env: Bindings, actor: Actor, jobId: string) {
     insist(!await one(env, "SELECT 1 FROM ik_d1_retirements WHERE id=? AND kind='job'", jobId), 'import_original_unavailable', 410)
     throw new NectarError('import_job_not_found', 404)
   }
-  insist(job.destination === 'billing' && job.namespace === 'stripe' && job.mapping_version === 'stripe-billing-1', 'import_job_not_found', 404)
+  insist(job.destination === MOVE_DESTINATION && isMoveSource(job.namespace, job.mapping_version), 'import_job_not_found', 404)
   insist(Number.isSafeInteger(job.revision), 'original_custody_changed', 409)
   const context: D1ImportContext = {
     destination: job.destination, namespace: job.namespace, mappingVersion: job.mapping_version,
