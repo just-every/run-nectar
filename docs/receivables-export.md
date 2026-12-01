@@ -1,5 +1,5 @@
 Finance and the owner can open **Scheduled receivables export** from
-**Accounts receivable** or **Monthly financial reports**. The schedule is off
+**More**, **Accounts receivable**, or **Monthly financial reports**. The schedule is off
 by default. Pick a day from 1 to 28 in the business billing timezone. The
 daily job starts the export on or after that local day, with the previous
 month as its period label. Aging uses the date on which Nectar reads the
@@ -77,7 +77,7 @@ can also include moved-in history. Use the invoice IDs to open the original
 records at `/app/invoices/<id>`.
 
 Load the JSON into a BI tool or warehouse using the schema above. For
-installation recovery, use the separate [backup and restore](backup-and-restore.md)
+installation recovery, use the separate [backup and restore](/docs/backup-and-restore)
 workflow with a `.rer` archive. Nectar has no importer for these S3 snapshots.
 Snapshots contain typed native financial facts and stable IDs. Customer
 names and contacts, invoice descriptions, payment evidence, approval notes

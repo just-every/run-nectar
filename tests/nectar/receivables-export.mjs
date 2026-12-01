@@ -117,6 +117,8 @@ async function receivablesExportFlow(h, owner) {
   assert.equal(changed.searchParams.get('notice'), 'Saved.')
   assert.deepEqual((await view()).schedule, enabled)
   assert.match(await h.page('/app/reports/ar', people.finance), /href="\/app\/receivables-export"/)
+  assert.match(await h.page('/app/more', people.finance), /href="\/app\/receivables-export"/)
+  assert.doesNotMatch(await h.page('/app/more', people.accountant), /href="\/app\/receivables-export"/)
 
   const customer = (await api('customer.create', {
     external_id: 'EXPORT-TEST', name: 'Sensitive customer label', billing_email: 'private-contact@example.test',
@@ -291,6 +293,11 @@ async function receivablesExportFlow(h, owner) {
 async function separateInstallationFlow(h, owner) {
   const api = (name, body, status) => h.api(name, owner, body, status)
   const view = () => api('receivables-export')
+  const tick = async date => {
+    const response = await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(date)}&cron=${encodeURIComponent('0 14 * * *')}`)
+    assert.equal(response.status, 200)
+    await response.text()
+  }
   const schedule = { enabled: true, day: 5 }
   assert.deepEqual(await view(), { configured: false, schedule: { enabled: false, day: 1 }, runs: [] })
   assert.equal((await api('receivables.export.schedule', schedule, 409)).error, 'receivables_bucket_not_configured')
@@ -302,13 +309,32 @@ async function separateInstallationFlow(h, owner) {
   h.vars.NECTAR_RECEIVABLES_S3 = bucketSettings('finance')
   await h.restart(date)
   await api('receivables.export.schedule', schedule)
-  const tick = await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(date)}&cron=${encodeURIComponent('0 14 * * *')}`)
-  assert.equal(tick.status, 200)
+  await tick(date)
   const history = (await view()).runs
   assert.deepEqual(history.map(row => [row.status, row.error_code, row.as_of]), [['failed', 'bucket_object_conflict', null]])
   assert.equal(objects.get(retainedKey), original)
   assert.deepEqual((await api('invoices')).data, [])
-  console.log('RPT-004 separate installation refuses a missing destination and cannot confirm another installation’s object')
+
+  const next = '2026-11-05T14:00:00Z'
+  h.vars.NECTAR_RECEIVABLES_S3 = bucketSettings('finance-separate')
+  await h.restart(next)
+  const customer = (await api('customer.create', {
+    external_id: 'EXPORT-AUD', name: 'Separate customer', billing_email: 'separate@example.test', currency: 'AUD',
+  })).id
+  const dateInOctober = '2026-10-01'
+  const { charge } = await api('charge.add', { customer, amount: '55.00', description: 'Monthly support', effective_date: dateInOctober })
+  const invoice = (await api('invoice.manual', { customer, charges: [charge], service_date: dateInOctober })).id
+  await api('invoice.approve', { invoice, acknowledge: true })
+  await api('invoice.finalise', { invoice, issue_date: dateInOctober })
+  assert.equal((await api('reports/ar', undefined, 409)).error, 'usd_report_requires_currency_report')
+  assert.match(await h.page('/app/more', owner), /href="\/app\/receivables-export"/)
+  await tick(next)
+  const separate = objects.get('/test-ar/finance-separate/nectar-receivables/v1/2026-10.json')
+  assert.ok(separate)
+  const snapshot = JSON.parse(separate.body)
+  assert.deepEqual(snapshot.invoices.map(row => [row.id, row.currency, row.total_cents]), [[invoice, 'AUD', 5500]])
+  assert.deepEqual(age(snapshot), { [invoice]: { band: '1-30', balance: 5500 } })
+  console.log('RPT-004 separate installation refuses another installation’s object and exports only its own AUD ledger')
 }
 
 bucket.listen(0, '127.0.0.1')

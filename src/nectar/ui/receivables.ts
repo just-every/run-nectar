@@ -1,3 +1,4 @@
+import { paymentEntryFields } from './payment-entry'
 import { remittancesPanel } from './remittances'
 import { tooltipLink } from './tooltip'
 import { unmatchedProcessorCash } from '../processor-cash-queue'
@@ -126,7 +127,6 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
       ${operator && people.length ? form('task.create', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${field('Task', 'title')}${field('Due', 'due_date', { type: 'date' })}`, 'Add task', { layout: 'columns', secondary: true }) : ''}</section>
     ${await remittancesPanel(env, actor, url)}<section class="card" aria-labelledby="payments"><h2 id="payments">Payments received</h2><p class="hint">Record money that arrived outside Nectar (bank transfer, check, card taken elsewhere) with its reference, then allocate it on the invoice.</p>
       ${table(['Customer', 'Received', 'Method', 'Reference', 'Amount$', 'Unallocated$'], pays.map((p: any) => [p.customer_name, formatDate(p.received_on), METHODS[p.method]?.[0] ?? p.method, p.reference, cents(p.amount_cents), cents(p.unallocated_cents)]), { empty: 'No payments recorded.' })}
-      ${operator && people.length ? form('payment.record', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${field('Amount ($)', 'amount')}${field('Received on', 'received_on', { type: 'date' })}
-        ${select('Method', 'method', [{ value: 'bank_transfer', label: 'Bank transfer' }, { value: 'check', label: 'Check' }, { value: 'card_external', label: 'Card (taken outside Nectar)' }, { value: 'other', label: 'Other' }], 'bank_transfer')}${field('Reference', 'reference', { hint: 'The bank or remittance reference; it must be unique per customer.' })}${field('Evidence note', 'evidence', { required: false })}`, 'Record payment', { layout: 'columns' }) : ''}</section></div>`
+      ${operator && people.length ? form('payment.record', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${paymentEntryFields()}`, 'Record payment', { layout: 'columns' }) : ''}</section></div>`
   return page('Receivables', actor, h`<div class="desk${panel.html ? '' : ' alone'}">${main}${panel}${rest}</div>`, { current: '/app/receivables', url })
 }

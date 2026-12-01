@@ -19,7 +19,7 @@ function outcome(status: string, error: string | null) {
 export async function receivablesExportPage(env: Bindings, actor: Actor, url: URL) {
   const view = await receivablesExport(env, actor)
   return page('Scheduled receivables export', actor, h`
-    <p class="crumbs"><a href="/app/reports/ar">Accounts receivable</a></p>
+    <p class="crumbs"><a href="/app/more">More</a></p>
     <h1>Scheduled receivables export</h1>
     <section class="card"><h2>Monthly schedule</h2>
       <p>Publish one JSON snapshot for all billing entities to the installation’s S3-compatible bucket. Nectar labels it with the previous month and ages balances as of the day it captures them, using the billing timezone.</p>

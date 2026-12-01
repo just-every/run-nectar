@@ -21,7 +21,9 @@ export const billingRoute = (business: Business, entity: Row | null) => entity ?
   entityId: entity.id, legalName: entity.legal_name, address: entity.address, ein: entity.ein,
   paymentTermsDays: entity.payment_terms_days, processor: 'stripe', processorAccountRef: entity.processor_account_ref,
   ledgerCompanyRef: entity.ledger_company_ref, taxRegistration: entity.tax_registration, routingCustody: 'owner-recorded',
-} : { entityId: null, legalName: business.legal_name, address: business.address, paymentTermsDays: business.payment_terms_days, routingCustody: 'installation-business' }
+} : { entityId: null, legalName: business.legal_name, address: business.address,
+  ...(business.address_country ? { addressCountry: business.address_country, addressRegion: business.address_region } : {}),
+  paymentTermsDays: business.payment_terms_days, routingCustody: 'installation-business' }
 
 async function ownerBasis(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor); await requireFreshFactor(env, actor)
