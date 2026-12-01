@@ -13,25 +13,27 @@ const definitive = 'requires-payment-method-with-error-and-no-succeeded-charge'
  * attempts cannot establish why this particular invoice remains unpaid. */
 export async function collectionDiagnosis(env: Bindings, customer: string, invoices: Row[]) {
   const instant = clockInstant(env)
-  const snapshots = await bindingValidPaymentMethods(env, customer)
-  return Promise.all(invoices.map(async invoice => {
+  const rejections = await Promise.all(invoices.map(invoice => apRejection(env, customer, invoice.id)))
+  const snapshots = rejections.some(rejection => !rejection) ? await bindingValidPaymentMethods(env, customer) : []
+  return Promise.all(invoices.map(async (invoice, index) => {
+    const invoiceCitation = { kind: 'invoice', record: invoice.id, source: `/app/invoices/${invoice.id}`, number: invoice.number, fingerprint: invoice.sourceFingerprint }
+    const rejection = rejections[index]
+    if (rejection) return {
+      invoice: invoice.id, number: invoice.number, cause: 'missing_po' as const, reason: 'recorded_ap_rejection',
+      apRecipient: rejection.email, card: null, evidence: [], providerFailures: [], observations: [],
+      citations: [invoiceCitation, {
+        kind: 'ap_rejection', record: rejection.id, source: `/app/invoices/${invoice.id}#ap-rejection`,
+        reference: rejection.reference, contact: rejection.contact_id, observedAt: rejection.recorded_at,
+      }],
+    }
     const attempts = await all(env, `SELECT * FROM nc_native_collections WHERE customer_id=? AND invoice_id=? AND claimed_at IS NOT NULL ORDER BY claimed_at,id`, customer, invoice.id)
     const evidence = attempts.map(row => ({ request: row.id, status: row.status, revision: row.revision, intent: row.payment_intent_ref,
       account: row.account_ref, customer: row.stripe_customer_ref, method: row.payment_method_ref, observedAt: row.reconciled_at,
       basisHash: row.basis_hash, proof: parseJson<Row>(row.proof_json, {}) }))
     const providerFailures = await all(env, 'SELECT account_ref,intent_ref,amount_cents,decline_code,attempted_at FROM nc_processor_failures WHERE customer_id=? AND invoice_id=? ORDER BY attempted_at,id', customer, invoice.id)
     const sources = snapshots.map(snapshot => ({ ...snapshot }))
-    const result = <Cause extends 'expired_card' | 'missing_po' | 'unknown'>(cause: Cause, reason: string, citations: Row[] = [], card: Row | null = null) =>
+    const result = (cause: 'expired_card' | 'unknown', reason: string, citations: Row[] = [], card: Row | null = null) =>
       ({ invoice: invoice.id, number: invoice.number, cause, reason, card, citations, evidence, providerFailures, observations: sources })
-    const invoiceCitation = { kind: 'invoice', record: invoice.id, source: `/app/invoices/${invoice.id}`, number: invoice.number, fingerprint: invoice.sourceFingerprint }
-    const rejection = await apRejection(env, customer, invoice.id)
-    if (rejection) return {
-      ...result('missing_po', 'recorded_ap_rejection', [invoiceCitation, {
-        kind: 'ap_rejection', record: rejection.id, source: `/app/invoices/${invoice.id}#ap-rejection`,
-        reference: rejection.reference, contact: rejection.contact_id, observedAt: rejection.recorded_at,
-      }]),
-      apRecipient: rejection.email,
-    }
     if (attempts.length !== 1) return result('unknown', attempts.length ? 'conflicting_payment_evidence' : 'no_definitive_invoice_failure')
     const row = attempts[0], proof = parseJson<Row>(row.proof_json, {}), basis = parseJson<Row>(row.basis_json, {})
     if (row.status !== 'declined' || proof.proof !== definitive || proof.providerStatus !== 'requires_payment_method'

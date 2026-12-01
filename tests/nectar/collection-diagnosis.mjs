@@ -317,6 +317,7 @@ async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { on
   await h.page(download, owner)
 
   const payment = await api('payment.record', { customer, amount: '100', received_on: '2026-10-22', method: 'bank_transfer', reference: 'synthetic-nectar-314' })
+  await h.page(download, owner)
   await api('payment.allocate', { payment: payment.payment, invoice: invoice.id, amount: '100' })
   assert.equal((await api(`invoices/${invoice.id}`)).balanceCents, 0)
   assert.deepEqual((await api(`invoices/${invoice.id}`)).calculation, invoice.calculation)

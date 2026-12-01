@@ -960,6 +960,10 @@
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "executable": false
     },
+    "migrations/core/0136_ap_rejections.sql": {
+      "sha256": "e669d44e571c5439ea23c28636d231261a117d60f72a61708c12f4443381b951",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
@@ -4364,6 +4368,10 @@
       "sha256": "b77e786caac3464823e273d6c3bc78ee9117d3d4f69c92e820676cb543bf65ee",
       "executable": false
     },
+    "src/nectar/ap-rejections.ts": {
+      "sha256": "9f5de3833f2bb7822ff46ed63feeaed89b164f754ade66d618903f220839626b",
+      "executable": false
+    },
     "src/nectar/api-fields.ts": {
       "sha256": "2beee5337f5810d5f0c958c08e20641ec457602e77f36f86ec3a5c5e190c9ae2",
       "executable": false
@@ -4541,11 +4549,11 @@
       "executable": false
     },
     "src/nectar/collection-diagnosis.ts": {
-      "sha256": "080156560f8a2f5c334e75b701c37638999ede79f75407e0f69ff7ddc08028be",
+      "sha256": "61d191cd67114513d2908053b9250a4371d6f5a1d9aa46cbc70cc115bc153915",
       "executable": false
     },
     "src/nectar/collections.ts": {
-      "sha256": "1e58bfcf9ea0a4d3926f8fcb2fb06a9bdf785b1d111eaa24d15f3870c08bd76c",
+      "sha256": "6be759e39ddd723e431e8bd84ae238071cafdd8aa00e214b3cae3fbff35f9804",
       "executable": false
     },
     "src/nectar/commitment-rating.ts": {
@@ -5501,7 +5509,7 @@
       "executable": false
     },
     "src/nectar/proposals.ts": {
-      "sha256": "005295af15a62c8d2f66525652ef8608e040e0c2673d4dc56bfb89e2c4f52d11",
+      "sha256": "f59182d120c0ced4a981bfdf4c2269aff3ce3451718830bdbd3b63add88139f7",
       "executable": false
     },
     "src/nectar/rating.ts": {
@@ -5794,6 +5802,10 @@
     },
     "src/nectar/ui/ach-payment-evidence.ts": {
       "sha256": "f9a7ba2975722b55d41ba396a75fac2076f7351e1502aef94626e880f94eee8f",
+      "executable": false
+    },
+    "src/nectar/ui/ap-rejections.ts": {
+      "sha256": "89fca4a47d78a60f40373084c63936106d9afcad4c5b0782dff62976c7585815",
       "executable": false
     },
     "src/nectar/ui/automatic-collection.ts": {
@@ -6489,7 +6501,7 @@
       "executable": false
     },
     "tests/nectar/collection-diagnosis.mjs": {
-      "sha256": "e6a034d066031d418385119067407e43555fc4d24ba5e1cdd7703ecb180fbd27",
+      "sha256": "dad2872f381182f7537bb2aad8124ae22daa485fedb05d213e55702e0ef27231",
       "executable": false
     },
     "tests/nectar/commitments.mjs": {

@@ -41,15 +41,18 @@ export async function collectionPlan(env: Bindings, payload: Row) {
   insist(!(await accountContactHold(env, basis.customer.id)).held, 'collection_account_disputed', 409)
   insist(basis.overdue.length, 'nothing_overdue', 409)
   const diagnoses = await collectionDiagnosis(env, basis.customer.id, basis.overdue)
-  const draft = reminderDraft(basis)
+  let draft: { subject: string; body: string }
   let recipient = String(basis.customer.billing_email ?? '').toLowerCase()
   if (invoice !== undefined) {
     const diagnosis = diagnoses[0]
     insist(diagnosis.cause === 'missing_po' && diagnosis.apRecipient, 'ap_rejection_required', 409)
     recipient = diagnosis.apRecipient
-    draft.subject = `Purchase order needed for invoice ${diagnosis.number}`
-    draft.body = `Hello,\n\nAccounts payable reported that invoice ${diagnosis.number} is missing a purchase order. Please reply with the purchase order number for this invoice so we can update our records.\n\n${basis.business.legal_name}`
+    draft = {
+      subject: `Purchase order needed for invoice ${diagnosis.number}`,
+      body: `Hello,\n\nAccounts payable reported that invoice ${diagnosis.number} is missing a purchase order. Please reply with the purchase order number for this invoice so we can update our records.\n\n${basis.business.legal_name}`,
+    }
   } else {
+    draft = reminderDraft(basis)
     const expired = diagnoses.filter(diagnosis => diagnosis.cause === 'expired_card')
     if (expired.length) draft.body = draft.body.replace('If you have already paid,',
       `${expired.map(diagnosis => `The payment attempt for invoice ${diagnosis.number} was declined because the card ending ${diagnosis.card!.last4} expired. Please contact us to arrange an updated payment method.`).join('\n')}\n\nIf you have already paid,`)
