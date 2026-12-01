@@ -964,6 +964,10 @@
       "sha256": "d94c7b8f63aaeeb2260b08dcc9d5337c63e4d1faff9a3f48d4f44ba22c50b4c5",
       "executable": false
     },
+    "migrations/core/0137_nook_alerts.sql": {
+      "sha256": "49f5ba43c95f5b9b22243b3fe1291d65ec1ad80b32d2dd46ce84ea4787284643",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
@@ -5068,8 +5072,12 @@
       "sha256": "cd9a008acac6466990b846920b2e9207d74a71c11109b402977095ee80a29a3e",
       "executable": false
     },
+    "src/nectar/notification-nook.ts": {
+      "sha256": "7206ba8d88d7f177f7f2876e255ecf41a81aa024824a60a6d5af86651152e1d2",
+      "executable": false
+    },
     "src/nectar/notifications.ts": {
-      "sha256": "9b7187bf8d794db144013581520d344675d8bfc596b67b7db8981b6e45df8600",
+      "sha256": "22a7fcefff324301ffca74b58f2a4cd02c963045ae8a5250411108843c1cc27f",
       "executable": false
     },
     "src/nectar/number-register.ts": {
@@ -5944,6 +5952,10 @@
       "sha256": "7f6417369e4f8b1c6a0911dc96d6abfe06397e9408d5450dc79e4ac3ecbfb542",
       "executable": false
     },
+    "src/nectar/ui/nook-alerts.ts": {
+      "sha256": "6a86215b662264300a0e2ca73e1fc8c9cabf3a3f609578ebd115af4d0140134f",
+      "executable": false
+    },
     "src/nectar/ui/normalized.ts": {
       "sha256": "a1b0bebf79b9bfb6f14ec2e6fdc6fec614c4f837a6fb2f80829cd33d11ceedf5",
       "executable": false
@@ -6441,7 +6453,7 @@
       "executable": false
     },
     "tests/nectar/billing-roles.mjs": {
-      "sha256": "f5a37b98ea0228aac8cd05ca4e40c0cdb6469c5823090c401e3017c2f69fae4b",
+      "sha256": "2e6d05559bdb362994d2f168c0e3c19b0b99e10d56d15f35b87e5caaddf8c5fb",
       "executable": false
     },
     "tests/nectar/cadences.mjs": {
@@ -6717,7 +6729,7 @@
       "executable": false
     },
     "tests/nectar/job-runs.mjs": {
-      "sha256": "881c38ab6cb2926f68f9e509a75dad6915f493f80cb77316be66c5e2e8f70862",
+      "sha256": "8d318d8c34751f2728e34078ec7af2e6292194a0acfd05f49f9d6f273ce2904d",
       "executable": false
     },
     "tests/nectar/journey.mjs": {
@@ -6806,6 +6818,10 @@
     },
     "tests/nectar/native-collection.mjs": {
       "sha256": "c90f539f987c900e4f472b2e3578eee2120ab838d886845f0be16e3f3ce026de",
+      "executable": false
+    },
+    "tests/nectar/nook-alerts.mjs": {
+      "sha256": "b5eedcf3e5031feff1971eb3c96b6e122ef852f3f625d43007344172c60e024f",
       "executable": false
     },
     "tests/nectar/normalized-browser.mjs": {

@@ -22,7 +22,7 @@ export async function nookAlertSettingsPage(env: Bindings, actor: Actor, url: UR
     <section class="card"><h2>Destination</h2>
       <p>In your Nook workspace, open You → Team → Notification apps. Approve a billing alerts app for the channel you want to use and copy that channel’s token.</p>
       <p>Nectar posts a short alert and a signed-in review link for failed automatic payments and prepared bill runs with exceptions.</p>
-      ${destination ? h`<p>Connected to channel <strong>${destination.channel}</strong> at ${destination.origin}.</p>` : h`<p>Nook alerts are off.</p>`}
+      ${destination ? h`<p>Connected to channel <strong>${destination.channel}</strong> at ${destination.origin}. Changing the destination stops queued alerts.</p>` : h`<p>Nook alerts are off.</p>`}
       ${form('nook.alerts.configure', settingsPath, h`${field('Nook workspace origin', 'origin', { type: 'url', value: destination?.origin, hint: 'For example, https://chat.example.com.' })}
         ${field('Nook channel ID', 'channel', { value: destination?.channel })}
         ${field('Channel token', 'token', { type: 'password' })}`, destination ? 'Replace destination' : 'Connect Nook', { primary: true })}
@@ -45,7 +45,7 @@ export async function nookAlertReviewPage(env: Bindings, actor: Actor, id: strin
   return page('Failed payment attempt', actor, h`<h1>Failed payment attempt</h1>
     <section class="card">
       <dl><dt>Attempt</dt><dd>${attempt.attempt}</dd>
-        <dt>Failed at</dt><dd>${when(attempt.attempted_at, timezone)}</dd>
+        <dt>Attempted at</dt><dd>${when(attempt.attempted_at, timezone)}</dd>
         <dt>Processor reason</dt><dd>${attempt.decline_code}</dd></dl>
       <p><a href="/app/invoices/${attempt.invoice_id}">Open invoice ${attempt.number}</a></p>
     </section>`, { current: '/app/billing', url })

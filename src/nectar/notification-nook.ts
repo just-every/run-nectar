@@ -22,7 +22,10 @@ export async function nookAlertSettings(env: Bindings, actor: Actor) {
   return {
     destination: await one<{ origin: string; channel: string }>(env, 'SELECT origin,channel FROM nc_nook_alert_destination WHERE singleton=1'),
     deliveries: await all<{ id: string; event: NookEvent; status: string; delivery_attempts: number }>(env,
-      'SELECT id,event,status,delivery_attempts FROM nc_nook_alerts ORDER BY updated_at DESC,id LIMIT 20'),
+      `SELECT a.id,a.event,a.delivery_attempts,
+        CASE WHEN d.revision IS NULL AND a.status IN ('pending','sending') THEN 'stopped' ELSE a.status END AS status
+        FROM nc_nook_alerts a LEFT JOIN nc_nook_alert_destination d ON d.revision=a.destination_revision
+        ORDER BY a.updated_at DESC,a.id LIMIT 20`),
   }
 }
 

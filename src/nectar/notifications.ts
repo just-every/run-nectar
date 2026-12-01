@@ -91,7 +91,7 @@ export async function nookAlertForReview(env: Bindings, actor: Actor, id: string
   const attempt = await one<{ attempt: number; attempted_at: number; decline_code: string; invoice_id: string; number: string }>(env,
     `SELECT a.attempt,a.attempted_at,a.decline_code,a.invoice_id,i.number
       FROM nc_retry_attempts a JOIN nc_invoices i ON i.id=a.invoice_id JOIN nc_customers c ON c.id=i.customer_id
-      WHERE a.collection_id=? AND a.attempt=? AND a.invoice_id=? AND a.outcome='failed' AND c.erased_at IS NULL`,
+      WHERE a.collection_id=? AND a.attempt=? AND a.invoice_id=? AND a.decline_code IS NOT NULL AND c.erased_at IS NULL`,
     alert.subject, alert.attempt, alert.invoice_id)
   insist(attempt, 'nook_alert_not_found', 404)
   return { event: alert.event, attempt } as const
