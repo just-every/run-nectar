@@ -93,7 +93,9 @@ deployment inputs and remote limitations.
 
 `pnpm typecheck` and `rer verify` use checkout-local, gitignored
 `.cache/typecheck.tsbuildinfo`; deleting it forces a full check, while
-`rer build` builds the real Worker and assets.
+`rer build` builds the real Worker and assets. Use an unconfigured, disposable
+checkout for full verification. Install and build there before `rer verify`
+so the archive tests can start from empty local state.
 
 ## Work on this foundation
 

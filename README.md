@@ -11,7 +11,7 @@ anything for you.
 - Guides for the owner and the finance team: [docs/](docs/overview.md), published on the run site at `/docs`
 - What it does and what it will not do: [CONTRACT.md](CONTRACT.md)
 - What is proven and how: [ACCEPTANCE.md](ACCEPTANCE.md)
-- Adapting the seed to your business: [ADAPTING.md](ADAPTING.md) and the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
+- [Adapt Nectar to your business](ADAPTING.md) with the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 - The JSON API and agent credentials: [API.md](API.md)
 - Moving in from Stripe Billing: [IMPORTING.md](IMPORTING.md)
 - The project site: [run-nectar.com](https://run-nectar.com)
@@ -96,9 +96,12 @@ rer describe
 ```
 
 `rer verify` runs the suites listed in `verification.json`, including browser
-journeys. Run `rer build` first if you have no current production build. RER
-provisions Chromium for verification. For a quick local pass, run
+journeys and restore tests. Use an unconfigured, disposable checkout of the
+revision you want to test. Run `rer install` and `rer build` there before
+`rer verify`. RER provisions Chromium for verification. For a quick local pass, run
 `rer check --profile first-party` and `rer run typecheck`.
+If a managed shell picks up a different Playwright installation, follow
+[browser recovery](RUN-LOCALLY.md#recover-the-pinned-test-browser).
 
 Use `rer describe` to inspect the checkout's actual commands and flags. The
 maintained pins are Node 22.20.0 and pnpm 10.12.4. See

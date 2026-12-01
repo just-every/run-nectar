@@ -9,7 +9,7 @@
 
 ## Save the whole installation
 
-From the folder Nectar runs in, stop the app and export its durable data:
+Stop the app and export its durable data from the folder Nectar runs in.
 
 ```sh
 rer dev --stop
@@ -30,7 +30,7 @@ recovery keys and provider configuration separately in private storage.
 ## Restore
 
 In a separate checkout of the source revision that wrote the archive, install
-the locked dependencies, place the archive in `exports/`, and restore:
+the locked dependencies and place the archive in `exports/`. Then restore it.
 
 ```sh
 rer install

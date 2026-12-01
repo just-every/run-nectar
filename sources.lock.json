@@ -197,11 +197,11 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "962d2150da8564195c88c65ed906d89fae0c8c375b65bcdbc1b09c0a0642ef8d",
+      "sha256": "fa237be1dc27a4620026e04eaea08468d60f8e455654f89e37b0eca342e19d35",
       "executable": false
     },
     "API.md": {
-      "sha256": "d185bfb8d932effd3b375d1f80adfdf8ad8c6f15e1e2caadcad41f3592ea5faf",
+      "sha256": "82cc46bd0acf85a55ee243d6a80b35fb4da806ea3375cb97f464cb7e3ec1ece8",
       "executable": false
     },
     "base-copies.json": {
@@ -237,7 +237,7 @@
       "executable": false
     },
     "docs/backup-and-restore.md": {
-      "sha256": "b9ac96fa9b87b158c8b35e6674a0f047ce0aa1c76db649987c2c90d578f7c995",
+      "sha256": "95a0173a73240d537ddf9c1f89a47988f5fd35c860074d788492f7e94f61814a",
       "executable": false
     },
     "docs/bill-runs.md": {
@@ -1149,7 +1149,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "20ae3a446fb9bdeb4d11427eb15957fbaba3e5c83d2ce6956be7cedddd6e2781",
+      "sha256": "ace64225f2127fad0052e535ee69d5e1b33f4e5f458612fe54d8e76e94f81201",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1177,7 +1177,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "b488f0285d250f08bf97c6d1d912010f6204e4fe4f414d555b99060da34bb3cc",
+      "sha256": "a550e93388c6d2b5d4beb73df9e961d4070653d0d3b031cf99d92c65f00ba997",
       "executable": false
     },
     "scripts/api-fields.mjs": {

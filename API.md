@@ -34,7 +34,9 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | --- | --- | --- |
 | `business.configure` | owner | `legal_name`, `timezone`, `invoice_prefix`, `payment_terms_days`, optional `address`, `billing_email`, `customer_category_label`, `revision` when editing |
 | `tax.declare`, `tax.review` | owner | `tax_jurisdiction` (state), `tax_mode` (`no_tax`, `flat_rate`), `tax_rate`, `tax_note`; review takes `revision` |
-| `customer.create`, `customer.update`, `contact.add` | owner, finance | `external_id`, `name`, `billing_email`, `address`, `tax_exempt`, `tax_exempt_ref`, optional `language` (PORT-006: a complete translation file's tag, `en` or `es-US` today; default `en`, omitted on update keeps it; anything else is `unsupported_language`); create accepts optional `customer_category`; update adds `customer`, `revision` |
+| `customer.create` | owner, finance | `external_id`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `language`, `customer_category` |
+| `customer.update` | owner, finance | `customer`, `revision`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `language` |
+| `contact.add` | owner, finance | `customer`, `name`, `email`, optional `role` |
 | `exemption.claim` | owner, finance | `customer`, `state`; records a claim while its document is missing |
 | `certificate.collect` | owner, finance | `customer`, `state`, `reference`, `valid_from`, `expires_on` (inclusive), `file` (PDF/PNG/JPEG, max 500 KB) |
 | `certificate.review` | a person with approval | `certificate`, `decision` (`validated`, `rejected`), `review_note`; a decision is permanent |
@@ -262,6 +264,10 @@ The originating write queues each event/member pair atomically. Delivery claims 
 `GET objects/{kind}?metadata_key=...&metadata_value=...` lists records whose latest map contains that exact key and string value. The same filter works on `/app/exports/objects/{kind}.csv`; all six kinds have this CSV. Customer/catalog/payment lists and existing customer/subscription/invoice CSVs also support the filter, and original API records project metadata plus metadata_revision. `GET customers?search=...` searches current values on customer-owned record kinds and subscribed prices, as well as customer name/id/email, by case-insensitive substring. Search never uses superseded metadata. The customer screen exposes that search; record screens and Exports link to metadata editors and the collection browser.
 
 The portable installation archive retains every metadata revision. DEV-003 inherits SDK parity and DEV-001 inherits event-time metadata copies in invoice.paid and other relevant payloads before those capabilities ship.
+
+Customer `language` is the tag of a complete translation file (`en` or
+`es-US` today). Create defaults to `en`. Update keeps the saved language when
+the field is omitted. Unsupported tags return `unsupported_language`.
 
 Set `customer_category_label` (up to 60 characters) in `business.configure` to
 expose a customer category. Use `customer_category_edit: true` with an empty

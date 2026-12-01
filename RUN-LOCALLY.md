@@ -206,7 +206,9 @@ after the application health check. With dev identity it then prints
 checkout's dev key in its fragment: opening it signs the browser in through a
 real dev session, and the key is removed from the address bar and kept only as a
 host-only cookie. Treat that line as a credential and open it only on this
-computer. The app name and browser title identify Dev mode.
+computer. The human-readable launch summary also contains the link. For
+transcripts that need only the listener addresses, capture `RER_READY` and
+`RER_SITE` by name. The app name and browser title identify Dev mode.
 `rer dev --as PERSONA` starts as
 another persona or `signed-out`. Legacy `rer dev --login` uses the same automatic
 sign-in. Captured email and its browser UI have been retired.
@@ -390,6 +392,20 @@ Use the same prefix for `rer setup` if you are entering owner or branding
 answers. Keep the dev process in the foreground so the reaper stays alive for
 the server's lifetime. An existing Linux init wrapper such as `tini -s --`
 can also supply the reaper.
+
+### Recover the pinned test browser
+
+If verification reports a missing Chromium executable after RER has already
+downloaded Chromium, check whether the shell sets `NODE_PATH`. A shared
+Playwright installation on that path can select a different browser revision
+from the checkout's tests. Run verification with that inherited module path
+cleared for the command so RER finds Nectar's locked Playwright.
+
+```sh
+env -u NODE_PATH rer verify
+```
+
+Use the same environment adjustment for browser tests run directly.
 
 ## The front door (opt-in)
 
