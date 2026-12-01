@@ -96,9 +96,14 @@ export async function transactionStatement(env:Bindings,account:string,transacti
  const id=await fingerprint({account,transaction:providerReference(transaction.id)})
  const prior=await one(env,'SELECT * FROM nc_processor_transactions WHERE id=?',id)
  if(prior)insist(prior.amount_cents===amount&&prior.fee_cents===fee&&prior.net_cents===net&&prior.currency===transaction.currency&&prior.source_ref===ref(transaction.source),'processor_transaction_changed',409)
+ // A payout debit identifies its own payout by source_ref. If the processor
+ // also lists it in a later payout, retain that membership in payout_ref.
  return stmt(env,`INSERT INTO nc_processor_transactions(id,account_ref,transaction_ref,type,source_ref,customer_id,invoice_id,payment_id,amount_cents,fee_cents,net_cents,currency,status,occurred_at,available_at,payout_ref)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,available_at=excluded.available_at,
- customer_id=COALESCE(nc_processor_transactions.customer_id,excluded.customer_id),invoice_id=COALESCE(nc_processor_transactions.invoice_id,excluded.invoice_id),payment_id=COALESCE(nc_processor_transactions.payment_id,excluded.payment_id),payout_ref=COALESCE(nc_processor_transactions.payout_ref,excluded.payout_ref)`,
+ customer_id=COALESCE(nc_processor_transactions.customer_id,excluded.customer_id),invoice_id=COALESCE(nc_processor_transactions.invoice_id,excluded.invoice_id),payment_id=COALESCE(nc_processor_transactions.payment_id,excluded.payment_id),
+ payout_ref=CASE WHEN nc_processor_transactions.type='payout' AND nc_processor_transactions.payout_ref=nc_processor_transactions.source_ref
+   THEN COALESCE(excluded.payout_ref,nc_processor_transactions.payout_ref)
+   ELSE COALESCE(nc_processor_transactions.payout_ref,excluded.payout_ref) END`,
  id,account,transaction.id,providerReference(transaction.type),source,context.customer??null,context.invoice??null,context.payment??null,amount,fee,net,transaction.currency,transaction.status,instant(transaction.created),instant(transaction.available_on),context.payout??null)
 }
 export function objectStatement(env:Bindings,account:string,object:Row,kind:string,customer:string|null,invoice:string|null,status:string,code:string|null,at:number) {

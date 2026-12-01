@@ -131,6 +131,13 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  for(const evidence of [automatic,automatic.debit,...automatic.transactions,unitemized,unitemized.debit]) {
   assert.ok(sourcePage.includes(`id="${new URL(evidence.href,h.origin).hash.slice(1)}"`),`Payout evidence has an exact source anchor for ${evidence.href}`)
  }
+ const priorDebit=edge.transactions.get('synthetic-nectar-prior-payout-debit')
+ const priorPayout={...manualPayout,id:priorDebit.source,amount:1000,balance_transaction:priorDebit.id}
+ edge.objects.set(priorPayout.id,priorPayout)
+ await deliver(edge.event('synthetic-nectar-event-prior-payout','payout.paid',priorPayout))
+ const afterPrior=await closePacket()
+ assert.equal(afterPrior.sources.payouts.find(row=>row.payoutRef===priorPayout.id).debit?.transactionRef,priorDebit.id)
+ assert.deepEqual(afterPrior.sources.payouts.find(row=>row.payoutRef===payout.id),automatic)
  const reconciliation=await api('processor-events'),members=reconciliation.transactions.filter(row=>row.payout_ref===payout.id&&row.transaction_ref!==payout.balance_transaction)
  assert.deepEqual(members.map(row=>row.transaction_ref).sort(),[source.transaction.id,refund.balance_transaction,'synthetic-nectar-txn-dispute',bank.transaction.id,bank.charge.failure_balance_transaction,'synthetic-nectar-prior-payout-debit'].sort())
  assert.equal(members.reduce((sum,row)=>sum+row.net_cents,0),payout.amount)
@@ -238,6 +245,18 @@ async function payoutArrivalFlow(api,edge,deliver,manual) {
  }
  const firstPayout=payout('first',6033,[first.transaction.id,refundFirst.balance_transaction,dispute.balance_transactions[0],unknown.transaction.id,unrelated.id])
  const secondPayout=payout('second',10890,[second.transaction.id,refundSecond.balance_transaction])
+ const earlier=payout('earlier',1000,[])
+ earlier.automatic=false
+ const later=payout('later',300,[earlier.balance_transaction,'synthetic-nectar-payout-adjustment'])
+ const adjustment=transaction('synthetic-nectar-payout-adjustment','adjustment',null,1300,0)
+ edge.transactions.set(adjustment.id,adjustment)
+ for(const value of [earlier,later])await deliver(edge.event(`${value.id}-observed`,'payout.paid',value))
+ const packet=(await api('close-tieout?period=2026-10')).sources.payouts
+ assert.equal(packet.find(row=>row.payoutRef===earlier.id).debit?.transactionRef,earlier.balance_transaction)
+ const laterPacket=packet.find(row=>row.payoutRef===later.id)
+ assert.equal(laterPacket.status,'tied_out')
+ assert.equal(laterPacket.itemization.computedNetCents,300)
+ assert.ok(laterPacket.transactions.some(row=>row.transactionRef===earlier.balance_transaction))
  const invoicesBefore=(await api(`invoices?customer=${customer}`)).data.map(row=>row.id).sort()
  for(const value of [secondPayout,firstPayout])await deliver(edge.event(`${value.id}-observed`,'payout.paid',value))
  let observed=await api(`processor-events?customer=${customer}`)
