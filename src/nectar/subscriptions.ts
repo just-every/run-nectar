@@ -180,6 +180,25 @@ export async function decideAmendment(env: Bindings, actor: Actor, input: Input)
 const recurringLines = (lines: Line[]) => lines.filter(line => line.kind === 'flat' || line.kind === 'seat' || line.kind === 'discount')
   .map(line => ({ kind: line.kind, description: line.description, quantity: line.quantity, unitAmount: line.unitAmount, amountCents: line.amountCents, periodStart: line.periodStart, periodEnd: line.periodEnd }))
 
+export function replaceSubscriptionItem(items: ItemIn[], item: ItemIn, replacement: Pick<ItemIn, 'id' | 'priceId' | 'quantity' | 'from'>): ItemIn[] {
+  return [
+    ...items.map(row => row.id === item.id ? { ...row, to: replacement.from } : row),
+    { ...replacement, to: item.to, ...replacementDiscountScope(item, replacement.priceId) },
+  ]
+}
+
+/** Shared writes for an authorized, date-effective replacement. Callers fence their own approval. */
+export function subscriptionItemChangeStatements(env: Bindings, change: {
+  id: string; subscription: string; item: string; price: string; quantity: number; from: string; to: string | null; at: number
+}) {
+  return [
+    stmt(env, 'UPDATE nc_items SET effective_to = ? WHERE id = ?', change.from, change.item),
+    stmt(env, "INSERT INTO nc_items (id, subscription_id, price_id, quantity, effective_from, effective_to, change_id, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'native', ?)",
+      newId(), change.subscription, change.price, change.quantity, change.from, change.to, change.id, change.at),
+    stmt(env, 'UPDATE nc_subscriptions SET revision = ?, updated_at = ? WHERE id = ?', newId(), change.at, change.subscription),
+  ]
+}
+
 /** Prepares a plan or quantity change and shows exactly what the affected period would bill, before and after. */
 export async function prepareChange(env: Bindings, actor: Actor, input: Input) {
   requireAny(actor, ['records', 'draft'])
@@ -199,7 +218,7 @@ export async function prepareChange(env: Bindings, actor: Actor, input: Input) {
   const quantity = price.kind === 'seat' ? input.integer('quantity', { min: price.pricing_model === 'simple' ? 1 : 0, max: price.pricing_model === 'simple' ? 1_000_000 : 1_000_000_000 })! : 1
   insist(price.id !== item.price_id || quantity !== item.quantity, 'nothing_changes')
   const items = (await ratingInputs(env, business, sub.id, period)).items
-  const changed: ItemIn[] = [...items.map(row => row.id === item.id ? { ...row, to: date } : row), { id: 'change', priceId: price.id, quantity, from: date, to: item.effective_to, ...replacementDiscountScope(items.find(row => row.id === item.id)!, price.id) }]
+  const changed = replaceSubscriptionItem(items, items.find(row => row.id === item.id)!, { id: 'change', priceId: price.id, quantity, from: date })
   await uniqueMeterItems(env,changed)
   const intervalPreview = await intervalChangePreview(env, business, sub, items, changed, item.price_id, price.id, date)
   let preview: Row | null = intervalPreview
@@ -246,9 +265,8 @@ export async function decideChange(env: Bindings, actor: Actor, input: Input) {
   await commit(env, [
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ? AND revision = ?)', sub.id, change.subscription_revision),
     guard(env, 'already_billed', "NOT EXISTS(SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND status = 'issued' AND period_end > ?)", sub.id, change.effective_date),
-    stmt(env, 'UPDATE nc_items SET effective_to = ? WHERE id = ?', change.effective_date, item!.id),
-    stmt(env, "INSERT INTO nc_items (id, subscription_id, price_id, quantity, effective_from, effective_to, change_id, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'native', ?)", newId(), sub.id, change.new_price_id, change.new_quantity, change.effective_date, item!.effective_to, change.id, at),
-    stmt(env, 'UPDATE nc_subscriptions SET revision = ?, updated_at = ? WHERE id = ?', newId(), at, sub.id),
+    ...subscriptionItemChangeStatements(env, { id: change.id, subscription: sub.id, item: item!.id, price: change.new_price_id,
+      quantity: change.new_quantity, from: change.effective_date, to: item!.effective_to, at }),
     stmt(env, "UPDATE nc_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ? AND status = 'draft'", actorLabel(actor), at, change.id),
   ], { actor: actorLabel(actor), action: 'change.approve', subject: change.id, detail: { subscription: sub.id, effective: change.effective_date, preview: parseJson(change.preview_json, {}) } })
   return { id: sub.id, status: 'approved' }

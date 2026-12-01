@@ -1,7 +1,7 @@
 import { invoicePartialResponse } from './invoice-partial-payment-http'
 import { invoicePartialPage } from './invoice-partial-payment-page'
 import { transferInstructionFacts } from './transfer-instruction-presentation'
-import { portalChangePreview, portalChangePreviewPage } from './portal-change-preview'
+import { confirmPortalUpgrade, portalChangePreview, portalChangePreviewPage } from './portal-change-preview'
 import { portalWinbackData, portalWinbackPage, operatePortalWinback } from './portal-winback'
 import { portalRenewalData, portalRenewalPage, operatePortalRenewal } from './portal-renewal'
 import { portalChangesPage } from './portal-change-page'
@@ -37,10 +37,12 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
   const url = new URL(request.url)
   if (url.pathname !== '/portal' && !url.pathname.startsWith('/portal/')) return null
   const headers: Record<string,string> = {...portalHeaders}
+  const changePost = ['/portal/change.preview', '/portal/change.request', '/portal/change.confirm'].includes(url.pathname)
   let language: string | null = null
   // Public stylesheet for refusal pages has no customer or merchant data.
   if (url.pathname === '/portal/theme.css' && !url.search) return ['GET','HEAD'].includes(request.method) ? portalStyle() : new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
-  if (!['GET','HEAD'].includes(request.method) && !((/^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname) || ['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/change.preview','/portal/change.request','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/privacy','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.method === 'POST')) {
+  if (url.pathname === '/portal/change.confirm' && request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, allow: 'POST' } })
+  if (!['GET','HEAD'].includes(request.method) && !((changePost || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname) || ['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/privacy','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.method === 'POST')) {
     if (request.body) await request.arrayBuffer()
     return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
   }
@@ -68,11 +70,15 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
       const quote=await portalChangePreview(env,request,session,await Input.from(request))
       if(request.headers.get('content-type')?.startsWith('application/json'))return Response.json(quote,{headers})
       const token=url.searchParams.get('session')!,L=customerText(session.language,session.currency)
-      const response=portalPage(L.t('portal.change.previewHeading'),portalChangePreviewPage(session,quote,`/portal/changes/${quote.subscription}?session=${encodeURIComponent(token)}`),{lang:L.tag,style:`/portal/theme.css?session=${encodeURIComponent(token)}`})
-      return new Response(response.body,{headers:{...Object.fromEntries(response.headers),'content-security-policy':`default-src 'none'; style-src 'self'; font-src 'self'; frame-ancestors ${session.audience==='embedded'?session.parent:"'none'"}; base-uri 'none'; form-action 'none'`}})
+      const link = (path: string) => `${path}?session=${encodeURIComponent(token)}`
+      const response=portalPage(L.t('portal.change.previewHeading'),portalChangePreviewPage(session,quote,link),{lang:L.tag,style:link('/portal/theme.css')})
+      return new Response(response.body,{headers:{...Object.fromEntries(response.headers),
+        'referrer-policy': quote.confirmation ? 'strict-origin' : 'no-referrer',
+        'content-security-policy':`default-src 'none'; style-src 'self'; font-src 'self'; frame-ancestors ${session.audience==='embedded'?session.parent:"'none'"}; base-uri 'none'; form-action ${quote.confirmation ? "'self'" : "'none'"}`}})
     }
-    if (url.pathname === '/portal/change.request' && request.method === 'POST') {
-      const result = await requestPortalChange(env, request, session, await Input.from(request))
+    if (changePost && request.method === 'POST') {
+      const operation = url.pathname === '/portal/change.confirm' ? confirmPortalUpgrade : requestPortalChange
+      const result = await operation(env, request, session, await Input.from(request))
       if (request.headers.get('content-type')?.startsWith('application/json')) return Response.json(result, { headers })
       return new Response(null, { status: 303, headers: { ...headers, location: `/portal/changes/${result.subscription}?session=${encodeURIComponent(url.searchParams.get('session')!)}` } })
     }
@@ -182,7 +188,7 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
     return new Response(request.method === 'HEAD' ? null : response.body, { headers: resultHeaders })
   } catch (error) {
     if (!(error instanceof NectarError)) throw error
-    if((/^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname)||['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/change.preview','/portal/change.request','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.headers.get('content-type')?.startsWith('application/json')) return Response.json({error:error.code},{status:error.status,headers})
+    if((changePost || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname)||['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.headers.get('content-type')?.startsWith('application/json')) return Response.json({error:error.code},{status:error.status,headers})
     const known = language !== null && ![401,403].includes(error.status)
     const L = customerText(known ? language : null)
     const title = L.t(known ? 'portal.request.unavailable' : 'portal.unavailable')

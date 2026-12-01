@@ -34,8 +34,9 @@ export async function changeBasis(env: Bindings, session: CustomerSession, subsc
   const prices = await all(env, pricesSQL), current = prices.find(p => p.id === active[0].price)
   insist(current, 'portal_change_requires_review', 409)
   const policy = await portalChangePolicy(env)
-  const allowed = prices.filter(p => policy.prices.includes(p.id) && p.product_id === current.product_id && p.kind === current.kind && p.currency === current.currency)
-  const targets = allowed.filter(p => micros(p.unit_amount) <= micros(current.unit_amount))
+  const compatible = prices.filter(p => policy.prices.includes(p.id) && p.kind === current.kind && p.currency === current.currency)
+  const allowed = compatible.filter(p => p.product_id === current.product_id || micros(p.unit_amount) > micros(current.unit_amount))
+  const targets = allowed.filter(p => p.product_id === current.product_id && micros(p.unit_amount) <= micros(current.unit_amount))
   const basis = await fingerprint({ source: row.source, day, current, targets, allowed, policy })
   return { subscription, source: row.source as string, sourceData: source, day, item: active[0], current, targets, allowed, policy, basis }
 }
