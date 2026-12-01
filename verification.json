@@ -98,6 +98,7 @@
       "browser": true,
       "commands": [
         "node tests/nectar/public-door-journey.mjs",
+        "node tests/nectar/currency-browser.mjs --regional-setup",
         "node tests/nectar/mfa-passkey.mjs",
         "node tests/nectar/sanity.mjs entitlementQuotasFlow entitlementVisibilityFlow moveHistoryFlow assuranceDetectorsFlow paymentLinksFlow creditCorrectionFlow processorCashImportedFlow prepaidTopupFlow numberingEntitiesFlow lifecycleFlow",
         "node tests/nectar/public-door-journey.mjs --browser clause-browser native-collection",
@@ -309,6 +310,7 @@
     "tests/nectar/test-mode-browser.mjs": [],
     "tests/nectar/test-mode-archive.mjs": [],
     "tests/nectar/mobile-customer.mjs": [],
+    "tests/nectar/currency-browser.mjs": [],
     "tests/nectar/normalized-browser.mjs": []
   }
 }

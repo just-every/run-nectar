@@ -274,7 +274,7 @@ async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { on
   assert.equal(found.citations.find(row => row.kind === 'invoice').number, invoice.number)
   const citation = found.citations.find(row => row.kind === 'ap_rejection')
   assert.deepEqual(citation, { kind: 'ap_rejection', record: saved?.rejection ?? citation.record, reference: fields.reference,
-    contact, observedAt: instant, source: `/app/invoices/${invoice.id}#ap-rejection` })
+    contact, observedAt: instant, source: `/app/invoices/${invoice.id}?ap_rejection=${citation.record}#ap-rejection` })
   assert.match(citation.record, /^[\da-f-]{36}$/)
   assert.equal(diagnoses.find(row => row.invoice === sibling.id).cause, 'unknown')
   await propose(invoice, { customer: other }, 409)
@@ -282,9 +282,13 @@ async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { on
   assert.match(await h.page(citation.source.split('#')[0], owner), /AP-1047/)
 
   const first = await propose(invoice)
+  assert.equal((await record(fields)).rejection, citation.record, 'Repeating the same evidence keeps its identity')
+  assert.equal((await detail(first.id)).stale, false)
   await h.api('collection.ap.rejection.record', finance, { ...fields, contact: replacement, reference: 'AP-1048' })
   assert.equal((await detail(first.id)).stale, true)
   await api('proposal.decide', { proposal: first.id, decision: 'approved' }, 409)
+  assert.match(await h.page(citation.source.split('#')[0], owner), /Earlier missing purchase order rejection · Reference AP-1047/)
+  assert.ok(!(await h.page(`/app/invoices/${sibling.id}?ap_rejection=${citation.record}`, owner)).includes('AP-1047'))
   const draft = await propose(invoice), review = await detail(draft.id)
   assert.equal((await propose(invoice)).id, draft.id)
   assert.deepEqual(review.impact.overdue.map(row => row.id), [invoice.id])
@@ -331,12 +335,18 @@ async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { on
   await api('payment.allocate', { payment: siblingPayment.payment, invoice: sibling.id, amount: '100' })
   assert.equal((await detail(unpaidDraft.id)).stale, true)
   await api('proposal.decide', { proposal: unpaidDraft.id, decision: 'approved' }, 409)
+  const otherInvoice = await issueInvoice(other)
+  await record({ invoice: otherInvoice.id, contact: outsider, reference: fields.reference })
+  const otherDraft = await propose(otherInvoice, { customer: other })
+  const otherReview = await detail(otherDraft.id)
   assert.equal(h.mails.length, outbound, 'The missing-PO workflow never sends customer mail')
   const erased = await api('erasure.request', { customer })
   await api('erasure.verify', { request: erased.id, reason: 'Synthetic verified account owner', evidence: file('identity.txt', 'Synthetic customer evidence') })
   await api('erasure.approve', { request: erased.id, confirm: true })
   assert.ok(!(await h.page(`/app/invoices/${invoice.id}`, owner)).includes('AP-1048'))
+  assert.ok(!(await h.page(citation.source.split('#')[0], owner)).includes('AP-1047'))
   assert.ok(!(await h.page(`/app/proposals/${draft.id}`, owner, 410)).includes(address(312)))
+  assert.deepEqual(await detail(otherDraft.id), otherReview, 'Erasing one account preserves another account’s draft with the same AP reference')
 }
 
 const address = number => `synthetic-nectar-${number}${String.fromCharCode(64)}example.test`

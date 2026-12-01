@@ -108,6 +108,15 @@ try {
  await api('payment.allocate',{payment,invoice,amount:'100'})
  const issued=await api(`invoices/${invoice}`)
  assert.deepEqual([issued.total_cents,issued.tax_cents,issued.balanceCents],[11000,1000,0])
+ const poCharge=(await api('charge.add',{customer,amount:'40',description:'September service',effective_date:'2026-09-10',taxable:false})).charge
+ const poInvoice=(await api('invoice.manual',{customer,charges:[poCharge],service_date:'2026-09-10'})).id
+ await api('invoice.approve',{invoice:poInvoice,acknowledge:true})
+ await api('invoice.finalise',{invoice:poInvoice,issue_date:'2026-09-10'})
+ const {contact}=await api('contact.add',{customer,name:'Recovery AP',email:'ap@recovery.example'})
+ const poRejections=[]
+ for(const reference of ['RECOVERY-AP-OLD','RECOVERY-AP-CURRENT']) {
+  poRejections.push(await api('collection.ap.rejection.record',{invoice:poInvoice,contact,reference}))
+ }
  await api('note.add',{kind:'customer',record:customer,body:'Private recovery note'})
  await api('metadata.write',{kind:'customer',record:customer,revision:0,metadata:{private:'Private recovery metadata'}})
  const portalChange=await seedPendingPortalChange(h,owner,customer)
@@ -121,6 +130,8 @@ try {
   const archived=await rows(after)
   assert.ok(!archived.some(row=>row.table==='nc_portal_sessions'),'Customer runtime sessions stay out of portable archives')
   assert.ok(archived.some(row=>row.table==='nc_invoices'&&row.row.id===invoice))
+  assert.deepEqual(archived.filter(row=>row.table==='nc_ap_rejections').map(({row})=>row.id).sort(),
+   poRejections.map(row=>row.rejection).sort(),'The real archive contains both AP rejection revisions')
   assert.ok(!JSON.stringify(archived).includes(factor.secret),'The exported factor stays sealed')
   await command(root,['reset','--yes'])
   await refuseCorruptArchive(after)
@@ -134,6 +145,9 @@ try {
   const restoredInvoice=await api(`invoices/${invoice}`)
   assert.deepEqual([restoredInvoice.total_cents,restoredInvoice.tax_cents,restoredInvoice.balanceCents],[11000,1000,0])
   assert.equal(restoredInvoice.calculation.fingerprint,issued.calculation.fingerprint)
+  const poDiagnosis=(await api(`customers/${customer}/collection-diagnosis`)).diagnoses.find(row=>row.invoice===poInvoice)
+  assert.equal(poDiagnosis.apRecipient,'ap@recovery.example')
+  assert.equal(poDiagnosis.citations.find(row=>row.kind==='ap_rejection').record,poRejections[1].rejection)
   await assertRestoredInvoices(archived)
   console.log('JOURNEY PASS public CLI billing export/reset/import and restored identity')
  } else {
@@ -171,7 +185,8 @@ try {
  const erased=await rows(after),serialized=JSON.stringify(erased)
  assert.ok(!erased.some(row=>row.table==='nc_portal_sessions'),'Customer runtime sessions stay out of privacy archives')
  assert.ok(!erased.some(row=>row.table==='nc_portal_change_requests'),'Erased requests never enter the anonymized restore')
- for(const value of ['private@recovery.example','RECOVERY-PRIVATE','Private home address','Private recovery note','Private recovery metadata'])assert.ok(!serialized.includes(value),'Erased personal data stays out of the real archive')
+ assert.ok(!erased.some(row=>row.table==='nc_ap_rejections'),'Erased AP rejection history stays out of the archive')
+ for(const value of ['private@recovery.example','RECOVERY-PRIVATE','Private home address','Private recovery note','Private recovery metadata','ap@recovery.example','RECOVERY-AP-OLD','RECOVERY-AP-CURRENT'])assert.ok(!serialized.includes(value),'Erased personal data stays out of the real archive')
  assert.ok(erased.some(row=>row.table==='ik_d1_erasure_journal'))
  console.log('RECOVERY restore')
  await command(root,['reset','--yes'])

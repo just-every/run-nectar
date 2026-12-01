@@ -22,7 +22,7 @@ export async function collectionDiagnosis(env: Bindings, customer: string, invoi
       invoice: invoice.id, number: invoice.number, cause: 'missing_po' as const, reason: 'recorded_ap_rejection',
       apRecipient: rejection.email, card: null, evidence: [], providerFailures: [], observations: [],
       citations: [invoiceCitation, {
-        kind: 'ap_rejection', record: rejection.id, source: `/app/invoices/${invoice.id}#ap-rejection`,
+        kind: 'ap_rejection', record: rejection.id, source: `/app/invoices/${invoice.id}?ap_rejection=${rejection.id}#ap-rejection`,
         reference: rejection.reference, contact: rejection.contact_id, observedAt: rejection.recorded_at,
       }],
     }

@@ -546,7 +546,7 @@ try {
     assert.equal((await h.raw('/api/nectar/me')).status, 401)
     assert.equal((await h.raw('/app', { cookie: cookie.owner })).headers.get('location'), `${h.origin}/app/settings`)
     await h.api('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'Mars/Olympus', invoice_prefix: 'RB', payment_terms_days: 30 }, 400)
-    await h.api('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'RB', payment_terms_days: 30, currency: 'EUR' }, 400)
+    await h.api('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'RB', payment_terms_days: 30, currency: 'JPY' }, 400)
     const saved = await h.submit('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'rb', payment_terms_days: '30', billing_email: 'billing@riverbend.example', address: '1 River Rd, Sacramento, CA' })
     assert.equal(saved.searchParams.get('notice'), 'Saved.')
     const business = await h.api('business', cookie.owner)

@@ -129,7 +129,8 @@ try {
             const text=await main.innerText()
             if(state.label==='missing-po-review') {
               assert.ok(text.includes('Missing purchase order') && text.includes(state.review.payload.recipient) && text.includes(state.review.payload.body))
-              assert.equal(await page.getByRole('link',{name:'AP rejection AP-1048'}).getAttribute('href'),`/app/invoices/${state.invoice}#ap-rejection`)
+              const citation=state.review.impact.diagnoses[0].citations.find(row=>row.kind==='ap_rejection')
+              assert.equal(await page.getByRole('link',{name:'AP rejection AP-1048'}).getAttribute('href'),citation.source)
             } else {
               assert.equal(await page.getByRole('button',{name:'Approve recipient and wording'}).count(),0)
               assert.equal(await page.getByRole('link',{name:'Download approved reminder'}).count(),0)

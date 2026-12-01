@@ -40,7 +40,7 @@ export async function prepareManualInvoice(env: Bindings, actor: Actor, input: I
   const calculation = await manualCalculation(env, b, customer, ids, date)
   const { rating, fingerprint: basis } = calculation
   const run = newId(), invoice = newId(), at = now()
-  const summary = { invoices: 1, shadow: 0, totals: { subtotal: rating.subtotalCents, tax: rating.taxCents, total: rating.totalCents }, exceptions: Object.fromEntries(rating.exceptions.map(e => [e.code, 1])), previous: null, skipped: [], open: [], manual: true }
+  const summary = { invoices: 1, shadow: 0, currency: calculation.input.currency, totals: { subtotal: rating.subtotalCents, tax: rating.taxCents, total: rating.totalCents }, exceptions: Object.fromEntries(rating.exceptions.map(e => [e.code, 1])), previous: null, skipped: [], open: [], manual: true }
   await commit(env, [
     customerCurrencyGuard(env, customer, calculation.input.currency),
     ...ids.map(id => guard(env, 'charges_already_billed_or_missing', 'EXISTS(SELECT 1 FROM nc_charges WHERE id=? AND invoice_id IS NULL AND customer_id=?)', id, customer)),
