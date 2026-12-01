@@ -40,7 +40,8 @@ archive preserves portable data.
    edit to an upstream form, route or theme can conflict. Use `git status` to
    list the files, keep the new upstream behaviour and reapply the company
    intent through settings where possible. Review dependency and generated
-   files against the incoming pins and regenerate them with the repo's tools.
+   files against the incoming pins. If the migration inventory changed, build
+   and run `rer run delivery:spec` to refresh the generated deployment specification.
    Regenerate the edition lock even after a clean merge, since it also covers
    the company files. Stage any resolved source files first. The lock tools and
    generated contract instructions are listed in [AGENTS.md](AGENTS.md).
