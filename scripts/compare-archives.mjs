@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
@@ -5,10 +6,18 @@ import { readArchive } from '@runeditrun/rer/modules/portability'
 
 async function inspect(path) {
   const stream = createReadStream(path)
+  const rowids = createHash('sha256')
   let manifest, closing
   try {
     for await (const record of readArchive(Readable.toWeb(stream))) {
       if (record.kind === 'manifest') manifest = record
+      if (record.kind === 'part') {
+        // The runtime's content digest covers row values, but omits implicit
+        // SQLite rowids, which the importer also restores.
+        for (const item of record.items) {
+          if (item.kind === 'row' && item.rowid !== undefined) rowids.update(`${JSON.stringify([item.table, item.index, item.rowid])}\n`)
+        }
+      }
       if (record.kind === 'closing') closing = record
     }
   } finally {
@@ -17,10 +26,14 @@ async function inspect(path) {
   return {
     product: manifest.product,
     schema: manifest.schema,
+    tables: manifest.tables,
+    schemaObjects: manifest.schemaObjects,
+    migrations: manifest.migrations,
     migrationLedger: manifest.migrationLedger,
     excludedTables: manifest.excludedTables,
     excludedColumns: manifest.excludedColumns,
     contentHash: closing.contentHash,
+    rowids: rowids.digest('hex'),
   }
 }
 

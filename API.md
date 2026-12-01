@@ -96,8 +96,10 @@ Customer detail, child accounts and customer exports project invoice facts only 
 After a local archive restore, native sign-in must be re-established for
 restored members. An owner can call `access.give` with the saved email, name,
 role and custom role (if any) for an active member without a native operator.
-The action reissues native sign-in and retains the Nectar member ID and role.
-**More → Access → Restore sign-in** uses the same action.
+The action retains the Nectar member ID and role. Repeat it while that restored
+invitation is pending to send a fresh link. **Restore sign-in** and **Resend
+invitation** under **More → Access** use the same action. Recover
+enterprise-managed identities through their provider.
 
 Amounts are decimal text (`"499.00"`, `"0.0004"`); money is answered in integer
 cents (`total_cents`). Errors answer `{ "error": "code", "detail": … }` with

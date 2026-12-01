@@ -11,10 +11,13 @@ const legacy = extra.includes('--v0.1.2')
 const base = new URL(address)
 assert.ok(base.origin === address && base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname), 'Use a local HTTP origin')
 const profile = JSON.parse(await readFile(new URL('./profile.json', import.meta.url), 'utf8'))
-const key = (await readFile(join(checkout, '.rer/local/dev-key.env'), 'utf8')).trim().split('=')[1]
+const key = /^RER_DEV_KEY=([A-Za-z0-9_-]+)$/m.exec(await readFile(join(checkout, '.rer/local/dev-key.env'), 'utf8'))?.[1]
+assert.ok(key, 'Start the disposable checkout with rer dev first')
 
 async function request(path, { cookie, body, form, headers, status = 200 } = {}) {
-  const response = await fetch(new URL(path, base), {
+  const url = new URL(path, base)
+  assert.ok(url.origin === base.origin, 'The rehearsal only uses its local installation origin')
+  const response = await fetch(url, {
     redirect: 'manual',
     method: body || form ? 'POST' : 'GET',
     headers: { ...headers, ...(cookie ? { cookie } : {}), ...(body || form ? {
@@ -24,7 +27,7 @@ async function request(path, { cookie, body, form, headers, status = 200 } = {})
     body: form ?? (body ? JSON.stringify(body) : undefined),
   })
   // Avoid printing a path that might hold a signed portal session.
-  assert.equal(response.status, status, `${new URL(path, base).pathname} returned an unexpected status`)
+  assert.equal(response.status, status, `${url.pathname} returned an unexpected status`)
   return response
 }
 
@@ -65,8 +68,10 @@ if (mode === 'populate') {
   console.log('Juniper workspace default set to CAD')
 } else {
   assert.equal(business.legal_name, fields.legal_name)
+  assert.equal(business.address, fields.address)
   assert.equal(business.timezone, fields.timezone)
   assert.equal(business.currency, fields.currency)
+  assert.equal(business.invoice_prefix, fields.invoice_prefix)
   assert.equal(business.payment_terms_days, fields.payment_terms_days)
   const branding = JSON.parse(business.invoice_branding_json)
   assert.equal(branding.color, fields.invoice_branding.color)
@@ -84,6 +89,7 @@ if (mode === 'populate') {
   const invoice = await api(`invoices/${draft.id}`)
   assert.equal(invoice.status, 'draft')
   assert.equal(invoice.currency, 'CAD')
+  assert.equal(invoice.total_cents, 65000)
   assert.equal(invoice.calculation.inputs.invoiceContent.paymentTermsDays, fields.payment_terms_days)
   assert.equal(invoice.calculation.inputs.invoiceContent.branding.footer, fields.invoice_branding.footer)
   assert.equal((await api('invoice.finalise', { invoice: invoice.id }, 409)).error, 'tax_not_reviewed')
@@ -104,11 +110,12 @@ if (mode === 'populate') {
     const restored = await api('access.give', profile.accountant)
     assert.equal(restored.id, member.id)
     assert.equal(restored.role, member.role)
-    await api('access.give', profile.accountant, 409)
+    assert.ok((await (await request('/app/access', { cookie: owner })).text()).includes('Resend invitation'))
     console.log('Restored accountant sign-in with the original member ID and role')
   }
 
   const accountant = await signIn(profile.accountant.email)
+  await api('access.give', profile.accountant, 409)
   const list = await (await request(`/app/customers?${search}`, { cookie: accountant })).text()
   assert.ok(list.includes(profile.customer.name))
   assert.ok(!list.includes('Add a customer'))

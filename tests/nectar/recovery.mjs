@@ -13,6 +13,7 @@ if (process.argv[2] === '--archive') {
 }
 import { seedPendingPortalChange } from './portal-change-requests.mjs'
 import { createServer } from 'node:net'
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -69,6 +70,47 @@ async function start(key=originalKey){
 async function stop(){await h?.close();h=null}
 
 const api=(path,body,status)=>h.api(path,owner,body,status)
+const accountant={email:'restore-accountant@example.test',name:'Restored Accountant',role:'accountant'}
+const pending={email:'restore-pending@example.test',name:'Pending Member',role:'accountant'}
+
+async function restoreTeam(saved, pendingMember, oldSession, customer) {
+ const access=()=>h.page('/app/access',owner)
+ const member=()=>api('members').then(people=>people.find(person=>person.id===saved.id))
+ await h.api('customers',oldSession,undefined,401)
+ assert.match(await access(),/Restore sign-in/)
+ assert.equal((await api('access.give',{...accountant,role:'finance'},409)).error,'restored_member_details_mismatch')
+
+ await h.rejectAudit('access.give')
+ const mailCount=h.mails.length
+ await api('access.give',accountant,500)
+ await h.rejectAudit(null)
+ assert.equal(h.mails.length,mailCount,'A failed audit sends no invitation')
+ assert.doesNotMatch(await access(),/Resend invitation/,'A failed audit leaves no pending native account')
+
+ h.mailResponses.push({to:accountant.email,status:503,body:{error:'temporary test failure'}})
+ assert.equal((await api('access.give',accountant,503)).error,'mail_unavailable')
+ assert.match(await access(),/Resend invitation/)
+ const redirect=await h.submit('access.give',owner,accountant,'/app/access')
+ assert.equal(redirect.searchParams.has('error'),false)
+ assert.deepEqual(await member(),saved,'Native invitation leaves the entire portable membership unchanged')
+ const session=await h.signIn(accountant.email,{requested:true})
+ await api('access.give',accountant,409)
+ assert.equal((await h.api('customers',session,undefined,403)).error,'mfa_enrollment_required')
+ const newFactor=await h.api('mfa.totp.start',session,{})
+ await h.api('mfa.totp.confirm',session,{factor:newFactor.factor,code:totp(newFactor.secret,Date.parse(instant))})
+ assert.equal((await h.api('me',session)).id,saved.id)
+ await h.api(`customers/${customer}`,session)
+ await h.page('/app/exports/invoices.csv',session)
+ await h.api('customer.create',session,{external_id:'refused',name:'Refused'},403)
+ await api('access.end',{member:saved.id})
+ await h.api('customers',session,undefined,401)
+
+ await api('access.give',pending)
+ await api('access.end',{member:pendingMember.id})
+ const reissued=await api('access.give',pending)
+ assert.equal(reissued.id,pendingMember.id,'A cancelled invitation can be given again by the owner')
+ await h.signIn(pending.email,{requested:true})
+}
 
 const before='exports/before-erasure.rer',after='exports/erased.rer',restored='exports/restored.rer'
 
@@ -112,6 +154,15 @@ try {
  await api('metadata.write',{kind:'customer',record:customer,revision:0,metadata:{private:'Private recovery metadata'}})
  const portalChange=await seedPendingPortalChange(h,owner,customer)
  await (await import('./metadata.mjs')).metadataFlow(h,owner)
+ let savedAccountant,pendingMember,oldSession
+ if(smoke) {
+  await api('access.give',accountant)
+  await api('access.give',pending)
+  const people=await api('members')
+  savedAccountant=people.find(person=>person.email===accountant.email)
+  pendingMember=people.find(person=>person.email===pending.email)
+  oldSession=await h.signIn(accountant.email,{requested:true})
+ }
  await api('mfa.policy',{scope:'all'})
  factor=await api('mfa.totp.start',{})
  await api('mfa.totp.confirm',{factor:factor.factor,code:totp(factor.secret,Date.parse(instant))})
@@ -127,6 +178,10 @@ try {
   await command(root,['import','--input',after,'--yes'])
   await command(root,['export','--output',restored])
   assert.deepEqual(await rows(restored),archived,'Every portable row survives real CLI export/reset/import')
+  for(const [other,expected] of [[restored,0],['exports/corrupt.rer',2]]) {
+   const comparison=spawnSync(process.execPath,['scripts/compare-archives.mjs',after,other],{encoding:'utf8'})
+   assert.equal(comparison.status,expected,comparison.stderr)
+  }
   await setup()
   await start()
   await api('mfa.verify',{code:totp(factor.secret,Date.parse(instant))})
@@ -135,6 +190,11 @@ try {
   assert.deepEqual([restoredInvoice.total_cents,restoredInvoice.tax_cents,restoredInvoice.balanceCents],[11000,1000,0])
   assert.equal(restoredInvoice.calculation.fingerprint,issued.calculation.fingerprint)
   await assertRestoredInvoices(archived)
+  await restoreTeam(savedAccountant,pendingMember,oldSession,customer)
+  await stop()
+  await command(root,['export','--output','exports/changed.rer'])
+  const comparison=spawnSync(process.execPath,['scripts/compare-archives.mjs',after,'exports/changed.rer'],{encoding:'utf8'})
+  assert.equal(comparison.status,1,comparison.stderr)
   console.log('JOURNEY PASS public CLI billing export/reset/import and restored identity')
  } else {
  await command(root,['export','--output','public/exposed.rer'],{refuse:true})

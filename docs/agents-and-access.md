@@ -45,8 +45,11 @@ A `.rer` archive retains Nectar roles and membership history. Fresh setup
 establishes the owner and the restored team's native sign-in identities need
 fresh invitations. In **More → Access**, select **Restore sign-in** beside
 each intended member marked **Sign-in needed**. This keeps their existing
-role. To leave a member without access, use **End access** instead. Ask each
-reinstated member to sign in and verify their access.
+role. Use **Resend invitation** if delivery failed or the first link expired.
+Use **End access** for anyone who should lose access, including members with
+pending invitations. Ask each reinstated member to sign in and verify their
+access. A member marked **Enterprise sign-in needed** requires enterprise
+identity recovery with their provider before they can sign in again.
 
 ## Multi-factor sign-in
 

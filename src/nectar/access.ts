@@ -69,6 +69,22 @@ async function operatorByEmail(env: Bindings, request: Request, email: string) {
   return (await operatorAuth(env).listOperators(request)).find(operator => operator.email.toLowerCase() === email) ?? null
 }
 
+const enterpriseMember = "SELECT 1 FROM nc_audit WHERE subject=m.id AND action='scim.create'"
+const restoredInvitation = "SELECT 1 FROM nc_audit WHERE subject=m.id AND action='access.give' AND json_extract(detail,'$.nativeOperatorId')=o.id"
+
+export async function memberSignInStates(env: Bindings, actor: Actor) {
+  requireOwner(actor)
+  const rows = await all<{ id: string; state: 'enterprise' | 'missing' | 'pending' }>(env, `
+    SELECT m.id, CASE
+      WHEN o.id IS NULL AND EXISTS(${enterpriseMember}) THEN 'enterprise'
+      WHEN o.id IS NULL THEN 'missing'
+      WHEN o.status='invited' AND EXISTS(${restoredInvitation}) THEN 'pending'
+    END AS state
+    FROM nc_members m LEFT JOIN oa_operators o ON o.email=m.email
+    WHERE m.status='active' AND m.role<>'owner' AND (o.id IS NULL OR o.status='invited')`)
+  return new Map(rows.filter(row => row.state).map(row => [row.id, row.state]))
+}
+
 export async function giveAccess(env: Bindings, actor: Actor, input: Input, request: Request) {
   requireOwner(actor)
   await requireFreshFactor(env, actor)
@@ -83,19 +99,34 @@ export async function giveAccess(env: Bindings, actor: Actor, input: Input, requ
   const existing = await one(env, 'SELECT * FROM nc_members WHERE email = ?', email)
   const auth = operatorAuth(env), operator = await operatorByEmail(env, request, email)
   insist(operator?.role !== 'owner', 'already_has_access', 409)
+  if (existing && !operator) {
+    insist(!await one(env, `SELECT 1 FROM nc_members m WHERE m.id=? AND EXISTS(${enterpriseMember})`, existing.id), 'provider_required', 409)
+  }
   if (existing && existing.status === 'active') {
     // Portable billing access keeps the member id and role. Native sign-in
     // identities are reissued by an owner after restore.
-    insist(existing.role !== 'owner' && !operator, 'already_has_access', 409)
+    const state = (await memberSignInStates(env, actor)).get(existing.id)
+    insist(state !== 'enterprise', 'provider_required', 409)
+    insist(state === 'missing' || state === 'pending', 'already_has_access', 409)
     insist(existing.role === role && existing.custom_role_id === customId && existing.name === name, 'restored_member_details_mismatch', 409)
-    await auth.invite(request, { email, displayName: name, role: 'member', returnTo: '/app' })
-    await commit(env, [
-      guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND name=? AND role=? AND custom_role_id IS ?)", existing.id, name, role, customId),
-    ], { actor: actorLabel(actor), action: 'access.give', subject: existing.id, detail: { email, role, invited: true, restored: true } })
+    const restoredAuth = operatorAuth(env, event => [
+      // Base executes these statements with its operator and invitation writes.
+      // Failure rolls back both, and delivery starts only after the commit.
+      [`SELECT CASE WHEN EXISTS(SELECT 1 FROM nc_members m
+        JOIN oa_operators o ON o.email=m.email AND o.id=? AND o.status='invited' AND o.role='member'
+        WHERE m.id=? AND m.email=? AND m.status='active' AND m.name=? AND m.role=? AND m.custom_role_id IS ?
+          AND NOT EXISTS(${enterpriseMember}) AND EXISTS(${restoredInvitation})=?)
+        THEN 1 ELSE json_extract('[]', '$[oa_audit_refused') END`,
+        [event.subjectId, existing.id, email, name, role, customId, Number(state === 'pending')]],
+      ['INSERT INTO nc_audit (at,actor,action,subject,detail) VALUES (?,?,?,?,?)',
+        [event.now, actorLabel(actor), 'access.give', existing.id, JSON.stringify({ email, role, invited: true, restored: true, nativeOperatorId: event.subjectId })]],
+    ])
+    await restoredAuth.invite(request, { email, displayName: name, role: 'member', returnTo: '/app' })
     return { id: existing.id, email, role, ...(customId ? { custom_role: customId } : {}) }
   }
-  if (!operator) await auth.invite(request, { email, displayName: name, role: 'member', returnTo: '/app' })
-  else if (operator.status === 'inactive') await auth.setOperatorStatus(request, operator.id, 'active')
+  if (!operator || operator.status === 'inactive' && await one(env, 'SELECT 1 FROM oa_invitation_cancellations WHERE operator_id=?', operator.id)) {
+    await auth.invite(request, { email, displayName: name, role: 'member', returnTo: '/app' })
+  } else if (operator.status === 'inactive') await auth.setOperatorStatus(request, operator.id, 'active')
   const id = existing?.id ?? newId()
   await commit(env, [existing
     ? stmt(env, "UPDATE nc_members SET name = ?, role = ?, custom_role_id = ?, status = 'active', updated_at = ? WHERE id = ?", name, role, customId, now(), id)
@@ -115,8 +146,13 @@ export async function endAccess(env: Bindings, actor: Actor, input: Input, reque
   if (operator && operator.status === 'active') {
     await auth.setOperatorStatus(request, operator.id, 'inactive')
     for (const session of await auth.listSessions(request, operator.id)) if (session.active) await auth.revokeSession(request, session.id)
+  } else if (operator?.status === 'invited') {
+    await auth.cancelInvitation(request, operator.id)
   }
-  await commit(env, [stmt(env, "UPDATE nc_members SET status = 'ended', updated_at = ? WHERE id = ?", now(), member.id)], { actor: actorLabel(actor), action: 'access.end', subject: member.id })
+  await commit(env, [
+    guard(env, 'stale', "NOT EXISTS(SELECT 1 FROM oa_operators WHERE email=? AND status IN ('active','invited'))", member.email),
+    stmt(env, "UPDATE nc_members SET status = 'ended', updated_at = ? WHERE id = ?", now(), member.id),
+  ], { actor: actorLabel(actor), action: 'access.end', subject: member.id })
   return { id: member.id, status: 'ended' }
 }
 

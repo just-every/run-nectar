@@ -26,7 +26,8 @@ configuration separately.
 Native sign-in identities and sessions, portal sessions, the local outbox,
 private settings, live provider authorizations and webhook destinations are excluded. Plan to sign in
 again, reauthorize integrations as needed, and verify the restored team access
-before returning to work. On a different origin, review the approved portal
+before returning to work. Enterprise SSO and SCIM configuration is excluded.
+An owner should plan enterprise identity recovery separately. On a different origin, review the approved portal
 origins before issuing customer links.
 
 ## Restore
