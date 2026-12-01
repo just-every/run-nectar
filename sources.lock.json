@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "b49238d28748e8e3117eb56cbc63e0d8ee466d06f817b685dc158ef746ad54a2",
+      "sha256": "798fefe08ebf9f1a0d797be78b7060598cc09a37585e1e6cafb933541927d434",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "927cb102702d7b4fa1bfec2747748f7fe0869f63a720b072c06d4b9b7d18d879",
+      "sha256": "80849b79fe0bcafdc1797bf12ff0e3405d988b881fa962eb6d3bf24a06d7551b",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1cbe3d3d23560cf7a8b278e935c57e132c7bb6f19e3c1d69d54f9242596c53cf",
+      "sha256": "942a06dbb3eb97beeffd8bfb4439e951ab1bf4016ae604c110527da37cae257f",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -5049,7 +5049,7 @@
       "executable": false
     },
     "src/nectar/normalized-metrics.ts": {
-      "sha256": "17cb8f0c1199bf0a744ea4baee923ff048f55ddb1669382977780b9f5711b7e8",
+      "sha256": "adde51a7e87b0f72071a4a8fdeb2b4493e2c48230b65613a9b0527fcd51ba617",
       "executable": false
     },
     "src/nectar/normalized-notice.ts": {
@@ -5429,7 +5429,7 @@
       "executable": false
     },
     "src/nectar/price-model.ts": {
-      "sha256": "5948a1d7b57fa895e1b07b3ac8da46861d16aba0fd2a1c42a242d76803353fd1",
+      "sha256": "980fbecec740690aa56ee673e4916f93495940214d704fdc049ecf4a6192a7b5",
       "executable": false
     },
     "src/nectar/price-versions.ts": {
@@ -5949,7 +5949,7 @@
       "executable": false
     },
     "src/nectar/ui/normalized.ts": {
-      "sha256": "a1b0bebf79b9bfb6f14ec2e6fdc6fec614c4f837a6fb2f80829cd33d11ceedf5",
+      "sha256": "a00f045c0e7d3e063f9d62d02893d2c66dc1d86e9a303a2bfbc93a44d503924b",
       "executable": false
     },
     "src/nectar/ui/notes.ts": {
@@ -6821,7 +6821,7 @@
       "executable": false
     },
     "tests/nectar/normalized-metrics.mjs": {
-      "sha256": "c0a5117de0a70368e10dc8473dbd69a398f53de4df3f713a9f0ca7252b8931d5",
+      "sha256": "110cfe990df2af00dca8f6ecfb0ba7fbb320fc7709a658d8725ab5e6f00323eb",
       "executable": false
     },
     "tests/nectar/notes.mjs": {

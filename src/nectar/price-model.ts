@@ -71,9 +71,16 @@ const exactDollars = (value: bigint) => {
   return `${whole}.${fraction}`
 }
 
-export function rateQuantityPrice(price: QuantityPrice, quantity: bigint, days = 1n, periodDays = 1n) {
+interface QuantityPriceChargeTier {
+  tier: number; fromExclusive: string; upTo: string | null; quantity: string
+  unitAmount: string; flatAmount: string; amountExact: string
+  blocks?: string; packageSize?: string
+}
+
+/** Exact charge and band evidence before proration or rounding. */
+export function quantityPriceCharge(price: QuantityPrice, quantity: bigint) {
   insist(quantity >= 0n, 'invalid_quantity')
-  const breakdown: Record<string, unknown>[] = []
+  const tiers: QuantityPriceChargeTier[] = []
   let total = 0n, lower = 0n
   if (quantity > 0n) for (let index = 0; index < price.tiers.length; index++) {
     const tier = price.tiers[index]
@@ -85,17 +92,23 @@ export function rateQuantityPrice(price: QuantityPrice, quantity: bigint, days =
       const charged = blocks === null ? units : blocks * SCALE
       const exact = micros(tier.unitAmount) * charged + micros(tier.flatAmount) * SCALE
       total += exact
-      breakdown.push({ tier: index + 1, fromExclusive: decimalText(lower), upTo: tier.upTo, quantity: decimalText(units), unitAmount: tier.unitAmount, flatAmount: tier.flatAmount,
+      tiers.push({ tier: index + 1, fromExclusive: decimalText(lower), upTo: tier.upTo, quantity: decimalText(units), unitAmount: tier.unitAmount, flatAmount: tier.flatAmount,
         ...(blocks === null ? {} : { blocks: blocks.toString(), packageSize: price.packageSize }), amountExact: exactDollars(exact) })
     }
     if (selected) break
     lower = upper!
   }
-  const cents = roundHalfAway(total * days * 100n, SCALE * SCALE * periodDays)
+  return { model: price.model, numerator: total * 100n, denominator: SCALE * SCALE, amountExact: exactDollars(total), tiers }
+}
+
+export function rateQuantityPrice(price: QuantityPrice, quantity: bigint, days = 1n, periodDays = 1n) {
+  const charge = quantityPriceCharge(price, quantity)
+  const numerator = charge.numerator * days, denominator = charge.denominator * periodDays
+  const cents = roundHalfAway(numerator, denominator)
   insist(cents <= BigInt(Number.MAX_SAFE_INTEGER), 'amount_too_large')
   return { amountCents: Number(cents), evidence: {
     rule: `${price.model} pricing; sum exact tier amounts, prorate by days, then round half away from zero once`,
-    pricingModel: price.model, quantity: decimalText(quantity), tiers: breakdown, amountExact: exactDollars(total),
-    days: Number(days), periodDays: Number(periodDays), roundingNumerator: (total * days * 100n).toString(), roundingDenominator: (SCALE * SCALE * periodDays).toString(),
+    pricingModel: price.model, quantity: decimalText(quantity), tiers: charge.tiers, amountExact: charge.amountExact,
+    days: Number(days), periodDays: Number(periodDays), roundingNumerator: numerator.toString(), roundingDenominator: denominator.toString(),
   } }
 }

@@ -1,7 +1,10 @@
 import { canRead, type Actor } from '../actor'
+import { quantityText } from '../decimal'
 import type { ReportInvoice } from '../reports'
 import type { NormalizedCorrection } from '../normalized-metrics'
 import { cents, details, h, table } from './html'
+
+const seatPricingLabel = { graduated: 'Graduated', volume: 'Volume', package: 'Package', stair_step: 'Stair-step' }
 
 export function normalizedEffectBody(value: NormalizedCorrection) {
   return h`<h3>Normalized subscription run rate</h3><p>${value.policyVersion} · month-end fixed and seat terms. Metered usage and one-time credits have no effect.</p>
@@ -15,9 +18,17 @@ export function normalizedSourceBody(value: NonNullable<ReportInvoice['normalize
   return h`<section class="card"><h2>Month-end contract evidence</h2><p>As of ${snapshot.asOf} · ${value.policyVersion} · ${value.source.provider}.</p>
     <p>${snapshot.active?'The contract is active at month end.':'The contract is in trial, paused, canceled or outside its service dates at month end.'}</p>
     <p>MRR ${cents(snapshot.mrrCents)} · ARR ${cents(snapshot.arrCents)}.</p>
-    ${table(['Item','Contract price$','Quantity','Interval','Discounts','Exact monthly cents'],snapshot.components.map(component=>[
-      component.priceId, component.unitAmount, component.quantity, `${component.interval.count} ${component.interval.unit}`,
+    ${table(['Item','Contract price','Quantity','Interval','Discounts','Exact monthly cents'],snapshot.components.map(component=>[
+      component.priceId, component.pricing ? seatPricingLabel[component.pricing.model] : `$${component.unitAmount}`, component.quantity, `${component.interval.count} ${component.interval.unit}`,
       component.discounts.map(d=>`${d.percent}%`).join(' + ')||'None',`${component.exactMrrCents.numerator} ÷ ${component.exactMrrCents.denominator}`]))}
+    ${snapshot.components.map(({ priceId, pricing }) => pricing ? h`<h3>${seatPricingLabel[pricing.model]} seat pricing</h3>
+      <p>${priceId} · Exact charge per billing interval before discounts <strong>$${pricing.amountExact}</strong>.</p>
+      ${table(['Tier', 'Seat range', 'Charged quantity', 'Unit rate ($)$', 'Tier fee ($)$', 'Exact charge ($)$'], pricing.tiers.map(tier => [
+        tier.tier,
+        tier.upTo !== null ? `Over ${quantityText(tier.fromExclusive)} through ${quantityText(tier.upTo)}` : `Over ${quantityText(tier.fromExclusive)}`,
+        tier.blocks && tier.packageSize ? `${quantityText(tier.blocks)} blocks of ${quantityText(tier.packageSize)} seats` : `${quantityText(tier.quantity)} seats`,
+        tier.unitAmount, tier.flatAmount, tier.amountExact,
+      ]), { empty: 'Zero seats activate no tiers.' })}` : '')}
     ${canRead(actor,'customers')&&canRead(actor,'subscriptions')?h`<p><a href="${value.source.href}">Retained contract source</a></p>`:''}
     ${details({fingerprint:snapshot.fingerprint,exactMrrCents:snapshot.exactMrrCents,components:snapshot.components},'Exact normalized operands')}
     </section>`

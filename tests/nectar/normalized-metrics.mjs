@@ -144,5 +144,60 @@ export async function normalizedMetricsFlow(h, owner, onState = async () => {}) 
   assert.equal(JSON.stringify(anonymous.saas).includes(customer),false,'Erasure removes the customer from movement, cohort and trial source projections as well')
   await discountedCaptureFlow(h, owner, onState)
   await nativeSaasHistory(h, owner, onState)
+  await graduatedSeatReports(h, owner, onState)
   console.log('Normalized native and captured history, adoption, independent MRR and ARR, fractions, sources, CSV and authority passed')
+}
+
+async function graduatedSeatReports(h, owner, onState) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const customer = (await api('customer.create', {
+    external_id: 'synthetic-nectar-normalized-graduated', name: 'Graduated Seat Research', billing_email: 'seats@example.test',
+  })).id
+  const product = (await api('product.create', { code: 'synthetic-nectar-normalized-graduated', name: 'Graduated research seats' })).id
+  const price = (await api('price.create', { product, kind: 'seat', pricing_model: 'graduated', billing_interval: 'annual', billing_timing: 'advance', tiers: [
+    { up_to: '5', unit_amount: '120.007', flat_amount: '12.005' },
+    { up_to: null, unit_amount: '79.999', flat_amount: '5.981' },
+  ] })).id
+  const subscription = (await api('subscription.create', { customer, start_date: '2026-06-01', price: [price], quantity: ['5'] })).id
+  const item = (await api(`subscriptions/${subscription}`)).items[0].id
+  const { change } = await api('change.prepare', { subscription, item, quantity: 7, effective_date: '2026-07-16' })
+  await api('change.decide', { change, decision: 'approved' })
+
+  // Five seats: 5 × $120.007 + $12.005 = $612.04, or $51.00 MRR.
+  // Seven seats add 2 × $79.999 + $5.981 = $165.979. The exact $778.019
+  // yields $778.02 ARR and $64.83 MRR ($64.84 if rounded before dividing).
+  const query = `period=2026-07&customer=${customer}`
+  const mrr = await api(`reports/normalized-mrr?${query}`)
+  const arr = await api(`reports/normalized-arr?${query}`)
+  assert.deepEqual(mrr.series.map(row => row.amountCents), [5100, 6483])
+  assert.deepEqual(arr.series.map(row => row.amountCents), [61204, 77802])
+  for (const report of [mrr, arr]) {
+    const july = report.saas.months.at(-1)
+    assert.equal(july.expansionMrrCents, 1383)
+    assert.equal(july.movements.length, 1)
+    const [movement] = july.movements
+    assert.deepEqual([movement.kind, movement.amountCents], ['expansion', 1383])
+    const opening = await api(movement.before[0].href.replace('/app/', ''))
+    assert.deepEqual(opening.normalized.snapshot.components[0].pricing.tiers.map(tier => tier.amountExact), ['612.04'], 'Five seats occupy only the first band')
+    assert.equal(movement.after[0].amountCents, 6483)
+  }
+
+  for (const [report, amount] of [[mrr, 6483], [arr, 77802]]) {
+    assert.equal(report.totalCents, amount)
+    const [entry] = report.entries
+    const source = await api(entry.href.replace('/app/', ''))
+    assert.equal(source.totalCents, amount)
+    const [component] = source.normalized.snapshot.components
+    assert.deepEqual(component.exactMrrCents, { numerator: '778019', denominator: '120' })
+    assert.deepEqual(component.pricing, { model: 'graduated', amountExact: '778.019', tiers: [
+      { tier: 1, fromExclusive: '0.00', upTo: '5.00', quantity: '5.00', unitAmount: '120.007', flatAmount: '12.005', amountExact: '612.04' },
+      { tier: 2, fromExclusive: '5.00', upTo: null, quantity: '2.00', unitAmount: '79.999', flatAmount: '5.981', amountExact: '165.979' },
+    ] })
+    const page = await h.page(entry.href, owner)
+    assert.match(page, /<h3>Graduated seat pricing<\/h3>/)
+    assert.match(page, /before discounts <strong>\$778\.019<\/strong>/)
+    assert.match(page, /data-label="Charged quantity">2 seats<\/td>/)
+    assert.match(page, /data-label="Exact charge \(\$\)" class="num">165\.979<\/td>/)
+    await onState({ label: `${report.metric}-graduated-source`, path: entry.href, amount })
+  }
 }
