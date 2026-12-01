@@ -101,6 +101,8 @@ import { configureCertificatePolicy, remindCertificates } from './certificate-re
 import type { Input } from './input'
 import { adopt } from './movein/stripe'
 import { applyImport, importAction, previewImport } from './movein/import'
+import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-accounts'
+import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decide, propose } from './proposals'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
 import { createSubscription, decideAmendment, decideChange, endSubscription, prepareChange, proposeAmendment } from './subscriptions'
@@ -383,8 +385,8 @@ export const actions: Record<string, Handler> = {
   'task.complete': completeTask,
   'proposal.create': propose,
   'proposal.decide': decide,
-  'import.preview': previewImport,
-  'import.apply': applyImport,
+  'import.preview': (env, actor, input) => (input.has(RECURLY_ACCOUNTS_FIELD) ? previewRecurlyAccounts : previewImport)(env, actor, input),
+  'import.apply': (env, actor, input) => (input.has(RECURLY_ACCOUNTS_FIELD) ? applyRecurlyAccounts : applyImport)(env, actor, input),
   'import.job': importAction,
   'subscription.adopt': adopt,
 }

@@ -1,7 +1,7 @@
 ## Nectar implementation claims
 
 Generated from [CONTRACT.md](https://github.com/just-every/run-nectar/blob/main/CONTRACT.md). A partial or missing clause retains the work named in its Gap.
-Status: **132 clauses: 62 done, 42 partial, 28 missing.**
+Status: **132 clauses: 62 done, 43 partial, 27 missing.**
 
 | Clause | Title | Status | Present proof | Gap |
 | --- | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Status: **132 clauses: 62 done, 42 partial, 28 missing.**
 | INT-002 | Workflow automation and support context | missing |  | No Crank or Zapier triggers and no support or success read integration. |
 | INT-003 | Team email notifications | done | `src/nectar/notifications.ts`; `src/nectar/notification-mail.ts`; `src/nectar/notes.ts`; `tests/nectar/notifications.mjs`; `tests/nectar/notes.mjs` — named INT-003 public-door journeys | Current event kinds complete under ct 19 October ruling; AR-003/PAY-004/DEV-001 carry future event obligations in text and acceptance. |
 | MOVE-001 | Item-price billing source move-in | partial | `tests/nectar/chargebee-import.mjs` — Chargebee customer CSV form and API preview, original-only field reporting, apply, replay, journal recovery, undo, installation isolation, and erasure. | Catalog, subscriptions, billing history, live state, shadow comparison, and cutover remain open. |
-| MOVE-002 | Add-on billing source move-in | missing |  | Recurly move-in remains open. |
+| MOVE-002 | Add-on billing source move-in | partial | `tests/nectar/recurly-accounts.mjs` — recurlyAccountsFlow and recurlyAccountsBulkFlow | Recurly Accounts CSV previews and imports customer records, with omitted columns, a digest journal, resume and undo. Original CSV bytes stay with the operator. The source API, billing records, live state, shadow comparison and cutover remain open. |
 | MOVE-003 | Component billing source move-in | missing |  | Maxio move-in remains open. |
 | MOVE-004 | Two usage-billing source move-ins | missing |  | Orb and Metronome move-in remain open. |
 | MOVE-005 | Payment methods move with the customer | missing |  | Stripe payment-method references are not used and no token migration exists. |

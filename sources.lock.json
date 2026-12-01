@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "7246b42064daada39866f293473dcff304dd1fc8bedcfbd3bdde44d9f55d3ad2",
+      "sha256": "51894c4486695dadbe619a66bb330ee6f446d435c624c8afb59cf2f29616ad32",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0c86e4fea5cd0a1437e6f216a686fe53c444df715e046185cab440dcc06ff45c",
+      "sha256": "80286e4e46ea5da5f2e7fa08045848d26f73291c8e05d5d7524768fc8b424119",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "58c340a7ace0537221490282213ac6b42e94b5ab334391ee3ef42fee9cf58739",
+      "sha256": "3f7cc114cc7d31dc8a3471e4eed7345c15118f379a5d80f1bbe8af337d18b40c",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -281,7 +281,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "23275bcecbad29d5d8fe16b89a86d0ada131f865f0997a01896fd057e749b652",
+      "sha256": "1eea495e833871289ab7e10ba8357caa804685a9c9ff4b696660c8cec7343139",
       "executable": false
     },
     "docs/overview.md": {
@@ -3329,7 +3329,7 @@
       "executable": false
     },
     "src/modules/import-kit/src/door/intake/csv.ts": {
-      "sha256": "5f34704d2e9e3814330342e50e8866471c924c0bab423109470f6bf48165d9f2",
+      "sha256": "269f784dc862afe96ec09ac405a5133fe207540632a03b8ecfa34fd301dbe505",
       "executable": false
     },
     "src/modules/import-kit/src/door/intake/json.ts": {
@@ -4349,7 +4349,7 @@
       "executable": false
     },
     "src/nectar/actions.ts": {
-      "sha256": "d2cea721219376ca76dfe243fe20d229d61bc1accba853998fdd2c18089b7f17",
+      "sha256": "fe2b1497da902e915a13344c0948db40d0846630d83ec01b04e008fb3894e616",
       "executable": false
     },
     "src/nectar/actor.ts": {
@@ -5033,11 +5033,11 @@
       "executable": false
     },
     "src/nectar/movein/import-context.ts": {
-      "sha256": "8ea00072a1397e5a825d42dea1453c6016b2120f4d190e7cdaeb5abd201f375c",
+      "sha256": "69d71471c004c0a0b5646fab6afa927f13ee69782cb75c8f18ebd24e196ec899",
       "executable": false
     },
     "src/nectar/movein/import.ts": {
-      "sha256": "2365a32107e3896b7b3393e8c03025f799a9ff1dc2afc6a10b2162b470acb869",
+      "sha256": "89bada4446795a666bda256813e94f9d65dc7538d249b1de1eb5258fb10ffc39",
       "executable": false
     },
     "src/nectar/movein/investigations.ts": {
@@ -5046,6 +5046,14 @@
     },
     "src/nectar/movein/normalized-history.ts": {
       "sha256": "1dbe6f601fc60526e90ba866482e272395bd883e437dce566de9a0e88c3d1d39",
+      "executable": false
+    },
+    "src/nectar/movein/recurly-accounts-format.ts": {
+      "sha256": "ed032c991794ad78be5f337b37ba347735d43b2fb4bcb986604c204ea1e8f4ee",
+      "executable": false
+    },
+    "src/nectar/movein/recurly-accounts.ts": {
+      "sha256": "d649a0b1e8220ce9c89fcffa206a6bcb84f35d71fc47650cd31766895b07a89f",
       "executable": false
     },
     "src/nectar/movein/rollback.ts": {
@@ -5057,7 +5065,7 @@
       "executable": false
     },
     "src/nectar/movein/target.ts": {
-      "sha256": "270a29d6c5853ae4173979506a9bd8b0621a82ad18c1c36a5b874c2538a6c114",
+      "sha256": "7acdd1d0facd6c53b4d00c6dcd7304aa09708da0ceff34b5a4eef0641e3fa345",
       "executable": false
     },
     "src/nectar/normalized-correction.ts": {
@@ -5913,7 +5921,7 @@
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "4cb191466a7b1cb257482b814222750b743e876340efe03d7bf6f05961acc6b8",
+      "sha256": "52ca4059500d65238155920fade6553fa5b669f2acf836e8591dbf8b2c12ce44",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
@@ -6068,6 +6076,10 @@
       "sha256": "8a63788521d9d226f7acc92a166099d41a934488fe9df9a02b586c0525917de5",
       "executable": false
     },
+    "src/nectar/ui/recurly-accounts.ts": {
+      "sha256": "820f4339806c2ad29468b18aada35aed086e346059765a681cf0fee22a46a52a",
+      "executable": false
+    },
     "src/nectar/ui/remittances.ts": {
       "sha256": "3f724a841539daf57dfd2d17d8c465c95ae2016c6bc80dfe478e2913ce1f6f96",
       "executable": false
@@ -6101,7 +6113,7 @@
       "executable": false
     },
     "src/nectar/ui/review.ts": {
-      "sha256": "4d23166bc600774aa3af463cf25f1eb2e2eab33a664617d65242b9d1fdb6f09b",
+      "sha256": "15c4056e9b853c54eb70a9ab4a7459e685fba8ab531cfff963b8410df78a0fcd",
       "executable": false
     },
     "src/nectar/ui/security.ts": {
@@ -6388,6 +6400,10 @@
       "sha256": "4c6eb7a19693d607940170c6a9262a20a5cbfdea54d9756b3f5638fdc8494018",
       "executable": false
     },
+    "tests/fixtures/recurly/accounts.csv": {
+      "sha256": "30e81222802d74498c8e42f56cb3ac9f7e2dad276f3a0ab8b7cb77ca9e4e213b",
+      "executable": false
+    },
     "tests/fixtures/stripe-collection-edge.mjs": {
       "sha256": "3e64436be39aef02fa84d509b119b4ac65cd4c00d95abf600bac951673c5cc80",
       "executable": false
@@ -6658,6 +6674,10 @@
     },
     "tests/nectar/erasure.mjs": {
       "sha256": "66e6a157af89e33de6076c2934f09393d380ddac0804b61a1f115b6faddf0470",
+      "executable": false
+    },
+    "tests/nectar/feature-journey.mjs": {
+      "sha256": "fc0d02b7d2bc5bb8097f2b2c5f2ddd2ed1533b564ef92ff150d475b77e017803",
       "executable": false
     },
     "tests/nectar/financial-reports.mjs": {
@@ -7132,6 +7152,10 @@
       "sha256": "802bc5164789619374984a86fa5b67e1ec1d17e05769371ff5b04c65098d34fd",
       "executable": false
     },
+    "tests/nectar/recurly-accounts.mjs": {
+      "sha256": "4b8cca976a7499636eecc5b2e4aa340d0da8382cb2d3f40919c70c029b72f862",
+      "executable": false
+    },
     "tests/nectar/remittance-files.mjs": {
       "sha256": "751c8ff24a22e5376d0d64fa040805d2dfbf0923916855e8f27aef358a16b9f1",
       "executable": false
@@ -7305,7 +7329,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "1df6ce35608ec5545184d021978f297570db7163cea94b629454dd8cf2a522a0",
+      "sha256": "39a0611061737de6a7a94d4129ee5ad21c0ff7947cf7fa62527f64c976d04905",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

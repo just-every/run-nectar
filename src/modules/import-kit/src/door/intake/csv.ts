@@ -14,6 +14,7 @@ export class CsvIntake implements IntakeParser {
   private readonly limits: IntakeLimits;
   constructor(fields: readonly string[], limits: IntakeLimits) { this.limits = limits; this.allowed = new Set(fields); }
   get row(): number { return this.line; }
+  get columns(): readonly string[] { return this.headers ?? []; }
   push(char: string): string | undefined {
     if (this.skipLf) {
       this.skipLf = false;

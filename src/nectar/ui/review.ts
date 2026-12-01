@@ -12,6 +12,8 @@ import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { shadowSubscriptions } from '../movein/stripe'
+import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
+import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { proposalDetail, proposals } from '../proposals'
 import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who, type Html } from './html'
 import { personName } from './shell'
@@ -64,21 +66,26 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
   const zone = (await business(env))!.timezone
+  const jobAction = (job: string, action: string, label: string) =>
+    form('import.job', '/app/import', h`${hidden('job', job)}${hidden('action', action)}`, label, { secondary: true })
   return page('Move in', actor, h`<h1>Move in</h1><p><a href="/app/import/investigations">Review move-in investigations</a></p>
     <section class="card" aria-labelledby="upload"><h2 id="upload">Stripe Billing</h2><p class="hint">Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present). The preview writes nothing.</p>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${uploadFields()}<button type="submit">Preview the move</button></form></section>
     <section class="card" aria-labelledby="chargebee-upload"><h2 id="chargebee-upload">Chargebee customers</h2>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
+    ${recurlyAccountsUpload()}
     <section class="card" aria-labelledby="jobs"><h2 id="jobs">Move journal</h2>${table(['Recorded', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
       let action: Html | '' = ''
       if (j.state === 'completed' && j.blockers.length) {
         action = h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>`
       } else if (j.canManage && j.state === 'completed') {
         action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })
+      } else if (j.canManage && j.kit === 'recurly' && ['queued', 'applying', 'failed'].includes(j.state)) {
+        action = h`${jobAction(j.id, 'resume', 'Resume this move')}${jobAction(j.id, 'rollback', 'Roll back this move')}`
       } else if (j.canManage && ['queued', 'applying', 'failed', 'undoing', 'rolling_back'].includes(j.state)) {
         action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Continue this move', { secondary: true })
       }
-      return [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.effects, h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
+      return [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
     }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">Stripe shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe already billed and compare. When it agrees, the owner adopts each subscription from a period Stripe has not billed, so no period is billed twice.</p>
       ${table(['Customer', 'Last period Stripe billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, formatDate(s.lastBilledPeriodStart), formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
@@ -86,6 +93,7 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {
+  if (input.has(RECURLY_ACCOUNTS_FIELD)) return recurlyAccountsPreviewPage(env, actor, input, url)
   let preview: Preview
   let source: string
   try {

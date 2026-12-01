@@ -304,6 +304,15 @@
       "commands": [
         "node tests/nectar/feature-journey.mjs chargebee-import chargebeeImportFlow"
       ]
+    },
+    {
+      "name": "recurly-customers",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/feature-journey.mjs recurly-accounts recurlyAccountsFlow",
+        "node tests/nectar/feature-journey.mjs recurly-accounts recurlyAccountsBulkFlow"
+      ]
     }
   ]
 }
