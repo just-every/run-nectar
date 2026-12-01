@@ -31,11 +31,22 @@ Node 22 or later. The second clones Nectar, installs it, sets up a local owner
 and starts it. Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-nectar`
 does both in one line. To start it again later, run `cd run-nectar && rer dev`.
 
-From a checkout, `rer dev` alone launches it for review: it installs pinned
-dependencies, sets up a local owner on a free port, starts the real app and
-prints `RER_READY` and a sign-in link. To install for a real owner, run `npx -y @runeditrun/rer install just-every/run-nectar`, then from the checkout:
+For a Git checkout you intend to adapt, run:
 
 ```sh
+git clone https://github.com/just-every/run-nectar.git
+cd run-nectar
+rer dev
+```
+
+If the installer put `rer` in `~/.local/bin` and the shell cannot find it, run
+`export PATH="$HOME/.local/bin:$PATH"` first. From the checkout, `rer dev` alone
+installs pinned dependencies, sets up a local owner on a free port, starts the
+app and prints `RER_READY` and a sign-in link. To install for a real owner, run
+these commands from the same checkout:
+
+```sh
+rer install
 rer setup --owner-email you@example.com
 rer dev
 ```
@@ -49,6 +60,15 @@ Set `RER_NODE_AUTO=0` to disable automatic selection. If selection is disabled
 or acquisition fails, the command reports a repair invocation in this form:
 `npm exec --yes --package=node@VERSION -- node SCRIPT VERB --cwd PROJECT`.
 Help, check, describe, doctor and stop do not select or acquire Node.
+
+If RER reports that its pnpm download failed and npm can reach the package
+registry, use the recovery command printed by RER. For the current pin:
+
+```sh
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$PATH"
+rer dev
+```
 
 After `RER_READY`, `dev` prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`.
 Open that URL on this computer: the app opens signed in as the owner and
@@ -94,9 +114,10 @@ rer deploy
 rer describe
 ```
 
-`verify` ends by loading each public page of the production build in Chromium to
-prove its sections hydrate as separate units (`src/base/hydration/README.md`); run
-`pnpm exec playwright install chromium` once on a new machine.
+`rer verify` runs the full push and nightly verification plan. It includes
+the hosted production build and Chromium hydration checks. Run
+`rer exec playwright install chromium` once on a new machine after installing
+dependencies. See [VERIFY-WORKFLOW.md](VERIFY-WORKFLOW.md) for individual shards.
 
 Reset is destructive local cleanup. Import requires an empty destination and
 explicit confirmation. Use `rer describe` to inspect the
@@ -114,8 +135,7 @@ move-in), the doors (`http.ts`, `actions.ts`, `views.ts`, `doors.ts`) and
 script-free server-rendered screens (`ui/`, styled by `public/nectar.css` on
 the tokens in `public/fonts/fonts.css`). The schema is `migrations/core/0014_nectar.sql`.
 
-`rer verify` builds, typechecks and runs the Worker checks and every
-acceptance flow (`tests/nectar/flows.mjs`). The browser journey and restore
+The principal billing flows are in `tests/nectar/flows.mjs`. The browser journey and restore
 round trip (`tests/nectar/journey.mjs`) run from a disposable fresh clone:
 `NECTAR_TEST_CHECKOUT=1 pnpm run test:journey`.
 

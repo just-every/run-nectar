@@ -98,9 +98,11 @@ flags, private state, deployment inputs and remote limitations.
 
 ## Work on this foundation
 
-Choose and verify the edition UX before adding product functionality. This
-source includes minimal real owner/operator auth, D1 and local development
-outbox mail. It has no product domain or background jobs.
+Nectar already implements a billing domain. Start with `CONTRACT.md` and
+`API.md`, then look in `src/nectar` for the domain actions, views and
+server-rendered pages. Owner/operator auth, D1 and the local outbox come from
+the foundation. Preserve billing behavior and existing records when adapting
+the edition.
 
 When adding private HTTP routes or Start functions, reuse native sessions and
 enforce authorization in every server function handler, including direct
