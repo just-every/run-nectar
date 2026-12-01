@@ -4,6 +4,7 @@ import { clockInstant } from './clock'
 import { all, canonical, fingerprint, guard, insist, one, parseJson, type Row } from './core'
 import { bindingValidPaymentMethods } from './customer-payment-methods'
 import { memberCapabilities } from './actor'
+import { apRejection } from './ap-rejections'
 
 const MAX_OBSERVATION_AGE = 15 * 60 * 1000
 const definitive = 'requires-payment-method-with-error-and-no-succeeded-charge'
@@ -12,8 +13,19 @@ const definitive = 'requires-payment-method-with-error-and-no-succeeded-charge'
  * attempts cannot establish why this particular invoice remains unpaid. */
 export async function collectionDiagnosis(env: Bindings, customer: string, invoices: Row[]) {
   const instant = clockInstant(env)
-  const snapshots = await bindingValidPaymentMethods(env, customer)
-  return Promise.all(invoices.map(async invoice => {
+  const rejections = await Promise.all(invoices.map(invoice => apRejection(env, customer, invoice.id)))
+  const snapshots = rejections.some(rejection => !rejection) ? await bindingValidPaymentMethods(env, customer) : []
+  return Promise.all(invoices.map(async (invoice, index) => {
+    const invoiceCitation = { kind: 'invoice', record: invoice.id, source: `/app/invoices/${invoice.id}`, number: invoice.number, fingerprint: invoice.sourceFingerprint }
+    const rejection = rejections[index]
+    if (rejection) return {
+      invoice: invoice.id, number: invoice.number, cause: 'missing_po' as const, reason: 'recorded_ap_rejection',
+      apRecipient: rejection.email, card: null, evidence: [], providerFailures: [], observations: [],
+      citations: [invoiceCitation, {
+        kind: 'ap_rejection', record: rejection.id, source: `/app/invoices/${invoice.id}?ap_rejection=${rejection.id}#ap-rejection`,
+        reference: rejection.reference, contact: rejection.contact_id, observedAt: rejection.recorded_at,
+      }],
+    }
     const attempts = await all(env, `SELECT * FROM nc_native_collections WHERE customer_id=? AND invoice_id=? AND claimed_at IS NOT NULL ORDER BY claimed_at,id`, customer, invoice.id)
     const evidence = attempts.map(row => ({ request: row.id, status: row.status, revision: row.revision, intent: row.payment_intent_ref,
       account: row.account_ref, customer: row.stripe_customer_ref, method: row.payment_method_ref, observedAt: row.reconciled_at,
@@ -49,7 +61,7 @@ export async function collectionDiagnosis(env: Bindings, customer: string, invoi
       customer, row.account_ref, row.stripe_customer_ref, row.payment_method_ref, snapshot.fetchedAt)
     if (newer || canonical(card) !== canonical(basis.card) || expiryMonth >= month) return result('unknown', 'payment_method_evidence_conflicts')
     return result('expired_card', 'matched_definitive_failure_and_expired_observation', [
-      { kind: 'invoice', record: invoice.id, source: `/app/invoices/${invoice.id}`, number: invoice.number, fingerprint: invoice.sourceFingerprint },
+      invoiceCitation,
       { kind: 'payment_failure', record: row.id, source: `/app/invoices/${invoice.id}`, intent: row.payment_intent_ref, code: 'expired_card', observedAt: row.reconciled_at },
       { kind: 'payment_method', record: snapshot.snapshot, source: `/app/customers/${customer}`, method: method.methodRef, bindingRevision: snapshot.bindingRevision, observedAt: snapshot.fetchedAt },
     ], card)

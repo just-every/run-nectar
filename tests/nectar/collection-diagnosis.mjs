@@ -27,7 +27,7 @@ const fetch = async request => {
 }
 export const harnessOptions = () => ({ stripeFetch: fetch, stripeSecret: 'synthetic-nectar-1' })
 
-export async function collectionDiagnosisFlow(h, owner, { onState = async () => {}, approve } = {}) {
+export async function collectionDiagnosisFlow(h, owner, { onState = async () => {}, approve, recordRejection } = {}) {
   let instant = Date.parse('2026-10-22T10:00:00Z')
   const clock = async value => { instant = Date.parse(value); await h.advanceClock(value); edge.capturedAt(value) }
   await clock('2026-10-22T10:00:00Z')
@@ -231,7 +231,125 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   await api('payment.allocate', { payment: payment.payment, invoice: foreign.id, amount: '100' })
   await api('proposal.create', { kind: 'collection', title: 'Paid account', payload: { customer: other } }, 409)
   assert.equal(edge.calls.filter(call => call.method === 'POST').length, counts[2] + 1, 'The only later provider write is the explicitly confirmed uncertain payment')
-  console.log('collectionDiagnosisFlow passed: evidence, exact human review, stops, replay, revocation, erasure and atomic audit')
+  await missingPurchaseOrder(h, owner, invoice, other, instant, { onState, approve, recordRejection })
+  console.log('collectionDiagnosisFlow passed: expired-card and missing-PO evidence, exact human review, stops, replay, revocation, erasure and atomic audit')
+}
+
+async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { onState, approve, recordRejection }) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const customer = (await api('customer.create', { external_id: 'synthetic-nectar-310', name: 'Synthetic PO account', billing_email: address(310) })).id
+  const invoice = await issueInvoice(customer), sibling = await issueInvoice(customer)
+  const addContact = (account, n) => api('contact.add', { customer: account, name: `AP contact ${n}`, email: address(n), role: 'accounts payable' })
+  const { contact } = await addContact(customer, 311)
+  const replacement = (await addContact(customer, 312)).contact
+  const outsider = (await addContact(other, 313)).contact
+  const agent = { bearer: (await api('credential.issue', { name: 'Synthetic PO investigator', scopes: ['prepare'] })).key }
+  const financeEmail = address(315)
+  await api('access.give', { email: financeEmail, name: 'Synthetic PO Finance', role: 'finance' })
+  const finance = await h.signIn(financeEmail, { requested: true })
+  const factor = await h.api('mfa.totp.start', finance, {})
+  await h.api('mfa.totp.confirm', finance, { factor: factor.factor, code: totp(factor.secret, instant) })
+  const propose = (target, overrides = {}, status = 200) => h.api('proposal.create', agent, {
+    kind: 'collection', title: 'Request the missing purchase order', payload: { customer, invoice: target.id, ...overrides },
+  }, status)
+  const read = () => h.api(`customers/${customer}/collection-diagnosis`, agent)
+  const detail = id => api(`proposals/${id}`)
+  const decide = proposal => api('proposal.decide', { proposal, decision: 'approved' })
+  const record = fields => api('collection.ap.rejection.record', fields)
+  const fields = { invoice: invoice.id, contact, reference: 'AP-1047' }
+
+  assert.equal((await propose(invoice, {}, 409)).error, 'ap_rejection_required')
+  await h.api('collection.ap.rejection.record', agent, fields, 403)
+  await api('collection.ap.rejection.record', { ...fields, contact: outsider }, 404)
+  await h.rejectAudit('collection.ap.rejection.record')
+  await api('collection.ap.rejection.record', fields, 500)
+  await h.rejectAudit(null)
+  assert.equal((await propose(invoice, {}, 409)).error, 'ap_rejection_required')
+  const outbound = h.mails.length
+  const saved = recordRejection ? await recordRejection(fields) : await record(fields)
+  const diagnoses = (await read()).diagnoses
+  const found = diagnoses.find(row => row.invoice === invoice.id)
+  assert.equal(found.cause, 'missing_po')
+  assert.equal(found.apRecipient, address(311))
+  assert.equal(found.citations.find(row => row.kind === 'invoice').number, invoice.number)
+  const citation = found.citations.find(row => row.kind === 'ap_rejection')
+  assert.deepEqual(citation, { kind: 'ap_rejection', record: saved?.rejection ?? citation.record, reference: fields.reference,
+    contact, observedAt: instant, source: `/app/invoices/${invoice.id}?ap_rejection=${citation.record}#ap-rejection` })
+  assert.match(citation.record, /^[\da-f-]{36}$/)
+  assert.equal(diagnoses.find(row => row.invoice === sibling.id).cause, 'unknown')
+  await propose(invoice, { customer: other }, 409)
+  await propose(invoice, { recipient: address(313) }, 409)
+  assert.match(await h.page(citation.source.split('#')[0], owner), /AP-1047/)
+
+  const first = await propose(invoice)
+  assert.equal((await record(fields)).rejection, citation.record, 'Repeating the same evidence keeps its identity')
+  assert.equal((await detail(first.id)).stale, false)
+  await h.api('collection.ap.rejection.record', finance, { ...fields, contact: replacement, reference: 'AP-1048' })
+  assert.equal((await detail(first.id)).stale, true)
+  await api('proposal.decide', { proposal: first.id, decision: 'approved' }, 409)
+  assert.match(await h.page(citation.source.split('#')[0], owner), /Earlier missing purchase order rejection · Reference AP-1047/)
+  assert.ok(!(await h.page(`/app/invoices/${sibling.id}?ap_rejection=${citation.record}`, owner)).includes('AP-1047'))
+  const draft = await propose(invoice), review = await detail(draft.id)
+  assert.equal((await propose(invoice)).id, draft.id)
+  assert.deepEqual(review.impact.overdue.map(row => row.id), [invoice.id])
+  assert.equal(review.evidence.collection.diagnoses[0].citations.find(row => row.kind === 'ap_rejection').reference, 'AP-1048')
+  assert.equal(review.payload.recipient, address(312))
+  assert.equal(review.payload.subject, `Purchase order needed for invoice ${invoice.number}`)
+  assert.ok(review.payload.body.includes(`invoice ${invoice.number}`) && review.payload.body.includes('reply with the purchase order number'))
+  assert.ok(!review.payload.body.includes(sibling.number) && !review.payload.body.includes('AP-1048'))
+  await h.api('proposal.decide', agent, { proposal: draft.id, decision: 'approved' }, 403)
+  await api('proposal.decide', { proposal: draft.id, decision: 'approved', recipient: address(310) }, 409)
+  assert.ok(!(await api('notices')).some(row => row.customer_id === customer))
+  await onState({ label: 'missing-po-review', proposal: draft.id, review, invoice: invoice.id })
+  const approved = approve ? await approve({ proposal: draft.id, review }) : await decide(draft.id)
+  const notice = (await api('notices')).find(row => row.id === approved.notice)
+  assert.deepEqual(JSON.parse(notice.invoice_ids), [invoice.id])
+  assert.equal(notice.balance_cents, invoice.balanceCents)
+  assert.equal((await api('tasks')).find(row => row.customer_id === customer).invoice_id, invoice.id)
+  const download = `/app/notices/${notice.id}.txt`
+  assert.equal(await h.page(download, owner), `To: ${address(312)}\nSubject: ${review.payload.subject}\n\n${review.payload.body}\n`)
+
+  await record({ ...fields, invoice: sibling.id, reference: 'AP-1049' })
+  const pending = await propose(sibling)
+  const dispute = await api('cadence.dispute', { invoice: sibling.id, line: sibling.lines[0].id, amount_cents: 100, reason: 'Synthetic disputed item' })
+  assert.equal((await propose(sibling, {}, 409)).error, 'collection_account_disputed')
+  assert.equal((await detail(pending.id)).stale, true)
+  await api('proposal.decide', { proposal: pending.id, decision: 'approved' }, 409)
+  await h.page(download, owner, 409)
+  await onState({ label: 'missing-po-disputed', proposal: pending.id, invoice: sibling.id })
+  await api('cadence.resolve', { dispute: dispute.dispute, outcome: 'Synthetic authorized resolution' })
+  await h.page(download, owner)
+
+  const payment = await api('payment.record', { customer, amount: '100', received_on: '2026-10-22', method: 'bank_transfer', reference: 'synthetic-nectar-314' })
+  await h.page(download, owner)
+  await api('payment.allocate', { payment: payment.payment, invoice: invoice.id, amount: '100' })
+  assert.equal((await api(`invoices/${invoice.id}`)).balanceCents, 0)
+  assert.deepEqual((await api(`invoices/${invoice.id}`)).calculation, invoice.calculation)
+  assert.ok((await read()).diagnoses.every(row => row.invoice !== invoice.id))
+  assert.equal((await propose(invoice, {}, 409)).error, 'nothing_overdue')
+  await api('collection.ap.rejection.record', fields, 409)
+  await h.page(download, owner, 409)
+  const receivables = await h.page('/app/receivables', owner)
+  assert.ok(receivables.includes(`href="/app/proposals/${draft.id}"`))
+  assert.ok(!receivables.includes(download) && !receivables.includes(review.payload.subject))
+  await onState({ label: 'missing-po-paid', proposal: draft.id, invoice: invoice.id })
+  const siblingPayment = await api('payment.record', { customer, amount: '100', received_on: '2026-10-22', method: 'bank_transfer', reference: 'synthetic-nectar-316' })
+  const unpaidDraft = await propose(sibling)
+  await api('payment.allocate', { payment: siblingPayment.payment, invoice: sibling.id, amount: '100' })
+  assert.equal((await detail(unpaidDraft.id)).stale, true)
+  await api('proposal.decide', { proposal: unpaidDraft.id, decision: 'approved' }, 409)
+  const otherInvoice = await issueInvoice(other)
+  await record({ invoice: otherInvoice.id, contact: outsider, reference: fields.reference })
+  const otherDraft = await propose(otherInvoice, { customer: other })
+  const otherReview = await detail(otherDraft.id)
+  assert.equal(h.mails.length, outbound, 'The missing-PO workflow never sends customer mail')
+  const erased = await api('erasure.request', { customer })
+  await api('erasure.verify', { request: erased.id, reason: 'Synthetic verified account owner', evidence: file('identity.txt', 'Synthetic customer evidence') })
+  await api('erasure.approve', { request: erased.id, confirm: true })
+  assert.ok(!(await h.page(`/app/invoices/${invoice.id}`, owner)).includes('AP-1048'))
+  assert.ok(!(await h.page(citation.source.split('#')[0], owner)).includes('AP-1047'))
+  assert.ok(!(await h.page(`/app/proposals/${draft.id}`, owner, 410)).includes(address(312)))
+  assert.deepEqual(await detail(otherDraft.id), otherReview, 'Erasing one account preserves another account’s draft with the same AP reference')
 }
 
 const address = number => `synthetic-nectar-${number}${String.fromCharCode(64)}example.test`

@@ -5,6 +5,7 @@ import { invoiceAutomationSection } from './invoice-automation'
 import { paymentEntryFields } from './payment-entry'
 import { currencyRecord } from '../currency-rates'
 import { nativeCollectionSection } from './native-collection'
+import { apRejectionSection } from './ap-rejections'
 // Billing: bill runs, the bill-run review
 // and one invoice with its lines, calculation evidence, credits and payments.
 import { metadataLink } from './metadata'
@@ -150,6 +151,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${form('payment.record', `/app/invoices/${i.id}`, h`${hidden('customer', i.customer_id)}${hidden('currency', i.currency)}${paymentEntryFields(i.currency)}`, 'Record payment', { layout: 'columns' })}</section>` : ''}
     ${invoiceDeliverySection(env,actor,original)}
     ${i.currency !== 'AUD' ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
+    ${await apRejectionSection(env, actor, i, url.searchParams.get('ap_rejection'))}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}
     ${i.status === 'issued' ? writeOffSection(i, actor, pays) : ''}
     ${i.status === 'issued' ? await invoiceDisputes(env,actor,i) : ''}

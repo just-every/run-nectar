@@ -277,6 +277,11 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "owner": "text",
     "period": "text"
   },
+  "collection.ap.rejection.record": {
+    "contact": "text",
+    "invoice": "text",
+    "reference": "text"
+  },
   "collection.confirm": {
     "account_ref": "text",
     "amount_cents": "integer",

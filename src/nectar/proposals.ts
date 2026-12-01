@@ -36,18 +36,31 @@ const KINDS = ['amendment', 'price_change', 'usage_correction', 'collection'] as
 type Kind = typeof KINDS[number]
 
 export async function collectionPlan(env: Bindings, payload: Row) {
-  const basis = await reminderBasis(env, String(payload.customer ?? ''))
+  const invoice = payload.invoice
+  insist(invoice === undefined || (typeof invoice === 'string' && invoice.length > 0 && invoice.length <= 100), 'invalid_invoice')
+  const basis = await reminderBasis(env, String(payload.customer ?? ''), invoice)
   insist(!(await accountContactHold(env, basis.customer.id)).held, 'collection_account_disputed', 409)
   insist(basis.overdue.length, 'nothing_overdue', 409)
   const diagnoses = await collectionDiagnosis(env, basis.customer.id, basis.overdue)
-  const draft = reminderDraft(basis)
-  const expired = diagnoses.filter(diagnosis => diagnosis.cause === 'expired_card')
-  if (expired.length) draft.body = draft.body.replace('If you have already paid,',
-    `${expired.map(diagnosis => `The payment attempt for invoice ${diagnosis.number} was declined because the card ending ${diagnosis.card!.last4} expired. Please contact us to arrange an updated payment method.`).join('\n')}\n\nIf you have already paid,`)
-  const recipient = String(basis.customer.billing_email ?? '').toLowerCase()
+  let draft: { subject: string; body: string }
+  let recipient = String(basis.customer.billing_email ?? '').toLowerCase()
+  if (invoice !== undefined) {
+    const diagnosis = diagnoses[0]
+    insist(diagnosis.cause === 'missing_po' && diagnosis.apRecipient, 'ap_rejection_required', 409)
+    recipient = diagnosis.apRecipient
+    draft = {
+      subject: `Purchase order needed for invoice ${diagnosis.number}`,
+      body: `Hello,\n\nAccounts payable reported that invoice ${diagnosis.number} is missing a purchase order. Please reply with the purchase order number for this invoice so we can update our records.\n\n${basis.business.legal_name}`,
+    }
+  } else {
+    draft = reminderDraft(basis)
+    const expired = diagnoses.filter(diagnosis => diagnosis.cause === 'expired_card')
+    if (expired.length) draft.body = draft.body.replace('If you have already paid,',
+      `${expired.map(diagnosis => `The payment attempt for invoice ${diagnosis.number} was declined because the card ending ${diagnosis.card!.last4} expired. Please contact us to arrange an updated payment method.`).join('\n')}\n\nIf you have already paid,`)
+  }
   insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient), 'invalid_recipient')
   insist(payload.recipient === undefined || payload.recipient === recipient, 'collection_recipient_changed', 409)
-  const normalized = { customer: basis.customer.id, recipient, subject: draft.subject, body: draft.body }
+  const normalized = { customer: basis.customer.id, ...(invoice === undefined ? {} : { invoice }), recipient, subject: draft.subject, body: draft.body }
   // Saved wording is immutable; a new proposal is required after any source change.
   insist(payload.subject === undefined || payload.subject === draft.subject, 'collection_wording_changed', 409)
   insist(payload.body === undefined || payload.body === draft.body, 'collection_wording_changed', 409)
@@ -151,7 +164,7 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   insist(row, 'proposal_not_found', 404)
   const payload = parseJson<Row>(row.payload_json, {})
   let stale = false
-  if (row.status === 'pending') {
+  if (row.status === 'pending' || (row.status === 'approved' && row.kind === 'collection' && payload.invoice)) {
     try { if (row.kind === 'collection') await collectionProposerGuards(env, row); stale = canonical(await currentBasis(env, row.kind, payload)) !== canonical(parseJson(row.basis_json, {})) } catch { stale = true }
   }
   const assurance = parseJson<Row>(row.evidence_json, {}).assurance
@@ -297,7 +310,7 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   const subject = input.text('subject', { max: 200, optional: true }) || payload.subject
   const body = (input.text('body', { max: 8000, optional: true }) || payload.body).replace(/\r\n/g, '\n')
   insist(recipient === payload.recipient && subject === payload.subject && body === payload.body, 'collection_approval_changed', 409)
-  const reminder = await reminderBasis(env, payload.customer)
+  const reminder = await reminderBasis(env, payload.customer, payload.invoice)
   const notice = newId()
   await commit(env, [...basisGuards, ...await collectionProposerGuards(env, row), ...close({ notice }),
     stmt(env, "INSERT INTO nc_notices (id, customer_id, invoice_ids, balance_cents, recipient, subject, body, basis, status, proposal_id, created_by, created_at, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)",

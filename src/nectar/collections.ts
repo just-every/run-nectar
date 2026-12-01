@@ -38,19 +38,21 @@ export async function ageing(env: Bindings, actor: Actor) {
 }
 
 /** The facts a reminder states: overdue invoices and their balances now, plus recent payment evidence. */
-export async function reminderBasis(env: Bindings, customerId: string) {
+export async function reminderBasis(env: Bindings, customerId: string, invoiceId?: string) {
   const business = await requireBusiness(env)
   const day = today(business.timezone, clockInstant(env))
   const customer = await one(env, "SELECT id, name, billing_email, revision FROM nc_customers WHERE id = ? AND status='active' AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", customerId)
   insist(customer, 'customer_not_found', 404)
   await requireUsdCurrency(env,{customerId})
-  const candidates = (await openInvoices(env, customerId)).filter(row => row.due_date < day)
+  const candidates = (await openInvoices(env, customerId)).filter(row => row.due_date < day && (invoiceId === undefined || row.id === invoiceId))
   const overdue = (await Promise.all(candidates.map(async row => {
     const held = await collectionHold(env, row.id)
     return { id: row.id, number: row.number, sourceFingerprint: row.source_fingerprint, dueDate: row.due_date, balanceCents: held.collectibleCents, daysOverdue: daysBetween(row.due_date, day),
       invoiceBalanceCents: row.balance_cents, disputedCents: held.disputedCents, holdBasis: held.basis, paused: held.paused }
   }))).filter(row => !row.paused && row.balanceCents > 0)
-  const recentPayments = (await all(env, 'SELECT reference, amount_cents, received_on FROM nc_payments WHERE customer_id = ? ORDER BY received_on DESC LIMIT 3', customerId)).map(row => ({ reference: row.reference, amountCents: row.amount_cents, receivedOn: row.received_on }))
+  const recentPayments = invoiceId === undefined
+    ? (await all(env, 'SELECT reference, amount_cents, received_on FROM nc_payments WHERE customer_id = ? ORDER BY received_on DESC LIMIT 3', customerId)).map(row => ({ reference: row.reference, amountCents: row.amount_cents, receivedOn: row.received_on }))
+    : []
   return { business, customer, day, overdue, recentPayments, balanceCents: overdue.reduce((sum, row) => sum + row.balanceCents, 0) }
 }
 
@@ -122,24 +124,28 @@ export async function exportReminder(env: Bindings, actor: Actor, id: string) {
   const notice = await one(env, 'SELECT * FROM nc_notices WHERE id = ?', id)
   insist(notice, 'notice_not_found', 404)
   insist(notice.status === 'approved' || notice.status === 'exported', 'not_approved', 409)
-  insist(basisKey(await reminderBasis(env, notice.customer_id)) === notice.basis, 'balances_changed', 409)
   let proposalGuards: D1PreparedStatement[] = []
   if (notice.proposal_id) {
     const proposal = await one(env, 'SELECT * FROM nc_proposals WHERE id=?', notice.proposal_id)
     insist(proposal?.status === 'approved', 'proposal_stale', 409)
     const saved = parseJson<Row>(proposal.basis_json, {})
     const current = await collectionPlan(env, parseJson<Row>(proposal.payload_json, {}))
+    insist(current.basis.balances === notice.basis, 'balances_changed', 409)
     insist(canonical(current.basis) === canonical(saved), 'proposal_stale', 409)
     proposalGuards = await collectionProposerGuards(env, proposal)
-  }
+  } else insist(basisKey(await reminderBasis(env, notice.customer_id)) === notice.basis, 'balances_changed', 409)
   if (notice.status === 'approved') await commit(env, [cadenceSourceGuard(env,seq),...proposalGuards,stmt(env, "UPDATE nc_notices SET status = 'exported', exported_at = ? WHERE id = ? AND status = 'approved'", now(), id)], { actor: actorLabel(actor), action: 'reminder.export', subject: id })
+  else if (notice.proposal_id) insist(await cadenceSourceSequence(env) === seq, 'cadence_source_changed', 409)
   const text = `To: ${notice.recipient}\nSubject: ${notice.subject}\n\n${notice.body}\n`
   return new Response(text, { headers: { 'content-type': 'text/plain; charset=utf-8', 'content-disposition': `attachment; filename="reminder-${id.slice(0, 8)}.txt"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
 }
 
 export async function notices(env: Bindings, actor: Actor) {
   requireAny(actor, ['read', 'receivables'])
-  return await all(env, 'SELECT n.*, c.name AS customer_name FROM nc_notices n JOIN nc_customers c ON c.id = n.customer_id ORDER BY n.created_at DESC LIMIT 100')
+  return await all(env, `SELECT n.*, c.name AS customer_name, json_extract(p.payload_json, '$.invoice') AS purchase_order_invoice
+    FROM nc_notices n JOIN nc_customers c ON c.id = n.customer_id
+    LEFT JOIN nc_proposals p ON p.id = n.proposal_id AND p.kind = 'collection'
+    ORDER BY n.created_at DESC LIMIT 100`)
 }
 
 export async function tasks(env: Bindings, actor: Actor) {

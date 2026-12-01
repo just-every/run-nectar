@@ -8,6 +8,7 @@ import { requireCapability, canRead, can, type Actor } from '../actor'
 import { rampCatchUpCases } from '../assurance'
 import { runs } from '../billruns'
 import { business } from '../business'
+import type { Row } from '../core'
 import { formatDate, formatPeriod } from '../dates'
 import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, shadowSubscriptions, type Preview } from '../movein/import'
@@ -64,8 +65,8 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
       ${impact.invoices.length ? h`<h3>Effect on invoices (computed by Nectar)</h3>${impact.invoices.map((s: any) => h`<h4>${s.customer}</h4>${correctionImpactRows([s])}`)}` : ''}
       <h3>Sources</h3><ul>${(evidence.sources ?? []).map((s: string) => h`<li>${s}</li>`)}</ul>${payload.run ? h`<p class="hint">Approving re-prepares the draft bill run; its invoices still need their own approval.</p>` : ''}`
     : h`<p>Overdue: ${cents(impact.balanceCents)} across ${impact.overdue.length} invoice(s).</p>
-      <h3>Payment cause review</h3>${(impact.diagnoses ?? []).map((d: any) => h`<article><h4>Invoice ${d.number}: ${d.cause === 'expired_card' ? 'Expired card' : 'Cause unknown'}</h4><p>${d.cause === 'expired_card' ? `A definitive payment refusal and a matching observation identify the expired card ending ${d.card.last4}.` : 'The retained evidence does not establish a cause. Ask the customer to review the outstanding invoice.'}</p><ul>${d.citations.map((c: any) => h`<li><a href="${c.source}">${c.kind === 'invoice' ? 'Issued invoice' : c.kind === 'payment_failure' ? 'Invoice-linked payment failure' : 'Saved payment method observation'}</a></li>`)}</ul></article>`)}
-      <h3>Exact reminder for review</h3><p>To: ${payload.recipient}</p><p><strong>${payload.subject}</strong></p><pre class="message">${payload.body}</pre><p>Approval creates a downloadable reminder for a person to send. No customer message or payment is sent automatically.</p>${p.status === 'approved' && p.result?.notice ? h`<p><a class="download" href="/app/notices/${p.result.notice}.txt">Download approved reminder</a></p>` : ''}`
+      <h3>Payment cause review</h3>${(impact.diagnoses ?? []).map(collectionCause)}
+      <h3>${payload.invoice ? 'Purchase order request for review' : 'Exact reminder for review'}</h3><p>To: ${payload.recipient}</p><p><strong>${payload.subject}</strong></p><pre class="message">${payload.body}</pre><p>Approval creates a downloadable reminder for a person to send. No customer message or payment is sent automatically.</p>${p.status === 'approved' && p.result?.notice ? p.stale ? h`<p>The approved request is unavailable because its source records changed.</p>` : h`<p><a class="download" href="/app/notices/${p.result.notice}.txt">Download approved reminder</a></p>` : ''}`
   const decide = !decider ? '' : (p.stale || payload.setup && impact.unresolvedAmbiguities?.length) ? h`<p class="flash error" role="alert">${p.stale?'The records changed after this was prepared. Reject it and ask for a new proposal.':'Resolve the setup ambiguities in a new proposal before approval.'}</p>${form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'rejected')}`, 'Reject', { secondary: true })}`
     : h`${p.needsRefundPreparation ? h`<p>A person must prepare this exact refund and customer explanation before approval.</p>${form('invoice.refund.prepare',`/app/proposals/${p.id}`,h`${hidden('proposal',p.id)}`,'Prepare governed refund request')}` : p.needsCreditPreparation ? h`<p>A human must prepare this exact above-limit credit before a different approver decides it.</p>${form('proposal.credit.prepare',`/app/proposals/${p.id}`,h`${hidden('proposal',p.id)}`,'Prepare governed credit request')}` : p.needsPreparation ? h`<p class="hint">This older price proposal has no saved preparer identity. Reject it and prepare a new proposal.</p>` : p.needsOtherApprover ? h`<p class="hint">Another approver must approve this ${payload.invoice_refund?'refund':payload.invoice_credit?'credit':payload.setup?'setup':'price change'}. You prepared it.</p>` : form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'approved')}${p.kind === 'collection' ? h`${hidden('recipient', payload.recipient)}${hidden('subject', payload.subject)}${hidden('body', payload.body)}` : ''}${field('Note (optional)', 'note', { required: false })}`, payload.ramp_catchup === true ? 'Approve catch-up and queue email' : p.kind === 'collection' ? 'Approve recipient and wording' : 'Approve', { primary: true })}
        ${form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'rejected')}${field('Why not (optional)', 'note', { required: false })}`, 'Reject', { secondary: true })}`
@@ -73,6 +74,16 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
     <p class="sub">${proposalKind(p.kind,payload)} · prepared by ${who(actor, p.created_by)} · ${when(p.created_at, zone)}${p.decided_by ? h` · decided by ${who(actor, p.decided_by)}` : ''}</p>
     <section class="card">${body}</section>${draftCorrectionMessages(p)}${decide ? h`<section class="card" aria-labelledby="decide"><h2 id="decide">Decide</h2>${decide}</section>` : ''}
     ${details({ Proposal: p.id, Payload: payload, Basis: p.basis, Result: p.result ?? '—', 'Decision note': p.decision_note ?? '—' })}`, { current: '/app/proposals', url })
+}
+
+function collectionCause(diagnosis: Row) {
+  const titles: Record<string, string> = { expired_card: 'Expired card', missing_po: 'Missing purchase order', unknown: 'Cause unknown' }
+  const explanation = diagnosis.cause === 'missing_po' ? `Accounts payable rejected this invoice for a missing purchase order. The recorded contact is ${diagnosis.apRecipient}.`
+    : diagnosis.cause === 'expired_card' ? `A definitive payment refusal and a matching observation identify the expired card ending ${diagnosis.card.last4}.`
+    : 'The retained evidence does not establish a cause. Ask the customer to review the outstanding invoice.'
+  const labels: Record<string, string> = { invoice: 'Issued invoice', payment_failure: 'Invoice-linked payment failure', payment_method: 'Saved payment method observation' }
+  return h`<article><h4>Invoice ${diagnosis.number}: ${titles[diagnosis.cause]}</h4><p>${explanation}</p>
+    <ul>${diagnosis.citations.map((citation: Row) => h`<li><a href="${citation.source}">${citation.kind === 'ap_rejection' ? `AP rejection ${citation.reference}` : labels[citation.kind]}</a></li>`)}</ul></article>`
 }
 
 const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Lists each captured file with its object count and has_more: false.' })}

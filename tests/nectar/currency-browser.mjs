@@ -155,6 +155,10 @@ async function regionalSetup(h, owner, page, capture, submit) {
   const issuer = JSON.parse(invoice.billing_route_json)
   assert.deepEqual([issuer.addressCountry, issuer.addressRegion], ['AU', 'QLD'])
   await capture('au-issued-invoice', invoicePath)
+  assert.equal(await form('collection.ap.rejection.record').count(), 0)
+  const ap = await api('contact.add', { customer, name: 'Synthetic AP', email: 'ap@example.test' })
+  const rejection = await api('collection.ap.rejection.record', { invoice: invoiceId, contact: ap.contact, reference: 'AU-AP-1' }, 409)
+  assert.equal(rejection.error, 'currency_path_not_supported')
 
   const payment = 'payment.record'
   await control(payment, 'amount').fill('162.50')

@@ -398,6 +398,14 @@
         "node tests/nectar/sanity.mjs taxNexusFlow",
         "NECTAR_TEST_CHECKOUT=1 node tests/nectar/tax-nexus-archive.mjs"
       ]
+    },
+    {
+      "name": "feat5-nectar-2",
+      "browser": true,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/clause-browser.mjs collection-diagnosis"
+      ]
     }
   ]
 }
