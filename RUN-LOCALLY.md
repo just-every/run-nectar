@@ -166,16 +166,12 @@ port changes, its data is kept, no reset is needed, and setup prints the old
 and new port. A refusal for a busy port names the process or checkout that
 holds it and gives that exact command with a free port.
 
-Heavy work (install, setup, build, verify) waits in a machine-wide gate in
-`~/.rer/jobs` when 3 jobs are running or available memory is at or below
-2 GiB. Available memory is what the OS can
-reclaim (macOS: free, inactive, speculative and purgeable pages from
-`vm_stat`; Linux: `MemAvailable`), not the small "free" counter. A waiting
-message gives the queue position, the jobs ahead with their checkout paths and
-the available memory against the floor. Change the floor with
-`RER_JOBS_MIN_FREE_MEMORY_BYTES` (bytes; 0 turns it off). `rer dev` and `rer preview`
-never wait behind other checkouts' jobs; they start unless available memory is
-below their own floor, described next.
+RER shares a job queue across checkouts in `~/.rer/jobs`. The default slot
+count ranges from one to three according to the machine’s CPU and memory.
+Install, setup, build, verify, archive work and steps of a first dev launch
+can queue. Leave the command running when it prints a position. The waiting
+message reports the active limit and the reason. Available memory also has
+a default 2 GiB floor, configurable with `RER_JOBS_MIN_FREE_MEMORY_BYTES`.
 
 Missing non-interactive setup answers exit 3 and name the manifest fields.
 Read `rer-setup.json`. Place your mode-0600 JSON answers file inside the
@@ -447,6 +443,16 @@ Use the same prefix for `rer setup` if you are entering owner or branding
 answers. Keep the dev process in the foreground so the reaper stays alive for
 the server's lifetime. An existing Linux init wrapper such as `tini -s --`
 can also supply the reaper.
+
+Use the same prefix for local archive commands that start Worker helpers.
+If `rer export` reports “Local cleanup could not confirm that every helper
+process stopped”, check its exit status and archive path. After stopping the
+managed server, retry the export under the reaper. A successful run returns
+zero and creates the requested file.
+
+```sh
+python3 scripts/with-linux-reaper.py rer export --output exports/nectar.rer
+```
 
 ### Recover the pinned test browser
 

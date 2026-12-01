@@ -192,4 +192,10 @@ export async function chargebeeImportFlow(h, owner) {
     assert.equal(remainingJobs.find(entry => entry.id === id).originalFiles[0].available, false, 'Erasure withdraws later CSVs that skipped an already imported customer')
   }
   assert.equal((await api('customers')).find(row => row.external_id === 'chargebee:extra').name, 'Another Company')
+
+  // Reproduce stored data from before customer metadata fenced strict undo.
+  await h.database.prepare('DELETE FROM nc_customers WHERE id = ?').bind(extra.id).run()
+  const detached = await api('import.preview', upload('customer[id],customer[company]\nextra,Another Company\n'))
+  assert.equal(detached.create.customer, 0)
+  assert.ok(detached.rejected.some(row => row.reason.includes('earlier move left customer metadata')))
 }

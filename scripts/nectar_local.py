@@ -8,7 +8,7 @@ from urllib.parse import urlencode, urlsplit
 
 
 class LocalNectar:
-    def __init__(self, origin, checkout=Path.cwd(), member="owner"):
+    def __init__(self, origin, checkout=None, member="owner"):
         parsed = urlsplit(origin)
         if (parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1")
                 or parsed.username is not None or parsed.password is not None
@@ -20,6 +20,14 @@ class LocalNectar:
         self.cookie = ""
         if member is None:
             return
+        checkout = checkout or Path.cwd()
+        # RER records the installation origin during setup. Bind the local
+        # sign-in to that origin before sending the checkout's private header.
+        with (checkout / ".dev.vars").open() as settings:
+            saved_origin = next((line.strip().partition("=")[2] for line in settings
+                                 if line.startswith("AUTH_ORIGIN=")), None)
+        if saved_origin != origin:
+            raise ValueError("Use the RER_READY origin for this installation checkout")
         key_file = checkout / ".rer/local/dev-key.env"
         key = re.search(r"^RER_DEV_KEY=([A-Za-z0-9_-]+)$", key_file.read_text(), re.M)
         if not key:

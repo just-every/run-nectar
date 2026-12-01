@@ -6,7 +6,6 @@ import hashlib
 import io
 import json
 import sys
-from pathlib import Path
 
 from nectar_local import LocalNectar
 
@@ -71,7 +70,7 @@ def main():
     args = parser.parse_args()
     if not args.column.startswith("customer[cf_") or not args.column.endswith("]"):
         parser.error("Choose a Chargebee customer custom-field header (customer[cf_...])")
-    client = LocalNectar(args.origin, Path.cwd())
+    client = LocalNectar(args.origin)
     label, assignments = category_plan(client, args.job, args.column)
     basis = [args.origin, args.job, args.column, label]
     for row, value in assignments:

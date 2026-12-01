@@ -116,7 +116,8 @@ const customer: Kind = {
     const free = noDependents(CUSTOMER_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
-  absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_customers WHERE id = ?)', id),
+  absent: id => sql(`NOT EXISTS(SELECT 1 FROM nc_customers WHERE id = ?)
+    AND NOT EXISTS(SELECT 1 FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?)`, id, id),
   write: (value, id, revision) => [sql("INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, origin, provider_ref, currency, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?, ?)",
     id, value.externalId, value.name, value.billingEmail, value.address, value.taxExempt, value.taxExemptRef, value.providerRef, value.currency ?? 'USD', revision, at(), at())],
   remove: id => [sql("DELETE FROM nc_customers WHERE id = ? AND origin = 'import'", id)],

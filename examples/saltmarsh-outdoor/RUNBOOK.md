@@ -23,7 +23,8 @@ rer dev
 On Linux containers with an unreaping PID 1, prefix both setup and dev with
 `python3 scripts/with-linux-reaper.py` and use `rer dev --foreground`.
 Open the private sign-in link locally and confirm setup. In a second shell
-in this checkout, set `ORIGIN` to the printed `RER_READY` address and export it.
+in this checkout, run `export ORIGIN=http://127.0.0.1:8787`, substituting
+the actual `RER_READY` address.
 The following applies the [billing profile](business.json) and the customer
 portal name and color to the fresh installation.
 
@@ -53,6 +54,11 @@ PY
    `chargebee:1012` → **Parcel**. Repeat it with the displayed `--apply DIGEST`
    to save those assignments. A fresh preview should report zero pending.
    After these edits the original move is protected from undo.
+
+   ```sh
+   python3 scripts/chargebee-categories.py "$ORIGIN" "$MOVE_ID" 'customer[cf_handoff]'
+   ```
+
 3. In **Customers → Add a customer**, add **Fog Bell Guides**, ID `SM-103`,
    billing email `bookings@fogbell.example.test`, handoff **Rockland pickup**.
    Search for `rockland pickup` and download the filtered customer CSV. It
@@ -61,10 +67,6 @@ PY
    **Read customers** (`read.customers`). Give Robin Hall,
    `warehouse@saltmarsh.example.test`, that role. Robin can read the pickup
    list. The owner handles exports, billing changes and access.
-
-```sh
-python3 scripts/chargebee-categories.py "$ORIGIN" "$MOVE_ID" 'customer[cf_handoff]'
-```
 
 ## Issue and check the pickup invoice
 
@@ -84,5 +86,6 @@ python3 examples/saltmarsh-outdoor/check.py "$ORIGIN"
 The check signs in as Robin, tests the access limits, downloads the owner’s
 filtered CSV and opens the invoice in a separate customer session. For daily
 use, restart with `rer dev`. To back up, stop with `rer dev --stop`, then run
-`rer export --output exports/saltmarsh.rer`. Keep the setup choices and
+`rer export --output exports/saltmarsh.rer`. On the Linux fleet use the same reaper prefix for
+export. Keep the setup choices and
 private recovery configuration with the owner. [Restore into a fresh checkout](../../RUN-LOCALLY.md#restore-into-a-fresh-checkout)

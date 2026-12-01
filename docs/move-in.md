@@ -23,7 +23,11 @@ methods in Chargebee while you arrange their cutover. [Chargebee export guide](h
 
 For a customer custom field such as a warehouse route, set the customer
 category label in **Business and tax**, then use the **Move ID** in the
-journal to [carry over the category from the retained CSV](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#carry-over-a-chargebee-customer-category).
+journal. From the running local checkout, preview the retained values with
+`python3 scripts/chargebee-categories.py ORIGIN MOVE_ID 'customer[cf_route]'`,
+substituting the loopback origin, move ID and exact custom-field header.
+Review the proposed IDs and values before repeating with the displayed
+`--apply DIGEST`.
 
 For a Chargebee capture, follow the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
 
