@@ -856,8 +856,8 @@
     {
       "binding": "DB",
       "name": "core-0137_support_context.sql",
-      "sha256": "70e4ee28ec3028f75c9e2383662797290333a996a1b06e880cb413f2b03d9216",
-      "sql": "-- Existing agent and pipeline credentials retain their installation-wide scopes.\nALTER TABLE nc_agent_keys ADD COLUMN support_customer_id TEXT REFERENCES nc_customers(id);\n"
+      "sha256": "18b02f5ed2c11dd2f31bfaee82e05ca6a78da5281e6b9c6290fa336292414b09",
+      "sql": "-- Existing agent and pipeline credentials retain their installation-wide scopes.\nALTER TABLE nc_agent_keys ADD COLUMN support_customer_id TEXT REFERENCES nc_customers(id) ON DELETE SET NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

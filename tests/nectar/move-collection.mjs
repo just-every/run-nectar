@@ -12,6 +12,8 @@ export async function moveCollectionFlow(h,owner,{onState=async()=>{},prepare,ex
   const imported=await api('import.apply',{...files,fingerprint:preview.fingerprint})
   const customer=(await api('customers')).find(row=>row.external_id==='synthetic-nectar-1').id
   const read=()=>api(`customers/${customer}`),before=await read(),documents=before.incumbentHistory.documents
+  const ticketContext=()=>api(`customers/${customer}/support-context`)
+  assert.deepEqual((await ticketContext()).outstanding,[{currency:'USD',balance_cents:44000}])
   const invoice=n=>documents.find(row=>row.provider_ref===`synthetic-nectar-open-${n}`).id
   for(const row of documents.filter(row=>['paid','void'].includes(row.status)))await api('imported.collection.prepare',{invoice:row.id},409)
   await api('access.give',{email:'collector-reader@example.test',name:'Collection Reader',role:'accountant'})
@@ -35,6 +37,9 @@ export async function moveCollectionFlow(h,owner,{onState=async()=>{},prepare,ex
   assert.equal(edge.calls.filter(call=>call.path==='/payment_intents'&&call.method==='POST').length,1)
   assert.equal(edge.invoices.get('synthetic-nectar-open-1').status,'paid')
   assert.equal(edge.invoices.get('synthetic-nectar-open-1').auto_advance,false)
+  const ticket=await ticketContext()
+  assert.deepEqual(ticket.outstanding,[{currency:'USD',balance_cents:33000}])
+  assert.deepEqual(ticket.openInvoices.map(row=>row.number),['OPEN-2','OPEN-3','OPEN-4'])
   const current=await read()
   assert.deepEqual(current.incumbentHistory.documents,documents,'collection never rewrites originals')
   assert.equal(current.incumbentHistory.totals.paymentsCents-before.incumbentHistory.totals.paymentsCents,11000)

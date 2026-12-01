@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "b49238d28748e8e3117eb56cbc63e0d8ee466d06f817b685dc158ef746ad54a2",
+      "sha256": "79c357af5f83649721bc784800ed3531d05f44c5a8d7c23ddf3f34710fb80d38",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "927cb102702d7b4fa1bfec2747748f7fe0869f63a720b072c06d4b9b7d18d879",
+      "sha256": "e0494ab5ebfbdbf7b5cdb6e2ab090e910cb71e6ef91e5d3d38acc19174a98812",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1cbe3d3d23560cf7a8b278e935c57e132c7bb6f19e3c1d69d54f9242596c53cf",
+      "sha256": "99345047b8c72efa6362a4d58275e1e68a29b60c460a09df9f57d88329d55b08",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -405,7 +405,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "8bda31da9d46f7f8bfc8d5873f219988762d104bab599cba2ddc549cc707d043",
+      "sha256": "2b875bd92253bcc4ce924cab9ba9e70a0fd1c1b9254b3e92fdce3b055124a911",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -973,7 +973,7 @@
       "executable": false
     },
     "migrations/core/0137_support_context.sql": {
-      "sha256": "70e4ee28ec3028f75c9e2383662797290333a996a1b06e880cb413f2b03d9216",
+      "sha256": "18b02f5ed2c11dd2f31bfaee82e05ca6a78da5281e6b9c6290fa336292414b09",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -6733,7 +6733,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "f8162a33d6c2b607e10ad53230c935d1f1d8d2a8a981e0f53680c2c9fa6d6dd6",
+      "sha256": "f0ac948e22abcdc654a451e1912869d52c53b5a0a0c9d4a1c97b30aaf122dfd1",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {
@@ -6813,7 +6813,7 @@
       "executable": false
     },
     "tests/nectar/move-collection.mjs": {
-      "sha256": "c64d7b593d65a4b3c33e23677dd87f25e308ddcd213c3fbade486132439abaeb",
+      "sha256": "52335ea1b3a15af73f25b149727bc2f72559241dec27fab92c11a5e62d21bd0c",
       "executable": false
     },
     "tests/nectar/move-history.mjs": {
@@ -7226,6 +7226,10 @@
     },
     "tests/nectar/subscription-states.mjs": {
       "sha256": "224786fb85132e790b7b2e77cf7104fadc951e68e44333976caa8f8ca4db3658",
+      "executable": false
+    },
+    "tests/nectar/support-context.mjs": {
+      "sha256": "9fe871e3fe1e368b69671caed519f4d1412311ed074867a06a6cfb945abf1c77",
       "executable": false
     },
     "tests/nectar/tax-source-report.mjs": {

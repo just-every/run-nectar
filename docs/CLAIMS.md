@@ -1,7 +1,7 @@
 ## Nectar implementation claims
 
 Generated from [CONTRACT.md](https://github.com/just-every/run-nectar/blob/main/CONTRACT.md). A partial or missing clause retains the work named in its Gap.
-Status: **132 clauses: 62 done, 41 partial, 29 missing.**
+Status: **132 clauses: 62 done, 42 partial, 28 missing.**
 
 | Clause | Title | Status | Present proof | Gap |
 | --- | --- | --- | --- | --- |
@@ -102,7 +102,7 @@ Status: **132 clauses: 62 done, 41 partial, 29 missing.**
 | CRM-001 | Closed-won deals become subscriptions | missing |  | No Orbit, Salesforce or HubSpot connection. |
 | CRM-002 | Signed order forms and contracts as inputs | partial | `src/nectar/proposals.ts`; `tests/nectar/flows.mjs` | An agent can propose contract terms quoting a signed agreement (NEC-14); no document intake from Inkwell, Docusign, PandaDoc, Platter or Locket. |
 | INT-001 | Chat alerts and approvals | missing |  | No Slack or Nook messages. |
-| INT-002 | Workflow automation and support context | missing |  | No Crank or Zapier triggers and no support or success read integration. |
+| INT-002 | Workflow automation and support context | partial | `tests/nectar/support-context.mjs` exercises `examples/happytohelp/ticket.mjs` against the Worker. The ticket shows the current plan and remaining invoice balances after a partial payment. Its customer-bound credential refuses billing writes and loses access on revocation. | Crank and Zapier workflows and Buoy health-score context still need implementation. Live HappyToHelp validation is pending. |
 | INT-003 | Team email notifications | done | `src/nectar/notifications.ts`; `src/nectar/notification-mail.ts`; `src/nectar/notes.ts`; `tests/nectar/notifications.mjs`; `tests/nectar/notes.mjs` — named INT-003 public-door journeys | Current event kinds complete under ct 19 October ruling; AR-003/PAY-004/DEV-001 carry future event obligations in text and acceptance. |
 | MOVE-001 | Item-price billing source move-in | missing |  | Stripe Billing is the only move-in source. |
 | MOVE-002 | Add-on billing source move-in | missing |  | Stripe Billing is the only move-in source. |

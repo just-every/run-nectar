@@ -102,4 +102,5 @@ export const isolatedJourneys = [
   { file: 'job-runs', name: 'jobRunsFlow', load: () => import('./job-runs.mjs') },
   { file: 'collection-diagnosis', name: 'collectionDiagnosisFlow', load: () => import('./collection-diagnosis.mjs') },
   { file: 'tax-source-report', name: 'taxSourceReportFlow', load: () => import('./tax-source-report.mjs') },
+  { file: 'support-context', name: 'supportContextFlow', load: () => import('./support-context.mjs') },
 ]

@@ -603,8 +603,8 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 16 | 0 | 0 | 16 |
-| Target and push further | 46 | 41 | 29 | 116 |
-| All | 62 | 41 | 29 | 132 |
+| Target and push further | 46 | 42 | 28 | 116 |
+| All | 62 | 42 | 28 | 132 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -705,7 +705,7 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | `CRM-001` | Closed-won deals become subscriptions | target | missing |  | No Orbit, Salesforce or HubSpot connection. |
 | `CRM-002` | Signed order forms and contracts as inputs | target | partial | `src/nectar/proposals.ts`; `tests/nectar/flows.mjs` | An agent can propose contract terms quoting a signed agreement (NEC-14); no document intake from Inkwell, Docusign, PandaDoc, Platter or Locket. |
 | `INT-001` | Chat alerts and approvals | target | missing |  | No Slack or Nook messages. |
-| `INT-002` | Workflow automation and support context | target | missing |  | No Crank or Zapier triggers and no support or success read integration. |
+| `INT-002` | Workflow automation and support context | target | partial | `tests/nectar/support-context.mjs` exercises `examples/happytohelp/ticket.mjs` against the Worker. The ticket shows the current plan and remaining invoice balances after a partial payment. Its customer-bound credential refuses billing writes and loses access on revocation. | Crank and Zapier workflows and Buoy health-score context still need implementation. Live HappyToHelp validation is pending. |
 | `INT-003` | Team email notifications | target | done | `src/nectar/notifications.ts`; `src/nectar/notification-mail.ts`; `src/nectar/notes.ts`; `tests/nectar/notifications.mjs`; `tests/nectar/notes.mjs` — named INT-003 public-door journeys | Current event kinds complete under ct 19 October ruling; AR-003/PAY-004/DEV-001 carry future event obligations in text and acceptance. |
 | `MOVE-001` | Item-price billing source move-in | target | missing |  | Stripe Billing is the only move-in source. |
 | `MOVE-002` | Add-on billing source move-in | target | missing |  | Stripe Billing is the only move-in source. |
