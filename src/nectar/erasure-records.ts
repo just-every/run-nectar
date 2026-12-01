@@ -1,4 +1,4 @@
-import { sandboxRedaction } from './test-mode-privacy'
+import { erasedSandboxEventId, erasedSandboxEventPrefix, sandboxRedaction } from './test-mode-privacy'
 import { redactShared,redactSnapshotCsv } from './erasure-snapshots'
 // Inventory actual rows and fence their exact images before privacy writes.
 // Only opaque relationships, typed financial facts and dates survive on a
@@ -46,12 +46,23 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   const memberIds=new Map((await all(env,'SELECT id,email FROM nc_members')).map(r=>[r.email,r.id]))
   const privateText=images.filter(i=>i.scoped).flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
   const personal = [...new Set([...privateText,customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length))]
+  const sandboxEventIds = new Map<string, Map<string, string>>()
+  for (const { table, row } of images) {
+    if (table !== 'nc_sandbox_usage_events' || row.event_id.startsWith(erasedSandboxEventPrefix) || !personal.some(v => row.event_id.includes(v))) continue
+    const events = sandboxEventIds.get(row.customer_id) ?? new Map<string, string>()
+    events.set(row.event_id, await erasedSandboxEventId(row.customer_id, row.event_id))
+    sandboxEventIds.set(row.customer_id, events)
+  }
   const mutations: ErasureMutation[] = [], changes = new Map<string,{kind:string;fields:Set<string>;records:number}>()
+  const noEventIds = new Map<string, string>()
   for (const image of images) {
     const { table,row,key,required,foreignKeys } = image
-    if (table === 'nc_sandbox_catalogs' || table === 'nc_sandbox_previews' || table === 'nc_sandbox_customers' || table === 'nc_sandbox_invoices') {
-      const column = table === 'nc_sandbox_catalogs' ? 'catalog_json' : table === 'nc_sandbox_previews' ? 'preview_json' : table === 'nc_sandbox_invoices' ? 'invoice_json' : 'label'
-      const redacted = column === 'label' ? String(sandboxRedaction(row.label, personal, 'label')) : JSON.stringify(sandboxRedaction(json(row[column]), personal))
+    if (table === 'nc_sandbox_catalogs' || table === 'nc_sandbox_previews' || table === 'nc_sandbox_customers' || table === 'nc_sandbox_invoices' || table === 'nc_sandbox_usage_events') {
+      const column = table === 'nc_sandbox_catalogs' ? 'catalog_json' : table === 'nc_sandbox_previews' ? 'preview_json' : table === 'nc_sandbox_invoices' ? 'invoice_json' : table === 'nc_sandbox_usage_events' ? 'event_id' : 'label'
+      const events = sandboxEventIds.get(row.customer_id) ?? noEventIds
+      const redacted = column === 'event_id' ? events.get(row.event_id) ?? row.event_id
+        : column === 'label' ? sandboxRedaction(row.label, personal, events, 'label')
+        : JSON.stringify(sandboxRedaction(json(row[column]), personal, events))
       if (redacted !== row[column]) {
         mutations.push({ table, row, key, updates: { [column]: redacted } })
         const entry = changes.get(table) ?? { kind: table, fields: new Set<string>(), records: 0 }

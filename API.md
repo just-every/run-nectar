@@ -1094,7 +1094,9 @@ and the existing fresh-factor requirements. It grants no live financial action.
   `occurred_at` with an explicit offset. An event must belong to a billing period
   that is still open on the sandbox customer's clock. The same event ID and
   values return `duplicate: true` even after the period closes. Different values
-  under the same event ID on that customer return a conflict.
+  under the same event ID on that customer return a conflict. Event IDs should
+  be synthetic identifiers. An event redacted by customer erasure cannot be
+  recorded again under its original ID for that sandbox customer.
 - `POST /api/nectar/sandbox.clock.advance` accepts `customer`, its current
   integer `revision`, an ISO `clock` and `confirm: true`. Time moves forward
   only, within ten years of the sandbox start and 120 cumulative due windows.

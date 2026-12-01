@@ -10,6 +10,7 @@ import type { Input } from './input'
 import { requireFreshFactor } from './mfa'
 import { rate, type EventIn, type ItemIn, type RatingInput } from './rating'
 import { requireSandbox, sandboxCatalog } from './test-mode'
+import { erasedSandboxEventId, erasedSandboxEventPrefix } from './test-mode-privacy'
 import { executeSandboxBilling, sandboxBillingView } from './test-billing'
 
 interface SandboxCustomer {
@@ -43,7 +44,7 @@ async function previews(env: Bindings, c: SandboxCustomer, through: number, exis
       events: events.filter(event => meters.has(event.meterId) && event.occurredAt >= from && event.occurredAt < to) }
     return { key: window.key, dueDate: window.dueDate, period: window.period, inputs, rating: rate(inputs) }
   })
-  return { rows, cutoff, eventCount: events.length }
+  return { rows, cutoff, eventCount: events.length, erasedCount: events.filter(event => event.eventId.startsWith(erasedSandboxEventPrefix)).length }
 }
 
 export async function sandboxCustomerView(env: Bindings, actor: Actor, id: string) {
@@ -100,13 +101,15 @@ export async function recordSandboxUsage(env: Bindings, actor: Actor, input: Inp
   const price = catalog.prices.find(p => p.meterId === meterId && items.some(item => item.priceId === p.id))
   insist(price, 'sandbox_meter_not_found', 404)
   const eventId = input.text('event_id', { max: 128 })
-  insist(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(eventId), 'invalid_event_id')
+  insist(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(eventId) && !eventId.startsWith(erasedSandboxEventPrefix), 'invalid_event_id')
+  const erasedId = await erasedSandboxEventId(c.id, eventId)
   const quantity = canonicalDecimal(input.text('quantity', { max: 20 }), 'quantity')
   const occurredAt = parseInstant(input.text('occurred_at', { max: 50 }))
-  const findEvent = () => one<EventIn>(env, `${usageRows} AND event_id=?`, c.id, eventId)
+  const findEvent = () => one<EventIn>(env, `${usageRows} AND event_id IN (?,?)`, c.id, eventId, erasedId)
   const replay = (event: EventIn) => {
+    insist(event.eventId !== erasedId, 'sandbox_event_erased', 409)
     insist(event.meterId === meterId && event.quantity === quantity && event.occurredAt === occurredAt, 'sandbox_event_conflict', 409)
-    return { eventId, duplicate: true }
+    return { duplicate: true }
   }
   const existing = await findEvent()
   if (existing) return replay(existing)
@@ -120,6 +123,7 @@ export async function recordSandboxUsage(env: Bindings, actor: Actor, input: Inp
   try {
     await commit(env, [
       guard(env, 'sandbox_usage_period_closed', 'EXISTS(SELECT 1 FROM nc_sandbox_customers WHERE id=? AND clock_at<?)', c.id, closesAt),
+      guard(env, 'sandbox_event_erased', 'NOT EXISTS(SELECT 1 FROM nc_sandbox_usage_events WHERE customer_id=? AND event_id=?)', c.id, erasedId),
       stmt(env, 'INSERT INTO nc_sandbox_usage_events(customer_id,event_id,meter_id,quantity,occurred_at) VALUES(?,?,?,?,?)', c.id, eventId, meterId, quantity, occurredAt),
     ], { actor: actorLabel(actor), action: 'sandbox.usage.record', subject: c.id, detail: { meterId, quantity, occurredAt } })
   } catch (error) {
@@ -128,7 +132,7 @@ export async function recordSandboxUsage(env: Bindings, actor: Actor, input: Inp
     if (!concurrent) throw error
     return replay(concurrent)
   }
-  return { eventId, duplicate: false }
+  return { duplicate: false }
 }
 
 export async function advanceSandboxClock(env: Bindings, actor: Actor, input: Input) {
@@ -141,9 +145,11 @@ export async function advanceSandboxClock(env: Bindings, actor: Actor, input: In
   const clock = parseInstant(input.text('clock', { max: 50 }), 'clock')
   insist(clock > c.clock_at, 'sandbox_clock_must_advance', 409)
   const existing = new Set((await all(env, 'SELECT window_key FROM nc_sandbox_previews WHERE customer_id=?', c.id)).map(row => row.window_key))
-  const { rows: next, cutoff, eventCount } = await previews(env, c, clock, existing)
+  const { rows: next, cutoff, eventCount, erasedCount } = await previews(env, c, clock, existing)
   await commit(env, [guard(env, 'sandbox_clock_stale', 'EXISTS(SELECT 1 FROM nc_sandbox_customers WHERE id=? AND revision=? AND clock_at=?)', c.id, revision, c.clock_at),
-    guard(env, 'sandbox_usage_changed', '(SELECT COUNT(*) FROM nc_sandbox_usage_events WHERE customer_id=? AND occurred_at<?)=?', c.id, cutoff, eventCount),
+    // Inserts and privacy rewrites since the rating read both invalidate a preview.
+    guard(env, 'sandbox_usage_changed', 'EXISTS(SELECT COUNT(*) FROM nc_sandbox_usage_events WHERE customer_id=? AND occurred_at<? HAVING COUNT(*)=? AND COUNT(CASE WHEN event_id GLOB ? THEN 1 END)=?)',
+      c.id, cutoff, eventCount, `${erasedSandboxEventPrefix}*`, erasedCount),
     stmt(env, 'UPDATE nc_sandbox_customers SET clock_at=?,revision=revision+1 WHERE id=?', clock, c.id),
     stmt(env, 'INSERT INTO nc_sandbox_clock_events(customer_id,revision,previous_at,clock_at,created_at) VALUES(?,?,?,?,?)', c.id, c.revision + 1, c.clock_at, clock, now()),
     ...previewStatements(env, c.id, next),

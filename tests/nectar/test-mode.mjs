@@ -216,8 +216,8 @@ export async function testModeUsageFlow(h, owner, { onState = async () => {}, co
   await h.rejectAudit()
   assert.deepEqual((await read()).usage, [])
   if (recordUsage) await recordUsage(payload, owner)
-  else assert.deepEqual(await api('sandbox.usage.record', payload), { eventId, duplicate: false })
-  assert.deepEqual(await api('sandbox.usage.record', { ...payload, quantity: '8.000', occurred_at: '2027-01-15T04:00:00-08:00' }), { eventId, duplicate: true })
+  else assert.deepEqual(await api('sandbox.usage.record', payload), { duplicate: false })
+  assert.deepEqual(await api('sandbox.usage.record', { ...payload, quantity: '8.000', occurred_at: '2027-01-15T04:00:00-08:00' }), { duplicate: true })
   assert.equal((await api('sandbox.usage.record', { ...payload, quantity: '9' }, 409)).error, 'sandbox_event_conflict')
   const secondEvent = { ...payload, event_id: 'calls-002', quantity: '4' }
   const concurrent = await Promise.all([api('sandbox.usage.record', secondEvent), api('sandbox.usage.record', secondEvent)])
@@ -250,5 +250,32 @@ export async function testModeUsageFlow(h, owner, { onState = async () => {}, co
   assert.deepEqual(next.previews[1].rating.consumedEvents, ['calls-next-period'])
   assert.deepEqual(await read(other.id), untouchedOther)
   assert.deepEqual(await liveState(), untouched, 'Live usage and issued invoices are unchanged even when a sandbox event reuses a live ID')
-  console.log('DEV-004 testModeUsageFlow: copied graduated price and meter, exact sequential previews, idempotent usage and live isolation passed')
+
+  const privateId = 'sandbox-erasure-sample'
+  const person = await api('customer.create', { external_id: privateId, name: 'Sandbox erasure fixture', billing_email: address(820) })
+  const privateEvent = { ...payload, customer: other.id, event_id: `test-${privateId}-january` }
+  const privateOpenEvent = { ...privateEvent, event_id: `test-${privateId}-february`, occurred_at: '2027-02-01T08:00:00Z' }
+  await api('sandbox.usage.record', privateEvent)
+  await api('sandbox.usage.record', privateOpenEvent)
+  await api('sandbox.clock.advance', { ...advance, customer: other.id })
+  const beforeErasure = await read(other.id)
+  const request = await api('erasure.request', { customer: person.id })
+  const mail = h.mails.findLast(message => [message.to].flat().includes(address(820)))
+  const link = new URL(`${mail.text ?? ''} ${mail.html ?? ''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0])
+  assert.equal((await h.raw(link.pathname, { form: new URLSearchParams({ confirm: 'yes' }) })).status, 200)
+  const erasure = await api('erasure.approve', { request: request.id, confirm: true })
+  assert.ok(erasure.receipt.changed.some(change => change.kind === 'nc_sandbox_usage_events' && change.records === 2))
+  const redacted = await read(other.id)
+  assert.ok(!JSON.stringify(redacted).includes(privateId), 'Event rows and saved preview evidence both lose the incidental identifier')
+  const redactedId = redacted.usage[0].eventId
+  assert.deepEqual(redacted.previews[0].rating.consumedEvents, [redactedId])
+  assert.deepEqual(redacted.previews[0].rating.lines[0].evidence.eventIds, [redactedId])
+  assert.equal(redacted.previews[0].inputs.events[0].eventId, redactedId)
+  assert.equal(redacted.previews[0].rating.totalCents, beforeErasure.previews[0].rating.totalCents)
+  for (const event of [privateEvent, privateOpenEvent]) {
+    assert.equal((await api('sandbox.usage.record', event, 409)).error, 'sandbox_event_erased')
+  }
+  assert.deepEqual(await read(), next, 'Erasure leaves unrelated synthetic usage and previews unchanged')
+  console.log('DEV-004 testModeUsageFlow: copied graduated price and meter, exact sequential previews, idempotent usage, live isolation and incidental identity erasure passed')
+  return { customer, other: other.id, payload, privateId, privateOpenEvent }
 }

@@ -9,6 +9,7 @@ import { command } from './cli.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { sandboxProcessor, testModeBillingFlow } from './test-mode-billing.mjs'
 import { totp } from './mfa.mjs'
+import { testModeUsageFlow } from './test-mode.mjs'
 
 assert.equal(process.env.NECTAR_TEST_CHECKOUT, '1', 'Use only a fresh disposable checkout')
 const root = process.cwd()
@@ -37,7 +38,9 @@ try {
     return result
   }
   const proof = await testModeBillingFlow(h, owner)
+  const usageProof = await testModeUsageFlow(h, owner)
   const before = await h.api(`sandbox/customers/${proof.customer}`, owner)
+  const usageBefore = await Promise.all([usageProof.customer, usageProof.other].map(id => h.api(`sandbox/customers/${id}`, owner)))
   const settings = { ...h.vars }
   await h.close(); h = null
   await command(root, ['export', '--output', populated])
@@ -49,6 +52,13 @@ try {
   assert.ok(rows.some(item => item.table === 'nc_sandbox_invoices' && item.row.customer_id === proof.customer), 'The actual archive contains populated sandbox invoices')
   assert.ok(rows.some(item => item.table === 'nc_sandbox_attempts' && item.row.customer_id === proof.customer), 'The actual archive contains provider outcomes')
   assert.ok(!rows.some(item => item.table === 'nc_sandbox_processor_authority'), 'The actual archive contains no executable sandbox debit consent')
+  for (const customer of usageBefore) {
+    const events = rows.filter(item => item.table === 'nc_sandbox_usage_events' && item.row.customer_id === customer.id).map(item => item.row)
+    assert.deepEqual(events.sort((a, b) => a.event_id.localeCompare(b.event_id)), customer.usage.map(event => ({
+      customer_id: customer.id, event_id: event.eventId, meter_id: event.meterId, quantity: event.quantity, occurred_at: event.occurredAt,
+    })).sort((a, b) => a.event_id.localeCompare(b.event_id)))
+  }
+  assert.ok(!JSON.stringify(rows.filter(item => item.table.startsWith('nc_sandbox_'))).includes(usageProof.privateId))
   await command(root, ['reset', '--yes'])
   await command(root, ['import', '--input', populated, '--yes'])
   const restoredAt = '2026-10-01T12:01:00Z'
@@ -58,6 +68,13 @@ try {
   await h.api('mfa.verify', restoredOwner, { code: totp(factor, Date.parse(restoredAt)) })
   const after = await h.api(`sandbox/customers/${proof.customer}`, restoredOwner)
   assert.deepEqual(after, { ...before, billing: { ...before.billing, enabled: false, processor: null } }, 'Public restore retains all clock, calendar, invoice, retry, cent and inbox evidence exactly')
+  const usageAfter = await Promise.all([usageProof.customer, usageProof.other].map(id => h.api(`sandbox/customers/${id}`, restoredOwner)))
+  assert.deepEqual(usageAfter, usageBefore, 'Public restore retains copied meters, exact synthetic events and saved metered previews')
+  assert.deepEqual(await h.api('sandbox.usage.record', restoredOwner, usageProof.payload), { duplicate: true })
+  assert.equal((await h.api('sandbox.usage.record', restoredOwner, usageProof.privateOpenEvent, 409)).error, 'sandbox_event_erased')
+  await h.api('sandbox.clock.advance', restoredOwner, { customer: usageProof.other, revision: usageAfter[1].revision, clock: '2027-03-01T08:00:00Z', confirm: true })
+  const nextUsage = await h.api(`sandbox/customers/${usageProof.other}`, restoredOwner)
+  assert.equal(nextUsage.previews.at(-1).rating.totalCents, 1600, 'Open usage restores at the original quantity and rates once')
   const writes = sandboxProcessor.writes.length
   const liveBefore = await h.api(`customers/${proof.liveCustomer}`, restoredOwner)
   await h.api('collection.customer.bind', restoredOwner, { customer: proof.liveCustomer, account_ref: 'synthetic-nectar-sandbox-account', stripe_customer_ref: proof.remote, confirm: true }, 409)
@@ -68,7 +85,7 @@ try {
   assert.equal(advanced.execution, null)
   assert.equal(sandboxProcessor.writes.length, writes, 'Neither replay, rebind nor an explicit restored clock advance revives a test debit')
   assert.deepEqual((await h.api(`sandbox/customers/${proof.customer}`, restoredOwner)).billing, after.billing)
-  console.log('DEV-004 real archive: exact restored sandbox clocks, invoices, provider outcomes and inbox evidence; no restored debit authority passed')
+  console.log('DEV-004 real archive: exact restored clocks, usage, previews, invoices, provider outcomes and inbox evidence; no restored debit authority passed')
 } finally {
   await h?.close()
   await rm(scratch, { recursive: true, force: true })
