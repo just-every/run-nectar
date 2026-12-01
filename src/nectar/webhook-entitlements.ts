@@ -28,8 +28,8 @@ export async function observeWebhookEntitlements(env: Bindings) {
     const previous=parseJson<Row[]>(old?.state_json,[]),at=clockInstant(env),metadata=await eventMetadata(env,customer.id,state)
     const add=(type:string,data:unknown)=>stmt(env,'INSERT INTO nc_webhook_events(id,type,customer_id,subject,payload_json,created_at) VALUES(?,?,?,?,?,?)',newId(),type,customer.id,customer.id,JSON.stringify({type,data,metadata}),at)
     const events=[add('entitlements.updated',{customer_id:customer.id,features:state})]
-    // Existing ENT-002 limits are present public thresholds. New independent
-    // usage/spend thresholds and invoices remain USE-005's obligation.
+    // ENT-002 quotas and customer-configured usage alerts have separate
+    // crossing receipts, even though both use the same public event type.
     for(const feature of state)for(const path of feature.paths){
       const before=previous.find(f=>f.feature===feature.feature)?.paths.find((p:Row)=>p.subscription===path.subscription)
       if(path.quota?.exhausted&&before?.quota&&!before.quota.exhausted&&before.quota.period.start===path.quota.period.start){

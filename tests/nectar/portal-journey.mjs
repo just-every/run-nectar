@@ -64,7 +64,19 @@ try {
   await h.api('portal.configure',cookie,{ hosts:[origin],parents:[origin] })
   const session = await issue(customers[0]), spanish = await issue(customers[1]), empty = await issue(customers[2]), revoked = await issue(customers[0])
   await h.api('portal.session.revoke',cookie,{ session:revoked.id })
-  browser = await chromium.launch({ headless:true,args:['--use-mock-keychain','--password-store=basic'] })
+  const meterName = 'Portal API calls'
+  const meter = await h.api('meter.create', cookie, { code: 'portal-calls', name: meterName, unit_label: 'calls' })
+  const usage = (customer, stage, quantity) => ({ event_id: `portal-alert-${customer}-${stage}`,
+    customer, meter: meter.code, quantity, occurred_at: '2026-09-03T12:00:00Z' })
+  await h.api('usage.submit', cookie, { events: ['PORT005-NW', 'PORT005-PC'].map(customer => usage(customer, 'history', '1')) })
+  const readAlert = async (capability, path) => {
+    const response = await h.raw(`${path}?session=${encodeURIComponent(capability.token)}`, { headers: { accept: 'application/json' } })
+    assert.equal(response.status, 200, 'USE-005 customer sees owned alert')
+    return response.json()
+  }
+  const browserOptions = { headless:true, executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    args:['--use-mock-keychain','--password-store=basic'] }
+  browser = await chromium.launch(browserOptions)
   const context = await browser.newContext(), page = await context.newPage()
   for (const width of [1440,390]) {
     await page.setViewportSize({ width,height:950 })
@@ -93,6 +105,32 @@ try {
     await page.getByRole('heading',{ name:'Billing session unavailable' }).waitFor()
     await shot(page,'refused')
   }
+  const alerts = []
+  for (const [width, capability, customer, heading, limit, save, crossed] of [
+    [1440, session, 'PORT005-NW', 'Usage alerts', 'Usage limit', 'Save alert', 'Limit reached:'],
+    [390, spanish, 'PORT005-PC', 'Alertas de uso', 'Límite de uso', 'Guardar alerta', 'Límite alcanzado:'],
+  ]) {
+    await page.setViewportSize({ width, height: 950 })
+    await page.goto(capability.url)
+    await page.getByRole('link', { name: heading }).click()
+    await page.locator('select[name="meter"]').selectOption(meter.id)
+    await page.getByLabel(limit).fill('1.000001')
+    await page.getByRole('button', { name: save }).click()
+    await page.getByRole('heading', { level: 1, name: meterName, exact: true }).waitFor()
+    const path = new URL(page.url()).pathname
+    assert.match(path, /^\/portal\/usage-alerts\/[\w-]+$/)
+    await h.api('usage.submit', cookie, { events: [usage(customer, 'cross', '1.000001')] })
+    await page.reload()
+    assert.ok((await page.locator('main').innerText()).includes(`${crossed} 1.000001`))
+    await shot(page, 'usage-alert-crossed')
+    await page.getByLabel(limit).fill('2')
+    await page.getByRole('button', { name: save }).click()
+    await page.locator('input[name="threshold"][value="2.00"]').waitFor()
+    await h.api('usage.submit', cookie, { events: [usage(customer, 'progress', '0.123456')] })
+    const saved = await readAlert(capability, path)
+    assert.deepEqual([saved.threshold, saved.used, saved.crossings.length], ['2.00', '0.123456', 1])
+    alerts.push({ path, saved })
+  }
   await browser.close(); browser = null
   console.log('PORT-005 desktop/phone browser states passed')
   const pendingResponse=await h.raw(`/portal/answer-proposal?session=${session.token}`,{form:new URLSearchParams({invoice:invoice.id,question:'What is the total?',credit_amount:'5',reason:'Customer-requested service review'})})
@@ -109,6 +147,10 @@ try {
   const items = records.filter(record => record.kind === 'part').flatMap(record => record.items)
   assert.ok(!items.some(item => item.table === 'nc_portal_sessions'), 'PORT-005 live sessions are not portable')
   assert.ok(items.some(item => item.table === 'nc_portal_policy'), 'PORT-005 owner-approved policy remains portable')
+  for (const table of ['nc_usage_alerts', 'nc_usage_alert_crossings']) {
+    assert.equal(items.filter(item => item.kind === 'row' && item.table === table).length, 2, `USE-005 carries both customers' ${table}`)
+  }
+  assert.ok(!items.some(item => item.table === 'nc_usage_alert_mail'), 'USE-005 delivery custody stays out of the archive')
   console.log('PORT-005 archive excludes key and live sessions')
   await command(root,['reset','--yes'])
   await command(root,['import','--input',archive,'--yes'])
@@ -123,6 +165,8 @@ try {
   assert.equal(restoredProposal.status,'pending')
   assert.equal(restoredProposal.created_by_kind,'customer','PORT-005 archives preserve honest customer provenance and pending human approval')
   const fresh = await issue(customers[0])
+  assert.deepEqual(await readAlert(fresh, alerts[0].path), alerts[0].saved, 'USE-005 alert settings, progress and crossing history restore exactly')
+  assert.deepEqual(await readAlert(await issue(customers[1]), alerts[1].path), alerts[1].saved)
   const response = await fetch(`${origin}/portal/data?session=${encodeURIComponent(fresh.token)}`)
   assert.equal(response.status,200)
   assert.deepEqual((await response.json()).invoices.map(row => [row.total_cents,row.credited_cents,row.paid_cents,row.balance_cents]),[[30000,2500,10000,17500]], 'PORT-005 financial records survive and a new session sees the exact restored figures')
@@ -147,7 +191,7 @@ try {
   await command(root, ['export', '--output', beforeErasure])
   assert.ok(JSON.stringify(await archiveItems(beforeErasure)).includes('Portal private contact Aurelia'), 'PORT-005 pre-erasure archive really contains the planted contact')
   await start()
-  browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain','--password-store=basic'] })
+  browser = await chromium.launch(browserOptions)
   const privacyPage = await browser.newPage()
   const beforeRequests = await h.api('erasures', cookie)
   for (const width of [1440,390]) {

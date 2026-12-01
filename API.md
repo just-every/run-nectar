@@ -387,6 +387,14 @@ The own-subscription upcoming projection also includes `commitments`: each appro
 
 Setup generates a dedicated `PORTAL_KEY`. Installation archives exclude both that key and runtime customer sessions. After restore, issue fresh sessions even when reusing the old key. Owner-approved allowlists and billing records travel; erased customers cannot receive or use sessions. Existing installations must provision the managed key through setup before using issuance.
 
+### Customer usage alerts (USE-005)
+
+The portal's **Usage alerts** page offers raw meters with recorded usage for the signed-in customer or meters on that customer's current live subscriptions. `GET /portal/usage-alerts?session=TOKEN` lists available meters and saved alerts. `GET /portal/usage-alerts/ID?session=TOKEN` shows the alert and its crossings. Both return JSON when requested with `Accept: application/json`.
+
+With the exact session Origin, POST to the list with `meter` (id) and `threshold` (positive decimal text, up to six fractional places). POST to an owned alert with its `revision` and new `threshold`. Each customer can save one alert per meter. Newly recorded API or CSV usage counts from the time the limit is saved. The first total at or above it records a crossing, visible in the portal and under **More → Customer usage alerts** for operators with billing read access. Repeating a save with the same limit retains progress. Changing the limit starts a new count and preserves earlier crossings. An event id replay contributes no usage.
+
+The crossing queues one email to the account's on-file billing address and one signed `usage.threshold_crossed` event for registered endpoints. The event has `data.kind: "customer_usage_alert"`, the customer and alert ids, meter code, and exact decimal strings `threshold` and `used`. The event id is the crossing receipt id. Mail queued for a changed address is suppressed. Archives preserve alert settings and crossing history and exclude pending and sent mail custody.
+
 ### Metered feature policies (ENT-002)
 
 After `feature.grant`, the owner posts `feature.policy` with `product`, `feature`,
@@ -565,7 +573,8 @@ Requests contain JSON `{id, created_at, type, data, metadata}`. Verify **raw byt
 | `invoice.payment_succeeded` / `invoice.payment_failed` | `payment.recorded` / `payment.failed` | Captured/recorded payment facts and PAY-008 declined/uncertain outcomes; live automatic PAY-004 failure lifecycle remains unbuilt |
 | `payment_method.attached` / `payment_method.updated` / `payment_method.automatically_updated` / `payment_method.detached` | `payment_method.attached` / `payment_method.updated` / `payment_method.updated` / `payment_method.detached` | Authenticated test-shadow event capture; the independent PAY-008 collection observation remains `payment_method.observed` |
 | `entitlements.active_entitlement_summary.updated` | `entitlements.updated` | Current ENT-002 typed access/quota decisions, including dated pause/resume boundaries, observed in bounded scheduled pages; no raw usage or private reasons |
-| Existing ENT-002 quota exhaustion | `usage.threshold_crossed` | Once per observed non-exhausted → exhausted quota period; independent usage/spend thresholds and threshold invoices remain USE-005 |
+| Existing ENT-002 quota exhaustion | `usage.threshold_crossed` | Once per observed non-exhausted → exhausted quota period |
+| Nectar customer portal usage alert | `usage.threshold_crossed` | Once per saved customer limit on a raw meter, with `data.kind: "customer_usage_alert"` |
 | `credit_note.created` | `credit.created` | Numbered credit created; narrative excluded |
 
 `webhook.stripe.consume` accepts local imported `customer`, the explicitly selected `account_ref`, `event_ref` and `consent: true`. Current owner/developer members with credential authority and a fresh factor can capture an event for a customer still in shadow. The server verifies the account and source customer with the installation-held Stripe key, fetches the event by id, refuses live-mode, wrong-customer, wrong-subscription, incomplete lists, unmapped events and events older than endpoint consent. It never accepts caller-supplied event JSON. Account/event receipt keys atomically deduplicate concurrent consumers and retries; the usual HMAC outbox delivers the stable Nectar event id. No automatic polling or historical backfill occurs.

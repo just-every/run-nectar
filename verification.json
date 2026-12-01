@@ -313,6 +313,14 @@
         "node tests/nectar/feature-journey.mjs recurly-accounts recurlyAccountsFlow",
         "node tests/nectar/feature-journey.mjs recurly-accounts recurlyAccountsBulkFlow"
       ]
+    },
+    {
+      "name": "feat2-nectar-1",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs usageAlertsFlow"
+      ]
     }
   ]
 }

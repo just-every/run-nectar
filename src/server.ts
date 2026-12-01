@@ -18,6 +18,7 @@ import { dispatchWebhooks } from './nectar/webhooks'
 import { runTrials } from './nectar/trials'
 import { runPrepaidSettlement } from './nectar/prepaid-jobs'
 import { deliverPendingUsageCorrectionMail } from './nectar/usage-disposition-mail'
+import { deliverPendingUsageAlertMail } from './nectar/usage-alert-mail'
 import { portalResponse } from './nectar/portal-http'
 import { removeExpiredFinancialRecords } from './nectar/erasure-purge'
 import { erasurePublic } from './nectar/erasure-public'
@@ -62,6 +63,7 @@ export default withDemo({
     await runScheduledJobs(runtimeBindings(env), controller, [
       { name: 'subscription-states-before', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       { name: 'webhooks', run: () => dispatchWebhooks(runtimeBindings(env)) },
+      { name: 'usage-alert-mail', run: () => deliverPendingUsageAlertMail(runtimeBindings(env)) },
       { name: 'payment-link-expiry', run: () => expirePaymentLinkAttempts(runtimeBindings(env)) },
       { name: 'automatic-collections', run: () => runAutomaticCollections(runtimeBindings(env)) },
       { name: 'payment-retries', run: () => runPaymentRetries(runtimeBindings(env)) },
