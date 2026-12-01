@@ -8,7 +8,7 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: every read below, `answer.read`, `answer.propose` and `proposal.create`.
+  - `prepare`: every read below, `answer.read`, `answer.propose`, `proposal.create` and `inkwell.order.signed`.
   - `usage`: `usage.submit` and `usage.control` only.
 
   A credential never approves, finalises, issues a credit, edits a record or manages access; those calls answer `403`. A revoked key answers `401`.
@@ -294,6 +294,31 @@ Exact negative aggregate results remain visible in saved previews. Billing adds 
 POST `proposal.create` with `kind: "price_change"` and payload `{ "simulation": true, "subscriptions": ["subscription-id"], "start_month": "2026-01", "effective_date": "2026-07-01", "source_price": "old-price-id", "target_price": "active-target-id", "cost_cents": 500 }`. Exactly six consecutive issued monthly service periods are required per selected subscription (up to 200 unique ids). Target-seat `quantity` is an integer; it defaults to each original seat quantity for seat-to-seat and is required for another kind to seat. `cost_cents` is optional, assumed per subscription period, and margins are estimates. Native and metric source usage, including billed events and predecessor context, is replayed through the rating engine; signed price-specific terms keep their original bindings.
 
 Read `proposals/{id}` for per-invoice saved before/after lines and cents, source events/fingerprints, six-period totals, most-affected customers, estimated margins, exact future previews and prepared cited customer notices. Member records authority or a prepare credential creates; an active approval member calls `proposal.decide`. A member-prepared change needs a different approver. Approval rechecks all source bases, atomically schedules only the saved cohort/date/quantities, and preserves the original evidence and notice. This door sends no customer email; INV-002 retains delivery. Unsupported future billing intervals/terms stay in CAT-001.
+
+## Signed Inkwell orders (CRM-002)
+
+When Inkwell reports a completed envelope, the integration sends `POST /api/nectar/inkwell.order.signed` to the customer’s Nectar installation using its `prepare` credential. The integration supplies the executed document and its quoted billing terms. For a customer whose external ID is `CEDAR`, the following body prepares two seats for one month.
+
+```json
+{
+  "type": "envelope.completed",
+  "envelope_id": "order-27",
+  "document": {
+    "name": "order-27.txt",
+    "text": "Buyer: Cedar Research. Service runs from 2027-01-01 until 2027-02-01. Two seats at USD 95 each per month. Signed by buyer and seller."
+  },
+  "terms": {
+    "customer": { "external_id": "CEDAR", "quote": "Buyer: Cedar Research." },
+    "subscription": { "start_date": "2027-01-01", "months": 1, "quote": "Service runs from 2027-01-01 until 2027-02-01." },
+    "catalog": [{ "key": "seat", "new_product": { "code": "research-seat", "name": "Research seat" }, "kind": "seat", "unit_amount": "95", "quote": "Two seats at USD 95 each per month." }],
+    "items": [{ "key": "seats", "price": "seat", "quantity": 2, "from": "2027-01-01", "to": "2027-02-01", "quote": "Two seats at USD 95 each per month." }]
+  }
+}
+```
+
+Nectar matches the active customer by exact external ID. `document.original` accepts the same optional original file as executed-order setup below. Each mapped term quotes the signed text. The response contains the proposal `id`, matched `customer` ID and `replayed`. Repeating the same envelope returns the saved proposal. Reusing its ID with a different customer, document or interpretation returns HTTP 409.
+
+Open **Signed Inkwell orders** on the customer page to download the document or review the pending setup and its billing preview. Human approval through the proposal creates the quoted subscription. If a reviewer resolves an ambiguity, the customer’s attachment links to the revised proposal and its approved subscription. The customer API exposes these links’ record IDs in `signedOrders` to members and credentials with full read access.
 
 ## Executed-order setup (AGENT-006)
 

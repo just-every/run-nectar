@@ -858,6 +858,12 @@
       "name": "core-0137_inkwell_orders.sql",
       "sha256": "2c6b311478d6c05a774c16274c197e9f6ed1ac9407a73723abe4ce2136c4b721",
       "sql": "-- The proposal owns the executed bytes. This attachment binds that immutable\n-- source to the customer and makes a completed envelope unique per installation.\nCREATE TABLE nc_inkwell_orders (\n  proposal_id TEXT PRIMARY KEY REFERENCES nc_proposals(id),\n  customer_id TEXT NOT NULL REFERENCES nc_customers(id),\n  envelope_ref TEXT NOT NULL UNIQUE,\n  event_hash TEXT NOT NULL\n);\nCREATE INDEX nc_inkwell_customer ON nc_inkwell_orders(customer_id);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0138_inkwell_order_reviews.sql",
+      "sha256": "f5d19a0e5ca3311bde156fc45bc6dd4ee7db8250f8075b5ba01cdb1addd6f35a",
+      "sql": "-- setup.resolve appends a proposal. Keep the original delivery identity while\n-- pointing the customer at the revision awaiting a human decision.\nALTER TABLE nc_inkwell_orders ADD COLUMN review_id TEXT REFERENCES nc_proposals(id);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

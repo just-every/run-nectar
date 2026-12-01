@@ -77,4 +77,28 @@ export async function inkwellOrders(h, owner) {
   assert.deepEqual(approved.subscriptions.map(s => s.id), [subscription])
   assert.deepEqual(approved.signedOrders, [{ ...pending.signedOrders[0], status: 'approved', subscription }])
   assert.equal((await api('proposals')).length, before.length + 1)
+
+  // A reviewer may resolve an ambiguity in a new proposal. The customer still
+  // has one document, and its review link follows the human resolution.
+  const secondOrder = structuredClone(event)
+  secondOrder.envelope_id = 'ORDER-28'
+  secondOrder.document.text = text.replace(buyer, 'Buyer: Maple Research (MAPLE).')
+  secondOrder.terms.customer = { external_id: 'MAPLE', quote: 'Buyer: Maple Research (MAPLE).' }
+  secondOrder.terms.catalog = [{ key: 'seats', existing: saved.payload.plan.prices[0].id, quote: fee }]
+  secondOrder.terms.subscription.external_id = 'maple-service'
+  secondOrder.terms.ambiguities = [{ issue: 'Confirm the service account.' }]
+  const original = await deliver(secondOrder)
+  await h.api('proposal.decide', owner, { proposal: original.id, decision: 'approved' }, 409)
+  const resolved = await api('setup.resolve', { proposal: original.id, resolution: ['Confirmed by the buyer.'] })
+  assert.notEqual(resolved.id, original.id)
+  assert.equal((await api(`proposals/${original.id}`)).stale, true)
+  assert.deepEqual((await record(other.id)).signedOrders.map(order => order.proposal), [resolved.id])
+  assert.equal((await deliver(secondOrder)).id, original.id)
+  await h.api('setup.resolve', owner, { proposal: original.id, resolution: ['Try a second review.'] }, 409)
+  await api('access.give', { email: 'order-review@example.test', name: 'Order reviewer', role: 'finance' })
+  const reviewer = await h.signIn('order-review@example.test', { requested: true })
+  const result = await h.api('proposal.decide', reviewer, { proposal: resolved.id, decision: 'approved' })
+  const maple = await record(other.id)
+  assert.deepEqual(maple.subscriptions.map(s => s.id), [result.subscription])
+  assert.deepEqual(maple.signedOrders.map(o => [o.proposal, o.subscription, o.status]), [[resolved.id, result.subscription, 'approved']])
 }

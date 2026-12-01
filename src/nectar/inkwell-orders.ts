@@ -55,6 +55,6 @@ export async function customerInkwellOrders(env: Bindings, actor: Actor, custome
   if (!can(actor, 'read')) return []
   return await all(env, `SELECT o.envelope_ref AS envelope, p.id AS proposal, p.status,
     json_extract(p.payload_json,'$.source.name') AS name, json_extract(p.result_json,'$.subscription') AS subscription
-    FROM nc_inkwell_orders o JOIN nc_proposals p ON p.id=o.proposal_id
+    FROM nc_inkwell_orders o JOIN nc_proposals p ON p.id=COALESCE(o.review_id,o.proposal_id)
     WHERE o.customer_id=? ORDER BY p.created_at DESC, p.id`, customer)
 }

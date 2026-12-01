@@ -110,6 +110,16 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input,
     insist(previous,'proposal_not_found',404)
     const old=parseJson<Row>(previous.payload_json,{})
     insist(old.setup&&canonical(old.source)===canonical(prepared.normalized.source),'setup_source_changed',409)
+    const order = await one(env, 'SELECT proposal_id,customer_id FROM nc_inkwell_orders WHERE proposal_id=?', old.inkwellOrder ?? previous.id)
+    if (order) {
+      insist(prepared.normalized.plan.customer.id === order.customer_id, 'inkwell_customer_changed', 409)
+      prepared.normalized.inkwellOrder = order.proposal_id
+      attachSource = id => [
+        guard(env, 'inkwell_review_changed', `EXISTS(SELECT 1 FROM nc_inkwell_orders o JOIN nc_proposals p
+          ON p.id=COALESCE(o.review_id,o.proposal_id) WHERE o.proposal_id=? AND p.id=? AND p.status='pending')`, order.proposal_id, previous.id),
+        stmt(env, 'UPDATE nc_inkwell_orders SET review_id=? WHERE proposal_id=?', id, order.proposal_id),
+      ]
+    }
     const oldIssues=(old.input?.ambiguities??[]) as Row[]
     insist(oldIssues.every(a=>(payload.ambiguities??[]).some((b:Row)=>b.issue===a.issue&&typeof b.resolution==='string'&&b.resolution.trim())),'setup_resolutions_required')
   }
@@ -148,6 +158,9 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   let stale = false
   if (row.status === 'pending') {
     try { if (row.kind === 'collection') await collectionProposerGuards(env, row); stale = canonical(await currentBasis(env, row.kind, payload)) !== canonical(parseJson(row.basis_json, {})) } catch { stale = true }
+  }
+  if (!stale && row.status === 'pending' && payload.setup) {
+    stale = !!await one(env, 'SELECT 1 FROM nc_inkwell_orders WHERE proposal_id=? AND review_id<>?', payload.inkwellOrder ?? id, id)
   }
   if(row.status==='pending' && parseJson<Row>(row.evidence_json,{}).assurance?.moveBasis) {
     try { await assuranceProposalGuards(env,parseJson<Row>(row.evidence_json,{}).assurance) } catch { stale=true }
@@ -215,6 +228,8 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   }
   if(payload.setup===true){
     const applied=await setupStatements(env,actor,payload,row)
+    basisGuards.push(guard(env, 'inkwell_review_changed',
+      'NOT EXISTS(SELECT 1 FROM nc_inkwell_orders WHERE proposal_id=? AND review_id<>?)', payload.inkwellOrder ?? row.id, row.id))
     await commit(env,[...basisGuards,...applied.statements,...close(applied.result)],[audit,applied.audit])
     return {id:row.id,status:'approved',...applied.result}
   }
