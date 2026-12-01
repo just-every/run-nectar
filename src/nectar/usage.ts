@@ -13,6 +13,7 @@ import { controlTotals } from './reconciliation'
 import { rated } from './inputs'
 import { eventProperties } from './meter-definitions'
 import { canonical as canonicalJson } from './core'
+import { clockInstant } from './clock'
 import type { Input } from './input'
 
 export interface RawEvent { event_id: string; customer: string; meter: string; quantity: string; occurred_at: string; properties?: Record<string,unknown> }
@@ -99,7 +100,7 @@ export function ingestStatements(env: Bindings, actor: Actor, screened: Screened
   return {
     batch: batchId,
     statements: [
-      stmt(env, 'INSERT INTO nc_usage_batches (id, source, filename, sha256, accepted, duplicates, rejected, report_json, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', batchId, source.kind, source.filename ?? '', source.sha256 ?? '', screened.counts.accepted, screened.counts.duplicates, screened.counts.rejected, JSON.stringify(screened.report.slice(0, 500)), actorLabel(actor), at),
+      stmt(env, 'INSERT INTO nc_usage_batches (id, source, filename, sha256, accepted, duplicates, rejected, report_json, actor, created_at, alert_observed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', batchId, source.kind, source.filename ?? '', source.sha256 ?? '', screened.counts.accepted, screened.counts.duplicates, screened.counts.rejected, JSON.stringify(screened.report.slice(0, 500)), actorLabel(actor), at, source.kind === 'correction' ? null : clockInstant(env)),
       ...screened.accepted.map(event => stmt(env, 'INSERT INTO nc_usage_events (id, event_id, meter_id, customer_id, quantity, occurred_at, occurred_text, received_at, batch_id, payload_hash,properties_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?)',
         newId(), event.eventId, event.meterId, event.customerId, event.quantity, event.occurredAt, event.occurredText, at, batchId, event.hash,canonicalJson(event.properties))),
     ],
