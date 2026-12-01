@@ -39,6 +39,28 @@ export async function supportContextFlow(h, owner) {
   for (const route of ['customers', `customers/${customer}`, 'invoices', 'payments']) {
     await h.api(route, who, undefined, 403)
   }
+  const spec = await h.api('openapi', who)
+  assert.equal(spec.paths['/api/nectar/customers/{id}/support-context'].get.operationId, 'getSupportContext')
+
+  // An integration can safely retry issuance after losing the first response.
+  const retryIssue = body => h.raw('/api/nectar/credential.issue', {
+    cookie: owner, body, headers: { 'Idempotency-Key': 'ticket-integration-install' },
+  })
+  const otherRequest = { ...request, customer: other }
+  const issuedOther = await retryIssue(otherRequest)
+  assert.equal(issuedOther.status, 200)
+  const otherKey = await issuedOther.json()
+  const replay = await retryIssue(otherRequest)
+  assert.equal(replay.status, 200)
+  assert.equal(replay.headers.get('idempotent-replayed'), 'true')
+  const repeated = await replay.json()
+  assert.ok(repeated.id === otherKey.id && repeated.key === otherKey.key, 'retry returns the original credential')
+  assert.equal((await retryIssue(request)).status, 409, 'the retry cannot change customer')
+  assert.equal((await api('credentials')).filter(row => row.support_customer_id === other).length, 1)
+  assert.equal((await h.api(`customers/${other}/support-context`, { bearer: repeated.key })).customer.id, other)
+  await h.api(path, { bearer: repeated.key }, undefined, 403)
+  await h.assertStorageExcludes([otherKey.key, key])
+
   const empty = await context()
   assert.deepEqual(empty, { customer: { id: customer, name: 'Juniper', currency: 'USD' }, planItems: [],
     openInvoices: [], outstanding: [{ currency: 'USD', balance_cents: 0 }] })
@@ -98,6 +120,8 @@ export async function supportContextFlow(h, owner) {
 
     await h.submit('credential.revoke', owner, { key: id }, '/app/access')
     assert.equal((await h.api(path, who, undefined, 401)).error, 'invalid_credential')
+    await h.api('openapi', who, undefined, 401)
+    assert.equal((await h.api(`customers/${other}/support-context`, { bearer: repeated.key })).customer.id, other)
     const revoked = await readTicket()
     assert.match(revoked, /Billing context unavailable/)
     assert.doesNotMatch(revoked, /Juniper|USD/)

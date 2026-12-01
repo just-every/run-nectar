@@ -6,7 +6,8 @@ import { operatorAuth, type Bindings } from '../auth.server'
 import { CUSTOM_CAPABILITIES, ROLES, SCOPES, actorLabel, requireCapability, requireOwner, type Actor, type Capability, type Role, type Scope } from './actor'
 import { LATEST_VERSION, checkVersion } from './api-versions'
 import { all, commit, guard, insist, newId, now, one, sha256Hex, stmt } from './core'
-import type { Input } from './input'
+import { Input } from './input'
+import { idempotent } from './idempotency'
 import { requireFreshFactor } from './mfa'
 
 export async function members(env: Bindings, actor: Actor) {
@@ -118,10 +119,12 @@ function requireMemberCredentials(actor: Actor) {
 
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
-/** Issues a credential. The key is returned once and only its hash is stored. */
-export async function issueKey(env: Bindings, actor: Actor, input: Input) {
+async function requireCredentialIssuer(env: Bindings, actor: Actor) {
   requireMemberCredentials(actor)
   await requireFreshFactor(env, actor)
+}
+
+async function saveCredential(env: Bindings, actor: Actor, input: Input, id: string, key: string) {
   const name = input.text('name', { max: 80 })
   const scopes = [...new Set(input.list('scopes'))]
   insist(scopes.length > 0 && scopes.every(scope => Object.hasOwn(SCOPES, scope)), 'invalid_scopes')
@@ -131,11 +134,40 @@ export async function issueKey(env: Bindings, actor: Actor, input: Input) {
   if (support) insist(await one(env, 'SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL', customer), 'customer_not_found', 404)
   const binding = support ? { customer } : {}
   const version = checkVersion(input.text('api_version', { optional: true, max: 20 }) || LATEST_VERSION)
-  const key = `nectar_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
-  const id = newId()
   await commit(env, [stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, support_customer_id, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...scopes].sort().join(' '), customer, version, actorLabel(actor), now())],
     { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: { name, scopes, ...binding, api_version: version } })
-  return { id, name, scopes: scopes as Scope[], ...binding, api_version: version, key }
+  return { id, name, scopes: scopes as Scope[], ...binding, api_version: version }
+}
+
+export async function issueKey(env: Bindings, actor: Actor, input: Input) {
+  await requireCredentialIssuer(env, actor)
+  const key = `nectar_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
+  return { ...await saveCredential(env, actor, input, newId(), key), key }
+}
+
+// The installation secret and the caller's retry key reproduce the original
+// bearer for this issuance only. The replay table stores the public receipt.
+async function replayBearer(env: Bindings, issuer: string, retryKey: string, id: string) {
+  const encoder = new TextEncoder()
+  const signingKey = await crypto.subtle.importKey('raw', encoder.encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const message = encoder.encode(JSON.stringify(['nectar-credential-issue-v1', issuer, retryKey, id]))
+  return `nectar_${base64url(new Uint8Array(await crypto.subtle.sign('HMAC', signingKey, message)))}`
+}
+
+export async function issueKeyIdempotently(env: Bindings, actor: Actor, request: Request, retryKey: string, scope: string) {
+  await requireCredentialIssuer(env, actor)
+  const stored = await idempotent(env, actor, request, retryKey, scope, async () => {
+    const id = newId()
+    return await saveCredential(env, actor, await Input.from(request), id, await replayBearer(env, actor.id, retryKey, id))
+  })
+  const receipt = stored.body as Awaited<ReturnType<typeof saveCredential>> & { key?: string }
+  // An in-window receipt created by an earlier release already has its key.
+  if (Object.hasOwn(receipt, 'key')) return stored
+  const key = await replayBearer(env, actor.id, retryKey, receipt.id)
+  if (stored.replayed) {
+    insist(await one(env, 'SELECT 1 FROM nc_agent_keys WHERE id=? AND key_hash=?', receipt.id, await sha256Hex(key)), 'credential_replay_unavailable', 409)
+  }
+  return { ...stored, body: { ...receipt, key } }
 }
 
 export async function revokeKey(env: Bindings, actor: Actor, input: Input) {

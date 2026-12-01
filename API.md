@@ -7,7 +7,7 @@ role or credential scope itself.
 ## Who can call
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
-- **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
+- **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). Nectar stores the key’s SHA-256. Access displays the key once. An authorized issuer retrying the same JSON issuance with its original `Idempotency-Key` within 24 hours receives the original key without a second issuance. Scopes:
   - `prepare`: general billing reads, `answer.read`, `answer.propose` and `proposal.create`.
   - `usage`: `usage.submit` and `usage.control` only.
   - `happytohelp.read` grants ticket billing context for one customer. Issue it on its own with the internal `customer` ID.
@@ -33,7 +33,7 @@ Customer detail, child accounts and customer exports project invoice facts only 
 
 `GET /api/nectar/customers/{id}/support-context` returns the customer's ID, name and currency, the subscription items in effect on the business-local date (`planItems`), and issued invoices with a positive remaining balance (`openInvoices`). Each invoice carries its number, due date, original total and remaining balance in cents. `outstanding` sums those balances separately per currency and shows zero in the customer's currency when all invoices are settled. Imported open invoices use their recorded remainder after collections.
 
-Under **More → Access → HappyToHelp ticket access**, enter the customer ID from the customer's Nectar URL. A ticket backend can then read context for that customer with the issued credential. Other customers and billing writes return `403`. **Revoke** in Access makes the next request return `401`. Members who can read customers, subscriptions, invoices and payments can also inspect the endpoint.
+Under **More → Access → HappyToHelp ticket access**, enter the customer ID from the customer's Nectar URL. A ticket backend can then read context for that customer with the issued credential. The same credential can read the API schema at `GET /api/nectar/openapi`. Other customers and billing writes return `403`. **Revoke** in Access makes the next request return `401`. Members who can read customers, subscriptions, invoices and payments can also inspect the endpoint.
 
 Run the [local HappyToHelp ticket fixture](examples/happytohelp/README.md) to see the response alongside a ticket.
 

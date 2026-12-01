@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "93b8b14d0defa54f84b2d075af283cbc70273e2179502a9d7f89e911f55cea56",
+      "sha256": "7bd26c54728e80cde0cf706efc3971327d8ad3354429ac9084df55275b0f5eb1",
       "executable": false
     },
     "base-copies.json": {
@@ -4357,7 +4357,7 @@
       "executable": false
     },
     "src/nectar/access.ts": {
-      "sha256": "5e7bb656bac1ea0faaf12fc5c24f0d64d49fb8b439b01e689d44ed86fe6caa44",
+      "sha256": "7b8c92dcbb2e6afed9a6ab63fb8518b5e0b68cdf0b4a07a7b4976aaaeec7c542",
       "executable": false
     },
     "src/nectar/ach-payment-evidence.ts": {
@@ -4773,7 +4773,7 @@
       "executable": false
     },
     "src/nectar/http.ts": {
-      "sha256": "37889294d97587ec9d38016e5f3508df42887f56505e2d381a0f57a65a4fc2cd",
+      "sha256": "b06e07f872c1163b21fda639111c35af2c1fa2e7040072bdce4ffc8489b0a587",
       "executable": false
     },
     "src/nectar/idempotency.ts": {
@@ -6465,7 +6465,7 @@
       "executable": false
     },
     "tests/nectar/billing-roles.mjs": {
-      "sha256": "70ca2019fb5f8e655ebdee46a3596ad9b856ba7c2cbc826aa21c16318ab52c37",
+      "sha256": "9ca3bbf453461831ee799c6542983f520aad519270285723268d3aa8e94f2d1c",
       "executable": false
     },
     "tests/nectar/cadences.mjs": {
@@ -7229,7 +7229,7 @@
       "executable": false
     },
     "tests/nectar/support-context.mjs": {
-      "sha256": "9fe871e3fe1e368b69671caed519f4d1412311ed074867a06a6cfb945abf1c77",
+      "sha256": "98de05972c538d7173b2c765751d2cc5be2caf1164a51dfbca02b39e7528a097",
       "executable": false
     },
     "tests/nectar/tax-source-report.mjs": {

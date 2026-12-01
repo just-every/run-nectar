@@ -78,6 +78,7 @@ const FAMILIES = { collections: ['customers', 'invoices', 'payments'], sales: ['
   developer: ['customers', 'catalog', 'subscriptions', 'invoices', 'payments', 'reports'], analyst: ['customers', 'reports'] }
 const recordDoors = ids => [
   [`/api/nectar/customers/${ids.customer}`, ['customers']], [`/app/customers/${ids.customer}`, ['customers']],
+  [`/api/nectar/customers/${ids.customer}/support-context`, ['customers', 'subscriptions', 'invoices', 'payments']],
   [`/api/nectar/subscriptions/${ids.subscription}`, ['subscriptions']], [`/app/subscriptions/${ids.subscription}`, ['subscriptions']], [`/api/nectar/subscriptions/${ids.subscription}/upcoming`, ['subscriptions']],
   [`/api/nectar/invoices/${ids.invoice}`, ['invoices']], [`/app/invoices/${ids.invoice}`, ['invoices']], ['/api/nectar/payments', ['payments']], [`/api/nectar/notes/payment/${ids.payment}`, ['payments']],
   [`/api/nectar/metadata/invoice/${ids.invoice}`, ['invoices']], ['/api/nectar/catalog', ['catalog']], ['/app/catalog', ['catalog']],

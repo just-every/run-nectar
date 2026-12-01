@@ -4,6 +4,7 @@
 // private is served to a signed-out request.
 import { runtimeBindings, type Bindings } from '../auth.server'
 import { AuthError, safeReturnTo } from '../modules/operator-auth/index.mjs'
+import { issueKeyIdempotently } from './access'
 import { actions } from './actions'
 import { can,canRead,currentActor,requireCapability,requireRead, type Actor } from './actor'
 import { NectarError,insist,one } from './core'
@@ -84,13 +85,18 @@ async function apiResponse(env: Bindings, actor: Actor, request: Request, url: U
   const version = requestVersion(actor, request)
   const send = (body: unknown, extra: Record<string, string> = {}) => json(present(version, body), 200, { 'nectar-version': version, ...extra })
   const read = request.method === 'POST' ? null : route(path)
-  if (actor.kind === 'agent' && can(actor, 'happytohelp.read')) insist(read?.name === 'supportContext', 'forbidden', 403)
+  if (actor.kind === 'agent' && can(actor, 'happytohelp.read')) {
+    insist(read?.name === 'supportContext' || read?.name === 'openapi', 'forbidden', 403)
+  }
   if (!read) {
     const action = Object.hasOwn(actions, path) ? actions[path] : undefined
     if (!action) throw new NectarError('not_found', 404)
     const key = request.headers.get('idempotency-key')
     if (key === null) return send(await action(env, actor, await Input.from(request), request))
-    const stored = await idempotent(env, actor, request, key, `${path}\n${version}`, async () => await action(env, actor, await Input.from(request), request))
+    const scope = `${path}\n${version}`
+    const stored = path === 'credential.issue'
+      ? await issueKeyIdempotently(env, actor, request, key, scope)
+      : await idempotent(env, actor, request, key, scope, async () => await action(env, actor, await Input.from(request), request))
     return send(stored.body, stored.replayed ? { 'idempotent-replayed': 'true' } : {})
   }
   const { name, view, id } = read
