@@ -137,9 +137,13 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
     ${planChangeSection(s,actor,open,prices)}
     <section class="card" aria-labelledby="changes"><h2 id="changes">Plan and quantity changes</h2>
       ${s.changes.length ? s.changes.map((c: any) => h`<article class="change"><h3>${c.status === 'draft' ? 'Prepared change' : c.status === 'approved' ? 'Approved change' : 'Discarded change'} effective ${formatDate(c.effective_date)} ${tag(c.status === 'draft' ? 'Draft' : c.status === 'approved' ? 'Approved' : 'Rejected')}</h3>
-        <div class="compare"><div><h4>Period ${formatPeriod(c.preview.period?.start, c.preview.period?.end)}, as it is: ${cents(c.preview.before?.cents)}</h4>${previewTable(c.preview.before?.lines ?? [])}</div>
+        ${c.preview.kind === 'portal-upgrade' ? h`<p>Customer confirmed the upgrade to ${c.preview.targetName} in the portal.</p>
+        <dl><dt>Billing period</dt><dd>${formatPeriod(c.preview.period.start, c.preview.period.end)}</dd>
+        <dt>Invoice before the change</dt><dd>${cents(c.preview.before.totalCents, s.currency)}</dd>
+        <dt>Quoted invoice total</dt><dd>${cents(c.preview.after.totalCents, s.currency)}</dd>
+        <dt>Prorated difference</dt><dd>${cents(c.preview.difference.totalCents, s.currency)}</dd></dl>` : h`<div class="compare"><div><h4>Period ${formatPeriod(c.preview.period?.start, c.preview.period?.end)}, as it is: ${cents(c.preview.before?.cents)}</h4>${previewTable(c.preview.before?.lines ?? [])}</div>
         <div><h4>With this change: ${cents(c.preview.after?.cents)}</h4>${previewTable(c.preview.after?.lines ?? [])}</div></div>
-        <p>Next full period from ${formatDate(c.preview.nextPeriod?.period?.start)}: ${cents(c.preview.nextPeriod?.cents)}</p>
+        <p>Next full period from ${formatDate(c.preview.nextPeriod?.period?.start)}: ${cents(c.preview.nextPeriod?.cents)}</p>`}
         ${c.status === 'draft' && approver ? h`<div class="actions">${s.items.find((i: any) => i.id === c.item_id)?.price_id !== c.new_price_id && (!c.prepared_by_id || c.prepared_by_id === actor.id) ? h`<p class="hint">${!c.prepared_by_id ? 'This older price switch has no saved preparer identity. Discard it and preview it again.' : 'Another approver must approve this price switch. You prepared it.'}</p>` : form('change.decide', `/app/subscriptions/${s.id}`, h`${hidden('change', c.id)}${hidden('decision', 'approved')}`, 'Approve this preview')}${form('change.decide', `/app/subscriptions/${s.id}`, h`${hidden('change', c.id)}${hidden('decision', 'discarded')}`, 'Discard', { secondary: true })}</div>` : ''}
         ${details({ Change: c.id, 'Prepared by': personName(actor, c.created_by), 'Decided by': personName(actor, c.decided_by), 'Subscription revision': c.subscription_revision })}</article>`) : h`<p class="empty">No changes prepared.</p>`}
       ${records && open.length && prices.length ? form('change.prepare', `/app/subscriptions/${s.id}`, h`${hidden('subscription', s.id)}${select('Change', 'item', open.map((i: any) => ({ value: i.id, label: `${i.product_name} v${i.version} × ${i.quantity}` })), open[0].id)}

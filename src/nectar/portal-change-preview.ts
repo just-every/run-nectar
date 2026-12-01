@@ -62,6 +62,7 @@ async function changeQuote(env: Bindings, session: CustomerSession, data: Change
     !data.sourceData.renewals.length && !beforeInput.contracts && !beforeInput.lifecycle && !beforeInput.prepaid &&
     !beforeInput.usageCredits?.length && !beforeInput.usageAdjustments?.length &&
     beforeInput.invoiceContent?.hierarchyPayer?.mode !== 'consolidated' &&
+    !await one(env, 'SELECT 1 FROM nc_hierarchy_consumed WHERE subscription_id=? AND period_start=?', subscription, period.start) &&
     !Object.values(beforeInput.prices).some(price => price.kind === 'unit') &&
     !(await subscriptionCalendar(env, sub)).enabled
   return {
@@ -107,7 +108,7 @@ export async function confirmPortalUpgrade(env: Bindings, request: Request, sess
     notIssuedGuard(env, view.subscription, view.effectiveDate),
     stmt(env, `INSERT INTO nc_changes (id, subscription_id, item_id, new_price_id, new_quantity, effective_date, subscription_revision, preview_json, status, created_by, created_at, decided_by, decided_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?)`,
-    id, view.subscription, view.item, view.targetPrice, view.quantity, view.effectiveDate, revision, JSON.stringify(view), actor, at, actor, at),
+    id, view.subscription, view.item, view.targetPrice, view.quantity, view.effectiveDate, revision, JSON.stringify({ kind: 'portal-upgrade', ...view }), actor, at, actor, at),
     ...subscriptionItemChangeStatements(env, {
       id, subscription: view.subscription, item: view.item, price: view.targetPrice, quantity: view.quantity, from: view.effectiveDate, to: data.item.to, at,
     }),
