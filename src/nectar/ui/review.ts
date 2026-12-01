@@ -19,7 +19,7 @@ const KIND_LABELS: Record<string, string> = { amendment: 'Contract terms', price
 export async function proposalsPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await proposals(env, actor)
   const zone = (await business(env))!.timezone
-  return page('Proposals', actor, h`<h1>Proposals</h1><p class="hint">Work prepared by an agent or a colleague. Nectar recomputes every amount itself; nothing changes until a person approves, and a proposal whose records moved since it was prepared cannot be approved.</p>
+  return page('Proposals', actor, h`<h1>Proposals</h1><p><a href="/app/orbit-drafts">Orbit subscription drafts</a></p><p class="hint">Work prepared by an agent or a colleague. Nectar recomputes every amount itself; nothing changes until a person approves, and a proposal whose records moved since it was prepared cannot be approved.</p>
     <section class="card">${table(['Proposal', 'Kind', 'Prepared by', 'When', 'Status'], rows.map((p: any) => [h`<a href="/app/proposals/${p.id}">${p.title}</a>`, p.invoice_refund?'Invoice refund correction':p.invoice_credit?'Invoice credit correction':KIND_LABELS[p.kind], personName(actor, p.created_by), when(p.created_at, zone), tag(p.status === 'pending' ? 'Pending' : p.status === 'approved' ? 'Approved' : 'Rejected')]), { empty: 'No proposals. An agent with a "prepare" credential posts them to /api/nectar/proposal.create.', lead: true })}</section>`, { current: '/app/proposals', url })
 }
 

@@ -1,3 +1,4 @@
+import { approveOrbitDraft, receiveOrbitDeal, saveOrbitMapping } from './orbit-drafts'
 import { prepareInvoiceSchedule, executeInvoiceSchedule } from './invoice-payment-schedules'
 import { prepareInvoicePartial, confirmInvoicePartial, revokeInvoicePartial, reconcileInvoicePartial } from './invoice-partial-payments'
 import { prepareMoveRollback,confirmMoveRollback } from './movein/rollback'
@@ -128,6 +129,9 @@ import { copySandboxCatalog } from './test-mode'
 import { createSandboxCustomer, advanceSandboxClock } from './test-clock'
 
 export const actions: Record<string, Handler> = {
+  'orbit.mapping.save': saveOrbitMapping,
+  'orbit.deal.receive': receiveOrbitDeal,
+  'orbit.draft.approve': approveOrbitDraft,
   'sandbox.catalog.copy': copySandboxCatalog,
   'sandbox.customer.create': createSandboxCustomer,
   'sandbox.clock.advance': advanceSandboxClock,

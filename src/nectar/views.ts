@@ -1,3 +1,4 @@
+import { orbitDraft, orbitDrafts } from './orbit-drafts'
 import { partialPaymentRows } from './invoice-partial-payments'
 import { moveRollbackPlans } from './movein/rollback'
 import { taxSourceReport, taxSourceDetail } from './tax-source-report'
@@ -186,6 +187,8 @@ export const views: Record<string, View> = {
   tasks: (env, actor) => tasks(env, actor),
   policySettings: (env, actor) => policySettings(env, actor),
   policies: (env, actor) => policyChanges(env, actor),
+  orbitDrafts,
+  orbitDraft: (env, actor, _request, id) => orbitDraft(env, actor, id),
   proposals: (env, actor) => proposals(env, actor),
   proposal: (env, actor, _request, id) => proposalDetail(env, actor, id),
   entitlement: (env, actor, _request, id, url) => url.searchParams.get('feature') ? explainEntitlement(env, actor, id, url.searchParams.get('feature')!, url.searchParams.get('date') ?? undefined) : entitlements(env, actor, id),

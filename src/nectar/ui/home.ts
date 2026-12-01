@@ -35,6 +35,8 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   ]
   const remaining = can(actor, 'read') ? steps.filter(step => !step.done) : []
   const pending = await count(env, "SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending'")
+  const orbitPending = can(actor, 'approve') ? await count(env, `SELECT COUNT(*) AS n FROM nc_orbit_drafts d
+    JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
   const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs WHERE status = 'draft'")
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<date('now') AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`)
@@ -42,6 +44,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = [
     pending && { label: `${pending} proposal${pending === 1 ? '' : 's'} waiting for a decision`, href: '/app/proposals' },
+    orbitPending && { label: `${orbitPending} Orbit subscription draft${orbitPending === 1 ? '' : 's'} awaiting approval`, href: '/app/orbit-drafts' },
     drafts && { label: `${drafts} draft bill run${drafts === 1 ? '' : 's'} to review`, href: '/app/billing' },
     changes && { label: `${changes} contract exception${changes === 1 ? '' : 's'} or scheduled change${changes === 1 ? '' : 's'} awaiting approval`, href: '/app/customers' },
     overdue?.n && { label: `${overdue.n} overdue invoice${overdue.n === 1 ? '' : 's'}, ${overdue.amounts} outstanding`, href: '/app/receivables' },
@@ -122,9 +125,15 @@ export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?:
   return page('Access', actor, h`<h1>Access</h1>
     ${issued ? h`<section class="card key" aria-labelledby="new-key"><h2 id="new-key">Credential for ${issued.name}</h2><p>Copy it now; Nectar keeps only its fingerprint and cannot show it again.</p><p><code class="secret">${issued.key}</code></p><p class="hint">Send it as <code>Authorization: Bearer …</code> to <code>/api/nectar/</code>.</p></section>` : ''}
     ${owner ? await ownerSections() : ''}
-    <section class="card" aria-labelledby="agents"><h2 id="agents">Agent credentials</h2><p class="hint">A credential lets your own agent read and prepare proposals, or lets a metering pipeline submit usage. Credentials never approve, finalize or change records directly.</p>
+    <section class="card" aria-labelledby="agents"><h2 id="agents">Agent credentials</h2><p class="hint">A credential lets your own agent read and prepare proposals, lets a metering pipeline submit usage, or lets an Orbit workflow submit subscription drafts. Financial approval stays with a signed-in member.</p>
     ${table(['Name', 'Scopes', 'API version', 'Last used', 'Status', ''], keys.map(k => [k.name, k.scopes, k.revoked_at ? k.api_version : form('credential.version', '/app/access', h`${hidden('key', k.id)}${versionSelect(k.api_version)}`, 'Pin version', { secondary: true }), when(k.last_used_at, zone), tag(k.revoked_at ? 'Revoked' : 'Active'), k.revoked_at ? '' : form('credential.revoke', '/app/access', hidden('key', k.id), 'Revoke', { secondary: true })]), { empty: 'No credentials issued.' })}
-    <h3>Issue a credential</h3><form method="post" action="/app/access/credential" class="columns">${field('Name', 'name', { hint: 'For example: "Finance agent" or "Metering pipeline".' })}${checks('Scopes', 'scopes', Object.keys(SCOPES).map(scope => ({ value: scope, label: scope === 'prepare' ? 'prepare — read records and propose work for approval' : 'usage — submit usage events' })), ['prepare'])}${versionSelect(LATEST_VERSION, 'Responses use this dated shape unless a request sends a Nectar-Version header.')}<button type="submit">Issue credential</button></form></section>`, { current: '/app/access', url })
+    <h3>Issue a credential</h3><form method="post" action="/app/access/credential" class="columns">${field('Name', 'name', { hint: 'For example: "Finance agent" or "Metering pipeline".' })}${checks('Scopes', 'scopes', Object.keys(SCOPES).filter(scope => owner || scope !== 'orbit').map(scope => ({ value: scope, label: scopeLabels[scope as keyof typeof SCOPES] })), ['prepare'])}${versionSelect(LATEST_VERSION, 'Responses use this dated shape unless a request sends a Nectar-Version header.')}<button type="submit">Issue credential</button></form></section>`, { current: '/app/access', url })
+}
+
+const scopeLabels = {
+  prepare: 'prepare — read records and propose work for approval',
+  usage: 'usage — submit usage events',
+  orbit: 'orbit — receive Orbit subscription drafts (choose this scope on its own)',
 }
 
 const versionSelect = (selected: string, hint = '') => select('API version', 'api_version', VERSIONS.map(version => ({ value: version, label: version === LATEST_VERSION ? `${version} (latest)` : version })), selected, { hint })

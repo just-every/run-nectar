@@ -603,8 +603,8 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 16 | 0 | 0 | 16 |
-| Target and push further | 46 | 41 | 29 | 116 |
-| All | 62 | 41 | 29 | 132 |
+| Target and push further | 46 | 42 | 28 | 116 |
+| All | 62 | 42 | 28 | 132 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -702,7 +702,7 @@ OPS-001's native execution-observation work adds public-door proof without chang
 | `RPT-002` | Financial reports | target | done | `src/nectar/reports.ts`; `src/nectar/financial-reports.ts`; `src/nectar/report-mail.ts`; `tests/nectar/financial-reports.mjs`; `tests/nectar/usage-replay.mjs` — usageDispositionFlow exact attributed tax/AR/carried-liability source and CSV and scheduled parity | Current-record reports, matching scoped CSVs, exact source and aging evidence and self-opted monthly frozen delivery proven; future settlement and refund, net tax, balance and imported-history duties retained by INV-005/PAY-004/INV-006/CAT-004/MOVE-007. |
 | `RPT-003` | Drill-through from every figure | target | done | `src/nectar/reports.ts`; `src/nectar/report-lines.ts`; `src/nectar/ui/reports.ts`; `tests/nectar/reports.mjs` — RPT-003 named public-door journey |  |
 | `RPT-004` | Warehouse and BI export | target | missing |  | No warehouse sync. |
-| `CRM-001` | Closed-won deals become subscriptions | target | missing |  | No Orbit, Salesforce or HubSpot connection. |
+| `CRM-001` | Closed-won deals become subscriptions | target | partial | `tests/nectar/orbit-drafts.mjs` — authenticated workflow delivery and stage and catalog mapping, concurrent replay, finance review and atomic approval, approval rollback, first issued invoice and erasure. | Self-hosted Orbit workflows can send a single monthly flat or per-seat quote for an existing Nectar customer through the documented intake. A live Orbit workflow run, draft customer creation, multi-line quotes, Salesforce and HubSpot intake, and billing-status writeback remain outstanding. |
 | `CRM-002` | Signed order forms and contracts as inputs | target | partial | `src/nectar/proposals.ts`; `tests/nectar/flows.mjs` | An agent can propose contract terms quoting a signed agreement (NEC-14); no document intake from Inkwell, Docusign, PandaDoc, Platter or Locket. |
 | `INT-001` | Chat alerts and approvals | target | missing |  | No Slack or Nook messages. |
 | `INT-002` | Workflow automation and support context | target | missing |  | No Crank or Zapier triggers and no support or success read integration. |

@@ -81,6 +81,13 @@ function readAmendment(input: Input, prefix = '') {
 
 export async function createSubscription(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'records')
+  const { id, statements, audit } = await subscriptionCreation(env, actor, input)
+  await commit(env, statements, audit)
+  return { id }
+}
+
+/** Build the native subscription write for a caller that has checked its authority. */
+export async function subscriptionCreation(env: Bindings, actor: Actor, input: Input) {
   await requireBusiness(env)
   const customer = await one(env, "SELECT * FROM nc_customers WHERE id = ? AND status = 'active'", input.text('customer', { max: 100 }))
   insist(customer, 'customer_not_found', 404)
@@ -133,8 +140,8 @@ export async function createSubscription(env: Bindings, actor: Actor, input: Inp
     ...(exception ? [stmt(env, "INSERT INTO nc_amendments (id, subscription_id, kind, value, price_id, effective_from, effective_to, note, clause, status, origin, created_by, created_at, prepared_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', 'native', ?, ?, ?)",
       newId(), id, exception.kind, exception.value, exception.priceId, exception.from, exception.to, exception.note, exception.clause, by, at, actor.id)] : []),
   ]
-  await commit(env, statements, { actor: by, action: 'subscription.create', subject: id, detail: { customer: customer.external_id, start, anchor, trialEnd,billingAnchorDate,termMonths,contractEnd, trialPayment, promotion: promotion?.detail ?? null, items: items.map(item => ({ price: item.price.id, quantity: item.quantity })), exception: exception?.kind ?? null } })
-  return { id }
+  const audit = { actor: by, action: 'subscription.create', subject: id, detail: { customer: customer.external_id, start, anchor, trialEnd,billingAnchorDate,termMonths,contractEnd, trialPayment, promotion: promotion?.detail ?? null, items: items.map(item => ({ price: item.price.id, quantity: item.quantity })), exception: exception?.kind ?? null } }
+  return { id, statements, audit }
 }
 
 /** Records a contract exception as proposed; it affects no bill until approved. */

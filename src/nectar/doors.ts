@@ -3,6 +3,7 @@
 // each role, so a new door cannot be added without being checked.
 // Patterns are relative to /api/nectar/ (API) or absolute (pages).
 export const API_DOORS: [string, string][] = [
+  ['^orbit-drafts$', 'orbitDrafts'], ['^orbit-drafts/([\\w-]+)$', 'orbitDraft'],
   ['^invoice-partial-payments$','invoicePartialPayments'],
   ['^move-rollbacks/([\\w-]+)$','moveRollbacks'],
   ['^close-tieout$', 'closeTieout'],
@@ -67,9 +68,10 @@ export const API_DOORS: [string, string][] = [
 ]
 
 /** API doors whose rows page by cursor (DEV-002, list-cursor.ts); `invoices` keeps its own issuance-journal snapshot. */
-export const LIST_DOORS = ['invoicePartialPayments','ssoLinks','remittances','paymentLinks','automaticCollections','assuranceCases','assuranceRuns','currencyRates','trialCollections','prepaidRefunds','prepaidTopupAuthorizations','prepaidTopupClaims','nativeCollections', 'usageCorrections', 'erasures', 'noteMembers', 'customers', 'batches', 'runs', 'payments', 'notices', 'tasks', 'policies', 'proposals', 'imports', 'shadow', 'members', 'roles', 'credentials', 'audit', 'metadataObjects', 'notes']
+export const LIST_DOORS = ['orbitDrafts','invoicePartialPayments','ssoLinks','remittances','paymentLinks','automaticCollections','assuranceCases','assuranceRuns','currencyRates','trialCollections','prepaidRefunds','prepaidTopupAuthorizations','prepaidTopupClaims','nativeCollections', 'usageCorrections', 'erasures', 'noteMembers', 'customers', 'batches', 'runs', 'payments', 'notices', 'tasks', 'policies', 'proposals', 'imports', 'shadow', 'members', 'roles', 'credentials', 'audit', 'metadataObjects', 'notes']
 
 export const PAGE_DOORS: [string, string][] = [
+  ['^/app/orbit-drafts$', 'orbitDrafts'], ['^/app/orbit-drafts/([\\w-]+)$', 'orbitDraft'],
   ['^/app/close-tieout$', 'closeTieout'],
   ['^/app/settings/test-mode$', 'sandbox'],
   ['^/app/settings/test-mode/([\\w-]+)$', 'sandboxCustomer'],
