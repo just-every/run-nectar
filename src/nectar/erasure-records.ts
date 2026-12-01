@@ -74,6 +74,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (!affected && !shared) continue
       if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal)); continue }
       if (column === 'csv') { updates[column] = affected ? '' : redactSnapshotCsv(String(value),personal); continue }
+      if (affected && table==='nc_subscriptions' && column==='trial_invoice_on_terms') { updates[column]=0; continue }
       if (!affected || typeof value !== 'string') continue
       if (column === 'token_hash') { updates[column] = null; continue }
       if (table==='nc_subscriptions'&&column==='trial_payment') { updates[column]=null; continue }

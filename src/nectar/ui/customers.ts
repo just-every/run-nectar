@@ -64,8 +64,9 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
     ${field('Start date', 'start_date', { type: 'date', value: today })}
     ${field('Billing day of the month (1–28)', 'anchor_day', { type: 'number', required: false, hint: 'Each period starts on this day. Leave empty to use the start date’s day.' })}
     ${select('Contract term','term_months',[{value:'1',label:'One month'},{value:'12',label:'12 months'},{value:'24',label:'24 months'},{value:'36',label:'36 months'}],'',{required:false,blank:'Evergreen'})}${field('Full billing anchor date','billing_anchor_date',{type:'date',required:false,hint:'For nonmonthly plans and month-end anniversaries. Leave empty to use the start date.'})}
-    ${field('Trial ends', 'trial_end', { type: 'date', required: false, hint: 'Fixed and seat charges start on this date.' })}
-    ${select('Payment method on file for the trial', 'trial_payment', [{ value: 'card', label: 'Yes: converts to paid at the end date' }, { value: 'none', label: 'No: ends unpaid at the end date' }], '', { required: false, blank: 'Not recorded' })}
+    ${field('Trial ends', 'trial_end', { type: 'date', required: false, hint: 'If the trial converts, billable service starts on this date.' })}
+    ${select('Payment method on file for the trial', 'trial_payment', [{ value: 'card', label: 'Card on file' }, { value: 'none', label: 'No card on file' }], '', { required: false, blank: 'Not recorded', hint: 'A trial with no card ends unpaid by default.' })}
+    ${actor.role === 'owner' ? check('For a trial with no card, start ordinary invoicing on terms when it ends', 'trial_invoice_on_terms') : ''}
     ${field('Promotion code', 'promotion_code', { required: false, hint: 'Redeems the code for this subscription.' })}
     ${[0, 1, 2].map(index => h`<div class="pair">${select(`Price ${index + 1}`, 'price', named.map(p => ({ value: p.id, label: label(p) })), '', { required: index === 0, blank: index === 0 ? '' : 'None' })}${field('Seats (per-seat prices)', 'quantity', { type: 'number', value: '1', required: false })}</div>`)}
     <fieldset><legend>Contract exception (optional; bills only once approved)</legend>

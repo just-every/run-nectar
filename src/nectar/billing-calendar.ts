@@ -24,6 +24,14 @@ export interface CalendarBasis {
   prices: Record<string, { kind: string; billing?: BillingTerms }>
 }
 export const nonMonthlyArrears = (terms: BillingTerms) => terms.unit !== 'month' || terms.count !== 1 || terms.timing !== 'arrears'
+
+// Billing can run before the daily trial job. Cap service at the same date
+// the job will record for a card-free trial that ends unpaid.
+export function unpaidTrialEnd(sub: Record<string, any>): string | null {
+  if (!sub.trial_end || sub.trial_payment !== 'none' || sub.trial_invoice_on_terms) return null
+  return sub.end_date && sub.end_date < sub.trial_end ? sub.end_date : sub.trial_end
+}
+
 export function validateBillingTerms(terms: BillingTerms): BillingTerms {
   insist(['day', 'week', 'month'].includes(terms.unit) && Number.isSafeInteger(terms.count) && terms.count >= 1 && terms.count <= 1200 && ['advance', 'arrears'].includes(terms.timing), 'invalid_billing_interval')
   return terms

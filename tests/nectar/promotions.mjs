@@ -140,17 +140,44 @@ export async function trialsFlow(h, owner, onState = async () => {}, interaction
   const agent = { bearer: (await api('credential.issue', { name: 'Trial agent', scopes: ['prepare'] })).key }
   const product = (await api('product.create', { code: 'cat005-trial', name: 'Trial platform' })).id
   const price = (await api('price.create', { product, kind: 'flat', unit_amount: '300.00', taxable: false })).id
+  const customer = async name => (await api('customer.create', { external_id: `TRIAL-${name}`, name: `Trial ${name}`, billing_email: `${name}@trial.example` })).id
   const make = async (name, trial_end, trial_payment) => {
-    const cust = (await api('customer.create', { external_id: `TRIAL-${name}`, name: `Trial ${name}`, billing_email: `${name}@trial.example` })).id
+    const cust = await customer(name)
     const sub = (await api('subscription.create', { customer: cust, start_date: '2026-09-01', anchor_day: '1', price: [price], trial_end, ...(trial_payment ? { trial_payment } : {}) })).id
     return { cust, sub }
   }
   const none = await make('none', '2026-09-15', 'none'), card = await make('card', '2026-09-15', 'card'), ext = await make('ext', '2026-09-25', 'card'), legacy = await make('legacy', '2026-09-15')
   await api('subscription.create', { customer: none.cust, start_date: '2026-09-01', anchor_day: '1', price: [price], trial_payment: 'card' }, 400)
   await api('subscription.create', { customer: none.cust, start_date: '2026-09-01', anchor_day: '1', price: [price], trial_end: '2026-09-15', trial_payment: 'cheque' }, 400)
+
+  const advanceProduct = (await api('product.create', { code: 'cat005-trial-advance', name: 'Trial platform in advance' })).id
+  const advancePrice = (await api('price.create', { product: advanceProduct, kind: 'flat', unit_amount: '300.00', taxable: false, billing_timing: 'advance' })).id
+  const termsCustomer = await customer('terms'), unpaidCustomer = await customer('unpaid-advance')
+  const termsInput = { customer: termsCustomer, start_date: '2026-09-01', anchor_day: '1', price: [advancePrice], trial_end: '2026-09-15', trial_payment: 'none' }
+  await api('access.give', { email: 'trial-operator@example.test', name: 'Trial operator', role: 'finance' })
+  const finance = await h.signIn('trial-operator@example.test', { requested: true })
+  const optIn = { ...termsInput, trial_invoice_on_terms: true }
+  assert.equal((await h.api('subscription.create', finance, optIn, 403)).error, 'owner_required')
+  assert.equal((await api('subscription.create', { ...optIn, trial_payment: 'card' }, 400)).error, 'card_free_trial_required')
+  assert.equal((await api('subscription.create', { ...optIn, trial_payment: '', trial_end: '' }, 400)).error, 'card_free_trial_required')
+  const formPath = `/app/customers/${termsCustomer}`
+  assert.match(await h.page(formPath, owner), /name="trial_invoice_on_terms"/)
+  assert.doesNotMatch(await h.page(formPath, finance), /name="trial_invoice_on_terms"/)
+  await onState({ phase: 'terms-form', customer: termsCustomer })
+  const redirect = await h.submit('subscription.create', owner, { ...termsInput, trial_invoice_on_terms: 'yes' }, '/app/subscriptions/{id}')
+  assert.equal(redirect.searchParams.get('error'), null)
+  assert.match(redirect.pathname, /^\/app\/subscriptions\/[^/]+$/)
+  const terms = { cust: termsCustomer, sub: redirect.pathname.split('/').at(-1) }
+  const unpaid = { cust: unpaidCustomer, sub: (await api('subscription.create', { ...termsInput, customer: unpaidCustomer })).id }
   const sub = id => api(`subscriptions/${id}`)
   const state = async x => { const row = await sub(x.sub); return [row.trial_end, row.end_date, row.trial_payment, row.trial_outcome] }
   const tick = async time => { await h.advanceClock(time); assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(time)}&cron=${encodeURIComponent('0 14 * * *')}`)).status, 200) }
+  const prepareSeptember = async () => (await api(`runs/${(await api('billrun.prepare', { period: '2026-09' })).id}`)).invoices
+  const cardFreeDrafts = invoices => invoices.filter(row => [terms.sub, unpaid.sub].includes(row.subscription_id))
+  const processorWrites = () => trialEdge.calls.filter(call => call.method === 'POST').length
+  const writesBefore = processorWrites()
+  assert.equal((await sub(terms.sub)).trial_invoice_on_terms, 1)
+  assert.equal((await sub(unpaid.sub)).trial_invoice_on_terms, 0)
 
   // A running trial extends by 14 days; only operators with record authority can.
   await h.advanceClock('2026-09-10T20:00:00Z')
@@ -164,16 +191,38 @@ export async function trialsFlow(h, owner, onState = async () => {}, interaction
   await api('trial.resolve', { subscription: none.sub }, 409)
   await onState({ phase: 'extended', ext, none })
 
-  // At the end date a trial with a payment method converts and one without ends unpaid; both are daily and once.
+  // The ordinary bill run can run before the daily trial resolver.
+  await h.advanceClock('2026-09-14T21:00:00Z')
+  assert.deepEqual(cardFreeDrafts(await prepareSeptember()), [])
+  await h.advanceClock('2026-09-15T21:00:00Z')
+  const firstDrafts = cardFreeDrafts(await prepareSeptember())
+  assert.deepEqual(firstDrafts.map(row => row.subscription_id), [terms.sub])
+
   await tick('2026-09-15T21:00:00Z')
   assert.deepEqual(await state(none), ['2026-09-15', '2026-09-15', 'none', 'ended_unpaid'])
+  assert.deepEqual(await state(unpaid), ['2026-09-15', '2026-09-15', 'none', 'ended_unpaid'])
+  assert.deepEqual(await state(terms), ['2026-09-15', null, 'none', 'converted'])
   assert.deepEqual(await state(card), ['2026-09-15', null, 'card', 'converted'])
   assert.deepEqual(await state(ext), ['2026-10-09', null, 'card', null], 'a still-running extended trial is untouched')
   assert.deepEqual(await state(legacy), ['2026-09-15', null, null, null], 'a trial with no declared payment method is never resolved automatically')
   assert.equal((await api('trial.resolve', { subscription: legacy.sub }, 409)).error, 'trial_payment_unknown')
   assert.equal((await api('trial.extend', { subscription: card.sub, days: 7 }, 409)).error, 'trial_not_running')
+
+  const invoiceId = firstDrafts[0].id
+  await api('invoice.approve', { invoice: invoiceId })
+  assert.deepEqual((await api('invoice.finalise', { invoice: invoiceId })).issued, [invoiceId])
+  const invoice = await api(`invoices/${invoiceId}`)
+  assert.deepEqual([invoice.status, invoice.period_start, invoice.issue_date, invoice.due_date, invoice.total_cents, invoice.balanceCents, invoice.allocations], ['issued', '2026-09-15', '2026-09-15', '2026-10-15', 16000, 16000, []])
+  await onState({ phase: 'terms-converted', terms })
+
   await tick('2026-09-16T21:00:00Z')
-  assert.equal((await api('audit')).filter(row => row.action.startsWith('trial.') && ['trial.converted', 'trial.ended_unpaid'].includes(row.action)).length, 2, 'each outcome is recorded once')
+  assert.deepEqual(cardFreeDrafts(await prepareSeptember()), [], 'the first billing window is never drafted again')
+  assert.deepEqual((await api(`subscriptions/${terms.sub}`)).invoices.map(row => row.number), [invoice.number])
+  assert.deepEqual((await api(`subscriptions/${unpaid.sub}`)).invoices, [])
+  assert.equal(processorWrites(), writesBefore, 'invoicing on terms does not attempt a processor payment')
+  const outcomes = (await api('audit')).filter(row => ['trial.converted', 'trial.ended_unpaid'].includes(row.action))
+  assert.deepEqual(outcomes.map(row => row.subject).sort(), [none.sub, unpaid.sub, card.sub, terms.sub].sort(), 'each outcome is recorded once')
+  assert.deepEqual(JSON.parse(outcomes.find(row => row.subject === terms.sub).detail), { trialEnd: '2026-09-15', paymentMethod: 'none', invoiceOnTerms: true })
 
   // Billing: the card trial charges from its end date, the no-card trial never charges, the extended trial's first charge is its new end date.
   await h.advanceClock('2026-11-02T20:00:00Z')

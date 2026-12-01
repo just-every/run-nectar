@@ -1282,6 +1282,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "start_date": "text",
     "term_months": "integer",
     "trial_end": "text",
+    "trial_invoice_on_terms": "flag",
     "trial_payment": "text"
   },
   "subscription.end": {

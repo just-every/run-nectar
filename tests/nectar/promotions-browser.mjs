@@ -59,6 +59,8 @@ try {
   try {
     await trialsFlow(second.h, second.owner, async state => {
       if(state.phase==='trial-collection')await shoot(second.h,second.owner,`trial-collection-${state.stage}`,`/app/subscriptions/${state.subscription}`,'First trial payment')
+      if (state.phase === 'terms-form') await shoot(second.h, second.owner, 'subscription-trial-terms-form', `/app/customers/${state.customer}`, 'start ordinary invoicing on terms')
+      if (state.phase === 'terms-converted') await shoot(second.h, second.owner, 'subscription-trial-terms-converted', `/app/subscriptions/${state.terms.sub}`, 'Converted to invoicing on terms')
       if (state.phase === 'extended') await shoot(second.h, second.owner, 'subscription-trial-extended', `/app/subscriptions/${state.ext.sub}`, 'Extend trial')
       if (state.phase === 'billed') await shoot(second.h, second.owner, 'subscription-trial-ended', `/app/subscriptions/${state.none.sub}`, 'Ended unpaid')
     },{confirmTrial:async({h,owner,row})=>{const result=await trialForm(h,owner,row,'trial.collection.confirm');await shoot(h,owner,'trial-awaiting-independent-approval',`/app/subscriptions/${row.subscription}`,'First trial payment');return result},approveTrial:async({h,finance,row})=>{await shoot(h,finance,'trial-finance-approval',`/app/subscriptions/${row.subscription}`,'First trial payment');return trialForm(h,finance,row,'trial.collection.approve')}})

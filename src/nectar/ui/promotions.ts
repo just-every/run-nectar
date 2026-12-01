@@ -29,16 +29,17 @@ export async function promotionsSection(env: Bindings, actor: Actor, products: R
 export function trialSection(s: Row, actor: Actor, today: string) {
   if (!s.trial_end) return ''
   const running = s.trial_end > today && !s.trial_outcome
-  const outcome = s.trial_outcome === 'converted' ? 'Converted to paid at its end date' : s.trial_outcome === 'ended_unpaid' ? 'Ended unpaid: no payment method was on file' : running ? 'Running' : 'Ended; awaiting its outcome'
+  const outcome = s.trial_outcome === 'converted' ? (s.trial_invoice_on_terms ? 'Converted to invoicing on terms' : 'Converted at its end date') : s.trial_outcome === 'ended_unpaid' ? 'Ended unpaid: no payment method was on file' : running ? 'Running' : 'Ended; awaiting its outcome'
   return h`<section class="card" aria-labelledby="trial"><h2 id="trial">Trial</h2>
-    <p>Ends ${formatDate(s.trial_end)}. Recorded payment-method choice: ${s.trial_payment === 'card' ? 'card' : s.trial_payment === 'none' ? 'none' : 'not recorded'}. This choice does not verify a processor card. ${outcome}. Fixed and seat charges start on the end date; extending the trial moves the first charge with it.</p>
+    <p>Ends ${formatDate(s.trial_end)}. Recorded payment-method choice: ${s.trial_payment === 'card' ? 'card' : s.trial_payment === 'none' ? 'none' : 'not recorded'}. ${outcome}.</p>
+    ${s.trial_invoice_on_terms ? h`<p>Billable service starts on the trial end date. Invoices follow the subscription’s billing schedule and the customer’s payment terms.</p>` : ''}
     ${running && can(actor, 'records') && actor.kind === 'member' ? form('trial.extend', `/app/subscriptions/${s.id}`, h`${hidden('subscription', s.id)}${field('Extend by (days)', 'days', { type: 'number', value: '14' })}`, 'Extend trial', { layout: 'columns', secondary: true }) : ''}</section>`
 }
 
 
 /** A separate exact-term policy; ordinary invoices retain manual collection. */
 export async function trialCollectionSection(env: Bindings, actor: Actor, subscription: Row) {
-  if (!subscription.trial_end || actor.kind !== 'member' || !can(actor, 'approve')) return ''
+  if (!subscription.trial_end || subscription.trial_payment !== 'card' || actor.kind !== 'member' || !can(actor, 'approve')) return ''
   const rows = await readTrialCollections(env, actor, subscription.id), back = `/app/subscriptions/${subscription.id}`
   return h`<section class="card" id="trial-collection"><h2>First trial payment</h2>
     <p>Automatic collection starts only after the owner confirms the exact invoice, saved card, amount and trial end date below. Another active approver confirms the policy when available. Changed dates or terms require new approval. An uncertain payment is never retried automatically.</p>

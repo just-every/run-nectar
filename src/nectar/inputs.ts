@@ -28,7 +28,7 @@ import { METRIC_RATING_VERSION } from './metric-rating'
 import { parseJson } from './core'
 import { contractBasis } from './contract-terms'
 import { CONTRACT_RATING_VERSION } from './commitment-rating'
-import { INTERVAL_RATING_VERSION, storedBillingTerms, type BillingWindow } from './billing-calendar'
+import { INTERVAL_RATING_VERSION, storedBillingTerms, unpaidTrialEnd, type BillingWindow } from './billing-calendar'
 
 export const priceLabel = (row: Row) => `${row.product_name}${row.nickname ? ` — ${row.nickname}` : ''} (v${row.version})`
 
@@ -114,7 +114,7 @@ export async function ratingInputs(env: Bindings, business: Business, subscripti
     invoiceContent: await invoiceContent(env, business, sub.customer_id),
     timezone: business.timezone,
     tax: { mode: business.tax_mode, rate: business.tax_rate, jurisdiction: business.tax_jurisdiction, exempt: certificate?.exempt ?? !!sub.tax_exempt, exemptRef: certificate?.exemptRef ?? sub.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) },
-    subscription: { id: sub.id, anchorDay: sub.anchor_day, startDate: sub.start_date, trialEnd: sub.trial_end, endDate: renewing ? null : sub.end_date, billFrom: sub.cutover_start,
+    subscription: { id: sub.id, anchorDay: sub.anchor_day, startDate: sub.start_date, trialEnd: sub.trial_end, endDate: unpaidTrialEnd(sub) ?? (renewing ? null : sub.end_date), billFrom: sub.cutover_start,
       ...(sub.billing_anchor_date ? { billingAnchorDate: sub.billing_anchor_date } : {}), ...(term?.end_date || sub.contract_end_date ? { contractEndDate: renewing ? null : term?.end_date ?? sub.contract_end_date } : {}) },
     period, items, prices, amendments, events: billableEvents,
   }

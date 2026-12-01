@@ -1,8 +1,8 @@
 // CAT-005 trials. A trial records whether a payment method is on file. An
 // operator can extend a running trial; the first charge moves with its end date
 // because rating bills fixed and seat lines from the trial end. At the end date
-// a trial with a payment method on file converts, and one without ends unpaid
-// with no charge, once, audited.
+// a trial converts with a recorded card or an owner choice to invoice on
+// terms. Other declared card-free trials end unpaid. The outcome is audited.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
@@ -39,12 +39,12 @@ export async function extendTrial(env: Bindings, actor: Actor, input: Input) {
 
 /** The outcome at the trial end date, for one subscription; idempotent. */
 export async function resolveTrialRow(env: Bindings, actor: Actor, sub: Row) {
-  const outcome = sub.trial_payment === 'card' ? 'converted' : 'ended_unpaid'
+  const outcome = sub.trial_payment === 'card' || sub.trial_invoice_on_terms ? 'converted' : 'ended_unpaid'
   const at = clockInstant(env)
   await commit(env, [
-    guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND trial_end=? AND trial_outcome IS NULL)", sub.id, sub.trial_end),
-    stmt(env, `UPDATE nc_subscriptions SET trial_outcome=?,trial_resolved_at=?${outcome === 'ended_unpaid' ? ',end_date=?' : ''},revision=?,updated_at=? WHERE id=?`, outcome, at, ...(outcome === 'ended_unpaid' ? [sub.trial_end] : []), newId(), now(), sub.id),
-  ], { actor: actorLabel(actor), action: `trial.${outcome}`, subject: sub.id, detail: { trialEnd: sub.trial_end, paymentMethod: sub.trial_payment } })
+    guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=? AND billing_mode='live' AND trial_outcome IS NULL)", sub.id, sub.revision),
+    stmt(env, `UPDATE nc_subscriptions SET trial_outcome=?,trial_resolved_at=?${outcome === 'ended_unpaid' ? ',end_date=MIN(COALESCE(end_date,trial_end),trial_end)' : ''},revision=?,updated_at=? WHERE id=?`, outcome, at, newId(), now(), sub.id),
+  ], { actor: actorLabel(actor), action: `trial.${outcome}`, subject: sub.id, detail: { trialEnd: sub.trial_end, paymentMethod: sub.trial_payment, invoiceOnTerms: Boolean(sub.trial_invoice_on_terms) } })
   return { id: sub.id, outcome }
 }
 
