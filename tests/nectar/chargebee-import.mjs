@@ -143,7 +143,7 @@ export async function chargebeeImportFlow(h, owner) {
   assert.equal((await api('import.preview', payload, 409)).error, 'erased_import_source')
   assert.ok((await api('customers')).some(row => row.external_id === 'chargebee:000074'))
 
-  const recoveryPayload = upload('customer[id],customer[company],customer[net_term_days]\nrecovery,Recovery Company,60\n')
+  const recoveryPayload = upload('"customer[id]","customer[company]","customer[net_term_days]"\nrecovery,Recovery Company,60\n')
   const recovery = await api('import.preview', recoveryPayload)
   assert.deepEqual(recovery.chargebee.originalOnly, [{ field: 'customer[net_term_days]', rows: 1 }])
   assert.equal(recovery.chargebee.customersToCreate[0].billingEmail, '')
@@ -166,8 +166,18 @@ export async function chargebeeImportFlow(h, owner) {
   const nextPayload = upload('customer[id],customer[company]\nrecovery,Recovery Company\nextra,Another Company\n')
   const next = await api('import.preview', nextPayload)
   assert.deepEqual(next.chargebee.customersToCreate.map(row => row.externalId), ['chargebee:extra'])
-  assert.equal((await api('import.apply', { ...nextPayload, fingerprint: next.fingerprint })).state, 'completed')
+  const nextJob = await api('import.apply', { ...nextPayload, fingerprint: next.fingerprint })
+  assert.equal(nextJob.state, 'completed')
   const finalCustomers = await api('customers')
   assert.equal(finalCustomers.find(row => row.id === recovered.id).name, 'Updated Company')
   assert.equal(finalCustomers.find(row => row.external_id === 'chargebee:extra').name, 'Another Company')
+
+  const secondRequest = await api('erasure.request', { customer: recovered.id })
+  await api('erasure.verify', { request: secondRequest.id, reason: 'Synthetic identity independently verified', evidence: file('verify.txt', 'Verified recovery customer') })
+  await api('erasure.approve', { request: secondRequest.id, confirm: true })
+  const remainingJobs = await api('imports')
+  for (const id of [pending.id, nextJob.job]) {
+    assert.equal(remainingJobs.find(entry => entry.id === id).originalFiles[0].available, false, 'Erasure withdraws later CSVs that skipped an already imported customer')
+  }
+  assert.equal((await api('customers')).find(row => row.external_id === 'chargebee:extra').name, 'Another Company')
 }

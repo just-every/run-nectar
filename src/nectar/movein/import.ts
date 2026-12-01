@@ -80,6 +80,11 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
   insist(stored, 'import_job_not_found', 404)
   const source = knownImportSource(stored.namespace, stored.mapping_version)
   insist(source, 'import_job_not_found', 404)
+  insist(action === 'undo' || action === 'resume', 'invalid_action')
+  if (action === 'undo') {
+    const blockers = await undoBlockers(env, job)
+    insist(!blockers.length, 'undo_blocked', 409, { blockers })
+  }
   insist(stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
   const context = importContext(env, actor, source)
   if (action === 'resume') {
@@ -87,9 +92,6 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
     await commit(env, [], { actor: actorLabel(actor), action: 'import.resume', subject: job, detail: { state: result.state } })
     return result
   }
-  insist(action === 'undo', 'invalid_action')
-  const blockers = await undoBlockers(env, job)
-  insist(!blockers.length, 'undo_blocked', 409, { blockers })
   const result = await undoD1Import(job, context)
   await commit(env, [], { actor: actorLabel(actor), action: 'import.undo', subject: job, detail: { state: result.state } })
   return { job, state: result.state }

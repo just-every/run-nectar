@@ -71,11 +71,11 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
     <section class="card" aria-labelledby="jobs"><h2 id="jobs">Move journal</h2>${table(['Recorded', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
       let action: Html | '' = ''
-      if (j.canManage && j.state === 'completed') {
-        action = j.blockers.length ? h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>`
-          : form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })
-      }
-      if (j.canManage && ['queued', 'applying', 'failed', 'undoing', 'rolling_back'].includes(j.state)) {
+      if (j.state === 'completed' && j.blockers.length) {
+        action = h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>`
+      } else if (j.canManage && j.state === 'completed') {
+        action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })
+      } else if (j.canManage && ['queued', 'applying', 'failed', 'undoing', 'rolling_back'].includes(j.state)) {
         action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Continue this move', { secondary: true })
       }
       return [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.effects, h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
