@@ -46,7 +46,7 @@ export async function readCapture<Name extends string>(input: Input, names: read
     artifacts.push({ name: file.filename, sha256: hashes[name], size: file.bytes.length, original: { status: 'available', base64 } })
     carry[`${name}_b64`] = base64
     carry[`${name}_name`] = file.filename
-    try { parsed[name] = JSON.parse(new TextDecoder().decode(file.bytes)) }
+    try { parsed[name] = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.bytes)) }
     catch { throw new NectarError('invalid_json_file', 400, { file: name }) }
   }
   return { files, carry, artifacts, parsed, hashes }

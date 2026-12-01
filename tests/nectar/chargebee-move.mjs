@@ -82,6 +82,9 @@ export async function chargebeeMoveFlow(h, owner) {
 
   const partial = file('customers.json', JSON.stringify({ ...source.customers, next_offset: 'next-page' }), 'application/json')
   assert.equal((await api('import.preview', { ...upload, customers: partial }, 400)).error, 'capture_incomplete')
+  const malformed = Buffer.concat([Buffer.from('{"list":[],"extra":"'), Buffer.from([255]), Buffer.from('"}')])
+  const badEncoding = file('customers.json', malformed, 'application/json')
+  assert.equal((await api('import.preview', { ...upload, customers: badEncoding }, 400)).error, 'invalid_json_file')
   assert.equal((await api('import.preview', { ...upload, manifest: jsonFile('manifest', { ...source.manifest, site: undefined }) }, 400)).error, 'chargebee_site_required')
   const extra = { ...source.manifest, files: { ...source.manifest.files, credit_notes: { count: 1, has_more: false } } }
   assert.equal((await api('import.preview', { ...upload, manifest: jsonFile('manifest', extra) }, 400)).error, 'unsupported_capture_files')
