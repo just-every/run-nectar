@@ -1,3 +1,4 @@
+import { refreshPurseInvoice, submitPurseInvoice } from './purse-invoices'
 import { prepareInvoiceSchedule, executeInvoiceSchedule } from './invoice-payment-schedules'
 import { prepareInvoicePartial, confirmInvoicePartial, revokeInvoicePartial, reconcileInvoicePartial } from './invoice-partial-payments'
 import { prepareMoveRollback,confirmMoveRollback } from './movein/rollback'
@@ -343,6 +344,8 @@ export const actions: Record<string, Handler> = {
   'invoice.refund.prepare': prepareInvoiceRefund,
   'invoice.refund.execute': executeInvoiceRefund,
   'invoice.refund.reconcile': reconcileInvoiceRefund,
+  'invoice.purse.submit': submitPurseInvoice,
+  'invoice.purse.refresh': refreshPurseInvoice,
   'invoice.void.prepare': prepareInvoiceVoid,
   'invoice.void': voidInvoice,
   'invoice.approve': approve,

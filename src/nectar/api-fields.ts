@@ -615,6 +615,14 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "mandate_ref": "text",
     "scheduled_on": "text"
   },
+  "invoice.purse.refresh": {
+    "invoice": "text",
+    "supplier_link": "text"
+  },
+  "invoice.purse.submit": {
+    "invoice": "text",
+    "supplier_link": "text"
+  },
   "invoice.refund.execute": {
     "amount": "text",
     "basis": "text",

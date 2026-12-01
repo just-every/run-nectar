@@ -49,6 +49,8 @@ export interface Bindings {
  QUICKBOOKS_ACCESS_TOKEN?: string
  QUICKBOOKS_ENVIRONMENT?: 'sandbox' | 'production'
  QUICKBOOKS_COMPANY_ID?: string
+ /** Installation-owned Purse host. Supplier links are scoped to an individual PO. */
+ PURSE_ORIGIN?: string
  MAIL_API_KEY?: string
  MAIL_RELAY_URL?: string
  MAIL_ACCOUNT_ID?: string
