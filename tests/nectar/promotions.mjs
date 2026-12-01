@@ -210,8 +210,9 @@ export async function trialsFlow(h, owner, onState = async () => {}, interaction
 
   const invoiceId = firstDrafts[0].id
   await api('invoice.approve', { invoice: invoiceId })
-  assert.deepEqual((await api('invoice.finalise', { invoice: invoiceId })).issued, [invoiceId])
+  const finalized = await api('invoice.finalise', { invoice: invoiceId })
   const invoice = await api(`invoices/${invoiceId}`)
+  assert.deepEqual(finalized, { issued: [invoice.number], refused: [] })
   assert.deepEqual([invoice.status, invoice.period_start, invoice.issue_date, invoice.due_date, invoice.total_cents, invoice.balanceCents, invoice.allocations], ['issued', '2026-09-15', '2026-09-15', '2026-10-15', 16000, 16000, []])
   await onState({ phase: 'terms-converted', terms })
 

@@ -7085,7 +7085,7 @@
       "executable": false
     },
     "tests/nectar/promotions.mjs": {
-      "sha256": "0daba7c86b707070cafeef262d7967cfae485b1bd22537afe32fc671b3524dd9",
+      "sha256": "ceb927d6f43c8711299b8783b7bac17ef4397cefc86103a424f26518377b7362",
       "executable": false
     },
     "tests/nectar/public-door-journey.mjs": {
