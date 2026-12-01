@@ -93,7 +93,13 @@ try {
   assert.equal(refreshed.id, review.id)
   assert.notEqual(refreshed.basis, review.basis)
   await h.api('invoice.delivery.approve', restored, approval, 409)
+  // The provider retains its own message namespace across an installation restore.
+  const providerRef = 'restored-invoice-delivery'
+  h.mailResponses.push({ to: 'corrected@cedar.example', status: 200, body: { id: providerRef } })
   assert.equal((await h.api('invoice.delivery.approve', restored, { ...approval, basis_hash: refreshed.basis })).status, 'accepted')
+  const delivered = (await h.api(`invoices/${first.id}`, restored)).emailDeliveries
+  assert.equal(delivered[1].provider_ref, providerRef)
+  assert.equal(delivered[0].provider_ref, histories[0][0].provider_ref)
   assert.equal(h.mails.filter(mail => mail.attachments).length, 1)
   console.log('INV-002 archive restores exact delivery rows and history. Queued sends, approvals and links stay inactive until a new resend review is approved.')
 } finally {
