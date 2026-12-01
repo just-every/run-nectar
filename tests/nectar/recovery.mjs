@@ -154,15 +154,12 @@ try {
  await api('metadata.write',{kind:'customer',record:customer,revision:0,metadata:{private:'Private recovery metadata'}})
  const portalChange=await seedPendingPortalChange(h,owner,customer)
  await (await import('./metadata.mjs')).metadataFlow(h,owner)
- let savedAccountant,pendingMember,oldSession
- if(smoke) {
-  await api('access.give',accountant)
-  await api('access.give',pending)
-  const people=await api('members')
-  savedAccountant=people.find(person=>person.email===accountant.email)
-  pendingMember=people.find(person=>person.email===pending.email)
-  oldSession=await h.signIn(accountant.email,{requested:true})
- }
+ await api('access.give',accountant)
+ await api('access.give',pending)
+ const people=await api('members')
+ const savedAccountant=people.find(person=>person.email===accountant.email)
+ const pendingMember=people.find(person=>person.email===pending.email)
+ const oldSession=await h.signIn(accountant.email,{requested:true})
  await api('mfa.policy',{scope:'all'})
  factor=await api('mfa.totp.start',{})
  await api('mfa.totp.confirm',{factor:factor.factor,code:totp(factor.secret,Date.parse(instant))})
@@ -258,6 +255,7 @@ try {
  assert.deepEqual([restoredInvoice.total_cents,restoredInvoice.tax_cents,restoredInvoice.balanceCents],[11000,1000,0])
  assert.deepEqual(restoredInvoice.calculation,retained.calculation,'Restore preserves the exact anonymized financial evidence')
  await assertRestoredInvoices(erased)
+ await restoreTeam(savedAccountant,pendingMember,oldSession,customer)
  await stop()
  console.log('JOURNEY PASS public CLI billing, erasure, restore, MFA custody and setup upgrade')
  }

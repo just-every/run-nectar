@@ -7113,7 +7113,7 @@
       "executable": false
     },
     "tests/nectar/recovery.mjs": {
-      "sha256": "8d4ff8bead6c22e2636e98f817acc3fefc1418bb1c2b9edbeb0440ab96d2b9d5",
+      "sha256": "7278e519da9a41642c67a406845462ebae54f44e18c341e9eaf068ecb7f9a5cd",
       "executable": false
     },
     "tests/nectar/remittance-files.mjs": {
