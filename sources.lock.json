@@ -4713,7 +4713,7 @@
       "executable": false
     },
     "src/nectar/exports.ts": {
-      "sha256": "613b00ffc6f832160091d7726162d82eb82deedacc2c1cc6031deedaffa72aeb",
+      "sha256": "96c049cab43a0e06b51041f5b369309beaff9ef4d3e1b2fc492a3bdae1afff24",
       "executable": false
     },
     "src/nectar/feature-policy.ts": {
@@ -7221,11 +7221,11 @@
       "executable": false
     },
     "tests/nectar/tax-nexus-archive.mjs": {
-      "sha256": "0a7c27c76864de628d60726a90fc954289cc5d7fa866cd22c1c50c733c13b24a",
+      "sha256": "cdf134a0611f8a743f281877da19f87ade5062306900afa714d8310661618ab5",
       "executable": false
     },
     "tests/nectar/tax-nexus.mjs": {
-      "sha256": "0b5d5e14431f458eb2974a831c3be9a53e560fc76ae8a67f7ba7c17ce72893f4",
+      "sha256": "05a5d44b1ca4155300fa2c256fa9934e1bd21c1e158c9b26db7a81dc0fa49dbb",
       "executable": false
     },
     "tests/nectar/tax-source-report.mjs": {
@@ -7281,7 +7281,7 @@
       "executable": false
     },
     "tests/nectar/write-offs.mjs": {
-      "sha256": "68f5ab158e2b4559b06345a239ccecabe82b6e04a99ea63c447aaf9406f280a3",
+      "sha256": "39f711a462889c3c86459b3264555b78c66d225ccce000326dbfe430e0ab3dbe",
       "executable": false
     },
     "tests/runtime.mjs": {

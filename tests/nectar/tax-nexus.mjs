@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { file } from './harness.mjs'
+import { csvRows } from './financial-reports.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
 export const harnessOptions = () => ({ localTime: '2026-10-15T20:00:00Z' })
@@ -124,20 +125,27 @@ export async function taxNexusFlow(h, owner) {
   assert.match(html, new RegExp(`${txRule.id}[^]*?Registered[^]*?\\$50\\.00 of \\$25\\.00`))
   assert.match(await h.page('/app/more', owner), /href="\/app\/reports\/tax-nexus">Economic nexus/)
 
+  const northInvoice = await issue(northCustomer, period.ends_on, '35')
+  assert.equal(northInvoice.billing_entity_id, north)
+  assert.equal((await tick()).status, 200)
+  assert.equal(warnings().length, 3)
+  assert.equal(warnings()[2].subject, 'CO economic nexus reached 80%')
+  assert.match(warnings()[2].text, /Synthetic Nexus North.*CO, 2026-09-01 through 2026-09-30.*\$80\.00 of \$100\.00/s)
   const savedNorth = rule(report, 'CO', north)
-  await api(configure, { ...colorado, entity: north, revision: savedNorth.revision, registered: true })
+  const registeredNorth = await h.submit(configure, owner, { ...colorado, entity: north, revision: savedNorth.revision, registered: 'yes' }, path)
+  assert.equal(registeredNorth.searchParams.get('notice'), 'Saved.')
   assert.equal(rule(await read(), 'CO', north).status, 'registered')
   assert.equal(rule(await read(), 'CO').status, 'registration_due')
   const invoicesCsv = await h.page('/app/exports/invoices.csv', owner)
-  const [header, ...rows] = invoicesCsv.trim().split('\r\n')
-  assert.match(header, /,tax_destination_state$/)
-  assert.ok(rows.some(row => row.startsWith(`${first.number},`) && row.endsWith(',CO')))
-  const billRun = JSON.parse(await h.page(`/app/billing/${first.bill_run_id}.json`, owner))
-  assert.equal(billRun.invoices.find(row => row.id === first.id).taxDestinationState, 'CO')
+  const exportedInvoice = csvRows(invoicesCsv).find(row => row.invoice_id === northInvoice.id)
+  assert.deepEqual([exportedInvoice.tax_destination_state, exportedInvoice.billing_entity_id, exportedInvoice.currency], ['CO', north, 'USD'])
+  const billRun = JSON.parse(await h.page(`/app/billing/${northInvoice.bill_run_id}.json`, owner))
+  const exportedJson = billRun.invoices.find(row => row.id === northInvoice.id)
+  assert.deepEqual([exportedJson.taxDestinationState, exportedJson.billingEntityId, exportedJson.currency], ['CO', north, 'USD'])
   await api(configure, { ...colorado, revision: coRule.revision, registered: true })
   await api(configure, { ...colorado, revision: coRule.revision }, 409)
   assert.equal(rule(await read(), 'CO').status, 'registered')
-  assert.equal((await read()).alerts.length, 2, 'Registration changes preserve warning evidence')
+  assert.equal((await read()).alerts.length, 3, 'Registration changes preserve warning evidence')
 
   const wa = (await api('customer.create', { ...customerFields('nexus-washington', 'WA'), currency: 'CAD' })).id
   await issue(wa, '2026-09-03', '12')

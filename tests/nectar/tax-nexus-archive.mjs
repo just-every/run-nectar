@@ -45,7 +45,6 @@ try {
   const owner = await signInOwner(h)
   await h.api('business.configure', owner, { legal_name: 'Synthetic Nexus Software', timezone: 'America/Los_Angeles', invoice_prefix: 'NX', payment_terms_days: 30 })
   const proof = await taxNexusFlow(h, owner)
-  const settings = { ...h.vars }
   await h.close()
   h = null
 
@@ -63,7 +62,7 @@ try {
   await command(root, ['export', '--output', restored])
   assert.deepEqual(await portableRows(restored, tables), before)
 
-  h = await harness({ ...options, settings })
+  h = await harness(options)
   const restoredOwner = await signInOwner(h)
   assert.deepEqual(await h.api('reports/tax-nexus', restoredOwner), proof.report)
   assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.now()}&cron=${encodeURIComponent('* * * * *')}`)).status, 200)
