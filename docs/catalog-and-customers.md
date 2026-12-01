@@ -30,7 +30,8 @@ The owner can add an optional **Customer category label** in **Business and
 tax**. Enter a value when adding a customer or edit the `customer_category` key
 on the existing customer's **Metadata** page. Search for the value using
 **Find a customer**, or click a category in the table to filter by that exact
-value. The customer CSV includes it in `metadata_json`.
+value. Download the filtered customer CSV from those results. The category
+appears in `metadata_json`.
 
 ## Subscriptions
 

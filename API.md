@@ -277,7 +277,8 @@ same transaction. A blank or omitted category leaves metadata at revision 0.
 Change a saved category with `metadata.write`, preserving other keys in the
 replacement map. Use `customers?search=...` for a substring or
 `customers?metadata_key=customer_category&metadata_value=...` for an exact
-match. The exact parameters also filter `/app/exports/customers.csv`.
+match. Both the search and exact parameters also filter
+`/app/exports/customers.csv`.
 
 SUB-003 lifecycle dates use the business timezone and [start, end) intervals. Subscription detail includes append-only `lifecycle`, derived `intervals` and current `lifecyclePolicy`; the subscription CSV includes `lifecycle_json`. Pause bills neither paused service nor paused usage; earlier unbilled usage/fees and contract credits are deferred to resumed service. Cancellation of current in-arrears plans shows full recurring charges less a signed `cancellation_credit` computed from exact earned lines, including discounts; tax uses those signed lines. The existing credit threshold requires another person to approve and issue an invoice above the limit. The saved calculation includes the policy revision, so policy changes invalidate approval. No-credit policy retains the final recurring period, while a later reactivation month only bills active days. Dates touching issued periods are refused. Policy edits use the existing two-person or explicit sole-owner confirmation journal. Future advance-billed cancellations, customer balances and processor refunds remain CAT-001/INV-005/INV-006/PAY-007 obligations.
 

@@ -21,6 +21,8 @@ import { command } from './cli.mjs'
 import { harness } from './harness.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { totp } from './mfa.mjs'
+import adaptation from '../../examples/kettle-and-crumb/business.json' with { type: 'json' }
+import customers from '../../examples/kettle-and-crumb/customers.json' with { type: 'json' }
 
 assert.equal(process.env.NECTAR_TEST_CHECKOUT,'1','Recovery needs a disposable checkout')
 
@@ -69,6 +71,22 @@ async function start(key=originalKey){
 async function stop(){await h?.close();h=null}
 
 const api=(path,body,status)=>h.api(path,owner,body,status)
+const adaptedCustomer = customers[0]
+const adaptedFilter = new URLSearchParams({ search: adaptedCustomer.customer_category })
+async function assertAdaptedSettings(customer) {
+ const business = await api('business')
+ assert.equal(business.customer_category_label, adaptation.customer_category_label)
+ assert.equal(business.payment_terms_days, adaptation.payment_terms_days)
+ assert.deepEqual(JSON.parse(business.invoice_branding_json), { ...adaptation.invoice_branding, logo: '' })
+ const metadata = await api(`metadata/customer/${customer}`)
+ assert.deepEqual(metadata.history.map(row => row.metadata), [
+  { customer_category: adaptedCustomer.customer_category, pickup: 'Back door' },
+  { customer_category: adaptedCustomer.customer_category },
+ ])
+ const csv = await h.raw(`/app/exports/customers.csv?${adaptedFilter}`, { cookie: owner })
+ assert.equal(csv.status, 200)
+ assert.match(await csv.text(), /KC-101[\s\S]*""customer_category"":""Central Tue\/Fri""/)
+}
 
 const before='exports/before-erasure.rer',after='exports/erased.rer',restored='exports/restored.rer'
 
@@ -92,7 +110,7 @@ const assertRestoredInvoices=async archived=>{
 
 try {
  await start()
- await api('business.configure',{legal_name:'Cedar Software Inc',timezone:'UTC',invoice_prefix:'CD',payment_terms_days:30})
+ await api('business.configure',{...adaptation, legal_name:'Cedar Software Inc',timezone:'UTC',invoice_prefix:'CD'})
  await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'flat_rate',tax_rate:'10',tax_note:'Reviewed recovery billing'})
  await api('tax.review',{revision:(await api('business')).revision})
  const customer=(await api('customer.create',{external_id:'RECOVERY-PRIVATE',name:'Marigold Private LLC',billing_email:'private@recovery.example',address:'Private home address'})).id
@@ -110,6 +128,9 @@ try {
  assert.deepEqual([issued.total_cents,issued.tax_cents,issued.balanceCents],[11000,1000,0])
  await api('note.add',{kind:'customer',record:customer,body:'Private recovery note'})
  await api('metadata.write',{kind:'customer',record:customer,revision:0,metadata:{private:'Private recovery metadata'}})
+ const adapted = (await api('customer.create', adaptedCustomer)).id
+ await api('metadata.write', { kind: 'customer', record: adapted, revision: 1, metadata: { customer_category: adaptedCustomer.customer_category, pickup: 'Back door' } })
+ await assertAdaptedSettings(adapted)
  const portalChange=await seedPendingPortalChange(h,owner,customer)
  await (await import('./metadata.mjs')).metadataFlow(h,owner)
  await api('mfa.policy',{scope:'all'})
@@ -130,6 +151,7 @@ try {
   await setup()
   await start()
   await api('mfa.verify',{code:totp(factor.secret,Date.parse(instant))})
+  await assertAdaptedSettings(adapted)
   assert.equal((await h.raw(`/portal/data?session=${portalChange.session.token}`)).status,401,'Restore never revives an old customer capability')
   const restoredInvoice=await api(`invoices/${invoice}`)
   assert.deepEqual([restoredInvoice.total_cents,restoredInvoice.tax_cents,restoredInvoice.balanceCents],[11000,1000,0])
@@ -151,6 +173,7 @@ try {
  assert.ok(!JSON.stringify(original).includes(originalKey),'The sealing key stays in the installation')
  await start()
  await api('mfa.verify',{code:totp(factor.secret,Date.parse(instant))})
+ await assertAdaptedSettings(adapted)
  const request=await api('erasure.request',{customer})
  const mail=h.mails.findLast(mail=>String(mail.text).includes('/erase/'))
  assert.deepEqual(mail.to,['private@recovery.example'])

@@ -29,10 +29,10 @@ then appears on **Add a customer**, and its value appears in the customer list
 and on the customer record. For an existing customer, open **Metadata** on the
 record and add or edit the `customer_category` key, preserving the other pairs.
 
-Use **Find a customer** for substring search. Click a category in the list for
-an exact filter, then **Download filtered customer CSV**. The category is in
-the existing `metadata_json` column. **Download all customers as CSV** includes
-the entire customer population even after a substring search.
+Use **Find a customer** for substring search or click a category in the list
+for an exact filter. **Download filtered customer CSV** uses the active search
+and filters. The category is in the existing `metadata_json` column. Clear the
+search and filters to download the full customer CSV.
 
 The [JSON API](API.md#dev-005-metadata-revisions) uses the same storage and exact filters.
 The label belongs to the installation. Renaming or hiding it preserves existing

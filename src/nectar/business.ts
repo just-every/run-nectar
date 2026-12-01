@@ -61,7 +61,7 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
     : current?.customer_category_label ?? ''
   if (!current) {
     await commit(env, [stmt(env, 'INSERT INTO nc_business (singleton, legal_name, address, billing_email, timezone, invoice_prefix, credit_prefix, payment_terms_days, invoice_fields_json, invoice_branding_json, customer_category_label, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', legalName, address, email, timezone, prefix, `${prefix}-CN-`, terms, invoiceFieldsJson, brandingJson, categoryLabel, now())],
-      { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, timezone, prefix, terms } })
+      { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, timezone, prefix, terms, categoryLabel } })
     return await business(env)
   }
   const revision = input.integer('revision', { min: 1, max: 1_000_000 })
@@ -71,7 +71,7 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton = 1 AND revision = ?)', current.revision),
     guard(env, 'timezone_fixed_after_first_invoice', "? = (SELECT timezone FROM nc_business) OR NOT EXISTS(SELECT 1 FROM nc_invoices WHERE status = 'issued')", timezone),
     stmt(env, 'UPDATE nc_business SET legal_name = ?, address = ?, billing_email = ?, timezone = ?, invoice_prefix = ?, payment_terms_days = ?, invoice_fields_json = ?, invoice_branding_json = ?, customer_category_label = ?, revision = revision + 1, updated_at = ? WHERE singleton = 1', legalName, address, email, timezone, prefix, terms, invoiceFieldsJson, brandingJson, categoryLabel, now()),
-  ], { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, timezone, prefix, terms } })
+  ], { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, timezone, prefix, terms, categoryLabel } })
   return await business(env)
 }
 
