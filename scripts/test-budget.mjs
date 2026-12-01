@@ -3,10 +3,11 @@ import { verificationPlan } from './verify-app.mjs';
 import { isolatedJourneys } from '../tests/nectar/isolated-cases.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const [plan, flows, sanityFile, enterprise, nightly, budgetFile] = await Promise.all([
+const [plan, flows, sanityFile, locale, enterprise, nightly, budgetFile] = await Promise.all([
   verificationPlan(),
   read('tests/nectar/flows.mjs'),
   read('tests/nectar/journeys.json'),
+  read('tests/nectar/customer-language.mjs'),
   read('tests/nectar/enterprise-linking-verify.mjs'),
   read('.github/workflows/nightly-acceptance.yml'),
   read('test-budget.json'),
@@ -14,6 +15,8 @@ const [plan, flows, sanityFile, enterprise, nightly, budgetFile] = await Promise
 const sanity = JSON.parse(sanityFile);
 const coreCases = [...flows.matchAll(/^  await check\(/gm)].length;
 const enterpriseCases = [...enterprise.matchAll(/^ +await run\('tests\//gm)].length;
+// The localization check builds and starts a fresh Worker for each French case.
+const localeCases = [...locale.matchAll(/^ +journey\('/gm)].length;
 const checks = new Set([
   'node scripts/contract-docs.mjs check',
   'node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check',
@@ -30,7 +33,7 @@ function countSanity(args) {
     throw Error(`Unknown sanity journey: ${args.join(' ')}`);
   }
   const selected = names.length ? sanity.filter(journey => names.includes(journey.name)) : sanity;
-  return selected.reduce((count, journey) => count + journey.steps.length + Number(journey.name === 'customerLanguageFlow'), 0);
+  return selected.reduce((count, journey) => count + journey.steps.length + (journey.name === 'customerLanguageFlow' ? localeCases : 0), 0);
 }
 
 function countFlows(env, args) {

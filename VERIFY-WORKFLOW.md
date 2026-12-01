@@ -37,7 +37,8 @@ and hydration checks; every other shard uses the app verification path.
 Verify checks the 200-case cap in `test-budget.json` before selecting shards.
 The count includes scheduled runs of each case across both tiers and the
 optional Stripe sandbox. The flows and sanity runners count each named case
-they select. Standalone journey scripts count once per invocation. Use
+they select, including the separate French-language journeys started by sanity.
+Standalone journey scripts count once per invocation. Use
 `node scripts/test-budget.mjs --count` to update the recorded total after
 changing the suite.
 

@@ -1873,7 +1873,7 @@
       "executable": false
     },
     "scripts/test-budget.mjs": {
-      "sha256": "2d6d0726f422967331faf638c7fbcaf4bfd74952c8f5259f5520c04c510ad03d",
+      "sha256": "69f2ee73a5367ac01c569c0c6688c10c22323ecdce71da7652e2adb5d336ac9c",
       "executable": false
     },
     "scripts/verify-app.mjs": {
@@ -6357,7 +6357,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "7df9c9a0328a84dee5058912dcda2b3b82f14701d3f285c157605549c3f4f5b5",
+      "sha256": "3a17ee7c95105f20443c7c086280f2fd1d1bd05ed2652ee76abb96a634be7304",
       "executable": false
     },
     "tests/fixtures/invoice-logo.jpg": {
@@ -7285,7 +7285,7 @@
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
-      "sha256": "c4aea4a08f31e92f66c0ba1f01878c5a6936aea8322a885dd3147d1bff63acda",
+      "sha256": "632858675c8de3c6b8282d097ee9f59dbe3efe10b75387bb3e68b1153aa8d92b",
       "executable": false
     },
     "vite.config.ts": {
