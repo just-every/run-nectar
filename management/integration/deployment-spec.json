@@ -1014,6 +1014,24 @@
       "name": "core-0163_orbit_key_authority.sql",
       "sha256": "713073bba1fd3b6a1d8503151454ef93d0a7019298a629ef656d9759cb2fbdd9",
       "sql": "-- Live Orbit intake authorization belongs to this installation. Archives\n-- carry agent credential history but exclude this authority.\nCREATE TABLE nc_orbit_key_authority (\n  key_id TEXT PRIMARY KEY REFERENCES nc_agent_keys(id)\n);\n\nINSERT INTO nc_orbit_key_authority(key_id)\nSELECT id FROM nc_agent_keys WHERE scopes='orbit' AND revoked_at IS NULL;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0164_sandbox_usage.sql",
+      "sha256": "80e17e11faa4a8e1d4e3017031168d23dffeb8aff39e7638ade1714281265d41",
+      "sql": "-- Synthetic events reference only a sandbox customer and a copied meter.\nCREATE TABLE nc_sandbox_usage_events (\n customer_id TEXT NOT NULL REFERENCES nc_sandbox_customers(id),\n event_id TEXT NOT NULL, meter_id TEXT NOT NULL,\n quantity TEXT NOT NULL, occurred_at INTEGER NOT NULL,\n PRIMARY KEY(customer_id,event_id)\n);\nCREATE INDEX nc_sandbox_usage_time ON nc_sandbox_usage_events(customer_id,occurred_at,event_id);\nCREATE TRIGGER nc_sandbox_usage_fixed BEFORE UPDATE ON nc_sandbox_usage_events\nWHEN NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)\nBEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0165_sandbox_usage_privacy.sql",
+      "sha256": "30132ad398d039832234cd4c38fc321ccda2e3398b1164c5918ba374db259a90",
+      "sql": "-- Sandbox event references can be replaced only by the verified privacy path\n-- or portability. Include usage in the privacy planner's generation fence.\nDROP TRIGGER nc_sandbox_usage_fixed;\nCREATE TRIGGER nc_sandbox_usage_fixed BEFORE UPDATE ON nc_sandbox_usage_events\nWHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)\nBEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;\nCREATE TRIGGER nc_sandbox_usage_generation_insert AFTER INSERT ON nc_sandbox_usage_events\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_sandbox_usage_generation_update AFTER UPDATE ON nc_sandbox_usage_events\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_sandbox_usage_generation_delete AFTER DELETE ON nc_sandbox_usage_events\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0166_sandbox_usage_guards.sql",
+      "sha256": "62a05a5b3fe01c0a2a2516d95ea187ca736071161a6047b2215cd2c43debe3e7",
+      "sql": "-- Keep usage append-only and report the exact reason a sandbox write lost a race.\nCREATE TRIGGER nc_sandbox_usage_keep BEFORE DELETE ON nc_sandbox_usage_events\nWHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)\nBEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;\n\nCREATE TRIGGER nc_guard_sandbox BEFORE INSERT ON nc_guard WHEN NEW.ok IS NOT 1\nBEGIN\n SELECT CASE NEW.code\n  WHEN 'sandbox_catalog_changed' THEN RAISE(ABORT,'nectar_guard_sandbox_catalog_changed')\n  WHEN 'sandbox_clock_stale' THEN RAISE(ABORT,'nectar_guard_sandbox_clock_stale')\n  WHEN 'sandbox_event_erased' THEN RAISE(ABORT,'nectar_guard_sandbox_event_erased')\n  WHEN 'sandbox_preview_changed' THEN RAISE(ABORT,'nectar_guard_sandbox_preview_changed')\n  WHEN 'sandbox_source_changed' THEN RAISE(ABORT,'nectar_guard_sandbox_source_changed')\n  WHEN 'sandbox_usage_changed' THEN RAISE(ABORT,'nectar_guard_sandbox_usage_changed')\n  WHEN 'sandbox_usage_period_closed' THEN RAISE(ABORT,'nectar_guard_sandbox_usage_period_closed')\n END;\nEND;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

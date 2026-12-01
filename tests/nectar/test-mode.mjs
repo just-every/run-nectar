@@ -10,7 +10,7 @@ const round = (n, d) => Number((n + d / 2n) / d)
 
 // One native sanity journey: reviewed copy, independent annual clocks, exact
 // cents, source isolation and both sides of the authority boundary.
-export async function testModeFlow(h, owner, { onState = async () => {}, copyCatalog, createSecond, advanceSecond, bindProcessor } = {}) {
+export async function testModeFlow(h, owner, { onState = async () => {}, copyCatalog, createSecond, advanceSecond, bindProcessor, recordUsage } = {}) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '7.25', tax_note: 'Synthetic reviewed sandbox basis' })
   const product = async n => (await api('product.create', { code: `synthetic-nectar-${n}`, name: `Synthetic plan ${n}` })).id
@@ -129,7 +129,7 @@ export async function testModeFlow(h, owner, { onState = async () => {}, copyCat
   await api(`customers/${first.id}`, undefined, 404)
   for (const action of ['billrun.prepare', 'invoice.finalise', 'payment.record', 'credit.issue', 'subscription.create', 'collection.confirm', 'business.configure']) await h.api(action, developer, {}, 403)
   const credential = await api('credential.issue', { name: 'Synthetic sandbox refusal', scopes: ['prepare'] })
-  for (const action of ['sandbox.catalog.copy', 'sandbox.customer.create', 'sandbox.clock.advance', 'sandbox.processor.bind', 'sandbox.billing.reconcile']) await h.api(action, { bearer: credential.key }, {}, 403)
+  for (const action of ['sandbox.catalog.copy', 'sandbox.customer.create', 'sandbox.clock.advance', 'sandbox.usage.record', 'sandbox.processor.bind', 'sandbox.billing.reconcile']) await h.api(action, { bearer: credential.key }, {}, 403)
   await h.api('sandbox', { bearer: credential.key }, undefined, 403)
   await api('credential.revoke', { key: credential.id })
   await h.api('sandbox', { bearer: credential.key }, undefined, 401)
@@ -167,6 +167,134 @@ export async function testModeFlow(h, owner, { onState = async () => {}, copyCat
   await api('sandbox.catalog.copy', { source_fingerprint: source.sourceFingerprint, confirm: true }, 409)
   await api('sandbox.clock.advance', { customer: person, revision: 1, clock: annual.clock, confirm: true }, 404)
   await onState({ label: 'privacy-redacted-clock', path: `/app/settings/test-mode/${first.id}`, owner, first: first.id, second: secondId })
+  await testModeUsageFlow(h, owner, { onState, copyCatalog, createSecond, advanceSecond, recordUsage })
   await testModeBillingFlow(h, owner, { onState, bindProcessor })
   console.log('DEV-004 testModeFlow: reviewed immutable copy, independent thirteen-month annual previews, exact cents, atomic stale and concurrent refusal, live isolation and current developer authority passed')
+}
+
+export async function testModeUsageFlow(h, owner, { onState = async () => {}, copyCatalog, createSecond, advanceSecond, recordUsage } = {}) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const meter = await api('meter.create', { code: 'sandbox-api-calls', name: 'API calls meter', unit_label: 'calls' })
+  const weeklyMeter = await api('meter.create', { code: 'sandbox-weekly-calls', name: 'Weekly calls meter', unit_label: 'calls' })
+  const product = await api('product.create', { code: 'sandbox-graduated', name: 'API calls' })
+  const priceFields = { product: product.id, kind: 'unit', meter: meter.id, taxable: false, pricing_model: 'graduated',
+    tiers: [{ up_to: '10', unit_amount: '2' }, { up_to: null, unit_amount: '1.25', flat_amount: '0.25' }] }
+  const price = await publishPrice(h, owner, priceFields)
+  const weeklyPrice = await publishPrice(h, owner, { ...priceFields, product: (await api('product.create', { code: 'sandbox-weekly', name: 'Weekly calls' })).id,
+    meter: weeklyMeter.id, billing_interval: 'week', tiers: [{ up_to: null, unit_amount: '1000000' }] })
+  const live = await api('customer.create', { external_id: 'live-metered', name: 'Live metered customer', billing_email: address(819) })
+  const subscription = await api('subscription.create', { customer: live.id, start_date: '2026-09-01', price: [price.id] })
+  const eventId = 'calls-001'
+  assert.equal((await api('usage.submit', { events: [{ event_id: eventId, customer: 'live-metered', meter: 'sandbox-api-calls', quantity: '4', occurred_at: '2026-09-15T12:00:00Z' }] })).accepted, 1)
+  const run = await api('billrun.prepare', { period: '2026-09' })
+  const invoice = (await api(`runs/${run.id}`)).invoices.find(i => i.subscription_id === subscription.id)
+  assert.equal(invoice.total_cents, 800)
+  await api('invoice.approve', { invoice: invoice.id, acknowledge: true })
+  await api('invoice.finalise', { invoice: invoice.id, issue_date: '2026-10-01' })
+
+  const source = (await api('sandbox')).source
+  const copied = await (copyCatalog ? copyCatalog(source) : api('sandbox.catalog.copy', { source_fingerprint: source.sourceFingerprint, confirm: true }))
+  const catalog = (await api('sandbox')).catalogs.find(c => c.id === copied.id)
+  const copiedMeter = catalog.meters.find(m => m.sourceId === meter.id)
+  const copiedPrice = catalog.prices.find(p => p.sourceId === price.id)
+  assert.notEqual(copiedMeter.id, meter.id)
+  assert.equal(copiedMeter.label, 'API calls meter')
+  assert.equal(copiedPrice.meterId, copiedMeter.id)
+  assert.deepEqual(copiedPrice.pricing, source.prices.find(p => p.id === price.id).pricing)
+  const fields = { catalog: catalog.id, label: 'Synthetic metered billing', clock: '2027-01-01T08:00:00Z', trial_end: '', price: [copiedPrice.id], quantity: ['1'] }
+  const customer = createSecond ? (await createSecond(fields)).pathname.split('/').at(-1) : (await api('sandbox.customer.create', fields)).id
+  const other = await api('sandbox.customer.create', { ...fields, label: 'Another synthetic metered customer' })
+  const read = (id = customer) => api(`sandbox/customers/${id}`)
+  assert.deepEqual((await read()).previews, [])
+  await publishPrice(h, owner, { ...priceFields, tiers: [{ up_to: null, unit_amount: '99' }] })
+  await api('price.retire', { price: price.id })
+  const liveState = () => Promise.all(['usage/batches', 'usage/inspect?period=2026-09', 'usage/inspect?period=2027-01', 'invoices', `invoices/${invoice.id}`].map(path => api(path)))
+  const untouched = await liveState(), untouchedOther = await read(other.id)
+  const payload = { customer, meter: copiedMeter.id, event_id: eventId, quantity: '8', occurred_at: '2027-01-15T12:00:00Z' }
+  await api('sandbox.usage.record', { ...payload, customer: live.id }, 404)
+  await api('sandbox.usage.record', { ...payload, meter: meter.id }, 404)
+  await api('sandbox.usage.record', { ...payload, quantity: '-1' }, 400)
+  await h.rejectAudit('sandbox.usage.record')
+  await api('sandbox.usage.record', payload, 500)
+  await h.rejectAudit()
+  assert.deepEqual((await read()).usage, [])
+  if (recordUsage) await recordUsage(payload, owner)
+  else assert.deepEqual(await api('sandbox.usage.record', payload), { duplicate: false })
+  assert.deepEqual(await api('sandbox.usage.record', { ...payload, quantity: '8.000', occurred_at: '2027-01-15T04:00:00-08:00' }), { duplicate: true })
+  assert.equal((await api('sandbox.usage.record', { ...payload, quantity: '9' }, 409)).error, 'sandbox_event_conflict')
+  const secondEvent = { ...payload, event_id: 'calls-002', quantity: '4' }
+  const concurrent = await Promise.all([api('sandbox.usage.record', secondEvent), api('sandbox.usage.record', secondEvent)])
+  assert.deepEqual(concurrent.map(event => event.duplicate).sort(), [false, true])
+  await api('sandbox.usage.record', { ...payload, event_id: 'calls-next-period', occurred_at: '2027-02-01T08:00:00Z', quantity: '2' })
+
+  const advance = { customer, revision: 1, clock: '2027-02-01T08:00:00Z', confirm: true }
+  if (advanceSecond) await advanceSecond(advance, owner)
+  else await api('sandbox.clock.advance', advance)
+  const state = await read()
+  assert.equal(state.usage.length, 3)
+  assert.equal(state.previews.length, 1)
+  const [first] = state.previews
+  assert.deepEqual(first.period, { start: '2027-01-01', end: '2027-02-01' })
+  assert.equal(first.rating.totalCents, 2275, 'Ten calls × $2 plus two × $1.25 plus the $0.25 second-tier fee')
+  const [line] = first.rating.lines
+  assert.equal(line.quantity, '12.00')
+  assert.deepEqual(line.evidence.eventIds, [eventId, 'calls-002'])
+  assert.deepEqual(line.evidence.tiers.map(tier => [tier.quantity, tier.amountExact]), [['10.00', '20.00'], ['2.00', '2.75']])
+  assert.equal((await api('sandbox.usage.record', payload)).duplicate, true, 'An exact replay is safe after the period closes')
+  assert.equal((await api('sandbox.usage.record', { ...payload, event_id: 'calls-late' }, 409)).error, 'sandbox_usage_period_closed')
+  const path = `/app/settings/test-mode/${customer}`
+  const page = await h.page(path, owner)
+  for (const text of ['Record synthetic usage', 'Recorded events (3)', 'Total $22.75', 'Tier 2 · 2 units']) assert.ok(page.includes(text), text)
+  await onState({ label: 'sandbox-metered-preview', path, owner })
+  await api('sandbox.clock.advance', { ...advance, revision: 2, clock: '2027-03-01T08:00:00Z' })
+  const next = await read()
+  assert.deepEqual(next.previews[0], first, 'A later advance keeps the first preview immutable')
+  assert.equal(next.previews[1].rating.totalCents, 400)
+  assert.deepEqual(next.previews[1].rating.consumedEvents, ['calls-next-period'])
+  assert.deepEqual(await read(other.id), untouchedOther)
+  assert.deepEqual(await liveState(), untouched, 'Live usage and issued invoices are unchanged even when a sandbox event reuses a live ID')
+
+  const weekly = await api('sandbox.customer.create', { ...fields, label: 'Weekly trial', trial_end: '2027-01-12',
+    price: [catalog.prices.find(p => p.sourceId === weeklyPrice.id).id] })
+  const weeklyEvent = { customer: weekly.id, meter: catalog.meters.find(m => m.sourceId === weeklyMeter.id).id, event_id: 'weekly-calls', quantity: '1' }
+  assert.equal((await api('sandbox.usage.record', { ...weeklyEvent, occurred_at: '2027-01-04T12:00:00Z' }, 409)).error, 'sandbox_usage_no_preview')
+  await api('sandbox.usage.record', { ...weeklyEvent, occurred_at: '2027-01-10T12:00:00Z' })
+  const billable = { ...weeklyEvent, occurred_at: '2027-01-13T12:00:00Z' }
+  await api('sandbox.usage.record', { ...billable, event_id: 'weekly-billable', quantity: '50000000' })
+  assert.equal((await api('sandbox.usage.record', { ...billable, event_id: 'weekly-overflow', quantity: '40071993' }, 400)).error, 'sandbox_usage_amount_too_large')
+  const beyondLimit = new Date(Date.parse('2027-01-01T20:00:00Z') + 121 * 7 * 86400000).toISOString()
+  assert.equal((await api('sandbox.usage.record', { ...weeklyEvent, event_id: 'weekly-over-limit', occurred_at: beyondLimit }, 409)).error, 'sandbox_advance_too_many_previews')
+  await api('sandbox.clock.advance', { customer: weekly.id, revision: 1, clock: '2027-01-15T08:00:00Z', confirm: true })
+  const weeklyState = await read(weekly.id)
+  assert.deepEqual(weeklyState.usage.map(event => event.eventId), ['weekly-calls', 'weekly-billable'])
+  assert.equal(weeklyState.previews[0].rating.lines.find(line => line.kind === 'trial_usage').amountCents, 0)
+  assert.equal(weeklyState.previews[0].rating.totalCents, 5_000_000_000_000_000)
+
+  const privateId = 'sandbox-erasure-sample'
+  const person = await api('customer.create', { external_id: privateId, name: 'Sandbox erasure fixture', billing_email: address(820) })
+  const privateEvent = { ...payload, customer: other.id, event_id: `test-${privateId}-january` }
+  const privateOpenEvent = { ...privateEvent, event_id: `test-${privateId}-february`, occurred_at: '2027-02-01T08:00:00Z' }
+  await api('sandbox.usage.record', privateEvent)
+  await api('sandbox.usage.record', privateOpenEvent)
+  await api('sandbox.clock.advance', { ...advance, customer: other.id })
+  const beforeErasure = await read(other.id)
+  const request = await api('erasure.request', { customer: person.id })
+  const mail = h.mails.findLast(message => [message.to].flat().includes(address(820)))
+  const link = new URL(`${mail.text ?? ''} ${mail.html ?? ''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0])
+  assert.equal((await h.raw(link.pathname, { form: new URLSearchParams({ confirm: 'yes' }) })).status, 200)
+  const erasure = await api('erasure.approve', { request: request.id, confirm: true })
+  assert.ok(erasure.receipt.changed.some(change => change.kind === 'nc_sandbox_usage_events' && change.records === 2))
+  const redacted = await read(other.id)
+  assert.ok(!JSON.stringify(redacted).includes(privateId), 'Event rows and saved preview evidence both lose the incidental identifier')
+  const redactedId = redacted.usage[0].eventId
+  assert.deepEqual(redacted.previews[0].rating.consumedEvents, [redactedId])
+  assert.deepEqual(redacted.previews[0].rating.lines[0].evidence.eventIds, [redactedId])
+  assert.equal(redacted.previews[0].inputs.events[0].eventId, redactedId)
+  assert.equal(redacted.previews[0].rating.totalCents, beforeErasure.previews[0].rating.totalCents)
+  for (const event of [privateEvent, privateOpenEvent]) {
+    assert.equal((await api('sandbox.usage.record', event, 409)).error, 'sandbox_event_erased')
+  }
+  assert.deepEqual(await read(), next, 'Erasure leaves unrelated synthetic usage and previews unchanged')
+  console.log('DEV-004 testModeUsageFlow: copied graduated price and meter, exact sequential previews, idempotent usage, live isolation and incidental identity erasure passed')
+  return { customer, other: other.id, payload, privateId, privateOpenEvent }
 }

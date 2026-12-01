@@ -135,7 +135,7 @@ import { prepareMetric,previewMetric,activateMetric } from './meter-definitions'
 type Handler = (env: Bindings, actor: Actor, input: Input, request: Request) => Promise<unknown>
 
 import { copySandboxCatalog } from './test-mode'
-import { createSandboxCustomer, advanceSandboxClock } from './test-clock'
+import { createSandboxCustomer, advanceSandboxClock, recordSandboxUsage } from './test-clock'
 
 function previewMoveIn(env: Bindings, actor: Actor, input: Input) {
   return input.has(RECURLY_ACCOUNTS_FIELD)
@@ -156,6 +156,7 @@ export const actions: Record<string, Handler> = {
   'sandbox.catalog.copy': copySandboxCatalog,
   'sandbox.customer.create': createSandboxCustomer,
   'sandbox.clock.advance': advanceSandboxClock,
+  'sandbox.usage.record': recordSandboxUsage,
   'sandbox.processor.bind': bindSandboxProcessor,
   'sandbox.billing.reconcile': reconcileSandboxBilling,
   'sso.configure': configureSso,
