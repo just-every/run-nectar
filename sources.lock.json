@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "595063bb941b36b4ea9d415ade2f2c9f0e0f29cee33440c1fad54b1f28e812f4",
+      "sha256": "5d482f7f2f09330b9cc944c7e0f2e094da5bd17be49ce8da0fe66bea7c0fa84d",
       "executable": false
     },
     "agent-surface.json": {
@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "b32fb3139375718186f4c43e0357d15eaa123e3bf02bc12a725c53acc39f05fd",
+      "sha256": "7276008a280b1741d9767c315eeef7b5786da001dc5eeee61e5d7b147f9c80ce",
       "executable": false
     },
     "base-copies.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "3ca9a92f0c15d52c03412c2061148391ee3db24af36b7bed3e3ea85d2939b5f9",
+      "sha256": "1f43a22b8f1f610f55ee2cce96f52fc97c545bfbc3d10b1e7086b97138986fb2",
       "executable": false
     },
     "DEMO.md": {
@@ -225,7 +225,7 @@
       "executable": false
     },
     "deploy.json": {
-      "sha256": "0be0e79093f942287dccb77255585394222fd8192b8929d953a10ca773cad227",
+      "sha256": "406821098ec2a50c0555073664c4957162b2cb27c85805e59f4b436eb59c22a2",
       "executable": false
     },
     "docs/agents-and-access.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "fde580c2816b47b04e41e244d41f737edeecd4632450d034b84b043fe3b09b02",
+      "sha256": "351161a86c865847c0d0d2428dfc8a8c01816d4985b43656d143059f50b447f1",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -397,7 +397,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "afbe90da76479ec7d184604aa526ac91dd8b123503d23cabd44779aaf8b24ece",
+      "sha256": "6643123bf8ef0b18f4ce4d85a81753ceb6fddac919d87e0f118bddfecfa9aa74",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -981,7 +981,7 @@
       "executable": false
     },
     "packaging.json": {
-      "sha256": "158221e6b52830a0a8e1351bf8a926e4e69244fa028e7e2e75f2d6e2652ae3cd",
+      "sha256": "747f0d14136374722e6f67e73125f67341cfe9c7ab55d1b35801a994f685ed6c",
       "executable": false
     },
     "pnpm-lock.yaml": {
@@ -1157,7 +1157,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "6b010d1b527c80f67a41663ce812d6670e041e24891dfcf1658e91a9a14d839e",
+      "sha256": "48ec1d0671ae175a2904ffe94468cdd41e5c3e77252b2d05e02671122de1b769",
       "executable": false
     },
     "scripts/api-fields.mjs": {
@@ -1957,7 +1957,7 @@
       "executable": false
     },
     "src/auth.server.ts": {
-      "sha256": "8c505f654e18202f46c2494d907373d9e4cb9354c07fbebecbe2ea80665f6394",
+      "sha256": "f53de6f415e911238687e8b4f052e577b0b97ef0ddfa0dff90c7c595bc5b7958",
       "executable": false
     },
     "src/base/contract-filter.ts": {
@@ -5509,11 +5509,11 @@
       "executable": false
     },
     "src/nectar/purse-invoices.ts": {
-      "sha256": "ce1d77e2e29ffbda26093098e493b06870bbb519617689aed921297b8a592297",
+      "sha256": "5e1cc0759c841f08b64f7382850e5a6bb6a9f07878dcb5f9335ede274fb704f0",
       "executable": false
     },
     "src/nectar/purse-portal.ts": {
-      "sha256": "297f1ddc8453a7338d6c9895a75a93d2f5370a817ca7f066fe3e63629f8f8ae0",
+      "sha256": "755781a7c3f47b3a98224b6041f61f9868bc52fb1657f0e155d7eb19b0acb67f",
       "executable": false
     },
     "src/nectar/rating.ts": {
@@ -5901,7 +5901,7 @@
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "6797a1966c0021c53af04dd9b1e2df9a8b8f4f77f0a7c23071f66f23a6e7e8fd",
+      "sha256": "27406b361c63160fed728f990dd9c9f2c8bcd8fb59e764e79ff0ec80b48d6ec6",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
@@ -6049,7 +6049,7 @@
       "executable": false
     },
     "src/nectar/ui/purse-invoices.ts": {
-      "sha256": "44fb247f774e4c18f43329a139f23613c23e1c928dd6d6d7dfb066a8ad18809a",
+      "sha256": "5e51a4ce69f30227f12c2d02c4a99f994144542f503ce8c4318a1fafebe91a31",
       "executable": false
     },
     "src/nectar/ui/receivables.ts": {
@@ -7093,7 +7093,7 @@
       "executable": false
     },
     "tests/nectar/purse-invoices.mjs": {
-      "sha256": "6089dfb34e52e0687c43a7844dd7d40daf254b54026ccdf2165f3bb7213d5014",
+      "sha256": "c01725f7067668f21aa6277eb28e48f5fa99213ebc6c3f8fb776f0f3173fdfbf",
       "executable": false
     },
     "tests/nectar/quickbooks-edge.mjs": {

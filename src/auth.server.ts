@@ -51,6 +51,7 @@ export interface Bindings {
  QUICKBOOKS_COMPANY_ID?: string
  /** Installation-owned Purse host. Supplier links are scoped to an individual PO. */
  PURSE_ORIGIN?: string
+ PURSE_CUSTOMER_EXTERNAL_ID?: string
  MAIL_API_KEY?: string
  MAIL_RELAY_URL?: string
  MAIL_ACCOUNT_ID?: string

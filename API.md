@@ -148,11 +148,14 @@ An AGENT-006 setup may include `invoice` with the same settings plus a required 
 `invoice.purse.submit` and `invoice.purse.refresh` accept `invoice` and
 `supplier_link` from a signed-in member with invoice read, approval and
 receivables capabilities. The link comes from the buyer's authorized Purse
-purchase order. Nectar checks the saved PO number, currency and unit price
-before sending a positive, wholly unpaid, single-line issued invoice PDF.
+purchase order. Before sending a positive, wholly unpaid, single-line issued
+invoice PDF, Nectar checks the configured buyer's customer external ID and the
+saved PO number, currency and unit price.
 
 Both return `status` and `checkedAt` (Unix milliseconds, or null while awaiting
-confirmation). An existing submission is checked without a second upload. A
+confirmation). An existing submission is checked without a second upload.
+After an explicit upload rejection and a fresh authorized read that finds no
+invoice, Nectar returns `purse_submission_rejected` and allows a new attempt. A
 matching portal status is also shown as `purse` on the member's invoice read.
 Refresh uses the original supplier link. Nectar keeps its digest for matching and
 records the portal's status separately from local payment allocations.

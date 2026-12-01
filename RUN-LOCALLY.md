@@ -253,8 +253,9 @@ start anyway. Reusing a checkout's running server is never refused for memory.
 
 ## Submit an issued invoice to Purse
 
-Set `PURSE_ORIGIN` to the buyer's Purse origin in the installation's private
-runtime settings (`.dev.vars` locally). Use HTTPS for a hosted origin. Local
+In the installation's private runtime settings (`.dev.vars` locally), set
+`PURSE_ORIGIN` to the buyer's Purse origin and `PURSE_CUSTOMER_EXTERNAL_ID`
+to that buyer's external ID in Nectar. Use HTTPS for a hosted origin. Local
 development also accepts loopback HTTP.
 
 After the supplier acknowledges the PO, the buyer enables invoice access for
@@ -263,7 +264,8 @@ the invoice. From the issued invoice, Finance pastes the buyer's link under
 **Purse submission** and submits the PDF. This slice accepts an unpaid invoice
 with one line at the PO unit price. Paste the same current link to refresh the
 last observed status. If Purse has yet to confirm the submission, check with
-the buyer and refresh from the invoice.
+the buyer and refresh from the invoice. If Purse explicitly rejects the upload
+and confirms that the invoice is absent, correct the cause and submit again.
 
 The automated journey uses a local HTTP fixture for the supplier portal. The
 native Purse workflow is described in the [Purse invoice documentation](https://run-purse.com/docs/invoices#supplier-po-flip).

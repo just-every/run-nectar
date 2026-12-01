@@ -2,6 +2,7 @@
 import { parse, type DefaultTreeAdapterTypes } from 'parse5'
 import type { Bindings } from '../auth.server'
 import { insist, NectarError } from './core'
+import { money, plainMoney } from './decimal'
 
 type Element = DefaultTreeAdapterTypes.Element
 type Node = DefaultTreeAdapterTypes.Node
@@ -24,7 +25,8 @@ export function purseLink(env: Bindings, input: string) {
   catch { throw new NectarError('purse_invalid_link') }
   const local = env.AUTH_LOCAL === 'true' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)
   insist(origin.protocol === 'https:' || (local && origin.protocol === 'http:'), 'purse_invalid_link')
-  insist(link.origin === origin.origin && !link.username && !link.password && !link.hash && link.pathname !== '/', 'purse_invalid_link')
+  insist(link.protocol === origin.protocol && link.origin === origin.origin &&
+    !link.username && !link.password && !link.hash && link.pathname !== '/', 'purse_invalid_link')
   return link
 }
 
@@ -92,7 +94,7 @@ type InvoiceForm = {
   number: string
   issueDate: string
   quantity: string
-  unitCents: number
+  unitCents: bigint
   taxCents: number
   currency: string
   pdf: ArrayBuffer
@@ -109,7 +111,8 @@ export function purseSubmission(nodes: Element[], link: URL, invoice: InvoiceFor
   let target: URL
   try { target = new URL(attr(form, 'action') || link, link) }
   catch { throw new NectarError('purse_form_unsupported', 409) }
-  insist(target.origin === link.origin && !target.username && !target.password && !target.hash, 'purse_form_unsupported', 409)
+  insist(target.protocol === link.protocol && target.origin === link.origin &&
+    !target.username && !target.password && !target.hash, 'purse_form_unsupported', 409)
   const fields = elements(form).filter(node => node.tagName === 'input' && attr(node, 'name') && attr(node, 'disabled') === undefined)
   const field = (pattern: RegExp, type?: string) => {
     const matching = fields.filter(node => (!type || attr(node, 'type') === type) && pattern.test(attr(node, 'name')!))
@@ -125,12 +128,12 @@ export function purseSubmission(nodes: Element[], link: URL, invoice: InvoiceFor
   // Match the PO's displayed unit price and currency before releasing the PDF.
   // This slice accepts a single billable line at the exact issued unit price.
   const quantityRow = nodes.find(node => node.tagName === 'tr' && elements(node).includes(quantity))
-  const unit = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(invoice.unitCents / 100)
+  const digits = money(invoice.unitCents).slice(1)
   const table = nodes.find(node => node.tagName === 'table' && quantityRow && elements(node).includes(quantityRow))
   const heading = table && elements(table).find(node => node.tagName === 'tr' && cells(node).some(cell => cell.tagName === 'th'))
   const unitColumn = heading ? cells(heading).findIndex(cell => /^(?:unit price|unit cost)$/i.test(text(cell))) : -1
   const priceCell = quantityRow && cells(quantityRow)[unitColumn]
-  const priced = priceCell && [`${invoice.currency} ${unit}`, `${unit} ${invoice.currency}`].includes(text(priceCell))
+  const priced = priceCell && [`${invoice.currency} ${digits}`, `${digits} ${invoice.currency}`].includes(text(priceCell))
   insist(priced, 'purse_po_price_mismatch', 409)
 
   const known = [reference, date, quantity, freight, tax, pdf]
@@ -138,13 +141,14 @@ export function purseSubmission(nodes: Element[], link: URL, invoice: InvoiceFor
   const payload = new FormData()
   for (const node of fields.filter(node => attr(node, 'type') === 'hidden')) payload.append(attr(node, 'name')!, attr(node, 'value') ?? '')
   for (const [node, value] of [[reference, invoice.number], [date, invoice.issueDate], [quantity, invoice.quantity],
-    [freight, '0.00'], [tax, (invoice.taxCents / 100).toFixed(2)]] as const) payload.set(attr(node, 'name')!, value)
+    [freight, '0.00'], [tax, plainMoney(invoice.taxCents)]] as const) payload.set(attr(node, 'name')!, value)
   payload.set(attr(pdf, 'name')!, new Blob([invoice.pdf], { type: 'application/pdf' }), 'invoice.pdf')
   return { target, payload }
 }
 
 export async function submitPurseForm(target: URL, payload: FormData) {
-  // Reconcile through GET even if the response was lost or was a redirect.
   const response = await request(target, payload).catch(() => null)
   await response?.body?.cancel().catch(() => null)
+  // Redirects, conflicts, and missing responses can follow a successful write.
+  return response !== null && [400, 413, 415, 422].includes(response.status)
 }
