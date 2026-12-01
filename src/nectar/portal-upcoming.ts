@@ -8,7 +8,7 @@ import type { Bindings } from '../auth.server'
 import { requireBusiness } from './business'
 import { draftFor } from './billruns'
 import { subscriptionCalendar } from './billing-plan'
-import { dueBillingWindows, type BillingWindow } from './billing-calendar'
+import { dueBillingWindows, unpaidTrialEnd, type BillingWindow } from './billing-calendar'
 import { clockInstant } from './clock'
 import { all, insist, one, parseJson, type Row } from './core'
 import { addMonths, isMonth, periodContaining, periodStartingIn, today, zonedStart } from './dates'
@@ -79,6 +79,7 @@ async function scopedUpcoming(env: Bindings, session: CustomerSession, sub: Row,
     calculation = { fingerprint: issued.source_fingerprint, version: issued.calc_version,
       subtotalCents: issued.subtotal_cents, taxCents: issued.tax_cents, totalCents: issued.total_cents }
   } else {
+    insist(!unpaidTrialEnd(sub), 'billing_window_not_due', 409)
     const draft = await draftFor(env, business, sub, period, window)
     input = draft.input as RatingInput
     lines = draft.rating.lines

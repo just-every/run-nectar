@@ -10,7 +10,7 @@ import { prepaidIssueStatements } from './prepaid-issue'
 import { prepaidPurchaseCalculation, prepaidPurchaseIssueStatements } from './prepaid-purchase'
 import { billingWindowsForMonth,currentBillingWindow } from './billing-plan'
 import { billingComponentClaimStatements } from './billing-components'
-import type { BillingWindow } from './billing-calendar'
+import { unpaidTrialEnd, type BillingWindow } from './billing-calendar'
 import { invoiceContent } from './invoice-content'
 import { canonical } from './core'
 import { carriedUsageCredits, usageCreditAllocations } from './usage-correction-records'
@@ -99,6 +99,7 @@ export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
   const subs = await all(env, 'SELECT s.*, c.name AS customer_name, c.billing_email FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE c.erased_at IS NULL ORDER BY c.name, s.created_at')
   const drafts: Draft[] = [], skipped: Row[] = [], open: Row[] = []
   for (const sub of subs) {
+    if (unpaidTrialEnd(sub)) continue
     const windows=await billingWindowsForMonth(env,sub,month)
     if(windows) {
       for(const window of windows) {
@@ -215,6 +216,9 @@ export async function currentFingerprint(env: Bindings, business: Business, invo
     }
     return (await manualCalculation(env, business, invoice.customer_id, saved.charges.map((c: Row) => c.id), saved.date)).fingerprint
   }
+  // A draft or approval from before this policy applied cannot issue a trial-only invoice.
+  const subscription = await one(env, 'SELECT trial_end, trial_payment, trial_invoice_on_terms, end_date FROM nc_subscriptions WHERE id=?', invoice.subscription_id)
+  if (subscription && unpaidTrialEnd(subscription)) return null
   return (await reconciledRating(env, business, invoice.subscription_id, { start: invoice.period_start, end: invoice.period_end },await currentBillingWindow(env,invoice))).fingerprint
 }
 

@@ -1,7 +1,7 @@
 import { composeBillingWindows } from './billing-composition'
 import { upcomingMeterPeriod } from './upcoming-meter-periods'
 import { subscriptionCalendar } from './billing-plan'
-import { dueBillingWindows,type BillingWindow } from './billing-calendar'
+import { dueBillingWindows, unpaidTrialEnd, type BillingWindow } from './billing-calendar'
 import { addMonths } from './dates'
 import { clockInstant } from './clock'
 import { carriedUsageCredits,usageCreditAllocations } from './usage-correction-records'
@@ -40,6 +40,7 @@ async function upcomingOne(env: Bindings, actor: Actor, subscriptionId: string, 
       exceptions:invoice.exceptions }
     state='issued';invoiceId=invoice.id
   } else {
+    insist(!unpaidTrialEnd(sub), 'billing_window_not_due', 409)
     const customer=await one(env,'SELECT billing_email FROM nc_customers WHERE id=?',sub.customer_id)
     const draft=await draftFor(env,business,{...sub,billing_email:customer?.billing_email},period,window)
     calculation={inputs:draft.input,fingerprint:draft.fingerprint,version:(draft.input as RatingInput).version,

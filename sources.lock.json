@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8b7d204d9c7747c8f3d0d5de1809cdc6b5d71dffc05777d99287c52fe549031d",
+      "sha256": "dd020960fd3d49cf51d189a7d2396bbbdaf2193a4e0b63e192eb3f11444fa3fd",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "52ca662e6c16d889ccba9ad0189e998b5641d02be8d1cfcb843a29fee79a6017",
+      "sha256": "313bc509efebefbbea0a8ec2e631212510c524145163db0eabd59d1075101b80",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "2659229146cf49e641d07815bb0392ab4c9d8e6cf951977f8c9e97ea9bba8524",
+      "sha256": "e52524ed5fdeab1d9bd3a5981026056afd21f6eec04c2f47bd92e239d1175a8d",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -4473,7 +4473,7 @@
       "executable": false
     },
     "src/nectar/billruns.ts": {
-      "sha256": "93f0771d96d9ba80bbd17c0c6617bb744bc17f04879a6daa3cba3023aff33752",
+      "sha256": "5773e7143f0c0ecb075f7949e77c6d7e83cfe5371e6be6a8257d5b8c1462afea",
       "executable": false
     },
     "src/nectar/business.ts": {
@@ -5301,7 +5301,7 @@
       "executable": false
     },
     "src/nectar/portal-upcoming.ts": {
-      "sha256": "819b631aa6160f1c4c3a2b95d7408b5e6a67113eef4dd46decc5fce7886f3c79",
+      "sha256": "bb0d7c020c7be3ed96d24c0a8ed27d57668985662c016d5f9a0f26e9df1504a2",
       "executable": false
     },
     "src/nectar/portal-winback.ts": {
@@ -6141,7 +6141,7 @@
       "executable": false
     },
     "src/nectar/upcoming.ts": {
-      "sha256": "5624f17e4e2840b34f38dffe9ce2db7d8218b039dae61795450923adc9a4ed32",
+      "sha256": "3af3f54d4ae352ea93b167d8e96a1b4346ab3c18cc14690e0a557d796a11db4a",
       "executable": false
     },
     "src/nectar/usage-correction-records.ts": {
@@ -7081,11 +7081,11 @@
       "executable": false
     },
     "tests/nectar/promotions-browser.mjs": {
-      "sha256": "46a14b1f92b6dec9d5bf7786392cd396df53061c9b806fb18174dada4834978f",
+      "sha256": "cc92262664f74cd058ac503e1e61349698eb5783f2077e17f6a0547ccf55acd8",
       "executable": false
     },
     "tests/nectar/promotions.mjs": {
-      "sha256": "ceb927d6f43c8711299b8783b7bac17ef4397cefc86103a424f26518377b7362",
+      "sha256": "b80421c59cd2e561861d613af69529c0b4f3fe4c1df1fe7dde4fab89cccfe83e",
       "executable": false
     },
     "tests/nectar/public-door-journey.mjs": {

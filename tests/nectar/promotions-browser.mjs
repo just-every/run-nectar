@@ -37,6 +37,28 @@ const shoot = async (h, owner, label, path, text) => {
   }
   await context.close()
 }
+async function createTermsTrial({ h, owner, path, termsInput }) {
+  const context = await browser.newContext()
+  try {
+    await context.addCookies(owner.split('; ').map(value => {
+      const i = value.indexOf('=')
+      return { name: value.slice(0, i), value: value.slice(i + 1), url: h.origin }
+    }))
+    const page = await context.newPage({ viewport: { width: 390, height: 950 } })
+    assert.equal((await page.goto(h.origin + path)).status(), 200)
+    const form = page.locator('form[action="/app/do/subscription.create"]')
+    await form.locator('[name=start_date]').fill(termsInput.start_date)
+    await form.locator('[name=anchor_day]').fill(termsInput.anchor_day)
+    await form.locator('[name=trial_end]').fill(termsInput.trial_end)
+    await form.locator('[name=trial_payment]').selectOption(termsInput.trial_payment)
+    await form.locator('[name=price]').first().selectOption(termsInput.price[0])
+    const optIn = form.getByRole('checkbox', { name: /start ordinary invoicing on terms/ })
+    assert.equal(await optIn.isChecked(), false)
+    await optIn.check()
+    await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), form.getByRole('button', { name: 'Start subscription' }).click()])
+    return new URL(page.url())
+  } finally { await context.close() }
+}
 async function trialForm(h,cookie,row,action) {
   const context=await browser.newContext()
   try {
@@ -63,6 +85,6 @@ try {
       if (state.phase === 'terms-converted') await shoot(second.h, second.owner, 'subscription-trial-terms-converted', `/app/subscriptions/${state.terms.sub}`, 'Converted to invoicing on terms')
       if (state.phase === 'extended') await shoot(second.h, second.owner, 'subscription-trial-extended', `/app/subscriptions/${state.ext.sub}`, 'Extend trial')
       if (state.phase === 'billed') await shoot(second.h, second.owner, 'subscription-trial-ended', `/app/subscriptions/${state.none.sub}`, 'Ended unpaid')
-    },{confirmTrial:async({h,owner,row})=>{const result=await trialForm(h,owner,row,'trial.collection.confirm');await shoot(h,owner,'trial-awaiting-independent-approval',`/app/subscriptions/${row.subscription}`,'First trial payment');return result},approveTrial:async({h,finance,row})=>{await shoot(h,finance,'trial-finance-approval',`/app/subscriptions/${row.subscription}`,'First trial payment');return trialForm(h,finance,row,'trial.collection.approve')}})
+    },{createTermsTrial,confirmTrial:async({h,owner,row})=>{const result=await trialForm(h,owner,row,'trial.collection.confirm');await shoot(h,owner,'trial-awaiting-independent-approval',`/app/subscriptions/${row.subscription}`,'First trial payment');return result},approveTrial:async({h,finance,row})=>{await shoot(h,finance,'trial-finance-approval',`/app/subscriptions/${row.subscription}`,'First trial payment');return trialForm(h,finance,row,'trial.collection.approve')}})
   } finally { await second.h.close() }
 } finally { await browser?.close() }
