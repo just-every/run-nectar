@@ -33,7 +33,7 @@ export async function closeTieoutPage(env: Bindings, actor: Actor, url: URL) {
       <p>USD payouts for the selected month use the processor debit date in the company’s billing timezone. Gross charges minus fees and refunds plus other activity equal the itemized net. Confirm paid amounts against your bank statement.</p>
       ${table(['Payout', 'Gross activity$', 'Fees$', 'Refunds$', 'Other activity$', 'Net deposit$', 'Status'],
         packet.sources.payouts.map(payout => [
-          h`<a href="${payout.href}">${payout.payoutRef}</a><br>${payout.date}
+          h`<a href="${payout.href}">${payout.payoutRef}</a><br>${payout.date}<br><small>${payout.accountRef}</small>
             ${payout.debit || payout.transactions.length ? h`<details><summary>Source transactions</summary><ul>
               ${payout.debit ? h`<li><a href="${payout.debit.href}">Payout debit</a></li>` : ''}
               ${payout.transactions.map(row => h`<li><a href="${row.href}">${row.transactionRef}</a> · ${row.type.replaceAll('_', ' ')}</li>`)}

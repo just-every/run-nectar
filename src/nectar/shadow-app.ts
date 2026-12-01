@@ -152,7 +152,7 @@ export async function appInvoicePreview(env:Bindings,actor:Actor,input:Input) {
   await collectionOwner(env,actor)
   input.only(['subscription','account_ref','period','returnTo'])
   const id=input.text('subscription',{max:100}),period=input.text('period',{max:7,optional:true})
-  const sub=await one(env,`SELECT s.*,c.erased_at,c.status customer_status FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=?`,id)
+  const sub=await one(env,`SELECT s.*,c.currency,c.erased_at,c.status customer_status FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=?`,id)
   insist(sub&&sub.erased_at===null&&sub.customer_status==='active','subscription_not_found',404)
   if(sub.billing_mode==='shadow'){
     insist(!period,'shadow_preview_current_only',409)
@@ -164,5 +164,5 @@ export async function appInvoicePreview(env:Bindings,actor:Actor,input:Input) {
   const business=await requireBusiness(env),day=today(business.timezone,clockInstant(env))
   const selected=period||(sub.cutover_start&&day<sub.cutover_start?sub.cutover_start.slice(0,7):undefined)
   const quote=await upcoming(env,actor,id,selected)
-  return {subscription:id,customer:sub.customer_id,source:'nectar-preview',currency:business.currency,subtotalCents:quote.calculation.subtotalCents,totalCents:quote.calculation.totalCents,amountDueCents:quote.balanceAfterCreditsCents,period:quote.period}
+  return {subscription:id,customer:sub.customer_id,source:'nectar-preview',currency:sub.currency,subtotalCents:quote.calculation.subtotalCents,totalCents:quote.calculation.totalCents,amountDueCents:quote.balanceAfterCreditsCents,period:quote.period}
 }
