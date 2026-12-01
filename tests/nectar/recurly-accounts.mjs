@@ -44,6 +44,9 @@ export async function recurlyAccountsFlow(h, owner) {
   assert.match(preview.diagnostics.find(item => item.location.row === 16).message, /already in use/)
   assert.ok(preview.diagnostics.some(item => item.location.row === 5 && item.code === 'NO_BILLING_EMAIL'))
   assert.ok(preview.diagnostics.some(item => item.location.row === 6 && item.code === 'TAX_EXEMPT'))
+  const omittedNames = preview.diagnostics.find(item => item.location.row === 2 && item.code === 'ACCOUNT_NAMES_OMITTED')
+  assert.match(omittedNames?.message ?? '', /account_first_name, account_last_name/)
+  assert.ok(!preview.diagnostics.some(item => item.location.row === 3 && item.code === 'ACCOUNT_NAMES_OMITTED'))
   assert.ok(preview.diagnostics.some(item => item.location.row === 19 && item.code === 'DUPLICATE_ACCOUNT'))
   assert.ok(['account_username', 'account_tax_exempt', 'account_vat_number', 'cc_emails', 'billing_info_id']
     .every(column => preview.omittedColumns.includes(column)))
@@ -71,6 +74,7 @@ export async function recurlyAccountsFlow(h, owner) {
   const html = await formPreview.text()
   assert.match(html, /Recurly accounts preview/)
   assert.match(html, /CSV columns omitted from customer records/)
+  assert.match(html, /account_first_name, account_last_name stay in the source CSV/)
   assert.match(html.replaceAll('<wbr>', ''), /ar@northstar\.example/)
   assert.match(html, /Orchard Analytics LLC/)
   assert.match(html, /Apply this exact move/)

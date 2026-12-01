@@ -23,8 +23,8 @@ interface KitFile { filename: string; bytes: Uint8Array }
 async function kitFile(input: Input, name: string, optional: boolean): Promise<KitFile | null> {
   if (input.has(`${name}_b64`)) {
     const base64 = input.text(`${name}_b64`, { max: 9_000_000 })
-    insist(/^[A-Za-z0-9+/]*={0,2}$/.test(base64), 'invalid_base64')
-    const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
+    const bytes = Buffer.from(base64, 'base64')
+    insist(bytes.toString('base64') === base64, 'invalid_base64')
     insist(bytes.length > 0 && bytes.length <= FILE_BYTES, 'file_size')
     return { filename: input.text(`${name}_name`, { max: 200 }), bytes }
   }
@@ -41,7 +41,7 @@ export async function readCapture<Name extends string>(input: Input, names: read
   for (const name of names) {
     const file = files[name] = await kitFile(input, name, !required.includes(name))
     if (!file) continue
-    const base64 = btoa(Array.from(file.bytes, byte => String.fromCharCode(byte)).join(''))
+    const base64 = Buffer.from(file.bytes).toString('base64')
     hashes[name] = sha256(file.bytes)
     artifacts.push({ name: file.filename, sha256: hashes[name], size: file.bytes.length, original: { status: 'available', base64 } })
     carry[`${name}_b64`] = base64

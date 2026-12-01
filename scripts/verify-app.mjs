@@ -19,7 +19,10 @@ export async function verificationPlan() {
 
 export function run(command, env = process.env) {
  console.log(`> ${command}`);
- const result = spawnSync('/bin/bash', ['-euo', 'pipefail', '-c', command], { stdio: 'inherit', env });
+ const checkout = command.match(/^NECTAR_TEST_CHECKOUT=1 (.+)$/);
+ const result = checkout
+  ? spawnSync(process.execPath, ['scripts/verify-checkout.mjs', '--archive', checkout[1]], { stdio: 'inherit', env })
+  : spawnSync('/bin/bash', ['-euo', 'pipefail', '-c', command], { stdio: 'inherit', env });
  if (result.error) throw result.error;
  if (result.status !== 0) process.exit(result.status ?? 1);
 }

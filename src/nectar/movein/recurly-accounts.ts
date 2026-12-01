@@ -13,9 +13,10 @@ import { existingCustomerImports } from './target'
 type Account = ReturnType<typeof readRecurlyAccounts>['accounts'][number]['account']
 
 function customerValue(account: Account, externalId: string) {
-  const name = account.account_company_name?.trim()
-    || [account.account_first_name, account.account_last_name].map(value => value?.trim()).filter(Boolean).join(' ')
-    || account.account_code!.trim()
+  const company = account.account_company_name?.trim()
+  const nameFields = ['account_first_name', 'account_last_name'] as const
+  const populatedNames = nameFields.filter(field => account[field]?.trim())
+  const name = company || populatedNames.map(field => account[field]!.trim()).join(' ') || account.account_code!.trim()
   const billingEmail = account.account_email?.trim().toLowerCase() ?? ''
   const address = [account.account_address1, account.account_address2, account.account_city,
     account.account_state, account.account_postal_code, account.account_country].map(value => value?.trim()).filter(Boolean).join(', ')
@@ -31,7 +32,7 @@ function customerValue(account: Account, externalId: string) {
     : name.length > 160 ? 'Customer name is longer than 160 characters.'
     : address.length > 400 ? 'Address is longer than 400 characters.'
     : exemption && exemption !== 'TRUE' && exemption !== 'FALSE' ? 'Tax exemption must be TRUE, FALSE or blank.' : ''
-  return { value, issue, declaredExemption }
+  return { value, issue, declaredExemption, omittedNames: company ? populatedNames : [] }
 }
 
 async function build(env: Bindings, actor: Actor, input: Input) {
@@ -81,6 +82,10 @@ async function build(env: Bindings, actor: Actor, input: Input) {
       continue
     }
     for (const { row } of rest) diagnostic(row, 'warning', 'DUPLICATE_ACCOUNT', 'Duplicate account code and customer fields. This row adds no customer.')
+    for (const { row, omittedNames } of group) {
+      if (omittedNames.length) diagnostic(row, 'warning', 'ACCOUNT_NAMES_OMITTED',
+        `The company name supplies the customer name. ${omittedNames.join(', ')} stay in the source CSV.`)
+    }
     duplicates += rest.length
     if (!first.value.billingEmail) diagnostic(first.row, 'warning', 'NO_BILLING_EMAIL', 'Add a billing email before sending invoices.')
     if (first.declaredExemption) diagnostic(first.row, 'warning', 'TAX_EXEMPT', 'Recurly marks this account tax exempt. Verify the certificate and record its reference in Nectar before billing.')

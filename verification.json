@@ -45,6 +45,7 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/processor-events-browser.mjs",
+        "node tests/nectar/processor-events.mjs --payout-account-scope",
         "node tests/nectar/processor-events-browser.mjs cash",
         "node tests/nectar/processor-events-browser.mjs imported",
         "node tests/nectar/invoice-void-browser.mjs",
@@ -328,8 +329,7 @@
       "browser": false,
       "hosted": false,
       "commands": [
-        "node tests/nectar/feature-journey.mjs close-tieout closeTieoutFlow",
-        "node tests/nectar/processor-events.mjs"
+        "node tests/nectar/feature-journey.mjs close-tieout closeTieoutFlow"
       ]
     },
     {

@@ -6,8 +6,8 @@ const seconds = iso => Date.parse(iso) / 1000
 
 function capture() {
   const ref = 'cedar-subscription'
-  const customer = { id: 'cedar-customer', company: 'Cedar Imports', email: 'billing@cedar.example.test',
-    billing_address: { line3: 'Building C' }, metadata: { private_note: 'Cedar private original value' } }
+  const customer = { id: 'cedar-customer', company: 'Cedar Imports', first_name: 'Cedar Contact', email: 'account@cedar.example.test',
+    billing_address: { line3: 'Building C', email: 'billing@cedar.example.test' }, metadata: { private_note: 'Cedar private original value' } }
   const price = { item_type: 'plan', pricing_model: 'flat_fee', price: 12345, currency_code: 'USD', period_unit: 'month', period: 1 }
   const subscription = {
     id: ref, customer_id: customer.id, currency_code: 'USD', status: 'active',
@@ -76,13 +76,16 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.match(review, /Manifest count/)
   assert.match(review, /Records to move/)
   assert.match(review, /only USD item prices billed every month are supported/)
-  assert.match(review, /source field\(s\) are retained in the original file only/)
+  assert.match(review, /Source fields retained in the original file only: metadata, first_name, email/)
+  assert.match(review, /line_items\[\]\.description/)
   assert.doesNotMatch(review, /Cedar private original value/)
   const fingerprint = review.match(/name="fingerprint" value="([a-f0-9]{64})"/)?.[1]
   assert.ok(fingerprint, 'the page carries the reviewed fingerprint into apply')
 
   const partial = file('customers.json', JSON.stringify({ ...source.customers, next_offset: 'next-page' }), 'application/json')
   assert.equal((await api('import.preview', { ...upload, customers: partial }, 400)).error, 'capture_incomplete')
+  const { customers: _, ...withoutCustomers } = upload
+  assert.equal((await api('import.preview', { ...withoutCustomers, customers_b64: 'a', customers_name: 'customers.json' }, 400)).error, 'invalid_base64')
   const malformed = Buffer.concat([Buffer.from('{"list":[],"extra":"'), Buffer.from([255]), Buffer.from('"}')])
   const badEncoding = file('customers.json', malformed, 'application/json')
   assert.equal((await api('import.preview', { ...upload, customers: badEncoding }, 400)).error, 'invalid_json_file')
@@ -93,6 +96,11 @@ export async function chargebeeMoveFlow(h, owner) {
   wrongCustomer.subscriptions.list[0].subscription.customer_id = 'another-customer'
   const wrongPreview = await api('import.preview', { source: 'chargebee', ...captureFiles(wrongCustomer) })
   assert.equal(wrongPreview.create.invoice, 0, 'an invoice cannot link to a different customer’s subscription')
+  const invalidEmail = structuredClone(source)
+  invalidEmail.customers.list[0].customer.billing_address.email = 'invalid-email'
+  const invalidPreview = await api('import.preview', { source: 'chargebee', ...captureFiles(invalidEmail) })
+  assert.equal(invalidPreview.create.customer, 0)
+  assert.ok(invalidPreview.rejected.some(row => row.reason === 'invalid billing email'))
   const preview = await api('import.preview', upload)
   assert.equal(preview.source, 'chargebee')
   assert.equal(preview.fingerprint, fingerprint)
@@ -142,6 +150,7 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal(catalog.prices.length, 2)
   const view = await api(`customers/${customer.id}`)
   assert.equal(view.address, 'Building C')
+  assert.equal(view.billing_email, 'billing@cedar.example.test')
   assert.equal(view.subscriptions.length, 1)
   const [subscription] = view.subscriptions
   assert.equal(subscription.billing_mode, 'shadow')

@@ -61,6 +61,9 @@ local shard on a built checkout with
 `SEED_VERIFY_SHARD=NAME node scripts/verify-app.mjs`. The scheduled test budget
 covers the push and nightly tiers.
 
+Verify gives each archive command marked `NECTAR_TEST_CHECKOUT=1` a fresh
+disposable checkout, so successive export and restore journeys start empty.
+
 ## Push evidence and integration trees
 
 The planner uses the current numeric workflow ID, workflow name, repository ID,

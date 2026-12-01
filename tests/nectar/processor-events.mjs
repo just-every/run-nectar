@@ -323,8 +323,10 @@ async function payoutAccountScopeFlow() {
  }finally{await h.close()}
 }
 if(process.argv[1]===new URL(import.meta.url).pathname){
- const {h,owner,edge}=await processorSetup()
- try{await processorEventFlow(h,owner,edge);console.log('Processor events: signed intake, out-of-order refund and recovery, exactly-once cash, fees, reports, CSV and authorized failure alerts passed')}finally{await h.close()}
+ if(process.argv[2]!=='--payout-account-scope'){
+  const {h,owner,edge}=await processorSetup()
+  try{await processorEventFlow(h,owner,edge);console.log('Processor events: signed intake, out-of-order refund and recovery, exactly-once cash, fees, reports, CSV and authorized failure alerts passed')}finally{await h.close()}
+ }
  await payoutAccountScopeFlow()
  console.log('Processor payouts: same-reference accounts remain distinct across the billing timezone month boundary')
 }

@@ -41,12 +41,21 @@ const projected = {
   line: ['id', 'entity_id', 'entity_type', 'subscription_id', 'quantity', 'unit_amount', 'amount', 'date_from', 'date_to', 'discount_amount', 'is_prorated'],
 } as const
 
-function originalOnly(row: Row, kind: keyof typeof projected): number {
-  const unused = Object.keys(row).filter(key => !(projected[kind] as readonly string[]).includes(key)).length
-  if (kind === 'customer' && object(row.billing_address)) return unused + originalOnly(row.billing_address, 'address')
-  if (kind === 'subscription' && Array.isArray(row.subscription_items)) return unused + row.subscription_items.filter(object).reduce((sum, item) => sum + originalOnly(item, 'item'), 0)
-  if (kind === 'invoice' && Array.isArray(row.line_items)) return unused + row.line_items.filter(object).reduce((sum, line) => sum + originalOnly(line, 'line'), 0)
-  return unused
+function originalOnlyFields(row: Row, kind: keyof typeof projected, prefix = ''): string[] {
+  const fields = Object.keys(row).filter(key => !(projected[kind] as readonly string[]).includes(key))
+  if (kind === 'customer') {
+    if (text(row.company)) fields.push(...['first_name', 'last_name'].filter(key => text(row[key])))
+    if (text(row.billing_address?.email) && text(row.email)) fields.push('email')
+    if (object(row.billing_address)) fields.push(...originalOnlyFields(row.billing_address, 'address', 'billing_address.'))
+  }
+  if (kind === 'item_price' && text(row.external_name) && text(row.name)) fields.push('name')
+  if (kind === 'subscription' && Array.isArray(row.subscription_items)) {
+    fields.push(...row.subscription_items.filter(object).flatMap(item => originalOnlyFields(item, 'item', 'subscription_items[].')))
+  }
+  if (kind === 'invoice' && Array.isArray(row.line_items)) {
+    fields.push(...row.line_items.filter(object).flatMap(line => originalOnlyFields(line, 'line', 'line_items[].')))
+  }
+  return [...new Set(fields)].map(field => prefix + field)
 }
 
 function invoiceLines(invoice: Row, prices: Map<string, Row>, zone: string, site: string) {
@@ -132,17 +141,18 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       const note = (reason: string) => attention.push({ location, reason })
       const id = targetId(source.kind, o.id)
       const external = externalId(o.id)
-      const retained = originalOnly(o, source.kind as keyof typeof projected)
-      if (retained) note(`${retained} source field(s) are retained in the original file only.`)
+      const retained = originalOnlyFields(o, source.kind as keyof typeof projected)
+      if (retained.length) note(`Source fields retained in the original file only: ${retained.join(', ')}.`)
       if (source.kind === 'customer') {
         if (o.deleted) return reject('deleted in Chargebee')
         const existing = customers.get(external)
         if (existing && existing.id !== id) return reject('the Chargebee customer ID conflicts with an existing Nectar customer')
-        if (!existing) create.customer++
-        mappedCustomers.set(o.id, id)
         const name = text(o.company) || [text(o.first_name), text(o.last_name)].filter(Boolean).join(' ') || o.id
         const address = o.billing_address
         const email = (text(address?.email) || text(o.email)).toLowerCase()
+        if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return reject('invalid billing email')
+        if (!existing) create.customer++
+        mappedCustomers.set(o.id, id)
         const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
         if (!email) note('no billing email was captured')
         if (name.length > 160 || addressText.length > 400) note('the name or address exceeds Nectar’s limit. The full value is in the original file.')
