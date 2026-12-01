@@ -28,7 +28,7 @@ export async function proposalsPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await proposals(env, actor)
   const ramps = can(actor, 'propose') ? await rampCatchUpCases(env, actor) : []
   const zone = (await business(env))!.timezone
-  return page('Proposals', actor, h`<h1>Proposals</h1><p class="hint">Work prepared by an agent or a colleague. Nectar recomputes every amount itself; nothing changes until a person approves, and a proposal whose records moved since it was prepared cannot be approved.</p>
+  return page('Proposals', actor, h`<h1>Proposals</h1><p><a href="/app/orbit-drafts">Orbit subscription drafts</a></p><p class="hint">Work prepared by an agent or a colleague. Nectar recomputes every amount itself; nothing changes until a person approves, and a proposal whose records moved since it was prepared cannot be approved.</p>
     ${ramps.length ? h`<section class="card"><h2>Open missed-ramp cases</h2>${table(['Customer', 'Signed step', ''], ramps.map(c => [
       h`<a href="/app/subscriptions/${c.evidence.subscription}">${c.name}</a>`, formatDate(c.evidence.effectiveDate),
       form('proposal.create', '/app/proposals/{id}', h`${hidden('kind', 'amendment')}${hidden('title', 'Pricing ramp catch-up for ' + c.name)}${hidden('assurance_case', c.id)}${hidden('payload', JSON.stringify({ ramp_catchup: true }))}`, 'Prepare catch-up', { secondary: true }),

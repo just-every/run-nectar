@@ -996,6 +996,24 @@
       "name": "core-0160_pantry_tax_mapping.sql",
       "sha256": "178b8cbef4bb125033e8e40bb79f1aadc4e91c3975087ac1a297da92ddcd793f",
       "sql": "ALTER TABLE nc_pantry_mapping ADD COLUMN tax_code_id TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0161_orbit_drafts.sql",
+      "sha256": "3ffd77f5abc7b00845f807116de21322ed39fa440b54df115fab587ab353a7dd",
+      "sql": "CREATE TABLE nc_orbit_price_mappings (\n  product_code TEXT PRIMARY KEY,\n  won_stage TEXT NOT NULL,\n  price_id TEXT NOT NULL REFERENCES nc_prices(id)\n);\n\nCREATE TABLE nc_orbit_drafts (\n  id TEXT PRIMARY KEY,\n  deal_key TEXT NOT NULL UNIQUE,\n  deal_ref TEXT NOT NULL,\n  won_stage TEXT NOT NULL,\n  payload_hash TEXT NOT NULL,\n  customer_id TEXT NOT NULL REFERENCES nc_customers(id),\n  price_id TEXT NOT NULL REFERENCES nc_prices(id),\n  quantity INTEGER NOT NULL,\n  term_months INTEGER NOT NULL,\n  start_date TEXT NOT NULL,\n  created_at INTEGER NOT NULL,\n  subscription_id TEXT UNIQUE REFERENCES nc_subscriptions(id),\n  approved_terms_json TEXT,\n  approved_by TEXT,\n  approved_at INTEGER\n);\n\nCREATE INDEX nc_orbit_drafts_customer ON nc_orbit_drafts(customer_id);\n\nCREATE TRIGGER nc_privacy_generation_nc_orbit_drafts_insert AFTER INSERT ON nc_orbit_drafts\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_orbit_drafts_update AFTER UPDATE ON nc_orbit_drafts\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_privacy_generation_nc_orbit_drafts_delete AFTER DELETE ON nc_orbit_drafts\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0162_orbit_draft_evidence.sql",
+      "sha256": "e7d0a33f1cccb321d3cf1ec3793be5af3ccae1a2b8b437c6653b58661b70e80d",
+      "sql": "-- Existing drafts keep their source evidence in the intake audit, and existing\n-- approvals have no recorded fingerprint. Preserve both on upgrade.\nALTER TABLE nc_orbit_drafts ADD COLUMN product_code TEXT;\nALTER TABLE nc_orbit_drafts ADD COLUMN customer_external_id TEXT;\nALTER TABLE nc_orbit_drafts ADD COLUMN approved_fingerprint TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0163_orbit_key_authority.sql",
+      "sha256": "713073bba1fd3b6a1d8503151454ef93d0a7019298a629ef656d9759cb2fbdd9",
+      "sql": "-- Live Orbit intake authorization belongs to this installation. Archives\n-- carry agent credential history but exclude this authority.\nCREATE TABLE nc_orbit_key_authority (\n  key_id TEXT PRIMARY KEY REFERENCES nc_agent_keys(id)\n);\n\nINSERT INTO nc_orbit_key_authority(key_id)\nSELECT id FROM nc_agent_keys WHERE scopes='orbit' AND revoked_at IS NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

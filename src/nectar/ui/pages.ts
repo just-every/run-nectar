@@ -1,4 +1,5 @@
 import { pantrySyncPage } from './pantry'
+import { orbitDraftPage, orbitDraftsPage } from './orbit-drafts'
 import { closeTieoutPage } from './close-tieout'
 import { testModePage, testCustomerPage } from './test-mode'
 import { moveInvestigationsPage } from './move-investigations'
@@ -122,6 +123,8 @@ export const pages: Record<string, Page> = {
   invoice: (env, actor, _r, url, id) => invoicePage(env, actor, id, url),
   receivables: (env, actor, _r, url) => receivablesPage(env, actor, url),
   noticeFile: (env, actor, _r, _url, id) => exportReminder(env, actor, id),
+  orbitDrafts: (env, actor, _r, url) => orbitDraftsPage(env, actor, url),
+  orbitDraft: (env, actor, _r, url, id) => orbitDraftPage(env, actor, id, url),
   proposals: (env, actor, _r, url) => proposalsPage(env, actor, url),
   proposal: (env, actor, _r, url, id) => proposalPage(env, actor, id, url),
   import: (env, actor, _r, url) => importPage(env, actor, url),

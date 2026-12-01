@@ -300,6 +300,22 @@
   },
   "local": [
     {
+      "name": "pantry-sync",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs --clause pantry-sync pantrySyncFlow"
+      ]
+    },
+    {
+      "name": "orbit-drafts",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/orbit-drafts.mjs"
+      ]
+    },
+    {
       "name": "chargebee-customers",
       "browser": false,
       "hosted": false,

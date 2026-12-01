@@ -8,10 +8,58 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: every read below, `answer.read`, `answer.propose` and `proposal.create`.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose` and `proposal.create`.
   - `usage`: `usage.submit` and `usage.control` only.
+  - `orbit`: `orbit.deal.receive` only. The owner issues this scope on its own.
 
   A credential never approves, finalises, issues a credit, edits a record or manages access; those calls answer `403`. A revoked key answers `401`.
+
+## Orbit subscription drafts
+
+1. In Nectar, open **Proposals → Orbit subscription drafts**. As owner, map each
+   quote product code and its won stage to a monthly catalog price. Use one line
+   item per quote, an active simple flat or per-seat price billed in arrears,
+   and an existing Nectar customer in the same currency.
+2. In **Access**, issue a credential with only the `orbit` scope. Store it as
+   an authorization secret in the company’s workflow runner. After restoring
+   Nectar from an archive, issue a new credential and update the runner.
+3. Set up a workflow using one self-hosted Orbit workspace as the deal source
+   for this Nectar installation. Deal IDs must be unique within the source.
+   For example, use [Crank’s Orbit connector](https://run-crank.com/contract) to
+   poll scoped deal snapshots, filter for the configured won stage, and send an
+   HTTP POST to `/api/nectar/orbit.deal.receive` with the bearer credential. Map the
+   stable Orbit deal ID and stage, the quoted product code, the Nectar customer’s
+   exact external ID, and the quoted quantity, term and start date into this body.
+   If Orbit keeps the quote separately, look up those terms before sending.
+
+```json
+{
+  "deal_id": "orbit-deal-42",
+  "stage": "closed-won",
+  "product_code": "team-seats",
+  "customer_external_id": "ACME",
+  "quantity": 8,
+  "term_months": 12,
+  "start_date": "2027-01-01"
+}
+```
+
+Use a quantity of 1 for flat prices. Terms are 1, 12, 24 or 36 months. Nectar
+returns `{ "id": "...", "replayed": false }` on the first accepted delivery,
+the same ID with `replayed: true` on a matching replay, and `{ "ignored": true }`
+for a stage outside the mapping. A changed quote for a retained deal returns
+`409 orbit_deal_changed`. The saved quote and price version stay visible for
+finance review. Set the workflow’s starting point to the deals you intend to
+hand off, since a poll can include deals that have already reached the won stage.
+
+Finance reviews the draft in Nectar, confirms or edits the quantity, term and
+start date, and approves it there. The detail shows the customer and its current
+billing entity. Approval creates the subscription in one write. The normal
+bill run rates service from the approved start date using the mapped price.
+Signed-in full-read members can read `orbit-drafts` and `orbit-drafts/ID` under
+`/api/nectar/`. API approvers pass the detail's `review_fingerprint` along with
+the confirmed terms. If the customer or billing entity changes, fetch the
+detail again and review it before retrying approval.
 
 ## Reads (GET)
 
@@ -46,6 +94,9 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `charge.add` | owner, finance | `customer`, optional `subscription`, `effective_date`; either `price` and optional decimal `quantity`, or custom `amount`, `description`, `taxable` |
 | `invoice.manual` | owner, finance | `customer`, `charges[]` (1–20 unbilled charge ids), `service_date`; returns a standalone draft for normal approval and issue |
 | `subscription.addon` | a person with approval | `subscription`, `price`, seat `quantity`, `effective_date`; attaches an immutable catalogue price with recurring proration |
+| `orbit.mapping.save` | owner | `product_code`, `won_stage`, `price` |
+| `orbit.deal.receive` | `orbit` credential | `deal_id`, `stage`, `product_code`, `customer_external_id`, `quantity`, `term_months`, `start_date` |
+| `orbit.draft.approve` | a person with approval | `draft`, `review_fingerprint` from the draft detail, approved `quantity`, `term_months`, and `start_date` |
 | `subscription.create` | owner, finance | `customer`, `start_date`, `anchor_day`, `trial_end`, `price[]`, `quantity[]`, optional `exception_*`, optional `trial_payment` (`card` or `none`, with `trial_end`) and `promotion_code` (redeemed in the same transaction) |
 | `coupon.create` | a person with approval | `name`, `kind` (`percent` or `amount`), `value`, `duration` (`once`, `repeating` with `months`, `forever`), optional `products[]`; amount coupons apply once per eligible invoice, capped at covered positive charges, and support product restrictions and repeating and forever duration |
 | `promotion.create` | a person with approval | `code`, `coupon`, optional `max_redemptions`, `expires_on`, `first_time_only` |

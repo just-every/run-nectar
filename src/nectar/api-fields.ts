@@ -830,6 +830,27 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "proposals": "has",
     "webhook_failure": "has"
   },
+  "orbit.deal.receive": {
+    "customer_external_id": "text",
+    "deal_id": "text",
+    "product_code": "text",
+    "quantity": "integer",
+    "stage": "text",
+    "start_date": "text",
+    "term_months": "integer"
+  },
+  "orbit.draft.approve": {
+    "draft": "text",
+    "quantity": "integer",
+    "review_fingerprint": "text",
+    "start_date": "text",
+    "term_months": "integer"
+  },
+  "orbit.mapping.save": {
+    "price": "text",
+    "product_code": "text",
+    "won_stage": "text"
+  },
   "pantry.configure": {
     "bank_account": "text",
     "income_account": "text",
