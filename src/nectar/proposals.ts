@@ -2,7 +2,8 @@ import { planInvoiceRefundCorrection, checkedRefundCorrection } from './invoice-
 import { executeRefundCorrection } from './invoice-refunds'
 import { accountContactHold } from './cadence-holds'
 import { collectionDiagnosis, collectionProposerGuards } from './collection-diagnosis'
-import { assuranceProposal, assuranceProposalGuards } from './assurance'
+import { assuranceProposal, assuranceProposalGuards, rampCatchUpPlan } from './assurance'
+import { rampCatchUpCharge } from './one-time-charges'
 import { amendmentPlan, correctionPlan } from './draft-correction-plan'
 import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
@@ -57,6 +58,7 @@ export async function collectionPlan(env: Bindings, payload: Row) {
 }
 
 async function plan(env: Bindings, kind: Kind, payload: Row, saved = false):Promise<{normalized:Row;impact:any;basis:Row}> {
+  if (kind === 'amendment' && payload.ramp_catchup === true) return await rampCatchUpPlan(env, payload.case)
   const business = await requireBusiness(env)
   if (kind === 'amendment' && payload.invoice_refund === true) return planInvoiceRefundCorrection(env,payload)
   if (kind === 'amendment' && payload.invoice_credit === true) return await planInvoiceCredit(env,business,payload,saved)
@@ -87,9 +89,11 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
   const title = input.text('title', { max: 200 })
   const payload = input.json('payload') as Row
   insist(payload && typeof payload === 'object' && !Array.isArray(payload), 'invalid_payload')
+  const rampCatchUp = payload.ramp_catchup === true
+  if (rampCatchUp) insist(kind === 'amendment' && Object.keys(payload).length === 1, 'invalid_ramp_catchup_payload')
   const evidence = (input.has('evidence') ? input.json('evidence') : {}) as Row
   insist(evidence && typeof evidence === 'object' && !Array.isArray(evidence), 'invalid_evidence')
-  if (kind === 'amendment' && payload.setup !== true && payload.invoice_credit !== true && payload.invoice_refund !== true) {
+  if (kind === 'amendment' && !rampCatchUp && payload.setup !== true && payload.invoice_credit !== true && payload.invoice_refund !== true) {
     const clauses = Array.isArray(evidence.clauses) ? evidence.clauses.filter((c: Row) => typeof c?.quote === 'string' && c.quote.trim()) : []
     insist(clauses.length, 'quoted_clause_required')
   }
@@ -102,7 +106,7 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
   insist(!Object.hasOwn(evidence,'assurance'),'assurance_evidence_reserved')
   const assurance=await assuranceProposal(env,actor,input,kind,payload)
   if(assurance)evidence.assurance=assurance
-  const prepared = await plan(env, kind, payload)
+  const prepared = await plan(env, kind, rampCatchUp ? { ...payload, case: assurance!.case } : payload)
   if(kind==='amendment'&&payload.setup===true&&payload.revises){
     requireMember(actor,'records')
     const previous=await one(env,"SELECT * FROM nc_proposals WHERE id=? AND status='pending'",String(payload.revises))
@@ -136,7 +140,9 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
 
 export async function proposals(env: Bindings, actor: Actor) {
   requireCapability(actor, 'read')
-  return await all(env, 'SELECT id, kind, json_extract(payload_json, \'$.invoice_credit\') AS invoice_credit,json_extract(payload_json, \'$.invoice_refund\') AS invoice_refund,title, status, created_by, created_by_kind, created_at, decided_by, decided_at FROM nc_proposals ORDER BY status = \'pending\' DESC, created_at DESC LIMIT 200')
+  return await all(env, `SELECT id,kind,json_extract(payload_json,'$.invoice_credit') AS invoice_credit,json_extract(payload_json,'$.invoice_refund') AS invoice_refund,
+    json_extract(payload_json,'$.ramp_catchup') AS ramp_catchup,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
+    FROM nc_proposals ORDER BY status='pending' DESC,created_at DESC LIMIT 200`)
 }
 
 export async function proposalDetail(env: Bindings, actor: Actor, id: string): Promise<Row> {
@@ -148,8 +154,9 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   if (row.status === 'pending') {
     try { if (row.kind === 'collection') await collectionProposerGuards(env, row); stale = canonical(await currentBasis(env, row.kind, payload)) !== canonical(parseJson(row.basis_json, {})) } catch { stale = true }
   }
-  if(row.status==='pending' && parseJson<Row>(row.evidence_json,{}).assurance?.moveBasis) {
-    try { await assuranceProposalGuards(env,parseJson<Row>(row.evidence_json,{}).assurance) } catch { stale=true }
+  const assurance = parseJson<Row>(row.evidence_json, {}).assurance
+  if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
+    try { await assuranceProposalGuards(env, assurance) } catch { stale = true }
   }
   const changesPrice = payload.setup === true || row.kind === 'price_change' || (row.kind === 'amendment' && payload.kind === 'price_override')
   const needsPreparation = changesPrice && row.created_by_kind === 'member' && !row.prepared_by_id
@@ -192,6 +199,22 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     return {...result,refund:result.id,id:row.id,status:'approved'}
   }
   const simulationSeq = payload.simulation === true || payload.setup === true || payload.invoice_credit === true || row.kind === 'usage_correction' || row.kind === 'amendment' || row.kind === 'collection' ? (await one(env,'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq : null
+  if (row.kind === 'amendment' && payload.ramp_catchup === true) {
+    const prepared = await rampCatchUpPlan(env, payload.case).catch(() => null)
+    insist(prepared && canonical(prepared.basis) === canonical(parseJson(row.basis_json, {})), 'proposal_stale', 409)
+    const link = parseJson<Row>(row.evidence_json, {}).assurance
+    insist(link?.case === payload.case, 'proposal_stale', 409)
+    const charge = rampCatchUpCharge(env, actor, row.id, prepared.source, link, prepared.impact.rampCatchUp)
+    const result = { charge: charge.id }
+    await commit(env, [
+      ...await assuranceProposalGuards(env, link),
+      guard(env, 'proposal_stale', '(SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?', simulationSeq),
+      guard(env, 'proposal_approver_unavailable', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND role IN ('owner','finance') AND status='active')", actor.id),
+      charge.statement, ...draftCorrectionMailStatements(env, row, prepared.normalized), ...close(result),
+    ], { actor: by, action: 'proposal.approve', subject: row.id, detail: { kind: 'ramp_catchup', note, assuranceCase: link.case, charge: charge.id, amountCents: prepared.impact.rampCatchUp.amountCents, currency: prepared.impact.rampCatchUp.currency } })
+    await deliverDraftCorrectionMail(env, row.id)
+    return { id: row.id, status: 'approved', ...result }
+  }
   if ((payload.setup === true || row.kind === 'price_change' || (row.kind === 'amendment' && payload.kind === 'price_override')) && row.created_by_kind === 'member') {
     insist(row.prepared_by_id, 'price_proposal_needs_preparation', 409)
     insist(row.prepared_by_id !== actor.id, 'second_approver_required', 409)

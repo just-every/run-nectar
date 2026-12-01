@@ -18,7 +18,8 @@ import { billingCurrency, assertSameCurrency, customerCurrencyGuard } from './cu
 export async function manualCalculation(env: Bindings, b: Business, customerId: string, ids: string[], date: string) {
   const customer = await one(env, 'SELECT * FROM nc_customers WHERE id=?', customerId)
   insist(customer, 'customer_not_found', 404)
-  const rows = await all(env, `SELECT * FROM nc_charges WHERE customer_id=? AND invoice_id IS NULL AND id IN (${ids.map(() => '?').join(',')}) ORDER BY effective_date,id`, customerId, ...ids)
+  const rows = await all(env, `SELECT * FROM nc_charges WHERE customer_id=? AND invoice_id IS NULL
+    AND json_extract(pricing_evidence_json,'$.rampCatchUpProposal') IS NULL AND id IN (${ids.map(() => '?').join(',')}) ORDER BY effective_date,id`, customerId, ...ids)
   for (const row of rows) assertSameCurrency(customer.currency, row.currency)
   insist(rows.length === ids.length, 'charges_already_billed_or_missing', 409)
   insist(rows.every(row => row.effective_date <= date), 'charge_in_future')

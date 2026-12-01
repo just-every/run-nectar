@@ -31,6 +31,16 @@ export async function portalCorrectionsData(env: Bindings, session: CustomerSess
     FROM nc_draft_correction_mail m JOIN nc_proposals p ON p.id=m.proposal_id JOIN nc_customers c ON c.id=m.customer_id
     WHERE m.customer_id=? AND c.erased_at IS NULL AND p.status='approved'${filter} ORDER BY m.created_at,p.id`, ...args)) {
     const payload = parseJson<Row>(row.payload_json, {}), impact = parseJson<any>(row.impact_json, {})
+    if (payload.ramp_catchup === true) {
+      const charge = impact.rampCatchUp
+      if (subscriptions.has(charge.subscription)) corrections.push({
+        id: row.id, kind: 'ramp_catchup', periods: [],
+        charge: { amountCents: charge.amountCents, currency: charge.currency, taxable: charge.taxable },
+        message: { subject: row.subject, body: row.body, status: row.status },
+        citations: [{ source: `/portal/corrections/${encodeURIComponent(row.id)}`, recordPath: '/corrections/0/charge' }],
+      })
+      continue
+    }
     const affected: Row[] = row.kind === 'amendment'
       ? impact.map((entry: Row) => ({ ...entry, subscription: payload.subscription })) : impact.invoices
     const periods = affected.filter(entry => subscriptions.has(entry.subscription)).map(entry => ({

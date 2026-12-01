@@ -3,10 +3,16 @@ import { MOVE_KIND, moveInvestigationEvidence } from './movein/investigations'
 // steps versus issued invoices. A scan owns only case records. Financial fixes keep their existing approvals.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireMember, type Actor } from './actor'
-import { all, canonical, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
+import { subscriptionCalendar } from './billing-plan'
+import { all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { cents } from './decimal'
-import { isMonth } from './dates'
+import { addDays, isMonth } from './dates'
+import { assertSameCurrency, billingCurrency } from './currency'
+import { rampCorrectionNotice } from './draft-correction-mail'
+import { customerText } from './locale'
 import type { Input } from './input'
+import { activeSegments } from './lifecycle-math'
+import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { controlTotals } from './reconciliation'
 import { RAMP_KIND, rampEvidence } from './assurance-ramps'
 import { TRUEUP_KIND, trueUpEvidence } from './assurance-commitments'
@@ -80,6 +86,17 @@ export async function assuranceCase(env: Bindings, actor: Actor, id: string): Pr
   insist(row,'assurance_case_not_found',404)
   const live = row.kind===MOVE_KIND ? await current(env,actor,row).catch(()=>null) : null
   return {...project(row),...(row.kind===MOVE_KIND?{stale:!live||live.basis!==row.basis_hash,currentEvidence:live}:{}),observations:(await all(env,'SELECT * FROM nc_assurance_observations WHERE case_id=? ORDER BY created_at,id',id)).map(project)}
+}
+
+export async function rampCatchUpCases(env: Bindings, actor: Actor) {
+  investigator(actor)
+  const rows = await all(env, `SELECT a.id,a.evidence_json,c.name,c.currency FROM nc_assurance_cases a
+    JOIN nc_customers c ON c.id=a.customer_id
+    WHERE a.kind=? AND a.status='open' AND c.status='active' AND c.erased_at IS NULL
+      AND json_extract(a.evidence_json,'$.differenceCents') > (SELECT COALESCE(SUM(amount_cents),0) FROM nc_charges
+        WHERE invoice_id IS NULL AND json_extract(pricing_evidence_json,'$.assuranceCase')=a.source_id)
+    ORDER BY a.checked_at DESC,a.id`, RAMP_KIND)
+  return rows.map(project)
 }
 
 export async function scanAssurance(env: Bindings, actor: Actor, input: Input) {
@@ -176,8 +193,9 @@ export async function recheckAssurance(env: Bindings, actor: Actor, input: Input
 
 // Bind a proposed financial fix to the current investigation and its assignee.
 // Source-control cases accept ordinary amendment proposals; an over-billed seat case accepts an
-// invoice credit against one of its own invoices. Catch-up charges bind through assuranceCharge.
+// invoice credit against one of its own invoices or a catch-up on its own subscription.
 export async function assuranceProposal(env: Bindings, actor: Actor, input: Input, kind: string, payload: Row) {
+  if (payload.ramp_catchup === true) insist(input.has('assurance_case'), 'assurance_case_required')
   if (!input.has('assurance_case')) return null
   investigator(actor)
   const row=await assuranceCase(env,actor,input.text('assurance_case',{max:100}))
@@ -196,6 +214,9 @@ export async function assuranceProposal(env: Bindings, actor: Actor, input: Inpu
     return {case:row.id,owner:row.owner_id,proposer:actor.id,kind:actor.kind,moveBasis:proof.basis}
   }
   if(row.kind===RAMP_KIND) {
+    if (kind === 'amendment' && payload.ramp_catchup === true) {
+      return {case:row.id,owner:row.owner_id,proposer:actor.id,kind:actor.kind}
+    }
     insist(kind==='amendment' && payload.invoice_credit===true,'assurance_fix_kind_unsupported',409)
     const proof=await current(env,actor,row)
     const limit=proof.direction==='over_billed' && proof.billed.some((b:Row)=>b.invoice===payload.invoice) ? -proof.differenceCents : 0
@@ -209,19 +230,101 @@ export async function assuranceProposal(env: Bindings, actor: Actor, input: Inpu
   return {case:row.id,owner:row.owner_id,proposer:actor.id,kind:actor.kind}
 }
 
+const pendingRampCents = async (env: Bindings, source: string) =>
+  (await one(env, "SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_charges WHERE invoice_id IS NULL AND json_extract(pricing_evidence_json,'$.assuranceCase')=?", source))!.cents as number
+
+/** An open case is a reference, never the authority for an amount. Read the current issued evidence. */
+export async function rampCatchUpPlan(env: Bindings, id: string) {
+  const row = await one(env, "SELECT * FROM nc_assurance_cases WHERE id=? AND kind=? AND status='open'", id, RAMP_KIND)
+  insist(row, 'assurance_fix_kind_unsupported', 409)
+  const ramps = await rampEvidence(env, row.customer_id)
+  const proof = ramps.find(entry => entry.source === row.source_id)
+  insist(proof?.direction === 'under_billed', 'assurance_fix_source_mismatch', 409)
+  const billed = proof.billed as Row[]
+  const affected = billed.filter(line => line.billedCents !== line.expectedCents)
+  // A gross ramp difference is only an exact charge when its issued lines can
+  // be attributed to one step and no other term changes the historical difference.
+  const affectedLines = new Set(affected.map(line => line.line))
+  const ambiguous = billed.some(line => line.approximateSplit) || ramps.some(other => other.source !== proof.source && other.item === proof.item &&
+    (other.billed.some((line: Row) => affectedLines.has(line.line)) ||
+      (other.effectiveDate < (proof.windowEnd ?? '9999-12-31') && proof.effectiveDate < (other.windowEnd ?? '9999-12-31'))))
+  const unsupported = await one(env, `WITH affected_lines AS (SELECT value FROM json_each(?)),
+    affected_invoices AS (SELECT value FROM json_each(?)),
+    commitment_windows AS (SELECT json_extract(w.value,'$.from') AS start, json_extract(w.value,'$.to') AS end
+      FROM nc_contracts c, json_each(c.terms_json,'$.commitments') w WHERE c.subscription_id=? AND c.status='approved')
+    SELECT 1 FROM nc_invoice_lines l
+    WHERE (l.id IN affected_lines AND (json_extract(l.evidence_json,'$.item') IS NOT ?
+      OR json_type(l.evidence_json,'$.renewals') IS NOT NULL
+      OR EXISTS(SELECT 1 FROM commitment_windows w WHERE w.start<l.period_end AND w.end>l.period_start)))
+       OR (l.invoice_id IN affected_invoices AND l.kind='discount')
+    UNION ALL SELECT 1 FROM nc_credit_notes WHERE invoice_id IN affected_invoices AND void_replacement_id IS NOT NULL LIMIT 1`,
+    JSON.stringify([...affectedLines]), JSON.stringify(billed.map(line => line.invoice)), proof.subscription, proof.item)
+  insist(affected.length && !ambiguous && !unsupported, 'assurance_ramp_evidence_ambiguous', 409)
+  const pendingCents = await pendingRampCents(env, row.source_id)
+  const amountCents = proof.differenceCents - pendingCents
+  insist(amountCents > 0, 'assurance_fix_already_staged', 409)
+  insist(Number.isSafeInteger(amountCents) && amountCents <= 100_000_000_000, 'invalid_amount')
+  const [customer, subscription, price] = await Promise.all([
+    one(env, "SELECT id,billing_email,language,currency,revision FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL", row.customer_id),
+    one(env, "SELECT * FROM nc_subscriptions WHERE id=? AND customer_id=? AND billing_mode='live'", proof.subscription, row.customer_id),
+    one(env, 'SELECT currency,taxable FROM nc_prices WHERE id=?', proof.signed.price),
+  ])
+  insist(customer && subscription && price, 'assurance_source_unavailable', 409)
+  const currency = billingCurrency(customer.currency)
+  assertSameCurrency(currency, price.currency)
+  // A charge dated to the missed service is available to the next eligible bill run.
+  const lastServiceDay = addDays(affected.reduce((end: string, line: Row) => line.to > end ? line.to : end, proof.effectiveDate), -1)
+  const start = subscription.cutover_start || subscription.start_date
+  const effectiveDate = lastServiceDay < start ? start : lastServiceDay
+  const [{ basis: calendar }, history, lastInvoice] = await Promise.all([
+    subscriptionCalendar(env, subscription), lifecycleHistory(env, subscription.id),
+    one(env, `SELECT MAX(service_end) AS end FROM (
+      SELECT i.period_end AS service_end FROM nc_invoices i
+      WHERE i.subscription_id=?1 AND i.status='issued' AND i.invoice_kind='recurring'
+        AND json_type(i.calculation_json,'$.inputs.billing') IS NULL
+      UNION ALL SELECT l.period_end FROM nc_invoices i JOIN nc_invoice_lines l ON l.invoice_id=i.id
+      WHERE i.subscription_id=?1 AND i.status='issued' AND i.invoice_kind='recurring'
+        AND json_extract(l.evidence_json,'$.calendar.terms.timing')='arrears' AND l.kind IN ('seat','flat','usage','metric_usage')
+    )`, subscription.id),
+  ])
+  const intervals = lifecycleIntervals(history)
+  const nextService = [start, addDays(effectiveDate, 1), lastInvoice?.end].filter(Boolean).sort().at(-1)!
+  const serviceEnd = [calendar.subscription.endDate, calendar.subscription.contractEndDate, '9999-12-31'].filter(Boolean).sort()[0]!
+  insist(calendar.items.some(item => {
+    const from = item.from > nextService ? item.from : nextService
+    const to = item.to && item.to < serviceEnd ? item.to : serviceEnd
+    return calendar.prices[item.priceId].billing?.timing !== 'advance' && from < to && activeSegments(from, to, intervals).length > 0
+  }), 'assurance_no_eligible_invoice', 409)
+  const description = customerText(customer.language, currency).t('correction.ramp.line')
+  const charge = { customer: customer.id, subscription: subscription.id, amountCents, currency, taxable: !!price.taxable, effectiveDate, description }
+  const noticeDrafts = [rampCorrectionNotice(customer, proof, charge)]
+  // Keep existing proposals reviewable when their quote and eligibility still hold.
+  const subscriptionBasis = { id: subscription.id, start_date: subscription.start_date, cutover_start: subscription.cutover_start,
+    end_date: subscription.end_date, revision: subscription.revision }
+  const correctionState = await fingerprint({ proof: proof.basis, pendingCents, customer, subscription: subscriptionBasis, charge, noticeDrafts })
+  return {
+    normalized: { ramp_catchup: true, case: id, customer: customer.id, subscription: subscription.id, noticeDrafts },
+    impact: { rampCatchUp: {
+      ...charge, case: id, netBilledCents: proof.netBilledCents, expectedCents: proof.expectedCents, pendingCents, effectiveStep: proof.effectiveDate,
+    } },
+    basis: { subscription: [subscription.id, subscription.revision], correctionState },
+    source: row.source_id,
+  }
+}
+
 // A member-prepared catch-up charge cites the open under-billed case it corrects. It bills only when a
 // person later approves the invoice that consumes it, and the case stays open until a recheck agrees.
 export async function assuranceCharge(env: Bindings, actor: Actor, input: Input, customer: string, subscription: string | null, amountCents: number) {
   if (!input.has('assurance_case')) return null
+  const seq=await sequence(env)
   const row=await assuranceCase(env,actor,input.text('assurance_case',{max:100}))
   insist(row.status==='open' && row.kind===RAMP_KIND,'assurance_fix_kind_unsupported',409)
   await activeOwner(env,row.owner_id)
   const proof=await current(env,actor,row)
   insist(proof.direction==='under_billed' && row.customer_id===customer && proof.subscription===subscription,'assurance_fix_source_mismatch',409)
-  const pending=await one(env,"SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_charges WHERE invoice_id IS NULL AND json_extract(pricing_evidence_json,'$.assuranceCase')=?",row.source_id)
-  insist(amountCents+pending!.cents<=proof.differenceCents,'assurance_fix_exceeds_difference',409)
+  insist(amountCents+await pendingRampCents(env,row.source_id)<=proof.differenceCents,'assurance_fix_exceeds_difference',409)
   return {evidence:{assuranceCase:row.source_id,assurance:{case:row.id,owner:row.owner_id,proposer:actor.id,kind:actor.kind}},
-    guards:[guard(env,'assurance_case_changed',"EXISTS(SELECT 1 FROM nc_assurance_cases WHERE id=? AND status='open' AND owner_id=?)",row.id,row.owner_id)]}
+    guards:[unchanged(env,seq),ownerGuard(env,row.owner_id),guard(env,'assurance_case_changed',"EXISTS(SELECT 1 FROM nc_assurance_cases WHERE id=? AND status='open' AND owner_id=?)",row.id,row.owner_id)]}
 }
 
 // A person runs an ordinary governed door and names the open case it corrects. The case must still show

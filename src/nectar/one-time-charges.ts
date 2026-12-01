@@ -11,6 +11,38 @@ import type { ChargeIn } from './charge-lines'
 import { assertSameCurrency, billingCurrency, customerCurrencyGuard } from './currency'
 import { assuranceCharge } from './assurance'
 
+interface ChargeRecord {
+  id: string
+  customer: string
+  subscription: string | null
+  priceId: string | null
+  description: string
+  quantity: string
+  unit: string
+  amountCents: number
+  currency: string
+  taxable: boolean
+  effectiveDate: string
+  evidence: Row
+}
+
+function insertCharge(env: Bindings, actor: Actor, charge: ChargeRecord) {
+  return stmt(env, 'INSERT INTO nc_charges (id,customer_id,subscription_id,price_id,description,quantity,unit_amount,amount_cents,currency,taxable,effective_date,pricing_evidence_json,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    charge.id, charge.customer, charge.subscription, charge.priceId, charge.description, charge.quantity, charge.unit,
+    charge.amountCents, charge.currency, charge.taxable ? 1 : 0, charge.effectiveDate, JSON.stringify(charge.evidence), actorLabel(actor), now())
+}
+
+/** Stage the recomputed approved amount in the same transaction as the proposal decision. */
+export function rampCatchUpCharge(env: Bindings, actor: Actor, proposal: string, source: string, link: Row,
+  charge: Pick<ChargeRecord, 'customer' | 'subscription' | 'description' | 'amountCents' | 'currency' | 'taxable' | 'effectiveDate'>) {
+  const id = newId()
+  const evidence = { assuranceCase: source, assurance: link, rampCatchUpProposal: proposal, customAmountCents: charge.amountCents, approval: 'requires invoice approval before issue' }
+  return {
+    id,
+    statement: insertCharge(env, actor, { ...charge, id, priceId: null, quantity: '1.00', unit: plainMoney(charge.amountCents), evidence }),
+  }
+}
+
 export const chargeInput = (r: Row): ChargeIn => ({ id: r.id, description: r.description, quantity: r.quantity, unitAmount: r.unit_amount, amountCents: r.amount_cents, taxable: !!r.taxable, priceId: r.price_id, date: r.effective_date, evidence: parseJson(r.pricing_evidence_json, {}) })
 
 export async function pendingCharges(env: Bindings, subscription: string, before: string) {
@@ -52,7 +84,8 @@ export async function addCharge(env: Bindings, actor: Actor, input: Input) {
   const linked = await assuranceCharge(env, actor, input, customer.id, subscription, amount)
   if (linked) { insist(!priceId, 'assurance_fix_custom_amount_only'); Object.assign(evidence, linked.evidence) }
   const id = newId()
-  await commit(env, [customerCurrencyGuard(env, customer.id, currency),...(linked?.guards ?? []),stmt(env, 'INSERT INTO nc_charges (id,customer_id,subscription_id,price_id,description,quantity,unit_amount,amount_cents,currency,taxable,effective_date,pricing_evidence_json,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, customer.id, subscription, priceId, description, quantity, unit, amount, currency, taxable ? 1 : 0, date, JSON.stringify(evidence), actorLabel(actor), now())],
+  await commit(env, [customerCurrencyGuard(env, customer.id, currency),...(linked?.guards ?? []),
+    insertCharge(env, actor, { id, customer: customer.id, subscription, priceId, description, quantity, unit, amountCents: amount, currency, taxable, effectiveDate: date, evidence })],
     { actor: actorLabel(actor), action: 'charge.add', subject: id, detail: { customer: customer.id, subscription, price: priceId, amount, currency, date } })
   return { id: customer.id, charge: id }
 }

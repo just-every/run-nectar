@@ -25,6 +25,19 @@ interface CustomerImpact { customer: Row; rows: PeriodImpact[]; subscriptions: R
 
 const email = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 const identifier = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,100}$/.test(value)
+
+export function rampCorrectionNotice(customer: Row, proof: Row, charge: { amountCents: number; currency: string; taxable: boolean }): DraftCorrectionNotice {
+  insist(email(customer.billing_email), 'invalid_recipient')
+  const L = customerText(customer.language, charge.currency)
+  const affected = (proof.billed as Row[]).filter(line => line.billedCents !== line.expectedCents)
+  const citations = [...new Map<string, string>(affected.map(line => [line.invoice, line.number]))]
+    .map(([invoice, number]) => ({ source: '/app/invoices/' + invoice, quote: number, fingerprint: proof.basis }))
+  return {
+    customer: customer.id, recipient: customer.billing_email, subject: L.t('correction.ramp.subject'), citations,
+    body: [L.t('correction.ramp.reason', { date: L.day(proof.effectiveDate), invoices: citations.map(cite => cite.quote).join(', ') }),
+      L.t(charge.taxable ? 'correction.ramp.charge_taxable' : 'correction.ramp.charge', { amount: L.money(charge.amountCents) })].join('\n\n'),
+  }
+}
 async function engineTotal(value: EngineTotal) {
   insist(value && ['subtotalCents', 'taxCents', 'totalCents'].every(key => Number.isSafeInteger((value as unknown as Row)[key]))
     && value.subtotalCents + value.taxCents === value.totalCents
