@@ -36,7 +36,7 @@ assert.ok(Number.isInteger(verifyShards)&&verifyShards>0&&verifyShards<=isolated
 assert.ok(Number.isInteger(coreShard)&&coreShard>=0&&coreShard<verifyShards,'invalid NECTAR_VERIFY_CORE_SHARD')
 assert.ok(verifyShard===undefined||/^(0|[1-9][0-9]*)$/.test(verifyShard)&&Number(verifyShard)<verifyShards,'invalid NECTAR_VERIFY_SHARD')
 const ACTIONS = [...(await readFile(new URL('../../src/nectar/actions.ts', import.meta.url), 'utf8')).matchAll(/^  '([\w.]+)':/gm)].map(match => match[1])
-if (!process.argv.includes('--core-only')) {
+if (!process.argv.includes('--core-only') && !process.argv.includes('--audit-only')) {
   for (const [index, { file, name, load }] of isolatedJourneys.entries()) {
     if (verifyShard !== undefined && index % verifyShards !== Number(verifyShard)) continue
     const selectedLoad = name === 'invoiceAutomationFlow'
@@ -536,7 +536,7 @@ try {
     assert.equal((await h.raw('/api/nectar/me')).status, 401)
     assert.equal((await h.raw('/app', { cookie: cookie.owner })).headers.get('location'), `${h.origin}/app/settings`)
     await h.api('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'Mars/Olympus', invoice_prefix: 'RB', payment_terms_days: 30 }, 400)
-    await h.api('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'RB', payment_terms_days: 30, currency: 'EUR' }, 400)
+    await h.api('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'RB', payment_terms_days: 30, currency: 'JPY' }, 400)
     const saved = await h.submit('business.configure', cookie.owner, { legal_name: 'Riverbend Software Inc', timezone: 'America/Los_Angeles', invoice_prefix: 'rb', payment_terms_days: '30', billing_email: 'billing@riverbend.example', address: '1 River Rd, Sacramento, CA' })
     assert.equal(saved.searchParams.get('notice'), 'Saved.')
     const business = await h.api('business', cookie.owner)
@@ -546,6 +546,14 @@ try {
     assert.equal((await h.api('business', cookie.owner)).tax_rate, '8.25')
     assert.match(await h.page('/app/settings', cookie.owner), /Not reviewed/)
   })
+
+  if (process.argv.includes('--audit-only')) {
+    await h.api('tax.review', cookie.owner, { revision: (await h.api('business', cookie.owner)).revision })
+    await auditBillingWrites(h, cookie.owner)
+    await h.close()
+    await runIsolatedJourney('invoice-content.mjs', 'auditAutomatedPolicyWrites', async () => ({ auditAutomatedPolicyWrites }))
+    process.exit(0)
+  }
 
   await check('catalogueSingleApproval', () => catalogueSingleApproval(h, cookie.owner))
 

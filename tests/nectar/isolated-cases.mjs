@@ -1,6 +1,5 @@
 // Explicit modules keep each isolated journey visible to Verify tooling.
 export const isolatedJourneys = [
-  { file: 'transfer-instructions', name: 'transferInstructionsFlow', load: () => import('./transfer-instructions.mjs') },
   { file: 'sdk-typescript', name: 'sdkTypescriptFlow', load: () => import('./sdk-typescript.mjs') },
   { file: 'one-time', name: 'invoiceVoidFlow', load: () => import('./one-time.mjs') },
   { file: 'retry-methods', name: 'retryAuthenticationFlow', load: () => import('./retry-methods.mjs') },

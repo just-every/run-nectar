@@ -13,7 +13,7 @@ if (process.argv[2] === '--browser') {
   "prepaid-refund-browser": prepaidRefundBrowserJourney,
   "portal-prepaid-browser": portalPrepaidBrowserJourney,
   "payment-links-browser": paymentLinksBrowserJourney,
-  "payment-retries-browser": () => import('./payment-retries-browser.mjs'),
+  "payment-retries-browser": async mode => (await import('./payment-retries-browser.mjs')).paymentRetriesBrowserJourney(mode),
   "portal-methods-browser": portalMethodsBrowserJourney,
  }
  const run=journeys[process.argv[3]]
@@ -68,13 +68,16 @@ async function cycle(page) {
   await identity.getByLabel('Legal name', { exact: true }).fill('Riverbend Software Inc')
   await identity.getByLabel('Billing address', { exact: true }).fill('1 River Rd, Sacramento, CA 95814')
   await identity.getByLabel('Billing email (shown on invoices)', { exact: true }).fill('billing@riverbend.example')
+  await identity.locator('[name=address_country]').selectOption('US')
+  await identity.locator('[name=address_region]').fill('CA')
+  await identity.locator('[name=currency]').selectOption('USD')
   await identity.getByLabel('Billing timezone', { exact: true }).selectOption('America/Los_Angeles')
   await identity.getByLabel('Invoice number prefix', { exact: true }).fill('RB')
   await submit(page, identity, 'Save and continue')
   const tax = form(page, 'tax.declare')
-  await tax.getByLabel('State', { exact: true }).selectOption('CA')
-  await tax.getByLabel('Policy', { exact: true }).selectOption('flat_rate')
-  await tax.getByLabel('Rate (%) for a flat rate', { exact: true }).fill('8.25')
+  await tax.locator('[name=tax_jurisdiction]').selectOption('CA')
+  await tax.locator('[name=tax_mode]').selectOption('flat_rate')
+  await tax.locator('[name=tax_rate]').fill('8.25')
   await tax.getByLabel('Basis for this declaration', { exact: true }).fill('Advised by our CPA, September 2026')
   await submit(page, tax, 'Prepare tax policy')
   const confirmation = form(page, 'policy.decide').filter({ has: page.locator('input[value="approved"]') })

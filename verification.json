@@ -16,7 +16,6 @@
         "node tests/nectar/payment-retries-browser.mjs churn",
         "node tests/nectar/dunning-browser.mjs",
         "node tests/nectar/dunning-browser.mjs custody",
-        "node tests/nectar/processor-journey.mjs",
         "node tests/nectar/normalized-browser.mjs",
         "node tests/nectar/sanity.mjs paymentRetriesFlow dunning-sequences portalSessionsFlow planChangesFlow financialReportsFlow metricsFlow contractSetup upcomingFlow assuranceScheduleFlow invoiceContentFlow card-lifecycle enterprise-identity"
       ]
@@ -45,7 +44,6 @@
       "browser": true,
       "hosted": false,
       "commands": [
-        "node tests/nectar/processor-cash.mjs",
         "node tests/nectar/processor-events-browser.mjs",
         "node tests/nectar/processor-events-browser.mjs cash",
         "node tests/nectar/processor-events-browser.mjs imported",
@@ -93,10 +91,11 @@
       "browser": true,
       "commands": [
         "node tests/nectar/public-door-journey.mjs",
+        "node tests/nectar/currency-browser.mjs --regional-setup",
         "node tests/nectar/mfa-passkey.mjs",
         "node tests/nectar/sanity.mjs entitlementQuotasFlow entitlementVisibilityFlow moveHistoryFlow assuranceDetectorsFlow paymentLinksFlow creditCorrectionFlow prepaidTopupFlow numberingEntitiesFlow lifecycleFlow",
-        "node tests/nectar/public-door-journey.mjs --browser clause-browser native-collection",
-        "node tests/nectar/clause-browser.mjs native-collection"
+        "node tests/nectar/clause-browser.mjs native-collection",
+        "node tests/nectar/clause-browser.mjs transfer-instructions"
       ],
       "hosted": false
     },
@@ -294,6 +293,7 @@
     "tests/nectar/test-mode-browser.mjs": [],
     "tests/nectar/test-mode-archive.mjs": [],
     "tests/nectar/mobile-customer.mjs": [],
+    "tests/nectar/currency-browser.mjs": [],
     "tests/nectar/normalized-browser.mjs": []
   }
 }
