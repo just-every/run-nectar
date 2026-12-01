@@ -3,6 +3,11 @@
 // the first response and validates exact idempotent replays.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { createPortability, readArchive } from '@runeditrun/rer/modules/portability'
+import { migrationReplay } from '@runeditrun/rer/modules/portability/migration-history'
+import { portabilityPolicy } from '../../scripts/installer/local.mjs'
+import { applyPolicy } from './policy-helper.mjs'
+import { coreMigrations, file, harness } from './harness.mjs'
 
 const origin = 'https://pantry.example.test'
 const prefix = '/api/pantry/integration/v1/'
@@ -10,7 +15,42 @@ const income = 'income-sales'
 const clearing = 'bank-clearing'
 const otherClearing = 'bank-other'
 const contact = 'pantry-cedar-customer'
+const taxCode = 'sales-tax-ca'
 let edge
+
+async function assertPantryArchive(h, credential) {
+  const source = await createPortability({ db: h.database, policy: portabilityPolicy })
+  const exportId = await source.exports.create()
+  while ((await source.exports.advance(exportId, { maxParts: 16 })).phase === 'building') {}
+  const target = await harness()
+  try {
+    const replay = migrationReplay(await coreMigrations(), portabilityPolicy)
+    const destination = await createPortability({ db: target.database, policy: portabilityPolicy, migrations: async () => replay })
+    let importId
+    const exported = new Map()
+    for await (const record of readArchive(await source.exports.download(exportId))) {
+      assert.ok(!JSON.stringify(record).includes(credential), 'the private Pantry credential is absent from the archive')
+      if (record.kind === 'manifest') importId = await destination.imports.create(record)
+      if (record.kind === 'part') {
+        for (const item of record.items.filter(item => item.table?.startsWith('nc_pantry_'))) {
+          const rows = exported.get(item.table) ?? []
+          rows.push(item.row)
+          exported.set(item.table, rows)
+        }
+        await destination.imports.uploadPart(importId, record.index, record)
+      }
+      if (record.kind === 'closing') await destination.imports.finalize(importId, record)
+    }
+    assert.deepEqual(Object.fromEntries([...exported].map(([table, rows]) => [table, rows.length])), {
+      nc_pantry_mapping: 1, nc_pantry_contacts: 1, nc_pantry_postings: 2, nc_pantry_balances: 1,
+    })
+    for (const [table, rows] of exported) {
+      const restored = (await target.database.prepare(`SELECT * FROM ${table}`).all()).results
+      const comparable = records => records.map(row => JSON.stringify(Object.entries(row).toSorted())).sort()
+      assert.ok(JSON.stringify(comparable(rows)) === JSON.stringify(comparable(restored)), `${table} restores every field exactly`)
+    }
+  } finally { await target.close() }
+}
 
 function pantryEdge(fixtureCredential) {
   const writes = new Map()
@@ -50,6 +90,7 @@ function pantryEdge(fixtureCredential) {
           accounts: [{ id: income, code: '4000', name: 'Sales income' }],
           bankAccounts: [{ id: clearing, name: 'Bank clearing', account_id: 'bank-ledger' },
             { id: otherClearing, name: 'Other clearing account', account_id: 'other-bank-ledger' }],
+          taxCodes: [{ id: taxCode, name: 'California sales tax' }],
         })
         if (route === 'contacts') return Response.json({
           contacts: url.searchParams.get('id') === contact ? [{ id: contact, kind: 'customer', active: 1 }] : [], nextCursor: null,
@@ -74,30 +115,37 @@ function pantryEdge(fixtureCredential) {
           : wrongPaymentResponse ? { ...prior.record, amount_cents: 1 } : prior.record)
       }
 
-      assert.equal(body.post, true)
       let record
       if (route === 'invoices') {
         assert.equal(body.customerId, contact)
         assert.match(body.issueDate, /^2026-08-01$/)
         assert.match(body.dueDate, /^2026-08-31$/)
-        assert.deepEqual(body.lines, [{ description: `Nectar invoice ${body.number}`, quantity: '1',
-          accountId: income, rate: '100.00', taxCode: 'exempt' }])
-        record = { id: 'pantry-invoice-1', number: body.number, customer_id: contact, status: 'issued', total_cents: 10000 }
-        assert.equal(invoices.length, 0)
+        const line = { description: `Nectar invoice ${body.number}`, quantity: '1', accountId: income }
+        assert.deepEqual(body.lines, body.post ? [{ ...line, rate: '100.00', taxCode: 'exempt' }]
+          : [{ ...line, rate: '80.00', taxCode }, { ...line, rate: '20.00', taxCode: 'exempt' }])
+        record = { id: `pantry-invoice-${invoices.length + 1}`, number: body.number, customer_id: contact,
+          status: body.post ? 'issued' : 'draft', subtotal_cents: 10000,
+          tax_cents: body.post ? 0 : 640, total_cents: body.post ? 10000 : 10640 }
+        assert.ok(invoices.every(invoice => invoice.number !== body.number), 'one Pantry record per invoice number')
         invoices.push(record)
       } else {
         assert.equal(route, 'payments')
+        assert.equal(body.post, true)
         if (paymentRefused) return Response.json({ error: 'period_locked' }, { status: 409 })
         assert.equal(body.direction, 'received')
         assert.equal(body.contactId, contact)
         assert.equal(body.date, '2026-08-10')
         assert.equal(body.amount, '40.00')
-        assert.equal(body.bankAccountId, clearing)
         assert.equal(body.reference, key)
-        assert.deepEqual(body.allocations, [{ targetId: invoices[0].id, amount: '40.00' }])
-        assert.equal(payments.length, 0)
-        record = { id: 'pantry-payment-1', amount_cents: 4000, contact_id: contact, direction: 'received', reversal_id: null,
-          target: invoices[0].id, allocations: [{ target_kind: 'invoice', target_id: invoices[0].id, amount_cents: 4000 }] }
+        assert.equal(body.allocations.length, 1)
+        const [applied] = body.allocations
+        const target = invoices.find(invoice => invoice.id === applied.targetId)
+        assert.equal(target?.status, 'issued')
+        assert.equal(applied.amount, '40.00')
+        assert.equal(body.bankAccountId, target === invoices[0] ? clearing : otherClearing)
+        assert.ok(payments.every(payment => payment.target !== target.id), 'one Pantry payment for each allocated receipt')
+        record = { id: `pantry-payment-${payments.length + 1}`, amount_cents: 4000, contact_id: contact, direction: 'received', reversal_id: null,
+          target: target.id, allocations: [{ target_kind: 'invoice', target_id: target.id, amount_cents: 4000 }] }
         payments.push(record)
       }
       writes.set(key, { route, body, record })
@@ -139,7 +187,7 @@ export async function pantrySyncFlow(h, owner) {
   assert.match(formPage, /Pantry income account[\s\S]*Sales income[\s\S]*Bank clearing/)
   const saved = await h.submit('pantry.configure', finance, mapping, '/app/pantry')
   assert.equal(saved.searchParams.get('notice'), 'Saved.')
-  assert.deepEqual((await h.api('pantry-sync', accountant)).mapping, { incomeAccountId: income, bankAccountId: clearing })
+  assert.deepEqual((await h.api('pantry-sync', accountant)).mapping, { incomeAccountId: income, bankAccountId: clearing, taxCodeId: null })
   assert.ok((await h.api('audit', owner)).some(row => row.action === 'pantry.configure' && row.actor === 'pantry-finance@example.test'))
 
   const customer = (await h.api('customer.create', owner, { external_id: 'BOOK001', name: 'Cedar Customer', billing_email: 'cedar@example.test' })).id
@@ -151,7 +199,7 @@ export async function pantrySyncFlow(h, owner) {
   assert.equal((await h.api('pantry.sync', finance, { invoice }, 404)).error, 'pantry_invoice_not_found')
   await h.api('invoice.approve', owner, { invoice, acknowledge: true })
   await h.api('invoice.finalise', owner, { invoice, issue_date: '2026-08-01' })
-  assert.match(await h.page(`/app/invoices/${invoice}`, finance), /Pantry sync/)
+  assert.ok((await h.page(`/app/invoices/${invoice}`, finance)).includes(`href="/app/pantry?invoice=${invoice}"`))
   assert.equal((await h.api('pantry.sync', finance, { invoice }, 409)).error, 'pantry_customer_mapping_required')
   assert.equal((await h.api('pantry.contact', finance, { customer, contact: 'missing-contact' }, 409)).error, 'pantry_customer_contact_unknown')
   const mapped = await h.submit('pantry.contact', finance, { customer, contact }, back)
@@ -183,6 +231,7 @@ export async function pantrySyncFlow(h, owner) {
   assert.equal(uncertain.postings.find(row => row.kind === 'payment').error, 'pantry_http_502')
   assert.equal(uncertain.balance.openCents, 6000, 'Pantry committed the payment before the response was lost')
   const originalCredential = h.vars.PANTRY_INTEGRATION_TOKEN
+  await assertPantryArchive(h, originalCredential)
   const replacement = randomUUID(), foreignCredential = randomUUID()
   edge.registerCredential(replacement, true)
   edge.registerCredential(foreignCredential, false)
@@ -225,4 +274,65 @@ export async function pantrySyncFlow(h, owner) {
   assert.equal(changed.pendingAllocations, 0)
   await h.assertStorageExcludes([originalCredential, replacement, foreignCredential])
   assert.match(await h.page(back, accountant), /\$55\.00[\s\S]*\$5\.00[\s\S]*Balance differs/)
+
+  edge.adjustBalance(0)
+  await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '10', tax_note: 'Pantry mapping journey' })
+  await h.api('tax.review', owner, { revision: (await h.api('business', owner)).revision })
+  const issue = async (customer, items) => {
+    const charges = []
+    for (const [amount, taxable] of items) charges.push((await h.api('charge.add', owner, {
+      customer, amount, taxable, description: 'August billed service', effective_date: '2026-08-01',
+    })).charge)
+    const { id } = await h.api('invoice.manual', owner, { customer, charges, service_date: '2026-08-01' })
+    await h.api('invoice.approve', owner, { invoice: id, acknowledge: true })
+    await h.api('invoice.finalise', owner, { invoice: id, issue_date: '2026-08-01' })
+    return id
+  }
+  const taxed = await issue(customer, [['80.00', true], ['20.00', false]])
+  const syncTax = () => h.api('pantry.sync', finance, { invoice: taxed })
+  assert.equal((await h.api('pantry.sync', finance, { invoice: taxed }, 409)).error, 'pantry_tax_mapping_required')
+  await h.api('pantry.configure', finance, { ...mapping, bank_account: otherClearing, tax_code: taxCode })
+  const receipt = (await h.api('payment.record', finance, {
+    customer, amount: '40.00', received_on: '2026-08-10', method: 'bank_transfer', reference: 'BOOK001-SECOND-TRANSFER',
+  })).payment
+  await h.api('payment.allocate', finance, { payment: receipt, invoice: taxed, amount: '40.00' })
+  const draft = await syncTax()
+  assert.equal(draft.balance.error, 'pantry_invoice_mismatch')
+  assert.equal(edge.payments.length, 1, 'an incorrect Pantry draft never receives a payment')
+  const remoteDraft = edge.invoices[1]
+  assert.equal(remoteDraft.status, 'draft')
+  Object.assign(remoteDraft, { tax_cents: 800, total_cents: 10800 })
+  assert.equal((await syncTax()).balance.error, 'pantry_draft_review_required')
+  assert.match(await h.page(`/app/pantry?invoice=${taxed}`, finance), /Review and issue it in Pantry/)
+  assert.equal(edge.payments.length, 1, 'a matching draft also waits for approval in Pantry')
+  remoteDraft.status = 'issued'
+  const settled = await syncTax()
+  assert.deepEqual([settled.balanceCents, settled.balance.openCents, settled.differenceCents], [6800, 6800, 0])
+  assert.deepEqual([edge.invoices.length, edge.payments.length], [2, 2])
+
+  const entity = await h.api('entity.create', owner, {
+    legal_name: 'Separate Test Company', address: '200 Test Way, CA, US', ein: '12-3456789', invoice_prefix: 'PEER',
+    invoice_number_width: 4, payment_terms_days: 30,
+    processor_account_ref: 'peer-processor', ledger_company_ref: 'peer-ledger', tax_registration: 'peer-tax',
+    revision: (await h.api('business', owner)).revision,
+  })
+  const peer = (await h.api('customer.create', owner, { external_id: 'BOOK001-PEER', name: 'Peer Customer', billing_email: 'peer@example.test' })).id
+  await h.api('customer.entity', owner, { customer: peer, entity: entity.id, confirm: true, revision: (await h.api('business', owner)).revision })
+  const foreignInvoice = await issue(peer, [['100.00', false]])
+  const attempts = edge.attempts.length
+  await h.api('pantry.contact', finance, { customer: peer, contact }, 404)
+  await h.api(`pantry-sync?invoice=${foreignInvoice}`, accountant, undefined, 404)
+  assert.equal((await h.api('pantry.sync', finance, { invoice: foreignInvoice }, 404)).error, 'pantry_invoice_not_found')
+  assert.ok(!(await h.page(`/app/invoices/${foreignInvoice}`, finance)).includes(`href="/app/pantry?invoice=${foreignInvoice}"`))
+  assert.equal(edge.attempts.length, attempts, 'a different entity cannot post to the installation book')
+
+  const request = await h.api('erasure.request', owner, { customer })
+  await h.api('erasure.verify', owner, { request: request.id, reason: 'Independent customer verification',
+    evidence: file('verification.txt', 'Independently verified synthetic erasure request', 'text/plain') })
+  const erased = await h.api('erasure.approve', owner, { request: request.id, confirm: true })
+  assert.equal(erased.receipt.changed.find(row => row.kind === 'nc_pantry_contacts').records, 1)
+  assert.equal(erased.receipt.changed.find(row => row.kind === 'nc_pantry_postings').records, 4)
+  await h.api(`pantry-sync?invoice=${invoice}`, accountant, undefined, 404)
+  await h.api('pantry.sync', finance, { invoice: taxed }, 404)
+  assert.equal(edge.attempts.length, attempts, 'erasure retires the Pantry posting doors')
 }

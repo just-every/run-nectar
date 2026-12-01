@@ -793,7 +793,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "pantry.configure": {
     "bank_account": "text",
-    "income_account": "text"
+    "income_account": "text",
+    "tax_code": "text"
   },
   "pantry.contact": {
     "contact": "text",

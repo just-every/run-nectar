@@ -70,6 +70,9 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
     const affected = image.scoped || (table==='nc_usage_batches' && images.some(i=>i.scoped && i.table==='nc_usage_events' && i.row.batch_id===row.id)) || (table === 'nc_audit' && ids.has(row.subject))
     for (const [column,value] of Object.entries(row)) {
       if (column in key || value === null) continue
+      // The Pantry body contains only that invoice's accounting facts and opaque
+      // references. Changing a peer's body would invalidate its idempotency key.
+      if (!affected && table === 'nc_pantry_postings' && column === 'body_json') continue
       const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.some(v=>value.includes(v)))
       if (!affected && !shared) continue
       if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal)); continue }

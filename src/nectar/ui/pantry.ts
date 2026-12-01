@@ -12,11 +12,17 @@ const invoicePath = (id: string) => `${path}?invoice=${encodeURIComponent(id)}`
 
 const ERROR_LABELS: Record<string, string> = {
   pantry_origin_changed: 'This mapping is already linked to a different Pantry origin.',
-  pantry_mapping_changed: 'The Pantry mapping changed. Reload this page and try again.',
+  stale: 'The source or Pantry mapping changed. Reload this page and try again.',
   pantry_mapping_required: 'Confirm the account mapping with the connected Pantry credential before syncing.',
   pantry_book_unverified: 'Nectar could not verify the original Pantry book with this credential.',
   pantry_rotation_pending: 'Restore the original credential and resolve pending postings before rotating it.',
   pantry_customer_contact_unknown: 'Use the ID of an active customer contact in Pantry.',
+  pantry_income_account_unknown: 'Choose an income account available in Pantry.',
+  pantry_bank_account_unknown: 'Choose a bank or clearing account available in Pantry.',
+  pantry_tax_code_unknown: 'Choose a tax code available in Pantry.',
+  pantry_tax_mapping_required: 'Choose a Pantry tax code before syncing a taxed invoice.',
+  pantry_tax_basis_unsupported: 'This invoice’s frozen tax basis cannot be represented with one Pantry tax code.',
+  pantry_draft_review_required: 'The Pantry draft matches. Review and issue it in Pantry, then sync again to post payments.',
   pantry_unreachable: 'Pantry did not respond. Retry from this page.',
   pantry_invalid_response: 'Pantry returned an unreadable response.',
   pantry_retry_credential_changed: 'Restore the original Pantry credential before retrying this posting.',
@@ -33,11 +39,13 @@ const errorLabel = (code: string) => ERROR_LABELS[code] ??
 
 async function mappingForm(env: Bindings, returnTo: string, mapping: Awaited<ReturnType<typeof pantrySyncView>>['mapping']) {
   try {
-    const { accounts, bankAccounts } = await pantryAccounts(env)
+    const { accounts, bankAccounts, taxCodes } = await pantryAccounts(env)
     const options = (rows: typeof accounts) => [{ value: '', label: 'Choose an account' }, ...rows.map(row => ({ value: row.id, label: row.name }))]
     return form('pantry.configure', returnTo, h`
       ${select('Pantry income account', 'income_account', options(accounts), mapping?.incomeAccountId ?? '')}
       ${select('Pantry bank or clearing account', 'bank_account', options(bankAccounts), mapping?.bankAccountId ?? '')}
+      ${select('Pantry sales tax code', 'tax_code', taxCodes.map(row => ({ value: row.id, label: row.name })), mapping?.taxCodeId ?? '',
+        { required: false, blank: 'No tax code mapped', hint: 'Set a code for the business’s declared sales tax. Taxed invoices are sent as drafts.' })}
     `, 'Save accounts')
   } catch (error) {
     if (!(error instanceof NectarError)) throw error
@@ -70,7 +78,7 @@ export async function pantrySyncPage(env: Bindings, actor: Actor, url: URL) {
         const status = errors.length ? errors.map(code => h`<span class="sub">${errorLabel(code)}</span>`)
           : invoice.postings.some(posting => !posting.remoteId) ? 'Pending retry'
           : invoice.balance ? invoice.differenceCents === 0 ? 'Matched' : 'Balance differs'
-          : invoice.taxCents !== 0 ? 'Taxed invoice' : 'Awaiting sync'
+          : invoice.totalCents <= 0 ? 'Nonpositive total' : 'Awaiting sync'
         const pending = invoice.pendingAllocations
         return [h`<a href="${invoicePath(invoice.id)}">${invoice.number}</a>`, invoice.customer,
           cents(invoice.balanceCents), cents(invoice.balance?.openCents), cents(invoice.differenceCents),
@@ -81,15 +89,18 @@ export async function pantrySyncPage(env: Bindings, actor: Actor, url: URL) {
       ${editor && view.connected && view.mapping ? h`<section class="card"><h2>Sync ${selected.number}</h2>
         ${form('pantry.contact', back, h`${hidden('customer', selected.customerId)}
           ${field('Pantry customer contact ID', 'contact', { value: selected.contactId ?? '', hint: 'Use the existing customer contact ID from Pantry.' })}`, 'Save customer mapping', { secondary: true })}
-        ${selected.taxCents !== 0 ? h`<p>Taxed invoices require a separate tax posting workflow.</p>`
-          : selected.totalCents <= 0 ? h`<p>Pantry sync requires a positive invoice total.</p>`
+        ${selected.taxCents > 0 ? h`<p>Nectar issued ${cents(selected.subtotalCents)} before tax, with ${cents(selected.taxCents)} in tax and a ${cents(selected.totalCents)} total. Verify these figures on the draft in Pantry before issuing it.</p>` : ''}
+        ${selected.totalCents <= 0 ? h`<p>Pantry sync requires a positive invoice total.</p>`
+          : selected.taxCents !== 0 && !view.mapping.taxCodeId && !selected.postings.length ? h`<p>Choose a Pantry sales tax code under Account mapping.</p>`
           : selected.contactId || selected.postings.length ? form('pantry.sync', back, hidden('invoice', selected.id), 'Sync invoice and payments', { primary: true }) : ''}
         </section>` : ''}
       <section class="card"><h2>Posting history</h2>
         ${selected.balance ? h`<p>Last Pantry balance check ${formatInstant(selected.balance.checkedAt, shellOf(actor)?.timezone ?? 'UTC')}.${selected.balance.error && selected.balance.openCents !== null ? ' Showing the last confirmed balance.' : ''}</p>` : ''}
         ${table(['Record', 'Pantry ID', 'Attempts', 'Result'], selected.postings.map(posting =>
           [posting.kind === 'invoice' ? 'Invoice' : 'Payment allocation', posting.remoteId ?? '—', posting.attempts,
-            posting.error ? errorLabel(posting.error) : posting.remoteId ? 'Posted' : 'Pending']), { empty: 'No postings attempted.' })}
+            posting.error ? errorLabel(posting.error) : posting.remoteId
+              ? posting.kind === 'invoice' && selected.taxCents !== 0 && selected.balance?.openCents == null ? 'Sent to Pantry for review' : 'Posted'
+              : 'Pending']), { empty: 'No postings attempted.' })}
       </section>` : ''}
   `, { current: path, url })
 }

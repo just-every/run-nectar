@@ -12,6 +12,13 @@ import { httpListener } from './http-listener.mjs'
 const wrangler = createRequire(import.meta.url)('wrangler')
 const { Miniflare, convertV4MiniflareOptions } = createRequire(createRequire(import.meta.url).resolve('wrangler'))('miniflare')
 
+export async function coreMigrations() {
+  const names = (await readdir('migrations/core')).filter(name => name.endsWith('.sql')).sort()
+  return Promise.all(names.map(async name => ({
+    name, statements: wrangler.unstable_splitSqlQuery(await readFile(`migrations/core/${name}`, 'utf8')),
+  })))
+}
+
 export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, persistence, databaseId='nectar', applyMigrations=true, settings={} } = {}) {
   assert.ok(!wallTime || localTime===undefined&&!('NECTAR_LOCAL_TIME' in settings),'Wall-time journeys refuse a simulated clock')
   const secret = () => randomBytes(32).toString('base64url')
@@ -62,9 +69,9 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     setupPhase='database-binding'
     // Every committed migration, as `rer setup` leaves a database.
     db = await mf.getD1Database('DB')
-    for (const name of (applyMigrations?await readdir('migrations/core'):[]).filter(name => name.endsWith('.sql')).sort()) {
+    for (const { name, statements } of applyMigrations ? await coreMigrations() : []) {
       setupPhase=`migration:${name}`
-      await db.batch(wrangler.unstable_splitSqlQuery(await readFile(`migrations/core/${name}`, 'utf8')).map(query => db.prepare(query)))
+      await db.batch(statements.map(query => db.prepare(query)))
     }
     setupPhase='health'
     assert.ok((await fetch(`${origin}/health`)).ok, 'the Worker is healthy')
@@ -168,7 +175,7 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     await mf.ready
     db = await mf.getD1Database('DB')
   }
-  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,advanceClock,rejectAudit,assertStorageExcludes, get database() { return db }, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

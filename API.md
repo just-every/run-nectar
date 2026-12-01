@@ -1213,14 +1213,20 @@ Pantry, create an integration credential with `contacts:read`, `invoices:write`,
 `payments:write` and `post`. [Pantry sibling integration reference](https://run-pantry.com/docs/integrations)
 
 - `POST pantry.configure` takes `income_account` and `bank_account`, the
-  Pantry chart account ID and the existing bank or clearing account ID.
+  Pantry chart account ID and the existing bank or clearing account ID. The
+  optional `tax_code` selects an existing Pantry sales tax code for Nectar’s
+  declared sales tax. An empty `tax_code` clears that selection.
 - `POST pantry.contact` takes `customer` (the Nectar customer ID) and `contact`
   (the Pantry customer contact ID). Set the mapping before the first posting.
-- `POST pantry.sync` takes `invoice` (the Nectar invoice ID). It sends a
-  positive issued zero-tax USD invoice as one accounting line, then sends the
-  cash allocated to it. Each allocation creates one Pantry payment for its
+- `POST pantry.sync` takes `invoice` (the Nectar invoice ID). A positive issued
+  zero-tax USD invoice posts as one accounting line. For a positive USD invoice
+  with a supported declared flat-rate tax basis, Nectar sends a Pantry draft
+  with separate taxable and exempt amounts. Review and issue the matching draft
+  in Pantry, then sync again. Nectar checks the issued subtotal, tax and total
+  before sending payments. Each allocation creates one Pantry payment for its
   allocated amount. A sync processes up to 20 pending allocations for that
-  invoice. Run it again if allocations are still pending.
+  invoice. Run it again if allocations are still pending. Named billing entities
+  and prepaid funding invoices are excluded.
 - `GET pantry-sync` returns recent source balances and posting results with
   posting errors first. Add `?invoice=ID` for any eligible invoice. The report
   subtracts the last confirmed Pantry open balance from the current Nectar

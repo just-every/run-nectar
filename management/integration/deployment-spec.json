@@ -870,6 +870,12 @@
       "name": "core-0139_pantry_connection.sql",
       "sha256": "0c08651f56c43cb80b25bae7b589537434d39d4d8d1e2e81a3e4061afd7eccb9",
       "sql": "-- Bind a mapping to the credential whose Pantry book finance verified.\nALTER TABLE nc_pantry_mapping ADD COLUMN connection_hash TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0140_pantry_tax_mapping.sql",
+      "sha256": "178b8cbef4bb125033e8e40bb79f1aadc4e91c3975087ac1a297da92ddcd793f",
+      "sql": "ALTER TABLE nc_pantry_mapping ADD COLUMN tax_code_id TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
