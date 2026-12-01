@@ -13,7 +13,7 @@ import { importJobs, importSourceName, previewImport, type Preview } from '../mo
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { shadowSubscriptions } from '../movein/stripe'
 import { proposalDetail, proposals } from '../proposals'
-import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who } from './html'
+import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who, type Html } from './html'
 import { personName } from './shell'
 
 const KIND_LABELS: Record<string, string> = { amendment: 'Contract terms', price_change: 'Price change', usage_correction: 'Usage correction', collection: 'Collections reminder' }
@@ -69,9 +69,17 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${uploadFields()}<button type="submit">Preview the move</button></form></section>
     <section class="card" aria-labelledby="chargebee-upload"><h2 id="chargebee-upload">Chargebee customers</h2>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
-    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Moves applied</h2>${table(['Applied', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.effects,h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`,
-      j.state === 'completed' ? (j.blockers.length ? h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>` : form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true }))
-        : ['queued', 'applying', 'failed', 'undoing'].includes(j.state) ? form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Continue this move', { secondary: true }) : '']), { empty: 'Nothing moved in yet.' })}</section>
+    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Move journal</h2>${table(['Recorded', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
+      let action: Html | '' = ''
+      if (j.canManage && j.state === 'completed') {
+        action = j.blockers.length ? h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>`
+          : form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })
+      }
+      if (j.canManage && ['queued', 'applying', 'failed', 'undoing', 'rolling_back'].includes(j.state)) {
+        action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'resume')}`, 'Continue this move', { secondary: true })
+      }
+      return [when(j.appliedAt, zone), j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.effects, h`${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
+    }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">Stripe shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe already billed and compare. When it agrees, the owner adopts each subscription from a period Stripe has not billed, so no period is billed twice.</p>
       ${table(['Customer', 'Last period Stripe billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, formatDate(s.lastBilledPeriodStart), formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
         owner ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
@@ -92,6 +100,8 @@ export async function previewPage(env: Bindings, actor: Actor, input: Input, url
     <section class="card"><h2>Capture coverage</h2>${source === 'chargebee'
       ? table(['File', 'Rows read$'], preview.coverage.map(c => [c.file, c.found]))
       : table(['File', 'Manifest count$', 'Found$', 'Complete'], preview.coverage.map(c => [c.file, c.manifest ?? '—', c.found, tag(c.complete ? 'Reconciled' : 'Not reconciled')]))}</section>
+    ${preview.chargebee?.customersToCreate.length ? h`<section class="card"><h2>Customers to create</h2>${table(['Record', 'Customer ID', 'Name', 'Billing email', 'Billing address', 'Currency', 'Exemption reference'], preview.chargebee.customersToCreate.map(customer => [customer.location, customer.externalId, customer.name, customer.billingEmail || '—', customer.address || '—', customer.currency, customer.taxExemptRef || '—']))}</section>` : ''}
+    ${preview.chargebee?.originalOnly.length ? h`<section class="card"><h2>Fields kept only in the original CSV</h2>${table(['Source column', 'Rows$'], preview.chargebee.originalOnly.map(field => [field.field, field.rows]))}</section>` : ''}
     ${preview.rejected.length ? h`<section class="card"><h2>Not moved</h2>${table(['Record', 'Reason'], preview.rejected.map(r => [r.location, r.reason]))}</section>` : ''}
     ${preview.attention.length ? h`<section class="card"><h2>Check after the move</h2>${table(['Record', 'Note'], preview.attention.map(r => [r.location, r.reason]))}</section>` : ''}
     <section class="card"><h2>Before you apply</h2><ul>${preview.gaps.map(g => h`<li>${g}</li>`)}</ul>

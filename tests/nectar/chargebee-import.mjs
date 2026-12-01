@@ -16,6 +16,10 @@ export async function chargebeeImportFlow(h, owner) {
   assert.equal(malformed.error, 'intake_malformed_row')
   assert.equal(malformed.detail.row, 2)
   assert.equal((await api('import.preview', upload('id,email\nabc,a@example.test'), 422)).error, 'chargebee_csv_expected_customer_headers')
+  assert.equal((await api('import.preview', upload('customer[id],customer[email],subscription[id]\nabc,a@example.test,sub-1'), 422)).error, 'chargebee_csv_expected_customer_headers')
+  const payment = await api('import.preview', upload('customer[id],bank_account[account_number]\nabc,synthetic-value'), 422)
+  assert.equal(payment.error, 'chargebee_csv_contains_payment_details')
+  assert.deepEqual(payment.detail, { row: 2, field: 'bank_account[account_number]' })
   await h.api('import.preview', null, payload, 401)
   await api('access.give', { email: 'reader@example.test', name: 'Read-only accountant', role: 'accountant' })
   const reader = await h.signIn('reader@example.test', { requested: true })
@@ -31,6 +35,10 @@ export async function chargebeeImportFlow(h, owner) {
   const html = await pagePreview.text()
   assert.match(html, /duplicate customer row; matches row 2/)
   assert.match(html, /conflicting duplicate customer\[id\]/)
+  assert.match(html, /Customers to create/)
+  assert.match(html, /chargebee:acme-west/)
+  assert.match(html, /Fields kept only in the original CSV/)
+  assert.match(html, /customer\[created_at\]/)
   assert.match(html, /name="source" value="chargebee"/)
   assert.equal((await api('customers')).length, 1, 'The form preview writes nothing')
 
@@ -39,6 +47,15 @@ export async function chargebeeImportFlow(h, owner) {
   assert.equal(preview.coverage[0].found, 15)
   assert.equal(preview.counts.duplicates, 1)
   assert.equal(preview.rejected.length, 6)
+  const staged = preview.chargebee.customersToCreate.find(row => row.externalId === 'chargebee:acme-west')
+  assert.deepEqual(staged, {
+    location: 'customers.csv row 2', externalId: 'chargebee:acme-west', name: 'Acme "West", Inc.', billingEmail: 'ap@acme-west.example',
+    address: '10 Main St, Building B, Suite "C"\nAccounts Payable, Boston, MA, 02108, US', currency: 'USD', taxExemptRef: '',
+  })
+  const omitted = Object.fromEntries(preview.chargebee.originalOnly.map(({ field, rows }) => [field, rows]))
+  assert.equal(omitted['customer[created_at]'], 8)
+  assert.equal(omitted['customer[first_name]'], 6)
+  assert.equal(omitted['billing_address[state]'], 6)
   for (const reason of ['invalid billing email', 'missing customer[id]', 'tax exemption needs', 'preferred currency is unsupported']) {
     assert.ok(preview.rejected.some(row => row.reason.includes(reason) && row.location.startsWith('customers.csv row ')), reason)
   }
@@ -80,6 +97,7 @@ export async function chargebeeImportFlow(h, owner) {
 
   const replay = await api('import.preview', payload)
   assert.equal(replay.create.customer, 0)
+  assert.deepEqual(replay.chargebee.customersToCreate, [])
   assert.equal(replay.fingerprint, preview.fingerprint)
   assert.equal((await api('import.apply', { ...payload, fingerprint: replay.fingerprint })).job, job.id)
   assert.equal((await api('customers')).length, 9)
@@ -124,4 +142,32 @@ export async function chargebeeImportFlow(h, owner) {
   }
   assert.equal((await api('import.preview', payload, 409)).error, 'erased_import_source')
   assert.ok((await api('customers')).some(row => row.external_id === 'chargebee:000074'))
+
+  const recoveryPayload = upload('customer[id],customer[company],customer[net_term_days]\nrecovery,Recovery Company,60\n')
+  const recovery = await api('import.preview', recoveryPayload)
+  assert.deepEqual(recovery.chargebee.originalOnly, [{ field: 'customer[net_term_days]', rows: 1 }])
+  assert.equal(recovery.chargebee.customersToCreate[0].billingEmail, '')
+  await h.rejectAudit('import.record.write')
+  try {
+    const response = await h.raw('/api/nectar/import.apply', { cookie: owner, body: { ...recoveryPayload, fingerprint: recovery.fingerprint } })
+    assert.ok(response.status >= 400, 'The failed audit stops the native write')
+    assert.ok(!(await api('customers')).some(row => row.external_id === 'chargebee:recovery'))
+  } finally { await h.rejectAudit() }
+  const pending = (await api('imports')).find(entry => entry.appliedAt === null)
+  assert.equal(pending.source, 'Chargebee')
+  assert.match(await h.page('/app/import', owner), /Continue this move/)
+  assert.equal((await api('import.job', { job: pending.id, action: 'resume' })).state, 'completed')
+  const recovered = (await api('customers')).find(row => row.external_id === 'chargebee:recovery')
+  assert.equal(recovered.name, 'Recovery Company')
+  assert.equal((await api('imports')).find(entry => entry.id === pending.id).state, 'completed')
+
+  const { revision } = await api(`customers/${recovered.id}`)
+  await api('customer.update', { customer: recovered.id, revision, name: 'Updated Company', billing_email: 'updated@example.test' })
+  const nextPayload = upload('customer[id],customer[company]\nrecovery,Recovery Company\nextra,Another Company\n')
+  const next = await api('import.preview', nextPayload)
+  assert.deepEqual(next.chargebee.customersToCreate.map(row => row.externalId), ['chargebee:extra'])
+  assert.equal((await api('import.apply', { ...nextPayload, fingerprint: next.fingerprint })).state, 'completed')
+  const finalCustomers = await api('customers')
+  assert.equal(finalCustomers.find(row => row.id === recovered.id).name, 'Updated Company')
+  assert.equal(finalCustomers.find(row => row.external_id === 'chargebee:extra').name, 'Another Company')
 }

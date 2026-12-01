@@ -7,7 +7,7 @@ import { requireBusiness } from '../business'
 import { all, insist } from '../core'
 import { BILLING_CURRENCIES, type BillingCurrency } from '../currency'
 import type { Input } from '../input'
-import { chargebeeBillingAddress, CHARGEBEE_CUSTOMERS_BYTES, CHARGEBEE_CUSTOMERS_FIELD, readChargebeeCustomers } from './chargebee-csv'
+import { chargebeeBillingAddress, CHARGEBEE_CUSTOMERS_BYTES, CHARGEBEE_CUSTOMERS_FIELD, originalOnlyChargebeeFields, readChargebeeCustomers, rejectChargebeePaymentSecrets } from './chargebee-csv'
 import type { Preview } from './import'
 import { billingDestination, importContext, importSources } from './import-context'
 
@@ -41,6 +41,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     : (await input.file(field, { maxBytes: CHARGEBEE_CUSTOMERS_BYTES }))!
   insist(/\.csv$/i.test(file.filename), 'chargebee_customers_csv_required', 422)
   const rows = readChargebeeCustomers(file.bytes)
+  rejectChargebeePaymentSecrets(rows)
   const base64 = Buffer.from(file.bytes).toString('base64')
   const hash = sha256(file.bytes)
   const artifacts = [{ name: file.filename, sha256: hash, size: file.bytes.length, original: { status: 'available' as const, base64 } }]
@@ -66,16 +67,20 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   }
   const keys = JSON.stringify([...groups.keys()].map(id => [chargebeeCustomerId(id), externalCustomerId(id),
     sourceIdentity(billingDestination, namespace, 'customer', id)]))
-  const existing = new Map((await all<{ id: string; external_id: string; erased_at: number | null; source_hash: string | null }>(env, `
-    SELECT c.id, c.external_id, c.erased_at, s.source_hash
+  const matches = await all<{ id: string; external_id: string; erased_at: number | null; source_hash: string | null; same_upload: number }>(env, `
+    SELECT c.id, c.external_id, c.erased_at, s.source_hash,
+      EXISTS(SELECT 1 FROM ik_originals o JOIN ik_jobs j ON j.id = o.job_id
+        WHERE o.job_id = s.job_id AND o.kind = 'artifact' AND o.sha256 = ? AND o.name = ? AND j.principal_id = ?) AS same_upload
     FROM json_each(?) AS wanted JOIN nc_customers c ON c.id = json_extract(wanted.value, '$[0]') OR c.external_id = json_extract(wanted.value, '$[1]')
     LEFT JOIN ik_sources s ON s.identity = json_extract(wanted.value, '$[2]')
-  `, keys)).map(row => [row.external_id, row]))
+  `, hash, file.filename, actor.id, keys)
   // Erased native ids are retained with a redacted external id.
-  insist(![...existing.values()].some(row => row.erased_at !== null), 'erased_import_source', 409)
+  insist(!matches.some(row => row.erased_at !== null), 'erased_import_source', 409)
+  const existing = new Map(matches.map(row => [row.external_id, row]))
 
   const effects = new Map<string, TargetEffect>()
-  let created = 0
+  const customersToCreate: NonNullable<Preview['chargebee']>['customersToCreate'] = []
+  const originalOnly = new Map<string, number>()
   for (const [id, group] of groups) {
     const [{ row, cells }, ...copies] = group
     const value = customerValue(id, cells)
@@ -94,13 +99,20 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
       for (const entry of group) reject(entry.row, 'customer id is already in Nectar with different records; existing customer kept')
       continue
     }
-    if (!prior) created++
+    if (!prior) customersToCreate.push({
+      location: at(row), externalId: value.externalId, name: value.name, billingEmail: value.billingEmail,
+      address: value.address, currency: value.currency ?? 'USD', taxExemptRef: value.taxExemptRef,
+    })
     else attention.push({ location: at(row), reason: 'already imported; existing customer kept' })
     if (!value.billingEmail) attention.push({ location: at(row), reason: 'billing email is blank; add it before billing' })
     for (const [index, entry] of group.entries()) {
-      records.push({ namespace, kind: 'customer', sourceId: id, payload: value, payloadHash, artifactHash: hash, location: location(entry.row) })
+      for (const field of originalOnlyChargebeeFields(entry.cells, value.taxExempt)) originalOnly.set(field, (originalOnly.get(field) ?? 0) + 1)
       if (index > 0) attention.push({ location: at(entry.row), reason: `duplicate customer row; matches row ${row}` })
     }
+    // Rebuild the original plan on exact replay. Other uploads keep existing
+    // customers out of the write plan, including customers since edited in Nectar.
+    if (prior && !prior.same_upload) continue
+    for (const entry of group) records.push({ namespace, kind: 'customer', sourceId: id, payload: value, payloadHash, artifactHash: hash, location: location(entry.row) })
     effects.set(id, { targetKind: 'customer', targetId, value })
   }
   const context = importContext(env, actor, importSources.chargebee)
@@ -109,12 +121,13 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     map: source => ({ effects: [effects.get(source.sourceId)!] }),
   }, context)
   const preview: Preview = {
-    fingerprint: plan.fingerprint, counts: plan.counts, create: { customer: created }, rejected, attention,
+    fingerprint: plan.fingerprint, counts: plan.counts, create: { customer: customersToCreate.length }, rejected, attention,
     coverage: [{ file: file.filename, manifest: null, found: rows.length, complete: true }],
     gaps: [
-      'This export moves customers and billing details. Catalog, subscriptions, invoice history, and payment methods require a separate move.',
-      'Source dates and extra columns stay in the original CSV. Nectar records the import date on each new customer.',
+      'Catalog, subscriptions, invoice history, and payment methods require a separate move.',
+      'Nectar uses the import date for new customers. An empty preferred currency uses USD.',
     ],
+    chargebee: { customersToCreate, originalOnly: Array.from(originalOnly, ([field, rows]) => ({ field, rows })) },
     carry: { [`${field}_b64`]: base64, [`${field}_name`]: file.filename },
   }
   return { context, plan, preview }

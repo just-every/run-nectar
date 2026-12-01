@@ -18,6 +18,10 @@ export interface Preview {
   coverage: { file: string; manifest: number | null; found: number; complete: boolean }[]
   gaps: string[]
   carry: Record<string, string>
+  chargebee?: {
+    customersToCreate: { location: string; externalId: string; name: string; billingEmail: string; address: string; currency: string; taxExemptRef: string }[]
+    originalOnly: { field: string; rows: number }[]
+  }
 }
 
 export function importSourceName(input: Input) {
@@ -72,11 +76,17 @@ export async function undoBlockers(env: Bindings, jobId: string) {
 export async function importAction(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'records')
   const job = input.text('job', { max: 100 }), action = input.text('action', { max: 10 })
-  const stored = await one(env, 'SELECT namespace, mapping_version FROM ik_jobs WHERE id = ? AND destination = ?', job, billingDestination)
-  const source = stored && knownImportSource(stored.namespace, stored.mapping_version)
+  const stored = await one(env, 'SELECT namespace, mapping_version, principal_id FROM ik_jobs WHERE id = ? AND destination = ?', job, billingDestination)
+  insist(stored, 'import_job_not_found', 404)
+  const source = knownImportSource(stored.namespace, stored.mapping_version)
   insist(source, 'import_job_not_found', 404)
+  insist(stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
   const context = importContext(env, actor, source)
-  if (action === 'resume') return await resumeD1Import(job, context)
+  if (action === 'resume') {
+    const result = await resumeD1Import(job, context)
+    await commit(env, [], { actor: actorLabel(actor), action: 'import.resume', subject: job, detail: { state: result.state } })
+    return result
+  }
   insist(action === 'undo', 'invalid_action')
   const blockers = await undoBlockers(env, job)
   insist(!blockers.length, 'undo_blocked', 409, { blockers })
@@ -87,14 +97,22 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
 
 export async function importJobs(env: Bindings, actor: Actor) {
   requireMember(actor, 'records')
-  const jobs = await all<{ id: string; at: number; detail: string; namespace: string; mapping_version: string; state: string; total: number }>(env,
-    `SELECT j.id, a.at, a.detail, j.namespace, j.mapping_version, j.state, j.total FROM ik_jobs j JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action='import.apply' AND subject=j.id)
-     WHERE a.action = 'import.apply' AND j.destination = ? ORDER BY a.at DESC`, billingDestination)
+  const jobs = await all<{ id: string; at: number | null; detail: string | null; namespace: string; mapping_version: string; principal_id: string; state: string; total: number }>(env,
+    `SELECT j.id, a.at, a.detail, j.namespace, j.mapping_version, j.principal_id, j.state, j.total
+     FROM ik_jobs j LEFT JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action IN ('import.apply', 'import.resume') AND subject=j.id)
+     WHERE j.destination = ? AND (a.seq IS NOT NULL OR j.principal_id = ?) ORDER BY a.at DESC, j.id`, billingDestination, actor.id)
   const result = []
   for (const job of jobs) {
     const source = knownImportSource(job.namespace, job.mapping_version)
     if (!source) continue
-    result.push({ source: source.label, originalFiles:actor.kind==='member'&&actor.role==='owner'?await importOriginalFiles(env,actor,job.id):[],id: job.id, appliedAt: job.at, state: job.state, counts: JSON.parse(job.detail).counts, effects: job.total, blockers: job.state === 'completed' ? await undoBlockers(env, job.id) : [] })
+    result.push({
+      source: source.label, id: job.id, appliedAt: job.at, state: job.state,
+      counts: job.detail ? JSON.parse(job.detail).counts ?? null : null,
+      effects: job.total,
+      canManage: job.principal_id === actor.id,
+      originalFiles: actor.kind === 'member' && actor.role === 'owner' ? await importOriginalFiles(env, actor, job.id) : [],
+      blockers: job.state === 'completed' ? await undoBlockers(env, job.id) : [],
+    })
   }
   return result
 }
