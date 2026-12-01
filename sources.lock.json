@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "2015935c0008c34f126ff167f8366f1926810423c0ee22cfbe74f87151d472c8",
+      "sha256": "beab92d8287cd672d4d7a19c2a0ca8b735a5b7c12a7d4015a4fd8c63aa29eb1d",
       "executable": false
     },
     "agent-surface.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0918afb23577b0b07ffcc23ff7a94f097a66de2bf3f7d16a39b509aea6dcfcd4",
+      "sha256": "dd2bd463d6558ffad8e689d3a82fb2cc357e7efd896390741c57de2e7800693e",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "f0aa6109c3c92be0d2e2885e0c87b85eda9a04d792595ed4cf25a74e37daec9c",
+      "sha256": "710b2ddcd2ebb22cb22051ab70ee05af89f690bcef4f9929bb73d0716a1e7f07",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -961,7 +961,7 @@
       "executable": false
     },
     "migrations/core/0136_portal_upgrade_authority.sql": {
-      "sha256": "f09b7195b5ee344ae72a5e5aad2dc3296567a5c6467c2f2369b5f070c6aed2bc",
+      "sha256": "5138883c7c96cac6e64704a3e0ffdc8f73eb5d9af882158e4d8821cc74d41565",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -6897,7 +6897,7 @@
       "executable": false
     },
     "tests/nectar/portal-change-requests.mjs": {
-      "sha256": "fff926dc59714dee15ddaadcbddaf8474b00d0fa418655180e70da788cb90936",
+      "sha256": "66fddd69428a662d94c9e3e77c79d0fb2ee95141957bb43e2bccad1e8bf70942",
       "executable": false
     },
     "tests/nectar/portal-corrections.mjs": {
