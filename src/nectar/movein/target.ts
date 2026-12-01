@@ -41,19 +41,41 @@ const PRICE_DEPENDENTS = `((SELECT COUNT(*) FROM nc_items WHERE price_id = ?1 AN
 const SUBSCRIPTION_DEPENDENTS = `((SELECT COUNT(*) FROM nc_invoices WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_items WHERE subscription_id = ?1 AND origin = 'native')
   + (SELECT COUNT(*) FROM nc_amendments WHERE subscription_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE subscription_id = ?1))`
 
+const IMPORTED_CUSTOMERS = `SELECT c.id, c.external_id, c.name, c.billing_email, c.address, c.tax_exempt,
+  c.tax_exempt_ref, c.provider_ref, c.currency, c.revision, ${CUSTOMER_DEPENDENTS.replaceAll('?1', 'c.id')} AS import_dependents
+  FROM nc_customers c WHERE c.origin = 'import'`
+
+function importedCustomerSnapshot(row: Value) {
+  // Default USD remains implicit in existing import snapshots.
+  const value = {
+    externalId: row.external_id, name: row.name, billingEmail: row.billing_email, address: row.address,
+    taxExempt: row.tax_exempt, taxExemptRef: row.tax_exempt_ref, providerRef: row.provider_ref,
+    ...(row.currency === 'USD' ? {} : { currency: row.currency }),
+  }
+  return { revision: row.revision, value: withDependents(value, row.import_dependents) }
+}
+
+export async function readImportedCustomers(db: D1Database, ids: string[]) {
+  const snapshots = new Map<string, ReturnType<typeof importedCustomerSnapshot>>()
+  if (!ids.length) return snapshots
+  const { results } = await db.prepare(`${IMPORTED_CUSTOMERS} AND c.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Value>()
+  for (const row of results) snapshots.set(row.id, importedCustomerSnapshot(row))
+  return snapshots
+}
+
 const customer: Kind = {
   async read(db, id) {
-    const row = await db.prepare("SELECT * FROM nc_customers WHERE id = ? AND origin = 'import'").bind(id).first<any>()
-    return row ? { revision: row.revision, value: withDependents({ externalId: row.external_id, name: row.name, billingEmail: row.billing_email, address: row.address, taxExempt: row.tax_exempt, taxExemptRef: row.tax_exempt_ref, providerRef: row.provider_ref }, await dependents(db, CUSTOMER_DEPENDENTS, id)) } : undefined
+    const row = await db.prepare(`${IMPORTED_CUSTOMERS} AND c.id = ?`).bind(id).first<Value>()
+    return row ? importedCustomerSnapshot(row) : undefined
   },
   matches(value, id, revision) {
-    const main = eq([['external_id', value.externalId], ['name', value.name], ['billing_email', value.billingEmail], ['address', value.address], ['tax_exempt', value.taxExempt], ['tax_exempt_ref', value.taxExemptRef], ['provider_ref', value.providerRef], ['status', 'active'], ['revision', revision]])
+    const main = eq([['external_id', value.externalId], ['name', value.name], ['billing_email', value.billingEmail], ['address', value.address], ['tax_exempt', value.taxExempt], ['tax_exempt_ref', value.taxExemptRef], ['provider_ref', value.providerRef], ['currency', value.currency ?? 'USD'], ['status', 'active'], ['revision', revision]])
     const free = noDependents(CUSTOMER_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
   absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_customers WHERE id = ?)', id),
-  write: (value, id, revision) => [sql("INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, origin, provider_ref, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?)",
-    id, value.externalId, value.name, value.billingEmail, value.address, value.taxExempt, value.taxExemptRef, value.providerRef, revision, at(), at())],
+  write: (value, id, revision) => [sql("INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, origin, provider_ref, currency, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?, ?)",
+    id, value.externalId, value.name, value.billingEmail, value.address, value.taxExempt, value.taxExemptRef, value.providerRef, value.currency ?? 'USD', revision, at(), at())],
   remove: id => [sql("DELETE FROM nc_customers WHERE id = ? AND origin = 'import'", id)],
   ids: db => idsOf(db, 'nc_customers'),
   count: "(SELECT COUNT(*) FROM nc_customers WHERE origin = 'import')",

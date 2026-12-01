@@ -52,4 +52,4 @@ its inputs.
 
 - [Getting started](/docs/getting-started): run it and enter your business.
 - [Bill runs and invoices](/docs/bill-runs): the month-end routine.
-- [Moving in from Stripe Billing](/docs/move-in): try it beside your current biller.
+- [Moving in from a previous biller](/docs/move-in): import Chargebee customers or try Nectar beside Stripe Billing.

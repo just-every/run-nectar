@@ -55,6 +55,12 @@ retains both arrays. Moving whole slow installer and README journey files to
 nightly changes scheduling, not local or release coverage. Empty nightly arrays
 produce an empty selection and skip matrix expansion safely.
 
+Additional acceptance cases can use the optional `local` tier. A local
+`rer verify` runs that tier after the push and nightly shards. Run a single
+local shard on a built checkout with
+`SEED_VERIFY_SHARD=NAME node scripts/verify-app.mjs`. The scheduled test budget
+covers the push and nightly tiers.
+
 ## Push evidence and integration trees
 
 The planner uses the current numeric workflow ID, workflow name, repository ID,

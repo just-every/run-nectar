@@ -1,7 +1,7 @@
 ## Nectar implementation claims
 
 Generated from [CONTRACT.md](https://github.com/just-every/run-nectar/blob/main/CONTRACT.md). A partial or missing clause retains the work named in its Gap.
-Status: **132 clauses: 62 done, 41 partial, 29 missing.**
+Status: **132 clauses: 62 done, 42 partial, 28 missing.**
 
 | Clause | Title | Status | Present proof | Gap |
 | --- | --- | --- | --- | --- |
@@ -104,10 +104,10 @@ Status: **132 clauses: 62 done, 41 partial, 29 missing.**
 | INT-001 | Chat alerts and approvals | missing |  | No Slack or Nook messages. |
 | INT-002 | Workflow automation and support context | missing |  | No Crank or Zapier triggers and no support or success read integration. |
 | INT-003 | Team email notifications | done | `src/nectar/notifications.ts`; `src/nectar/notification-mail.ts`; `src/nectar/notes.ts`; `tests/nectar/notifications.mjs`; `tests/nectar/notes.mjs` — named INT-003 public-door journeys | Current event kinds complete under ct 19 October ruling; AR-003/PAY-004/DEV-001 carry future event obligations in text and acceptance. |
-| MOVE-001 | Item-price billing source move-in | missing |  | Stripe Billing is the only move-in source. |
-| MOVE-002 | Add-on billing source move-in | missing |  | Stripe Billing is the only move-in source. |
-| MOVE-003 | Component billing source move-in | missing |  | Stripe Billing is the only move-in source. |
-| MOVE-004 | Two usage-billing source move-ins | missing |  | Stripe Billing is the only move-in source. |
+| MOVE-001 | Item-price billing source move-in | partial | `tests/nectar/chargebee-import.mjs` — Chargebee customer CSV form and API preview, original-only field reporting, apply, replay, journal recovery, undo, installation isolation, and erasure. | Catalog, subscriptions, billing history, live state, shadow comparison, and cutover remain open. |
+| MOVE-002 | Add-on billing source move-in | missing |  | Recurly move-in remains open. |
+| MOVE-003 | Component billing source move-in | missing |  | Maxio move-in remains open. |
+| MOVE-004 | Two usage-billing source move-ins | missing |  | Orb and Metronome move-in remain open. |
 | MOVE-005 | Payment methods move with the customer | missing |  | Stripe payment-method references are not used and no token migration exists. |
 | MOVE-006 | Live source connection and two-sided cutover | partial | `src/nectar/movein/stripe.ts`; `tests/nectar/flows.mjs` | Uploaded Stripe captures, shadow comparison and adoption from an unbilled period ship; no live API sync, no cancellation of the Stripe subscription at cutover and no listing of open Stripe quotes. |
 | MOVE-007 | Moved-in history counts from day one | done | `tests/nectar/move-history.mjs` — moveHistoryFlow: typed immutable subscription/payment/refund/dispute/credit history, source labels, 18-month MRR and billings, CSV/drill/frozen snapshots, opening eight-month annual liability, monthly recognition and no native rating/approval/issue. moveHistoryErasureFlow: complete imported families plus 10,000 native events, exact financial retention/removal. `tests/nectar/import-originals.mjs` — importOriginalsFlow: owner-only audited attachment bytes and digests, all nonowner/agent/signed-out refusals and erasure withdrawal. `tests/nectar/move-collection.mjs` — moveCollectionFlow: unchanged open original collected once, paid and void refusals, current source and authority, separately confirmed mirror, uncertainty and read-only reconciliation and no second charge. `tests/nectar/stripe-history-sandbox.mjs` — held-key live 18-month Stripe clock/import/report/annual-recognition/originals/native-charge/separate-mirror journey; generated preliminary receipt `docs/evidence/stripe-history-sandbox.json`, exact-candidate external run c22-landing-1c-sandbox retained with campaign evidence. `tests/nectar/clause-browser.mjs` — history and collection modes at 1440/390. Exact-candidate scale run c22-landing-1c-scale (HEAD logged by clause-runner). `tests/nectar/move-history.mjs` — additional retained history assertions. | Native collection is the ct-approved owner-confirmed saved-default-card first slice of MOVE-009; the full automatic and multi-provider duties stay with MOVE-009. Provider free text and metadata never enter ordinary projections; raw originals remain owner-only attachments under ct 21 October 22:35Z. |

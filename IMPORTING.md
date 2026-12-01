@@ -1,4 +1,14 @@
-# Moving in from Stripe Billing
+# Moving in from a previous biller
+
+## Chargebee customers
+
+Use Chargebee’s [Customers import-friendly CSV export](docs/move-in.md#import-chargebee-customers).
+Owners and finance operators can also POST `import.preview` with
+`{"source":"chargebee","chargebee_customers":{"filename":"customers.csv","base64":"..."}}`,
+then POST `import.apply` with the same fields and the reviewed `fingerprint`.
+Use the ordinary `imports` and `import.job` doors for the journal and undo.
+
+## Stripe Billing
 
 Nectar's first move-in kit reads Stripe Billing records the owner captures
 from the Stripe API and brings them in through Base's import kit: a preview

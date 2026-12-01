@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 export async function verificationPlan() {
  const plan = JSON.parse(await readFile(new URL('../verification.json', import.meta.url), 'utf8'));
  const names = new Set();
- for (const tier of ['push', 'nightly']) {
+ for (const tier of ['push', 'nightly', 'local']) {
+  if (tier === 'local' && plan.local === undefined) continue;
   if (!Array.isArray(plan[tier])) throw Error(`Missing verification tier: ${tier}`);
   for (const shard of plan[tier]) {
    if (!/^[a-z][a-z0-9-]*$/.test(shard.name) || names.has(shard.name)) throw Error(`Invalid or duplicate shard: ${shard.name}`);
@@ -25,7 +26,7 @@ export function run(command, env = process.env) {
 
 if (process.argv[1] === import.meta.filename) {
  const plan = await verificationPlan();
- const all = [...plan.push, ...plan.nightly];
+ const all = [...plan.push, ...plan.nightly, ...(plan.local ?? [])];
  const selected = process.env.SEED_VERIFY_SHARD;
  const shards = selected ? all.filter(shard => shard.name === selected) : all;
  if (!shards.length) throw Error(`Unknown verification shard: ${selected}`);

@@ -2,6 +2,24 @@ Nectar moves your records in from Stripe Billing and compares its own invoices
 with Stripe's before you switch. It moves records, not billing: nothing is
 billed twice, and card details stay with Stripe.
 
+## Import Chargebee customers
+
+In Chargebee, open **Customers → Export → Download import-friendly file** with
+no filters applied. Extract the customer CSV with the `customer[id]` header
+from the ZIP. In Nectar, go to **More → Move in → Chargebee customers** and upload
+the CSV. Each upload accepts up to 2,000 customer rows and 2 MB. For a larger
+export, split it into CSVs with the same header and keep repeated IDs together.
+Review the new customer records, skipped rows and fields kept only in the
+original CSV, then choose **Apply this exact move**.
+
+Nectar creates customers with a `chargebee:` prefix on their Customer IDs.
+It imports their names, billing emails and addresses, supported currencies, and
+exemptions with a reference. Repeat uploads keep existing customers, including
+any edits made in Nectar. The owner can download the retained CSV from the move
+journal. If an apply stops midway, the operator who started it can continue
+from the journal. Keep the catalog, subscriptions, invoice history, and payment
+methods in Chargebee while you arrange their cutover. [Chargebee export guide](https://www.chargebee.com/docs/billing/2.0/data-operations/bulk-operations#export-data)
+
 ## Capture your Stripe records
 
 With a restricted, read-only Stripe key, save each list response as JSON. Follow

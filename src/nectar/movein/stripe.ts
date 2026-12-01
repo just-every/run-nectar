@@ -1,4 +1,3 @@
-import { importOriginalFiles } from '../import-originals'
 // Move-in kit 1: Stripe Billing records. Reads owner-captured Stripe API list
 // responses (customers, products, prices, subscriptions, invoices and,
 // for metered prices, billing meters) plus a manifest of what was captured.
@@ -9,7 +8,7 @@ import { importOriginalFiles } from '../import-originals'
 // be issued until the owner adopts each one at a cutover date after the last
 // period Stripe billed, so a moved-in subscription never bills twice.
 import type { Bindings } from '../../auth.server'
-import { planD1Import, createD1ImportJob, applyD1ImportBatches, resumeD1Import, undoD1Import, canonicalJson, sha256, type D1ImportContext, type SourceBundle, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
+import { planD1Import, canonicalJson, sha256, type SourceBundle, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
 import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity'
 import { actorLabel, requireMember, requireOwner, type Actor } from '../actor'
 import { requireFreshFactor } from '../mfa'
@@ -18,26 +17,17 @@ import { NectarError, all, commit, guard, insist, newId, now, one, parseJson, st
 import { decimalText, micros } from '../decimal'
 import { isDate, localDate, periodContaining } from '../dates'
 import type { Input } from '../input'
-import { KINDS, auditedNectarTargets } from './target'
+import { KINDS } from './target'
+import type { Preview } from './import'
+import { billingDestination as destination, importContext, importSources } from './import-context'
 import { HISTORY_FILES, duplicateStripeSource, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
 
-const namespace = 'stripe', mappingVersion = 'stripe-billing-1', destination = 'billing'
+const { namespace, mappingVersion } = importSources.stripe
 const FILE_BYTES = 6_000_000
 export const FILES = ['manifest', 'customers', 'products', 'prices', 'meters', 'subscriptions', 'invoices', 'credit_notes', ...HISTORY_FILES] as const
 type FileName = typeof FILES[number]
 const REQUIRED: FileName[] = ['manifest', 'customers', 'products', 'prices', 'subscriptions']
 const MAX_ITEMS = 6
-
-export interface Preview {
-  fingerprint: string
-  counts: Json
-  create: Record<string, number>
-  rejected: { location: string; reason: string }[]
-  attention: { location: string; reason: string }[]
-  coverage: { file: string; manifest: number | null; found: number; complete: boolean }[]
-  gaps: string[]
-  carry: Record<string, string>
-}
 
 interface KitFile { filename: string; bytes: Uint8Array }
 
@@ -75,7 +65,7 @@ const listOf = (json: any, file: string): any[] => {
 }
 const idOf = (value: any): string => typeof value === 'string' ? value : typeof value?.id === 'string' ? value.id : ''
 
-async function build(env: Bindings, actor: Actor, input: Input) {
+export async function buildStripeImport(env: Bindings, actor: Actor, input: Input) {
   const business = await requireBusiness(env)
   const zone = business.timezone
   const files = {} as Record<FileName, KitFile | null>
@@ -171,7 +161,7 @@ async function build(env: Bindings, actor: Actor, input: Input) {
   const historyContext = { customers: lists.customers, invoices: lists.invoices ?? [], subscriptions: lists.subscriptions, subscriptionEvents: lists.subscription_events ?? [], payments: lists.payments ?? [], prices: lists.prices, customerTarget, zone }
   const mappedSubscriptions = new Set<string>(), mappedInvoices = new Set<string>()
 
-  const context = importContext(env, actor)
+  const context = importContext(env, actor, importSources.stripe)
   const plan = await planD1Import({ artifacts, records, diagnostics: [] }, {
     version: mappingVersion,
     map(source) {
@@ -346,75 +336,6 @@ async function build(env: Bindings, actor: Actor, input: Input) {
     carry,
   }
   return { plan, preview, context }
-}
-
-/** Import authority is checked in SQL on every batch: an active session of the owner or a finance operator. */
-function importContext(env: Bindings, actor: Actor): D1ImportContext {
-  const predicate = () => ({ sql: `EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id = s.operator_id WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > CAST(strftime('%s','now') AS INTEGER) * 1000 AND o.version = s.operator_version AND o.status = 'active'
-    AND EXISTS(SELECT 1 FROM nc_members m WHERE m.id = ? AND lower(o.email) = m.email AND m.status = 'active' AND (o.role = 'owner' OR m.role = 'finance')))`, params: [actor.sessionId, actor.id] })
-  return { destination, namespace, mappingVersion, storage: { database: env.DB as never, targets: auditedNectarTargets(actorLabel(actor)) }, authorization: { principalId: actor.id, predicate }, batchSize: 25 }
-}
-
-export async function previewImport(env: Bindings, actor: Actor, input: Input) {
-  requireMember(actor, 'records')
-  return (await build(env, actor, input)).preview
-}
-
-export async function applyImport(env: Bindings, actor: Actor, input: Input) {
-  requireMember(actor, 'records')
-  const reviewed = input.text('fingerprint', { max: 100 })
-  const { plan, context } = await build(env, actor, input)
-  insist(plan.fingerprint === reviewed, 'reviewed_fingerprint_changed', 409)
-  // A repeated apply of the same preview returns its job; after an undo, applying it again is a new job.
-  const undone = (await one<{ n: number }>(env, "SELECT COUNT(*) AS n FROM ik_jobs WHERE destination = ? AND fingerprint = ? AND state IN ('undone', 'rolled_back')", destination, reviewed))!.n
-  const reviewedContext = { ...context, reviewedFingerprint: reviewed, ...(undone ? { operationKey: `${reviewed}:${undone}` } : {}) }
-  const job = await createD1ImportJob(plan, reviewedContext)
-  let result
-  try { result = await applyD1ImportBatches(job.id, reviewedContext) }
-  catch (error) {
-    // A retained job cannot regain its earlier source custody after erasure.
-    if (error instanceof Error && error.message === 'REVIEW_FINGERPRINT_MISMATCH') insist(false, 'reviewed_fingerprint_changed', 409)
-    throw error
-  }
-  await commit(env, [], { actor: actorLabel(actor), action: 'import.apply', subject: job.id, detail: { kit: 'stripe', fingerprint: reviewed, counts: plan.counts } })
-  return { job: job.id, state: result.state }
-}
-
-/** Every imported entity that has since been edited or built on: undo is refused until each is reversed. */
-export async function undoBlockers(env: Bindings, jobId: string) {
-  const rows = await all(env, 'SELECT target_kind, target_id, record_json FROM ik_provenance WHERE job_id = ? AND reversed = 0', jobId)
-  const blockers: { kind: string; target: string; reason: string }[] = []
-  for (const row of rows) {
-    const recorded = JSON.parse(row.record_json)
-    const current = await KINDS[row.target_kind].read(env.DB as never, row.target_id)
-    if (!current) blockers.push({ kind: row.target_kind, target: row.target_id, reason: 'removed since import' })
-    else if ('dependents' in current.value) blockers.push({ kind: row.target_kind, target: row.target_id, reason: `${current.value.dependents} later record(s) depend on it` })
-    else if (current.revision !== recorded.appliedRevision || sha256(canonicalJson(current.value as Json)) !== recorded.valueHash) blockers.push({ kind: row.target_kind, target: row.target_id, reason: 'edited since import' })
-  }
-  return blockers
-}
-
-export async function importAction(env: Bindings, actor: Actor, input: Input) {
-  requireMember(actor, 'records')
-  const job = input.text('job', { max: 100 }), action = input.text('action', { max: 10 })
-  const context = importContext(env, actor)
-  if (action === 'resume') return await resumeD1Import(job, context)
-  insist(action === 'undo', 'invalid_action')
-  const blockers = await undoBlockers(env, job)
-  insist(!blockers.length, 'undo_blocked', 409, { blockers })
-  const result = await undoD1Import(job, context)
-  await commit(env, [], { actor: actorLabel(actor), action: 'import.undo', subject: job, detail: { state: result.state } })
-  return { job, state: result.state }
-}
-
-export async function importJobs(env: Bindings, actor: Actor) {
-  requireMember(actor, 'records')
-  const jobs = await all<{ id: string; at: number; detail: string; state: string; total: number }>(env,
-    `SELECT j.id, a.at, a.detail, j.state, j.total FROM ik_jobs j JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action='import.apply' AND subject=j.id)
-     WHERE a.action = 'import.apply' AND j.destination = ? AND j.namespace = ? AND j.mapping_version = ? ORDER BY a.at DESC`, destination, namespace, mappingVersion)
-  const result = []
-  for (const job of jobs) result.push({ originalFiles:actor.kind==='member'&&actor.role==='owner'?await importOriginalFiles(env,actor,job.id):[],id: job.id, appliedAt: job.at, state: job.state, counts: JSON.parse(job.detail).counts, effects: job.total, blockers: job.state === 'completed' ? await undoBlockers(env, job.id) : [] })
-  return result
 }
 
 /** Moved-in subscriptions still in shadow, with the last period Stripe billed and the first period Nectar may bill. */

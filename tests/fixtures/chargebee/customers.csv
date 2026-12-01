@@ -1,0 +1,18 @@
+﻿customer[id],customer[first_name],customer[last_name],customer[email],customer[company],customer[preferred_currency_code],customer[taxability],customer[exempt_number],customer[created_at],billing_address[line1],billing_address[line2],billing_address[line3],billing_address[city],billing_address[state],billing_address[state_code],billing_address[zip],billing_address[country]
+acme-west,Renée,Ortega,AP@ACME-WEST.EXAMPLE,"Acme ""West"", Inc.",USD,taxable,,2024-02-29 14:20:53,"10 Main St, Building B","Suite ""C""
+Accounts Payable",,Boston,Massachusetts,MA,02108,US
+studio-nami,葵,田中,billing@nami.example,,USD,,,2024-05-17 08:15:00,,,,,,,,
+birch-001,Sam,Reed,,Birch Analytics,,taxable,,2024-05-18 13:03:04,100 Birch Rd,,,Portland,Maine,ME,04101,US
+000074,Amina,Diallo,accounts@osprey.example,Osprey Systems,USD,taxable,,2024-06-10 09:42:00,21 Oak Ave,,,Chicago,Illinois,IL,60601,US
+canopy-ca,Émile,Roy,facturation@canopy.example,Canopée Logiciels,CAD,taxable,,2024-09-07 09:31:00,450 rue Sainte-Catherine,,,Montréal,Québec,QC,H3B 1A6,CA
+pine-library,Nora,Martin,payables@pine.example,Pine County Library,USD,exempt,CERT-ME-0127,2024-10-05 08:01:26,17 Court St,,,Bath,Maine,ME,04530,US
+invalid-email,Taylor,Reid,payables at example.com,Islet Software,USD,,,2024-11-01 10:22:00,,,,,,,,
+,Alex,López,ap@fern.example,Fern Networks,USD,,,2024-12-02 16:15:43,,,,,,,,
+shared-id,Eli,Fox,ap@alder.example,Alder Data,USD,,,2025-01-03 15:10:00,,,,,,,,
+shared-id,Kiran,Shah,ap@aster.example,Aster Data,USD,,,2025-01-04 10:10:00,,,,,,,,
+nautilus,,,ap@nautilus.example,Nautilus Security,USD,,,2025-03-15 16:50:03,,,,,,,,
+kestrel,,,,,USD,,,,,,,,,,,
+sequoia,June,Yoon,billing@sequoia.example,Sequoia Engineering,USD,exempt,,2025-05-12 12:37:02,,,,,,,,
+mistral,Sofía,Ríos,ap@mistral.example,Mistral Mapping,MXN,,,2025-06-24 07:37:00,,,,,,,,
+acme-west,Renée,Ortega,AP@ACME-WEST.EXAMPLE,"Acme ""West"", Inc.",USD,taxable,,2024-02-29 14:20:53,"10 Main St, Building B","Suite ""C""
+Accounts Payable",,Boston,Massachusetts,MA,02108,US
