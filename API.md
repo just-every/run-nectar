@@ -345,17 +345,20 @@ Optional `credit_amount` (exact decimal dollars) and `reason` return a validated
 
 ## Transfer collections cadences (`AR-001`)
 
-`GET cadences` returns the current policy, prepared policy requests, issued invoices with original balance, explicit disputed amount and collectible remainder, promises, disputes, reminder custody and owner escalations. Record readers may inspect; all collection mutations below require an owner/finance human with receivables authority. Prepare or usage credentials cannot mutate collection state.
+`GET cadences` returns the current policy, prepared policy requests, issued invoices with original balance, explicit disputed amount and collectible remainder, promises, disputes, pending customer `disputeRequests`, reminder custody and owner escalations. Record readers may inspect; all collection mutations below require an owner/finance human with receivables authority. Prepare or usage credentials cannot mutate collection state.
 
 - `cadence.policy.prepare` is owner-only: `enabled`, `require_human`, and ordered `rules: [{segment,minimum_cents,subject,body}]`. Minimums are integer cents; templates accept `{invoice}`, `{balance}`, `{stage}` and `{business}`. The exact current collectible facts and excluded dispute amounts are appended. The policy starts disabled.
 - `cadence.policy.decide`: `request`, `decision` (`approved` or `rejected`), and explicit `confirm_single` only when the preparing owner has no other active owner/finance approver. Otherwise another approver is required.
 - `cadence.enroll`: issued `invoice`, explicit `segment`, and operator-recorded `transfer_terms`. This records agreed terms, not verified payment details.
 - `cadence.promise`: `invoice`, inclusive business-local `pay_date`, and evidence `note`. A new immutable promise retains the previous one.
-- `cadence.dispute`: `invoice`, its positive `line`, `amount_cents`, and `reason`. Open disputes on that line cannot cumulatively exceed its original amount. No debt or tax is changed. `cadence.resolve` takes `dispute` and evidence `outcome`.
+- `cadence.dispute`: `invoice`, its positive `line`, `amount_cents`, and `reason`. Open disputes on that line cannot cumulatively exceed its original amount. No debt or tax is changed.
+- `cadence.dispute.hold` takes a pending customer `dispute` ID and excludes its exact amount from collection. `cadence.resolve` takes `dispute` and `outcome`. It can also close a pending request without placing a hold. For a customer request, `outcome` is published on the customer's invoice page.
 - `cadence.approve`: `delivery` and the exact frozen `recipient`, `subject`, `body`; source, holds and policy must still agree. HTML CRLF line endings normalize to LF after ordinary field trimming, with no other wording changes. It queues that reminder for the next daily tick or `cadence.run`.
 - `cadence.run` executes due checks now; the real scheduled handler executes the same checks daily.
 
 Stages use local dates −3/+1/+7/+15 relative to due date. A missed sequence selects only its latest eligible stage. Payments and credits reduce debt before explicit disputed cents are excluded; zero collectible balance or an inclusive promise prevents chase. Human approvals are invalidated by source/policy/recipient changes. The +15 stage assigns an owner task. Actual provider acceptance is never called delivery; claimed, terminal or uncertain sends are not automatically retried. Existing manual reminders and collection proposals honor the same holds.
+
+The signed customer's invoice page displays their own line disputes. `POST /portal/invoices/{id}/disputes?session=TOKEN` requires the session's exact Origin and accepts a visible positive `line`, `reason`, and either form `amount` in decimal currency units or JSON `amount_cents`. A submission awaits finance review with the collection balance unchanged. One request per line can be outstanding at a time.
 
 ### Historical usage corrections (USE-004)
 

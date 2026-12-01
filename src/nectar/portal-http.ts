@@ -20,6 +20,7 @@ import type { Bindings } from '../auth.server'
 import { NectarError } from './core'
 import { customerSession } from './portal-session'
 import { portalData } from './portal-data'
+import { invoiceDisputesPage, requestInvoiceDispute } from './portal-disputes'
 import { customerText } from './locale'
 import { h } from './ui/html'
 import { portalHeaders, portalPage, portalStyle } from './portal-page'
@@ -36,11 +37,12 @@ import { portalPrivacy, portalPrivacyRequest } from './portal-privacy'
 export async function portalResponse(request: Request, env: Bindings): Promise<Response | null> {
   const url = new URL(request.url)
   if (url.pathname !== '/portal' && !url.pathname.startsWith('/portal/')) return null
+  const disputeInvoice = url.pathname.match(/^\/portal\/invoices\/([\w-]+)\/disputes$/)?.[1]
   const headers: Record<string,string> = {...portalHeaders}
   let language: string | null = null
   // Public stylesheet for refusal pages has no customer or merchant data.
   if (url.pathname === '/portal/theme.css' && !url.search) return ['GET','HEAD'].includes(request.method) ? portalStyle() : new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
-  if (!['GET','HEAD'].includes(request.method) && !((/^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname) || ['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/change.preview','/portal/change.request','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/privacy','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.method === 'POST')) {
+  if (!['GET','HEAD'].includes(request.method) && !((disputeInvoice || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname) || ['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/change.preview','/portal/change.request','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/privacy','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.method === 'POST')) {
     if (request.body) await request.arrayBuffer()
     return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
   }
@@ -50,6 +52,13 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
     const returned=isSetup && (!url.searchParams.has('session') || url.pathname.endsWith('/finish') || url.pathname.endsWith('/reconcile'))?await resolveSetupReturn(env,request):null
     const session = url.searchParams.has('session')?await customerSession(env, request):returned?.session??await customerSession(env,request)
     language = session.language
+    if (disputeInvoice && request.method === 'POST') {
+      if (request.headers.get('origin') !== session.origin) throw new NectarError('forbidden',403)
+      const result = await requestInvoiceDispute(env,session,disputeInvoice,await Input.from(request))
+      if (request.headers.get('content-type')?.startsWith('application/json')) return Response.json(result,{headers})
+      const token = encodeURIComponent(url.searchParams.get('session')!)
+      return new Response(null,{status:303,headers:{...headers,location:`/portal/invoices/${disputeInvoice}?session=${token}`}})
+    }
     const renewal = url.pathname.match(/^\/portal\/(renewal|return)\/([\w-]+)$/)
     if (renewal) {
       const returning=renewal[1]==='return',subscription=renewal[2],token=url.searchParams.get('session')!
@@ -171,7 +180,9 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
         <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd><dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd><dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd><dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>
         ${row.transferInstructions?h`<section aria-label="${L.t('transfer.heading')}"><h3>${L.t('transfer.heading')}</h3><p>${L.t('transfer.testMode')}</p><dl>${transferInstructionFacts(row.transferInstructions,L).map(([label,value])=>h`<dt>${label}</dt><dd>${value}</dd>`)}</dl></section>`:''}
         ${invoice ? h`${data.content!.branding.logo?h`<img src="${link(`/portal/invoices/${row.id}`)}&amp;format=logo" alt="${data.merchant?.legal_name}" width="96">`:''}<p><a href="${link(`/portal/invoices/${row.id}`)}&amp;format=pdf">${L.t('invoice.pdf')}</a></p><dl><dt>${L.t('invoice.terms')}</dt><dd>Net ${data.content!.paymentTermsDays??''}</dd><dt>${L.t('invoice.po')}</dt><dd>${data.content!.poNumber}</dd>${Object.entries(data.content!.customFields).map(([key,value])=>h`<dt>${key}</dt><dd>${String(value)}</dd>`)}</dl><p>${data.content!.memo}</p><p>${data.content!.branding.remitTo}</p>${!data.content!.hideUsageDetail?h`<p><a href="${link('/portal/answers')}&amp;invoice=${row.id}">${L.t('portal.answer.heading')}</a></p>`:''}<h3>${L.t('portal.lines')}</h3>${data.lines?.map(line => h`<article><p>${line.description} · ${L.money(line.amount_cents,row.currency)}</p>${line.quantity!==undefined?h`<details><summary>${L.t('invoice.calculation')}</summary>${customerLineFacts(line,L,row.currency).map(fact=>h`<p>${fact}</p>`)}</details>`:''}</article>`)}<p>${L.t('portal.subtotal')}: ${L.money(row.subtotal_cents)} · ${L.t('portal.tax')}: ${L.money(row.tax_cents)}</p>
-          ${data.credits?.map(credit => h`<p>${credit.number} · ${L.money(credit.amount_cents)} · ${credit.reason==='unused_paid_credit'?L.t('portal.prepaid.entry.refund'):credit.reason}</p>`)}${data.payments?.map(payment => h`<p>${L.t('portal.payment')} · ${L.day(payment.received_on)} · ${L.money(payment.amount_cents)}</p>`)}${await invoicePartialPage(env,session,row.id,link)}<footer>${data.content!.branding.footer}</footer>` : ''}</section>`)) : h`<p>${L.t('portal.empty')}</p>`}`
+          ${data.credits?.map(credit => h`<p>${credit.number} · ${L.money(credit.amount_cents)} · ${credit.reason==='unused_paid_credit'?L.t('portal.prepaid.entry.refund'):credit.reason}</p>`)}${data.payments?.map(payment => h`<p>${L.t('portal.payment')} · ${L.day(payment.received_on)} · ${L.money(payment.amount_cents)}</p>`)}
+          ${await invoiceDisputesPage(env,session,row.id,row.balance_cents,data.content!.hideUsageDetail,L,link(`/portal/invoices/${row.id}/disputes`))}
+          ${await invoicePartialPage(env,session,row.id,link)}<footer>${data.content!.branding.footer}</footer>` : ''}</section>`)) : h`<p>${L.t('portal.empty')}</p>`}`
     const response = portalPage(L.t('portal.heading'), body, { lang: L.tag, name: data.brand?.brand_name || data.merchant?.legal_name || '', style: link('/portal/theme.css')+(invoice?`&invoice=${invoice}`:'') })
     const resultHeaders = new Headers(response.headers)
     Object.entries(headers).forEach(([key,value]) => resultHeaders.set(key,value))
@@ -182,7 +193,7 @@ export async function portalResponse(request: Request, env: Bindings): Promise<R
     return new Response(request.method === 'HEAD' ? null : response.body, { headers: resultHeaders })
   } catch (error) {
     if (!(error instanceof NectarError)) throw error
-    if((/^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname)||['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/change.preview','/portal/change.request','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.headers.get('content-type')?.startsWith('application/json')) return Response.json({error:error.code},{status:error.status,headers})
+    if((disputeInvoice||/^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname)||['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/change.preview','/portal/change.request','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.headers.get('content-type')?.startsWith('application/json')) return Response.json({error:error.code},{status:error.status,headers})
     const known = language !== null && ![401,403].includes(error.status)
     const L = customerText(known ? language : null)
     const title = L.t(known ? 'portal.request.unavailable' : 'portal.unavailable')

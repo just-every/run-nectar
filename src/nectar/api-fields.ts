@@ -175,6 +175,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "line": "text",
     "reason": "text"
   },
+  "cadence.dispute.hold": {
+    "dispute": "text"
+  },
   "cadence.enroll": {
     "invoice": "text",
     "segment": "text",

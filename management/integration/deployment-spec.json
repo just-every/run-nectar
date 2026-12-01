@@ -846,6 +846,12 @@
       "name": "core-0135_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0136_portal_invoice_disputes.sql",
+      "sha256": "1035a9855b04526cc0878fb50412ace81bb0d0f90488f90646edd8d25b02b13a",
+      "sql": "-- A customer request becomes a collection hold only when finance opens it in cadences.\nCREATE TABLE nc_portal_invoice_disputes (\n id TEXT PRIMARY KEY,\n invoice_id TEXT NOT NULL REFERENCES nc_invoices(id),\n line_id TEXT NOT NULL REFERENCES nc_invoice_lines(id),\n customer_id TEXT NOT NULL REFERENCES nc_customers(id),\n amount_cents INTEGER NOT NULL CHECK(amount_cents>0),\n reason TEXT NOT NULL,\n recorded_at INTEGER NOT NULL\n);\nCREATE INDEX nc_portal_invoice_disputes_invoice ON nc_portal_invoice_disputes(invoice_id,line_id);\nCREATE TRIGGER nc_portal_invoice_disputes_content BEFORE UPDATE ON nc_portal_invoice_disputes\nWHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)\nBEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;\nCREATE TRIGGER nc_portal_invoice_disputes_keep BEFORE DELETE ON nc_portal_invoice_disputes\nWHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)\nBEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;\nCREATE TRIGGER nc_portal_invoice_disputes_generation_insert AFTER INSERT ON nc_portal_invoice_disputes BEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_portal_invoice_disputes_generation_update AFTER UPDATE ON nc_portal_invoice_disputes BEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\nCREATE TRIGGER nc_portal_invoice_disputes_generation_delete AFTER DELETE ON nc_portal_invoice_disputes BEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
