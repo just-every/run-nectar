@@ -846,6 +846,12 @@
       "name": "core-0135_business_retired.sql",
       "sha256": "1bfc79bfe6432e03a4eba9843ab10fae6a501e7ac5b9fd98caf42054c9f36c0c",
       "sql": "-- Value-free tombstones of people erased from the installation: domain-separated SHA-256 digests of the roster\n-- address and the Business member id, with the invite number they had. Never a name, address or id.\nCREATE TABLE bs_retired (\n  digest TEXT PRIMARY KEY,\n  invite INTEGER NOT NULL CHECK(invite >= 0),\n  erasure_id TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0136_purse_invoice_submissions.sql",
+      "sha256": "fcffb22095df16e80e64c5dfbb9a77d76933b2609839eb34a615a96f08a33178",
+      "sql": "CREATE TABLE nc_purse_invoice_submissions (\n  invoice_id TEXT PRIMARY KEY REFERENCES nc_invoices(id),\n  link_hash TEXT NOT NULL,\n  status TEXT NOT NULL CHECK (status IN ('pending','received','approved','scheduled','paid')),\n  checked_at INTEGER,\n  revision INTEGER NOT NULL DEFAULT 0\n);\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_insert AFTER INSERT ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_update AFTER UPDATE ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n\nCREATE TRIGGER nc_purse_invoice_submissions_generation_delete AFTER DELETE ON nc_purse_invoice_submissions\nBEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
@@ -871,6 +877,7 @@
   "optionalSecretNames": [
     "MAIL_API_KEY",
     "STRIPE_BILLING_SECRET",
+    "PURSE_ORIGIN",
     "QUICKBOOKS_ACCESS_TOKEN",
     "QUICKBOOKS_ENVIRONMENT",
     "QUICKBOOKS_COMPANY_ID",

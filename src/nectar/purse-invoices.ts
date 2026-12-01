@@ -3,6 +3,7 @@ import { actorLabel, can, requireMember, requireRead, type Actor } from './actor
 import { BALANCE_SQL } from './balance-sql'
 import { customerInvoiceContent } from './customer-invoice'
 import { all, commit, guard, insist, NectarError, now, one, sha256Hex, stmt } from './core'
+import { cents, lineCents, micros } from './decimal'
 import type { Input } from './input'
 import { invoicePdf } from './invoice-pdf'
 import { portalData } from './portal-data'
@@ -52,7 +53,9 @@ async function observe(env: Bindings, actor: Actor, context: Awaited<ReturnType<
   const status = purseStatus(await purseOrder(link, purchaseOrder), invoice.number)
   if (!status) {
     insist(saved.status === 'pending', 'purse_submission_not_found', 409)
-    return present(await submission(env, invoice.id))
+    const current = await submission(env, invoice.id)
+    insist(current, 'purse_submission_not_found', 409)
+    return present(current)
   }
   const checkedAt = now()
   try {
@@ -86,12 +89,14 @@ export async function submitPurseInvoice(env: Bindings, actor: Actor, input: Inp
   insist(await one(env, `SELECT 1 ${liveInvoice} ${availableBalance}`, invoice.id), 'purse_unpaid_invoice_required', 409)
   const lines = await all(env, 'SELECT quantity,amount_cents,unit_amount FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq', invoice.id)
   const [line] = lines
-  const unitCents = /^\d+(\.\d{1,2})?$/.test(line?.unit_amount ?? '') ? Math.round(Number(line.unit_amount) * 100) : NaN
   insist(lines.length === 1 && line.amount_cents === invoice.subtotal_cents &&
-    /^\d+(\.\d{1,3})?$/.test(line.quantity) && Number(line.quantity) > 0 &&
-    Number.isSafeInteger(unitCents) && unitCents > 0 && invoice.tax_cents >= 0 &&
-    Math.round(Number(line.quantity) * unitCents) === invoice.subtotal_cents &&
-    invoice.total_cents === invoice.subtotal_cents + invoice.tax_cents, 'purse_invoice_lines_unsupported', 409)
+    /^\d{1,12}(\.\d{1,2})?$/.test(line.unit_amount) && /^\d{1,12}(\.\d{1,3})?$/.test(line.quantity) &&
+    invoice.tax_cents >= 0 && invoice.total_cents === invoice.subtotal_cents + invoice.tax_cents,
+  'purse_invoice_lines_unsupported', 409)
+  const quantity = micros(line.quantity)
+  const unitCents = cents(line.unit_amount, 'purse_unit_amount')
+  insist(quantity > 0n && unitCents > 0 && lineCents(micros(line.unit_amount), quantity) === BigInt(invoice.subtotal_cents),
+    'purse_invoice_lines_unsupported', 409)
 
   const order = await purseOrder(link, purchaseOrder)
   if (purseStatus(order, invoice.number)) {
