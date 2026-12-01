@@ -1,0 +1,3 @@
+customer[id],customer[company],customer[email],billing_address[city],billing_address[state_code],billing_address[country],customer[preferred_currency_code],customer[cf_handoff]
+1007,Muscongus Guide Service,accounts@muscongus.example.test,Waldoboro,ME,US,USD,Rockland pickup
+1012,"Spruce Cove Camp, LLC",office@sprucecove.example.test,Greenville,ME,US,USD,Parcel

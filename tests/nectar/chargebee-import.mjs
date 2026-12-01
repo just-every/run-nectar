@@ -77,6 +77,7 @@ export async function chargebeeImportFlow(h, owner) {
   let customers = await api('customers')
   assert.equal(customers.length, 9)
   const customer = id => customers.find(row => row.external_id === `chargebee:${id}`)
+  assert.ok((await h.page('/app/import', owner)).includes(`Move ID <code>${job.id}</code>`))
   const acme = customer('acme-west')
   assert.equal(acme.name, 'Acme "West", Inc.')
   assert.equal(acme.billing_email, 'ap@acme-west.example')

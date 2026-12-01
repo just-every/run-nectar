@@ -1,0 +1,17 @@
+{
+  "legal_name": "Saltmarsh Outdoor Co.",
+  "address": "18 Wharf Lane, Rockland, ME 04841",
+  "address_country": "US",
+  "address_region": "ME",
+  "billing_email": "billing@saltmarsh.example.test",
+  "currency": "USD",
+  "timezone": "America/New_York",
+  "invoice_prefix": "SM",
+  "payment_terms_days": 14,
+  "customer_category_label": "Warehouse handoff",
+  "invoice_branding": {
+    "color": "#23594F",
+    "footer": "Thanks for outfitting your crew with Saltmarsh. Quote your SM invoice number when you pay.",
+    "remitTo": "For pickup or remittance questions, email billing@saltmarsh.example.test."
+  }
+}

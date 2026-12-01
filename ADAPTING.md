@@ -42,6 +42,11 @@ The [JSON API](API.md#dev-005-metadata-revisions) uses the same storage and exac
 The label belongs to the installation. Renaming or hiding it preserves existing
 values and their revisions. Use ordinary metadata for other free-form keys.
 
+For categories already present in a Chargebee customer export, use the
+[reviewed category transfer](IMPORTING.md#carry-over-a-chargebee-customer-category).
+The [Saltmarsh warehouse runbook](examples/saltmarsh-outdoor/RUNBOOK.md)
+uses the same category for moved-in accounts and new customers.
+
 ## Change a billing default
 
 Set **Payment terms (days)** in **Business and tax**. The seed starts at 30

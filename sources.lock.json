@@ -173,7 +173,7 @@
       "executable": false
     },
     ".gitignore": {
-      "sha256": "04c7871aab828264833618e5eb377237ab2e6c63813e590353db02dfcc422ac7",
+      "sha256": "836734e06c9c6cb56dd8e87ddf3dfc537c3a492b2ab9343e0ac214ecff3676b0",
       "executable": false
     },
     ".node-version": {
@@ -185,7 +185,7 @@
       "executable": false
     },
     "ADAPTING.md": {
-      "sha256": "387a64d1f0ee1829a88e1f1326d40c2def1dd644721eb1b869db5b3d28e10bf3",
+      "sha256": "86b8f19f77d8e55bc2fdfa438eff02750b547acc6839f134f6e015c86486cc46",
       "executable": false
     },
     "agent-surface.json": {
@@ -197,7 +197,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "7fb8075959ffc57606b044699dd68b669c27b74b0bd89df68ee66813e5abc984",
+      "sha256": "f22e83bec3caa9eadb159d03a55f243b488abe3e8a458d81ca26423f21642d19",
       "executable": false
     },
     "API.md": {
@@ -285,7 +285,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "a90846326b1334ff1775dc60cc73647c51b64caeb66f6718bfefcf08799485d0",
+      "sha256": "7b7f9d445af86d30015e510044304f0842c27e1faa0a1ed66afac72b75358e47",
       "executable": false
     },
     "docs/overview.md": {
@@ -364,6 +364,26 @@
       "sha256": "b97f5b1a6df1fdd62ba9063dfbf209fa32dba4b461d806a90e72b3e990cf62ad",
       "executable": false
     },
+    "examples/saltmarsh-outdoor/business.json": {
+      "sha256": "e604bc319bb39bdd413a9c94d66fef75dbedd3a115b52f2af4157919cc380110",
+      "executable": false
+    },
+    "examples/saltmarsh-outdoor/check.py": {
+      "sha256": "4326f50826230b5ffc428e79753560659891f649cc0799f92b6ee24baf68f5ad",
+      "executable": false
+    },
+    "examples/saltmarsh-outdoor/customers.csv": {
+      "sha256": "7cc19852aa0eca2d4d313ca6bbcf40770bc0789d47a07d220e1a978bce195848",
+      "executable": false
+    },
+    "examples/saltmarsh-outdoor/RUNBOOK.md": {
+      "sha256": "e7c81cb85a1de000f2a5d4bdd9bede10a92e303cfee81a7a45f00b05e4be49f2",
+      "executable": false
+    },
+    "examples/saltmarsh-outdoor/setup.answers.json": {
+      "sha256": "aaccdb79f17458b3526da9860ef8eabbcf645045d3401260bdd04258c9382051",
+      "executable": false
+    },
     "examples/stripe-switch/nectar.mjs": {
       "sha256": "8b5e31a0ba2a3d12ba11f26793eba458cc3484a32e038af0486f82f113f80040",
       "executable": false
@@ -425,7 +445,7 @@
       "executable": false
     },
     "IMPORTING.md": {
-      "sha256": "7f1f0f3727c7599b112b9236d4eb28015b5fd5dfa6ca83ae383bc03a78b1becf",
+      "sha256": "523f14a631144df5f1795eee8939fc473b0078d052174792f0eaeb6598651e0a",
       "executable": false
     },
     "LICENSE": {
@@ -1293,7 +1313,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "911362abddc1974884cfbd563423f9388d91aa50ad1267b79c308e79717a1627",
+      "sha256": "8c5a85b7bfba51192ceacdc85efb0d5225d46651065447f179a2650c66bd2a34",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1325,7 +1345,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "d37c1421b324b423037211565997f255947dea3359a54b608c720b6eb7838bb9",
+      "sha256": "f5286c688700ae6120e8e5c6959cbfba9603064fd8508fbaa45bc037c3a2f8a8",
       "executable": false
     },
     "scripts/api-fields.mjs": {
@@ -1334,6 +1354,10 @@
     },
     "scripts/build-deployment-spec.mjs": {
       "sha256": "7e6de33ead4e18d9dc244e9ffb348eb477480da7eb9aa980ffea057ee25c809a",
+      "executable": false
+    },
+    "scripts/chargebee-categories.py": {
+      "sha256": "45278bc28ff10dc886778e8f41d7d73a964e3051b4b0926fefcabac00dcbd28c",
       "executable": false
     },
     "scripts/check-locales.mjs": {
@@ -2038,6 +2062,10 @@
     },
     "scripts/installer/ui/seed.mjs": {
       "sha256": "272cd31c3b23354a6bc9df71e50c834d5987decdb6ec8af9b88f369cadce9842",
+      "executable": false
+    },
+    "scripts/nectar_local.py": {
+      "sha256": "8b87945b253b6696a5957799b6331e078c1738658020b076d69cb3e647275570",
       "executable": false
     },
     "scripts/operations-config.mjs": {
@@ -5285,7 +5313,7 @@
       "executable": false
     },
     "src/nectar/movein/target.ts": {
-      "sha256": "cbfa498f1c3d411778acb1e4690b0859a526884b9b4b3e80ca6a16a75e05c43b",
+      "sha256": "d0b8672682a96445eddf79b436f90c4c0d743caaf768b6dd4576294e749a2db8",
       "executable": false
     },
     "src/nectar/normalized-correction.ts": {
@@ -6397,7 +6425,7 @@
       "executable": false
     },
     "src/nectar/ui/review.ts": {
-      "sha256": "e5f21dac23dbebd18fbf2f020cf5cb1404a14bc2457c16adaa05eb3621c3fd34",
+      "sha256": "89e7b8d123d4627b737c1d1903b8ad469e6155bc8b8448c95a8dad4d533a1c30",
       "executable": false
     },
     "src/nectar/ui/security.ts": {
@@ -6817,7 +6845,7 @@
       "executable": false
     },
     "tests/nectar/chargebee-import.mjs": {
-      "sha256": "2fe9e131f38703d91b5d18891d4723d049538ed984ccb47664d27515888a58f0",
+      "sha256": "ef8d1d5b1a90848542ddf66c397335216f221af5938a572a23ad3eb9fe11a7ee",
       "executable": false
     },
     "tests/nectar/chargebee-move.mjs": {
