@@ -86,6 +86,11 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal((await api('import.preview', { ...upload, customers: partial }, 400)).error, 'capture_incomplete')
   const { customers: _, ...withoutCustomers } = upload
   assert.equal((await api('import.preview', { ...withoutCustomers, customers_b64: 'a', customers_name: 'customers.json' }, 400)).error, 'invalid_base64')
+  const customerJson = JSON.stringify(source.customers)
+  const padded = Buffer.from(Buffer.byteLength(customerJson) % 3 ? customerJson : customerJson + ' ').toString('base64')
+  const carried = { ...withoutCustomers, customers_b64: padded, customers_name: 'customers.json' }
+  const paddedPreview = await api('import.preview', carried)
+  assert.equal((await api('import.preview', { ...carried, customers_b64: padded.replace(/=+$/, '') })).fingerprint, paddedPreview.fingerprint)
   const malformed = Buffer.concat([Buffer.from('{"list":[],"extra":"'), Buffer.from([255]), Buffer.from('"}')])
   const badEncoding = file('customers.json', malformed, 'application/json')
   assert.equal((await api('import.preview', { ...upload, customers: badEncoding }, 400)).error, 'invalid_json_file')

@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { canonicalJson, sha256, type SourceBundle, type Json } from '../../modules/import-kit/src/d1/index'
 import { insist, NectarError, type Row } from '../core'
 import type { Input } from '../input'
@@ -23,8 +24,10 @@ interface KitFile { filename: string; bytes: Uint8Array }
 async function kitFile(input: Input, name: string, optional: boolean): Promise<KitFile | null> {
   if (input.has(`${name}_b64`)) {
     const base64 = input.text(`${name}_b64`, { max: 9_000_000 })
-    const bytes = Buffer.from(base64, 'base64')
-    insist(bytes.toString('base64') === base64, 'invalid_base64')
+    insist(/^[A-Za-z0-9+/]*={0,2}$/.test(base64), 'invalid_base64')
+    let bytes: Buffer
+    try { bytes = Buffer.from(atob(base64), 'latin1') }
+    catch { throw new NectarError('invalid_base64') }
     insist(bytes.length > 0 && bytes.length <= FILE_BYTES, 'file_size')
     return { filename: input.text(`${name}_name`, { max: 200 }), bytes }
   }

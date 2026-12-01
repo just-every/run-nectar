@@ -5113,7 +5113,7 @@
       "executable": false
     },
     "src/nectar/movein/capture.ts": {
-      "sha256": "6b0fc78a19573db638b3b105cf4a3795963f083835b339bb7325526af55d3c24",
+      "sha256": "f624ad94c54012bb98ead922c11ab546262b6627c618d1a374f2b75ffac8bf5a",
       "executable": false
     },
     "src/nectar/movein/chargebee-comparison.ts": {
@@ -6729,7 +6729,7 @@
       "executable": false
     },
     "tests/nectar/chargebee-move.mjs": {
-      "sha256": "2132a61fdf7adc1bae5de6b65a5c74f2a9df5b09277a3e6c494affe96b3c0226",
+      "sha256": "6502af65e2e638784eea4aee01ad25211f973468b062ae83e4f317f6de2f7989",
       "executable": false
     },
     "tests/nectar/clause-browser.mjs": {
