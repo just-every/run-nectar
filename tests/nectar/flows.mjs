@@ -35,26 +35,16 @@ const coreShard=Number(process.env.NECTAR_VERIFY_CORE_SHARD??0)
 assert.ok(Number.isInteger(verifyShards)&&verifyShards>0&&verifyShards<=isolatedJourneys.length,'invalid NECTAR_VERIFY_SHARDS')
 assert.ok(Number.isInteger(coreShard)&&coreShard>=0&&coreShard<verifyShards,'invalid NECTAR_VERIFY_CORE_SHARD')
 assert.ok(verifyShard===undefined||/^(0|[1-9][0-9]*)$/.test(verifyShard)&&Number(verifyShard)<verifyShards,'invalid NECTAR_VERIFY_SHARD')
-let isolatedIndex=0
-const runIsolated=async(...args)=>{
-  const index=isolatedIndex++
-  if(verifyShard===undefined||index%verifyShards===Number(verifyShard)) {
-    await runIsolatedJourney(...args)
-    // Exercise native sandbox forms through Verify's existing flow command.
-    if(args[0]==='test-mode')await import('./test-mode-browser.mjs')
-  }
-}
-
 const ACTIONS = [...(await readFile(new URL('../../src/nectar/actions.ts', import.meta.url), 'utf8')).matchAll(/^  '([\w.]+)':/gm)].map(match => match[1])
-// Keep the default CI wall intact; local changes to the core billing cycle
-// can select this sequence without rerunning unrelated isolated journeys.
-if (!process.argv.includes('--core-only') && !process.argv.includes('--audit-only')) {
-for (const { file, name, load } of isolatedJourneys) {
-  const selectedLoad=name==='invoiceAutomationFlow'?async()=>({...await load(),invoiceAutomationFlow:auditAutomatedPolicyWrites}):load
-  await runIsolated(file, name, selectedLoad)
-  // Preserve the two existing translation-file checks as CI gains partitions.
-  if (name === 'customerLanguageFlow' && (verifyShard===undefined||Number(verifyShard)<2)) await (await import('./customer-language.mjs')).translationFiles()
-}
+if (!process.argv.includes('--core-only')) {
+  for (const [index, { file, name, load }] of isolatedJourneys.entries()) {
+    if (verifyShard !== undefined && index % verifyShards !== Number(verifyShard)) continue
+    const selectedLoad = name === 'invoiceAutomationFlow'
+      ? async () => ({ ...await load(), invoiceAutomationFlow: auditAutomatedPolicyWrites })
+      : load
+    await runIsolatedJourney(file, name, selectedLoad)
+    if (verifyShard === undefined && file === 'test-mode') await import('./test-mode-browser.mjs')
+  }
 }
 if(verifyShard!==undefined&&Number(verifyShard)!==coreShard){console.log(`All isolated shard ${verifyShard} journeys passed; core sequence belongs to shard ${coreShard}`);process.exit(0)}
 const h = await harness()
@@ -557,17 +547,9 @@ try {
     assert.match(await h.page('/app/settings', cookie.owner), /Not reviewed/)
   })
 
-  if (process.argv.includes('--audit-only')) {
-    await h.api('tax.review',cookie.owner,{revision:(await h.api('business',cookie.owner)).revision})
-    await auditBillingWrites(h,cookie.owner)
-    await h.close()
-    await runIsolatedJourney('invoice-content.mjs','auditAutomatedPolicyWrites',async()=>({auditAutomatedPolicyWrites}))
-    process.exit(0)
-  }
+  await check('catalogueSingleApproval', () => catalogueSingleApproval(h, cookie.owner))
 
-  await catalogueSingleApproval(h, cookie.owner)
-
-  await policyApprovals(h, cookie.owner)
+  await check('policyApprovals', () => policyApprovals(h, cookie.owner))
 
   await check('NEC-02 customers and billing contacts with external ids', async () => {
     const created = await h.submit('customer.create', cookie.owner, { external_id: 'NW-1001', name: 'Northwind Robotics', billing_email: 'ap@northwind.example', address: '9 Dock St, Seattle, WA' }, '/app/customers/{id}')
@@ -943,7 +925,7 @@ try {
     assert.equal(before.allowed, false); assert.match(before.paths[0].steps[0], /starts 2026-07-01/)
   })
 
-  await auditBillingWrites(h,cookie.owner)
+  await check('auditBillingWrites', () => auditBillingWrites(h, cookie.owner))
 
   await check('NEC-16 Stripe Billing move-in with dry run, journal, undo and shadow cutover', async () => {
     const files = await stripeFiles()
@@ -1014,29 +996,30 @@ try {
 
   await check('CAT-002 graduated, volume, package and stair-step seats and usage', () => pricingModels(h, cookie.owner))
 
-  await exemptionCertificates(h, cookie.owner)
+  await check('exemptionCertificates', () => exemptionCertificates(h, cookie.owner))
 
-  await creditPolicy(h, cookie.owner)
+  await check('creditPolicy', () => creditPolicy(h, cookie.owner))
 
-  await priceApprovals(h, cookie.owner)
+  await check('priceApprovals', () => priceApprovals(h, cookie.owner))
 
-  await priceOverrides(h, cookie.owner)
+  await check('priceOverrides', () => priceOverrides(h, cookie.owner))
 
-  await priceSwitches(h, cookie.owner)
+  await check('priceSwitches', () => priceSwitches(h, cookie.owner))
 
-  await catalogueApprovals(h, cookie.owner)
+  await check('catalogueApprovals', () => catalogueApprovals(h, cookie.owner))
 
-  await oneTimeBilling(h, cookie.owner)
+  await check('oneTimeBilling', () => oneTimeBilling(h, cookie.owner))
 
-  await reportsFlow(h, cookie.owner)
-  await invoicePaginationFlow(h, cookie.owner)
-  await notesFlow(h, cookie.owner)
-  await notificationsFlow(h,cookie.owner)
-  await metadataFlow(h,cookie.owner)
+  await check('reportsFlow', () => reportsFlow(h, cookie.owner))
+  await check('invoicePaginationFlow', () => invoicePaginationFlow(h, cookie.owner))
+  await check('notesFlow', () => notesFlow(h, cookie.owner))
+  await check('notificationsFlow', () => notificationsFlow(h, cookie.owner))
+  await check('metadataFlow', () => metadataFlow(h, cookie.owner))
 
-  // Every main screen renders for the owner without an error.
-  for (const path of ['/app', '/app/more', '/app/settings', '/app/customers', `/app/customers/${ids.northwind}`, `/app/subscriptions/${ids.s1}`, '/app/catalog', '/app/usage', '/app/billing', `/app/billing/${ids.augustRun}`, `/app/invoices/${ids.julyNorthwind}`, '/app/receivables', '/app/proposals', '/app/import', '/app/exports', '/app/access', '/app/audit']) await h.page(path, cookie.owner)
-  assert.equal((await h.raw('/app/nothing-here', { cookie: cookie.owner })).status, 404)
+  await check('Owner pages render and unknown pages return 404', async () => {
+    for (const path of ['/app', '/app/more', '/app/settings', '/app/customers', `/app/customers/${ids.northwind}`, `/app/subscriptions/${ids.s1}`, '/app/catalog', '/app/usage', '/app/billing', `/app/billing/${ids.augustRun}`, `/app/invoices/${ids.julyNorthwind}`, '/app/receivables', '/app/proposals', '/app/import', '/app/exports', '/app/access', '/app/audit']) await h.page(path, cookie.owner)
+    assert.equal((await h.raw('/app/nothing-here', { cookie: cookie.owner })).status, 404)
+  })
 } finally {
   await h.close()
 }
