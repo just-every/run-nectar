@@ -21,7 +21,8 @@ role or credential scope itself.
    item per quote, an active simple flat or per-seat price billed in arrears,
    and an existing Nectar customer in the same currency.
 2. In **Access**, issue a credential with only the `orbit` scope. Store it as
-   an authorization secret in the company’s workflow runner.
+   an authorization secret in the company’s workflow runner. After restoring
+   Nectar from an archive, issue a new credential and update the runner.
 3. Set up a workflow using one self-hosted Orbit workspace as the deal source
    for this Nectar installation. Deal IDs must be unique within the source.
    For example, use [Crank’s Orbit connector](https://run-crank.com/contract) to

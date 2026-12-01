@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "15b4d57d381ae9e2898b961fccf97b91df8cef0e2b5fd17bfe3f56297dc142ee",
+      "sha256": "d7bc8ea1b3e706035f97700d4b4024f0a0fee7d3de8e602605ab6583ee30fd28",
       "executable": false
     },
     "agent-surface.json": {
@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "069fdc9a4a0c43be459d0643cc4220a9d950e94654ce8e33e2788aaebc042bdb",
+      "sha256": "92e22001d92033aa4f946226bf82eae87653e09b70a1ae208444bd0fbbb25eb6",
       "executable": false
     },
     "base-copies.json": {
@@ -209,7 +209,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "333df4e6fc8f401cc440c1c930daa7c62a7ba124760dd2277e60fed902176253",
+      "sha256": "d452d547a00af8afc580c1144b87b856f03f5cb67449a6f3389c38d10b3f8cf3",
       "executable": false
     },
     "DEMO.md": {
@@ -245,7 +245,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "646684b0f26fd70f56a5122be4e4f1ab06a4954f370ed21d6cc8cd64312de913",
+      "sha256": "e92aeb7b1f469c850564f355811f7cc85effecb6a73c1e22435752ac8bc963f6",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -397,7 +397,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "471f082afafcd12fd33f96af5c920ed0380f3774b32731421bae2f7e1e47d15e",
+      "sha256": "013802d21121705b28ab4396787453e84c3bc33582a34ccba851d7025d6004ab",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -970,6 +970,10 @@
     },
     "migrations/core/0138_orbit_draft_evidence.sql": {
       "sha256": "e7d0a33f1cccb321d3cf1ec3793be5af3ccae1a2b8b437c6653b58661b70e80d",
+      "executable": false
+    },
+    "migrations/core/0139_orbit_key_authority.sql": {
+      "sha256": "713073bba1fd3b6a1d8503151454ef93d0a7019298a629ef656d9759cb2fbdd9",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1861,7 +1865,7 @@
       "executable": false
     },
     "scripts/installer/local.mjs": {
-      "sha256": "7b4688fadf6c771f899ca2dd06169275548652c0595caa35d304fa3f1f592f65",
+      "sha256": "e34324d229ab748641c2dfbd7b2ef3c8e78498fee1c0d7d095533e1467fca26b",
       "executable": false
     },
     "scripts/installer/seed.mjs": {
@@ -4345,7 +4349,7 @@
       "executable": false
     },
     "src/nectar/access.ts": {
-      "sha256": "cb7acea0b4a38100d8d90fe5f67f0e8263270f505c81d2cf9592efa63427453e",
+      "sha256": "627383f247339935b43a6f8bb7b87dd59db5d1bb1c85f68dde98f36f470f3c7f",
       "executable": false
     },
     "src/nectar/ach-payment-evidence.ts": {
@@ -4357,7 +4361,7 @@
       "executable": false
     },
     "src/nectar/actor.ts": {
-      "sha256": "0366416e226db6d60b991fca8fc63cda8c247c2af0eee447e2a4fee8896d1673",
+      "sha256": "f6f69e540eea2979f8524a9d709059aee81ec719f41cc28fa641aaea6e91555a",
       "executable": false
     },
     "src/nectar/addons.ts": {
@@ -4677,7 +4681,7 @@
       "executable": false
     },
     "src/nectar/erasure-checkpoint.ts": {
-      "sha256": "b7949463f3ab015810754198f725e30c9552f1f3a09b59f530971493b58d72e5",
+      "sha256": "74b311bb818f04383561e3acf229cb5d59299e3de4ba5730771b8634f8357dbb",
       "executable": false
     },
     "src/nectar/erasure-import.ts": {
@@ -5101,7 +5105,7 @@
       "executable": false
     },
     "src/nectar/orbit-drafts.ts": {
-      "sha256": "ddabb9356add094f8650cf806c17b20a048c2689428f9c91df1c0f6a931fdeb9",
+      "sha256": "53d1621a071b43efe3ed84bd81c77a6fcf45d2a4d190a32c69973d3640c6c0e0",
       "executable": false
     },
     "src/nectar/payment-links-approval.ts": {
@@ -5901,7 +5905,7 @@
       "executable": false
     },
     "src/nectar/ui/home.ts": {
-      "sha256": "08a86581a83041268c5db07c1c7c9d3bd1637d5fef29b5bb21d3fd1b8adb91f5",
+      "sha256": "f2a9f36001d2d08b29547231d58c131df600d6221dbf44f9ff919679be6c1d02",
       "executable": false
     },
     "src/nectar/ui/html.ts": {
@@ -6629,7 +6633,7 @@
       "executable": false
     },
     "tests/nectar/erasure-archive.mjs": {
-      "sha256": "483c0fb0344cc2b20bd669bac3462ce78081e0d21382ded0cba08eeee257e8e7",
+      "sha256": "f60c72e630ce993632f0cf7a82d5b9cd23d9bee76394a251542727c472d5d7fa",
       "executable": false
     },
     "tests/nectar/erasure-record-kinds.mjs": {

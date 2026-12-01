@@ -62,7 +62,9 @@ export async function updateRole(env: Bindings, actor: Actor, input: Input) {
 
 export async function agentKeys(env: Bindings, actor: Actor) {
   requireCapability(actor, 'credentials')
-  return await all(env, 'SELECT id, name, scopes, api_version, created_by, created_at, last_used_at, revoked_at FROM nc_agent_keys ORDER BY created_at DESC')
+  return await all(env, `SELECT k.id,k.name,k.scopes,k.api_version,k.created_by,k.created_at,k.last_used_at,k.revoked_at,
+    k.scopes='orbit' AND k.revoked_at IS NULL AND a.key_id IS NULL AS requires_reissue
+    FROM nc_agent_keys k LEFT JOIN nc_orbit_key_authority a ON a.key_id=k.id ORDER BY k.created_at DESC`)
 }
 
 async function operatorByEmail(env: Bindings, request: Request, email: string) {
@@ -125,14 +127,18 @@ export async function issueKey(env: Bindings, actor: Actor, input: Input) {
   const name = input.text('name', { max: 80 })
   const scopes = input.list('scopes')
   insist(scopes.length > 0 && scopes.every(scope => Object.hasOwn(SCOPES, scope)), 'invalid_scopes')
-  if (scopes.includes('orbit')) {
+  const orbit = scopes.includes('orbit')
+  if (orbit) {
     requireOwner(actor)
     insist(scopes.length === 1, 'orbit_requires_dedicated_credential')
   }
   const version = checkVersion(input.text('api_version', { optional: true, max: 20 }) || LATEST_VERSION)
   const key = `nectar_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
   const id = newId()
-  await commit(env, [stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...new Set(scopes)].sort().join(' '), version, actorLabel(actor), now())],
+  await commit(env, [
+    stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...new Set(scopes)].sort().join(' '), version, actorLabel(actor), now()),
+    ...(orbit ? [stmt(env, 'INSERT INTO nc_orbit_key_authority(key_id) VALUES (?)', id)] : []),
+  ],
     { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: { name, scopes, api_version: version } })
   return { id, name, scopes: scopes as Scope[], api_version: version, key }
 }
@@ -144,7 +150,10 @@ export async function revokeKey(env: Bindings, actor: Actor, input: Input) {
   const row = await one(env, 'SELECT id, revoked_at FROM nc_agent_keys WHERE id = ?', id)
   insist(row, 'credential_not_found', 404)
   insist(!row.revoked_at, 'already_revoked', 409)
-  await commit(env, [stmt(env, 'UPDATE nc_agent_keys SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now(), actorLabel(actor), id)], { actor: actorLabel(actor), action: 'credential.revoke', subject: id })
+  await commit(env, [
+    stmt(env, 'UPDATE nc_agent_keys SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now(), actorLabel(actor), id),
+    stmt(env, 'DELETE FROM nc_orbit_key_authority WHERE key_id=?', id),
+  ], { actor: actorLabel(actor), action: 'credential.revoke', subject: id })
   return { id, revoked: true }
 }
 

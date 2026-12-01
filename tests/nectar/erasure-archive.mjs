@@ -95,6 +95,7 @@ try{
  assert.ok(items(await rows(before)).some(i=>i.table==='nc_assurance_cases'&&closeCases.some(row=>row.id===i.row.id)),'Close cases export as evidence without financial execution authority')
  assert.ok(!items(await rows(before)).some(i=>i.table==='nc_idempotency'),'DEV-002 the idempotency replay store never enters an archive')
  assert.ok(items(await rows(before)).some(item=>item.table==='nc_orbit_price_mappings'&&item.row.price_id===orbitPrice))
+ assert.ok(!items(await rows(before)).some(item=>item.table==='nc_orbit_key_authority'),'Orbit intake authority stays with the installation')
  const quotedRow=items(await rows(before)).find(item=>item.table==='nc_orbit_drafts'&&item.row.id===orbitDraft).row
  assert.deepEqual([quotedRow.deal_ref,quotedRow.won_stage,quotedRow.product_code,quotedRow.customer_external_id,
    quotedRow.quantity,quotedRow.term_months,quotedRow.start_date,quotedRow.approved_fingerprint],
@@ -141,6 +142,7 @@ try{
  assert.deepEqual(await api(`orbit-drafts/${orbitDraft}`,cookie),orbitDecision,'The portable quote and approved terms survive restore')
  await api(`orbit-drafts/${erasedOrbitDraft}`,cookie,undefined,404)
  await receiveOrbit(orbitQuote,401)
+ assert.equal((await api('credentials',cookie)).find(row=>row.id===orbitCredential.id).requires_reissue,1)
  assert.equal((await h.raw(renewalPath(liveSession),{headers:{accept:'application/json'}})).status,401,'An archived installation never restores its old customer session')
  const restoredPacket=await api('close-tieout?period=2026-09',cookie)
  assert.ok(!restoredPacket.proofs.some(row=>row.customer===closeSources.customer),'Restoration cannot resurrect an erased close source')

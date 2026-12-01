@@ -864,6 +864,12 @@
       "name": "core-0138_orbit_draft_evidence.sql",
       "sha256": "e7d0a33f1cccb321d3cf1ec3793be5af3ccae1a2b8b437c6653b58661b70e80d",
       "sql": "-- Existing drafts keep their source evidence in the intake audit, and existing\n-- approvals have no recorded fingerprint. Preserve both on upgrade.\nALTER TABLE nc_orbit_drafts ADD COLUMN product_code TEXT;\nALTER TABLE nc_orbit_drafts ADD COLUMN customer_external_id TEXT;\nALTER TABLE nc_orbit_drafts ADD COLUMN approved_fingerprint TEXT;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0139_orbit_key_authority.sql",
+      "sha256": "713073bba1fd3b6a1d8503151454ef93d0a7019298a629ef656d9759cb2fbdd9",
+      "sql": "-- Live Orbit intake authorization belongs to this installation. Archives\n-- carry agent credential history but exclude this authority.\nCREATE TABLE nc_orbit_key_authority (\n  key_id TEXT PRIMARY KEY REFERENCES nc_agent_keys(id)\n);\n\nINSERT INTO nc_orbit_key_authority(key_id)\nSELECT id FROM nc_agent_keys WHERE scopes='orbit' AND revoked_at IS NULL;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

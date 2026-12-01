@@ -133,7 +133,8 @@ export async function receiveOrbitDeal(env: Bindings, actor: Actor, input: Input
   const id = newId()
   try {
     await commit(env, [
-      guard(env, 'orbit_credential_revoked', "EXISTS(SELECT 1 FROM nc_agent_keys WHERE id=? AND scopes='orbit' AND revoked_at IS NULL)", actor.id),
+      guard(env, 'orbit_credential_revoked', `EXISTS(SELECT 1 FROM nc_agent_keys k JOIN nc_orbit_key_authority a ON a.key_id=k.id
+        WHERE k.id=? AND k.scopes='orbit' AND k.revoked_at IS NULL)`, actor.id),
       guard(env, 'orbit_mapping_changed', 'EXISTS(SELECT 1 FROM nc_orbit_price_mappings WHERE product_code=? AND won_stage=? AND price_id=?)', product, stage, price.id),
       guard(env, 'orbit_customer_changed', "EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND external_id=? AND status='active' AND erased_at IS NULL AND currency=?)", customer.id, external, price.currency),
       priceGuard(env, price.id),
