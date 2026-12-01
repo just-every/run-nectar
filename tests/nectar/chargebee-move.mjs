@@ -6,7 +6,8 @@ const seconds = iso => Date.parse(iso) / 1000
 
 function capture() {
   const ref = 'cedar-subscription'
-  const customer = { id: 'cedar-customer', company: 'Cedar Imports', email: 'billing@cedar.example.test' }
+  const customer = { id: 'cedar-customer', company: 'Cedar Imports', email: 'billing@cedar.example.test',
+    billing_address: { line3: 'Building C' }, metadata: { private_note: 'Cedar private original value' } }
   const price = { item_type: 'plan', pricing_model: 'flat_fee', price: 12345, currency_code: 'USD', period_unit: 'month', period: 1 }
   const subscription = {
     id: ref, customer_id: customer.id, currency_code: 'USD', status: 'active',
@@ -20,12 +21,16 @@ function capture() {
     return { id, customer_id: customer.id, status: 'paid', currency_code: 'USD',
       date: seconds(from), tax: 0, total, amount_paid: total, amount_due: 0, price_type: 'tax_exclusive',
       line_items: [
-        { ...line, id: `${id}-platform`, entity_id: 'platform-usd-month', entity_type: 'plan_item_price', quantity: 1, amount: price.price,
+        { ...line, id: `${id}-platform`, entity_id: 'platform-usd-month', entity_type: 'plan_item_price', quantity: 1, unit_amount: price.price, amount: price.price,
           description: 'Synthetic source prose confined to the original' },
-        { ...line, id: `${id}-seats`, entity_id: 'seat-usd-month', entity_type: 'addon_item_price', quantity: 3, amount: seatAmount },
+        { ...line, id: `${id}-seats`, entity_id: 'seat-usd-month', entity_type: 'addon_item_price', quantity: 3, unit_amount: 777, amount: seatAmount },
       ],
     }
   }
+  const shifted = invoice('CB-44', '2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z', 2331)
+  shifted.line_items[0].date_from += 3600
+  const changedUnit = invoice('CB-43', '2026-09-01T00:00:00Z', '2026-10-01T00:00:00Z', 2331)
+  changedUnit.line_items[1].unit_amount = 778
   const lists = {
     customers: { list: [{ customer }] },
     item_prices: { list: [
@@ -37,17 +42,21 @@ function capture() {
     invoices: { list: [
       { invoice: invoice('CB-42', '2026-08-01T00:00:00Z', '2026-09-01T00:00:00Z', 2331) },
       { invoice: invoice('CB-41', '2026-07-01T00:00:00Z', '2026-08-01T00:00:00Z', 2332) },
+      { invoice: changedUnit }, { invoice: shifted },
     ] },
   }
-  return { manifest: { source: 'chargebee', files: Object.fromEntries(Object.entries(lists).map(([name, response]) =>
+  return { manifest: { source: 'chargebee', site: 'cedar', files: Object.fromEntries(Object.entries(lists).map(([name, response]) =>
     [name, { count: response.list.length, has_more: false }])) }, ...lists }
 }
 
+const jsonFile = (name, value) => file(`${name}.json`, JSON.stringify(value), 'application/json')
+const captureFiles = capture => Object.fromEntries(Object.entries(capture).map(([name, value]) => [name, jsonFile(name, value)]))
+
 export async function chargebeeMoveFlow(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status)
-  await h.advanceClock('2026-10-01T12:00:00Z')
+  await h.advanceClock('2026-11-01T12:00:00Z')
   const source = capture()
-  const files = Object.fromEntries(Object.entries(source).map(([name, value]) => [name, file(`${name}.json`, JSON.stringify(value), 'application/json')]))
+  const files = captureFiles(source)
   const upload = { source: 'chargebee', ...files }
 
   assert.match(await h.page('/app/import', owner), /href="\/app\/import\?source=chargebee"/)
@@ -64,16 +73,28 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal(response.status, 200)
   const review = await response.text()
   assert.match(review, /Capture coverage/)
+  assert.match(review, /Records to move/)
   assert.match(review, /only USD item prices billed every month are supported/)
+  assert.match(review, /source field\(s\) are retained in the original file only/)
+  assert.doesNotMatch(review, /Cedar private original value/)
   const fingerprint = review.match(/name="fingerprint" value="([a-f0-9]{64})"/)?.[1]
   assert.ok(fingerprint, 'the page carries the reviewed fingerprint into apply')
 
   const partial = file('customers.json', JSON.stringify({ ...source.customers, next_offset: 'next-page' }), 'application/json')
   assert.equal((await api('import.preview', { ...upload, customers: partial }, 400)).error, 'capture_incomplete')
+  assert.equal((await api('import.preview', { ...upload, manifest: jsonFile('manifest', { ...source.manifest, site: undefined }) }, 400)).error, 'chargebee_site_required')
+  const extra = { ...source.manifest, files: { ...source.manifest.files, credit_notes: { count: 1, has_more: false } } }
+  assert.equal((await api('import.preview', { ...upload, manifest: jsonFile('manifest', extra) }, 400)).error, 'unsupported_capture_files')
+  const wrongCustomer = structuredClone(source)
+  wrongCustomer.subscriptions.list[0].subscription.customer_id = 'another-customer'
+  const wrongPreview = await api('import.preview', { source: 'chargebee', ...captureFiles(wrongCustomer) })
+  assert.equal(wrongPreview.create.invoice, 0, 'an invoice cannot link to a different customer’s subscription')
   const preview = await api('import.preview', upload)
   assert.equal(preview.source, 'chargebee')
   assert.equal(preview.fingerprint, fingerprint)
-  assert.deepEqual(preview.create, { customer: 1, product: 2, price: 2, subscription: 1, invoice: 2 })
+  assert.deepEqual(preview.create, { customer: 1, product: 2, price: 2, subscription: 1, invoice: 4 })
+  assert.equal(preview.mapped.length, 8)
+  assert.ok(preview.mapped.every(row => !row.existing))
   assert.equal(preview.rejected.length, 1)
   assert.equal((await api('customers')).length, 0, 'preview writes no customers')
   assert.equal((await api('imports')).length, 0, 'preview writes no jobs')
@@ -82,8 +103,13 @@ export async function chargebeeMoveFlow(h, owner) {
   const changedFiles = { ...upload, customers: file('customers.json', JSON.stringify(changed), 'application/json') }
   assert.equal((await api('import.apply', { ...changedFiles, fingerprint }, 409)).error, 'reviewed_fingerprint_changed')
 
-  const applied = await h.submit('import.apply', owner, { source: 'chargebee', fingerprint, ...preview.carry }, '/app/import?source=chargebee')
-  assert.equal(applied.searchParams.get('error'), null)
+  const reviewedForm = new URLSearchParams([...review.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map(([, name, value]) => [name, value]))
+  assert.equal(reviewedForm.get('fingerprint'), fingerprint)
+  assert.equal(reviewedForm.get('source'), 'chargebee')
+  for (const [name, value] of Object.entries(preview.carry)) assert.equal(reviewedForm.get(name), value)
+  const applied = await h.raw('/app/do/import.apply', { cookie: owner, form: reviewedForm })
+  assert.equal(applied.status, 303)
+  assert.equal(new URL(applied.headers.get('location'), h.origin).searchParams.get('error'), null)
   let [job] = await api('imports')
   assert.equal(job.source, 'chargebee')
   assert.equal(job.state, 'completed')
@@ -95,6 +121,8 @@ export async function chargebeeMoveFlow(h, owner) {
 
   assert.deepEqual(await api('import.apply', { ...upload, fingerprint }), { job: job.id, state: 'completed' })
   assert.equal((await api('imports')).length, 1)
+  assert.ok((await api('import.preview', upload)).mapped.every(row => row.existing))
+  assert.equal((await api('import.preview', changedFiles, 409)).error, 'chargebee_capture_conflicts_with_import')
   const undone = await api('import.job', { job: job.id, action: 'undo' })
   assert.equal(undone.state, 'undone')
   assert.equal((await api('customers')).length, 0)
@@ -104,19 +132,22 @@ export async function chargebeeMoveFlow(h, owner) {
   job = (await api('imports')).find(entry => entry.id === reapplied.job)
   const [customer, ...duplicates] = await api('customers')
   assert.equal(duplicates.length, 0)
-  assert.equal(customer.external_id, 'chargebee:cedar-customer')
+  assert.equal(customer.external_id, 'chargebee:cedar:cedar-customer')
   const catalog = await api('catalog')
   assert.equal(catalog.products.length, 2)
   assert.equal(catalog.prices.length, 2)
   const view = await api(`customers/${customer.id}`)
+  assert.equal(view.address, 'Building C')
   assert.equal(view.subscriptions.length, 1)
   const [subscription] = view.subscriptions
   assert.equal(subscription.billing_mode, 'shadow')
-  assert.equal(view.incumbentHistory.documents.length, 2)
+  assert.equal(view.incumbentHistory.documents.length, 4)
   const august = view.incumbentHistory.documents.find(invoice => invoice.number === 'CB-42')
   assert.equal(august.provider, 'chargebee')
+  assert.equal(august.provider_ref, 'chargebee:cedar:CB-42')
   assert.equal(august.total_cents, 14676)
   assert.equal(august.lines.length, 2)
+  assert.equal(august.lines[1].unit_amount_cents, 777)
   assert.equal((await api('reports/billings?period=2026-08')).totalCents, 14676)
   assert.equal((await api('reports/mrr?period=2026-08')).totalCents, 14676)
   const customerPage = await h.page(`/app/customers/${customer.id}`, owner)
@@ -137,8 +168,8 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal(draft.status, 'shadow')
   assert.equal(draft.total_cents, august.total_cents)
   assert.deepEqual(draft.comparison.incumbent.rows, [
-    { price: 'platform-usd-month', nectarCents: 12345, incumbentCents: 12345, matches: true },
-    { price: 'seat-usd-month', nectarCents: 2331, incumbentCents: 2331, matches: true },
+    { price: 'platform-usd-month', nectarCents: 12345, incumbentCents: 12345, matches: true, differences: [] },
+    { price: 'seat-usd-month', nectarCents: 2331, incumbentCents: 2331, matches: true, differences: [] },
   ])
   assert.equal(draft.comparison.incumbent.reconciled, true)
   const invoicePage = await h.page(`/app/invoices/${draft.id}`, owner)
@@ -147,6 +178,44 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.equal((await api('invoice.approve', { invoice: draft.id }, 409)).error, 'shadow_invoice')
   assert.equal((await api('invoice.finalise', { invoice: draft.id }, 409)).error, 'nothing_approved')
   assert.equal((await api('subscription.adopt', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'chargebee_shadow_only')
+  assert.equal((await api('move.rollback.prepare', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'shadow_subscription_required')
   assert.equal((await api(`invoices/${draft.id}`)).number, null)
+  const september = await shadow('2026-09')
+  assert.equal(september.total_cents, september.comparison.incumbent.incumbentTotalCents)
+  assert.equal(september.comparison.incumbent.rows[1].matches, false)
+  assert.deepEqual(september.comparison.incumbent.rows[1].differences, ['Unit price'])
+  assert.equal(september.comparison.incumbent.reconciled, false)
+  const october = await shadow('2026-10')
+  assert.equal(october.comparison.incumbent.found, false, 'a line shifted by an hour does not represent the full period')
+  assert.deepEqual(await api('import.apply', { ...upload, fingerprint }), { job: job.id, state: 'completed' })
   assert.equal((await api('import.job', { job: job.id, action: 'undo' }, 409)).error, 'undo_blocked')
+
+  const peer = structuredClone(source)
+  peer.manifest.site = 'maple'
+  peer.customers.list[0].customer = { id: source.customers.list[0].customer.id, company: 'Maple Imports', email: 'maple@example.test' }
+  const peerUpload = { source: 'chargebee', ...captureFiles(peer) }
+  const peerPreview = await api('import.preview', peerUpload)
+  assert.deepEqual(peerPreview.create, preview.create, 'site-local identifiers can be reused without connecting businesses')
+  const peerApply = await api('import.apply', { ...peerUpload, fingerprint: peerPreview.fingerprint })
+  const peerCustomer = (await api('customers')).find(row => row.name === 'Maple Imports')
+  const peerView = await api(`customers/${peerCustomer.id}`)
+  assert.notEqual(peerView.subscriptions[0].id, subscription.id)
+  assert.equal(peerView.incumbentHistory.documents.find(invoice => invoice.number === 'CB-42').provider_ref, 'chargebee:maple:CB-42')
+
+  const request = await api('erasure.request', { customer: customer.id })
+  await api('erasure.verify', { request: request.id, reason: 'Verified the synthetic customer independently', evidence: file('verification.txt', 'Synthetic verification', 'text/plain') })
+  const erased = await api('erasure.approve', { request: request.id, confirm: true })
+  assert.ok(erased.receipt.importCustody.recordsErased >= 6)
+  const withdrawn = (await api('imports')).find(entry => entry.id === job.id).originalFiles.find(original => original.sha256 === originals.sha256)
+  assert.equal(withdrawn.available, false)
+  const unavailable = await h.raw(`/app/import/${job.id}/originals/${withdrawn.id}`, { cookie: owner })
+  assert.equal(unavailable.status, 410)
+  assert.equal(unavailable.headers.get('content-disposition'), null)
+  assert.equal((await api('import.preview', upload, 409)).error, 'erased_import_source')
+  await h.assertStorageExcludes(['Cedar private original value', 'billing@cedar.example.test'])
+  const peerJob = (await api('imports')).find(entry => entry.id === peerApply.job)
+  const peerInvoiceFile = peerJob.originalFiles.find(original => original.name === 'invoices.json')
+  assert.equal((await h.raw(`/app/import/${peerJob.id}/originals/${peerInvoiceFile.id}`, { cookie: owner })).status, 200)
+  assert.deepEqual((await api(`customers/${peerCustomer.id}`)).incumbentHistory, peerView.incumbentHistory)
+  assert.equal((await api('reports/billings?period=2026-08')).entries.filter(entry => entry.sourceProvider === 'chargebee').length, 2)
 }

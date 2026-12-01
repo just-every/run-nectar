@@ -46,8 +46,15 @@ interface Draft { sub: Row; period: { start: string; end: string }; rating: Rati
 
 async function incumbentComparison(env: Bindings, sub: Row, period: { start: string; end: string }, rating: Rating) {
   if (!sub.provider_ref) return null
+  if (sub.created_by === 'import:chargebee') {
+    const invoices = await all(env, `SELECT i.* FROM nc_incumbent_invoices i
+      WHERE i.provider = 'chargebee' AND i.document_kind = 'invoice' AND i.customer_id = ?
+        AND (i.subscription_id = ? OR (i.subscription_id IS NULL AND EXISTS (
+          SELECT 1 FROM json_each(i.lines_json) line WHERE json_extract(line.value, '$.subscription_ref') = ?
+        )))`, sub.customer_id, sub.id, sub.provider_ref)
+    return compareChargebeeInvoice(env, invoices, period, rating)
+  }
   const invoices = await all(env, "SELECT * FROM nc_incumbent_invoices WHERE document_kind='invoice' AND subscription_id = ?", sub.id)
-  if (sub.created_by === 'import:chargebee') return compareChargebeeInvoice(env, invoices, period, rating)
   const lines = invoices.flatMap(invoice => parseJson<Row[]>(invoice.lines_json, []).map((line): Row => ({ ...line, invoice: invoice.number || invoice.provider_ref })))
     .filter(line => line.period_start === period.start)
   if (!lines.length) return { found: false }

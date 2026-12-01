@@ -2,6 +2,7 @@ import type { Bindings } from '../auth.server'
 import { retireD1ImportCustody, type D1ImportContext, type D1Sql, type D1TargetAdapter, type Json } from '../modules/import-kit/src/d1/index'
 import { requireOwner, type Actor } from './actor'
 import { insist, NectarError, type Row } from './core'
+import { chargebeeCustomerSource, MOVE_DESTINATION, MOVE_SOURCES } from './movein/sources'
 import { nectarTargets } from './movein/target'
 
 /** Exact leaves, including object keys, cover expanded Stripe customer objects
@@ -39,6 +40,8 @@ function erasureTargets(customerId: string): D1TargetAdapter {
 export async function eraseImportCopies(env: Bindings, actor: Actor, customer: Row, nativeStatements: D1Sql[], checkpoint: D1Sql[]) {
   requireOwner(actor)
   insist(actor.sessionId && customer.id && checkpoint.length > 0, 'erasure_context_required', 409)
+  const chargebee = customer.origin === 'import' ? chargebeeCustomerSource(customer.provider_ref) : null
+  const source = chargebee ? 'chargebee' : 'stripe'
   const identities = new Set<string>([customer.id, customer.provider_ref, customer.external_id].filter((value): value is string => typeof value === 'string' && value.length > 0))
   const values = [...new Set([...identities, customer.name, customer.billing_email, customer.address, customer.tax_exempt_ref]
     .filter((value): value is string => typeof value === 'string' && value.length > 0))]
@@ -49,7 +52,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
     params: selectedColumns.map(column => customer[column] ?? null),
   }
   const context: D1ImportContext = {
-    destination: 'billing', namespace: 'stripe', mappingVersion: 'stripe-billing-1',
+    destination: MOVE_DESTINATION, namespace: source, mappingVersion: MOVE_SOURCES[source],
     originalErasurePolicy: 'withdraw-affected-artifacts',
     storage: { database: env.DB, targets: erasureTargets(customer.id) },
     authorization: {
@@ -67,8 +70,16 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
   const result = await retireD1ImportCustody({
     target: { kind: 'customer', id: customer.id }, values,
     related: {
-      source: record => identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities),
-      // Every retained artifact accepted by Nectar's Stripe door is JSON.
+      source: record => {
+        if (!chargebee) return record.namespace !== 'chargebee' && (
+          identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities))
+        if (record.namespace !== 'chargebee' || !record.sourceId.startsWith(`${record.kind}:${chargebee.site}:`)) return false
+        const data = record.payload as Row
+        const ownerRef = record.kind === 'customer' ? data.id : data.customer_id
+        return ownerRef === chargebee.ref || holdsIdentity(data, personalValues)
+      },
+      // Every retained artifact accepted by Nectar's capture doors is JSON.
+      // The kit also withdraws the originals of each matched source record.
       // Invalid custody must abort, rather than leave an unexamined copy.
       original: bytes => holdsIdentity(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), personalValues),
     },

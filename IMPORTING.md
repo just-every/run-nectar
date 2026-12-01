@@ -91,6 +91,7 @@ Add `manifest.json` with the actual count of rows in each file. For example:
 ```json
 {
   "source": "chargebee",
+  "site": "your-site-name",
   "files": {
     "customers": { "count": 1, "has_more": false },
     "item_prices": { "count": 2, "has_more": false },
@@ -100,21 +101,30 @@ Add `manifest.json` with the actual count of rows in each file. For example:
 }
 ```
 
+Use the site name from `your-site-name.chargebee.com` in lowercase and keep
+it the same on subsequent captures. Nectar scopes imported IDs and invoice
+references to that site. An invoice retains its original displayed number.
+
 Open **More → Move in → Move in from Chargebee**. Upload the five files, review
-the coverage and any rejected records, then select **Apply this exact move**.
+the coverage, rejected records and fields kept only in the original files,
+then select **Apply this exact move**.
 For the JSON API, send `source: "chargebee"` with both `import.preview` and
 `import.apply`. Use the reviewed fingerprint for apply. Applying it again
 returns the same job. The owner can download the original files from the
-journal, and the batch can be undone while its records are untouched.
+journal, and the batch can be undone while its records are untouched. A
+capture that changes a previously imported source record requires a separate
+review. Undo the earlier batch first if its records are still untouched.
 
 The adapter supports monthly USD flat-fee and per-unit plan and add-on prices
 in integer cents, with anchors on days 1–28 in the Nectar business timezone.
-Customer and subscription IDs in Nectar use a `chargebee:` prefix. The
-original reference and invoice number are retained with the source history.
+Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
 
 Under **Billing**, prepare a bill run for a completed service month. Open
 the **Shadow drafts** section and select a draft to compare each price line,
 tax and invoice total. Choose a month covered by one captured tax-exclusive
-invoice containing full-period, undiscounted recurring lines. Chargebee
+invoice containing full-period, undiscounted recurring lines for one
+subscription. A full period runs between midnights in the Nectar business
+timezone. Nectar accepts both a line ending at the next midnight and an
+inclusive end one second before it. Chargebee
 continues to handle billing and collection while the imported subscriptions
 stay in shadow.

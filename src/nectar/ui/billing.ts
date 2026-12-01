@@ -109,7 +109,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
         : (incumbent.reconciled ? 'agrees on every price.' : 'differs; reconcile each price below.')}</p>
         ${table(['Price', 'Nectar$', incumbent.source === 'chargebee' ? 'Chargebee$' : 'Previous biller$', 'Difference$', ...(incumbent.source === 'chargebee' ? ['Line match'] : [])],
           incumbent.rows.map((r: any) => [r.price, cents(r.nectarCents), cents(r.incumbentCents), cents(r.nectarCents - r.incumbentCents),
-            ...(incumbent.source === 'chargebee' ? [r.matches ? 'Agrees' : 'Differs'] : [])]))}
+            ...(incumbent.source === 'chargebee' ? [r.matches ? 'Agrees' : r.differences?.join(', ') || 'Differs'] : [])]))}
         ${incumbent.source === 'chargebee' ? table(['Amount', 'Nectar$', 'Chargebee$', 'Difference$'], [
           ['Tax', cents(i.tax_cents), cents(incumbent.incumbentTaxCents), cents(i.tax_cents - incumbent.incumbentTaxCents)],
           ['Total', cents(i.total_cents), cents(incumbent.incumbentTotalCents), cents(i.total_cents - incumbent.incumbentTotalCents)],

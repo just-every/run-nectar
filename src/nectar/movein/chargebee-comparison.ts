@@ -1,5 +1,6 @@
 import type { Bindings } from '../../auth.server'
 import { all, parseJson, type Row } from '../core'
+import { micros } from '../decimal'
 import type { Rating } from '../rating'
 
 export async function compareChargebeeInvoice(env: Bindings, invoices: Row[], period: { start: string; end: string }, rating: Rating) {
@@ -11,7 +12,8 @@ export async function compareChargebeeInvoice(env: Bindings, invoices: Row[], pe
     || parseJson<Row>(invoice.source_json, {}).shadowComparable !== true) return { source, found: false }
 
   const sourceLines = parseJson<Row[]>(invoice.lines_json, [])
-  const refs = new Map((await all(env, "SELECT id, provider_ref FROM nc_prices WHERE created_by='import:chargebee'")).map(row => [row.id, row.provider_ref]))
+  const priceIds = JSON.stringify(rating.lines.map(line => line.priceId).filter(Boolean))
+  const refs = new Map((await all(env, "SELECT p.id, p.provider_ref FROM nc_prices p JOIN json_each(?) ids ON p.id=ids.value WHERE p.created_by='import:chargebee'", priceIds)).map(row => [row.id, row.provider_ref]))
   const lineKey = (line: Rating['lines'][number]) => line.priceId ? refs.get(line.priceId) ?? line.priceId : line.kind
   const ratedLines = new Map<string, Rating['lines']>()
   for (const line of rating.lines) {
@@ -26,8 +28,19 @@ export async function compareChargebeeInvoice(env: Bindings, invoices: Row[], pe
     const ours = ratedLines.get(price) ?? [], theirs = capturedLines.get(price)
     const nectarCents = ours.reduce((sum, line) => sum + line.amountCents, 0)
     const incumbentCents = theirs?.amount_cents ?? 0
-    return { price, nectarCents, incumbentCents, matches: ours.length === 1 && !!theirs && nectarCents === incumbentCents
-      && String(theirs.quantity) === ours[0].quantity && ours[0].periodStart === theirs.period_start && ours[0].periodEnd === theirs.period_end }
+    const differences: string[] = []
+    if (!ours.length) differences.push('Missing from Nectar')
+    else if (ours.length > 1) differences.push('Multiple lines in Nectar')
+    if (!theirs) differences.push('Missing from Chargebee')
+    if (ours.length === 1 && theirs) {
+      const [line] = ours
+      if (nectarCents !== incumbentCents) differences.push('Line amount')
+      if (line.quantity !== String(theirs.quantity)) differences.push('Quantity')
+      if (line.periodStart !== theirs.period_start || line.periodEnd !== theirs.period_end) differences.push('Service period')
+      if (theirs.unit_amount_cents != null && (!line.unitAmount || micros(line.unitAmount) !== BigInt(theirs.unit_amount_cents) * 10_000n))
+        differences.push('Unit price')
+    }
+    return { price, nectarCents, incumbentCents, matches: differences.length === 0, differences }
   })
   return {
     source, found: true, invoices: [invoice.number], rows,

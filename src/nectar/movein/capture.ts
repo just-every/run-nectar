@@ -10,6 +10,7 @@ export interface Preview {
   fingerprint: string
   counts: Json
   create: Record<string, number>
+  mapped?: { location: string; targets: string[]; existing: boolean }[]
   rejected: { location: string; reason: string }[]
   attention: { location: string; reason: string }[]
   coverage: { file: string; manifest: number | null; found: number; complete: boolean }[]
