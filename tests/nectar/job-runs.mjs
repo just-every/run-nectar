@@ -103,7 +103,7 @@ export async function jobRunsFlow(h, owner) {
     assert.deepEqual(await api('assurance-runs'), [])
   } finally { await h.rejectAudit() }
   assert.equal((await tick('0 14 * * *')).status, 200)
-    assert.equal((await read())[0].jobs.length, 24)
+  assert.equal((await read())[0].jobs.length, 24)
   assert.equal((await api('assurance-runs'))[0].status, 'completed')
 
   await h.rejectAudit('assurance.scan')

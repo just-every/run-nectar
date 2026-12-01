@@ -81,7 +81,8 @@
       "browser": false,
       "commands": [
         "node tests/nectar/sanity.mjs renewalsFlow draftCorrectionsFlow customerLanguageFlow hierarchiesFlow billingAnswersFlow writeOffFlow billingRolesFlow currencyFlow intervalCancellationFlow taxNexusFlow",
-        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/test-mode-archive.mjs"
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/test-mode-archive.mjs",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/tax-nexus-archive.mjs"
       ],
       "hosted": false
     },

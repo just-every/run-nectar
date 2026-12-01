@@ -1328,6 +1328,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "tax.nexus.configure": {
     "ends_on": "text",
+    "entity": "text",
     "registered": "flag",
     "revision": "text",
     "sales_threshold": "text",

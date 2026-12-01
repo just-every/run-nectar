@@ -47,7 +47,7 @@ export async function taxNexusFlow(h, owner) {
   const issue = async (id, day, amount) => finalise(await draft(id, day, amount), day)
   const warnings = () => h.mails.filter(mail => /economic nexus reached/.test(mail.subject))
   const tick = () => h.raw(`/cdn-cgi/local/scheduled?time=${Date.now()}&cron=${encodeURIComponent('* * * * *')}`)
-  const rule = (report, state) => report.rules.find(row => row.state === state)
+  const rule = (report, state, entity = null) => report.rules.find(row => row.state === state && row.billing_entity_id === entity)
 
   await issue(co, '2026-08-31', '999')
   await issue(co, '2026-10-01', '999')
@@ -56,6 +56,30 @@ export async function taxNexusFlow(h, owner) {
   assert.equal(unconfirmed.tax_destination_state, null)
   assert.equal((await api(`invoices/${unissued}`)).tax_destination_state, null)
   assert.equal(rule(await read(), 'CO').sales_cents, 0)
+
+  const entityAction = async (action, fields) => api(action, { ...fields, revision: (await api('business')).revision })
+  const createEntity = (suffix, ein) => entityAction('entity.create', {
+    legal_name: `Synthetic Nexus ${suffix}`, address: '1 Synthetic Way, CO, US', ein,
+    invoice_prefix: suffix, invoice_number_width: 4, payment_terms_days: 30,
+    processor_account_ref: `processor-${suffix}`, ledger_company_ref: `ledger-${suffix}`, tax_registration: `registration-${suffix}`,
+  })
+  const { id: north } = await createEntity('North', '12-3456789')
+  const { id: south } = await createEntity('South', '23-4567890')
+  const northCustomer = await customer('nexus-north', 'CO')
+  const southCustomer = await customer('nexus-south', 'CO')
+  await entityAction('customer.entity', { customer: northCustomer, entity: north, confirm: true })
+  await entityAction('customer.entity', { customer: southCustomer, entity: south, confirm: true })
+  const northRule = await api(configure, { ...colorado, entity: north })
+  const southRule = await api(configure, { ...colorado, entity: south, registered: true })
+  await api(configure, { ...colorado, entity: 'unknown-entity' }, 404)
+  await issue(northCustomer, period.starts_on, '45')
+  await issue(southCustomer, period.starts_on, '120')
+  const scoped = await read()
+  assert.deepEqual(scoped.rules.filter(row => row.state === 'CO').map(row => [row.id, row.sales_cents, row.transactions, row.status]).sort(), [
+    [rule(scoped, 'CO').id, 0, 0, 'below_threshold'], [northRule.id, 4500, 1, 'below_threshold'], [southRule.id, 12000, 1, 'registered'],
+  ].sort())
+  assert.deepEqual(scoped.alerts, [], 'Invoices for another issuer cannot move a rule across a threshold')
+  assert.match(await h.page(path, owner), /<option value="[^"]+">Synthetic Nexus North<\/option>/)
 
   const first = await issue(co, period.starts_on, '80')
   assert.deepEqual([first.tax_destination_state, first.subtotal_cents, first.tax_cents], ['CO', 8000, 800])
@@ -87,7 +111,7 @@ export async function taxNexusFlow(h, owner) {
   report = await read()
   const issued = (await api('invoices')).data
   for (const row of report.rules) {
-    const sources = issued.filter(invoice => invoice.tax_destination_state === row.state && invoice.issue_date >= row.starts_on && invoice.issue_date <= row.ends_on)
+    const sources = issued.filter(invoice => invoice.billing_entity_id === row.billing_entity_id && invoice.tax_destination_state === row.state && invoice.issue_date >= row.starts_on && invoice.issue_date <= row.ends_on)
     assert.equal(row.sales_cents, sources.reduce((sum, invoice) => sum + invoice.subtotal_cents, 0))
     assert.equal(row.transactions, sources.length)
   }
@@ -100,6 +124,16 @@ export async function taxNexusFlow(h, owner) {
   assert.match(html, new RegExp(`${txRule.id}[^]*?Registered[^]*?\\$50\\.00 of \\$25\\.00`))
   assert.match(await h.page('/app/more', owner), /href="\/app\/reports\/tax-nexus">Economic nexus/)
 
+  const savedNorth = rule(report, 'CO', north)
+  await api(configure, { ...colorado, entity: north, revision: savedNorth.revision, registered: true })
+  assert.equal(rule(await read(), 'CO', north).status, 'registered')
+  assert.equal(rule(await read(), 'CO').status, 'registration_due')
+  const invoicesCsv = await h.page('/app/exports/invoices.csv', owner)
+  const [header, ...rows] = invoicesCsv.trim().split('\r\n')
+  assert.match(header, /,tax_destination_state$/)
+  assert.ok(rows.some(row => row.startsWith(`${first.number},`) && row.endsWith(',CO')))
+  const billRun = JSON.parse(await h.page(`/app/billing/${first.bill_run_id}.json`, owner))
+  assert.equal(billRun.invoices.find(row => row.id === first.id).taxDestinationState, 'CO')
   await api(configure, { ...colorado, revision: coRule.revision, registered: true })
   await api(configure, { ...colorado, revision: coRule.revision }, 409)
   assert.equal(rule(await read(), 'CO').status, 'registered')
@@ -128,5 +162,6 @@ export async function taxNexusFlow(h, owner) {
   assert.equal((await api(`customers/${co}`)).tax_destination_state, null)
   assert.equal((await api(`invoices/${first.id}`)).tax_destination_state, 'CO')
   assert.deepEqual(await read(), report, 'Erasure clears the live destination and retains issued tax evidence')
-  console.log('TAX-004: issued-invoice reconciliation, once-only 80% and 100% owner warnings, registration and role checks passed')
+  console.log('TAX-004: issued-invoice reconciliation, issuer isolation, once-only warnings, registration and role checks passed')
+  return { invoice: first.id, customer: secondCustomer, report }
 }
