@@ -89,13 +89,7 @@ export async function draftFor(env: Bindings, business: Business, sub: Row, peri
   return { sub, period, rating, fingerprint, input, comparison, exceptions }
 }
 
-/** Prepares (or prepares again) the draft run for a month. Earlier drafts for that month are discarded, never edited. */
-export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
-  requireCapability(actor, 'records')
-  const business = await requireBusiness(env)
-  const month = input.text('period', { max: 7 })
-  insist(isMonth(month), 'invalid_period')
-  const day = today(business.timezone,clockInstant(env))
+async function rateBillRun(env: Bindings, business: Business, month: string, day: string) {
   const subs = await all(env, 'SELECT s.*, c.name AS customer_name, c.billing_email FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE c.erased_at IS NULL ORDER BY c.name, s.created_at')
   const drafts: Draft[] = [], skipped: Row[] = [], open: Row[] = []
   for (const sub of subs) {
@@ -116,6 +110,29 @@ export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
     if (period.end > day) { open.push({ subscription: sub.id, customer: sub.customer_name, periodEnd: period.end }); continue }
     drafts.push(await draftFor(env, business, sub, period))
   }
+  return { drafts, skipped, open }
+}
+
+/** Estimates the live invoices eligible on the scheduled day using the records available now. */
+export async function previewBillRun(env: Bindings, business: Business, month: string, day: string) {
+  const { drafts } = await rateBillRun(env, business, month, day)
+  return drafts.filter(draft => draft.sub.billing_mode === 'live').map(draft => ({
+    customer: draft.sub.customer_id as string,
+    period: draft.period,
+    totalCents: draft.rating.totalCents,
+    currency: draft.input.currency ?? 'USD',
+    exceptions: [...new Set(draft.exceptions.map(exception => exception.code))],
+  }))
+}
+
+/** Prepares (or prepares again) the draft run for a month. Earlier drafts for that month are discarded, never edited. */
+export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
+  requireCapability(actor, 'records')
+  const business = await requireBusiness(env)
+  const month = input.text('period', { max: 7 })
+  insist(isMonth(month), 'invalid_period')
+  const day = today(business.timezone,clockInstant(env))
+  const { drafts, skipped, open } = await rateBillRun(env, business, month, day)
   const previousRun = await one(env, "SELECT id, period, summary_json FROM nc_bill_runs WHERE status = 'finalised' AND kind = 'recurring' AND period < ? ORDER BY period DESC, finalised_at DESC LIMIT 1", month)
   const totals = drafts.reduce((sum, draft) => ({ subtotal: sum.subtotal + draft.rating.subtotalCents, tax: sum.tax + draft.rating.taxCents, total: sum.total + draft.rating.totalCents }), { subtotal: 0, tax: 0, total: 0 })
   const exceptionCounts: Record<string, number> = {}

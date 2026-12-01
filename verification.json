@@ -339,6 +339,14 @@
         "node tests/nectar/sanity.mjs portalDisputesFlow",
         "NECTAR_TEST_CHECKOUT=1 node tests/nectar/portal-disputes-archive.mjs"
       ]
+    },
+    {
+      "name": "feat5-nectar-1-r2",
+      "browser": false,
+      "hosted": false,
+      "commands": [
+        "node tests/nectar/sanity.mjs --clause invoice-content invoiceAutomationEveningIssueFlow"
+      ]
     }
   ]
 }
