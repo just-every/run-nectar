@@ -147,6 +147,13 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  assert.equal(frozenSettlements.length,2);assert.equal(frozenSettlements.reduce((sum,row)=>sum+row.detail.totalCents,0),13670)
  await h.advanceClock('2026-10-22T12:00:00Z')
  await onState({label:'reconciled',customer,invoice,bankInvoice,delivery:frozen[0].id})
+ manualPayout.status='failed'
+ await deliver(edge.event('synthetic-nectar-event-manual-payout-failed','payout.failed',manualPayout,edge.at+7))
+ const failedPayout=(await closePacket()).sources.payouts.find(row=>row.payoutRef===manualPayout.id)
+ assert.equal(failedPayout.status,'needs_review')
+ assert.equal(failedPayout.payoutCents,1234)
+ assert.equal(failedPayout.netDepositCents,null)
+ assert.ok(failedPayout.reviewReasons.some(reason=>reason.includes('failed')))
  // Failure notifications honour existing per-member choices and action authority.
  const people={}
  for(const [name,role,subscribed] of [['finance','finance',true],['quiet','finance',false],['accountant','accountant',true],['developer','developer',true]]) {

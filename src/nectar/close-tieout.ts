@@ -75,7 +75,7 @@ async function payoutSources(env: Bindings, period: string, timezone: string) {
       differenceCents: sum([...members, { net_cents: -payout.payout_cents }], 'net_cents'),
     }
     if (itemization && itemization.differenceCents !== 0) reviewReasons.push('The itemized net differs from the recorded payout amount.')
-    if (payout.payout_status !== 'paid') reviewReasons.push('The processor has not marked this payout paid.')
+    if (payout.payout_status !== 'paid') reviewReasons.push(`The processor reports this payout as ${payout.payout_status.replaceAll('_', ' ')}.`)
 
     return {
       accountRef: payout.account_ref, payoutRef: payout.object_ref, date: localDate(payout.payout_at, timezone),

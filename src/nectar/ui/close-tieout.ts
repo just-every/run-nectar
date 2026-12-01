@@ -34,12 +34,13 @@ export async function closeTieoutPage(env: Bindings, actor: Actor, url: URL) {
       ${table(['Payout', 'Gross activity$', 'Fees$', 'Refunds$', 'Other activity$', 'Net deposit$', 'Status'],
         packet.sources.payouts.map(payout => [
           h`<a href="${payout.href}">${payout.payoutRef}</a><br>${payout.date}
-            <details><summary>Source transactions</summary><ul>
-              ${payout.debit ? h`<li><a href="${payout.debit.href}">Payout debit</a>
-                ${payout.debit.feeCents ? h` · Debit fee ${cents(payout.debit.feeCents, payout.debit.currency)}` : ''}</li>` : ''}
+            ${payout.debit || payout.transactions.length ? h`<details><summary>Source transactions</summary><ul>
+              ${payout.debit ? h`<li><a href="${payout.debit.href}">Payout debit</a></li>` : ''}
               ${payout.transactions.map(row => h`<li><a href="${row.href}">${row.transactionRef}</a> · ${row.type.replaceAll('_', ' ')}</li>`)}
-            </ul></details>`,
-          payoutAmount(payout.itemization?.grossCents), payoutAmount(payout.itemization?.feeCents),
+            </ul></details>` : ''}`,
+          payoutAmount(payout.itemization?.grossCents),
+          h`${payoutAmount(payout.itemization?.feeCents)}${payout.debit?.feeCents
+            ? h`<br>Debit fee ${cents(payout.debit.feeCents, payout.debit.currency)}` : ''}`,
           payoutAmount(payout.itemization?.refundCents), payoutAmount(payout.itemization?.otherCents),
           payout.netDepositCents === null ? h`Unconfirmed<br>Reported payout ${cents(payout.payoutCents)}` : cents(payout.netDepositCents),
           h`${tag(payout.status === 'tied_out' ? 'Tied out' : 'Needs review')}

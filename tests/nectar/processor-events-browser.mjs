@@ -34,7 +34,7 @@ try {
      assert.deepEqual(await automatic.locator('td.num').allTextContents(),['$140.00','$18.30','$25.00','−$70.00','$26.70'])
      await automatic.getByText('Tied out',{exact:true}).waitFor()
      await manual.getByText('Needs review',{exact:true}).waitFor()
-     assert.deepEqual(await manual.locator('td.num').allTextContents(),['Unavailable','Unavailable','Unavailable','Unavailable','$12.34'])
+     assert.deepEqual(await manual.locator('td.num').allInnerTexts(),['Unavailable','Unavailable\nDebit fee $0.23','Unavailable','Unavailable','$12.34'])
      await automatic.getByText('Source transactions',{exact:true}).click()
      await automatic.getByRole('link',{name:'synthetic-nectar-txn-refund',exact:true}).waitFor()
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
