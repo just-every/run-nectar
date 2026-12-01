@@ -4,12 +4,13 @@ import { paymentLinkRenewalSettings } from './payment-links-renewals'
 // captures a card, never creates a second processor subscription or a debit.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireOwner,requireMember, type Actor } from './actor'
-import { requireBusiness, taxReady } from './business'
+import { requireBusiness, taxReady, type Business } from './business'
 import { clockInstant } from './clock'
-import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, stmt, type Row } from './core'
 import { cents, lineCents, micros, percentOf, SCALE } from './decimal'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import type { Input } from './input'
+import { collectionAuthority } from './movein/collection-state'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { paymentLinkPromotion, paymentLinkPromotionGuard } from './payment-links-promotions'
 
@@ -37,14 +38,24 @@ export const linkOwnerGuard = (env: Bindings, row: Row) => guard(env,'payment_li
 export const activeLinkGuard = (env: Bindings, row: Row) => guard(env,'payment_link_unavailable',
   "EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND status='active' AND revision=?)",row.id,row.revision)
 
+const activePaymentLinks = `FROM nc_payment_links l ${linkApprovalSql}
+  JOIN nc_payment_link_activations a ON a.link_id=l.id
+  JOIN nc_members m ON m.id=a.created_by AND m.role='owner' AND m.status='active'
+  JOIN oa_operators o ON lower(o.email)=m.email AND o.role='owner' AND o.status='active'
+  WHERE l.status='active' AND l.approval_status='approved'`
+
 export async function requireActivePaymentLink(env: Bindings, id: string) {
-  const row = await one(env,`SELECT l.* FROM nc_payment_links l ${linkApprovalSql} JOIN nc_payment_link_activations a ON a.link_id=l.id JOIN nc_members m ON m.id=a.created_by AND m.role='owner' AND m.status='active' JOIN oa_operators o ON lower(o.email)=m.email AND o.role='owner' AND o.status='active' WHERE l.id=? AND l.status='active' AND l.approval_status='approved'`,id)
+  const row = await one(env,`SELECT l.* ${activePaymentLinks} AND l.id=?`,id)
   insist(row,'payment_link_unavailable',404)
   return row
 }
 export async function currentLinkTerms(env: Bindings, row: Row, requireActivation=true) {
   if(requireActivation)await requireActivePaymentLink(env,row.id)
-  const saved=linkTerms(row),business=await requireBusiness(env),prices=await paymentLinkPrices(env)
+  return checkedLinkTerms(env,row,await requireBusiness(env),await paymentLinkPrices(env))
+}
+
+async function checkedLinkTerms(env: Bindings, row: Row, business: Business, prices: Row[]) {
+  const saved=linkTerms(row)
   insist(taxReady(business) && business.legal_name===saved.merchant && business.timezone===saved.timezone
     && business.tax_mode===saved.tax.mode && business.tax_rate===saved.tax.rate && business.tax_jurisdiction===saved.tax.jurisdiction
     && business.tax_reviewed_at===saved.tax.reviewedAt,'payment_link_terms_changed',409)
@@ -57,6 +68,28 @@ export async function currentLinkTerms(env: Bindings, row: Row, requireActivatio
   insist(canonical(promotion)===canonical(saved.promotion),'payment_link_terms_changed',409)
   insist(await fingerprint(saved)===row.basis_hash,'payment_link_terms_changed',409)
   return saved
+}
+
+export function paymentLinkHasCapacity(link: Row) {
+  return link.max_uses === null || link.used_count + link.reserved_count < link.max_uses
+}
+
+export async function pricingTableOffers(env: Bindings) {
+  const rows = await all(env, `SELECT l.* ${activePaymentLinks} AND a.pricing_published=1
+    AND (l.max_uses IS NULL OR l.used_count+l.reserved_count<l.max_uses) ORDER BY l.name COLLATE NOCASE,l.id`)
+  if (!rows.length) return []
+  const [business, prices] = await Promise.all([requireBusiness(env), paymentLinkPrices(env)])
+  const offers = []
+  for (const row of rows) {
+    try {
+      const terms = await checkedLinkTerms(env, row, business, prices)
+      offers.push({ id: row.id, name: row.name, kind: terms.kind, currency: terms.currency,
+        totalCents: terms.totalCents, hasPromotion: terms.promotion !== null })
+    } catch (error) {
+      if (!(error instanceof NectarError && [404, 409].includes(error.status))) throw error
+    }
+  }
+  return offers
 }
 export function linkTermsGuards(env: Bindings, terms: LinkTerms) {
   return [guard(env,'payment_link_terms_changed',`EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND legal_name=? AND timezone=? AND tax_mode=? AND tax_rate=? AND tax_jurisdiction=? AND tax_reviewed_at=?)`,terms.merchant,terms.timezone,terms.tax.mode,terms.tax.rate,terms.tax.jurisdiction,terms.tax.reviewedAt),
@@ -122,11 +155,38 @@ export async function activatePaymentLink(env:Bindings,actor:Actor,input:Input) 
   const terms=await currentLinkTerms(env,row,false);await paymentLinkStripe(env,row.account_ref)
   await commit(env,[...setupOwnerFence(env,actor),...linkTermsGuards(env,terms),guard(env,'stale','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND revision=?)',row.id,row.revision),
     stmt(env,"UPDATE nc_payment_links SET status='active',deactivated_at=NULL,revision=? WHERE id=?",newId(),id),
-    stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?) ON CONFLICT(link_id) DO UPDATE SET id=excluded.id,created_by=excluded.created_by,factor_ref=excluded.factor_ref,created_at=excluded.created_at',newId(),id,actor.id,factor.reference,clockInstant(env))],
+    stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?) ON CONFLICT(link_id) DO UPDATE SET id=excluded.id,created_by=excluded.created_by,factor_ref=excluded.factor_ref,created_at=excluded.created_at,pricing_published=0',newId(),id,actor.id,factor.reference,clockInstant(env))],
     {actor:actorLabel(actor),action:'payment_link.activate',subject:id,detail:{basis:row.basis_hash,testMode:true}})
   return {id}
 }
+export async function setPaymentLinkPricing(env: Bindings, actor: Actor, input: Input) {
+  requireOwner(actor)
+  input.only(['link', 'revision', 'decision', 'returnTo'])
+  const id = input.text('link', { max: 100 })
+  const revision = input.text('revision', { max: 100 })
+  const decision = input.text('decision', { max: 10 })
+  insist(decision === 'publish' || decision === 'unpublish', 'invalid_pricing_decision')
+  const publish = decision === 'publish'
+  const statements: D1PreparedStatement[] = []
+  if (publish) {
+    await setupOwner(env, actor)
+    const link = await requireActivePaymentLink(env, id)
+    insist(paymentLinkHasCapacity(link), 'payment_link_exhausted', 409)
+    const terms = await currentLinkTerms(env, link, false)
+    statements.push(...setupOwnerFence(env, actor), linkOwnerGuard(env, link), ...linkTermsGuards(env, terms),
+      guard(env, 'payment_link_exhausted', `EXISTS(SELECT 1 FROM nc_payment_links WHERE id=?
+        AND (max_uses IS NULL OR used_count+reserved_count<max_uses))`, id))
+  } else statements.push(collectionAuthority(env, actor))
+  await commit(env, [...statements,
+    guard(env, 'stale', `EXISTS(SELECT 1 FROM nc_payment_links l JOIN nc_payment_link_activations a ON a.link_id=l.id
+      WHERE l.id=? AND l.revision=? AND l.status='active' AND a.pricing_published=?)`, id, revision, publish ? 0 : 1),
+    stmt(env, 'UPDATE nc_payment_link_activations SET pricing_published=? WHERE link_id=?', publish ? 1 : 0, id)],
+    { actor: actorLabel(actor), action: `payment_link.pricing.${decision}`, subject: id })
+  return { id, published: publish }
+}
+
 export async function readPaymentLinks(env: Bindings, actor: Actor) {
   requireMember(actor,'approve')
-  return (await all(env,'SELECT l.*,EXISTS(SELECT 1 FROM nc_payment_link_activations a WHERE a.link_id=l.id) AS activated FROM nc_payment_links l ORDER BY created_at DESC,id')).map(row=>({id:row.id,name:row.name,status:row.status,approvalStatus:row.approval_status,preparedBy:row.created_by,approvedBy:row.approved_by,approvalMode:row.approval_mode,basis:row.basis_hash,activated:!!row.activated,revision:row.revision,path:`/pay-links/${row.id}`,maxUses:row.max_uses,uses:row.used_count,reserved:row.reserved_count,terms:linkTerms(row)}))
+  return (await all(env,`SELECT l.*,a.id AS activation_id,a.pricing_published FROM nc_payment_links l
+    LEFT JOIN nc_payment_link_activations a ON a.link_id=l.id ORDER BY l.created_at DESC,l.id`)).map(row=>({id:row.id,name:row.name,status:row.status,approvalStatus:row.approval_status,preparedBy:row.created_by,approvedBy:row.approved_by,approvalMode:row.approval_mode,basis:row.basis_hash,activated:!!row.activation_id,pricingPublished:!!row.pricing_published,revision:row.revision,path:`/pay-links/${row.id}`,maxUses:row.max_uses,uses:row.used_count,reserved:row.reserved_count,terms:linkTerms(row)}))
 }

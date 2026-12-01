@@ -26,7 +26,7 @@ import { consumeCardLifecycleEvent } from './card-lifecycle'
 import { preparePortalMethodAction } from './portal-method-actions'
 import { configureSso } from './sso-config'
 import { approvePaymentLink } from './payment-links-approval'
-import { createPaymentLink,deactivatePaymentLink,activatePaymentLink } from './payment-links'
+import { createPaymentLink,deactivatePaymentLink,activatePaymentLink,setPaymentLinkPricing } from './payment-links'
 import { configureRetryPolicy } from './retry-policy'
 import { prepareAutomaticCollection,decideAutomaticCollection,revokeAutomaticCollection } from './automatic-collection'
 import { checkAutomaticCollection,consumeAutomaticEvent } from './automatic-collection-events'
@@ -167,6 +167,7 @@ export const actions: Record<string, Handler> = {
   'payment_link.activate': activatePaymentLink,
   'payment_link.create': createPaymentLink,
   'payment_link.deactivate': deactivatePaymentLink,
+  'payment_link.pricing': setPaymentLinkPricing,
   'billing.notice.configure': configureBillingNotice,
   'billing.notice.prepare': prepareBillingNotice,
   'billing.notice.send': sendBillingNotice,
