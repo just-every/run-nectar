@@ -86,6 +86,12 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   // Erased native ids are retained with a redacted external id.
   insist(!matches.some(row => row.erased_at !== null), 'erased_import_source', 409)
   const existing = new Map(matches.map(row => [row.external_id, row]))
+  // Older undos could remove a customer without its append-only metadata.
+  // Reusing that deterministic ID would attach the old edits to the new move.
+  const detached = await all<{ id: string }>(env, `SELECT w.value ->> '$[0]' AS id FROM json_each(?) w
+    WHERE NOT EXISTS(SELECT 1 FROM nc_customers c WHERE c.id = w.value ->> '$[0]')
+    AND EXISTS(SELECT 1 FROM nc_metadata_revisions m WHERE m.kind = 'customer' AND m.record_id = w.value ->> '$[0]')`, keys)
+  const detachedIds = new Set(detached.map(row => row.id))
 
   const effects = new Map<string, TargetEffect>()
   const customersToCreate: NonNullable<Preview['chargebee']>['customersToCreate'] = []
@@ -107,6 +113,10 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
       continue
     }
     const targetId = chargebeeCustomerId(id)
+    if (detachedIds.has(targetId)) {
+      for (const entry of group) reject(entry.row, 'an earlier move left customer metadata for this id; review the old move before reusing the id')
+      continue
+    }
     const payloadHash = sha256(canonicalJson(value))
     const prior = existing.get(value.externalId)
     if (prior && (prior.id !== targetId || prior.source_hash !== payloadHash)) {

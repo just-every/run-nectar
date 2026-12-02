@@ -77,6 +77,7 @@ export async function chargebeeImportFlow(h, owner) {
   let customers = await api('customers')
   assert.equal(customers.length, 9)
   const customer = id => customers.find(row => row.external_id === `chargebee:${id}`)
+  assert.ok((await h.page('/app/import', owner)).includes(`Move ID <code>${job.id}</code>`))
   const acme = customer('acme-west')
   assert.equal(acme.name, 'Acme "West", Inc.')
   assert.equal(acme.billing_email, 'ap@acme-west.example')
@@ -174,6 +175,15 @@ export async function chargebeeImportFlow(h, owner) {
   assert.equal(finalCustomers.find(row => row.id === recovered.id).name, 'Updated Company')
   assert.equal(finalCustomers.find(row => row.external_id === 'chargebee:extra').name, 'Another Company')
 
+  // A category is a native append-only edit. Undoing its parent would orphan
+  // the metadata, which would then reappear on a later import of the same ID.
+  const extra = finalCustomers.find(row => row.external_id === 'chargebee:extra')
+  await api('metadata.write', { kind: 'customer', record: extra.id, revision: 0, metadata: { customer_category: 'Local pickup' } })
+  const annotatedJob = (await api('imports')).find(entry => entry.id === nextJob.job)
+  assert.ok(annotatedJob.blockers.some(blocker => blocker.target === extra.id))
+  assert.equal((await api('import.job', { job: nextJob.job, action: 'undo' }, 409)).error, 'undo_blocked')
+  assert.equal((await api(`customers/${extra.id}`)).metadata.customer_category, 'Local pickup')
+
   const secondRequest = await api('erasure.request', { customer: recovered.id })
   await api('erasure.verify', { request: secondRequest.id, reason: 'Synthetic identity independently verified', evidence: file('verify.txt', 'Verified recovery customer') })
   await api('erasure.approve', { request: secondRequest.id, confirm: true })
@@ -182,4 +192,10 @@ export async function chargebeeImportFlow(h, owner) {
     assert.equal(remainingJobs.find(entry => entry.id === id).originalFiles[0].available, false, 'Erasure withdraws later CSVs that skipped an already imported customer')
   }
   assert.equal((await api('customers')).find(row => row.external_id === 'chargebee:extra').name, 'Another Company')
+
+  // Reproduce stored data from before customer metadata fenced strict undo.
+  await h.database.prepare('DELETE FROM nc_customers WHERE id = ?').bind(extra.id).run()
+  const detached = await api('import.preview', upload('customer[id],customer[company]\nextra,Another Company\n'))
+  assert.equal(detached.create.customer, 0)
+  assert.ok(detached.rejected.some(row => row.reason.includes('earlier move left customer metadata')))
 }

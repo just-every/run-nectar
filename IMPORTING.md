@@ -79,6 +79,31 @@ ambiguity. If the earlier job is untouched, undo it and resubmit its CSV
 with the verified site. Nectar never selects a site from a matching email.
 [Customer-only CSV guide](docs/move-in.md#import-chargebee-customers)
 
+### Carry over a Chargebee customer category
+
+Set **Customer category label** in **Business and tax**. Preview the customer
+CSV, review **Fields kept only in the original CSV**, apply the customer move
+and copy its **Move ID** from the journal. Choose the exact custom-field
+header whose values belong in the named category. The local owner can run
+this command from the running installation checkout with Python 3.
+
+```sh
+python3 scripts/chargebee-categories.py "$ORIGIN" "$MOVE_ID" 'customer[cf_route]'
+```
+
+Use the loopback origin printed by `rer dev`. The command reads the retained
+original, matches its source IDs to moved-in customers and lists each proposed
+ID and value. To accept those rows, repeat the command with the displayed
+`--apply DIGEST`. Each write preserves the other metadata and checks its
+revision. After an interruption, preview again and review the remaining rows.
+Blank cells and matching values are skipped. A conflicting category or duplicate
+ID with competing values needs individual review on the customer record.
+
+The command handles a completed CSV move where every distinct customer ID was
+imported in that job. Reconcile skipped or rejected accounts separately. Each
+applied category is a customer edit, so the move journal blocks undo from then
+on. The owner can still use the original CSV to reconcile the result.
+
 ## Stripe Billing
 
 The Stripe Billing adapter reads Stripe Billing records the owner captures

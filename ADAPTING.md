@@ -1,6 +1,10 @@
 # Adapt Nectar to your business
 
-Start with `rer dev` from the checkout. [Run it locally](RUN-LOCALLY.md) covers
+For a review, start with `rer dev` from the checkout. For a company installation,
+choose the owner and app branding before the first launch. Run `rer install`,
+create `.rer/local` with `mkdir -p .rer/local`, and use `install -m 600`
+to place your answers at `.rer/local/answers.json` inside the checkout. Run
+`rer setup --answers .rer/local/answers.json --non-interactive`, then `rer dev`. [Run it locally](RUN-LOCALLY.md) covers
 runtime recovery and local owner sign-in. Read the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 for a complete set of sample choices.
 
@@ -57,6 +61,11 @@ search and filters to download the full customer CSV.
 The [JSON API](API.md#dev-005-metadata-revisions) uses the same storage and exact filters.
 The label belongs to the installation. Renaming or hiding it preserves existing
 values and their revisions. Use ordinary metadata for other free-form keys.
+
+For categories already present in a Chargebee customer export, use the
+[reviewed category transfer](IMPORTING.md#carry-over-a-chargebee-customer-category).
+The [Saltmarsh warehouse runbook](examples/saltmarsh-outdoor/RUNBOOK.md)
+uses the same category for moved-in accounts and new customers.
 
 ## Change a billing default
 

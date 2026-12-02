@@ -41,6 +41,7 @@ const CUSTOMER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_subscriptions WHERE custo
   + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_contacts WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_tasks WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_notices WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_notes WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?1)
   + (SELECT COUNT(*) FROM nc_customer_hierarchies WHERE customer_id = ?1 OR parent_id = ?1)
   + (SELECT COUNT(*) FROM nc_hosted_setup_returns WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_incumbent_revenue WHERE customer_id = ?1))`
@@ -133,7 +134,8 @@ const customer: Kind = {
     const free = noDependents(CUSTOMER_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
-  absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_customers WHERE id = ?)', id),
+  absent: id => sql(`NOT EXISTS(SELECT 1 FROM nc_customers WHERE id = ?)
+    AND NOT EXISTS(SELECT 1 FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?)`, id, id),
   write: (value, id, revision) => [...customerIdentityGuards(value, id), sql("INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, origin, provider_ref, currency, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?, ?)",
     id, value.externalId, value.name, value.billingEmail, value.address, value.taxExempt, value.taxExemptRef, value.providerRef, value.currency ?? 'USD', revision, at(), at())],
   remove: id => [sql("DELETE FROM nc_customers WHERE id = ? AND origin = 'import'", id)],

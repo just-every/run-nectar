@@ -17,6 +17,10 @@ rer dev --stop
 rer export --output exports/nectar.rer
 ```
 
+In Linux containers where PID 1 leaves exited helpers behind, run the
+export under the [process reaper](https://github.com/just-every/run-nectar/blob/main/RUN-LOCALLY.md#recover-on-linux-when-the-container-leaves-zombies).
+Check for a successful exit and the requested archive before continuing.
+
 The archive holds portable billing records, approval and calculation evidence,
 the audit trail, business identity, invoice and portal branding, payment
 defaults, the customer category label, customer metadata history and configured Nectar roles. Its manifest
