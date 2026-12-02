@@ -205,7 +205,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "85e4955130e0d0a8e65e5c064278f7c63220e4125dce91f22c598f3ffd7abc10",
+      "sha256": "3875b9caefe4649d4f20bcc5c40ed1fb222f168d0c4546169d012ce3633615cc",
       "executable": false
     },
     "CHANGELOG.md": {
@@ -2205,11 +2205,11 @@
       "executable": false
     },
     "src/base/identity.ts": {
-      "sha256": "2e2b8b81e6b367154e0a1de18fb7718a8dccee9da2d27f6f08f9e3b4619204a8",
+      "sha256": "0b34cd2db7c683818ddd9f6d02de5a507b7ccd508a32688c8ed0a333fb18407e",
       "executable": false
     },
     "src/base/lobby.ts": {
-      "sha256": "b710776718dbef070421db8a908234a26df637024baf249bd1de0079e7ef7f6c",
+      "sha256": "82f4683239e7dca256a030ed31facdd583a9db2dd0d4e25866da3c492054bca4",
       "executable": false
     },
     "src/base/page-style.ts": {

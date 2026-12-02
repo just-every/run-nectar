@@ -23,7 +23,7 @@ const STYLE = '*,*::before,*::after{box-sizing:border-box}html,body{margin:0;min
   + '.door-art{position:absolute;left:0;right:0;bottom:0;height:29vh;min-height:150px;pointer-events:none;z-index:-1}.door-art img{width:100%;height:100%;display:block;object-fit:cover;object-position:center bottom}'
   + '.door-card{display:flex;flex-direction:column;align-items:center;text-align:center;width:100%;max-width:640px;min-width:0;overflow-wrap:anywhere}'
   + 'h1{margin:0;max-width:100%;font-size:clamp(40px,6vw,68px);font-weight:inherit;line-height:1}'
-  + '.lockup{display:inline-flex;align-items:center;gap:.3em;max-width:100%;min-width:0;color:var(--lobby-ink);text-decoration:none}.mark{flex:none;width:1.16em;height:1.16em;display:block}'
+  + '.lockup{display:inline-flex;align-items:center;gap:.3em;max-width:100%;min-width:0;color:var(--lobby-ink);text-decoration:none}.mark{flex:none;width:1.16em;height:1.16em;display:block}.mark[data-company-logo]{object-fit:contain}'
   + '.word{min-width:0;font-family:var(--rer-font-heading,var(--rer-font-body,inherit));font-weight:var(--rer-wordmark-weight,600);letter-spacing:var(--rer-wordmark-tracking,-.02em);line-height:1;overflow-wrap:anywhere;text-wrap:balance}'
   + '.line{margin:30px 0 0;font-size:25px;line-height:1.5;max-width:36ch;text-wrap:balance}'
   + '.btn{margin-top:36px;display:inline-flex;align-items:center;justify-content:center;gap:14px;min-height:58px;padding:0 32px;border-radius:var(--rer-button-radius,999px);'
@@ -62,7 +62,7 @@ export function lobbyHtml(identity: EditionIdentity, state: SetupState, loginHin
   const art = identity.band ? `<div class="door-art" aria-hidden="true"><img src="${escape(identity.band)}" alt=""></div>` : ''
   return `<!doctype html><html lang="en" data-state="${state}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>`
     + `${iconHead}${identity.fonts ? `<link rel="stylesheet" href="${escape(identity.fonts)}">` : ''}<link rel="stylesheet" href="${escape(identity.theme)}"><style>${accentStyle(identity)}${STYLE}</style></head>`
-    + `<body><main class="door">${art}<section class="door-card"><h1><a class="lockup" href="/"><img class="mark" src="${escape(identity.mark)}" alt=""><span class="word" data-rer-name>${name}</span></a></h1>`
+    + `<body><main class="door">${art}<section class="door-card"><h1><a class="lockup" href="/"><img class="mark" src="${escape(identity.logoUrl ?? identity.mark)}" alt=""${identity.logoUrl ? ' data-company-logo referrerpolicy="no-referrer"' : ''}><span class="word" data-rer-name>${name}</span></a></h1>`
     + `<p class="line">${line}</p>${action}${ownerHelp}${credit}</section></main></body></html>`
 }
 
@@ -102,6 +102,7 @@ export async function lobbyResponse(request: Request, bindings: LobbyBindings, i
   } catch { return Response.json({ error: 'setup_unavailable' }, { status: 503, headers: base }) }
   const style = accentStyle(identity) + STYLE
   if (!hashes.has(style)) hashes.set(style, digest(style))
-  const policy = `default-src 'none'; style-src 'self' 'sha256-${await hashes.get(style)}'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  const imageOrigins = identity.logoUrl ? ` ${new URL(identity.logoUrl).origin}` : ''
+  const policy = `default-src 'none'; style-src 'self' 'sha256-${await hashes.get(style)}'; font-src 'self'; img-src 'self'${imageOrigins}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   return new Response(request.method === 'HEAD' ? null : lobbyHtml(identity, state, state === 'claimed' && !signedIn ? await localOwnerEmail(bindings.DB, bindings.AUTH_ORIGIN) : undefined, local, signedIn), { headers: { ...base, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': policy } })
 }

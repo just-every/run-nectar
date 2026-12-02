@@ -27,6 +27,8 @@ export interface EditionIdentity {
   /** Served files: the theme stylesheet, the mark and the optional floor art. */
   theme: string
   mark: string
+  /** This installation's public HTTPS logo. The seed's mark still identifies its run site. */
+  logoUrl?: string
   band?: string
   /** The served stylesheet with the seed's @font-face rules ("/fonts/fonts.css"), linked before the theme; omit when the theme declares them. */
   fonts?: string
@@ -47,6 +49,10 @@ export function checkIdentity(identity: EditionIdentity): EditionIdentity {
   if (identity.manualSetupTokenClaim !== undefined && typeof identity.manualSetupTokenClaim !== 'boolean') throw new Error('Edition identity manualSetupTokenClaim is a boolean.')
   for (const path of [identity.signInPath, identity.theme, identity.mark, ...(identity.band ? [identity.band] : []), ...(identity.fonts ? [identity.fonts] : [])]) if (!servedPath.test(path) || path.includes('/.')) throw new Error('Edition identity paths are same-origin paths.')
   if (!/^https:\/\/[a-z0-9.-]+$/.test(identity.runSite)) throw new Error('Edition identity runSite is an https origin.')
+  if (identity.logoUrl !== undefined) {
+    const url = new URL(identity.logoUrl)
+    if (url.protocol !== 'https:' || !/^[a-z0-9.-]+$/.test(url.hostname) || url.username || url.password) throw new Error('Edition identity logoUrl is a public HTTPS URL.')
+  }
   if (identity.accentColor !== undefined && !/^#[0-9a-f]{6}$/i.test(identity.accentColor)) throw new Error('An accent color is #rrggbb.')
   if (identity.wording !== undefined) {
     if (!identity.wording || typeof identity.wording !== 'object' || Array.isArray(identity.wording)) throw new Error('Edition identity wording is an object of lines.')

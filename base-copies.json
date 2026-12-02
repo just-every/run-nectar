@@ -2894,9 +2894,9 @@
     {
       "path": "src/base/identity.ts",
       "originPath": "foundation/runtime/identity.ts",
-      "revision": "b4eb665623df05f9e3464bccbacd0bdcdc2f3378",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
-        "src/base/identity.ts": "2e2b8b81e6b367154e0a1de18fb7718a8dccee9da2d27f6f08f9e3b4619204a8"
+        "src/base/identity.ts": "0b34cd2db7c683818ddd9f6d02de5a507b7ccd508a32688c8ed0a333fb18407e"
       },
       "modes": {
         "src/base/identity.ts": "100644"
@@ -2908,9 +2908,9 @@
     {
       "path": "src/base/lobby.ts",
       "originPath": "foundation/runtime/lobby.ts",
-      "revision": "b4eb665623df05f9e3464bccbacd0bdcdc2f3378",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
-        "src/base/lobby.ts": "b710776718dbef070421db8a908234a26df637024baf249bd1de0079e7ef7f6c"
+        "src/base/lobby.ts": "82f4683239e7dca256a030ed31facdd583a9db2dd0d4e25866da3c492054bca4"
       },
       "modes": {
         "src/base/lobby.ts": "100644"
@@ -3062,7 +3062,7 @@
     {
       "path": "src/base/setup-state.ts",
       "originPath": "foundation/runtime/setup-state.ts",
-      "revision": "b4eb665623df05f9e3464bccbacd0bdcdc2f3378",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
         "src/base/setup-state.ts": "e4be71efeeec308d7a1ace213a2d58001cfdab2488140aac807bc71d70e47403"
       },
@@ -3104,7 +3104,7 @@
     {
       "path": "src/base/theme-frame.ts",
       "originPath": "foundation/runtime/theme-frame.ts",
-      "revision": "b4eb665623df05f9e3464bccbacd0bdcdc2f3378",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
         "src/base/theme-frame.ts": "81e663ec17c886f51e958bc869e909f231ae8978544d158146bbae7f56f9d5ea"
       },
