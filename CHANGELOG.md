@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 — 2026-12-02
+
+The hosted deployment specification (`management/integration/deployment-spec.json`) now lists 0136_regional_billing.sql. v0.1.3 added that migration but shipped a specification that stopped at 0135, so `pnpm check:deployment-spec` failed on the tag and a hosted installation would not apply it. Verify now runs `pnpm check:deployment-spec` after the build, so a stale specification fails CI. No new migrations.
+
+Back up the installation, update to the tagged source and run rer setup or rer deploy; an installation set up from v0.1.3 gets 0136_regional_billing.sql if it does not have it yet.
+
 ## 0.1.3 — 2026-12-02
 
 Set up an Australian workspace: country and region, AUD as the workspace currency, and one owner-reviewed declaration of Australian GST (a single rate on taxable lines) or no tax. Invoices, credit notes and manually recorded payments are in AUD. Receivables and ageing total in the workspace's own currency, so an Australian company reads and issues its invoices with no US tax policy or USD rate. A US workspace behaves exactly as before. Add 0136_regional_billing.sql.
