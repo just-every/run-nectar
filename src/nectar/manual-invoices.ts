@@ -24,7 +24,7 @@ export async function manualCalculation(env: Bindings, b: Business, customerId: 
   for (const row of rows) assertSameCurrency(customer.currency, row.currency)
   insist(rows.length === ids.length, 'charges_already_billed_or_missing', 409)
   insist(rows.every(row => row.effective_date <= date), 'charge_in_future')
-  const certificate = await certificateBasis(env, customerId, b.tax_jurisdiction, { start: date, end: addDays(date, 1) })
+  const certificate = await certificateBasis(env, customerId, b, { start: date, end: addDays(date, 1) })
   const tax = { ...declaredTax(b, customer), exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }
   const charges = rows.map(chargeInput), lines = chargeLines(charges),usageCredits=await carriedUsageCredits(env,customerId)
   const input = { ...(usageCredits.length?{usageCredits}:{}),version: CHARGE_RATING_VERSION, currency: billingCurrency(customer.currency), customer: customerId, date, charges, tax, invoiceContent: await invoiceContent(env, b, customerId) }

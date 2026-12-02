@@ -1,5 +1,6 @@
 // The same exact tax arithmetic for subscription and standalone invoice lines.
 import { micros, percentOf } from './decimal'
+import { US_STATES } from './regions'
 import type { Exception, Line, RatingInput } from './rating'
 
 export function invoiceTotals(taxInput: RatingInput['tax'], lines: Line[]) {
@@ -19,7 +20,7 @@ export function invoiceTotals(taxInput: RatingInput['tax'], lines: Line[]) {
   else if (taxInput.mode === 'flat_rate' && taxableBase > 0) {
     taxCents = Number(percentOf(BigInt(taxableBase), micros(taxInput.rate)))
     Object.assign(tax, { rate: taxInput.rate, rule: 'declared rate × taxable total, rounded half away from zero once' })
-  } else Object.assign(tax, { rule: taxInput.mode === 'no_tax' ? `declared: no ${taxInput.label ?? (taxInput.jurisdiction === 'AU' ? 'GST' : 'sales tax')} applies` : 'no taxable charges' })
+  } else Object.assign(tax, { rule: taxInput.mode === 'no_tax' ? `declared: no ${taxInput.label ?? (taxInput.jurisdiction === 'AU' ? 'GST' : US_STATES.includes(taxInput.jurisdiction) ? 'sales tax' : 'tax')} applies` : 'no taxable charges' })
   if (subtotal < 0) exceptions.push({ code: 'negative_total', message: 'Credits exceed the charges for this period; issue a credit note instead of a negative invoice.' })
 
   return { subtotalCents: subtotal, taxCents, totalCents: subtotal + taxCents, tax, exceptions }

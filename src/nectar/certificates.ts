@@ -75,7 +75,11 @@ export async function certificateFile(env: Bindings, actor: Actor, id: string) {
 }
 
 /** No claim in this state means taxable; a claim without valid custody blocks issue. */
-export async function certificateBasis(env: Bindings, customer: string, state: string, period: { start: string; end: string }) {
+/** US exemption certificates apply only to a US state declaration; any other country's policy reads none (its ISO code
+ * may spell a state: CA, DE, MT). */
+export async function certificateBasis(env: Bindings, customer: string, business: { tax_country: string; tax_jurisdiction: string }, period: { start: string; end: string }) {
+  if (business.tax_country !== 'US') return null
+  const state = business.tax_jurisdiction
   const claims = await all(env, 'SELECT state FROM nc_exemption_claims WHERE customer_id=? ORDER BY state', customer)
   if (!claims.length) return null // The released NEC-02 reference-only path.
   if (!claims.some(claim => claim.state === state)) return { exempt: false, exemptRef: '', certificate: null, exception: null }

@@ -59,10 +59,12 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
   const country = countryText ? countryCode(countryText) : ''
   const regionText = input.text('address_region', { max: 80, optional: true, fallback: current?.address_region })
   const listed = REGION_LISTS[country]
-  // A listed region is its code (QLD, CA); elsewhere the region is the owner's own words, or none.
-  const region = listed ? regionText.toUpperCase() : regionText
+  // A region saved before 0.1.5 may be free text (Queensland): it stays as it is until the owner changes it.
+  const unchanged = !!current && country === current.address_country && regionText.toUpperCase() === current.address_region.toUpperCase()
+  // A new listed region is its code (QLD, CA); elsewhere the region is the owner's own words, or none.
+  const region = unchanged ? current.address_region : listed ? regionText.toUpperCase() : regionText
   insist(!region || country, 'address_country_required')
-  if (country && (country !== current?.address_country || region !== current?.address_region)) {
+  if (country && !unchanged) {
     insist(!listed || (region && input.has('address_region')), 'address_region_required')
     insist(!listed || !region || listed.includes(region), 'invalid_address_region')
   }
