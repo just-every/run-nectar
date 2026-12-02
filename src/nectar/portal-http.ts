@@ -19,6 +19,7 @@ import { portalPrepaidTopupAuthorization, acceptPrepaidTopupAuthorization, revok
 import { portalPrepaidData, portalPrepaidSource, portalPrepaidPage, portalPrepaidSourcePage, portalPrepaidCsv } from './portal-prepaid'
 import type { Bindings } from '../auth.server'
 import { requireBusiness } from './business'
+import { plainMoney } from './decimal'
 import { insist, NectarError, one } from './core'
 import { customerSession, portalSignInLink, redeemPortalSignIn, requestPortalSignIn } from './portal-session'
 import { portalData } from './portal-data'
@@ -280,8 +281,8 @@ export async function portalResponse(request: Request, env: Bindings, execution:
       ${url.pathname === '/portal' && data.chargebeeHistory?.length ? h`<section aria-labelledby="chargebee-history"><h2 id="chargebee-history">${L.t('portal.chargebee.history')}</h2>
         ${data.chargebeeHistory.map(row => h`<article class="card"><h3>${L.t(row.document_kind === 'credit-note' ? 'portal.chargebee.credit' : 'portal.chargebee.invoice', { number: row.number })}</h3>
           <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd>${row.due_date ? h`<dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>` : ''}
-          <dt>${L.t('portal.tax')}</dt><dd>${L.money(row.tax_cents, row.currency)}</dd><dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents, row.currency)}</dd>
-          ${row.document_kind === 'invoice' ? h`<dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents, row.currency)}</dd><dt>${L.t('portal.owed')}</dt><dd>${L.money(row.remaining_cents, row.currency)}</dd>` : ''}
+          <dt>${L.t('portal.tax')}</dt><dd>${L.amount(plainMoney(row.tax_cents), row.currency)}</dd><dt>${L.t('portal.total')}</dt><dd>${L.amount(plainMoney(row.total_cents), row.currency)}</dd>
+          ${row.document_kind === 'invoice' ? h`<dt>${L.t('portal.paid')}</dt><dd>${L.amount(plainMoney(row.paid_cents), row.currency)}</dd><dt>${L.t('portal.owed')}</dt><dd>${L.amount(plainMoney(row.remaining_cents), row.currency)}</dd>` : ''}
           </dl>${row.status === 'void' ? h`<p>${L.t('portal.chargebee.void')}</p>` : ''}
         </article>`)}
       </section>` : ''}

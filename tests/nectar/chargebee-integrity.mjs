@@ -102,3 +102,25 @@ export async function chargebeeIntegrityFlow(h, owner) {
     csvReceipt: { file: 'Customers.csv', input: 2, carried: 1, notCarried: 1 },
   })
 }
+
+export async function chargebeeHistoryCentsFlow(h, owner) {
+  const api = (path, body) => h.api(path, owner, body)
+  // This valid integer-cent value loses its last cent if divided by 100 in binary floating point.
+  const cents = Number.MAX_SAFE_INTEGER, date = 1792296000
+  const capture = upload({ customers: [{ id: 'large' }], item_prices: [], subscriptions: [], invoices: [{
+    id: 'large-balance', customer_id: 'large', date, currency_code: 'USD', status: 'payment_due',
+    tax: 0, total: cents, amount_due: cents, amount_paid: 0,
+    line_items: [{ id: 'charge', entity_type: 'adhoc', quantity: 1, amount: cents, unit_amount: cents, date_from: date, date_to: date }],
+  }] })
+  const preview = await api('import.preview', capture)
+  assert.equal((await api('import.apply', { ...capture, fingerprint: preview.fingerprint })).state, 'completed')
+  const [customer] = await api('customers')
+  await api('portal.configure', { hosts: [h.origin], parents: [h.origin] })
+  const session = await api('portal.session.issue', { customer: customer.id, origin: h.origin, audience: 'hosted' })
+  const portal = path => h.raw(path + '?session=' + encodeURIComponent(session.token))
+  const data = await (await portal('/portal/data')).json()
+  assert.equal(data.chargebeeHistory[0].remaining_cents, cents)
+  const page = await portal('/portal')
+  assert.equal(page.status, 200)
+  assert.ok((await page.text()).includes('90,071,992,547,409.91'), 'portal displays the payable balance to the original cent')
+}
