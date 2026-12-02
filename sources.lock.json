@@ -6385,7 +6385,7 @@
       "executable": false
     },
     "tests/fixtures/locales/fr.json": {
-      "sha256": "4c6eb7a19693d607940170c6a9262a20a5cbfdea54d9756b3f5638fdc8494018",
+      "sha256": "6cc94bbad646862cb115d42039967e438a835bc0e7e3b8e4a548f998074b5af1",
       "executable": false
     },
     "tests/fixtures/stripe-collection-edge.mjs": {

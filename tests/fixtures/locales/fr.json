@@ -512,5 +512,8 @@
   "transfer.savings": "Compte épargne",
   "transfer.ach": "Crédit ACH",
   "transfer.domestic_wire_us": "Virement national américain",
-  "transfer.US": "États-Unis"
+  "transfer.US": "États-Unis",
+  "invoice.taxRegistration": "Notre numéro de {label} : {number}",
+  "invoice.customerTaxId": "Votre numéro de TVA : {number}",
+  "invoice.reverseCharge": "Autoliquidation : TVA due par le client (article 196 de la directive 2006/112/CE du Conseil)."
 }
