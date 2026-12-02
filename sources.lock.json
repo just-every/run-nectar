@@ -181,7 +181,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "9ca0a9c52759697c39da0515bec1b79f87e8f137ef0c1b785f136c645fb5a248",
+      "sha256": "978feab86a87e28316c418ce9739f88d6ca04413e3fa69b46e5f163a83c43748",
       "executable": false
     },
     "ADAPTING.md": {
@@ -213,7 +213,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "bc2a0ee6e9feda4da6abe306c900901caf09064296d1e2c666592be583d0049f",
+      "sha256": "6a77d1b0c8102ad39c5bc2f3846a7c2cd71f2248e9c56be3b7e0804c431ff5bc",
       "executable": false
     },
     "DEMO.md": {
@@ -249,7 +249,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "d548ceeace81768d3931b69999e2724fad39ed4ac0fe20de3cef01dc9484fa78",
+      "sha256": "579ce376e0756990f5a36e0a5a77dfcb681302d7c464d38a07a281aad08bfbbc",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -6921,7 +6921,7 @@
       "executable": false
     },
     "tests/nectar/chargebee-dashboard.mjs": {
-      "sha256": "a7ab5b931ec81f47ed8fcf14170c862a57efe6e0b25f945214846576c0c3b84f",
+      "sha256": "6399e19ad80a20e621cb6d55e75636989f97668df1703f62fcd958d360c98261",
       "executable": false
     },
     "tests/nectar/chargebee-import.mjs": {
@@ -7817,7 +7817,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "fb7899b9e9f1ebc04614cf4ba2dda59bcd922bb71f786ddb78ddbef625896bcd",
+      "sha256": "ded4e92aefd72a3f0fc43d64767a19e34736aefea3d183a025a6bfb642962905",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

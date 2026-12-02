@@ -339,6 +339,7 @@
         "node tests/nectar/feature-journey.mjs chargebee-dashboard dashboardFilesFlow",
         "node tests/nectar/feature-journey.mjs chargebee-dashboard customerIdentityFlow",
         "node tests/nectar/feature-journey.mjs chargebee-dashboard staffMoveFlow",
+        "node tests/nectar/feature-journey.mjs chargebee-dashboard dashboardRehearsalFlow",
         "node tests/nectar/feature-journey.mjs chargebee-integrity chargebeeIntegrityFlow",
         "node tests/nectar/feature-journey.mjs chargebee-integrity chargebeeHistoryCentsFlow",
         "node tests/nectar/feature-journey.mjs chargebee-import chargebeeImportFlow",

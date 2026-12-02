@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { TextReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import { file } from './harness.mjs'
 
 export const businessTimezone = 'America/New_York'
@@ -124,4 +125,49 @@ export async function staffMoveFlow(h, owner) {
   await h.api('access.end', owner, { member:member.id })
   await h.api('import.preview', owner, capture, 409)
   assert.equal((await h.api('members', owner)).find(row => row.id === member.id).status, 'ended')
+}
+
+
+export async function dashboardRehearsalFlow(h, owner) {
+  const customers = await readFile(new URL('../fixtures/chargebee/cedar-customers.csv', import.meta.url))
+  const template = await readFile(new URL('../fixtures/chargebee/dashboard/import_subscription_for_items.csv', import.meta.url), 'utf8')
+  const [header, active] = template.split(/\r?\n/)
+  const rows = Array.from({ length: 240 }, (_, index) => {
+    const n = String(index + 1).padStart(4, '0')
+    return active.replace('sub-001,001,', `sub-${n},cedar-cus-${n},`)
+  })
+  const zip = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false })
+  await zip.add('import_subscription_for_items.csv', new TextReader([header, ...rows].join('\r\n')))
+  const upload = { ...base, customers: file('customers.csv', customers), catalog: await fixture('catalog.zip'),
+    subscriptions: file('subscriptions.zip', await zip.close()), staff: await fixture('team.csv') }
+  const snapshot = () => h.database.prepare(`SELECT
+    (SELECT count(*) FROM nc_customers) AS customers, (SELECT count(*) FROM nc_subscriptions WHERE billing_mode='shadow') AS subscriptions,
+    (SELECT count(*) FROM nc_members WHERE id GLOB 'cb-staff-*' AND status='active') AS staff,
+    (SELECT count(*) FROM nc_invoices) AS invoices, (SELECT count(*) FROM nc_audit) AS audit`).first()
+  const api = (action, body) => h.api(action, owner, body)
+  const mail = h.mails.length
+  const start = performance.now()
+  const preview = await api('import.preview', upload)
+  const counts = ['input', 'carried', 'notCarried'].map(key => preview.receipt.reduce((sum, row) => sum + row[key], 0))
+  assert.deepEqual(counts, [485, 483, 2])
+  assert.deepEqual(preview.rejected.map(row => row.location.split(' #')[0]), ['dashboard/cedar/staff/team.csv', 'dashboard/cedar/staff/team.csv'])
+  const reviewed = performance.now()
+  const payload = { ...upload, fingerprint: preview.fingerprint }
+  let job = await api('import.apply', payload)
+  const id = job.job
+  let resumes = 0
+  while (job.state === 'applying' && resumes < 20) {
+    job = await api('import.job', { job: id, action: 'resume' })
+    resumes++
+  }
+  assert.equal(job.state, 'completed')
+  const applied = performance.now()
+  const state = await snapshot()
+  assert.deepEqual([state.customers, state.subscriptions, state.staff, state.invoices], [240, 240, 1, 0])
+  assert.deepEqual((await api('import.preview', upload)).receipt, preview.receipt)
+  assert.equal((await api('import.apply', payload)).job, id)
+  assert.deepEqual(await snapshot(), state)
+  assert.equal(h.mails.length, mail)
+  console.log('CHARGEBEE DASHBOARD REHEARSAL', JSON.stringify({ counts, resumes,
+    previewMs: Math.round(reviewed - start), applyMs: Math.round(applied - reviewed), replayMs: Math.round(performance.now() - applied) }))
 }
