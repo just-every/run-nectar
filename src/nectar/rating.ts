@@ -59,7 +59,7 @@ export interface RatingInput {
   unresolvedHistoricalUsage?: {eventId:string;invoice:string;from:string;to:string}[]
   usageCorrection?: string
   timezone: string
-  tax: { mode: 'undeclared' | 'no_tax' | 'flat_rate'; rate: string; jurisdiction: string; exempt: boolean; exemptRef: string; certificate?: unknown; exception?: Exception | null }
+  tax: { mode: 'undeclared' | 'no_tax' | 'flat_rate'; rate: string; jurisdiction: string; label?: string; registration?: string; reverseCharge?: { customerCountry: string; customerTaxId: string }; exempt: boolean; exemptRef: string; certificate?: unknown; exception?: Exception | null }
   subscription: { id: string; anchorDay: number; startDate: string; trialEnd: string | null; endDate: string | null; billFrom: string | null; billingAnchorDate?: string | null; contractEndDate?: string | null }
   period: { start: string; end: string }
   items: ItemIn[]

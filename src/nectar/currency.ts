@@ -4,6 +4,8 @@ import { guard, insist, one } from './core'
 import { BILLING_CURRENCIES } from './currency-codes'
 
 export { BILLING_CURRENCIES } from './currency-codes'
+/** Currencies Nectar invoices and records payments in, with no in-app collection: payments are recorded by hand. */
+export const MANUAL_ONLY_CURRENCIES: readonly string[] = ['AUD', 'NZD']
 export type BillingCurrency = typeof BILLING_CURRENCIES[number]
 export function billingCurrency(value: unknown, fallback: BillingCurrency = 'USD'): BillingCurrency {
   const currency = value === undefined || value === null || value === '' ? fallback : String(value).toUpperCase()

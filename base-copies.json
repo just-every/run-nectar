@@ -2782,9 +2782,9 @@
     {
       "path": "src/base/deployment-health.ts",
       "originPath": "foundation/runtime/deployment-health.ts",
-      "revision": "f96363bf919ea3e7ed1837daba6894810a50e4a6",
+      "revision": "98d9a177ba4661e1606a2936f836c1fb8b5ac472",
       "files": {
-        "src/base/deployment-health.ts": "49f4dac80429ea7d9477b40799a6242f9af4870f3229df70d0ac1f635476b8b7"
+        "src/base/deployment-health.ts": "91c415c88e78c5136f489f12b20582939187be59f7933ad7e218cd548c9e2f31"
       },
       "modes": {
         "src/base/deployment-health.ts": "100644"
@@ -2894,9 +2894,9 @@
     {
       "path": "src/base/identity.ts",
       "originPath": "foundation/runtime/identity.ts",
-      "revision": "f96363bf919ea3e7ed1837daba6894810a50e4a6",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
-        "src/base/identity.ts": "0bc7faa1ce3d7fe3839a6a68135160be45387b052e4699dc7b45d13f67cb2106"
+        "src/base/identity.ts": "0b34cd2db7c683818ddd9f6d02de5a507b7ccd508a32688c8ed0a333fb18407e"
       },
       "modes": {
         "src/base/identity.ts": "100644"
@@ -2908,9 +2908,9 @@
     {
       "path": "src/base/lobby.ts",
       "originPath": "foundation/runtime/lobby.ts",
-      "revision": "f96363bf919ea3e7ed1837daba6894810a50e4a6",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
-        "src/base/lobby.ts": "ca827c50f357a110153d94d5afa5116c99303abf2c2b5a292d4467636f134b07"
+        "src/base/lobby.ts": "82f4683239e7dca256a030ed31facdd583a9db2dd0d4e25866da3c492054bca4"
       },
       "modes": {
         "src/base/lobby.ts": "100644"
@@ -3062,7 +3062,7 @@
     {
       "path": "src/base/setup-state.ts",
       "originPath": "foundation/runtime/setup-state.ts",
-      "revision": "f96363bf919ea3e7ed1837daba6894810a50e4a6",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
         "src/base/setup-state.ts": "e4be71efeeec308d7a1ace213a2d58001cfdab2488140aac807bc71d70e47403"
       },
@@ -3104,9 +3104,9 @@
     {
       "path": "src/base/theme-frame.ts",
       "originPath": "foundation/runtime/theme-frame.ts",
-      "revision": "f96363bf919ea3e7ed1837daba6894810a50e4a6",
+      "revision": "e6ea64fd48587ca5e217af2885d7df78dd263e8b",
       "files": {
-        "src/base/theme-frame.ts": "70d2024eae2a29772e577924dc2542e33685ef25b4f99d32aa12b6f8540dce0b"
+        "src/base/theme-frame.ts": "81e663ec17c886f51e958bc869e909f231ae8978544d158146bbae7f56f9d5ea"
       },
       "modes": {
         "src/base/theme-frame.ts": "100644"

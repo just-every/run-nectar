@@ -400,9 +400,11 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice_terms_days": "integer",
     "language": "text",
     "name": "text",
+    "tax_country": "text",
     "tax_destination_state": "text",
     "tax_exempt": "flag",
-    "tax_exempt_ref": "text"
+    "tax_exempt_ref": "text",
+    "tax_number": "text"
   },
   "customer.entity": {
     "confirm": "flag",
@@ -430,9 +432,11 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "language": "text",
     "name": "text",
     "revision": "text",
+    "tax_country": "text",
     "tax_destination_state": "text",
     "tax_exempt": "flag",
-    "tax_exempt_ref": "text"
+    "tax_exempt_ref": "text",
+    "tax_number": "text"
   },
   "dunning.end": {
     "action": "text",
@@ -1444,10 +1448,13 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "title": "text"
   },
   "tax.declare": {
+    "tax_country": "text",
     "tax_jurisdiction": "text",
     "tax_mode": "text",
     "tax_note": "text",
-    "tax_rate": "text"
+    "tax_rate": "text",
+    "tax_registration": "text",
+    "tax_reverse_charge": "flag"
   },
   "tax.nexus.configure": {
     "ends_on": "text",

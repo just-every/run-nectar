@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+The home page footer credits the seed, "Powered by Nectar", instead of the company name setup saved; the company name stays the wordmark and the title.
+
+## 0.1.5 — 2026-12-02
+
+Set up a company outside Australia and the United States. The billing address takes any ISO 3166-1 country (a state code for AU and US, free text elsewhere, such as County Cork), the time zone any IANA zone, and the workspace currency USD, CAD, EUR, GBP, AUD or NZD. The owner declares one tax policy for any country: VAT or GST at the rate they enter, added to taxable tax-exclusive lines, or no tax; the US keeps one state's flat rate. The declaration may carry the business's VAT or GST number, printed on every invoice. An EU VAT business may opt into reverse charge: a business customer in another member state with a VAT number on its record (customers now take a tax country and VAT or tax number) is invoiced with no VAT, and the invoice, its portal page and PDF carry both VAT numbers and the statement that the customer accounts for the VAT. As before, no invoice is issued until the owner reviews the declaration. Nectar does not determine tax, validate VAT numbers or file returns. Any non-USD invoice page now offers to record a payment received outside Nectar; AUD and NZD have no in-app collection. Add 0169_world_billing.sql: currency and country checks open to any well-formed code (the app holds the supported lists), with every trigger it suspends restored as it was.
+
+This release also carries the cloud wave's Nectar work integrated since 0.1.4: portal invoice disputes and passwordless portal sign-in, hosted payment receipts, evening previews and delivery of scheduled invoice runs, usage alerts, US tax destination and nexus warnings, pricing tables and their publication, Chargebee and Recurly move-in, Pantry sync of invoices and payments, Orbit closed-won subscription drafts, graduated metered pricing in test mode and confirmed trial-ending notices, with migrations 0137 to 0168.
+
+Back up the installation, update to the tagged source and apply migrations 0137 to 0169 in order with rer setup or rer deploy. Existing US and Australian declarations, customers and invoices keep their values and rate exactly as before.
+
 ## 0.1.4 — 2026-12-02
 
 The hosted deployment specification (`management/integration/deployment-spec.json`) now lists 0136_regional_billing.sql. v0.1.3 added that migration but shipped a specification that stopped at 0135, so `pnpm check:deployment-spec` failed on the tag and a hosted installation would not apply it. Verify now runs `pnpm check:deployment-spec` after the build, so a stale specification fails CI. No new migrations.

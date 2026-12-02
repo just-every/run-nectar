@@ -581,5 +581,8 @@
   "portal.signIn.expired": "Este enlace de inicio de sesión no es válido, caducó o ya se usó.",
   "portal.signIn.unavailable": "No pudimos completar la solicitud de inicio de sesión.",
   "portal.signIn.startOver": "Solicitar un enlace nuevo",
-  "portal.signIn.mail.body": "Usa este enlace para abrir tu portal de facturación. Caduca en {minutes} minutos y solo se puede usar una vez. Si no lo solicitaste, ignora este correo."
+  "portal.signIn.mail.body": "Usa este enlace para abrir tu portal de facturación. Caduca en {minutes} minutos y solo se puede usar una vez. Si no lo solicitaste, ignora este correo.",
+  "invoice.taxRegistration": "Nuestro número de {label}: {number}",
+  "invoice.customerTaxId": "Su número de IVA: {number}",
+  "invoice.reverseCharge": "Inversión del sujeto pasivo: el IVA lo liquida el cliente (artículo 196 de la Directiva 2006/112/CE del Consejo)."
 }

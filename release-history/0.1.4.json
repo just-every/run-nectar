@@ -1,0 +1,8 @@
+{
+  "version": "0.1.4",
+  "publicReleaseNotes": "The hosted deployment specification now lists 0136_regional_billing.sql, so a hosted installation applies it; v0.1.3 shipped a specification that stopped at 0135. Verify now fails on a stale specification. No new migrations.",
+  "previousVersion": "0.1.3",
+  "breaking": false,
+  "agentUpdateInstructions": "Back up the installation, update to the tagged source and run rer setup or rer deploy. An installation set up from v0.1.3 may not have 0136_regional_billing.sql yet; this applies it. Nothing else changes.",
+  "migrations": []
+}

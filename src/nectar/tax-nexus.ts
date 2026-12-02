@@ -1,6 +1,6 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireOwner, requireRead, type Actor } from './actor'
-import { US_STATES } from './business'
+import { US_STATES } from './regions'
 import { requireBillingEntity } from './billing-entities'
 import { commit, guard, insist, newId, one, stmt } from './core'
 import { requireDate } from './dates'

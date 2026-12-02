@@ -29,6 +29,11 @@ import { personName } from './shell'
 import { linePricing } from './pricing'
 import { parseJson, type Row } from '../core'
 
+import { customerTaxLines, taxHeading } from '../invoice-tax-facts'
+import { customerText } from '../locale'
+import { MANUAL_ONLY_CURRENCIES } from '../currency'
+
+const taxNumbers = (tax: Row | undefined) => customerTaxLines(tax, customerText('en').t).map(line => h`<p>${line}</p>`)
 const monthName = (period: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${period}-01T00:00:00Z`))
 const statusLabel = (status: string, exceptions = 0) => status === 'draft' && exceptions ? 'Needs review' : ({ draft: 'Draft', approved: 'Approved', issued: 'Issued', shadow: 'Shadow', discarded: 'Discarded', finalised: 'Finalized' } as Record<string, string>)[status] ?? status
 const EXCEPTION_TITLES: Record<string, string> = { po_required: 'Purchase order required', exemption_certificate: 'Exemption certificate needs review', usage_reconciliation: 'Source usage does not reconcile', missing_usage: 'Missing usage', large_change: 'Large change', incumbent_mismatch: 'Previous biller mismatch', unrated_usage: 'Unrated usage', no_billing_email: 'No billing email', tax_undeclared: 'Tax not declared', negative_total: 'Credits exceed charges' }
@@ -124,8 +129,8 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${i.exceptions.length ? h`<section class="card exceptions" aria-labelledby="exc"><div class="card-head"><h2 id="exc">Exceptions</h2><span class="count">${i.exceptions.length} item${i.exceptions.length === 1 ? '' : 's'}</span></div><ul>${i.exceptions.map((e: any) => h`<li class="exception">${marker('alert')}<strong>${EXCEPTION_TITLES[e.code] ?? e.code}</strong><span>${e.message}</span></li>`)}</ul></section>` : ''}
     ${i.calculation.inputs?.consolidation?h`<section class="card"><h2>Division subtotals</h2>${table(['Division','Subtotal$','Tax$','Total$'],i.calculation.inputs.consolidation.sections.map((s:Row)=>[s.name,cents(s.subtotalCents),cents(s.taxCents),cents(s.totalCents)]))}</section>`:''}
     <section class="card" aria-labelledby="lines"><h2 id="lines">Charges</h2>${i.calculation.inputs?.consolidation?i.calculation.inputs.consolidation.sections.map((s:Row)=>h`<h3>${s.name}</h3>${lineTable(i.lines.filter((l:Row)=>l.evidence.hierarchy?.child===s.customer),{start:i.period_start,end:i.period_end},i.status==='issued'?i.id:null)}<p>Division subtotal ${cents(s.subtotalCents)} · Tax ${cents(s.taxCents)} · Total ${cents(s.totalCents)}</p>`):lineTable(i.lines, { start: i.period_start, end: i.period_end }, i.status === 'issued' ? i.id : null,i.currency)}
-      <dl class="totals"><div><dt>Subtotal</dt><dd>${importedCents(i.subtotal_cents,i.currency)}</dd></div><div><dt>${i.calculation.tax?.jurisdiction === 'AU' && i.calculation.tax?.mode === 'flat_rate' ? 'GST' : 'Tax'}${i.calculation.tax?.rate ? ` (${i.calculation.tax.rate}%)` : ''}</dt><dd>${importedCents(i.tax_cents,i.currency)}</dd></div><div class="grand"><dt>Total</dt><dd>${importedCents(i.total_cents,i.currency)}</dd></div></dl>
-      <p class="hint">Tax: ${i.calculation.tax?.rule ?? ''}.</p></section>
+      <dl class="totals"><div><dt>Subtotal</dt><dd>${importedCents(i.subtotal_cents,i.currency)}</dd></div><div><dt>${taxHeading(i.calculation.tax)}</dt><dd>${importedCents(i.tax_cents,i.currency)}</dd></div><div class="grand"><dt>Total</dt><dd>${importedCents(i.total_cents,i.currency)}</dd></div></dl>
+      ${taxNumbers(i.calculation.tax)}<p class="hint">Tax: ${i.calculation.tax?.rule ?? ''}.</p></section>
     ${i.comparison.previous || incumbent?.found || incumbent?.source === 'chargebee' ? h`<section class="card" aria-labelledby="cmp"><h2 id="cmp">Comparison</h2>
       ${i.comparison.previous ? h`<p>Previous invoice ${i.comparison.previous.number}: subtotal ${cents(i.comparison.previous.subtotalCents)}; change ${cents(i.comparison.previous.deltaCents)}.</p>` : ''}
       ${incumbent?.found ? h`<p>${incumbent.source === 'chargebee' ? 'Chargebee' : 'Previous biller'} (${incumbent.invoices.join(', ')}): ${incumbent.source === 'chargebee'
@@ -151,10 +156,10 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${approver && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount')}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `Support credits go up to ${money(supportLimitCents(i.creditPolicy))}, the limit the owner set.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
       ${pays.length && i.balanceCents > 0 ? form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference} — ${cents(p.unallocated_cents)} unallocated` })), pays[0].id)}${field('Amount ($)', 'amount')}`, 'Allocate payment', { layout: 'columns', secondary: true }) : ''}</section>` : ''}
-    ${i.currency === 'AUD' && i.status === 'issued' && i.balanceCents > 0 && !i.retainedFinancial && can(actor, 'receivables') ? h`<section class="card"><h2>Record payment</h2><p>Record AUD received outside Nectar, then allocate the payment to this invoice.</p>
+    ${i.currency !== 'USD' && i.status === 'issued' && i.balanceCents > 0 && !i.retainedFinancial && can(actor, 'receivables') ? h`<section class="card"><h2>Record payment</h2><p>Record ${i.currency} received outside Nectar, then allocate the payment to this invoice.</p>
       ${form('payment.record', `/app/invoices/${i.id}`, h`${hidden('customer', i.customer_id)}${hidden('currency', i.currency)}${paymentEntryFields(i.currency)}`, 'Record payment', { layout: 'columns' })}</section>` : ''}
     ${invoiceDeliverySection(env,actor,original)}
-    ${i.currency !== 'AUD' ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
+    ${!MANUAL_ONLY_CURRENCIES.includes(i.currency) ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
     ${await apRejectionSection(env, actor, i, url.searchParams.get('ap_rejection'))}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}
     ${i.status === 'issued' ? writeOffSection(i, actor, pays) : ''}

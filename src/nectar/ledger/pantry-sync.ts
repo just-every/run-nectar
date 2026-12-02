@@ -56,6 +56,8 @@ async function invoiceSource(env: Bindings, id: string) {
 }
 
 async function taxLines(env: Bindings, invoice: Invoice, taxCodeId: string | null) {
+  // A reverse-charged invoice carries no VAT but is not exempt; Pantry has no reverse-charge code to post it under.
+  insist(!await one(env, "SELECT 1 FROM nc_invoices WHERE id=? AND json_extract(calculation_json,'$.tax.reverseCharge') IS NOT NULL", invoice.id), 'pantry_tax_basis_unsupported', 409)
   if (invoice.taxCents === 0) return [{ amount: invoice.totalCents, taxCode: 'exempt' }]
   insist(taxCodeId, 'pantry_tax_mapping_required', 409)
   const source = await one<{ mode: string | null; taxableCents: number | null; exemptCents: number | null }>(env, `

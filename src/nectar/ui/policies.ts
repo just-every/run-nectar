@@ -2,6 +2,7 @@ import type { Bindings } from '../../auth.server'
 import { can, type Actor } from '../actor'
 import type { Row } from '../core'
 import { policyChanges } from '../policy-changes'
+import { countryName } from '../regions'
 import { cents, check, form, h, hidden, table, tag, who } from './html'
 
 const labels: Record<string, string> = { invoice_delivery: 'Invoice email delivery', portal_change: 'Portal change restrictions', usage: 'Historical usage disposition', feature: 'Feature access policy', credit: 'Credit and write-off approval threshold', certificate: 'Certificate reminder mail', tax: 'Declared tax policy', lifecycle: 'Cancellation, reactivation and proration policy' }
@@ -13,7 +14,7 @@ const value = (row: Row) => row.kind === 'invoice_delivery'
   ? row.payload.twoPersonAboveCents === null ? 'No second-person credit threshold' : h`Second person above ${cents(row.payload.twoPersonAboveCents)}`
   : row.kind === 'certificate' ? row.payload.enabled ? 'Enabled' : 'Disabled'
   : row.kind === 'lifecycle' ? `${row.payload.creditUnused ? 'Credit unused recurring service' : 'No unused-service credit'}; reactivate within ${row.payload.reactivationDays} days; plan changes: ${({invoice_now:'prorate and invoice now',next_invoice:'prorate on next invoice',none:'no proration'} as Record<string,string>)[row.payload.prorationPolicy]??(row.payload.prorationPolicy===null?'not configured':'unchanged')}`
-  : `${row.payload.jurisdiction}: ${row.payload.mode === 'no_tax' ? 'No tax applies' : `${row.payload.rate}% ${row.payload.jurisdiction === 'AU' ? 'GST' : 'flat rate'}`}. ${row.payload.note}`
+  : `${row.payload.country && row.payload.country !== 'US' ? countryName(row.payload.country) : row.payload.jurisdiction}: ${row.payload.mode === 'no_tax' ? 'No tax applies' : `${row.payload.rate}% ${row.payload.label ?? (row.payload.jurisdiction === 'AU' ? 'GST' : 'flat rate')}`}${row.payload.registration ? `; registration ${row.payload.registration}` : ''}${row.payload.reverseCharge ? '; EU reverse charge for business customers in another member state' : ''}. ${row.payload.note}`
 
 export async function policySection(env: Bindings, actor: Actor) {
   const rows = await policyChanges(env, actor)
