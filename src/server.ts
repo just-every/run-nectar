@@ -137,7 +137,7 @@ export default withDemo(withFirstRun({
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
     if (content && env.RER_DEMO !== '1') {
-      const billing = await billingHomeResponse(request, runtimeBindings(env))
+      const billing = await billingHomeResponse(request, runtimeBindings(env), content.email)
       if (billing) return billing
     }
     const lobby = await lobbyResponse(request, runtimeBindings(env), identity)

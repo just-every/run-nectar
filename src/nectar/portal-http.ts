@@ -19,6 +19,7 @@ import { portalPrepaidTopupAuthorization, acceptPrepaidTopupAuthorization, revok
 import { portalPrepaidData, portalPrepaidSource, portalPrepaidPage, portalPrepaidSourcePage, portalPrepaidCsv } from './portal-prepaid'
 import { operatorAuth, type Bindings } from '../auth.server'
 import { admitted, baseOwnerClaim } from '../base/setup-state'
+import branding from '../branding.json'
 import { requireBusiness } from './business'
 import { insist, NectarError, one } from './core'
 import { customerSession, portalSignInLink, redeemPortalSignIn, requestPortalSignIn } from './portal-session'
@@ -40,6 +41,7 @@ import { portalUsageAlertsPage } from './portal-usage-alerts-page'
 
 const signInPath = '/portal/sign-in'
 const confirmPath = `${signInPath}/confirm`
+const publicPortalText = () => customerText('locale' in branding ? branding.locale : undefined)
 
 function portalMerchant(env: Bindings, origin: string) {
   return one<{ name: string; email: string }>(env, `SELECT COALESCE(NULLIF(p.brand_name, ''), b.legal_name) AS name, b.billing_email AS email
@@ -62,7 +64,7 @@ function portalSignInDocument(request: Request, L: ReturnType<typeof customerTex
   return request.method === 'HEAD' ? new Response(null, { status, headers: response.headers }) : response
 }
 
-export async function billingHomeResponse(request: Request, env: Bindings): Promise<Response | null> {
+export async function billingHomeResponse(request: Request, env: Bindings, publicEmail: unknown): Promise<Response | null> {
   if (new URL(request.url).pathname !== '/' || !['GET', 'HEAD'].includes(request.method) || !admitted(request, env.AUTH_ORIGIN)) return null
   if (!await baseOwnerClaim(env.DB)) return null
   const merchant = await portalMerchant(env, env.AUTH_ORIGIN)
@@ -70,14 +72,14 @@ export async function billingHomeResponse(request: Request, env: Bindings): Prom
   if (request.headers.has('cookie') && await operatorAuth(env).getSession(request)) {
     return new Response(null, { status: 303, headers: { ...portalHeaders, location: '/app' } })
   }
-  const L = customerText(null)
+  const L = publicPortalText()
   return portalSignInDocument(request, L, L.t('portal.signIn.heading'), h`${portalSignInForm(L)}
-    ${merchant.email ? h`<p><a href="mailto:${encodeURIComponent(merchant.email).replace('%40', '@')}">${L.t('portal.signIn.help', { email: merchant.email })}</a></p>` : ''}
+    ${merchant.email && merchant.email === publicEmail ? h`<p><a href="mailto:${encodeURIComponent(merchant.email).replace('%40', '@')}">${L.t('portal.signIn.help', { email: merchant.email })}</a></p>` : ''}
     <p><a href="/signin?returnTo=%2Fapp">${L.t('portal.signIn.staff')}</a></p>`, 200, merchant.name)
 }
 
 async function portalSignInResponse(request: Request, env: Bindings, url: URL, execution: ExecutionContext) {
-  let L = customerText(null)
+  let L = publicPortalText()
   const page = (title: string, body: Html, status = 200, name?: string) => portalSignInDocument(request, L, title, body, status, name)
   const allow = url.pathname === '/portal' ? 'GET, HEAD' : 'GET, HEAD, POST'
   if (!allow.split(', ').includes(request.method)) return new Response(null, { status: 405, headers: { ...portalHeaders, allow } })

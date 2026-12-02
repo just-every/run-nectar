@@ -445,7 +445,11 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/sanity.mjs portalSignInFlow",
-        "node tests/nectar/sanity.mjs --clause portal-sign-in portalSignInBrowserFlow"
+        "node tests/nectar/sanity.mjs --clause portal-sign-in portalSignInBrowserFlow",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/company-first-run.mjs --invalid",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/company-first-run.mjs --existing",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/company-first-run.mjs --built",
+        "NECTAR_TEST_CHECKOUT=1 node tests/nectar/company-first-run.mjs"
       ]
     },
     {

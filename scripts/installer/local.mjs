@@ -5,13 +5,28 @@ import { selectLocalState } from '@runeditrun/rer/local/state';
 import { commandAdapter as createCommandAdapter } from '@runeditrun/rer/adapter';
 import { ownerDeploy } from '@runeditrun/rer/deploy';
 import { localPortability } from '@runeditrun/rer/portability';
+import { commandFailure } from '@runeditrun/rer/failures';
+import { BILLING_CURRENCIES } from '../../src/nectar/currency-codes.ts';
 import * as model from './ui/seed.mjs';
 
 export { selectLocalState };
 const lifecycle = operatorInstaller({
  database: 'nectar', features: model.features,
  async prepare({ root, input, store }) {
-  // export and import run prepare without answers; the saved branding stays.
+  const { content } = JSON.parse(await readFile(join(root, 'src/first-run.json'), 'utf8'));
+  if (content) {
+   if (!BILLING_CURRENCIES.includes(content.currency)) {
+    throw commandFailure(`Set company.currency to a Nectar billing currency (${BILLING_CURRENCIES.join(', ')}), then run setup again.`, { exitCode: 2 });
+   }
+   if (content.email?.length > 200) {
+    throw commandFailure('Set company.email to a billing mailbox of at most 200 characters, then run setup again.', { exitCode: 2 });
+   }
+   for (const [index, offer] of (content.offers ?? []).entries()) {
+    if (offer.description != null && (typeof offer.description !== 'string' || offer.description.trim().length > 500)) {
+     throw commandFailure(`Set company.offers[${index}].description to text of at most 500 characters, then run setup again.`, { exitCode: 2 });
+    }
+   }
+  }
   if (input.APP_NAME === undefined && input.PRIMARY_COLOR === undefined) return;
   await store.step('Saving application branding');
   const path = join(root, 'src/branding.json');

@@ -12,10 +12,15 @@ the legal billing name, billing address and a public billing mailbox for
 `name`, `address` and `email`. Supply the billing `timeZone` and one of
 Nectar’s workspace currencies (USD, CAD, EUR, GBP or AUD). Use the
 same installation origin for the portal. The owner still confirms the
-installation identity on first sign-in.
+installation identity on first sign-in. Setup leaves existing billing profiles,
+customers, catalogs and portal policies in place.
 
 The first run uses the standard INV prefix and 30-day terms. Each `offers`
-entry supplies a catalog product name and optional description. Set its
+entry supplies a catalog product name and optional description of up to 500
+characters. The customer sign-in page uses the company locale when its
+translation is installed. A billing email entered later in staff settings
+appears on invoices. To publish it on the sign-in page, also supply it as the
+company email in setup. Set each product's
 billing interval, price and tax treatment in the catalog before billing it.
 Add or import customer records with their actual billing addresses before
 they request sign-in links. Those links use the installation’s configured
