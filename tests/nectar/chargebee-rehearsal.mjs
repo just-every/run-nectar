@@ -128,7 +128,7 @@ export async function chargebeeRehearsalFlow(h, owner) {
     status: { paid: 'paid', payment_due: 'open', voided: 'void', refunded: 'issued' }[source.status],
     issue_date: day(source.date),
     due_date: source.due_date ? day(source.due_date) : null,
-    total_cents: source.total, tax_cents: source.tax,
+    total_cents: source.total, tax_cents: source.reference_invoice_id ? source.taxes.reduce((sum, tax) => sum + tax.amount, 0) : source.tax,
     paid_cents: source.amount_paid ?? 0, remaining_cents: source.amount_due ?? 0,
   })
   await api('portal.configure', { hosts: [h.origin], parents: [h.origin] })
@@ -142,8 +142,12 @@ export async function chargebeeRehearsalFlow(h, owner) {
   }
   const data = await portalData(customerSession)
   assert.equal(data.customer.name, customer.name)
-  const peer = await issue(customers.find(row => row.id !== customer.id).id)
-  assert.ok((await portalData(peer)).chargebeeHistory.every(row => !sampled.some(source => source.id === row.number)))
+  const peer = customers.find(row => row.external_id === 'chargebee:cedar-robotics:cedar-cus-0002')
+  const peerDocuments = [...invoices, ...credits].map(entry => entry.invoice ?? entry.credit_note)
+    .filter(row => !row.deleted && row.customer_id === 'cedar-cus-0002').map(originalFacts)
+  const byNumber = (a, b) => a.number.localeCompare(b.number)
+  assert.ok(peerDocuments.length > 0)
+  assert.deepEqual((await portalData(await issue(peer.id))).chargebeeHistory.sort(byNumber), peerDocuments.sort(byNumber))
   assert.equal((await h.raw('/portal/data')).status, 401)
   for (const source of sampled) {
     const facts = originalFacts(source)

@@ -90,7 +90,11 @@ Save one JSON file per endpoint containing its original wrapped objects in a
 `list` array. Leave out the consumed `next_offset`. Include deleted records
 where the endpoint supports `include_deleted` if you need them on the receipt.
 Chargebee's **Download import-friendly file** customer CSV is a separate
-customers-only door.
+customers-only door. Chargebee’s dashboard also offers import-friendly
+subscription and product catalog CSVs in ZIP downloads. Nectar currently
+requires an API list capture for those entities. The customer CSV and the
+site-scoped billing capture are independent imports. Choose the capture
+when moving billing history to avoid creating a second customer identity.
 
 | File | Chargebee request | Nectar destination |
 | --- | --- | --- |
@@ -155,7 +159,11 @@ integer cents, with billing anchors from day 1 through 28. Archived products
 and retired prices are retained with their lifecycle status. Annual and
 metered prices, paused subscriptions and contract price overrides appear
 with reasons in the receipt. Credit notes retain the numbered document
-and totals, with allocations and line details held in the original.
+and totals, including the sum of Chargebee's tax components and the available
+credit. Allocation details and credit lines stay in the original. The preview
+flags split or partly allocated invoice payments, consolidated invoices across
+customers, and recurring terms Nectar cannot reproduce, including free units
+and finite billing cycles.
 Payments and refunds are evidence and do not post to Nectar's native ledger.
 
 Under **Billing**, prepare a bill run for a completed service month. Open

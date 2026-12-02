@@ -16,23 +16,34 @@ export function chargebeeDate(value: unknown, zone: string) {
 export function chargebeeCredit(row: Row, customerId: string, zone: string, site: string, invoices: Map<string, string>) {
   const issueDate = chargebeeDate(row.date, zone)
   if (row.line_items_next_offset) return 'credit note has more line items; capture the remaining lines before moving it'
-  if (row.currency_code !== 'USD' || !issueDate || !chargebeeInteger(row.total) || !chargebeeInteger(row.tax) || row.tax > row.total
+  // Chargebee credit notes carry aggregate taxes as an array, unlike invoices.
+  // Older Nectar captures supplied an explicit tax total instead.
+  const taxes = row.taxes
+  if (taxes !== undefined && (!Array.isArray(taxes) || taxes.some(tax => !chargebeeInteger(tax?.amount)))) return 'invalid credit-note tax components'
+  const taxCents = taxes === undefined ? row.tax ?? 0 : taxes.reduce((sum: number, tax: Row) => sum + tax.amount, 0)
+  if (!chargebeeInteger(taxCents) || (row.tax !== undefined && row.tax !== taxCents)) return 'credit-note tax amounts disagree'
+  const available = row.amount_available ?? 0
+  if (row.currency_code !== 'USD' || !issueDate || !chargebeeInteger(row.total) || taxCents > row.total
     || !['adjusted', 'refunded', 'refund_due', 'voided'].includes(row.status))
     return 'credit note needs a supported status, date and USD amounts in integer cents'
+  const refunded = row.amount_refunded ?? 0, allocated = row.amount_allocated ?? 0
+  if (!chargebeeInteger(available) || !chargebeeInteger(refunded) || !chargebeeInteger(allocated)
+    || available > row.total - refunded - allocated || (row.status === 'refund_due' && row.amount_available == null))
+    return 'credit-note balances must fit the captured total and include any available credit'
   if (invoices.get(row.reference_invoice_id) !== customerId) return 'credit note needs its captured reference invoice for the same customer'
 
   return {
     provider: 'chargebee', providerRef: `chargebee-credit:${site}:${row.id}`,
     customerId, subscriptionId: null, number: row.id, issueDate, dueDate: null, currency: 'usd',
     status: row.status === 'voided' ? 'void' : 'issued', periodStart: issueDate, periodEnd: null,
-    totalCents: row.total, taxCents: row.tax, paidCents: 0, remainingCents: 0,
+    totalCents: row.total, taxCents, paidCents: 0, remainingCents: available,
     lines: JSON.stringify({ invoice: chargebeeReference(site, row.reference_invoice_id) }),
     sourceJson: JSON.stringify({ status: row.status }),
   }
 }
 
 export function chargebeeTransaction(row: Row, customerId: string, zone: string, site: string,
-  invoices: Map<string, string>, subscriptions: Map<string, Row>) {
+  invoices: Map<string, string>, credits: Map<string, string>, subscriptions: Map<string, Row>) {
   const occurredOn = chargebeeDate(row.date, zone)
   const status = row.status === 'success' ? 'succeeded' : row.status === 'failure' ? 'failed' : null
   if (!['payment', 'refund'].includes(row.type) || !status || !occurredOn || row.currency_code !== 'USD' || !chargebeeInteger(row.amount))
@@ -43,6 +54,11 @@ export function chargebeeTransaction(row: Row, customerId: string, zone: string,
     return 'transaction has multiple invoice allocations; reconcile the split before moving it'
   if (refs.length && invoices.get(refs[0]?.invoice_id) !== customerId)
     return 'transaction needs its captured linked invoice for the same customer'
+  if (refs.length && refs[0].applied_amount !== row.amount)
+    return 'partial invoice allocation needs reconciliation before moving the transaction'
+  const linkedCredits = row.linked_credit_notes ?? []
+  if (!Array.isArray(linkedCredits) || linkedCredits.some(ref => credits.get(ref?.cn_id) !== customerId))
+    return 'transaction needs its linked credit notes for the same customer'
   if (row.subscription_id != null && (!historyReference(row.subscription_id) || subscriptions.get(row.subscription_id)?.customer_id !== row.customer_id))
     return 'transaction needs its captured subscription for the same customer'
   return {

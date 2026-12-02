@@ -7,6 +7,7 @@ import { periodContaining, zonedStart } from '../dates'
 import { decimalText } from '../decimal'
 import type { Input } from '../input'
 import { readCapture, type Preview } from './capture'
+import { chargebeeCustomerTerms, checkChargebeePaymentDetails } from './chargebee-fields'
 import { chargebeeCredit, chargebeeDate, chargebeeInteger as integer, chargebeeTimestamp as timestamp, chargebeeTransaction } from './chargebee-history'
 import { historyReference } from './history-reports'
 import { chargebeeReference, chargebeeSite, MOVE_SOURCES } from './sources'
@@ -32,6 +33,7 @@ const object = (value: unknown): value is Row => !!value && typeof value === 'ob
 const sourceRef = (value: unknown): value is string => historyReference(value) && value.length <= 125
 // Chargebee day-based billing can report the inclusive last second of a term.
 const lineEnd = (value: unknown, zone: string) => timestamp(value) ? chargebeeDate(value + 1, zone) : null
+const hasFreeQuantity = (row: Row) => (row.free_quantity != null && row.free_quantity !== 0) || row.free_quantity_in_decimal != null
 const statuses: Record<string, string> = { paid: 'paid', posted: 'open', payment_due: 'open', not_paid: 'open', voided: 'void' }
 const locationOf = (source: SourceRecord) => `${source.location.artifact} #${source.location.row} (${(source.payload as Row).id})`
 
@@ -40,9 +42,9 @@ const projected = {
   catalog_item: ['id', 'name', 'description', 'status', 'deleted'],
   credit_note: ['id', 'customer_id', 'reference_invoice_id', 'date', 'currency_code', 'status', 'total', 'tax', 'deleted'],
   transaction: ['id', 'customer_id', 'date', 'currency_code', 'status', 'type', 'amount', 'subscription_id', 'deleted'],
-  customer: ['id', 'company', 'first_name', 'last_name', 'email', 'billing_address', 'deleted'],
+  customer: ['id', 'company', 'first_name', 'last_name', 'email', 'billing_address', 'deleted', 'preferred_currency_code', 'taxability', 'exempt_number'],
   address: ['email', 'line1', 'line2', 'line3', 'city', 'state', 'zip', 'country'],
-  item_price: ['id', 'name', 'external_name', 'currency_code', 'period_unit', 'period', 'item_type', 'pricing_model', 'is_metered', 'price', 'price_in_decimal', 'status', 'deleted'],
+  item_price: ['id', 'name', 'external_name', 'currency_code', 'period_unit', 'period', 'item_type', 'pricing_model', 'is_metered', 'price', 'price_in_decimal', 'is_taxable', 'status', 'deleted'],
   subscription: ['id', 'customer_id', 'status', 'has_scheduled_changes', 'coupons', 'discounts', 'item_tiers',
     'currency_code', 'billing_period', 'billing_period_unit', 'started_at', 'start_date', 'activated_at',
     'current_term_start', 'next_billing_at', 'trial_end', 'current_term_end', 'cancelled_at', 'subscription_items', 'auto_collection', 'deleted'],
@@ -55,6 +57,7 @@ const projected = {
 function originalOnlyFields(row: Row, kind: keyof typeof projected, prefix = ''): string[] {
   const fields = Object.keys(row).filter(key => !(projected[kind] as readonly string[]).includes(key))
   if (kind === 'customer') {
+    if (text(row.exempt_number) && text(row.taxability).toLowerCase() !== 'exempt') fields.push('exempt_number')
     if (text(row.company)) fields.push(...['first_name', 'last_name'].filter(key => text(row[key])))
     if (text(row.billing_address?.email) && text(row.email)) fields.push('email')
     if (object(row.billing_address)) fields.push(...originalOnlyFields(row.billing_address, 'address', 'billing_address.'))
@@ -89,7 +92,7 @@ function invoiceLines(invoice: Row, prices: Map<string, Row>, zone: string, site
       subscription_ref: line.subscription_id == null ? null : chargebeeReference(site, line.subscription_id),
       quantity: integer(line.quantity) ? line.quantity : null, amount_cents: line.amount, unit_amount_cents: line.unit_amount ?? null,
       period_start: start, period_end: end, recurring,
-      proration: typeof line.is_prorated === 'boolean' ? line.is_prorated : null,
+      proration: line.proration_mode != null ? true : typeof line.is_prorated === 'boolean' ? line.is_prorated : null,
       amount_excluding_tax_cents: line.amount, discount_amount_cents: 0,
       interval_unit: price?.period_unit ?? null, interval_count: price?.period ?? null,
     })
@@ -99,9 +102,10 @@ function invoiceLines(invoice: Row, prices: Map<string, Row>, zone: string, site
 
 export async function buildChargebeeShadowImport(env: Bindings, input: Input, context: D1ImportContext) {
   const { timezone: zone } = await requireBusiness(env)
-  input.only(['source', 'fingerprint', 'returnTo', ...filesAccepted.flatMap(name => [name, `${name}_b64`, `${name}_name`])])
+  input.only(['source', 'fingerprint', 'returnTo', ...filesAccepted.flatMap(name => [name, `${name}_b64`, `${name}_name`])], { unique: true })
   insist(filesAccepted.every(name => !input.has(name) || !input.has(`${name}_b64`)), 'duplicate_capture_file')
   const { files, parsed, hashes, carry, artifacts } = await readCapture(input, filesAccepted, requiredFiles)
+  for (const [name, data] of Object.entries(parsed)) checkChargebeePaymentDetails(data, name)
   const manifest = parsed.manifest
   insist(manifest?.source === namespace, 'invalid_manifest')
   const site = manifest.site
@@ -159,7 +163,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const erased = new Set((await all(env, 'SELECT record_id FROM nc_erased_records')).map(row => row.record_id))
   insist(![...captured.get('customer')!.keys()].some(ref => erased.has(targetId('customer', ref))), 'erased_import_source', 409)
   const products = new Map((await all(env, 'SELECT id, code FROM nc_products')).map(row => [row.code, row.id]))
-  const prices = new Set((await all(env, "SELECT id FROM nc_prices WHERE origin = 'import'")).map(row => row.id))
+  const catalogPrices = new Map((await all(env, 'SELECT product_id,id FROM nc_prices WHERE version=1')).map(row => [row.product_id, row.id]))
   const subscriptions = new Map((await all(env, 'SELECT id, external_id FROM nc_subscriptions')).map(row => [row.external_id, row.id]))
   const invoices = new Map((await all(env, "SELECT id, provider_ref FROM nc_incumbent_invoices WHERE provider = 'chargebee'")).map(row => [row.provider_ref, row.id]))
 
@@ -168,7 +172,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   if (files.transactions) create.history = 0
   const historicalTransactions = files.transactions ? new Set((await all(env, "SELECT id FROM nc_incumbent_history WHERE provider = 'chargebee'")).map(row => row.id)) : new Set()
   const mappedProducts = new Map<string, { id: string; archived: boolean }>()
-  const catalogPrices = new Set<string>()
+  const mappedCredits = new Map<string, string>()
   const mappedInvoices = new Map<string, string>()
   const mappedCustomers = new Map<string, string>(), mappedPrices = new Map<string, { id: string; kind: string }>()
   const mappedSubscriptions = new Map<string, { id: string; anchorDay: number }>()
@@ -193,6 +197,8 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         const address = o.billing_address
         const email = (text(address?.email) || text(o.email)).toLowerCase()
         if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return reject('invalid billing email')
+        const terms = chargebeeCustomerTerms(o.preferred_currency_code, o.taxability, o.exempt_number)
+        if (typeof terms === 'string') return reject(terms)
         if (!existing) create.customer++
         mappedCustomers.set(o.id, id)
         const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
@@ -201,7 +207,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         return { effects: [{ targetKind: 'customer', targetId: id, value: {
           externalId: external, name: name.slice(0, 160), billingEmail: email,
           address: addressText.slice(0, 400),
-          taxExempt: 0, taxExemptRef: '', providerRef: external,
+          ...terms, providerRef: external,
         } }] }
       }
       if (source.kind === 'item') {
@@ -218,13 +224,16 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       }
       if (source.kind === 'item_price') {
         if (o.status != null && !['active', 'archived'].includes(o.status)) return reject('unsupported item price status')
-        if (files.items && o.price_variant_id) return reject('Chargebee price variants need a reviewed Nectar price mapping')
+        if (o.price_variant_id || o.price_ramp_id) return reject('Chargebee price variants need a reviewed Nectar price mapping')
         if (o.currency_code !== 'USD' || o.period_unit !== 'month' || o.period !== 1)
           return reject('only USD item prices billed every month are supported')
         if (o.is_metered || captured.get('item')?.get(o.item_id)?.metered === true)
           return reject('metered item price needs a reviewed Nectar meter mapping')
         if (!['plan', 'addon'].includes(o.item_type) || !['flat_fee', 'per_unit'].includes(o.pricing_model))
           return reject('only monthly flat-fee and per-unit plan or add-on prices are supported')
+        if (hasFreeQuantity(o) || o.billing_cycles != null)
+          return reject('free quantities and limited billing cycles need a reviewed price mapping')
+        if (o.is_taxable != null && typeof o.is_taxable !== 'boolean') return reject('invalid item price taxability')
         if (!integer(o.price) || o.price >= 100_000_000_000_000 || o.price_in_decimal != null)
           return reject('the item price must be captured in integer cents')
         const capturedProduct = mappedProducts.get(o.item_id)
@@ -233,10 +242,11 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         if (capturedProduct?.archived && !archived) return reject('active item price belongs to an archived catalog item')
         const productId = capturedProduct?.id ?? targetId('product', o.id), code = `chargebee-${productId}`
         if (products.has(code) && products.get(code) !== productId) return reject('the catalogue code is already in use')
-        if (catalogPrices.has(productId)) return reject('multiple monthly USD prices for one catalog item need a reviewed Nectar price mapping')
-        catalogPrices.add(productId)
+        const versionOne = catalogPrices.get(productId)
+        if (versionOne && versionOne !== id) return reject('multiple monthly USD prices for one catalog item need a reviewed Nectar price mapping')
+        catalogPrices.set(productId, id)
         if (!capturedProduct && !products.has(code)) create.product++
-        if (!prices.has(id)) create.price++
+        if (!versionOne) create.price++
         const kind = o.pricing_model === 'flat_fee' ? 'flat' : 'seat'
         mappedPrices.set(o.id, { id, kind })
         const displayName = text(o.external_name) || text(o.name) || o.id
@@ -244,12 +254,15 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         return { effects: [
           ...(!capturedProduct ? [{ targetKind: 'product', targetId: productId, value: { code, name: displayName.slice(0, 120), description: '', providerRef: o.id, ...(archived ? { status: 'archived' } : {}) } }] : []),
           { targetKind: 'price', targetId: id, value: { productId, version: 1, kind, unitAmount: decimalText(BigInt(o.price) * 10_000n),
-            meterId: null, taxable: 1, nickname: o.id.slice(0, 80), providerRef: o.id, source: namespace, ...(archived ? { status: 'retired' } : {}) } },
+            meterId: null, taxable: o.is_taxable === false ? 0 : 1, nickname: o.id.slice(0, 80), providerRef: o.id, source: namespace, ...(archived ? { status: 'retired' } : {}) } },
         ] }
       }
       if (source.kind === 'subscription') {
         const customerId = mappedCustomers.get(o.customer_id)
         if (!customerId) return reject('subscription needs its captured customer')
+        const customerCurrency = captured.get('customer')!.get(o.customer_id)!.preferred_currency_code
+        if (customerCurrency && text(customerCurrency).toUpperCase() !== o.currency_code) return reject('subscription currency differs from its customer in Nectar')
+        if (o.remaining_billing_cycles != null || o.contract_term) return reject('limited billing cycles and contract terms need separate review')
         if (!['active', 'in_trial', 'non_renewing', 'cancelled'].includes(o.status)) return reject('subscription status is outside the supported shadow terms')
         if (o.has_scheduled_changes || o.coupons?.length || o.discounts?.length || o.item_tiers?.length)
           return reject('scheduled changes, coupons, discounts and tiers need separate review')
@@ -275,7 +288,11 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
           if ((item.unit_price != null && item.unit_price !== sourcePrice.price) || item.unit_price_in_decimal != null || item.billing_cycles != null
             || item.charge_once || item.charge_on_event || (item.charge_on_option && item.charge_on_option !== 'on_every_subscription_renewal'))
             return reject('contract price overrides and limited billing cycles need separate review')
-          fullPeriodCents += BigInt(sourcePrice.price) * BigInt(item.quantity)
+          const amount = BigInt(sourcePrice.price) * BigInt(item.quantity)
+          if (hasFreeQuantity(item) || item.quantity_in_decimal != null || item.amount_in_decimal != null || item.metered_quantity != null
+            || (item.amount != null && (!integer(item.amount) || BigInt(item.amount) !== amount)))
+            return reject('the captured subscription quantity or amount cannot be reproduced at the catalog price')
+          fullPeriodCents += amount
           seen.add(ref)
           items.push({ id: targetId('item', canonicalJson([o.id, ref])), priceId: price.id, quantity: item.quantity, from: start, to: null, providerRef: null })
         }
@@ -295,11 +312,12 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         if (!customerId) return reject(`${source.kind} needs its captured customer`)
         const result = source.kind === 'credit_note'
           ? chargebeeCredit(o, customerId, zone, site, mappedInvoices)
-          : chargebeeTransaction(o, customerId, zone, site, mappedInvoices, captured.get('subscription')!)
+          : chargebeeTransaction(o, customerId, zone, site, mappedInvoices, mappedCredits, captured.get('subscription')!)
         if (typeof result === 'string') return reject(result)
         const targetKind = source.kind === 'credit_note' ? 'credit_note' : 'history'
         const exists = targetKind === 'credit_note' ? invoices.get(result.providerRef) : historicalTransactions.has(id)
         if (targetKind === 'credit_note' && exists && exists !== id) return reject('credit-note reference is already in use')
+        if (targetKind === 'credit_note') mappedCredits.set(o.id, customerId)
         if (!exists) create[targetKind]++
         return { effects: [{ targetKind, targetId: id, value: result }] }
       }
@@ -310,6 +328,11 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       if (!status || o.currency_code !== 'USD' || !issueDate || (o.due_date != null && !dueDate)
         || ![o.total, o.tax, o.amount_paid, o.amount_due].every(integer))
         return reject('invoice needs a supported final status, date and USD amounts in integer cents')
+      if (o.amount_paid > o.total - o.amount_due || (status === 'paid' && o.amount_due !== 0))
+        return reject('invoice paid and outstanding amounts do not reconcile with its status and total')
+      if ((o.payment_owner != null && o.payment_owner !== o.customer_id)
+        || (Array.isArray(o.line_items) && o.line_items.some((line: Row) => line?.customer_id != null && line.customer_id !== o.customer_id)))
+        return reject('consolidated invoice needs a reviewed customer and payment-owner mapping')
       const customerId = mappedCustomers.get(o.customer_id)
       if (!customerId) return reject('invoice needs its captured customer')
       if (o.price_type === 'tax_inclusive' || o.discount || (o.tax && o.price_type !== 'tax_exclusive'))

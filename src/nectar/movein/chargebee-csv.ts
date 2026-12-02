@@ -1,4 +1,6 @@
 import { CsvIntake } from '../../modules/import-kit/src/door/intake/csv'
+import { assertNoCredentials, CredentialError } from '../../modules/import-kit/src/provenance/credentials'
+import { paymentSecretField } from './chargebee-fields'
 import { DoorError } from '../../modules/import-kit/src/door/protocol'
 import { insist, NectarError } from '../core'
 import { parseCsv } from '../usage'
@@ -12,7 +14,6 @@ const customerFields = [
   ...addressFields.map(field => `billing_address[${field}]`),
 ]
 const mappedFields = new Set(customerFields)
-const paymentSecretField = /^(?:(?:card|payment_method)\[(?:number|card_number|cvv|cvc|security_code)\]|bank_account\[(?:account_number|iban)\])$/i
 
 export function readChargebeeCustomers(bytes: Uint8Array) {
   const rows: { row: number; cells: Record<string, string> }[] = []
@@ -45,8 +46,17 @@ export function readChargebeeCustomers(bytes: Uint8Array) {
   return rows
 }
 
-export function rejectChargebeePaymentSecrets(rows: ReturnType<typeof readChargebeeCustomers>) {
+export function rejectChargebeeSecrets(rows: ReturnType<typeof readChargebeeCustomers>) {
   for (const { row, cells } of rows) {
+    try {
+      for (const [column, value] of Object.entries(cells)) {
+        const field = column.match(/\[([^\]]+)\]$/)?.[1] ?? column
+        assertNoCredentials({ [field]: value })
+      }
+    } catch (error) {
+      if (error instanceof CredentialError) throw new NectarError('chargebee_csv_contains_credentials', 422, { row })
+      throw error
+    }
     const field = Object.keys(cells).find(field => paymentSecretField.test(field.trim()) && cells[field].trim())
     insist(!field, 'chargebee_csv_contains_payment_details', 422, { row, field })
   }

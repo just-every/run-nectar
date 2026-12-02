@@ -336,6 +336,7 @@
       "browser": true,
       "hosted": false,
       "commands": [
+        "node tests/nectar/feature-journey.mjs chargebee-integrity chargebeeIntegrityFlow",
         "node tests/nectar/feature-journey.mjs chargebee-import chargebeeImportFlow",
         "node tests/nectar/feature-journey.mjs chargebee-move chargebeeMoveFlow",
         "node tests/nectar/feature-journey.mjs chargebee-rehearsal chargebeeCustomerDownloadFlow",

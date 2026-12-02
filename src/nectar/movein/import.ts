@@ -135,7 +135,16 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
   const context = importContext(env, actor, source)
   if (action === 'resume') {
     const result = await resumeD1Import(job, context)
-    await commit(env, [], { actor: actorLabel(actor), action: 'import.resume', subject: job, detail: { state: result.state } })
+    // A client can retry the last continuation after losing its response.
+    // Keep one audit per resulting job revision, including recovery of an unaudited job.
+    await stmt(env, `INSERT INTO nc_audit (at, actor, action, subject, detail)
+      SELECT ?, ?, 'import.resume', ?, ? WHERE NOT EXISTS (
+        SELECT 1 FROM nc_audit WHERE subject=? AND (
+          (action='import.resume' AND json_extract(detail,'$.fence')=?) OR
+          (?='completed' AND action IN ('import.apply','import.resume'))
+        )
+      )`, now(), actorLabel(actor), job, JSON.stringify({ state: result.state, fence: result.fence }),
+    job, result.fence, stored.state).run()
     return result
   }
   const result = await undoD1Import(job, context)
