@@ -28,12 +28,15 @@ export class Input {
     return this.values[name]
   }
 
-  only(names: string[]) {
+  only(names: string[], { unique = false } = {}) {
     const keys = this.form ? [...this.form.keys()] : Object.keys(this.values)
     insist(keys.every(key => names.includes(key)), 'unexpected_input')
+    if (unique) insist(new Set(keys).size === keys.length, 'duplicate_capture_field')
   }
 
   has(name: string) {
+    const part = this.form?.get(name)
+    if (part && typeof part !== 'string' && !part.name && !part.size) return false
     const value = this.raw(name)
     return value !== undefined && value !== null && value !== ''
   }

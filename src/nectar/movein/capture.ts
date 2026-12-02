@@ -10,6 +10,7 @@ export interface Preview {
   source: MoveSource
   fingerprint: string
   counts: Json
+  receipt?: { file: string; input: number; carried: number; notCarried: number }[]
   create: Record<string, number>
   mapped?: { location: string; targets: string[]; existing: boolean }[]
   rejected: { location: string; reason: string }[]
@@ -19,9 +20,9 @@ export interface Preview {
   carry: Record<string, string>
 }
 
-interface KitFile { filename: string; bytes: Uint8Array }
+export interface KitFile { filename: string; bytes: Uint8Array }
 
-async function kitFile(input: Input, name: string, optional: boolean): Promise<KitFile | null> {
+export async function kitFile(input: Input, name: string, optional: boolean): Promise<KitFile | null> {
   if (input.has(`${name}_b64`)) {
     const base64 = input.text(`${name}_b64`, { max: 9_000_000 })
     insist(/^[A-Za-z0-9+/]*={0,2}$/.test(base64), 'invalid_base64')
@@ -31,7 +32,7 @@ async function kitFile(input: Input, name: string, optional: boolean): Promise<K
     insist(bytes.length > 0 && bytes.length <= FILE_BYTES, 'file_size')
     return { filename: input.text(`${name}_name`, { max: 200 }), bytes }
   }
-  const file = await input.file(name, { optional, maxBytes: FILE_BYTES })
+  const file = await input.file(name, { optional: optional && !input.has(name), maxBytes: FILE_BYTES })
   return file ? { filename: file.filename, bytes: file.bytes } : null
 }
 

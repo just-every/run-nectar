@@ -5,14 +5,15 @@ import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity
 import type { Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { all, insist } from '../core'
-import { BILLING_CURRENCIES, type BillingCurrency } from '../currency'
 import type { Input } from '../input'
-import { chargebeeBillingAddress, CHARGEBEE_CUSTOMERS_BYTES, CHARGEBEE_CUSTOMERS_FIELD, originalOnlyChargebeeFields, readChargebeeCustomers, rejectChargebeePaymentSecrets } from './chargebee-csv'
+import { chargebeeCustomerTerms } from './chargebee-fields'
+import { chargebeeBillingAddress, CHARGEBEE_CUSTOMERS_BYTES, CHARGEBEE_CUSTOMERS_FIELD, originalOnlyChargebeeFields, readChargebeeCustomers, rejectChargebeeSecrets } from './chargebee-csv'
 import type { Preview } from './import'
 import { billingDestination, importContext, importSources } from './import-context'
 
+import { chargebeeCustomerId, scopedCustomerRefSql, unscopedErasureMarker } from './sources'
+
 const { namespace, mappingVersion } = importSources.chargebee
-export const chargebeeCustomerId = (id: string) => sha256(`nectar:chargebee:customer:${id}`).slice(0, 32)
 // Capture references use colons to delimit the site and record kind.
 const csvSourceId = (id: string) => id.replaceAll(':', '%3A')
 const externalCustomerId = (id: string) => `chargebee:${csvSourceId(id)}`
@@ -23,27 +24,27 @@ function customerValue(id: string, cells: Record<string, string>) {
   const name = get('company') || [get('first_name'), get('last_name')].filter(Boolean).join(' ') || id
   const billingEmail = get('email').toLowerCase()
   const address = chargebeeBillingAddress(cells)
-  const currency = (get('preferred_currency_code').toUpperCase() || 'USD') as BillingCurrency
-  const taxability = get('taxability').toLowerCase()
-  const taxExemptRef = taxability === 'exempt' ? get('exempt_number') : ''
+  const deleted = get('deleted').toLowerCase()
+  if (deleted === 'true') return 'deleted in Chargebee'
+  if (deleted && deleted !== 'false') return 'invalid Chargebee deletion flag'
   if (billingEmail && (billingEmail.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail))) return 'invalid billing email'
   if (name.length > 160 || address.length > 400) return 'customer name or billing address is too long'
-  if (!BILLING_CURRENCIES.includes(currency)) return 'preferred currency is unsupported in Nectar'
-  if (taxability && !['taxable', 'exempt'].includes(taxability)) return 'taxability must be reviewed in Nectar'
-  if (taxability === 'exempt' && (!taxExemptRef || taxExemptRef.length > 120)) return 'tax exemption needs a valid exemption number'
-  return { externalId, name, billingEmail, address, taxExempt: taxability === 'exempt' ? 1 : 0, taxExemptRef, providerRef: null,
-    ...(currency === 'USD' ? {} : { currency }) }
+  const terms = chargebeeCustomerTerms(get('preferred_currency_code'), get('taxability'), get('exempt_number'))
+  if (typeof terms === 'string') return terms
+  return { externalId, name, billingEmail, address, ...terms, providerRef: null }
 }
 
 export async function buildChargebeeImport(env: Bindings, actor: Actor, input: Input) {
   await requireBusiness(env)
   const field = CHARGEBEE_CUSTOMERS_FIELD
+  input.only(['source', 'fingerprint', 'returnTo', field, `${field}_b64`, `${field}_name`], { unique: true })
+  insist(!input.has(field) || !input.has(`${field}_b64`), 'duplicate_capture_file')
   const file = input.has(`${field}_b64`)
     ? readCarriedFile(input, field)
     : (await input.file(CHARGEBEE_CUSTOMERS_FIELD, { maxBytes: CHARGEBEE_CUSTOMERS_BYTES }))!
   insist(/\.csv$/i.test(file.filename), 'chargebee_customers_csv_required', 422)
   const rows = readChargebeeCustomers(file.bytes)
-  rejectChargebeePaymentSecrets(rows)
+  rejectChargebeeSecrets(rows)
   const base64 = Buffer.from(file.bytes).toString('base64')
   const hash = sha256(file.bytes)
   const artifacts = [{ name: file.filename, sha256: hash, size: file.bytes.length, original: { status: 'available' as const, base64 } }]
@@ -67,10 +68,16 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     group.push(entry)
     groups.set(id, group)
   }
+  const scoped = new Set((await all(env, `SELECT ${scopedCustomerRefSql} AS ref FROM nc_customers
+    WHERE origin='import' AND provider_ref LIKE 'chargebee:%' AND erased_at IS NULL`)).map(row => row.ref))
+  const erasures = [...groups.keys()].flatMap(ref => [chargebeeCustomerId(ref), unscopedErasureMarker(ref)])
+  insist(!(await all(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(erasures))).length, 'erased_import_source', 409)
   const keys = JSON.stringify([...groups.keys()].map(id => [chargebeeCustomerId(id), externalCustomerId(id),
     sourceIdentity(billingDestination, namespace, 'customer', csvSourceId(id))]))
-  const matches = await all<{ id: string; external_id: string; erased_at: number | null; source_hash: string | null; same_upload: number }>(env, `
+  const matches = await all<{ id: string; external_id: string; erased_at: number | null; source_hash: string | null; same_upload: number; edited: number }>(env, `
     SELECT c.id, c.external_id, c.erased_at, s.source_hash,
+      c.revision IS NOT (SELECT json_extract(p.record_json, '$.appliedRevision') FROM ik_provenance p
+        WHERE p.source_identity=s.identity AND p.target_id=c.id AND p.job_id=s.job_id AND p.reversed=0) AS edited,
       EXISTS(SELECT 1 FROM ik_originals o JOIN ik_jobs j ON j.id = o.job_id
         WHERE o.job_id = s.job_id AND o.kind = 'artifact' AND o.sha256 = ? AND o.name = ? AND j.principal_id = ?) AS same_upload
     FROM json_each(?) AS wanted JOIN nc_customers c ON c.id = json_extract(wanted.value, '$[0]') OR c.external_id = json_extract(wanted.value, '$[1]')
@@ -83,6 +90,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   const effects = new Map<string, TargetEffect>()
   const customersToCreate: NonNullable<Preview['chargebee']>['customersToCreate'] = []
   const originalOnly = new Map<string, number>()
+  let duplicateRows = 0
   for (const [id, group] of groups) {
     const [{ row, cells }, ...copies] = group
     const value = customerValue(id, cells)
@@ -92,6 +100,10 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     }
     if (typeof value === 'string') {
       for (const entry of group) reject(entry.row, value)
+      continue
+    }
+    if (scoped.has(id)) {
+      for (const entry of group) reject(entry.row, 'this ID already exists in a site-scoped capture; supply the Chargebee site with the CSV')
       continue
     }
     const targetId = chargebeeCustomerId(id)
@@ -105,11 +117,17 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
       location: at(row), externalId: value.externalId, name: value.name, billingEmail: value.billingEmail,
       address: value.address, currency: value.currency ?? 'USD', taxExemptRef: value.taxExemptRef,
     })
+    else if (!prior.same_upload && prior.edited) reject(row, 'customer edited in Nectar since the earlier import; existing customer kept')
     else attention.push({ location: at(row), reason: 'already imported; existing customer kept' })
     if (!value.billingEmail) attention.push({ location: at(row), reason: 'billing email is blank; add it before billing' })
     for (const [index, entry] of group.entries()) {
-      for (const field of originalOnlyChargebeeFields(entry.cells, value.taxExempt)) originalOnly.set(field, (originalOnly.get(field) ?? 0) + 1)
-      if (index > 0) attention.push({ location: at(entry.row), reason: `duplicate customer row; matches row ${row}` })
+      const fields = originalOnlyChargebeeFields(entry.cells, value.taxExempt)
+      for (const field of fields) originalOnly.set(field, (originalOnly.get(field) ?? 0) + 1)
+      if (fields.length) attention.push({ location: at(entry.row), reason: `Source columns retained in the original file only: ${fields.join(', ')}.` })
+      if (index > 0) {
+        duplicateRows++
+        attention.push({ location: at(entry.row), reason: `duplicate customer row; matches row ${row}` })
+      }
     }
     // Rebuild the original plan on exact replay. Other uploads keep existing
     // customers out of the write plan, including customers since edited in Nectar.
@@ -125,6 +143,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   }, context)
   const preview: Preview = {
     fingerprint: plan.fingerprint, counts: plan.counts, create: { customer: customersToCreate.length }, rejected, attention,
+    receipt: [{ file: file.filename, input: rows.length, carried: rows.length - rejected.length - duplicateRows, notCarried: rejected.length + duplicateRows }],
     coverage: [{ file: file.filename, manifest: null, found: rows.length, complete: true }],
     gaps: [
       'Catalog, subscriptions, invoice history, and payment methods require a separate move.',

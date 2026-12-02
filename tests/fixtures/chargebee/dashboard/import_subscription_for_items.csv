@@ -1,0 +1,3 @@
+subscription[id],customer[id],subscription[status],subscription[started_at],subscription[current_term_start],subscription[current_term_end],subscription_items[item_price_id][0],subscription_items[quantity][0],subscription_items[unit_price][0]
+sub-001,001,active,2026-04-05 00:00:00,2026-11-05 00:00:00,2026-12-04 23:59:59,plan-usd,2,1234
+sub-002,001,paused,2026-04-05 00:00:00,2026-11-05 00:00:00,2026-12-04 23:59:59,plan-usd,1,1234

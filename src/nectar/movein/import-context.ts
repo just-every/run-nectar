@@ -20,8 +20,8 @@ export function knownImportSource(namespace: string, mappingVersion: string) {
 }
 
 /** Import authority is checked in SQL on every batch: an active session of the owner or a finance operator. */
-export function importContext(env: Bindings, actor: Actor, { namespace, mappingVersion }: ImportSource): D1ImportContext {
+export function importContext(env: Bindings, actor: Actor, { namespace, mappingVersion }: ImportSource, ownerOnly = false): D1ImportContext {
   const predicate = () => ({ sql: `EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id = s.operator_id WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > CAST(strftime('%s','now') AS INTEGER) * 1000 AND o.version = s.operator_version AND o.status = 'active'
-    AND EXISTS(SELECT 1 FROM nc_members m WHERE m.id = ? AND lower(o.email) = m.email AND m.status = 'active' AND (o.role = 'owner' OR m.role = 'finance')))`, params: [actor.sessionId, actor.id] })
-  return { destination: billingDestination, namespace, mappingVersion, storage: { database: env.DB as never, targets: auditedNectarTargets(actorLabel(actor)) }, authorization: { principalId: actor.id, predicate }, batchSize: 25 }
+    AND EXISTS(SELECT 1 FROM nc_members m WHERE m.id = ? AND lower(o.email) = m.email AND m.status = 'active' AND (o.role = 'owner' OR (m.role = 'finance' AND ${ownerOnly ? '0' : '1'}))))`, params: [actor.sessionId, actor.id] })
+  return { destination: billingDestination, namespace, mappingVersion, storage: { database: env.DB as never, targets: auditedNectarTargets(actorLabel(actor)) }, authorization: { principalId: actor.id, predicate }, batchSize: mappingVersion === MOVE_SOURCES.chargebee ? 100 : 25 }
 }

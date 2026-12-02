@@ -18,6 +18,7 @@ export interface Preview {
   mapped?: { location: string; targets: string[]; existing: boolean }[]
   fingerprint: string
   counts: Json
+  receipt?: { file: string; input: number; carried: number; notCarried: number }[]
   create: Record<string, number>
   rejected: { location: string; reason: string }[]
   attention: { location: string; reason: string }[]
@@ -38,10 +39,15 @@ export function importSourceName(input: Input) {
 
 async function buildImport(env: Bindings, actor: Actor, input: Input) {
   const source = importSourceName(input)
-  if (source === 'chargebee' && (input.has(CHARGEBEE_CUSTOMERS_FIELD) || input.has(`${CHARGEBEE_CUSTOMERS_FIELD}_b64`))) {
+  if (source === 'chargebee' && !input.has('site') && (input.has(CHARGEBEE_CUSTOMERS_FIELD) || input.has(`${CHARGEBEE_CUSTOMERS_FIELD}_b64`))) {
     return buildChargebeeImport(env, actor, input)
   }
-  const context = importContext(env, actor, source === 'chargebee' ? importSources.chargebeeShadow : importSources.stripe)
+  const staff = source === 'chargebee' && (input.has('staff') || input.has('staff_b64'))
+  if (staff) {
+    requireOwner(actor)
+    await requireFreshFactor(env, actor)
+  }
+  const context = importContext(env, actor, source === 'chargebee' ? importSources.chargebeeShadow : importSources.stripe, staff)
   const result = source === 'chargebee'
     ? await buildChargebeeShadowImport(env, input, context)
     : await buildStripeImport(env, input, context)
@@ -73,7 +79,10 @@ export async function applyReviewedImport(env: Bindings, actor: Actor, plan: Imp
     if (error instanceof Error && error.message === 'REVIEW_FINGERPRINT_MISMATCH') insist(false, 'reviewed_fingerprint_changed', 409)
     throw error
   }
-  await commit(env, [], { actor: actorLabel(actor), action: 'import.apply', subject: job.id, detail: { kit: context.namespace, fingerprint: reviewed, counts: plan.counts } })
+  await stmt(env, `INSERT INTO nc_audit (at, actor, action, subject, detail)
+    SELECT ?, ?, 'import.apply', ?, ? WHERE NOT EXISTS (
+      SELECT 1 FROM nc_audit WHERE action = 'import.apply' AND subject = ?
+    )`, now(), actorLabel(actor), job.id, JSON.stringify({ kit: context.namespace, fingerprint: reviewed, counts: plan.counts }), job.id).run()
   return { job: job.id, state: result.state }
 }
 
@@ -122,16 +131,30 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
       throw error
     }
   }
+  const staff = source === importSources.chargebeeShadow && !!await one(env, "SELECT 1 FROM ik_originals WHERE job_id=? AND name GLOB 'dashboard/*/staff/*'", job)
+  if (staff) {
+    requireOwner(actor)
+    await requireFreshFactor(env, actor)
+  }
   insist(action === 'undo' || action === 'resume', 'invalid_action')
   if (action === 'undo') {
     const blockers = await undoBlockers(env, job)
     insist(!blockers.length, 'undo_blocked', 409, { blockers })
   }
   insist(stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
-  const context = importContext(env, actor, source)
+  const context = importContext(env, actor, source, staff)
   if (action === 'resume') {
     const result = await resumeD1Import(job, context)
-    await commit(env, [], { actor: actorLabel(actor), action: 'import.resume', subject: job, detail: { state: result.state } })
+    // A client can retry the last continuation after losing its response.
+    // Keep one audit per resulting job revision, including recovery of an unaudited job.
+    await stmt(env, `INSERT INTO nc_audit (at, actor, action, subject, detail)
+      SELECT ?, ?, 'import.resume', ?, ? WHERE NOT EXISTS (
+        SELECT 1 FROM nc_audit WHERE subject=? AND (
+          (action='import.resume' AND json_extract(detail,'$.fence')=?) OR
+          (?='completed' AND action IN ('import.apply','import.resume'))
+        )
+      )`, now(), actorLabel(actor), job, JSON.stringify({ state: result.state, fence: result.fence }),
+    job, result.fence, stored.state).run()
     return result
   }
   const result = await undoD1Import(job, context)

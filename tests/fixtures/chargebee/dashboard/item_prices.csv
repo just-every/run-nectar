@@ -1,0 +1,2 @@
+item_price[id],item_price[item_id],item_price[price],item_price[currency_code],item_price[pricing_model],item_price[period],item_price[period_unit]
+plan-usd,plan,1234,USD,per_unit,1,month

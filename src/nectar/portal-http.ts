@@ -21,6 +21,7 @@ import { operatorAuth, type Bindings } from '../auth.server'
 import { admitted, baseOwnerClaim } from '../base/setup-state'
 import branding from '../branding.json'
 import { requireBusiness } from './business'
+import { plainMoney } from './decimal'
 import { insist, NectarError, one } from './core'
 import { customerSession, portalSignInLink, redeemPortalSignIn, requestPortalSignIn } from './portal-session'
 import { portalData } from './portal-data'
@@ -307,6 +308,14 @@ export async function portalResponse(request: Request, env: Bindings, execution:
     const receiptedPayments = new Set(receipts.map(receipt => receipt.payment))
     const body = topupAuthorization?await portalTopupPage(env,request,session,topupAuthorization,link):url.pathname==='/portal/prepaid'?await portalPrepaidPage(env,session,link):prepaidSource?await portalPrepaidSourcePage(env,session,prepaidSource,link):url.pathname==='/portal/upcoming' ? await portalUpcomingPage(env,session,url,link) : url.pathname==='/portal/adjustments' ? await portalAdjustmentsPage(env,session,link) : proposal ? portalCreditProposalPage(session,await portalCreditProposal(env,session,proposal),link) : url.pathname === '/portal/answers' ? await portalAnswersPage(env,session,input,link) : url.pathname === '/portal/privacy' ? await portalPrivacy(env, session, link) : h`<header><h1>${L.t('portal.heading')}</h1><p>${data.customer.name}</p><p>${L.t('portal.readonly')}</p><a href="${link('/portal/payment-methods')}">${L.t('checkout.heading')}</a> · <a href="${link('/portal/privacy')}">${L.t('portal.privacy.heading')}</a> · <a href="${link('/portal/upcoming')}">${L.t('portal.upcoming.heading')}</a> · <a href="${link('/portal/usage-alerts')}">${L.t('portal.usageAlerts.heading')}</a> · <a href="${link('/portal/adjustments')}">${L.t('portal.adjustments.heading')}</a> · <a href="${link('/portal/prepaid')}">${L.t('portal.prepaid.heading')}</a> · <a href="${link('/portal/changes')}">${L.t('portal.change.heading')}</a></header>
       ${invoice ? h`<p><a href="${link('/portal')}">${L.t('portal.back')}</a></p>` : ''}
+      ${url.pathname === '/portal' && data.chargebeeHistory?.length ? h`<section aria-labelledby="chargebee-history"><h2 id="chargebee-history">${L.t('portal.chargebee.history')}</h2>
+        ${data.chargebeeHistory.map(row => h`<article class="card"><h3>${L.t(row.document_kind === 'credit-note' ? 'portal.chargebee.credit' : 'portal.chargebee.invoice', { number: row.number })}</h3>
+          <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd>${row.due_date ? h`<dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>` : ''}
+          <dt>${L.t('portal.tax')}</dt><dd>${L.amount(plainMoney(row.tax_cents), row.currency)}</dd><dt>${L.t('portal.total')}</dt><dd>${L.amount(plainMoney(row.total_cents), row.currency)}</dd>
+          ${row.document_kind === 'invoice' ? h`<dt>${L.t('portal.paid')}</dt><dd>${L.amount(plainMoney(row.paid_cents), row.currency)}</dd><dt>${L.t('portal.owed')}</dt><dd>${L.amount(plainMoney(row.remaining_cents), row.currency)}</dd>` : ''}
+          </dl>${row.status === 'void' ? h`<p>${L.t('portal.chargebee.void')}</p>` : ''}
+        </article>`)}
+      </section>` : ''}
       ${data.invoices.length ? await Promise.all(data.invoices.map(async row => h`<section class="card"><h2>${invoice ? row.number : h`<a href="${link(`/portal/invoices/${row.id}`)}">${row.number}</a>`}</h2>
         <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd><dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>
         <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd><dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd><dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd><dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>
@@ -316,7 +325,7 @@ export async function portalResponse(request: Request, env: Bindings, execution:
           ${receipts.map(receipt => h`<p>${L.t('portal.payment')} · ${L.day(receipt.receivedOn)} · ${L.money(receipt.amountCents, receipt.currency)} · <a href="${link(`/portal/invoices/${row.id}/receipts/${receipt.payment}.pdf`)}">${L.t('receipt.download', { number: receipt.number })}</a></p>`)}
           ${data.payments?.filter(payment => !receiptedPayments.has(payment.payment_id)).map(payment => h`<p>${L.t('portal.payment')} · ${L.day(payment.received_on)} · ${L.money(payment.amount_cents, row.currency)}</p>`)}
           ${await invoiceDisputesPage(env,session,row.id,row.currency,data.content!.hideUsageDetail,L,link(`/portal/invoices/${row.id}/disputes`))}
-          ${await invoicePartialPage(env,session,row.id,link)}<footer>${data.content!.branding.footer}</footer>` : ''}</section>`)) : h`<p>${L.t('portal.empty')}</p>`}`
+          ${await invoicePartialPage(env,session,row.id,link)}<footer>${data.content!.branding.footer}</footer>` : ''}</section>`)) : url.pathname === '/portal' && data.chargebeeHistory?.length ? '' : h`<p>${L.t('portal.empty')}</p>`}`
     const response = portalPage(L.t('portal.heading'), body, { lang: L.tag, name: data.brand?.brand_name || data.merchant?.legal_name || '', style: link('/portal/theme.css')+(invoice?`&invoice=${invoice}`:'') })
     const resultHeaders = new Headers(response.headers)
     Object.entries(headers).forEach(([key,value]) => resultHeaders.set(key,value))

@@ -1,0 +1,3 @@
+{"list":[
+  {"coupon":{"id":"retention-10","name":"Retention 10%","discount_type":"percentage","discount_percentage":10,"duration_type":"limited_period","period":3,"period_unit":"month","status":"active","apply_on":"invoice_amount","object":"coupon"}}
+]}

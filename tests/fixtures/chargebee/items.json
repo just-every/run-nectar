@@ -1,0 +1,6 @@
+{"list":[
+  {"item":{"id":"platform","name":"Robotique — édition équipe","type":"plan","item_family_id":"cedar-cloud","status":"active","description":"Platform access, fleet dashboards and workflow history.","metered":false,"object":"item","deleted":false}},
+  {"item":{"id":"seats","name":"Team seats","type":"addon","item_family_id":"cedar-cloud","status":"active","description":"Cedar Cloud service.","metered":false,"object":"item","deleted":false}},
+  {"item":{"id":"telemetry","name":"Telemetry batches","type":"addon","item_family_id":"cedar-cloud","status":"active","description":"Cedar Cloud service.","metered":true,"object":"item","deleted":false}},
+  {"item":{"id":"legacy","name":"Legacy service","type":"plan","item_family_id":"cedar-cloud","status":"archived","description":"Cedar Cloud service.","metered":false,"object":"item","deleted":false}}
+]}

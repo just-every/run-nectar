@@ -1,0 +1,4 @@
+Email,Name,Role,Status
+lee@example.test,Lee,Finance Executive,Active
+waiting@example.test,Waiting,Finance Executive,Invited
+custom@example.test,Custom,Custom,Active

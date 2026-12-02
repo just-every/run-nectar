@@ -1,0 +1,47 @@
+{
+  "source": "chargebee",
+  "site": "cedar-robotics",
+  "timezone": "America/New_York",
+  "files": {
+    "customers": {
+      "count": 242,
+      "has_more": false
+    },
+    "items": {
+      "count": 4,
+      "has_more": false
+    },
+    "item_prices": {
+      "count": 5,
+      "has_more": false
+    },
+    "subscriptions": {
+      "count": 241,
+      "has_more": false
+    },
+    "invoices": {
+      "count": 481,
+      "has_more": false
+    },
+    "credit_notes": {
+      "count": 16,
+      "has_more": false
+    },
+    "transactions": {
+      "count": 447,
+      "has_more": false
+    },
+    "coupons": {
+      "count": 1,
+      "has_more": false
+    },
+    "unbilled_charges": {
+      "count": 6,
+      "has_more": false
+    },
+    "usages": {
+      "count": 8,
+      "has_more": false
+    }
+  }
+}

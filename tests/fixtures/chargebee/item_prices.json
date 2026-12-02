@@ -1,0 +1,7 @@
+{"list":[
+  {"item_price":{"id":"platform-USD-monthly","item_id":"platform","name":"platform USD monthly","external_name":"platform-USD-monthly","item_type":"plan","pricing_model":"flat_fee","currency_code":"USD","price":18500,"period":1,"period_unit":"month","status":"active","object":"item_price","created_at":1785556800}},
+  {"item_price":{"id":"seats-USD-monthly","item_id":"seats","name":"seats USD monthly","external_name":"seats-USD-monthly","item_type":"addon","pricing_model":"per_unit","currency_code":"USD","price":800,"period":1,"period_unit":"month","status":"active","object":"item_price","created_at":1785556800}},
+  {"item_price":{"id":"platform-USD-yearly","item_id":"platform","name":"platform USD yearly","external_name":"platform-USD-yearly","item_type":"plan","pricing_model":"flat_fee","currency_code":"USD","price":185000,"period":1,"period_unit":"year","status":"active","object":"item_price","created_at":1785556800}},
+  {"item_price":{"id":"legacy-USD-monthly","item_id":"legacy","name":"legacy USD monthly","external_name":"legacy-USD-monthly","item_type":"plan","pricing_model":"flat_fee","currency_code":"USD","price":9900,"period":1,"period_unit":"month","status":"archived","object":"item_price","created_at":1785556800}},
+  {"item_price":{"id":"telemetry-USD-monthly","item_id":"telemetry","name":"telemetry USD monthly","external_name":"telemetry-USD-monthly","item_type":"addon","pricing_model":"per_unit","currency_code":"USD","price":12,"period":1,"period_unit":"month","status":"active","object":"item_price","created_at":1785556800}}
+]}

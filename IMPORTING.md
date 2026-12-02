@@ -1,12 +1,83 @@
 # Moving in from a previous biller
 
-## Chargebee customers
+## Chargebee dashboard files
 
-Use Chargebee’s [Customers import-friendly CSV export](docs/move-in.md#import-chargebee-customers).
-Owners and finance operators can also POST `import.preview` with
-`{"source":"chargebee","chargebee_customers":{"filename":"customers.csv","base64":"..."}}`,
-then POST `import.apply` with the same fields and the reviewed `fingerprint`.
-Use the ordinary `imports` and `import.job` doors for the journal and undo.
+Download **Download import-friendly file** from the unfiltered Customers and
+Subscriptions pages and from **Settings → Import & Export Data → Export data →
+Product Catalog**. Use the same Product Catalog 2.0 site for all three. The
+business timezone in Nectar must match the site timezone. The site name is
+the part before `.chargebee.com`. [Chargebee export formats](https://www.chargebee.com/docs/billing/2.0/data-operations/bulk-operations#export-data)
+
+Open **Move in → Move in from Chargebee → Chargebee dashboard files**, or POST
+the following JSON to `/api/nectar/import.preview` in an owner or finance
+operator session. Each base64 value encodes the exact downloaded bytes.
+Extracted CSV files use the same file object. For an extracted catalog, use
+`items` and `item_prices` in place of `catalog`. A single CSV or ZIP can also
+go under `dashboard`. Submit related customers, catalog and subscriptions
+together so the preview can check the price, quantity, currency and owner of
+each subscription.
+
+```json
+{
+  "source": "chargebee",
+  "site": "cedar",
+  "timezone": "America/New_York",
+  "customers": { "filename": "customers.zip", "base64": "..." },
+  "catalog": { "filename": "catalog.zip", "base64": "..." },
+  "subscriptions": { "filename": "subscriptions.zip", "base64": "..." },
+  "staff": { "filename": "team.csv", "base64": "..." }
+}
+```
+
+The receipt reconciles every CSV including extra sheets. Inspect `rejected`
+and `attention` before posting the same body and its `fingerprint` to
+`/api/nectar/import.apply`. Resume an applying job with `import.job`. The
+journal retains the checked CSV members and the digest of each uploaded file.
+The intake accepts 2,000 rows per CSV and 6 MB of expanded data per preview.
+Monthly USD flat-fee and per-unit subscriptions retain their service dates,
+quantities and collection setting in shadow. Chargebee continues billing
+through the move. For invoice, credit-note and payment history, include the
+corresponding API-list JSON files under `invoices`, `credit_notes` and
+`transactions` alongside the dashboard files. Include a `manifest` file as
+described below, listing only the accompanying API-list files with their
+complete counts and the same site. The preview checks these records against
+the uploaded customers, subscriptions and prices in the same job. Display-oriented report CSVs without an import-friendly mapping appear
+on the receipt with a reason.
+
+### Staff roster
+
+Chargebee documents staff under **Settings → Team Members**. Its documented
+billing downloads cover customers, subscriptions and catalog. For staff, the
+owner or their agent supplies a CSV of site-wide team members from that page.
+The `staff` field is optional and requires an owner session with the ordinary
+access-management MFA check. The following is a Nectar roster format.
+[Chargebee team members](https://www.chargebee.com/docs/billing/2.0/site-configuration/account_settings)
+
+```csv
+Email,Name,Role,Status
+lee@example.test,Lee,Finance Executive,Active
+```
+
+Finance Executive maps to Accountant, Customer Support to Support, and Sales
+Manager to Sales. The preview shows the destination role. For a different
+reviewed role, add the optional `Nectar Role` column with one of `accountant`,
+`collections`, `sales`, `support`, `developer` or `finance`. Use only a
+site-wide access assignment the owner intends to grant. Entity-limited
+access and ownership transfers require separate decisions. Pending, inactive,
+unmapped and conflicting identities receive row-specific reasons. An admitted
+member is active and can use ordinary Nectar sign-in. The move sends no
+invitation or sign-in message and imports no passwords or sessions.
+
+### Customer identity across files
+
+Use the same `site` for every dashboard submission and API capture. A scoped
+`chargebee_customers` CSV also uses the billing customer identity. Equal source
+IDs from different sites stay separate. Changed billing facts require review.
+Earlier customer-only uploads without a site still support replay and undo.
+When an unscoped ID overlaps a billing capture, the receipt identifies the
+ambiguity. If the earlier job is untouched, undo it and resubmit its CSV
+with the verified site. Nectar never selects a site from a matching email.
+[Customer-only CSV guide](docs/move-in.md#import-chargebee-customers)
 
 ## Stripe Billing
 
@@ -84,24 +155,37 @@ Stripe sandbox acceptance remain open under MOVE-011.
 
 ## Chargebee shadow import
 
-Capture the following Product Catalog 2.0 list responses from one Chargebee
-site. Follow each response's `next_offset` until the last page. Combine each
-endpoint's results into one JSON object with a `list` array of the original
-wrapped records. Omit `next_offset` from the merged files.
+Save the [Chargebee Product Catalog 2.0 API v2 bulk list responses](https://apidocs.chargebee.com/docs/api/list-ops)
+from one site. Follow each response's `next_offset` until the last page.
+Save one JSON file per endpoint containing its original wrapped objects in a
+`list` array. Leave out the consumed `next_offset`. Include deleted records
+where the endpoint supports `include_deleted` if you need them on the receipt.
+The dashboard file door above accepts the import-friendly CSV and ZIP formats
+for customers, catalog and subscriptions.
 
-| File | Request |
-| --- | --- |
-| `customers.json` | `GET /api/v2/customers` |
-| `item_prices.json` | `GET /api/v2/item_prices` |
-| `subscriptions.json` | `GET /api/v2/subscriptions` |
-| `invoices.json` | `GET /api/v2/invoices`, including each invoice's `line_items` |
+| File | Chargebee request | Nectar destination |
+| --- | --- | --- |
+| `customers.json` | `GET /api/v2/customers` | Billing customers |
+| `item_prices.json` | `GET /api/v2/item_prices` | Price versions |
+| `subscriptions.json` | `GET /api/v2/subscriptions` | Shadow subscriptions and their items |
+| `invoices.json` | `GET /api/v2/invoices`, with all `line_items` | Read-only numbered invoice history |
+| `items.json` (optional) | `GET /api/v2/items` | Catalog products, including archived items |
+| `credit_notes.json` (optional) | `GET /api/v2/credit_notes` | Read-only numbered credit history |
+| `transactions.json` (optional) | `GET /api/v2/transactions` | Read-only payment and refund evidence |
+| `coupons.json` (optional) | `GET /api/v2/coupons` | Receipt for manual discount and redemption mapping |
+| `unbilled_charges.json` (optional) | `GET /api/v2/unbilled_charges` | Receipt for reconciliation at cutover |
+| `usages.json` (optional) | `GET /api/v2/usages` | Receipt for manual meter mapping |
 
-Add `manifest.json` with the actual count of rows in each file. For example:
+Supply `manifest.json` with the original row count for each supplied file,
+including repeated rows. When known, give the Chargebee site's IANA timezone
+and configure the same timezone in Nectar. Use the site name from
+`your-site-name.chargebee.com` in lowercase and keep it stable across captures.
 
 ```json
 {
   "source": "chargebee",
   "site": "your-site-name",
+  "timezone": "America/New_York",
   "files": {
     "customers": { "count": 1, "has_more": false },
     "item_prices": { "count": 2, "has_more": false },
@@ -111,23 +195,43 @@ Add `manifest.json` with the actual count of rows in each file. For example:
 }
 ```
 
-Use the site name from `your-site-name.chargebee.com` in lowercase and keep
-it the same on subsequent captures. Nectar scopes imported IDs and invoice
-references to that site. An invoice retains its original displayed number.
+Open **More → Move in → Move in from Chargebee** and select the files. Preview
+lists per-file input, carried and not-carried counts, with a reason and row
+for each skipped record. Identical copies count once. Conflicting copies
+must be resolved in the source capture before it can be applied. Fields that
+only survive in the retained originals are listed by record. File links in
+metadata stay in the originals and are never fetched.
 
-Open **More → Move in → Move in from Chargebee**. Upload the five files, review
-the coverage, rejected records and fields kept only in the original files,
-then select **Apply this exact move**.
-For the JSON API, send `source: "chargebee"` with both `import.preview` and
-`import.apply`. Use the reviewed fingerprint for apply. Applying it again
-returns the same job. The owner can download the original files from the
-journal, and the batch can be undone while its records are untouched. A
-capture that changes a previously imported source record requires a separate
-review. Undo the earlier batch first if its records are still untouched.
+An agent in an authorized owner or finance operator session can POST to
+`/api/nectar/import.preview` with `source: "chargebee"` and each file as
+`{"filename":"customers.json","base64":"…"}` under its base name, such as
+`customers` or `manifest`. Preview writes nothing. Save its `receipt`,
+`rejected` and `attention` alongside your rehearsal record. POST the same
+fields and the reviewed `fingerprint` to `/api/nectar/import.apply`. If apply
+returns an applying job, POST `{"job":"…","action":"resume"}` to
+`/api/nectar/import.job` until completed. Applying the exact reviewed files
+again returns the same job. The operator journal supports continuation or undo
+while the records are untouched. The owner can download the original files.
 
-The adapter supports monthly USD flat-fee and per-unit plan and add-on prices
-in integer cents, with anchors on days 1–28 in the Nectar business timezone.
-Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
+Chargebee customer and subscription external IDs use
+`chargebee:<site>:<source-id>`. Invoices and credit notes keep their displayed
+numbers. Customers see their own captured invoice and credit-note summaries
+in an authorized portal session. The import creates no portal session or
+operator identity, queues no mail, and leaves Chargebee in charge of billing.
+The owner can supply a staff roster through the dashboard file door. Stored payment methods remain with Chargebee.
+
+Include `items.json` to identify metered products and carry their catalog
+names and archive status. Nectar supports monthly USD flat-fee and per-unit plan and add-on prices in
+integer cents, with billing anchors from day 1 through 28. Archived products
+and retired prices are retained with their lifecycle status. Annual and
+metered prices, paused subscriptions and contract price overrides appear
+with reasons in the receipt. Credit notes retain the numbered document
+and totals, including the sum of Chargebee's tax components and the available
+credit. Allocation details and credit lines stay in the original. The preview
+flags split or partly allocated invoice payments, consolidated invoices across
+customers, and recurring terms Nectar cannot reproduce, including free units
+and finite billing cycles.
+Payments and refunds are evidence and do not post to Nectar's native ledger.
 
 Under **Billing**, prepare a bill run for a completed service month. Open
 the **Shadow drafts** section and select a draft to compare each price line,

@@ -2,10 +2,9 @@ import type { Bindings } from '../auth.server'
 import { retireD1ImportCustody, type D1ImportContext, type D1Sql, type D1TargetAdapter, type Json } from '../modules/import-kit/src/d1/index'
 import { requireOwner, type Actor } from './actor'
 import { insist, NectarError, type Row } from './core'
-import { chargebeeCustomerId } from './movein/chargebee'
-import { readChargebeeCustomers } from './movein/chargebee-csv'
+import { readChargebeeCsv, readChargebeeCustomers } from './movein/chargebee-csv'
 import { billingDestination, importSources } from './movein/import-context'
-import { chargebeeCustomerSource } from './movein/sources'
+import { chargebeeCustomerId, chargebeeCustomerSource, unscopedErasureMarker } from './movein/sources'
 import { nectarTargets } from './movein/target'
 
 /** Exact leaves, including object keys, cover expanded Stripe customer objects
@@ -53,6 +52,10 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
     params: selectedColumns.map(column => customer[column] ?? null),
   }
   const chargebee = customer.origin === 'import' ? chargebeeCustomerSource(customer.provider_ref) : null
+  if (chargebee) nativeStatements.push({
+    sql: 'INSERT OR IGNORE INTO nc_erased_records(record_id,request_id) SELECT ?,request_id FROM nc_erased_records WHERE record_id=?',
+    params: [unscopedErasureMarker(chargebee.ref), customer.id],
+  })
   const context: D1ImportContext = {
     destination: billingDestination, ...(chargebee ? importSources.chargebeeShadow : importSources.stripe),
     originalErasurePolicy: 'withdraw-affected-artifacts',
@@ -76,6 +79,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
         if (record.namespace !== importSources.chargebee.namespace) {
           return identities.has(record.sourceId) || [...identities].some(id => record.sourceId === `customer:${id}`) || holdsIdentity(record.payload, identities)
         }
+        if (record.kind === 'staff') return false
         if (!chargebee) return chargebeeCustomerId(record.sourceId.replaceAll('%3A', ':')) === customer.id
         if (!record.sourceId.startsWith(`${record.kind}:${chargebee.site}:`)) return false
         const data = record.payload as Row
@@ -89,6 +93,12 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
         } catch (error) {
           // Stripe uploads can have arbitrary filenames, so try JSON first.
           if (!/\.csv$/i.test(name)) throw error
+          if (name.startsWith('dashboard/')) {
+            const [, site] = name.split('/')
+            const { rows } = readChargebeeCsv(bytes)
+            return rows.some(({ cells }) => holdsIdentity(cells, personalValues) || (chargebee?.site === site &&
+              [cells['customer[id]'], cells['subscription[customer_id]']].some(ref => ref?.trim() === chargebee.ref)))
+          }
           return readChargebeeCustomers(bytes).some(({ cells }) => chargebeeCustomerId(cells['customer[id]'].trim()) === customer.id)
         }
         return holdsIdentity(json, personalValues)
