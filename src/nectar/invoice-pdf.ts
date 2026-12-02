@@ -5,6 +5,7 @@ import { insist, type Row } from './core'
 import { customerText } from './locale'
 import { jpegSize } from './invoice-branding'
 import type { CustomerInvoiceReceipt } from './payment-receipts'
+import { customerTaxLines } from './invoice-tax-facts'
 
 export function invoicePdf(data: Row): Uint8Array {
   const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language)
@@ -16,7 +17,7 @@ export function invoicePdf(data: Row): Uint8Array {
     ...Object.entries(content.customFields).map(([key,value])=>`${key}: ${value}`),brand.remitTo,
     ...(row.transferInstructions?[L.t('transfer.heading'),L.t('transfer.testMode'),...transferInstructionFacts(row.transferInstructions,L).map(([label,value])=>`${label}: ${value}`)]:[]),
     L.t('portal.lines'),...data.lines.flatMap((line:Row)=>[`${line.description}: ${money(line.amount_cents)}`,...customerLineFacts(line,L,row.currency)]),
-    `${L.t('portal.subtotal')}: ${money(row.subtotal_cents)}`,`${L.t('portal.tax')}: ${money(row.tax_cents)}`,`${L.t('portal.total')}: ${money(row.total_cents)}`,
+    `${L.t('portal.subtotal')}: ${money(row.subtotal_cents)}`,`${L.t('portal.tax')}: ${money(row.tax_cents)}`,`${L.t('portal.total')}: ${money(row.total_cents)}`,...customerTaxLines(data.tax,L.t),
     ...data.credits.map((credit:Row)=>`${credit.number}: ${money(credit.amount_cents)}`),
     ...data.payments.map((payment:Row)=>`${L.t('portal.payment')} ${L.day(payment.received_on)}: ${money(payment.amount_cents)}`),
     `${L.t('portal.credited')}: ${money(row.credited_cents)}`,`${L.t('portal.paid')}: ${money(row.paid_cents)}`,`${L.t('portal.owed')}: ${money(row.balance_cents)}`,brand.footer]

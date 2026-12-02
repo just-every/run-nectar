@@ -14,6 +14,8 @@ const keep = new Set(['purpose','correction_kind','intent_key','billing_key','in
 // The processor refund identifier is retained cash custody under ct batch11 I.
 const typedPlanField=(table:string,column:string)=>table==='nc_orbit_drafts'&&column==='deal_key'||table==='nc_incumbent_invoices'&&column==='provider'||table==='nc_invoice_partial_payments'&&column==='payment_kind'||table.startsWith('nc_processor_')&&['type','event_type','code','decline_code','source_hash'].includes(column)||table==='nc_plan_changes'&&['mode','policy'].includes(column)||table==='nc_invoice_refunds'&&column==='destination'
 const taxDestination = (table: string, column: string) => column === 'tax_destination_state' && ['nc_customers', 'nc_invoices'].includes(table)
+// A customer's tax country is a two-letter code shared by many records: cleared on the erased customer, never searched for elsewhere.
+const taxCountry = (table: string, column: string) => column === 'tax_country' && table === 'nc_customers'
 const financialIdentifier=(table:string,column:string)=>(['nc_remittances','nc_remittance_origins'].includes(table)&&['source_key_hash','payload_hash','confirmation_hash'].includes(column))||(['nc_prepaid_refunds','nc_invoice_refunds'].includes(table)&&column==='refund_ref')||(table.startsWith('nc_processor_')&&['transaction_ref','source_ref','payout_ref','event_ref','object_ref','intent_ref','transfer_ref','stripe_customer_ref','payment_intent_ref','charge_ref','refund_ref'].includes(column))
 // Shared mapping codes are cleared on the erased draft, but cannot identify
 // this customer in another deal's evidence.
@@ -49,7 +51,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const memberIds=new Map((await all(env,'SELECT id,email FROM nc_members')).map(r=>[r.email,r.id]))
   // AP references belong to their invoice and may be reused independently by another account.
-  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedOrbitMappingField(table,column) && !taxDestination(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
+  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedOrbitMappingField(table,column) && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
   const personal = [...new Set([...privateText,customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length))]
   const sandboxEventIds = new Map<string, Map<string, string>>()
   for (const { table, row } of images) {
@@ -96,6 +98,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (!affected || typeof value !== 'string') continue
       // The issued state's tax evidence stays with the retained invoice. Clear the live customer field.
       if (taxDestination(table, column)) { if (table === 'nc_customers') updates[column] = null; continue }
+      if (taxCountry(table, column)) { updates[column] = ''; continue }
       if (column === 'token_hash') { updates[column] = null; continue }
       if (table==='nc_subscriptions'&&column==='trial_payment') { updates[column]=null; continue }
       if (foreignKeys.has(column) || (column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) || column === 'id' || (column === 'subject' && table === 'nc_audit') || keep.has(column) || financialIdentifier(table,column) || typedPlanField(table,column) || /(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)) continue

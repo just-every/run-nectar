@@ -1,7 +1,7 @@
 // Certificate controls extend the customer record using its existing form system.
 import type { Actor } from '../actor'
 import { can } from '../actor'
-import { US_STATES } from '../business'
+import { US_STATES } from '../regions'
 import type { Row } from '../core'
 import { area, check, field, fileField, form, h, hidden, select, table } from './html'
 

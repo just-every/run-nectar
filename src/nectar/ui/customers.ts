@@ -7,7 +7,8 @@ import { disputeHref } from '../invoice-dispute-records'
 import { planChangeSection } from './plan-changes'
 import { balanceSection } from './balance'
 import { clockInstant } from '../clock'
-import { business, requireBusiness, US_STATES } from '../business'
+import { business, requireBusiness } from '../business'
+import { COUNTRY_OPTIONS, US_STATES, countryName } from '../regions'
 import { BILLING_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { trialCollectionSection,trialSection } from './promotions'
@@ -39,6 +40,7 @@ import { contractSection } from './contracts'
 import { priceRate } from './pricing'
 
 // PORT-006: the language this customer's mail and pages use; options are the complete translation files.
+const taxFields = (c?: Record<string, any>) => h`${select('Tax country', 'tax_country', COUNTRY_OPTIONS, c?.tax_country ?? '', { blank: 'Not recorded', required: false, hint: 'Where the customer is registered for tax. With a VAT number in another EU member state, an EU VAT business that opted in reverse-charges its invoices.' })}${field('VAT or tax number', 'tax_number', { value: c?.tax_number ?? '', required: false, hint: 'As the customer gave it, for example DE123456789. Nectar does not validate it.' })}`
 const languageSelect = (selected: string) => select('Customer language', 'language', languages(), selected, { hint: 'Renewal, return-offer, reminder, certificate and correction messages Nectar writes. Text you write yourself is sent as written.' })
 const languageName = (tag: string) => languages().find(l => l.value === tag)?.label ?? `${tag} (translation file removed; English is used)`
 const taxDestinationSelect = (state: string | null) => select('Confirmed tax destination state', 'tax_destination_state',
@@ -64,7 +66,7 @@ export async function customersPage(env: Bindings, actor: Actor, url: URL) {
     ${field('Customer ID', 'external_id', { hint: 'The id your CRM or previous biller uses; usage files refer to customers by it.' })}${field('Name', 'name')}
     ${categoryLabel ? field(categoryLabel, CUSTOMER_CATEGORY_KEY, { required: false }) : ''}
     ${select('Billing currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),defaultCurrency)}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
-    ${taxDestinationSelect(null)}${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
+    ${taxDestinationSelect(null)}${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${taxFields()}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
   const categoryCell = (value: string | undefined) => value
     ? h`<a href="/app/customers?${new URLSearchParams({ metadata_key: CUSTOMER_CATEGORY_KEY, metadata_value: value })}">${value}</a>`
     : '—'
@@ -102,7 +104,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
       ${categoryLabel ? h`<div><dt>${categoryLabel}</dt><dd>${c.metadata[CUSTOMER_CATEGORY_KEY] || '—'}</dd></div>` : ''}
       ${invoices?h`<div><dt>${hasHistory?'Nectar invoiced':'Invoiced'}</dt><dd>${cents(ledger.invoicedCents)}</dd></div><div><dt>${hasHistory?'Nectar credited':'Credited'}</dt><dd>${cents(ledger.creditedCents)}</dd></div><div><dt>${hasHistory?'Paid on Nectar invoices':'Paid'}</dt><dd>${cents(ledger.paidCents)}</dd></div>
       <div><dt>${hasHistory?'Owed on Nectar invoices':'Owed now'}</dt><dd>${cents(ledger.balanceCents)}</dd></div>${payments?h`<div><dt>Unallocated payments</dt><dd>${cents(ledger.unallocatedCents)}</dd></div>`:''}`:''}
-      <div><dt>Tax</dt><dd>${c.tax_exempt ? `Exempt (${c.tax_exempt_ref})` : 'Taxable'}</dd></div><div><dt>Confirmed tax destination</dt><dd>${c.tax_destination_state ?? 'Unknown'}</dd></div><div><dt>Customer language</dt><dd>${languageName(c.language)}</dd></div></dl>
+      <div><dt>Tax</dt><dd>${c.tax_exempt ? `Exempt (${c.tax_exempt_ref})` : 'Taxable'}${c.tax_number ? h`<span class="sub">${countryName(c.tax_country)} · ${c.tax_number}</span>` : ''}</dd></div><div><dt>Confirmed tax destination</dt><dd>${c.tax_destination_state ?? 'Unknown'}</dd></div><div><dt>Customer language</dt><dd>${languageName(c.language)}</dd></div></dl>
       ${details({ 'Internal id': c.id, Source: c.origin, 'Provider reference': c.provider_ref ?? '—', Revision: c.revision })}</section>
     <section class="card" aria-labelledby="subs"><h2 id="subs">Subscriptions</h2>${table(['Subscription', 'Started', 'Billing day$', 'Status'], c.subscriptions.map((s: any) => [canRead(actor, 'subscriptions') ? h`<a href="/app/subscriptions/${s.id}">${s.external_id || `Subscription from ${formatDate(s.start_date)}`}</a>` : (s.external_id || `Subscription from ${formatDate(s.start_date)}`), formatDate(s.start_date), s.anchor_day, tag(subscriptionState(s, today))]), { empty: 'No subscriptions yet.' })}</section>
     ${c.upcoming ? h`<section class="card" aria-labelledby="customer-upcoming"><h2 id="customer-upcoming">Upcoming invoices</h2>
@@ -134,7 +136,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
       ${c.incumbentHistory.records.map((r:any)=>h`<article id="history-${r.id}"><h3>${r.kind.replaceAll('-',' ')} · ${r.provider_ref}</h3><p>${r.provider} · ${formatDate(r.occurred_on)} · ${r.status}${r.amount_cents===null?'':h` · ${cents(r.amount_cents)}`}</p>${r.timeline?details(r.timeline,'Subscription timeline'):''}</article>`)}
     </section>` : ''}
     ${importedCollectionsSection(c,actor)}
-    ${can(actor, 'records') ? h`<section class="card" aria-labelledby="edit"><h2 id="edit">Edit details</h2>${form('customer.update', `/app/customers/${c.id}`, h`${hidden('customer', c.id)}${hidden('revision', c.revision)}${field('Name', 'name', { value: c.name })}${field('Billing email', 'billing_email', { type: 'email', value: c.billing_email })}${field('Billing address', 'address', { value: c.address, required: false })}${taxDestinationSelect(c.tax_destination_state)}${check('Tax exempt', 'tax_exempt', { checked: !!c.tax_exempt })}${field('Exemption certificate reference', 'tax_exempt_ref', { value: c.tax_exempt_ref, required: false })}${languageSelect(c.language)}${customerInvoiceForm(c)}`, 'Save details', { layout: 'columns', secondary: true })}</section>` : ''}`, { current: '/app/customers', url })
+    ${can(actor, 'records') ? h`<section class="card" aria-labelledby="edit"><h2 id="edit">Edit details</h2>${form('customer.update', `/app/customers/${c.id}`, h`${hidden('customer', c.id)}${hidden('revision', c.revision)}${field('Name', 'name', { value: c.name })}${field('Billing email', 'billing_email', { type: 'email', value: c.billing_email })}${field('Billing address', 'address', { value: c.address, required: false })}${taxDestinationSelect(c.tax_destination_state)}${check('Tax exempt', 'tax_exempt', { checked: !!c.tax_exempt })}${field('Exemption certificate reference', 'tax_exempt_ref', { value: c.tax_exempt_ref, required: false })}${taxFields(c)}${languageSelect(c.language)}${customerInvoiceForm(c)}`, 'Save details', { layout: 'columns', secondary: true })}</section>` : ''}`, { current: '/app/customers', url })
 }
 
 const previewTable = (lines: any[]): Html => table(['Charge', 'From', 'To', 'Amount$'], lines.map(line => [line.description, formatDate(line.periodStart), formatDate(line.periodEnd ? addDays(line.periodEnd, -1) : null), cents(line.amountCents)]), { empty: 'No fixed or seat charges.' })

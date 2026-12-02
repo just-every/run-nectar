@@ -7,7 +7,8 @@ import type { Bindings } from '../../auth.server'
 import { agentKeys, customRoles, members, memberSignInStates } from '../access'
 import { LATEST_VERSION, VERSIONS } from '../api-versions'
 import { canRead, CUSTOM_CAPABILITIES, ROLE_LABELS, ROLE_NAMES, SCOPES, can, type Actor, type Capability } from '../actor'
-import { ADDRESS_COUNTRIES, US_STATES, business, taxReady } from '../business'
+import { business, taxReady, type Business } from '../business'
+import { COUNTRY_OPTIONS, EU_VAT_COUNTRIES, US_STATES, countryName } from '../regions'
 import { BILLING_CURRENCIES } from '../currency'
 import { all, one, parseJson } from '../core'
 import { money } from '../decimal'
@@ -64,19 +65,20 @@ export async function morePage(env: Bindings, actor: Actor, url: URL) {
 }
 
 const ZONES = ['UTC', ...Intl.supportedValuesOf('timeZone')]
+const TAX_PROFILES = [{ value: 'no_tax', label: 'No tax applies' }, { value: 'flat_rate', label: 'US sales tax (one rate you declare)' }, { value: 'gst', label: 'GST (one rate you declare)' }, { value: 'vat', label: 'VAT (one rate you declare)' }]
+const taxProfile = (b: Business) => b.tax_mode !== 'flat_rate' ? b.tax_mode : b.tax_label === 'VAT' ? 'vat' : b.tax_label === 'GST' || b.tax_jurisdiction === 'AU' ? 'gst' : 'flat_rate'
+const taxPlace = (b: Business) => b.tax_country === 'US' || (!b.tax_country && b.tax_jurisdiction !== 'AU') ? `United States · ${b.tax_jurisdiction}` : countryName(b.tax_country || b.tax_jurisdiction)
 
 export async function settingsPage(env: Bindings, actor: Actor, url: URL) {
   const b = await business(env)
   const owner = actor.role === 'owner'
   const zones = b && !ZONES.includes(b.timezone) ? [...ZONES, b.timezone] : ZONES
-  const taxJurisdictions = [{ value: 'AU', label: 'Australia' }, ...US_STATES.map(value => ({ value, label: `United States · ${value}` }))]
-  const taxProfile = b?.tax_mode === 'flat_rate' && b.tax_jurisdiction === 'AU' ? 'gst' : b?.tax_mode
   const identity = owner
     ? form('business.configure', '/app/settings', h`${b ? hidden('revision', b.revision) : ''}
       ${field('Legal name', 'legal_name', { value: b?.legal_name ?? '' })}
       ${field('Billing address', 'address', { value: b?.address ?? '', required: false })}
-      ${select('Billing address country', 'address_country', Object.entries(ADDRESS_COUNTRIES).map(([value, label]) => ({ value, label })), b?.address_country, { blank: 'Use the full billing address', required: !!b?.address_country })}
-      ${field('Billing address state or region', 'address_region', { value: b?.address_region ?? '', required: !!b?.address_country, hint: 'Required when you choose a country, for example QLD or CA.' })}
+      ${select('Billing address country', 'address_country', COUNTRY_OPTIONS, b?.address_country, { blank: 'Use the full billing address', required: !!b?.address_country })}
+      ${field('Billing address state or region', 'address_region', { value: b?.address_region ?? '', required: false, hint: 'The state code in Australia or the United States (QLD, CA). Elsewhere optional, in your own words (County Cork).' })}
       ${select('Workspace currency', 'currency', BILLING_CURRENCIES.map(value => ({ value, label: value })), b?.currency, { blank: 'Choose a currency', hint: 'The default for new customers and prices. Existing records keep their currency.' })}
       ${field('Billing email (shown on invoices)', 'billing_email', { type: 'email', value: b?.billing_email ?? '', required: false })}
       ${select('Billing timezone', 'timezone', zones.map(zone => ({ value: zone, label: zone })), b?.timezone, { blank: 'Choose a timezone', hint: 'Billing periods start and end at midnight in this timezone. It cannot change once an invoice is issued.' })}
@@ -87,13 +89,17 @@ export async function settingsPage(env: Bindings, actor: Actor, url: URL) {
       ${invoiceBrandingForm(b?.invoice_branding_json)}`, b ? 'Save business details' : 'Save and continue', { layout: 'columns', multipart: true })
     : h`<p>Only the owner changes the business details.</p>`
   const tax = b ? h`<section class="card" aria-labelledby="tax"><div class="card-head"><h2 id="tax">Tax policy</h2>${b.tax_mode !== 'undeclared' ? tag(taxReady(b) ? 'Reviewed' : 'Not reviewed') : ''}</div>
-    <p class="declared">Declared: ${b.tax_mode === 'undeclared' ? tag('Not declared') : h`<strong>${b.tax_mode === 'no_tax' ? 'No tax applies' : `${taxProfile === 'gst' ? 'GST' : 'Flat rate'} ${b.tax_rate}%`} · ${taxJurisdictions.find(option => option.value === b.tax_jurisdiction)?.label ?? b.tax_jurisdiction}</strong>`}</p>
+    <p class="declared">Declared: ${b.tax_mode === 'undeclared' ? tag('Not declared') : h`<strong>${b.tax_mode === 'no_tax' ? 'No tax applies' : `${TAX_PROFILES.find(option => option.value === taxProfile(b))!.label.replace(/ \(.*/, '')} ${b.tax_rate}%`} · ${taxPlace(b)}</strong>`}</p>
+    ${b.tax_registration ? h`<p>Registration number on invoices: ${b.tax_registration}</p>` : ''}
+    ${b.tax_reverse_charge ? h`<p>EU reverse charge: invoices to a business customer in another EU member state with a VAT number carry no VAT and say the customer accounts for it.</p>` : ''}
     ${b.tax_note ? h`<p class="hint">${b.tax_note}</p>` : ''}
-    <p class="hint">Nectar adds the declared rate to taxable lines. The owner supplies the rate and basis and reviews the policy before issuing invoices or after a change.</p>
-    <p class="hint">AUD supports invoices, credits and manually recorded payments. In-app payment collection, automated tax determination and tax filing are unavailable for this setup.</p>
-    ${owner ? h`${form('tax.declare', '/app/settings', h`${select('Tax jurisdiction', 'tax_jurisdiction', taxJurisdictions, b.tax_jurisdiction, { blank: 'Choose a jurisdiction' })}
-      ${select('Tax profile', 'tax_mode', [{ value: 'no_tax', label: 'No tax applies' }, { value: 'flat_rate', label: 'US sales tax (one flat rate)' }, { value: 'gst', label: 'Australian GST (one flat rate)' }], taxProfile, { blank: 'Choose a profile' })}
+    <p class="hint">Nectar adds the one rate you declare to taxable, tax-exclusive lines, and the owner reviews the policy before issuing invoices or after a change. It does not determine which tax applies, validate VAT numbers or file returns: have your accountant confirm the declaration. AUD and NZD invoices take manually recorded payments only.</p>
+    ${owner ? h`${form('tax.declare', '/app/settings', h`${select('Tax country', 'tax_country', COUNTRY_OPTIONS, b.tax_country, { blank: 'Choose a country' })}
+      ${select('US state (United States only)', 'tax_jurisdiction', US_STATES.map(value => ({ value, label: value })), b.tax_country === 'US' ? b.tax_jurisdiction : '', { blank: 'Not in the United States', required: false })}
+      ${select('Tax profile', 'tax_mode', TAX_PROFILES, b.tax_mode === 'undeclared' ? '' : taxProfile(b), { blank: 'Choose a profile' })}
       ${field('Rate (%) for a taxable profile', 'tax_rate', { value: b.tax_mode === 'flat_rate' ? b.tax_rate : '', required: false })}
+      ${field('Your VAT or GST registration number', 'tax_registration', { value: b.tax_registration, required: false, hint: 'Shown on every invoice. Required for EU reverse charge.' })}
+      ${check(`Reverse-charge VAT to business customers in another EU member state (${EU_VAT_COUNTRIES.length} member states) who give a VAT number`, 'tax_reverse_charge', { checked: !!b.tax_reverse_charge })}
       ${field('Basis for this declaration', 'tax_note', { value: b.tax_note, hint: 'For example: who advised it and when.' })}`, 'Prepare tax policy', { layout: 'columns' })}
       ${b.tax_mode !== 'undeclared' && !taxReady(b) ? form('tax.review', '/app/settings', hidden('revision', b.revision), 'I have reviewed this tax policy') : ''}` : ''}
     ${b.tax_reviewed_at ? details({ 'Reviewed by': personName(actor, b.tax_reviewed_by), 'Reviewed at': when(b.tax_reviewed_at, b.timezone) }) : ''}</section>` : ''

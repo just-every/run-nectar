@@ -10,7 +10,8 @@ import { languageInput } from './locale'
 import { invoiceSettingsInput } from './invoice-content'
 import { customerEvidenceMatches } from './customer-search'
 import { billingCurrency } from './currency'
-import { business, US_STATES } from './business'
+import { business } from './business'
+import { US_STATES, countryCode, taxNumber } from './regions'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const EXTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/
@@ -67,13 +68,14 @@ export async function createCustomer(env: Bindings, actor: Actor, input: Input) 
   const exempt = input.flag('tax_exempt')
   const exemptRef = input.text('tax_exempt_ref', { max: 120, optional: true })
   insist(!exempt || exemptRef, 'exemption_reference_required')
+  const { taxCountry, taxId } = customerTaxInput(input)
   const language = languageInput(input.text('language', { max: 35, optional: true }))
   insist(!await one(env, 'SELECT 1 FROM nc_customers WHERE external_id = ?', externalId), 'external_id_in_use', 409)
   const settings = invoiceSettingsInput(input)
   const currency = billingCurrency(input.text('currency', { max: 3, optional: true }), (await business(env))?.currency)
   const id = newId()
-  const statements = [stmt(env, "INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, language, currency, invoice_settings_json, tax_destination_state, origin, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?)",
-    id, externalId, name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', language, currency, settings, taxDestinationState(input), newId(), now(), now())]
+  const statements = [stmt(env, "INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, tax_country, tax_number, language, currency, invoice_settings_json, tax_destination_state, origin, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?)",
+    id, externalId, name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', taxCountry, taxId, language, currency, settings, taxDestinationState(input), newId(), now(), now())]
   const events: Audit[] = [{ actor: actorLabel(actor), action: 'customer.create', subject: id, detail: { externalId, name, language, currency } }]
   const category = input.text('customer_category', { max: 120, optional: true })
   if (category) {
@@ -89,6 +91,15 @@ export async function createCustomer(env: Bindings, actor: Actor, input: Input) 
   return { id, external_id: externalId }
 }
 
+/** The customer's tax country and VAT or tax number, as the owner records them. Omitted on an update keeps them. */
+function customerTaxInput(input: Input, current?: Row) {
+  const countryText = input.text('tax_country', { max: 2, optional: true, fallback: current?.tax_country ?? '' })
+  const taxCountry = countryText ? countryCode(countryText, 'invalid_customer_tax_country') : ''
+  const taxId = taxNumber(input.text('tax_number', { max: 60, optional: true, fallback: current?.tax_number ?? '' }))
+  insist(!taxId || taxCountry, 'customer_tax_country_required')
+  return { taxCountry, taxId }
+}
+
 export async function updateCustomer(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'records')
   const customer = await requireCustomer(env, input.text('customer', { max: 100 }))
@@ -100,6 +111,7 @@ export async function updateCustomer(env: Bindings, actor: Actor, input: Input) 
   const exempt = input.flag('tax_exempt')
   const exemptRef = input.text('tax_exempt_ref', { max: 120, optional: true })
   insist(!exempt || exemptRef, 'exemption_reference_required')
+  const { taxCountry, taxId } = customerTaxInput(input, customer)
   // Omitted on an update keeps the customer's current language.
   const language = languageInput(input.text('language', { max: 35, optional: true }) || customer.language)
   const settings = invoiceSettingsInput(input, customer.invoice_settings_json)
@@ -107,8 +119,8 @@ export async function updateCustomer(env: Bindings, actor: Actor, input: Input) 
   insist(currency === customer.currency || !await one(env, 'SELECT 1 WHERE EXISTS(SELECT 1 FROM nc_subscriptions WHERE customer_id=?) OR EXISTS(SELECT 1 FROM nc_invoices WHERE customer_id=?) OR EXISTS(SELECT 1 FROM nc_payments WHERE customer_id=?) OR EXISTS(SELECT 1 FROM nc_charges WHERE customer_id=?) OR EXISTS(SELECT 1 FROM nc_balance_requests WHERE customer_id=?) OR EXISTS(SELECT 1 FROM nc_balance_entries WHERE customer_id=?)', customer.id, customer.id, customer.id, customer.id, customer.id, customer.id), 'customer_currency_fixed', 409)
   await commit(env, [
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND revision = ?)', customer.id, customer.revision),
-    stmt(env, "UPDATE nc_customers SET name = ?, billing_email = ?, address = ?, tax_exempt = ?, tax_exempt_ref = ?, language = ?, currency = ?, invoice_settings_json = ?, tax_destination_state = ?, revision = ?, updated_at = ? WHERE id = ?", name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', language, currency, settings, taxDestinationState(input, customer.tax_destination_state), newId(), now(), customer.id),
-  ], { actor: actorLabel(actor), action: 'customer.update', subject: customer.id, detail: { name, email, exempt, language, currency } })
+    stmt(env, "UPDATE nc_customers SET name = ?, billing_email = ?, address = ?, tax_exempt = ?, tax_exempt_ref = ?, tax_country = ?, tax_number = ?, language = ?, currency = ?, invoice_settings_json = ?, tax_destination_state = ?, revision = ?, updated_at = ? WHERE id = ?", name, email, address, exempt ? 1 : 0, exempt ? exemptRef : '', taxCountry, taxId, language, currency, settings, taxDestinationState(input, customer.tax_destination_state), newId(), now(), customer.id),
+  ], { actor: actorLabel(actor), action: 'customer.update', subject: customer.id, detail: { name, email, exempt, taxCountry, taxId, language, currency } })
   return { id: customer.id }
 }
 
