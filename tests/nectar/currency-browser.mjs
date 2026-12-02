@@ -5,9 +5,14 @@ import {chromium} from '@playwright/test'
 import {harness} from './harness.mjs'
 import {currencyFlow,harnessOptions} from './currency.mjs'
 import {irishSetup} from './regional-ie.mjs'
-const regional = process.argv.includes('--regional-setup'), ireland = regional && process.argv.includes('ie')
-const directory=process.env.NECTAR_EVIDENCE_DIR??(ireland ? '.evidence/regional-ie' : regional ? '.evidence/regional-setup' : '.evidence/currency')
+// --regional-setup: a fresh Australian installation, then a fresh Irish one (regional-ie.mjs), each from an empty business.
+const regional = process.argv.includes('--regional-setup')
+const directory=process.env.NECTAR_EVIDENCE_DIR??(regional ? '.evidence/regional-setup' : '.evidence/currency')
 await mkdir(directory,{recursive:true})
+if (regional) { await run('au'); await run('ie') } else await run('currency')
+
+async function run(flow) {
+const ireland = flow === 'ie'
 const h=await harness({assets:true,...harnessOptions()}),captures=[]
 let browser
 try{
@@ -71,8 +76,9 @@ try{
       }
     },
   })
-  await writeFile(`${directory}/screens.json`,JSON.stringify({journey:ireland?'Irish setup: EUR, reviewed VAT, reverse charge and payment':regional?'Regional setup and first invoice':'CAT-008 current currency doors',captures},null,2))
+  await writeFile(`${directory}/${ireland ? 'screens-ie' : 'screens'}.json`,JSON.stringify({journey:ireland?'Irish setup: EUR, reviewed VAT, reverse charge and payment':regional?'Regional setup and first invoice':'CAT-008 current currency doors',captures},null,2))
 }finally{await browser?.close();await h.close()}
+}
 
 async function regionalSetup(h, owner, page, capture, submit) {
   const form = action => page.locator(`form[action="/app/do/${action}"]`)

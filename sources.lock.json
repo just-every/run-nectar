@@ -6893,7 +6893,7 @@
       "executable": false
     },
     "tests/nectar/currency-browser.mjs": {
-      "sha256": "291282895498ef8e76fbc1655917e560958df38bbf48d6ef8ab1ab81d3becf2e",
+      "sha256": "da2c60d24e170aa4451c25c369d916d3b62bc5b9e47ded7ccf6e3628abcfc7de",
       "executable": false
     },
     "tests/nectar/currency-sandbox.mjs": {
@@ -7729,7 +7729,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "b81c82b1182638874391b18e77137a74368f7b6fe5d99994af4f929527e561da",
+      "sha256": "5814967028516d9caf4c412c4902999b26c7c6742274556033700bfb3b6ae363",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
