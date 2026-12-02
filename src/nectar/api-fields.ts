@@ -404,7 +404,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "tax_destination_state": "text",
     "tax_exempt": "flag",
     "tax_exempt_ref": "text",
-    "tax_id": "text"
+    "tax_number": "text"
   },
   "customer.entity": {
     "confirm": "flag",
@@ -436,7 +436,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "tax_destination_state": "text",
     "tax_exempt": "flag",
     "tax_exempt_ref": "text",
-    "tax_id": "text"
+    "tax_number": "text"
   },
   "dunning.end": {
     "action": "text",

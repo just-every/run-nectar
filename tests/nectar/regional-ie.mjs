@@ -55,7 +55,7 @@ export async function irishSetup(h, owner, page, capture, submit) {
     await control(create, 'name').fill(name)
     await control(create, 'billing_email').fill(email)
     await control(create, 'tax_country').selectOption(country)
-    if (number) await control(create, 'tax_id').fill(number)
+    if (number) await control(create, 'tax_number').fill(number)
     await submit(form(create))
     return new URL(page.url()).pathname.split('/').at(-1)
   }

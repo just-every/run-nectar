@@ -9,6 +9,7 @@ import { customerLineFacts } from './customer-invoice'
 import { today } from './dates'
 import { INVOICE_LINK_LIFETIME } from './invoice-delivery'
 import { invoicePdf } from './invoice-pdf'
+import { customerTaxLines } from './invoice-tax-facts'
 import { customerText } from './locale'
 import { portalData } from './portal-data'
 import { portalHeaders, portalPage, portalStyle } from './portal-page'
@@ -60,7 +61,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
       <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd>
       <dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd>
       <dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd>
-      <dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>
+      <dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>${customerTaxLines(data.tax,L.t).map(line=>h`<p>${line}</p>`)}
       ${row.transferInstructions ? h`<section><h2>${L.t('transfer.heading')}</h2><p>${L.t('transfer.testMode')}</p>
         <dl>${transferInstructionFacts(row.transferInstructions, L).map(([label, value]) => h`<dt>${label}</dt><dd>${value}</dd>`)}</dl></section>` : ''}
       <h2>${L.t('portal.lines')}</h2><ul>${data.lines?.map(line => h`<li>${line.description} · ${L.money(line.amount_cents)}

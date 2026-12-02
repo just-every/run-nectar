@@ -40,7 +40,7 @@ export async function pricesById(env: Bindings, ids: string[]): Promise<Record<s
 }
 
 export async function ratingInputs(env: Bindings, business: Business, subscriptionId: string, period: { start: string; end: string }, replaceItems?: ItemIn[], billing?: BillingWindow): Promise<RatingInput> {
-  const sub = await one(env, 'SELECT s.*, c.tax_exempt, c.tax_exempt_ref, c.tax_country, c.tax_id FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE s.id = ?', subscriptionId)
+  const sub = await one(env, 'SELECT s.*, c.tax_exempt, c.tax_exempt_ref, c.tax_country, c.tax_number FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE s.id = ?', subscriptionId)
   insist(sub, 'subscription_not_found', 404)
   const rows = await all(env, `SELECT i.id,i.price_id,i.quantity,i.effective_from,i.effective_to,
     COALESCE(c.item_id,p.item_id) AS predecessor FROM nc_items i

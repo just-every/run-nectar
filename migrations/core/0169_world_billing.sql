@@ -93,13 +93,14 @@ ALTER TABLE nc_business ADD COLUMN tax_country TEXT NOT NULL DEFAULT '' CHECK (t
 ALTER TABLE nc_business ADD COLUMN tax_label TEXT NOT NULL DEFAULT '' CHECK (tax_label IN ('', 'VAT', 'GST', 'Sales tax'));
 ALTER TABLE nc_business ADD COLUMN tax_registration TEXT NOT NULL DEFAULT '' CHECK (length(tax_registration) <= 40);
 ALTER TABLE nc_business ADD COLUMN tax_reverse_charge INTEGER NOT NULL DEFAULT 0 CHECK (tax_reverse_charge IN (0, 1));
-UPDATE nc_business SET tax_country = CASE WHEN tax_jurisdiction = 'AU' THEN 'AU' ELSE 'US' END,
-  tax_label = CASE WHEN tax_mode <> 'flat_rate' THEN '' WHEN tax_jurisdiction = 'AU' THEN 'GST' ELSE 'Sales tax' END
+UPDATE nc_business SET tax_country = CASE WHEN tax_jurisdiction = 'AU' THEN 'AU' ELSE 'US' END
+  WHERE tax_jurisdiction <> '';
+UPDATE nc_business SET tax_label = CASE WHEN tax_mode <> 'flat_rate' THEN '' WHEN tax_jurisdiction = 'AU' THEN 'GST' ELSE 'Sales tax' END
   WHERE tax_jurisdiction <> '';
 
 -- A customer's tax country and VAT or tax number decide reverse charge; both are the owner's record, never looked up.
 ALTER TABLE nc_customers ADD COLUMN tax_country TEXT NOT NULL DEFAULT '' CHECK (tax_country = '' OR (length(tax_country) = 2 AND tax_country GLOB '[A-Z][A-Z]'));
-ALTER TABLE nc_customers ADD COLUMN tax_id TEXT NOT NULL DEFAULT '' CHECK (length(tax_id) <= 40);
+ALTER TABLE nc_customers ADD COLUMN tax_number TEXT NOT NULL DEFAULT '' CHECK (length(tax_number) <= 40);
 
 -- Restore the suspended guards with their definitions as of 0168.
 CREATE TRIGGER nc_prices_immutable BEFORE UPDATE OF id, product_id, version, kind, unit_amount, meter_id, billing_interval, taxable, origin, created_by, created_at ON nc_prices  WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) BEGIN SELECT RAISE(ABORT, 'nectar_immutable'); END;

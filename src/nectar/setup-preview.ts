@@ -85,7 +85,7 @@ export async function setupPreview(env: Bindings, business: Business, plan: Row,
     if (!plan.subscription.create) input = await ratingInputs(env, business, plan.subscription.id, period, items, billing)
     else {
       const certificate = plan.customer.create ? null : await certificateBasis(env, plan.customer.id, business, period)
-      const taxCustomer = plan.customer.create ? {} : await one<TaxCustomer>(env, 'SELECT tax_country,tax_id FROM nc_customers WHERE id=?', plan.customer.id) ?? {}
+      const taxCustomer = plan.customer.create ? {} : await one<TaxCustomer>(env, 'SELECT tax_country,tax_number FROM nc_customers WHERE id=?', plan.customer.id) ?? {}
       input = { version, timezone: business.timezone, tax: { ...declaredTax(business, taxCustomer), exempt: certificate?.exempt ?? plan.customer.taxExempt, exemptRef: certificate?.exemptRef ?? plan.customer.taxExemptRef, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }, subscription: { id: plan.subscription.id, anchorDay: plan.subscription.anchorDay, startDate: plan.subscription.startDate, trialEnd: plan.subscription.trialEnd, endDate: plan.subscription.evergreen ? null : plan.subscription.endDate, billFrom: null, ...(billingWindows ? { billingAnchorDate: plan.subscription.billingAnchorDate, contractEndDate: plan.subscription.evergreen ? null : plan.subscription.contractEndDate } : {}) }, period, items, prices, amendments: [], events: recorded.filter(e => e.occurredAt < zonedStart(period.end, business.timezone)), contracts: priorContracts }
     }
     const metricSources = new Set(Object.values({ ...input.prices, ...prices }).flatMap(p => p.metric ? [p.metric.sourceId] : []))
