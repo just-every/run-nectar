@@ -3183,7 +3183,16 @@
       },
       "originFiles": [
         "foundation/template/src/mail.server.d.mts"
-      ]
+      ],
+      "adapted": {
+        "src/mail.server.d.mts": "f96363bf919ea3e7ed1837daba6894810a50e4a6"
+      },
+      "acknowledged": {
+        "src/mail.server.d.mts": {
+          "sha256": "aad4aa0ff51b5e8849f79ce50d9e9d9e2911bbba41d305b19c89aa5e51940c2a",
+          "mode": "100644"
+        }
+      }
     },
     {
       "path": "src/modules/agent-door",

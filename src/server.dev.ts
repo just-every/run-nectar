@@ -5,6 +5,7 @@ import worker from './server'
 import { withDevIdentity } from './modules/operator-auth/dev/index.mjs'
 import { authConfig, runtimeBindings, type Bindings } from './auth.server'
 import { devPersonas } from './dev-personas'
+import { publicDevExchange } from './dev-exchange.mjs'
 import { withDevAi } from './modules/ai/dev/index.mjs'
 import { fontDocumentResponse } from './base/font-response'
 import { fontLinks } from './base/font-head'
@@ -18,7 +19,8 @@ const look = fontLinks.find(link => link.rel === 'stylesheet')!.href
 export default {
   ...dev,
   async fetch(request, env, execution) {
-    const response = await dev.fetch!(request, env, execution)
+    const bindings = runtimeBindings(env)
+    const response = await publicDevExchange(request, bindings, authConfig(bindings).branding) ?? await dev.fetch!(request, env, execution)
     if (!['/signin', '/__dev/key'].includes(new URL(request.url).pathname) || (await response.clone().text()).includes(look)) return response
     return (await fontDocumentResponse(response))!
   },

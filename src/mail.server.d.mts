@@ -6,3 +6,4 @@ interface OperatorMailMessage extends MailMessage {
   attachments?: { filename: string; contentType: string; content: Uint8Array }[]
 }
 export function operatorMail(env: Bindings): { send(message: OperatorMailMessage): ReturnType<MailSender['send']> } | undefined
+export function signInMail(sender: MailSender | undefined): MailSender | undefined
