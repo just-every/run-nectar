@@ -72,7 +72,7 @@ export async function ratingInputs(env: Bindings, business: Business, subscripti
   events.sort((a,b)=>a.occurredAt-b.occurredAt||a.eventId.localeCompare(b.eventId))
   const contracts=await contractBasis(env,sub.id)
   const hasContracts=contracts.commitments.length>0||contracts.included.length>0||!billing&&(await all(env,"SELECT 1 FROM nc_contracts WHERE subscription_id=? AND status='approved' LIMIT 1",sub.id)).length>0
-  const certificate = await certificateBasis(env, sub.customer_id, business.tax_jurisdiction, period)
+  const certificate = await certificateBasis(env, sub.customer_id, business, period)
   const intervals = lifecycleIntervals(await lifecycleHistory(env, sub.id))
   const billableEvents = activeSegments(period.start,period.end,intervals).length ? events : events.filter(e=>blockedAt(localDate(e.occurredAt,business.timezone),intervals).length > 0)
   const creditGovernance = intervals.length ? await creditPolicy(env) : null
