@@ -10,6 +10,7 @@ export interface Preview {
   source: MoveSource
   fingerprint: string
   counts: Json
+  receipt?: { file: string; input: number; carried: number; notCarried: number }[]
   create: Record<string, number>
   mapped?: { location: string; targets: string[]; existing: boolean }[]
   rejected: { location: string; reason: string }[]

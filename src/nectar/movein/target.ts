@@ -126,15 +126,15 @@ const customer: Kind = {
 const product: Kind = {
   async read(db, id) {
     const row = await db.prepare("SELECT * FROM nc_products WHERE id = ? AND origin = 'import'").bind(id).first<any>()
-    return row ? { revision: row.revision, value: withDependents({ code: row.code, name: row.name, description: row.description, providerRef: row.provider_ref }, await dependents(db, PRODUCT_DEPENDENTS, id)) } : undefined
+    return row ? { revision: row.revision, value: withDependents({ code: row.code, name: row.name, description: row.description, providerRef: row.provider_ref, ...(row.status === 'active' ? {} : { status: row.status }) }, await dependents(db, PRODUCT_DEPENDENTS, id)) } : undefined
   },
   matches(value, id, revision) {
-    const main = eq([['code', value.code], ['name', value.name], ['description', value.description], ['provider_ref', value.providerRef], ['status', 'active'], ['revision', revision]])
+    const main = eq([['code', value.code], ['name', value.name], ['description', value.description], ['provider_ref', value.providerRef], ['status', value.status ?? 'active'], ['revision', revision]])
     const free = noDependents(PRODUCT_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_products WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
   absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_products WHERE id = ?)', id),
-  write: (value, id, revision) => [sql("INSERT INTO nc_products (id, code, name, description, origin, provider_ref, revision, created_at) VALUES (?, ?, ?, ?, 'import', ?, ?, ?)", id, value.code, value.name, value.description, value.providerRef, revision, at())],
+  write: (value, id, revision) => [sql("INSERT INTO nc_products (id, code, name, description, status, origin, provider_ref, revision, created_at) VALUES (?, ?, ?, ?, ?, 'import', ?, ?, ?)", id, value.code, value.name, value.description, value.status ?? 'active', value.providerRef, revision, at())],
   remove: id => [sql("DELETE FROM nc_products WHERE id = ? AND origin = 'import'", id)],
   ids: db => idsOf(db, 'nc_products'),
   count: "(SELECT COUNT(*) FROM nc_products WHERE origin = 'import')",
@@ -160,16 +160,16 @@ const meter: Kind = {
 const price: Kind = {
   async read(db, id) {
     const row = await db.prepare("SELECT * FROM nc_prices WHERE id = ? AND origin = 'import'").bind(id).first<any>()
-    return row ? { revision: row.revision, value: withDependents({ productId: row.product_id, version: row.version, kind: row.kind, unitAmount: row.unit_amount, meterId: row.meter_id, taxable: row.taxable, nickname: row.nickname, providerRef: row.provider_ref, ...sourceSnapshot(row) }, await dependents(db, PRICE_DEPENDENTS, id)) } : undefined
+    return row ? { revision: row.revision, value: withDependents({ productId: row.product_id, version: row.version, kind: row.kind, unitAmount: row.unit_amount, meterId: row.meter_id, taxable: row.taxable, nickname: row.nickname, providerRef: row.provider_ref, ...sourceSnapshot(row), ...(row.status === 'active' ? {} : { status: row.status }) }, await dependents(db, PRICE_DEPENDENTS, id)) } : undefined
   },
   matches(value, id, revision) {
-    const main = eq([['product_id', value.productId], ['version', value.version], ['kind', value.kind], ['unit_amount', value.unitAmount], ['meter_id', value.meterId], ['taxable', value.taxable], ['nickname', value.nickname], ['provider_ref', value.providerRef], ['created_by', importedBy(value)], ['status', 'active'], ['revision', revision]])
+    const main = eq([['product_id', value.productId], ['version', value.version], ['kind', value.kind], ['unit_amount', value.unitAmount], ['meter_id', value.meterId], ['taxable', value.taxable], ['nickname', value.nickname], ['provider_ref', value.providerRef], ['created_by', importedBy(value)], ['status', value.status ?? 'active'], ['revision', revision]])
     const free = noDependents(PRICE_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_prices WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
   absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_prices WHERE id = ?)', id),
-  write: (value, id, revision) => [sql("INSERT INTO nc_prices (id, product_id, version, kind, unit_amount, meter_id, taxable, nickname, origin, provider_ref, revision, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?)",
-    id, value.productId, value.version, value.kind, value.unitAmount, value.meterId, value.taxable, value.nickname, value.providerRef, revision, importedBy(value), at())],
+  write: (value, id, revision) => [sql("INSERT INTO nc_prices (id, product_id, version, kind, unit_amount, meter_id, taxable, nickname, status, origin, provider_ref, revision, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?)",
+    id, value.productId, value.version, value.kind, value.unitAmount, value.meterId, value.taxable, value.nickname, value.status ?? 'active', value.providerRef, revision, importedBy(value), at())],
   remove: id => [sql("DELETE FROM nc_prices WHERE id = ? AND origin = 'import'", id)],
   ids: db => idsOf(db, 'nc_prices'),
   count: "(SELECT COUNT(*) FROM nc_prices WHERE origin = 'import')",

@@ -21,7 +21,10 @@ journal. If an apply stops midway, the operator who started it can continue
 from the journal. Keep the catalog, subscriptions, invoice history, and payment
 methods in Chargebee while you arrange their cutover. [Chargebee export guide](https://www.chargebee.com/docs/billing/2.0/data-operations/bulk-operations#export-data)
 
-For a Chargebee capture, follow the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
+For billing records, the Chargebee API capture door previews the counts for
+each file and gives a reason for every skipped row. It keeps subscriptions
+in shadow and shows imported invoice and credit-note history in the
+customer's own portal. See the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
 
 ## Capture your Stripe records
 

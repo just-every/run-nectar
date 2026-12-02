@@ -33,5 +33,8 @@ export async function portalData(env: Bindings, session: Pick<CustomerSession, '
     payments: await all(env, 'SELECT a.amount_cents,p.id AS payment_id,p.received_on,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.customer_id=? ORDER BY p.received_on', invoiceId, session.customer),
   } : null
   if(selected)selected.credits.push(...await all(env,`SELECT n.number,a.amount_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_usage_credit_applications a JOIN nc_credit_notes n ON n.id=a.credit_id WHERE a.invoice_id=? AND a.customer_id=? ORDER BY a.applied_at,a.id`,invoiceId,session.customer))
-  return { customer, merchant, brand, invoices:invoices.map(({transfer_instructions_json,billing_route_json,...row}): Row=>({...row,transferInstructions:customerTransferInstructions(transfer_instructions_json)})), ...(selected ? selected : {}) }
+  const chargebeeHistory = invoiceId ? [] : await all(env, `SELECT number,document_kind,status,currency,issue_date,due_date,
+    tax_cents,total_cents,paid_cents,remaining_cents
+    FROM nc_incumbent_invoices WHERE customer_id=? AND provider='chargebee' ORDER BY issue_date DESC,number DESC`, session.customer)
+  return { customer, merchant, brand, ...(chargebeeHistory.length ? { chargebeeHistory } : {}), invoices:invoices.map(({transfer_instructions_json,billing_route_json,...row}): Row=>({...row,transferInstructions:customerTransferInstructions(transfer_instructions_json)})), ...(selected ? selected : {}) }
 }

@@ -18,6 +18,7 @@ export interface Preview {
   mapped?: { location: string; targets: string[]; existing: boolean }[]
   fingerprint: string
   counts: Json
+  receipt?: { file: string; input: number; carried: number; notCarried: number }[]
   create: Record<string, number>
   rejected: { location: string; reason: string }[]
   attention: { location: string; reason: string }[]
@@ -73,7 +74,10 @@ export async function applyReviewedImport(env: Bindings, actor: Actor, plan: Imp
     if (error instanceof Error && error.message === 'REVIEW_FINGERPRINT_MISMATCH') insist(false, 'reviewed_fingerprint_changed', 409)
     throw error
   }
-  await commit(env, [], { actor: actorLabel(actor), action: 'import.apply', subject: job.id, detail: { kit: context.namespace, fingerprint: reviewed, counts: plan.counts } })
+  await stmt(env, `INSERT INTO nc_audit (at, actor, action, subject, detail)
+    SELECT ?, ?, 'import.apply', ?, ? WHERE NOT EXISTS (
+      SELECT 1 FROM nc_audit WHERE action = 'import.apply' AND subject = ?
+    )`, now(), actorLabel(actor), job.id, JSON.stringify({ kit: context.namespace, fingerprint: reviewed, counts: plan.counts }), job.id).run()
   return { job: job.id, state: result.state }
 }
 

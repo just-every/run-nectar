@@ -38,6 +38,8 @@ function customerValue(id: string, cells: Record<string, string>) {
 export async function buildChargebeeImport(env: Bindings, actor: Actor, input: Input) {
   await requireBusiness(env)
   const field = CHARGEBEE_CUSTOMERS_FIELD
+  input.only(['source', 'fingerprint', 'returnTo', field, `${field}_b64`, `${field}_name`])
+  insist(!input.has(field) || !input.has(`${field}_b64`), 'duplicate_capture_file')
   const file = input.has(`${field}_b64`)
     ? readCarriedFile(input, field)
     : (await input.file(CHARGEBEE_CUSTOMERS_FIELD, { maxBytes: CHARGEBEE_CUSTOMERS_BYTES }))!
@@ -83,6 +85,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   const effects = new Map<string, TargetEffect>()
   const customersToCreate: NonNullable<Preview['chargebee']>['customersToCreate'] = []
   const originalOnly = new Map<string, number>()
+  let duplicateRows = 0
   for (const [id, group] of groups) {
     const [{ row, cells }, ...copies] = group
     const value = customerValue(id, cells)
@@ -108,8 +111,13 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     else attention.push({ location: at(row), reason: 'already imported; existing customer kept' })
     if (!value.billingEmail) attention.push({ location: at(row), reason: 'billing email is blank; add it before billing' })
     for (const [index, entry] of group.entries()) {
-      for (const field of originalOnlyChargebeeFields(entry.cells, value.taxExempt)) originalOnly.set(field, (originalOnly.get(field) ?? 0) + 1)
-      if (index > 0) attention.push({ location: at(entry.row), reason: `duplicate customer row; matches row ${row}` })
+      const fields = originalOnlyChargebeeFields(entry.cells, value.taxExempt)
+      for (const field of fields) originalOnly.set(field, (originalOnly.get(field) ?? 0) + 1)
+      if (fields.length) attention.push({ location: at(entry.row), reason: `Source columns retained in the original file only: ${fields.join(', ')}.` })
+      if (index > 0) {
+        duplicateRows++
+        attention.push({ location: at(entry.row), reason: `duplicate customer row; matches row ${row}` })
+      }
     }
     // Rebuild the original plan on exact replay. Other uploads keep existing
     // customers out of the write plan, including customers since edited in Nectar.
@@ -125,6 +133,7 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
   }, context)
   const preview: Preview = {
     fingerprint: plan.fingerprint, counts: plan.counts, create: { customer: customersToCreate.length }, rejected, attention,
+    receipt: [{ file: file.filename, input: rows.length, carried: rows.length - rejected.length - duplicateRows, notCarried: rejected.length + duplicateRows }],
     coverage: [{ file: file.filename, manifest: null, found: rows.length, complete: true }],
     gaps: [
       'Catalog, subscriptions, invoice history, and payment methods require a separate move.',

@@ -93,7 +93,10 @@ const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest',
 
 const chargebeeFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Include source: chargebee, the Chargebee site name, and each file’s count and has_more: false.' })}
   ${fileField('Customers (GET /api/v2/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Item prices (GET /api/v2/item_prices)', 'item_prices', { required: true, accept: '.json' })}
-  ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}`
+  ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}
+  ${fileField('Catalog items', 'items', { accept: '.json' })}${fileField('Credit notes', 'credit_notes', { accept: '.json' })}
+  ${fileField('Transactions', 'transactions', { accept: '.json' })}${fileField('Coupons (review only)', 'coupons', { accept: '.json' })}
+  ${fileField('Unbilled charges (review only)', 'unbilled_charges', { accept: '.json' })}${fileField('Usages (review only)', 'usages', { accept: '.json' })}`
 
 export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const jobs = await importJobs(env, actor)
@@ -150,6 +153,7 @@ export async function previewPage(env: Bindings, actor: Actor, input: Input, url
     ${preview.chargebee?.customersToCreate.length ? h`<section class="card"><h2>Customers to create</h2>${table(['Record', 'Customer ID', 'Name', 'Billing email', 'Billing address', 'Currency', 'Exemption reference'], preview.chargebee.customersToCreate.map(customer => [customer.location, customer.externalId, customer.name, customer.billingEmail || '—', customer.address || '—', customer.currency, customer.taxExemptRef || '—']))}</section>` : ''}
     ${preview.chargebee?.originalOnly.length ? h`<section class="card"><h2>Fields kept only in the original CSV</h2>${table(['Source column', 'Rows$'], preview.chargebee.originalOnly.map(field => [field.field, field.rows]))}</section>` : ''}
     ${preview.mapped?.length ? h`<section class="card"><h2>Records to move</h2>${table(['Source record', 'Nectar records', 'Result'], preview.mapped.map(row => [row.location, row.targets.join(', '), row.existing ? 'Already imported' : 'Create']))}</section>` : ''}
+    ${preview.receipt ? h`<section class="card"><h2>Record counts</h2>${table(['File', 'In capture', 'Carried', 'Not carried'], preview.receipt.map(row => [row.file, row.input, row.carried, row.notCarried]))}</section>` : ''}
     ${preview.rejected.length ? h`<section class="card"><h2>Not moved</h2>${table(['Record', 'Reason'], preview.rejected.map(r => [r.location, r.reason]))}</section>` : ''}
     ${preview.attention.length ? h`<section class="card"><h2>Check after the move</h2>${table(['Record', 'Note'], preview.attention.map(r => [r.location, r.reason]))}</section>` : ''}
     <section class="card"><h2>Before you apply</h2><ul>${preview.gaps.map(g => h`<li>${g}</li>`)}</ul>

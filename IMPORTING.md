@@ -84,24 +84,37 @@ Stripe sandbox acceptance remain open under MOVE-011.
 
 ## Chargebee shadow import
 
-Capture the following Product Catalog 2.0 list responses from one Chargebee
-site. Follow each response's `next_offset` until the last page. Combine each
-endpoint's results into one JSON object with a `list` array of the original
-wrapped records. Omit `next_offset` from the merged files.
+Save the [Chargebee Product Catalog 2.0 API v2 bulk list responses](https://apidocs.chargebee.com/docs/api/list-ops)
+from one site. Follow each response's `next_offset` until the last page.
+Save one JSON file per endpoint containing its original wrapped objects in a
+`list` array. Leave out the consumed `next_offset`. Include deleted records
+where the endpoint supports `include_deleted` if you need them on the receipt.
+Chargebee's **Download import-friendly file** customer CSV is a separate
+customers-only door.
 
-| File | Request |
-| --- | --- |
-| `customers.json` | `GET /api/v2/customers` |
-| `item_prices.json` | `GET /api/v2/item_prices` |
-| `subscriptions.json` | `GET /api/v2/subscriptions` |
-| `invoices.json` | `GET /api/v2/invoices`, including each invoice's `line_items` |
+| File | Chargebee request | Nectar destination |
+| --- | --- | --- |
+| `customers.json` | `GET /api/v2/customers` | Billing customers |
+| `item_prices.json` | `GET /api/v2/item_prices` | Price versions |
+| `subscriptions.json` | `GET /api/v2/subscriptions` | Shadow subscriptions and their items |
+| `invoices.json` | `GET /api/v2/invoices`, with all `line_items` | Read-only numbered invoice history |
+| `items.json` (optional) | `GET /api/v2/items` | Catalog products, including archived items |
+| `credit_notes.json` (optional) | `GET /api/v2/credit_notes` | Read-only numbered credit history |
+| `transactions.json` (optional) | `GET /api/v2/transactions` | Read-only payment and refund evidence |
+| `coupons.json` (optional) | `GET /api/v2/coupons` | Receipt for manual discount and redemption mapping |
+| `unbilled_charges.json` (optional) | `GET /api/v2/unbilled_charges` | Receipt for reconciliation at cutover |
+| `usages.json` (optional) | `GET /api/v2/usages` | Receipt for manual meter mapping |
 
-Add `manifest.json` with the actual count of rows in each file. For example:
+Supply `manifest.json` with the original row count for each supplied file,
+including repeated rows. When known, give the Chargebee site's IANA timezone
+and configure the same timezone in Nectar. Use the site name from
+`your-site-name.chargebee.com` in lowercase and keep it stable across captures.
 
 ```json
 {
   "source": "chargebee",
   "site": "your-site-name",
+  "timezone": "America/New_York",
   "files": {
     "customers": { "count": 1, "has_more": false },
     "item_prices": { "count": 2, "has_more": false },
@@ -111,23 +124,39 @@ Add `manifest.json` with the actual count of rows in each file. For example:
 }
 ```
 
-Use the site name from `your-site-name.chargebee.com` in lowercase and keep
-it the same on subsequent captures. Nectar scopes imported IDs and invoice
-references to that site. An invoice retains its original displayed number.
+Open **More → Move in → Move in from Chargebee** and select the files. Preview
+lists per-file input, carried and not-carried counts, with a reason and row
+for each skipped record. Identical copies count once. Conflicting copies
+must be resolved in the source capture before it can be applied. Fields that
+only survive in the retained originals are listed by record. File links in
+metadata stay in the originals and are never fetched.
 
-Open **More → Move in → Move in from Chargebee**. Upload the five files, review
-the coverage, rejected records and fields kept only in the original files,
-then select **Apply this exact move**.
-For the JSON API, send `source: "chargebee"` with both `import.preview` and
-`import.apply`. Use the reviewed fingerprint for apply. Applying it again
-returns the same job. The owner can download the original files from the
-journal, and the batch can be undone while its records are untouched. A
-capture that changes a previously imported source record requires a separate
-review. Undo the earlier batch first if its records are still untouched.
+An agent in an authorized owner or finance operator session can POST to
+`/api/nectar/import.preview` with `source: "chargebee"` and each file as
+`{"filename":"customers.json","base64":"…"}` under its base name, such as
+`customers` or `manifest`. Preview writes nothing. Save its `receipt`,
+`rejected` and `attention` alongside your rehearsal record. POST the same
+fields and the reviewed `fingerprint` to `/api/nectar/import.apply`. If apply
+returns an applying job, POST `{"job":"…","action":"resume"}` to
+`/api/nectar/import.job` until completed. Applying the exact reviewed files
+again returns the same job. The operator journal supports continuation or undo
+while the records are untouched. The owner can download the original files.
 
-The adapter supports monthly USD flat-fee and per-unit plan and add-on prices
-in integer cents, with anchors on days 1–28 in the Nectar business timezone.
-Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
+Chargebee customer and subscription external IDs use
+`chargebee:<site>:<source-id>`. Invoices and credit notes keep their displayed
+numbers. Customers see their own captured invoice and credit-note summaries
+in an authorized portal session. The import creates no portal session or
+operator identity, queues no mail, and leaves Chargebee in charge of billing.
+Chargebee staff logins and stored payment methods require separate arrangements.
+
+Include `items.json` to identify metered products and carry their catalog
+names and archive status. Nectar supports monthly USD flat-fee and per-unit plan and add-on prices in
+integer cents, with billing anchors from day 1 through 28. Archived products
+and retired prices are retained with their lifecycle status. Annual and
+metered prices, paused subscriptions and contract price overrides appear
+with reasons in the receipt. Credit notes retain the numbered document
+and totals, with allocations and line details held in the original.
+Payments and refunds are evidence and do not post to Nectar's native ledger.
 
 Under **Billing**, prepare a bill run for a completed service month. Open
 the **Shadow drafts** section and select a draft to compare each price line,
