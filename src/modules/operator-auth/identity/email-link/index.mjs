@@ -39,9 +39,15 @@ export function createEmailLinkLifecycle({ config: input, clock = Date.now, mail
     const lifetime = kind === 'invite' ? config.invitationSeconds : config.linkSeconds;
     return { id: crypto.randomUUID(), token, hash: await hash('link', token), kind, returnTo, expiresAt: clock() + lifetime * 1000 };
   }
+  // Every unsent link answers one uniform mail_unavailable. Its cause goes to the Worker log for whoever runs the
+  // app: the reason, error class and code only, never the address, the link or a provider's words.
+  function unsent(cause, deliveryId = null) {
+    console.error('Sign-in mail not sent', JSON.stringify({ deliveryId, ...cause }));
+  }
+  const missing = () => ({ reason: mailSender ? 'mail_from_missing' : 'mail_sender_missing' });
   // The email link: the app's own proof that a person holds an address.
   async function sendLink(email, token, revoke = () => store.revokeLink(token.id, clock())) {
-    if (!mailSender || !config.MAIL_FROM) { await revoke(); deny('mail_unavailable', 503); }
+    if (!mailSender || !config.MAIL_FROM) { unsent(missing(), token.id); await revoke(); deny('mail_unavailable', 503); }
     const url = new URL('/auth/confirm', config.origin);
     url.searchParams.set('token', token.token);
     let result;
@@ -49,11 +55,22 @@ export function createEmailLinkLifecycle({ config: input, clock = Date.now, mail
       result = await mailSender.send({ deliveryId: token.id, from: config.MAIL_FROM, to: [email],
         ...linkMessage(config, token, url.href),
         headers: { 'Auto-Submitted': 'auto-generated' } });
-    } catch { await revoke(); deny('mail_unavailable', 503); }
-    if (result?.status !== 'accepted' && !(result?.status === 'development' && (config.local || demoEffectsEnabled()))) {
-      // Even ambiguous delivery cannot leave a valid, unreported auth link.
+    } catch (error) {
+      unsent({ reason: 'send_threw', error: error instanceof Error ? error.name : typeof error,
+        code: typeof error?.code === 'string' ? error.code : null }, token.id);
       await revoke(); deny('mail_unavailable', 503);
     }
+    // 'uncertain' (a timeout, a dropped connection, a provider 5xx) is not a refusal: the provider may still deliver
+    // this link to its one recipient, so it stays live, single-use, for its normal lifetime and the caller answers as
+    // for a sent link. Only a definite refusal revokes it.
+    if (result?.status === 'uncertain') return result.status;
+    if (result?.status !== 'accepted' && !(result?.status === 'development' && (config.local || demoEffectsEnabled()))) {
+      unsent({ reason: 'not_accepted', status: typeof result?.status === 'string' ? result.status : null,
+        provider: typeof result?.provider === 'string' ? result.provider : null, code: typeof result?.code === 'string' ? result.code : null }, token.id);
+      await revoke(); deny('mail_unavailable', 503);
+    }
+    // 'accepted' reached a mail provider; 'development' was suppressed on purpose (local or demo).
+    return result.status;
   }
 
   async function requireFreshProof(actor) {
@@ -76,7 +93,7 @@ export function createEmailLinkLifecycle({ config: input, clock = Date.now, mail
       await limit(request, email, 'magic');
       // Configuration failure is uniform for all addresses; unknown addresses
       // otherwise have the same successful public response as admitted ones.
-      if (!mailSender || !config.MAIL_FROM) deny('mail_unavailable', 503);
+      if (!mailSender || !config.MAIL_FROM) { unsent(missing()); deny('mail_unavailable', 503); }
       // A domain rule is said for the whole domain, whoever asks.
       const required = await store.requiredProvider(email);
       const accepted = { status: 'accepted', ...(required ? { requiredProvider: required } : {}) };
