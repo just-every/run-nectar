@@ -375,6 +375,19 @@ try {
     await desktop.getByRole('checkbox').check()
     await desktop.getByRole('button', { name: 'Finish setup' }).click()
   }
+  const signedOut = await command(root, ['dev', '--as', 'signed-out'])
+  const signedOutLink = /^RER_OPEN (\S+)$/m.exec(signedOut)?.[1]
+  assert.ok(signedOutLink, 'rer prints the checked signed-out link')
+  const visitor = await browser.newContext()
+  try {
+    const page = await visitor.newPage()
+    await page.goto(signedOutLink).catch(() => assert.fail('The signed-out link did not open'))
+    await page.waitForURL(url => url.pathname === '/' && !url.hash)
+    assert.equal((await page.request.get(origin + '/api/nectar/me')).status(), 401)
+    assert.equal((await page.request.get(origin + '/auth/dev/enter?as=owner')).status(), 404)
+  } finally {
+    await visitor.close()
+  }
   if(auditOnly) await auditCycle(desktop)
   else await cycle(desktop)
   if (!auditOnly) {

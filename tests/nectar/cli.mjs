@@ -13,7 +13,7 @@ const env = () => ({ ...process.env, WRANGLER_SEND_METRICS: 'false' })
 
 export const redactCliOutput = output => output
   .replace(/^(RER_OPEN|RER_OWNER_OPEN) [^\n]+/gm, '$1 [redacted]')
-  .replace(/(rer-dev=|token=|RER_DEV_KEY=|MFA_KEY=|PORTAL_KEY=)[^&\s"']+/g, '$1[redacted]')
+  .replace(/(rer-dev=|rer-persona=|token=|RER_DEV_KEY=|MFA_KEY=|PORTAL_KEY=)[^&\s"']+/g, '$1[redacted]')
   .slice(-4000)
 
 export async function command(root, args, { refuse = false } = {}) {
