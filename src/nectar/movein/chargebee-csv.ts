@@ -15,7 +15,7 @@ const customerFields = [
 ]
 const mappedFields = new Set(customerFields)
 
-export function readChargebeeCustomers(bytes: Uint8Array) {
+export function readChargebeeCsv(bytes: Uint8Array) {
   const rows: { row: number; cells: Record<string, string> }[] = []
   const add = (record: string | undefined, row: number) => {
     if (record !== undefined) rows.push({ row, cells: JSON.parse(record) })
@@ -40,6 +40,12 @@ export function readChargebeeCustomers(bytes: Uint8Array) {
     if (error instanceof DoorError) throw new NectarError(error.code, error.status, error.details)
     throw error
   }
+  insist(csv.columns.length > 0 && csv.columns.length === header.length && header.every((field, i) => field === csv.columns[i] && field.trim()), 'chargebee_csv_invalid_headers', 422)
+  return { headers: header, rows }
+}
+
+export function readChargebeeCustomers(bytes: Uint8Array) {
+  const { rows } = readChargebeeCsv(bytes)
   insist(rows.length, 'chargebee_csv_has_no_customer_rows', 422)
   const headers = rows[0].cells
   insist(Object.hasOwn(headers, 'customer[id]') && !Object.hasOwn(headers, 'subscription[id]'), 'chargebee_csv_expected_customer_headers', 422)
@@ -50,14 +56,17 @@ export function rejectChargebeeSecrets(rows: ReturnType<typeof readChargebeeCust
   for (const { row, cells } of rows) {
     try {
       for (const [column, value] of Object.entries(cells)) {
-        const field = column.match(/\[([^\]]+)\]$/)?.[1] ?? column
-        assertNoCredentials({ [field]: value })
+        const parts = column.split(/[\[\]]+/).filter(part => part && !/^\d+$/.test(part))
+        for (const field of parts) assertNoCredentials({ [field]: value })
       }
     } catch (error) {
       if (error instanceof CredentialError) throw new NectarError('chargebee_csv_contains_credentials', 422, { row })
       throw error
     }
-    const field = Object.keys(cells).find(field => paymentSecretField.test(field.trim()) && cells[field].trim())
+    const field = Object.keys(cells).find(field => cells[field].trim() && (
+      paymentSecretField.test(field.trim().replace(/\[\d+\]/g, ''))
+      || /^(?:(?:credit )?card number|bank account number|iban|cvv|cvc|card security code)$/i.test(field.trim().replace(/[_-]+/g, ' '))
+    ))
     insist(!field, 'chargebee_csv_contains_payment_details', 422, { row, field })
   }
 }

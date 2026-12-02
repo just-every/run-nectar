@@ -39,10 +39,15 @@ export function importSourceName(input: Input) {
 
 async function buildImport(env: Bindings, actor: Actor, input: Input) {
   const source = importSourceName(input)
-  if (source === 'chargebee' && (input.has(CHARGEBEE_CUSTOMERS_FIELD) || input.has(`${CHARGEBEE_CUSTOMERS_FIELD}_b64`))) {
+  if (source === 'chargebee' && !input.has('site') && (input.has(CHARGEBEE_CUSTOMERS_FIELD) || input.has(`${CHARGEBEE_CUSTOMERS_FIELD}_b64`))) {
     return buildChargebeeImport(env, actor, input)
   }
-  const context = importContext(env, actor, source === 'chargebee' ? importSources.chargebeeShadow : importSources.stripe)
+  const staff = source === 'chargebee' && (input.has('staff') || input.has('staff_b64'))
+  if (staff) {
+    requireOwner(actor)
+    await requireFreshFactor(env, actor)
+  }
+  const context = importContext(env, actor, source === 'chargebee' ? importSources.chargebeeShadow : importSources.stripe, staff)
   const result = source === 'chargebee'
     ? await buildChargebeeShadowImport(env, input, context)
     : await buildStripeImport(env, input, context)
@@ -126,13 +131,18 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
       throw error
     }
   }
+  const staff = source === importSources.chargebeeShadow && !!await one(env, "SELECT 1 FROM ik_originals WHERE job_id=? AND name GLOB 'dashboard/*/staff/*'", job)
+  if (staff) {
+    requireOwner(actor)
+    await requireFreshFactor(env, actor)
+  }
   insist(action === 'undo' || action === 'resume', 'invalid_action')
   if (action === 'undo') {
     const blockers = await undoBlockers(env, job)
     insist(!blockers.length, 'undo_blocked', 409, { blockers })
   }
   insist(stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
-  const context = importContext(env, actor, source)
+  const context = importContext(env, actor, source, staff)
   if (action === 'resume') {
     const result = await resumeD1Import(job, context)
     // A client can retry the last continuation after losing its response.

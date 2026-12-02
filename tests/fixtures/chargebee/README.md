@@ -27,3 +27,16 @@ a coupon, unbilled charges and usage.
 - [Invoice JSON](https://apidocs.chargebee.com/docs/api/invoices/list-invoices)
 - [Credit-note JSON](https://apidocs.chargebee.com/docs/api/credit_notes/list-credit-notes)
 - [Transaction JSON](https://apidocs.chargebee.com/docs/api/transactions/list-transactions)
+
+## Dashboard files
+
+`dashboard/` contains invented customer, catalog and subscription rows in
+Chargebee's documented import-friendly bracket-column format. The ZIPs contain
+the adjacent CSV bytes, compressed with DEFLATE. The subscription fixture
+uses indexed item-price fields, integer cents and site-local timestamps.
+`team.csv` is a Nectar roster prepared from Team Members. None of these files
+came from a live Chargebee account.
+
+- [Chargebee bulk downloads and site-local CSV conventions](https://www.chargebee.com/docs/billing/2.0/data-operations/bulk-operations)
+- [Chargebee subscription import item fields](https://apidocs.chargebee.com/docs/api/subscriptions/import-subscription-for-items)
+- [Chargebee site roles](https://www.chargebee.com/docs/billing/2.0/site-configuration/account_settings)

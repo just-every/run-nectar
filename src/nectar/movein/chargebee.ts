@@ -11,8 +11,9 @@ import { chargebeeBillingAddress, CHARGEBEE_CUSTOMERS_BYTES, CHARGEBEE_CUSTOMERS
 import type { Preview } from './import'
 import { billingDestination, importContext, importSources } from './import-context'
 
+import { chargebeeCustomerId, scopedCustomerRefSql, unscopedErasureMarker } from './sources'
+
 const { namespace, mappingVersion } = importSources.chargebee
-export const chargebeeCustomerId = (id: string) => sha256(`nectar:chargebee:customer:${id}`).slice(0, 32)
 // Capture references use colons to delimit the site and record kind.
 const csvSourceId = (id: string) => id.replaceAll(':', '%3A')
 const externalCustomerId = (id: string) => `chargebee:${csvSourceId(id)}`
@@ -67,6 +68,10 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     group.push(entry)
     groups.set(id, group)
   }
+  const scoped = new Set((await all(env, `SELECT ${scopedCustomerRefSql} AS ref FROM nc_customers
+    WHERE origin='import' AND provider_ref LIKE 'chargebee:%' AND erased_at IS NULL`)).map(row => row.ref))
+  const erasures = [...groups.keys()].flatMap(ref => [chargebeeCustomerId(ref), unscopedErasureMarker(ref)])
+  insist(!(await all(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (SELECT value FROM json_each(?)) LIMIT 1', JSON.stringify(erasures))).length, 'erased_import_source', 409)
   const keys = JSON.stringify([...groups.keys()].map(id => [chargebeeCustomerId(id), externalCustomerId(id),
     sourceIdentity(billingDestination, namespace, 'customer', csvSourceId(id))]))
   const matches = await all<{ id: string; external_id: string; erased_at: number | null; source_hash: string | null; same_upload: number; edited: number }>(env, `
@@ -95,6 +100,10 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     }
     if (typeof value === 'string') {
       for (const entry of group) reject(entry.row, value)
+      continue
+    }
+    if (scoped.has(id)) {
+      for (const entry of group) reject(entry.row, 'this ID already exists in a site-scoped capture; supply the Chargebee site with the CSV')
       continue
     }
     const targetId = chargebeeCustomerId(id)

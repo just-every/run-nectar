@@ -4,7 +4,11 @@ billed twice, and card details stay with Stripe.
 
 ## Import Chargebee customers
 
-In Chargebee, open **Customers → Export → Download import-friendly file** with
+For a billing migration, supply the site and use the dashboard file door.
+It accepts the customer, product catalog and subscription downloads together
+with an optional owner-reviewed staff roster. [Dashboard file instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-dashboard-files)
+
+For the earlier unscoped customer-only door, open **Customers → Export → Download import-friendly file** with
 no filters applied. Extract the customer CSV with the `customer[id]` header
 from the ZIP. In Nectar, go to **More → Move in → Chargebee customers** and upload
 the CSV. Each upload accepts up to 2,000 customer rows and 2 MB. For a larger

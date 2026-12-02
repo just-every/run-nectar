@@ -7,10 +7,12 @@ import { periodContaining, zonedStart } from '../dates'
 import { decimalText } from '../decimal'
 import type { Input } from '../input'
 import { readCapture, type Preview } from './capture'
+import { readChargebeeDashboard } from './chargebee-dashboard'
+import { chargebeeStaffValue } from './chargebee-staff'
 import { chargebeeCustomerTerms, checkChargebeePaymentDetails } from './chargebee-fields'
 import { chargebeeCredit, chargebeeDate, chargebeeInteger as integer, chargebeeTimestamp as timestamp, chargebeeTransaction } from './chargebee-history'
 import { historyReference } from './history-reports'
-import { chargebeeReference, chargebeeSite, MOVE_SOURCES } from './sources'
+import { chargebeeCustomerId, chargebeeReference, chargebeeSite, MOVE_SOURCES } from './sources'
 
 const requiredLists = [['customers', 'customer'], ['item_prices', 'item_price'], ['subscriptions', 'subscription'], ['invoices', 'invoice']] as const
 const supplementalLists = [
@@ -100,11 +102,30 @@ function invoiceLines(invoice: Row, prices: Map<string, Row>, zone: string, site
   return lines
 }
 
-export async function buildChargebeeShadowImport(env: Bindings, input: Input, context: D1ImportContext) {
-  const { timezone: zone } = await requireBusiness(env)
+async function readChargebeeLists(input: Input) {
   input.only(['source', 'fingerprint', 'returnTo', ...filesAccepted.flatMap(name => [name, `${name}_b64`, `${name}_name`])], { unique: true })
   insist(filesAccepted.every(name => !input.has(name) || !input.has(`${name}_b64`)), 'duplicate_capture_file')
-  const { files, parsed, hashes, carry, artifacts } = await readCapture(input, filesAccepted, requiredFiles)
+  return readCapture(input, filesAccepted, requiredFiles)
+}
+
+// Source files can spell the same customer differently. The native projection
+// is the common identity claim. Both exact uploads remain in original custody.
+function customerProjection(o: Row, external: string, compareByStateCode = false) {
+  const name = text(o.company) || [text(o.first_name), text(o.last_name)].filter(Boolean).join(' ') || o.id
+  const address = o.billing_address
+  const billingEmail = (text(address?.email) || text(o.email)).toLowerCase()
+  if (billingEmail && (billingEmail.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail))) return 'invalid billing email'
+  const terms = chargebeeCustomerTerms(o.preferred_currency_code, o.taxability, o.exempt_number)
+  if (typeof terms === 'string') return terms
+  const addressText = [address?.line1, address?.line2, address?.line3, address?.city, (compareByStateCode ? address?.state_code : address?.state) || address?.state || address?.state_code, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
+  return { externalId: external, name: name.slice(0, 160), billingEmail, address: addressText.slice(0, 400), ...terms, providerRef: external }
+}
+
+export async function buildChargebeeShadowImport(env: Bindings, input: Input, context: D1ImportContext) {
+  const { timezone: zone } = await requireBusiness(env)
+  const dashboard = input.has('site') ? await readChargebeeDashboard(input, zone) : null
+  const { files, parsed, hashes, carry, artifacts }: Awaited<ReturnType<typeof readCapture<string>>> = dashboard ?? await readChargebeeLists(input)
+  const entities: readonly (readonly [string, string])[] = dashboard ? [...lists, ['staff', 'staff']] : lists
   for (const [name, data] of Object.entries(parsed)) checkChargebeePaymentDetails(data, name)
   const manifest = parsed.manifest
   insist(manifest?.source === namespace, 'invalid_manifest')
@@ -112,35 +133,42 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   insist(typeof site === 'string' && chargebeeSite.test(site), 'chargebee_site_required')
   insist(manifest.timezone === undefined || manifest.timezone === zone, 'chargebee_business_timezone_mismatch', 422,
     { expected: zone })
-  insist(object(manifest.files) && Object.keys(manifest.files).every(name => lists.some(([file]) => file === name && !!files[file])), 'unsupported_capture_files')
+  insist(object(manifest.files) && Object.keys(manifest.files).every(name => entities.some(([file]) => file === name && !!files[file])), 'unsupported_capture_files')
   const externalId = (ref: string) => chargebeeReference(site, ref)
   const targetId = (kind: string, ref: string) => sha256(canonicalJson(['nectar', namespace, site, kind, ref])).slice(0, 32)
   const coverage: Preview['coverage'] = [], records: SourceRecord[] = []
   const attention: Preview['attention'] = []
-  const rejected: Preview['rejected'] = []
+  const rejected: Preview['rejected'] = [...dashboard?.rejected ?? []]
+  const ownedCustomers = await all(env, `SELECT p.target_id AS id,s.source_hash, c.revision, c.address, c.status,
+    json_extract(p.record_json,'$.appliedRevision') AS applied_revision FROM ik_provenance p
+    JOIN ik_sources s ON s.identity=p.source_identity AND s.job_id=p.job_id JOIN nc_customers c ON c.id=p.target_id
+    WHERE p.target_kind='customer' AND p.reversed=0 AND c.provider_ref LIKE 'chargebee:%'`)
+  const claims = new Map(ownedCustomers.map(row => [row.id, row]))
   const captured = new Map<string, Map<string, Row>>()
-  for (const [file, kind] of lists) {
-    if (!files[file]) continue
+  for (const [file, kind] of entities) {
+    if (!files[file]) { captured.set(kind, new Map()); continue }
     const response = parsed[file], declared = manifest.files[file]
     insist(Array.isArray(response?.list), 'not_a_chargebee_list', 400, { file })
     const rows = response.list.map((entry: Row) => entry?.[kind]) as Row[]
     const count = typeof declared?.count === 'number' ? declared.count : null
     coverage.push({ file, manifest: count, found: rows.length, complete: (response.next_offset == null || response.next_offset === '')
       && response.has_more !== true && declared?.has_more === false && count === rows.length })
-    const filename = files[file]!.filename
     const admitted = new Map<string, Row>()
     const firstRows = new Map<string, SourceRecord>()
     for (const [index, row] of rows.entries()) {
-      if (!object(row) || !sourceRef(row.id)) {
+      const position = dashboard?.locations[file]?.[index]
+      const filename = position?.artifact ?? files[file]!.filename
+      const number = position?.row ?? index + 1
+      if (!object(row) || !(kind === 'staff' ? typeof row.id === 'string' && row.id.length > 0 && row.id.length <= 200 : sourceRef(row.id))) {
         rejected.push({
-          location: `${filename} #${index + 1}`,
+          location: `${filename} #${number}`,
           reason: kind === 'usage' ? 'usage has no valid stable source ID' : 'missing or invalid Chargebee source ID',
         })
         continue
       }
       const payload = row as Json
       const source = { namespace, kind, sourceId: `${kind}:${site}:${row.id}`, payload, payloadHash: sha256(canonicalJson(payload)),
-        artifactHash: hashes[file], location: { artifact: filename, row: index + 1 } }
+        artifactHash: position?.hash ?? hashes[file], location: { artifact: filename, row: number } }
       records.push(source)
       const first = firstRows.get(row.id)
       if (first) {
@@ -155,13 +183,29 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
     }
     captured.set(kind, admitted)
   }
+  for (const record of records) {
+    if (record.kind !== 'customer') continue
+    const row = record.payload as Row
+    if (row.deleted || row.importError) continue
+    const value = customerProjection(row, externalId(row.id), true)
+    if (typeof value === 'string') continue
+    const claim = claims.get(targetId('customer', row.id))
+    // Keep pre-upgrade jobs replayable with their original API payload hashes.
+    if (!dashboard && claim?.source_hash === record.payloadHash) continue
+    record.payload = { id: row.id, customer: value }
+    record.payloadHash = sha256(canonicalJson(record.payload))
+  }
   const incomplete = coverage.filter(entry => !entry.complete)
   insist(!incomplete.length, 'capture_incomplete', 400, incomplete)
 
   const customerRows = await all(env, 'SELECT id, external_id FROM nc_customers')
   const customers = new Map(customerRows.map(row => [row.external_id, row]))
   const erased = new Set((await all(env, 'SELECT record_id FROM nc_erased_records')).map(row => row.record_id))
-  insist(![...captured.get('customer')!.keys()].some(ref => erased.has(targetId('customer', ref))), 'erased_import_source', 409)
+  insist(![...captured.get('customer')!.keys()].some(ref => erased.has(targetId('customer', ref)) || erased.has(chargebeeCustomerId(ref))), 'erased_import_source', 409)
+  const legacyIds = new Set(customerRows.map(row => row.id))
+  const staffEmails = files.staff ? new Map((await all(env, `SELECT e.email, m.id, m.role, m.name, m.status, o.status AS login_status, o.role AS login_role
+    FROM (SELECT email FROM oa_operators UNION SELECT email FROM nc_members) e
+    LEFT JOIN oa_operators o ON o.email=e.email LEFT JOIN nc_members m ON m.email=e.email`)).map(row => [row.email, row])) : new Map()
   const products = new Map((await all(env, 'SELECT id, code FROM nc_products')).map(row => [row.code, row.id]))
   const catalogPrices = new Map((await all(env, 'SELECT product_id,id FROM nc_prices WHERE version=1')).map(row => [row.product_id, row.id]))
   const subscriptions = new Map((await all(env, 'SELECT id, external_id FROM nc_subscriptions')).map(row => [row.external_id, row.id]))
@@ -179,36 +223,49 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const plan = await planD1Import({ artifacts, records, diagnostics: [] }, {
     version: MOVE_SOURCES.chargebee,
     map(source): MappingResult {
-      const o = source.payload as Row
+      const o = captured.get(source.kind)!.get((source.payload as Row).id)!
       const location = locationOf(source)
       const reject = (reason: string) => { rejected.push({ location, reason }); return { effects: [], rejection: reason } }
       const note = (reason: string) => attention.push({ location, reason })
       const id = targetId(source.kind, o.id)
       const external = externalId(o.id)
+      if (dashboard && o.importError) return reject(o.importError)
+      if (source.kind === 'staff') {
+        const value = chargebeeStaffValue(o)
+        if (typeof value === 'string') return reject(value)
+        const memberId = 'cb-staff-' + id
+        const member = staffEmails.get(o.id)
+        if (member && member.id !== memberId) return reject('staff email already has a Nectar identity; existing access kept')
+        insist(!member || (member.status === 'active' && member.login_status === 'active' && member.login_role === 'member'
+          && member.name === value.name && member.role === value.role), 'chargebee_staff_access_changed', 409, { location })
+        if (!member) create.staff = (create.staff ?? 0) + 1
+        note('Active Nectar role: ' + value.role)
+        return { effects: [{ targetKind: 'staff', targetId: memberId, value }] }
+      }
       if (o.deleted === true || (source.kind === 'item_price' && o.status === 'deleted')) return reject('deleted in Chargebee')
       if (Object.hasOwn(sourceOnlyReasons, source.kind)) return reject(sourceOnlyReasons[source.kind])
       const kind = source.kind === 'item' ? 'catalog_item' : source.kind as keyof typeof projected
       const retained = originalOnlyFields(o, kind)
+      if (dashboard && Array.isArray(o.original_columns)) {
+        retained.splice(retained.indexOf('original_columns'), 1, ...o.original_columns)
+      }
       if (retained.length) note(`Source fields retained in the original file only: ${retained.join(', ')}.`)
       if (source.kind === 'customer') {
         const existing = customers.get(external)
         if (existing && existing.id !== id) return reject('the Chargebee customer ID conflicts with an existing Nectar customer')
-        const name = text(o.company) || [text(o.first_name), text(o.last_name)].filter(Boolean).join(' ') || o.id
-        const address = o.billing_address
-        const email = (text(address?.email) || text(o.email)).toLowerCase()
-        if (email && (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return reject('invalid billing email')
-        const terms = chargebeeCustomerTerms(o.preferred_currency_code, o.taxability, o.exempt_number)
-        if (typeof terms === 'string') return reject(terms)
+        if (legacyIds.has(chargebeeCustomerId(o.id))) return reject('an unscoped customer CSV already owns this ID; confirm the site and undo the earlier CSV before combining these accounts')
+        const value = customerProjection(o, external)
+        if (typeof value === 'string') return reject(value)
+        const claim = claims.get(id)
+        insist(!claim || (claim.revision === claim.applied_revision && claim.status === 'active'), 'chargebee_customer_changed_in_nectar', 409, { location })
+        // A matching normalized claim proves that a state code and full state
+        // label came from the same address. Keep the first native spelling.
+        if (claim?.source_hash === source.payloadHash) value.address = claim.address
         if (!existing) create.customer++
         mappedCustomers.set(o.id, id)
-        const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
-        if (!email) note('no billing email was captured')
-        if (name.length > 160 || addressText.length > 400) note('the name or address exceeds Nectar’s limit. The full value is in the original file.')
-        return { effects: [{ targetKind: 'customer', targetId: id, value: {
-          externalId: external, name: name.slice(0, 160), billingEmail: email,
-          address: addressText.slice(0, 400),
-          ...terms, providerRef: external,
-        } }] }
+        if (!value.billingEmail) note('no billing email was captured')
+        if (value.name.length === 160 || value.address.length === 400) note('check the full name and address in the original file')
+        return { effects: [{ targetKind: 'customer', targetId: id, value }] }
       }
       if (source.kind === 'item') {
         if (!['active', 'archived'].includes(o.status)) return reject('unsupported catalog item status')
@@ -225,6 +282,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       if (source.kind === 'item_price') {
         if (o.status != null && !['active', 'archived'].includes(o.status)) return reject('unsupported item price status')
         if (o.price_variant_id || o.price_ramp_id) return reject('Chargebee price variants need a reviewed Nectar price mapping')
+        if (dashboard && !o.item_type) o.item_type = captured.get('item')?.get(o.item_id)?.type
         if (o.currency_code !== 'USD' || o.period_unit !== 'month' || o.period !== 1)
           return reject('only USD item prices billed every month are supported')
         if (o.is_metered || captured.get('item')?.get(o.item_id)?.metered === true)
@@ -260,6 +318,12 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       if (source.kind === 'subscription') {
         const customerId = mappedCustomers.get(o.customer_id)
         if (!customerId) return reject('subscription needs its captured customer')
+        if (dashboard) {
+          const planPrice = captured.get('item_price')?.get(o.subscription_items?.[0]?.item_price_id)
+          o.currency_code ??= planPrice?.currency_code
+          o.billing_period ??= planPrice?.period
+          o.billing_period_unit ??= planPrice?.period_unit
+        }
         const customerCurrency = captured.get('customer')!.get(o.customer_id)!.preferred_currency_code
         if (customerCurrency && text(customerCurrency).toUpperCase() !== o.currency_code) return reject('subscription currency differs from its customer in Nectar')
         if (o.remaining_billing_cycles != null || o.contract_term) return reject('limited billing cycles and contract terms need separate review')
@@ -379,7 +443,16 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const mapped = plan.entries.filter(entry => entry.effects.length > 0).map(entry => ({
     location: locationOf(entry.source), targets: entry.effects.map(effect => effect.targetKind), existing: prior.has(entry.identity),
   }))
-  const receipt = lists.filter(([file]) => files[file]).map(([file, kind]) => {
+  const mappedByFile = new Map<string, number>()
+  for (const entry of plan.entries) if (entry.effects.length) {
+    const file = entry.source.location.artifact
+    mappedByFile.set(file, (mappedByFile.get(file) ?? 0) + 1)
+  }
+  const receipt = dashboard ? dashboard.receipt.map(row => {
+    const artifact = artifacts.find(a => a.name.endsWith('/' + row.file))!
+    const carried = mappedByFile.get(artifact.name) ?? 0
+    return { ...row, carried, notCarried: row.input - carried }
+  }) : entities.filter(([file]) => files[file]).map(([file, kind]) => {
     const input = coverage.find(row => row.file === file)!.found
     const carried = plan.entries.filter(entry => entry.source.kind === kind && entry.effects.length > 0).length
     return { file, input, carried, notCarried: input - carried }

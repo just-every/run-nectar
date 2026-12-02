@@ -1,3 +1,5 @@
+import { sha256 } from '../../modules/import-kit/src/provenance/identity'
+
 export const MOVE_DESTINATION = 'billing'
 export const MOVE_SOURCES = { stripe: 'stripe-billing-1', chargebee: 'chargebee-item-prices-1' } as const
 export type MoveSource = keyof typeof MOVE_SOURCES
@@ -17,3 +19,9 @@ export function chargebeeCustomerSource(reference: unknown) {
   const match = /^chargebee:([^:]+):(.+)$/.exec(reference)
   return match && chargebeeSite.test(match[1]) ? { site: match[1], ref: match[2] } : null
 }
+
+export const chargebeeCustomerId = (id: string) => sha256(`nectar:chargebee:customer:${id}`).slice(0, 32)
+export const unscopedErasureMarker = (id: string) => sha256(`nectar:chargebee:unscoped-erasure:${id}`)
+// SQLite substr uses one-based indices. Strip "chargebee:" then the site;
+// an ID may contain additional colons.
+export const scopedCustomerRefSql = "substr(provider_ref, length('chargebee:') + 1 + instr(substr(provider_ref, length('chargebee:') + 1), ':'))"

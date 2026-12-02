@@ -108,6 +108,14 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
     form('import.job', '/app/import', h`${hidden('job', job)}${hidden('action', action)}`, label, { secondary: true })
   return page('Move in', actor, h`<h1>Move in from ${chargebee ? 'Chargebee' : 'Stripe Billing'}</h1>
     <p><a href="${chargebee ? '/app/import' : '/app/import?source=chargebee'}">${chargebee ? 'Move in from Stripe Billing' : 'Move in from Chargebee'}</a> · <a href="/app/import/investigations">Review move-in investigations</a></p>
+    ${chargebee ? h`<section class="card"><h2>Chargebee dashboard files</h2>
+      <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">
+        ${hidden('source','chargebee')}${field('Chargebee site name','site',{ required:true })}
+        ${fileField('Customers', 'customers', { accept: '.csv,.zip' })}
+        ${fileField('Product catalog', 'catalog', { accept: '.csv,.zip' })}
+        ${fileField('Subscriptions', 'subscriptions', { accept: '.csv,.zip', hint: 'Use Download import-friendly file. Supply the customers and catalog for these subscriptions in this preview.' })}
+        ${owner ? fileField('Reviewed staff roster', 'staff', { accept: '.csv' }) : ''}
+        <button type="submit">Preview dashboard files</button></form></section>` : ''}
     <section class="card" aria-labelledby="upload"><h2 id="upload">1. Preview</h2><p class="hint">${chargebee
       ? 'Upload complete Chargebee Product Catalog 2.0 lists from one site. Merge paginated results into one list per file. Monthly USD flat-fee and per-unit subscriptions stay in shadow for comparison.'
       : h`Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present).`} The preview writes nothing.</p>

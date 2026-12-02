@@ -35,6 +35,8 @@ export class Input {
   }
 
   has(name: string) {
+    const part = this.form?.get(name)
+    if (part && typeof part !== 'string' && !part.name && !part.size) return false
     const value = this.raw(name)
     return value !== undefined && value !== null && value !== ''
   }
