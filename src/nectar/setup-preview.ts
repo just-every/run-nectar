@@ -2,7 +2,7 @@ import { INTERVAL_RATING_VERSION } from './billing-calendar'
 import { setupBillingWindows } from './setup-intervals'
 import type { Bindings } from '../auth.server'
 import type { Business } from './business'
-import { all, fingerprint, insist, parseJson, type Row } from './core'
+import { all, fingerprint, insist, one, parseJson, type Row } from './core'
 import { cents, canonicalDecimal } from './decimal'
 import { addDays, addMonths, addMonthsClamped, isDate, isMonth, zonedStart } from './dates'
 import { certificateBasis } from './certificates'
@@ -13,6 +13,7 @@ import { METRIC_RATING_VERSION } from './metric-rating'
 import { rate, type EventIn, type PriceIn, type RatingInput } from './rating'
 import { fields, quoted, rows } from './setup-source'
 import { RENEWAL_RATING_VERSION } from './renewal-rating'
+import { declaredTax, type TaxCustomer } from './tax-input'
 
 /** A complete service-calendar projection carries its own prior calculated invoice evidence. */
 export async function setupPreview(env: Bindings, business: Business, plan: Row, payload: Row, basis: Row, quotes: Row[], priorContracts: ContractBasis, ambiguities: Row[]) {
@@ -84,7 +85,8 @@ export async function setupPreview(env: Bindings, business: Business, plan: Row,
     if (!plan.subscription.create) input = await ratingInputs(env, business, plan.subscription.id, period, items, billing)
     else {
       const certificate = plan.customer.create ? null : await certificateBasis(env, plan.customer.id, business.tax_jurisdiction, period)
-      input = { version, timezone: business.timezone, tax: { mode: business.tax_mode, rate: business.tax_rate, jurisdiction: business.tax_jurisdiction, exempt: certificate?.exempt ?? plan.customer.taxExempt, exemptRef: certificate?.exemptRef ?? plan.customer.taxExemptRef, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }, subscription: { id: plan.subscription.id, anchorDay: plan.subscription.anchorDay, startDate: plan.subscription.startDate, trialEnd: plan.subscription.trialEnd, endDate: plan.subscription.evergreen ? null : plan.subscription.endDate, billFrom: null, ...(billingWindows ? { billingAnchorDate: plan.subscription.billingAnchorDate, contractEndDate: plan.subscription.evergreen ? null : plan.subscription.contractEndDate } : {}) }, period, items, prices, amendments: [], events: recorded.filter(e => e.occurredAt < zonedStart(period.end, business.timezone)), contracts: priorContracts }
+      const taxCustomer = plan.customer.create ? {} : await one<TaxCustomer>(env, 'SELECT tax_country,tax_id FROM nc_customers WHERE id=?', plan.customer.id) ?? {}
+      input = { version, timezone: business.timezone, tax: { ...declaredTax(business, taxCustomer), exempt: certificate?.exempt ?? plan.customer.taxExempt, exemptRef: certificate?.exemptRef ?? plan.customer.taxExemptRef, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }, subscription: { id: plan.subscription.id, anchorDay: plan.subscription.anchorDay, startDate: plan.subscription.startDate, trialEnd: plan.subscription.trialEnd, endDate: plan.subscription.evergreen ? null : plan.subscription.endDate, billFrom: null, ...(billingWindows ? { billingAnchorDate: plan.subscription.billingAnchorDate, contractEndDate: plan.subscription.evergreen ? null : plan.subscription.contractEndDate } : {}) }, period, items, prices, amendments: [], events: recorded.filter(e => e.occurredAt < zonedStart(period.end, business.timezone)), contracts: priorContracts }
     }
     const metricSources = new Set(Object.values({ ...input.prices, ...prices }).flatMap(p => p.metric ? [p.metric.sourceId] : []))
     input = { ...input, ...(billing ? { billing } : {}), invoiceContent: plan.invoiceContent, version, ...(plan.renewal ? { renewals } : {}), prices: { ...input.prices, ...prices }, items, amendments: [...input.amendments, ...amendments].filter(a => a.kind !== 'fixed_credit' || !credited.has(a.id)), events: [...[...input.events, ...recorded.filter(e => !input.events.some(v => v.eventId === e.eventId) && e.occurredAt < zonedStart(period.end, business.timezone))].filter(e => !consumed.has(e.eventId) || !!e.invoiceId || metricSources.has(e.meterId)).map(e => consumed.has(e.eventId) && metricSources.has(e.meterId) ? { ...e, invoiceId: consumed.get(e.eventId)! } : e), ...scenarioEvents.filter(e => e.occurredAt < zonedStart(period.end, business.timezone) && !consumed.has(e.eventId))], charges: (input.charges ?? []).filter(c => !charged.has(c.id)), contracts: { commitments: [...(input.contracts?.commitments ?? []), ...additionalContracts.commitments], included: [...(input.contracts?.included ?? []), ...additionalContracts.included], invoices: [...(input.contracts?.invoices ?? []), ...projected] } }

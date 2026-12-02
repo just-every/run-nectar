@@ -93,6 +93,7 @@
       "commands": [
         "node tests/nectar/public-door-journey.mjs",
         "node tests/nectar/currency-browser.mjs --regional-setup",
+        "node tests/nectar/currency-browser.mjs --regional-setup ie",
         "node tests/nectar/mfa-passkey.mjs",
         "node tests/nectar/sanity.mjs entitlementQuotasFlow entitlementVisibilityFlow moveHistoryFlow assuranceDetectorsFlow paymentLinksFlow creditCorrectionFlow prepaidTopupFlow numberingEntitiesFlow lifecycleFlow",
         "node tests/nectar/clause-browser.mjs native-collection",

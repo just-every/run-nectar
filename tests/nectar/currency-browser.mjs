@@ -4,8 +4,9 @@ import {mkdir,writeFile} from 'node:fs/promises'
 import {chromium} from '@playwright/test'
 import {harness} from './harness.mjs'
 import {currencyFlow,harnessOptions} from './currency.mjs'
-const regional = process.argv.includes('--regional-setup')
-const directory=process.env.NECTAR_EVIDENCE_DIR??(regional ? '.evidence/regional-setup' : '.evidence/currency')
+import {irishSetup} from './regional-ie.mjs'
+const regional = process.argv.includes('--regional-setup'), ireland = regional && process.argv.includes('ie')
+const directory=process.env.NECTAR_EVIDENCE_DIR??(ireland ? '.evidence/regional-ie' : regional ? '.evidence/regional-setup' : '.evidence/currency')
 await mkdir(directory,{recursive:true})
 const h=await harness({assets:true,...harnessOptions()}),captures=[]
 let browser
@@ -28,7 +29,8 @@ try{
     }
   }
   const submit=async(form)=>{await Promise.all([page.waitForNavigation({waitUntil:'load'}),form.locator('button[type="submit"]').click()]);assert.equal(new URL(page.url()).searchParams.get('error'),null)}
-  if (regional) await regionalSetup(h, owner, page, both, submit)
+  if (ireland) await irishSetup(h, owner, page, both, submit)
+  else if (regional) await regionalSetup(h, owner, page, both, submit)
   else await currencyFlow(h,owner,{
     recordRate:async(payload)=>{
       await page.goto(h.origin+'/app/reports/currency?from=2026-10-01&to=2026-10-23')
@@ -69,7 +71,7 @@ try{
       }
     },
   })
-  await writeFile(`${directory}/screens.json`,JSON.stringify({journey:regional?'Regional setup and first invoice':'CAT-008 current currency doors',captures},null,2))
+  await writeFile(`${directory}/screens.json`,JSON.stringify({journey:ireland?'Irish setup: EUR, reviewed VAT, reverse charge and payment':regional?'Regional setup and first invoice':'CAT-008 current currency doors',captures},null,2))
 }finally{await browser?.close();await h.close()}
 
 async function regionalSetup(h, owner, page, capture, submit) {
@@ -97,12 +99,13 @@ async function regionalSetup(h, owner, page, capture, submit) {
   const saved = await api('business')
   assert.deepEqual([saved.address_country, saved.address_region, saved.currency, saved.timezone], ['AU', 'QLD', 'AUD', 'Australia/Brisbane'])
   assert.equal(saved.taxReady, false)
+  assert.equal(await control('tax.declare', 'tax_country').inputValue(), '')
   assert.equal(await control('tax.declare', 'tax_jurisdiction').inputValue(), '')
   assert.equal(await control('tax.declare', 'tax_mode').inputValue(), '')
   await api('tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'gst', tax_rate: '10', tax_note: 'Synthetic example' }, 400)
 
   const tax = 'tax.declare'
-  await control(tax, 'tax_jurisdiction').selectOption('AU')
+  await control(tax, 'tax_country').selectOption('AU')
   await control(tax, 'tax_mode').selectOption('gst')
   await control(tax, 'tax_rate').fill('10')
   await control(tax, 'tax_note').fill('Synthetic tax-exclusive rate for this test business')

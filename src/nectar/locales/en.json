@@ -575,5 +575,8 @@
   "portal.signIn.expired": "This sign-in link is invalid, expired or already used.",
   "portal.signIn.unavailable": "We couldn’t complete the sign-in request.",
   "portal.signIn.startOver": "Request a new sign-in link",
-  "portal.signIn.mail.body": "Use this link to open your billing portal. It expires in {minutes} minutes and can be used once. If you didn’t request it, ignore this email."
+  "portal.signIn.mail.body": "Use this link to open your billing portal. It expires in {minutes} minutes and can be used once. If you didn’t request it, ignore this email.",
+  "invoice.taxRegistration": "Our {label} number: {number}",
+  "invoice.customerTaxId": "Your VAT number: {number}",
+  "invoice.reverseCharge": "Reverse charge: VAT to be accounted for by the customer (Article 196, Council Directive 2006/112/EC)."
 }
