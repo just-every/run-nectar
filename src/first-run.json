@@ -1,0 +1,6 @@
+{
+  "opens": "the company’s billing portal at / and its staff workspace at /app",
+  "takes": {
+    "offers": { "label": "catalog products" }
+  }
+}

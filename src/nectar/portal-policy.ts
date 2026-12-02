@@ -6,7 +6,7 @@ import type { Input } from './input'
 import { requireFreshFactor } from './mfa'
 import { PORTAL_LIFETIME, signPortalSession, type PortalClaims } from './portal-session'
 
-function approvedOrigin(env: Bindings, value: string) {
+export function approvedOrigin(env: Bindings, value: string) {
   let url: URL
   try { url = new URL(value) } catch { insist(false, 'invalid_portal_origin') }
   insist(url!.origin === value && !url!.username && !url!.password && !url!.hostname.includes('*') && (url!.protocol === 'https:' || env.AUTH_LOCAL === 'true' && url!.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url!.hostname)), 'invalid_portal_origin')

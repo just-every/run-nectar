@@ -17,7 +17,8 @@ import { requestPortalPrepaidRefund } from './prepaid-refund-intake'
 import { portalTopupPage } from './portal-prepaid-topups'
 import { portalPrepaidTopupAuthorization, acceptPrepaidTopupAuthorization, revokePortalPrepaidTopupAuthorization } from './prepaid-topup-authorization'
 import { portalPrepaidData, portalPrepaidSource, portalPrepaidPage, portalPrepaidSourcePage, portalPrepaidCsv } from './portal-prepaid'
-import type { Bindings } from '../auth.server'
+import { operatorAuth, type Bindings } from '../auth.server'
+import { admitted, baseOwnerClaim } from '../base/setup-state'
 import { requireBusiness } from './business'
 import { insist, NectarError, one } from './core'
 import { customerSession, portalSignInLink, redeemPortalSignIn, requestPortalSignIn } from './portal-session'
@@ -40,15 +41,44 @@ import { portalUsageAlertsPage } from './portal-usage-alerts-page'
 const signInPath = '/portal/sign-in'
 const confirmPath = `${signInPath}/confirm`
 
+function portalMerchant(env: Bindings, origin: string) {
+  return one<{ name: string; email: string }>(env, `SELECT COALESCE(NULLIF(p.brand_name, ''), b.legal_name) AS name, b.billing_email AS email
+    FROM nc_business b JOIN nc_portal_policy p ON p.singleton = 1
+    WHERE b.singleton = 1 AND EXISTS (SELECT 1 FROM json_each(p.hosts_json) WHERE value = ?)`, origin)
+}
+
+function portalSignInForm(L: ReturnType<typeof customerText>) {
+  return h`<form class="card" method="post" action="${signInPath}">
+    <p><label for="billing-email">${L.t('portal.signIn.email')}</label><br><input id="billing-email" name="email" type="email" autocomplete="email" maxlength="200" required></p>
+    <button>${L.t('portal.signIn.send')}</button>
+  </form>`
+}
+
+function portalSignInDocument(request: Request, L: ReturnType<typeof customerText>, title: string, body: Html, status: number, name?: string) {
+  const response = portalPage(title, h`<header><h1>${title}</h1></header>${body}`, { lang: L.tag, status, name })
+  // Native forms need an origin-only referrer to submit with an Origin header.
+  response.headers.set('referrer-policy', 'strict-origin')
+  response.headers.set('content-security-policy', "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+  return request.method === 'HEAD' ? new Response(null, { status, headers: response.headers }) : response
+}
+
+export async function billingHomeResponse(request: Request, env: Bindings): Promise<Response | null> {
+  if (new URL(request.url).pathname !== '/' || !['GET', 'HEAD'].includes(request.method) || !admitted(request, env.AUTH_ORIGIN)) return null
+  if (!await baseOwnerClaim(env.DB)) return null
+  const merchant = await portalMerchant(env, env.AUTH_ORIGIN)
+  if (!merchant) return null
+  if (request.headers.has('cookie') && await operatorAuth(env).getSession(request)) {
+    return new Response(null, { status: 303, headers: { ...portalHeaders, location: '/app' } })
+  }
+  const L = customerText(null)
+  return portalSignInDocument(request, L, L.t('portal.signIn.heading'), h`${portalSignInForm(L)}
+    ${merchant.email ? h`<p>Billing help: <a href="mailto:${encodeURIComponent(merchant.email)}">${merchant.email}</a></p>` : ''}
+    <p><a href="/signin?returnTo=%2Fapp">Staff sign-in</a></p>`, 200, merchant.name)
+}
+
 async function portalSignInResponse(request: Request, env: Bindings, url: URL, execution: ExecutionContext) {
   let L = customerText(null)
-  const page = (title: string, body: Html, status = 200) => {
-    const response = portalPage(title, h`<header><h1>${title}</h1></header>${body}`, { lang: L.tag, status })
-    // Native forms need an origin-only referrer to submit with an Origin header.
-    response.headers.set('referrer-policy', 'strict-origin')
-    response.headers.set('content-security-policy', "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-    return new Response(request.method === 'HEAD' ? null : response.body, { status, headers: response.headers })
-  }
+  const page = (title: string, body: Html, status = 200, name?: string) => portalSignInDocument(request, L, title, body, status, name)
   const allow = url.pathname === '/portal' ? 'GET, HEAD' : 'GET, HEAD, POST'
   if (!allow.split(', ').includes(request.method)) return new Response(null, { status: 405, headers: { ...portalHeaders, allow } })
   try {
@@ -78,10 +108,8 @@ async function portalSignInResponse(request: Request, env: Bindings, url: URL, e
       await requestPortalSignIn(env, url.origin, email, execution)
       return page(L.t('portal.signIn.sent'), h`<p role="status">${L.t('portal.signIn.sent.body')}</p>`, 202)
     }
-    return page(L.t('portal.signIn.heading'), h`<form class="card" method="post" action="${signInPath}">
-      <p><label for="billing-email">${L.t('portal.signIn.email')}</label><br><input id="billing-email" name="email" type="email" autocomplete="email" maxlength="200" required></p>
-      <button>${L.t('portal.signIn.send')}</button>
-    </form>`, url.pathname === '/portal' ? 401 : 200)
+    const merchant = admitted(request, url.origin) ? await portalMerchant(env, url.origin) : null
+    return page(L.t('portal.signIn.heading'), portalSignInForm(L), url.pathname === '/portal' ? 401 : 200, merchant?.name)
   } catch (error) {
     if (!(error instanceof NectarError)) throw error
     const message = error.status === 401 ? 'portal.signIn.expired' : 'portal.signIn.unavailable'

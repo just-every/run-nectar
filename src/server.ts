@@ -21,7 +21,7 @@ import { runTrials } from './nectar/trials'
 import { runPrepaidSettlement } from './nectar/prepaid-jobs'
 import { deliverPendingUsageCorrectionMail } from './nectar/usage-disposition-mail'
 import { deliverPendingUsageAlertMail } from './nectar/usage-alert-mail'
-import { portalResponse } from './nectar/portal-http'
+import { billingHomeResponse, portalResponse } from './nectar/portal-http'
 import { removeExpiredFinancialRecords } from './nectar/erasure-purge'
 import { erasurePublic } from './nectar/erasure-public'
 import { runCadences } from './nectar/cadence-scheduler'
@@ -35,6 +35,9 @@ import { deliverPendingDraftCorrectionMail } from './nectar/draft-correction-mai
 import { sendScheduledReports } from './nectar/report-mail'
 import { runReceivablesExport } from './nectar/receivables-export'
 import { withDemo } from './modules/demo/index.mjs'
+import { withFirstRun, type FirstRunContent } from '@runeditrun/rer/modules/first-run'
+import firstRun from './first-run.json'
+import { applyFirstRun } from './nectar/first-run'
 import { seedDemo } from './demo'
 import start from '@tanstack/react-start/server-entry'
 import { Hono } from 'hono'
@@ -62,7 +65,9 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-export default withDemo({
+const { content } = firstRun as { content?: FirstRunContent }
+
+export default withDemo(withFirstRun({
   async scheduled(controller, env) {
     await runScheduledJobs(runtimeBindings(env), controller, [
       { name: 'subscription-states-before', run: () => observeSubscriptionStates(runtimeBindings(env)) },
@@ -131,8 +136,12 @@ export default withDemo({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
+    if (content && env.RER_DEMO !== '1') {
+      const billing = await billingHomeResponse(request, runtimeBindings(env))
+      if (billing) return billing
+    }
     const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
     if (lobby) return lobby
     return dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request)))
   },
-} satisfies ExportedHandler<Bindings>, { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>, { content, apply: applyFirstRun }), { seed: seedDemo })

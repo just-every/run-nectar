@@ -6,6 +6,21 @@ for a complete set of sample choices.
 
 ## Set the brand customers see
 
+Pass a `company` object in the answers file to open customer billing sign-in at
+`/` and start the staff workspace with your billing details and products. Use
+the legal billing name, billing address and a public billing mailbox for
+`name`, `address` and `email`. Supply the billing `timeZone` and one of
+Nectar’s workspace currencies (USD, CAD, EUR, GBP or AUD). Use the
+same installation origin for the portal. The owner still confirms the
+installation identity on first sign-in.
+
+The first run uses the standard INV prefix and 30-day terms. Each `offers`
+entry supplies a catalog product name and optional description. Set its
+billing interval, price and tax treatment in the catalog before billing it.
+Add or import customer records with their actual billing addresses before
+they request sign-in links. Those links use the installation’s configured
+mail delivery. Review your tax policy before issuing invoices.
+
 - **Installed app and sign-in.** Use `APP_NAME` and `PRIMARY_COLOR` in a private
   setup answers file passed to `rer setup --answers FILE --non-interactive`.
   Setup writes those two values to `src/branding.json` before the build. Keep
