@@ -205,7 +205,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "926cbfc94e8e8fd9e6ad8cd55e218945cb19153d81ceb9406725cdb9ea0ddb56",
+      "sha256": "85e4955130e0d0a8e65e5c064278f7c63220e4125dce91f22c598f3ffd7abc10",
       "executable": false
     },
     "CHANGELOG.md": {
@@ -2313,7 +2313,7 @@
       "executable": false
     },
     "src/identity.ts": {
-      "sha256": "19aa2de73056f5740454beff6ab99d59adc4d32609ef3bf50bbf1a5c619dc393",
+      "sha256": "b8b288b13b33c149d8008336bad701d5c9897b0383568471e315be11f243a51c",
       "executable": false
     },
     "src/mail.server.d.mts": {
