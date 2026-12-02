@@ -6,6 +6,8 @@ Set up a company outside Australia and the United States. The billing address ta
 
 This release also carries the cloud wave's Nectar work integrated since 0.1.4: portal invoice disputes and passwordless portal sign-in, hosted payment receipts, evening previews and delivery of scheduled invoice runs, usage alerts, US tax destination and nexus warnings, pricing tables and their publication, Chargebee and Recurly move-in, Pantry sync of invoices and payments, Orbit closed-won subscription drafts, graduated metered pricing in test mode and confirmed trial-ending notices, with migrations 0137 to 0168.
 
+The home page footer credits the seed, "Powered by Nectar", instead of the company name setup saved; the company name stays the wordmark and the title.
+
 Back up the installation, update to the tagged source and apply migrations 0137 to 0169 in order with rer setup or rer deploy. Existing US and Australian declarations, customers and invoices keep their values and rate exactly as before.
 
 ## 0.1.4 — 2026-12-02
