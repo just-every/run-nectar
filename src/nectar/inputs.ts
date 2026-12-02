@@ -29,6 +29,7 @@ import { parseJson } from './core'
 import { contractBasis } from './contract-terms'
 import { CONTRACT_RATING_VERSION } from './commitment-rating'
 import { INTERVAL_RATING_VERSION, storedBillingTerms, type BillingWindow } from './billing-calendar'
+import { declaredTax } from './tax-input'
 
 export const priceLabel = (row: Row) => `${row.product_name}${row.nickname ? ` — ${row.nickname}` : ''} (v${row.version})`
 
@@ -39,7 +40,7 @@ export async function pricesById(env: Bindings, ids: string[]): Promise<Record<s
 }
 
 export async function ratingInputs(env: Bindings, business: Business, subscriptionId: string, period: { start: string; end: string }, replaceItems?: ItemIn[], billing?: BillingWindow): Promise<RatingInput> {
-  const sub = await one(env, 'SELECT s.*, c.tax_exempt, c.tax_exempt_ref FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE s.id = ?', subscriptionId)
+  const sub = await one(env, 'SELECT s.*, c.tax_exempt, c.tax_exempt_ref, c.tax_country, c.tax_id FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE s.id = ?', subscriptionId)
   insist(sub, 'subscription_not_found', 404)
   const rows = await all(env, `SELECT i.id,i.price_id,i.quantity,i.effective_from,i.effective_to,
     COALESCE(c.item_id,p.item_id) AS predecessor FROM nc_items i
@@ -113,7 +114,7 @@ export async function ratingInputs(env: Bindings, business: Business, subscripti
     version: billing ? INTERVAL_RATING_VERSION : renewals.length ? RENEWAL_RATING_VERSION : metricSources.length ? METRIC_RATING_VERSION : hasContracts ? CONTRACT_RATING_VERSION : intervals.length ? LIFECYCLE_RATING_VERSION : charges.length ? CHARGE_RATING_VERSION : Object.values(prices).some(price => price.pricing) ? PRICE_MODEL_RATING_VERSION : RATING_VERSION,
     invoiceContent: await invoiceContent(env, business, sub.customer_id),
     timezone: business.timezone,
-    tax: { mode: business.tax_mode, rate: business.tax_rate, jurisdiction: business.tax_jurisdiction, exempt: certificate?.exempt ?? !!sub.tax_exempt, exemptRef: certificate?.exemptRef ?? sub.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) },
+    tax: { ...declaredTax(business, sub), exempt: certificate?.exempt ?? !!sub.tax_exempt, exemptRef: certificate?.exemptRef ?? sub.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) },
     subscription: { id: sub.id, anchorDay: sub.anchor_day, startDate: sub.start_date, trialEnd: sub.trial_end, endDate: renewing ? null : sub.end_date, billFrom: sub.cutover_start,
       ...(sub.billing_anchor_date ? { billingAnchorDate: sub.billing_anchor_date } : {}), ...(term?.end_date || sub.contract_end_date ? { contractEndDate: renewing ? null : term?.end_date ?? sub.contract_end_date } : {}) },
     period, items, prices, amendments, events: billableEvents,

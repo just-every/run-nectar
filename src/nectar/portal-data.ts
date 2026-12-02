@@ -1,5 +1,6 @@
 import { customerTransferInstructions } from './transfer-instructions'
 import { customerInvoiceContent, customerInvoiceLines } from './customer-invoice'
+import { taxFacts } from './invoice-tax-facts'
 import { sharedCreditReasonSql } from './shared-credit-custody'
 // Dedicated safe projections: no operator read models, raw calculation inputs,
 // internal notes, metadata, credentials, audit actors or unissued invoices.
@@ -22,6 +23,7 @@ export async function portalData(env: Bindings, session: CustomerSession, invoic
   const content=invoiceId?customerInvoiceContent(calculation):null
   const selected = invoiceId ? {
     content,
+    tax: taxFacts(parseJson<Row>(calculation, {}).tax),
     lines: customerInvoiceLines(await all(env, `SELECT l.* FROM nc_invoice_lines l WHERE l.invoice_id=? ORDER BY l.seq`, invoiceId), !!content?.hideUsageDetail, parseJson<any>(calculation,{}).inputs?.prices??{}),
     credits: await all(env, `SELECT n.number,COALESCE(n.applied_cents,n.amount_cents) AS amount_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_credit_notes n WHERE n.invoice_id=? AND n.customer_id=? ORDER BY n.issued_at,n.number,n.id`, invoiceId, session.customer),
     payments: await all(env, 'SELECT a.amount_cents,p.received_on,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.customer_id=? ORDER BY p.received_on', invoiceId, session.customer),

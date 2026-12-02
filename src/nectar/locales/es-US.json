@@ -512,5 +512,8 @@
   "transfer.savings": "Cuenta de ahorros",
   "transfer.ach": "Crédito ACH",
   "transfer.domestic_wire_us": "Transferencia nacional de EE. UU.",
-  "transfer.US": "Estados Unidos"
+  "transfer.US": "Estados Unidos",
+  "invoice.taxRegistration": "Nuestro número de {label}: {number}",
+  "invoice.customerTaxId": "Su número de IVA: {number}",
+  "invoice.reverseCharge": "Inversión del sujeto pasivo: el IVA lo liquida el cliente (artículo 196 de la Directiva 2006/112/CE del Consejo)."
 }

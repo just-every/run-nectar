@@ -66,6 +66,7 @@ async function cycle(page) {
   await identity.getByLabel('Invoice number prefix', { exact: true }).fill('RB')
   await submit(page, identity, 'Save and continue')
   const tax = form(page, 'tax.declare')
+  await tax.locator('[name=tax_country]').selectOption('US')
   await tax.locator('[name=tax_jurisdiction]').selectOption('CA')
   await tax.locator('[name=tax_mode]').selectOption('flat_rate')
   await tax.locator('[name=tax_rate]').fill('8.25')

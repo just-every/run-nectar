@@ -512,5 +512,8 @@
   "transfer.savings": "Savings",
   "transfer.ach": "ACH credit",
   "transfer.domestic_wire_us": "US domestic wire",
-  "transfer.US": "United States"
+  "transfer.US": "United States",
+  "invoice.taxRegistration": "Our {label} number: {number}",
+  "invoice.customerTaxId": "Your VAT number: {number}",
+  "invoice.reverseCharge": "Reverse charge: VAT to be accounted for by the customer (Article 196, Council Directive 2006/112/EC)."
 }

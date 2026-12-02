@@ -1,8 +1,10 @@
 {
-  "version": "0.1.4",
-  "publicReleaseNotes": "The hosted deployment specification now lists 0136_regional_billing.sql, so a hosted installation applies it; v0.1.3 shipped a specification that stopped at 0135. Verify now fails on a stale specification. No new migrations.",
-  "previousVersion": "0.1.3",
+  "version": "0.1.5",
+  "publicReleaseNotes": "Set up a company in any country: any ISO billing country, USD, CAD, EUR, GBP, AUD or NZD, and one owner-reviewed VAT or GST declaration (for example Irish VAT at 23%) on tax-exclusive lines, with optional EU reverse charge for business customers in another member state who give a VAT number; the invoice, portal page and PDF carry both VAT numbers and the reverse-charge statement. No automated tax determination, VAT number validation or filing. Add 0137_world_billing.sql.",
+  "previousVersion": "0.1.4",
   "breaking": false,
-  "agentUpdateInstructions": "Back up the installation, update to the tagged source and run rer setup or rer deploy. An installation set up from v0.1.3 may not have 0136_regional_billing.sql yet; this applies it. Nothing else changes.",
-  "migrations": []
+  "agentUpdateInstructions": "Back up the installation, update to the tagged source and run rer setup or rer deploy to apply 0137_world_billing.sql. Existing US and Australian tax declarations, customers, invoices and currencies keep their values and rate exactly as before. To bill from another country, choose it under Business and tax, declare VAT or GST with its rate and have the owner review it before the next invoice.",
+  "migrations": [
+    "migrations/core/0137_world_billing.sql"
+  ]
 }

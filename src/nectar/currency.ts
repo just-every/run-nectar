@@ -2,7 +2,9 @@
 import type { Bindings } from '../auth.server'
 import { guard, insist, one } from './core'
 
-export const BILLING_CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD'] as const
+export const BILLING_CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD'] as const
+/** Currencies Nectar invoices and records payments in, with no in-app collection: payments are recorded by hand. */
+export const MANUAL_ONLY_CURRENCIES: readonly string[] = ['AUD', 'NZD']
 export type BillingCurrency = typeof BILLING_CURRENCIES[number]
 export function billingCurrency(value: unknown, fallback: BillingCurrency = 'USD'): BillingCurrency {
   const currency = value === undefined || value === null || value === '' ? fallback : String(value).toUpperCase()

@@ -1,7 +1,7 @@
 // Operator-validated certificate custody, scoped to a state and service dates.
 import type { Bindings } from '../auth.server'
 import { requireRead, actorLabel, requireCapability, requireMember, type Actor } from './actor'
-import { US_STATES } from './business'
+import { US_STATES } from './regions'
 import { all, commit, guard, insist, newId, now, one, sha256Hex, stmt } from './core'
 import { requireCustomer } from './customers'
 import { requireDate } from './dates'

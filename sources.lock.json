@@ -197,7 +197,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "c2798aaf33d19595ca7ea619407b8aa81623c7f79849d5f3d0666fc84869b732",
+      "sha256": "fb9708e7d24a64867a590f4ed783adbf08b629f5dd444da66faa2a181d8d925a",
       "executable": false
     },
     "base-copies.json": {
@@ -205,7 +205,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "972125998feb9fdb89a70385f5eefa3c4e1e2fd4416c9e9429201b37c316affb",
+      "sha256": "e3e82a962df7201e34dbcb373f599b89d17f386545e665268946ba7c3a5a71b3",
       "executable": false
     },
     "CONTRACT.md": {
@@ -397,7 +397,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "0cbd65ced4107cc41192b3327a7882187c4da1c1954646f96f461f63184a6c4b",
+      "sha256": "3ecebed246d65b08f5189e034941150052ee7802e31a74d390424d5ee54fa207",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -964,6 +964,10 @@
       "sha256": "d94c7b8f63aaeeb2260b08dcc9d5337c63e4d1faff9a3f48d4f44ba22c50b4c5",
       "executable": false
     },
+    "migrations/core/0137_world_billing.sql": {
+      "sha256": "464ab5291238ab6458c1a38ed88ac7446ceea94ced702feb0deb2486ca23e494",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
@@ -977,7 +981,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "e858075834b50e6e1fcf09e57292f161f947c881be9f62d4711a843a9daf2a62",
+      "sha256": "7ab443720fd5a106f1fb3c440c217a7f301ea822684446e3ce62ea216bfe7711",
       "executable": false
     },
     "packaging.json": {
@@ -1148,8 +1152,12 @@
       "sha256": "c35065745e41d3d4b18def582ff1948118e7fab57210f3f3fc54e3e39437aff9",
       "executable": false
     },
-    "RELEASE.json": {
+    "release-history/0.1.4.json": {
       "sha256": "edc15b8e2bbf83acfbbadc31c99ebea05b4592448cd21086dab875a0d7fbe250",
+      "executable": false
+    },
+    "RELEASE.json": {
+      "sha256": "b6343789e855499a34a7f3d4ff1606daa8e6424cca960be41575a1af439130fa",
       "executable": false
     },
     "rer-project.json": {
@@ -1961,7 +1969,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "75623ae083382aabcc81b12cb26dc21738e72a02530bb6302873ed7bba138e4e",
+      "sha256": "4da2b5f6a869fb9b74a5ef30fa0cf72ed891354f33545fa961758e86313db057",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -4377,7 +4385,7 @@
       "executable": false
     },
     "src/nectar/api-fields.ts": {
-      "sha256": "ffd6cdd65e6cc699e9e43203911b48d5feebe8f2e47780a5987ccd880904d198",
+      "sha256": "e0d1d4f70717a3091b185e14e9e4d17a609b290c449cd6b7b95d457e583395b0",
       "executable": false
     },
     "src/nectar/api-versions.ts": {
@@ -4477,7 +4485,7 @@
       "executable": false
     },
     "src/nectar/business.ts": {
-      "sha256": "1f81da0ad10fe364f3b970e083b643051947ea23e33f39e9014f5e85b49626aa",
+      "sha256": "25d86b8501085805e0be7776dc8b86aca98d87e0ccfe5d29481cefd39bc3abad",
       "executable": false
     },
     "src/nectar/cadence-actions.ts": {
@@ -4537,7 +4545,7 @@
       "executable": false
     },
     "src/nectar/certificates.ts": {
-      "sha256": "f70abb1f7db098ebb1591410dca9e08adf3d23e0796973bd1abf50112ee1ee14",
+      "sha256": "f424a11b2e08784f204af0b7306be95b111991f4cb3d8b3cf8b7c9670ab25df5",
       "executable": false
     },
     "src/nectar/charge-lines.ts": {
@@ -4593,7 +4601,7 @@
       "executable": false
     },
     "src/nectar/currency.ts": {
-      "sha256": "9ac546e188513cc552248f0f0549292b71503f8e960d1096c14f6de826c9b7c7",
+      "sha256": "32c9169936135dfdcace643466ae771e77655f221fd7dea565d61cd200c84fbe",
       "executable": false
     },
     "src/nectar/customer-billing-record.ts": {
@@ -4621,7 +4629,7 @@
       "executable": false
     },
     "src/nectar/customers.ts": {
-      "sha256": "a9ff5ac2006e75c97d399e3bdfcd9e8ce1ae1be80a1e0c48b0b9426163fe9c82",
+      "sha256": "96ba9c26ce11316923102a7dae35e6de388f6bcffae649921c087febca3af4a6",
       "executable": false
     },
     "src/nectar/dates.ts": {
@@ -4777,7 +4785,7 @@
       "executable": false
     },
     "src/nectar/inputs.ts": {
-      "sha256": "d48d7ca6fb12ceeead9a715d1d2aa2661bcc63fb60461f4114de943d5e97ae24",
+      "sha256": "3255900862e64c35e52ed21ebf8725b0beee2f78f1edb505be4632517bb6785d",
       "executable": false
     },
     "src/nectar/interval-cancel-plan.ts": {
@@ -4853,7 +4861,7 @@
       "executable": false
     },
     "src/nectar/invoice-pdf.ts": {
-      "sha256": "dec45f425cd8a4eb3f1aa40c54fd8d3ba5264ad4903de2a79155971f28946d66",
+      "sha256": "ab9b7876d7c74428e8f51534125367bfa024be518e8aa069d9e229b6566b6f0e",
       "executable": false
     },
     "src/nectar/invoice-refund-correction.ts": {
@@ -4868,8 +4876,12 @@
       "sha256": "9814cd4d80d08c30dfcdc9231e7b96f7481e20b3fc9d4e900d9066685ae7579f",
       "executable": false
     },
+    "src/nectar/invoice-tax-facts.ts": {
+      "sha256": "42066868749dd91fbc90b20fb10d2e37c99281f152a336b37a72eec1e82d09fb",
+      "executable": false
+    },
     "src/nectar/invoice-tax.ts": {
-      "sha256": "2df61262e2a5940612c8b40499093754a6372bf499dd945fa85014daf2b8e5d3",
+      "sha256": "49c97b523481c785c943dc72c78ae1d642aace086f5c4373f75f92e806af1cb3",
       "executable": false
     },
     "src/nectar/invoice-voids.ts": {
@@ -4929,15 +4941,15 @@
       "executable": false
     },
     "src/nectar/locales/en.json": {
-      "sha256": "1f06a0ad96af5297f3e47882e06bbcdfbeab392eb0545907fc3081e701eca31a",
+      "sha256": "00bbc1f89b22e19a204db0c203f840994c7532de275188e529bc2f5acf1c5546",
       "executable": false
     },
     "src/nectar/locales/es-US.json": {
-      "sha256": "1b792ae9c294bc8d9780827f27546f760e9242da462845fe0b16975b82cae8cb",
+      "sha256": "b1178e792aba4b3ae0e404b0f78c149582cefdbadde7c1b9a328a38c4686aec9",
       "executable": false
     },
     "src/nectar/manual-invoices.ts": {
-      "sha256": "4d1838cda2473748c2ca4b27bfc244e761ec66173d9c049859a82a744c7c4095",
+      "sha256": "0f2cb87ae64a9e53b8b1f6303d75ce4fe98c58a916051246a7631524cab568cc",
       "executable": false
     },
     "src/nectar/metadata-lists.ts": {
@@ -5209,7 +5221,7 @@
       "executable": false
     },
     "src/nectar/policy-changes.ts": {
-      "sha256": "62cc563eb938b85a98c1246e6432bb662a2c5e78a04964be6f4d0304b188a3c7",
+      "sha256": "4dbb00caa45ee1bfdb313e6a6fe206f22252b9fd4eb1c5fd610648d369b7b422",
       "executable": false
     },
     "src/nectar/portal-answer-data.ts": {
@@ -5249,11 +5261,11 @@
       "executable": false
     },
     "src/nectar/portal-data.ts": {
-      "sha256": "f4aff63365d472d44f4db6e9e481202f4670a9e3d19ea9ce1e5ab0a3c82025fa",
+      "sha256": "10f17f058f3b4ce3585ec0a532ffe0ec5ccf16ffba34f23f0da34242c6af5009",
       "executable": false
     },
     "src/nectar/portal-http.ts": {
-      "sha256": "dafcbd5bc12504889a8170805a5253214b16d9defdf87f0b3a2c870f8b6f376c",
+      "sha256": "91d625e5c168a6585a2d971e5ca0004c175a0752410f100ce14dd2dbe009e242",
       "executable": false
     },
     "src/nectar/portal-method-actions-page.ts": {
@@ -5517,7 +5529,7 @@
       "executable": false
     },
     "src/nectar/rating.ts": {
-      "sha256": "7be681e2ff19457e8595444009461bf6d10420a6a196040c679d85d99f700983",
+      "sha256": "5635636911bd24eb4c6a85c764c1e349e666783008dbbe1b60ed00bdf6093a62",
       "executable": false
     },
     "src/nectar/receivables.ts": {
@@ -5526,6 +5538,10 @@
     },
     "src/nectar/reconciliation.ts": {
       "sha256": "1b60b6c266129f692688c6fb4bbee2e5e63bf73f2747a2300f1b291682612409",
+      "executable": false
+    },
+    "src/nectar/regions.ts": {
+      "sha256": "815be80d3e66dd41427034eb10682911b6a09941f60fdc4f79e0e2a414d026d1",
       "executable": false
     },
     "src/nectar/remittance-matching.ts": {
@@ -5713,7 +5729,7 @@
       "executable": false
     },
     "src/nectar/setup-preview.ts": {
-      "sha256": "312f52318cac3610f020d2e6ae2b48b06951335bb9ec96aae75c20ec739b2505",
+      "sha256": "542db929b2408cdc2985b45eb3f6e86b2de26b03a1bf2152f8a657cfe40941df",
       "executable": false
     },
     "src/nectar/setup-resolution.ts": {
@@ -5750,6 +5766,10 @@
     },
     "src/nectar/subscriptions.ts": {
       "sha256": "d769dce5cfd558e71cbd43bcb588344323c5af4f4454f59dd411e183426792bc",
+      "executable": false
+    },
+    "src/nectar/tax-input.ts": {
+      "sha256": "334436a9198edf276c7186b885f3c9447d6bbaa6a48db7464f75762cea851a28",
       "executable": false
     },
     "src/nectar/tax-source-report.ts": {
@@ -5821,7 +5841,7 @@
       "executable": false
     },
     "src/nectar/ui/billing.ts": {
-      "sha256": "4dd3ddf57eee438266f02017badb05b16b691614efe9cff1490d71298a3606b2",
+      "sha256": "66e6a12651b9a990850cff0ded9bef34bc67355547cd41684d933cd1864f52bb",
       "executable": false
     },
     "src/nectar/ui/cadences.ts": {
@@ -5833,7 +5853,7 @@
       "executable": false
     },
     "src/nectar/ui/certificates.ts": {
-      "sha256": "13e80adbfb0dc234adcadac18e33b4e72d6c0814dc162bac5b0ccf9b02ccd3a7",
+      "sha256": "49c55fbd2c5d60527759ad89fd10eed42cfefa580e4763f63e07c5d3e120e513",
       "executable": false
     },
     "src/nectar/ui/charges.ts": {
@@ -5877,7 +5897,7 @@
       "executable": false
     },
     "src/nectar/ui/customers.ts": {
-      "sha256": "78f8f7d56fea180bc8b4b984ac12b7f73c452dedfa4a177882dca304ba7650b0",
+      "sha256": "ac5c32c105d2b0cf08eedf494f0cddecd7fa6b795a4ca62467474c04ae210b0b",
       "executable": false
     },
     "src/nectar/ui/dunning.ts": {
@@ -5897,7 +5917,7 @@
       "executable": false
     },
     "src/nectar/ui/home.ts": {
-      "sha256": "24aa96c32eafedf25093d80f97a9841d02ccb02c7f8d00f87c400280d6a86835",
+      "sha256": "f3bb872732de83d62039b3d31da5075ccbf997505b00f7c953f17e60d08c9285",
       "executable": false
     },
     "src/nectar/ui/html.ts": {
@@ -6005,7 +6025,7 @@
       "executable": false
     },
     "src/nectar/ui/policies.ts": {
-      "sha256": "17b49dbbbef49edfe7f8be2ca46376fd0389aabc4b700b64323a365087ec3596",
+      "sha256": "c2827e6d8c096871b58b116ba2d922f372f88d9db1123d07e4e4a7a4b7ddca3f",
       "executable": false
     },
     "src/nectar/ui/portal-changes.ts": {
@@ -6529,7 +6549,7 @@
       "executable": false
     },
     "tests/nectar/currency-browser.mjs": {
-      "sha256": "0a8a7c6b0ff6f77040a250d7b2bb70b758a0c7e3195443b6529acd20a1a6b002",
+      "sha256": "82d928366706e9bc81f54db58ba691708a78c435e808bcc57e87db887756dbc7",
       "executable": false
     },
     "tests/nectar/currency-sandbox.mjs": {
@@ -6729,7 +6749,7 @@
       "executable": false
     },
     "tests/nectar/journey.mjs": {
-      "sha256": "34c6d01bdd52ca133f01d45b562ce2d67c5c0ece6d157831b362dc9e80897e6f",
+      "sha256": "df782e458c74758973054667b2559a92040fd054d137a96b69358f447c62a2f0",
       "executable": false
     },
     "tests/nectar/journeys.json": {
@@ -7089,7 +7109,7 @@
       "executable": false
     },
     "tests/nectar/public-door-journey.mjs": {
-      "sha256": "a2ad108573b8df2404aa66bc45a636487d9ee0ac99d070989e91d296bcb75efd",
+      "sha256": "c94ab1c45bf4c807c11d3c6be87988cb90a1b3eeb8de187830d048f73398c7ce",
       "executable": false
     },
     "tests/nectar/quickbooks-edge.mjs": {
@@ -7106,6 +7126,10 @@
     },
     "tests/nectar/recovery.mjs": {
       "sha256": "802bc5164789619374984a86fa5b67e1ec1d17e05769371ff5b04c65098d34fd",
+      "executable": false
+    },
+    "tests/nectar/regional-ie.mjs": {
+      "sha256": "5b900c50398177b7702fc0f75392c1fbf6bb97bf2c93660c397629381a3e184f",
       "executable": false
     },
     "tests/nectar/remittance-files.mjs": {
@@ -7281,7 +7305,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "320734df850214bcffbf24831b902314eb80122d34168887ccaecbe920cc208b",
+      "sha256": "1142bb2303b260bf0b749fbe391e0e517ba5cd1b74fee79a4596db53cda92780",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

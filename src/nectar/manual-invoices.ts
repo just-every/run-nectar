@@ -14,6 +14,7 @@ import { CHARGE_RATING_VERSION, chargeLines } from './charge-lines'
 import { invoiceContent } from './invoice-content'
 import { chargeInput } from './one-time-charges'
 import { billingCurrency, assertSameCurrency, customerCurrencyGuard } from './currency'
+import { declaredTax } from './tax-input'
 
 export async function manualCalculation(env: Bindings, b: Business, customerId: string, ids: string[], date: string) {
   const customer = await one(env, 'SELECT * FROM nc_customers WHERE id=?', customerId)
@@ -23,7 +24,7 @@ export async function manualCalculation(env: Bindings, b: Business, customerId: 
   insist(rows.length === ids.length, 'charges_already_billed_or_missing', 409)
   insist(rows.every(row => row.effective_date <= date), 'charge_in_future')
   const certificate = await certificateBasis(env, customerId, b.tax_jurisdiction, { start: date, end: addDays(date, 1) })
-  const tax = { mode: b.tax_mode, rate: b.tax_rate, jurisdiction: b.tax_jurisdiction, exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }
+  const tax = { ...declaredTax(b, customer), exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }
   const charges = rows.map(chargeInput), lines = chargeLines(charges),usageCredits=await carriedUsageCredits(env,customerId)
   const input = { ...(usageCredits.length?{usageCredits}:{}),version: CHARGE_RATING_VERSION, currency: billingCurrency(customer.currency), customer: customerId, date, charges, tax, invoiceContent: await invoiceContent(env, b, customerId) }
   const totals = invoiceTotals(tax, lines)

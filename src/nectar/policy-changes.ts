@@ -89,7 +89,13 @@ export async function decidePolicyChange(env: Bindings, actor: Actor, input: Inp
   }
   if (kind === 'portal_change') statements.push(stmt(env, 'INSERT INTO nc_portal_change_policy(singleton,prices_json,minimum_seats,pause_allowed,revision) VALUES(1,?,?,?,1) ON CONFLICT(singleton) DO UPDATE SET prices_json=excluded.prices_json,minimum_seats=excluded.minimum_seats,pause_allowed=excluded.pause_allowed,revision=revision+1', JSON.stringify(payload.prices), payload.minimumSeats, payload.pauseAllowed ? 1 : 0))
   if (kind === 'usage') statements.push(stmt(env, 'UPDATE nc_usage_policy SET disposition=?,revision=revision+1 WHERE singleton=1', payload.disposition))
-  if (kind === 'tax') statements.push(stmt(env, 'UPDATE nc_business SET tax_jurisdiction=?,tax_mode=?,tax_rate=?,tax_note=?,tax_reviewed_by=NULL,tax_reviewed_at=NULL,revision=revision+1,updated_at=? WHERE singleton=1', payload.jurisdiction, payload.mode, payload.rate, payload.note, at))
+  if (kind === 'tax') {
+    // A declaration prepared before tax_country named AU GST or a US state's flat rate.
+    const country = payload.country ?? (payload.jurisdiction === 'AU' ? 'AU' : 'US')
+    const label = payload.label ?? (payload.mode !== 'flat_rate' ? '' : country === 'AU' ? 'GST' : 'Sales tax')
+    statements.push(stmt(env, 'UPDATE nc_business SET tax_country=?,tax_jurisdiction=?,tax_mode=?,tax_label=?,tax_rate=?,tax_registration=?,tax_reverse_charge=?,tax_note=?,tax_reviewed_by=NULL,tax_reviewed_at=NULL,revision=revision+1,updated_at=? WHERE singleton=1',
+      country, payload.jurisdiction, payload.mode, label, payload.rate, payload.registration ?? '', payload.reverseCharge ? 1 : 0, payload.note, at))
+  }
   statements.push(stmt(env, "UPDATE nc_policy_changes SET status='applied',decided_by_id=?,decided_by=?,decided_at=?,approval_mode=? WHERE id=?", actor.id, by, at, mode, row.id))
   await commit(env, statements, { actor: by, action: 'policy.apply', subject: row.id, detail: { kind, payload, preparedBy: row.prepared_by, mode } })
   return { request: row.id, status: 'applied', mode }
