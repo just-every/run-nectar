@@ -569,6 +569,8 @@
   "portal.signIn.heading": "Inicia sesión para ver tu facturación",
   "portal.signIn.email": "Correo electrónico de facturación",
   "portal.signIn.send": "Enviarme un enlace de inicio de sesión",
+  "portal.signIn.help": "Escribe al equipo de facturación a {email}",
+  "portal.signIn.staff": "Inicio de sesión del personal",
   "portal.signIn.sent": "Revisa tu correo electrónico",
   "portal.signIn.sent.body": "Si esta dirección está registrada para la facturación, recibirás un enlace para iniciar sesión.",
   "portal.signIn.confirm": "Abrir el portal de facturación",

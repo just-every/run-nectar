@@ -569,6 +569,8 @@
   "portal.signIn.heading": "Se connecter à la facturation",
   "portal.signIn.email": "Adresse e-mail de facturation",
   "portal.signIn.send": "M’envoyer un lien de connexion",
+  "portal.signIn.help": "Écrire au service de facturation à {email}",
+  "portal.signIn.staff": "Connexion du personnel",
   "portal.signIn.sent": "Consultez votre messagerie",
   "portal.signIn.sent.body": "Si cette adresse est enregistrée pour la facturation, vous recevrez un lien de connexion.",
   "portal.signIn.confirm": "Ouvrir le portail de facturation",

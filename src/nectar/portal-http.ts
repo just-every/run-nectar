@@ -72,8 +72,8 @@ export async function billingHomeResponse(request: Request, env: Bindings): Prom
   }
   const L = customerText(null)
   return portalSignInDocument(request, L, L.t('portal.signIn.heading'), h`${portalSignInForm(L)}
-    ${merchant.email ? h`<p>Billing help: <a href="mailto:${encodeURIComponent(merchant.email)}">${merchant.email}</a></p>` : ''}
-    <p><a href="/signin?returnTo=%2Fapp">Staff sign-in</a></p>`, 200, merchant.name)
+    ${merchant.email ? h`<p><a href="mailto:${encodeURIComponent(merchant.email).replace('%40', '@')}">${L.t('portal.signIn.help', { email: merchant.email })}</a></p>` : ''}
+    <p><a href="/signin?returnTo=%2Fapp">${L.t('portal.signIn.staff')}</a></p>`, 200, merchant.name)
 }
 
 async function portalSignInResponse(request: Request, env: Bindings, url: URL, execution: ExecutionContext) {

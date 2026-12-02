@@ -569,6 +569,8 @@
   "portal.signIn.heading": "Sign in to billing",
   "portal.signIn.email": "Billing email address",
   "portal.signIn.send": "Email me a sign-in link",
+  "portal.signIn.help": "Email billing support at {email}",
+  "portal.signIn.staff": "Staff sign-in",
   "portal.signIn.sent": "Check your email",
   "portal.signIn.sent.body": "If this address is on file for billing, you’ll receive a link to sign in.",
   "portal.signIn.confirm": "Open billing portal",

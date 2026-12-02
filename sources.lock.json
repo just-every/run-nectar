@@ -5141,11 +5141,11 @@
       "executable": false
     },
     "src/nectar/locales/en.json": {
-      "sha256": "156443b12078a7cb394aca7086a8b17e276fa29395c7a16cd917a54c830bf30c",
+      "sha256": "cbbbf8b608b98c5bd2f67346a416af87f367927a262b38918767940f7bf8cee3",
       "executable": false
     },
     "src/nectar/locales/es-US.json": {
-      "sha256": "6424992ec95d07cdc6130ff8bb50095607aa42bc30d71ba2a51d3dd04ec189ab",
+      "sha256": "598e9d4fe178f28b6c28982b3037099ffed38bb34dda647ffacd4c668381c7ce",
       "executable": false
     },
     "src/nectar/manual-invoices.ts": {
@@ -5513,7 +5513,7 @@
       "executable": false
     },
     "src/nectar/portal-http.ts": {
-      "sha256": "705fbbcda03c3839f555afebc8593b3878f29d33306de746f140c8366b9ba2db",
+      "sha256": "0a63ce8699fb393be7b3215f4e1a1a39c93b8887c7bd469e676d8f992b62cc1f",
       "executable": false
     },
     "src/nectar/portal-method-actions-page.ts": {
@@ -6705,7 +6705,7 @@
       "executable": false
     },
     "tests/fixtures/locales/fr.json": {
-      "sha256": "d547a779efbcacfc4d7a0545b17aa1bb1129bb9e11ad29101c2fdc35f1a43513",
+      "sha256": "c293e9d2ef82b6f5ab3e34e7e3083e638ad04f76e22fd1b183c181a45d3ba551",
       "executable": false
     },
     "tests/fixtures/recurly/accounts.csv": {
