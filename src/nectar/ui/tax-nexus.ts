@@ -1,6 +1,6 @@
 import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
-import { US_STATES } from '../business'
+import { US_STATES } from '../regions'
 import { formatDate } from '../dates'
 import { plainMoney } from '../decimal'
 import { taxNexusReport } from '../tax-nexus'
