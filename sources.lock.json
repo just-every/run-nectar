@@ -2169,7 +2169,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "4da2b5f6a869fb9b74a5ef30fa0cf72ed891354f33545fa961758e86313db057",
+      "sha256": "d442f14bc4f6b3b4ebe1c43c846ae2a720da84d6a2aa15bf9d48be9400bb1d59",
       "executable": false
     },
     "src/auth.server.ts": {
