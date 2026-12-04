@@ -197,7 +197,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "731c64da7d21be298b354f96d75cc190f98a7d3581e2c0a8222c3c4b1d2e6553",
+      "sha256": "fc9d1b168af8c21cde155e4d73910a19292722522d6b570d0be0acf8d5d6fa47",
       "executable": false
     },
     "API.md": {
@@ -6501,7 +6501,7 @@
       "executable": false
     },
     "src/nectar/ui/work.ts": {
-      "sha256": "a3cbea7b63e0ad95ae108f0d3dc9d08bafd77200b9e478a41a220b0ac2bcb6e7",
+      "sha256": "8b88fb61a985026cdf022fe052245e58f45b6c0ec92beddfa2a1be25c007bcc3",
       "executable": false
     },
     "src/nectar/ui/write-offs.ts": {
@@ -7565,7 +7565,7 @@
       "executable": false
     },
     "tests/nectar/recovery.mjs": {
-      "sha256": "97bcdb5185ad5930fab523cb47509c7306d8ec8a0b5a10824737d8f09bc664e8",
+      "sha256": "539f95835ef20deaea0a7da3614e12ad387eced442431a4df7fb4113ada08f93",
       "executable": false
     },
     "tests/nectar/recurly-accounts.mjs": {

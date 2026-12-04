@@ -181,7 +181,7 @@ try {
  assert.deepEqual([seeded.legal_name, seeded.currency, seeded.timezone, seeded.taxReady], [company.name, 'USD', 'UTC', false])
  assert.match(await h.page('/app', owner), /<h1>Cedar Software<\/h1>/)
  const catalog = await api('catalog')
- assert.deepEqual(catalog.products.map(({ code, name }) => [code, name]), [['offer-1', 'Recovery service']])
+ assert.deepEqual(catalog.products.map(({ code, name, description }) => [code, name, description]), [['offer-1', 'Recovery service', company.offers[0].description]])
  assert.deepEqual(catalog.prices, [])
  assert.match(await h.page('/app/catalog', owner), /Managed restore for Cedar customers/)
  await api('business.configure',{...adaptation, legal_name:'Cedar Software Inc',timezone:'UTC',invoice_prefix:'CD',revision:seeded.revision})

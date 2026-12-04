@@ -54,8 +54,6 @@ List new Markdown in `docs/site.json` as a page or GitHub-only file.
 
 <!-- The sections above are Base's, regenerated from Base's foundation/template/AGENTS.md. Everything below is this seed's own and is kept as it is. -->
 
-## About Nectar
-
 ## Work on Nectar
 
 Read [CONTRACT.md](CONTRACT.md) for billing rules and [ADAPTING.md](ADAPTING.md)
