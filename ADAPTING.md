@@ -8,6 +8,21 @@ to place your answers at `.rer/local/answers.json` inside the checkout. Run
 runtime recovery and local owner sign-in. Read the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 for a complete set of sample choices.
 
+## Start with the company’s billing profile and products
+
+Alongside the owner and branding answers, supply a `company` object with the
+approved name, billing timezone, currency and optional billing address and
+mailbox. Use USD, CAD, EUR, GBP, AUD or NZD. Each optional `offers` entry
+takes a product name of up to 120 characters and an optional description of
+up to 500 characters. RER writes the supplied company details to the
+adaptation’s source. Keep the checkout private if those details are private.
+
+On the first start of an empty workspace, `/app` shows the company name and
+`/app/catalog` lists its products. Enter price versions in the catalog and
+declare and review tax under **Business and tax** before issuing invoices.
+Company answers are optional. An existing billing workspace keeps its records
+when setup is rerun.
+
 ## Set the brand customers see
 
 - **Installed app and sign-in.** Use `APP_NAME` and `PRIMARY_COLOR` in a private
@@ -59,9 +74,9 @@ retain their due date.
 Set the billing timezone before issuing the first invoice. Choose **Use the
 full billing address** to enter a free-form address, or select a supported
 country and enter its state or region. Currency options include USD, CAD,
-EUR, GBP and AUD, with capabilities varying by currency. The manual tax
-declaration covers US states and Australia. The bakery example uses USD
-for invoice rehearsal. NZD and New Zealand GST are unavailable.
+EUR, GBP, AUD and NZD, with capabilities varying by currency. The owner
+can declare and review one tax policy for the billing country. The bakery
+example uses USD for invoice rehearsal.
 
 ## Keep an adaptation through an upgrade
 

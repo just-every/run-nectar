@@ -68,7 +68,7 @@ the published clause still holds as written, as the provider-free mode.
 
 These rules bind every clause, published and target.
 
-- **A fresh installation starts empty.** The owner enters the business, its catalog and its customers, or moves them in. Nothing is pre-filled with sample data.
+- **A fresh installation can start with company answers.** Setup can fill an empty billing workspace with the company’s billing identity and optional offers as catalog products. The owner reviews the tax policy and adds prices, customers and subscriptions. Setup without company answers starts empty.
 - **Exact money.** Unit prices and quantities are exact decimals with at most six fractional places; nothing passes through binary floating point. Each invoice line rounds once to whole cents, half away from zero; tax is the declared or provider-returned amount, rounded once. The rule set is versioned (`nectar-rating-1` today) and recorded on every invoice; a new pricing model ships as a new rule version, never as a silent change to an old one.
 - **Same inputs, same bill.** Rating is a pure function of recorded inputs: the business's timezone and tax basis, the customer's exemption, the subscription's dates, items, prices, commitments, credits and approved contract exceptions, and the unbilled usage events. Those inputs are fingerprinted on every draft.
 - **Approval names exact inputs.** Approving a draft, a change or a proposal records its input fingerprint. Executing it recomputes the fingerprint; if anything changed, the approval no longer holds.

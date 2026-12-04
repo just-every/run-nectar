@@ -39,7 +39,23 @@ let instant='2026-10-28T12:00:00Z'
 
 await mkdir('exports',{recursive:true})
 
-const setup=()=>command(root,['setup','--owner-email','owner@example.test','--non-interactive','--port',String(port)])
+async function setup(company) {
+ const args = ['setup', '--non-interactive', '--port', String(port)]
+ const path = 'exports/company-answers.json'
+ await writeFile(path, JSON.stringify({ OWNER_EMAIL: 'owner@example.test', company }), { mode: 0o600 })
+ return command(root, [...args, '--answers', path])
+}
+
+const company = {
+ name: 'Cedar Software',
+ currency: 'USD',
+ timeZone: 'UTC',
+ offers: [{ name: 'Recovery service', description: 'Managed restore for Cedar customers', price: 100 }],
+}
+
+async function setupWithNewAnswers() {
+ await setup({ ...company, name: 'Another Company', offers: [{ name: 'Replacement service' }] })
+}
 
 const rows=async path=>{
  const bytes=await readFile(path),items=[]
@@ -53,7 +69,7 @@ const rows=async path=>{
 
 const mfaKey=async()=>{const text=await readFile('.dev.vars','utf8');const value=text.match(/^MFA_KEY=(.+)$/m)?.[1];assert.ok(value,'Setup provides a factor sealing key');return value}
 
-await setup()
+await setup(company)
 
 const originalKey=await mfaKey()
 
@@ -77,6 +93,7 @@ const adaptedCustomer = customers[0]
 const adaptedFilter = new URLSearchParams({ search: adaptedCustomer.customer_category })
 async function assertAdaptedSettings(customer) {
  const business = await api('business')
+ assert.equal(business.legal_name, 'Cedar Software Inc')
  assert.equal(business.customer_category_label, adaptation.customer_category_label)
  assert.equal(business.payment_terms_days, adaptation.payment_terms_days)
  assert.deepEqual(JSON.parse(business.invoice_branding_json), { ...adaptation.invoice_branding, logo: '' })
@@ -88,6 +105,12 @@ async function assertAdaptedSettings(customer) {
  const csv = await h.raw(`/app/exports/customers.csv?${adaptedFilter}`, { cookie: owner })
  assert.equal(csv.status, 200)
  assert.match(await csv.text(), /KC-101[\s\S]*""customer_category"":""Central Tue\/Fri""/)
+}
+
+async function assertRestoredCatalog(product) {
+ const { products } = await api('catalog')
+ assert.ok(products.some(row => row.id === product))
+ assert.ok(!products.some(row => row.name === 'Replacement service'))
 }
 
 const accountant={email:'restore-accountant@example.test',name:'Restored Accountant',role:'accountant'}
@@ -154,11 +177,18 @@ const assertRestoredInvoices=async archived=>{
 
 try {
  await start()
- await api('business.configure',{...adaptation, legal_name:'Cedar Software Inc',timezone:'UTC',invoice_prefix:'CD'})
+ const seeded = await api('business')
+ assert.deepEqual([seeded.legal_name, seeded.currency, seeded.timezone, seeded.taxReady], [company.name, 'USD', 'UTC', false])
+ assert.match(await h.page('/app', owner), /<h1>Cedar Software<\/h1>/)
+ const catalog = await api('catalog')
+ assert.deepEqual(catalog.products.map(({ code, name }) => [code, name]), [['offer-1', 'Recovery service']])
+ assert.deepEqual(catalog.prices, [])
+ assert.match(await h.page('/app/catalog', owner), /Managed restore for Cedar customers/)
+ await api('business.configure',{...adaptation, legal_name:'Cedar Software Inc',timezone:'UTC',invoice_prefix:'CD',revision:seeded.revision})
  await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'flat_rate',tax_rate:'10',tax_note:'Reviewed recovery billing'})
  await api('tax.review',{revision:(await api('business')).revision})
  const customer=(await api('customer.create',{external_id:'RECOVERY-PRIVATE',name:'Marigold Private LLC',billing_email:'private@recovery.example',address:'Private home address'})).id
- const product=(await api('product.create',{code:'recovery-service',name:'Recovery service'})).id
+ const product=catalog.products[0].id
  const price=(await api('price.create',{product,kind:'flat',unit_amount:'100',taxable:true})).id
  await api('subscription.create',{customer,start_date:'2026-09-01',price:[price]})
  const run=(await api('billrun.prepare',{period:'2026-09'})).id
@@ -218,10 +248,11 @@ try {
    const comparison=spawnSync(process.execPath,['scripts/compare-archives.mjs',after,other],{encoding:'utf8'})
    assert.equal(comparison.status,expected,comparison.stderr)
   }
-  await setup()
+  await setupWithNewAnswers()
   await start()
   await api('mfa.verify',{code:totp(factor.secret,Date.parse(instant))})
   await assertAdaptedSettings(adapted)
+  await assertRestoredCatalog(product)
   assert.equal((await h.raw(`/portal/data?session=${portalChange.session.token}`)).status,401,'Restore never revives an old customer capability')
   const restoredInvoice=await api(`invoices/${invoice}`)
   assert.deepEqual([restoredInvoice.total_cents,restoredInvoice.tax_cents,restoredInvoice.balanceCents],[11000,1000,0])
@@ -286,7 +317,7 @@ try {
  // Reapplying the declared setup upgrades the restored installation and keeps
  // its domain and applied migrations; a new factor key cannot open the factor.
  console.log('RECOVERY upgrade')
- await setup()
+ await setupWithNewAnswers()
  const newKey=await mfaKey()
  await start(newKey)
  const held=await api('customers',undefined,403)
@@ -300,6 +331,8 @@ try {
  assert.deepEqual([restoredInvoice.total_cents,restoredInvoice.tax_cents,restoredInvoice.balanceCents],[11000,1000,0])
  assert.deepEqual(restoredInvoice.calculation,retained.calculation,'Restore preserves the exact anonymized financial evidence')
  await assertRestoredInvoices(erased)
+ await assertAdaptedSettings(adapted)
+ await assertRestoredCatalog(product)
  await restoreTeam(savedAccountant,pendingMember,oldSession,customer)
  await stop()
  console.log('JOURNEY PASS public CLI billing, erasure, restore, MFA custody and setup upgrade')

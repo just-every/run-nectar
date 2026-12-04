@@ -1,0 +1,6 @@
+{
+  "opens": "the staff workspace at /app and its product catalog at /app/catalog",
+  "takes": {
+    "offers": { "label": "catalog products", "optional": true }
+  }
+}
