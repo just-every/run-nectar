@@ -1,15 +1,17 @@
 # Changelog
 
-## 0.1.6 — 2026-12-04
+## 0.1.6 — 2026-12-12
 
-Nectar pins RER 0.2.190. Supply company answers to open the staff workspace
+Nectar pins rer 0.2.241. Supply company answers to open the staff workspace
 with the company’s billing profile and optional catalog products. Price
 versions and tax review remain owner-controlled. Existing workspace records
 take precedence over later setup answers.
 
 The refreshed agent door exposes the scoped setup-readiness tool. The
 inherited agent instructions cover adapting the seed and taking later releases.
-No new product migrations since 0.1.5.
+Business can verify the active owner after setup and revoke one agent access token without interrupting other sessions. Installer grants stay out of backups and issuance stays closed. Apply migrations 0170 and 0171.
+
+The catalog shows product descriptions. Chargebee move-in protects customer metadata during undo and reimport. The category conversion script and sample handoff show how to review a move.
 
 The home page footer credits the seed, "Powered by Nectar", instead of the company name setup saved; the company name stays the wordmark and the title.
 

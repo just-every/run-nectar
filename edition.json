@@ -19,7 +19,7 @@
         ],
         "origin": {
           "repository": "https://github.com/runeditrun/base.git",
-          "revision": "4280971d7c0295b8a88c3e1179048efcbbe14f30",
+          "revision": "7c07ea7b0a570b375516c37516dd96bbc85e5aec",
           "path": ".",
           "paths": [
             "modules/operator-auth/README.md",
@@ -49,6 +49,7 @@
           "src/server.ts",
           "src/foundation",
           "src/modules/agent-door",
+          "src/modules/agent-access-revocation",
           "src/modules/business-settings",
           "migrations/core",
           "management/integration/deployment-spec.json",

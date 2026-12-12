@@ -46,7 +46,7 @@ import { staticAssetResponse } from './base/static-assets'
 import { deploymentHealth } from './base/deployment-health'
 import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
-import { authResponse, runtimeBindings, type Bindings } from './auth.server'
+import { authResponse, operatorAuth, runtimeBindings, type Bindings } from './auth.server'
 import { identity } from './identity'
 import { sendCertificateReminders } from './nectar/certificate-reminders'
 import { deliverPendingAlerts } from './nectar/notification-mail'
@@ -136,7 +136,8 @@ export default withDemo(withFirstRun({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
-    const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
+    const lobbyBindings = runtimeBindings(env)
+    const lobby = await lobbyResponse(request, lobbyBindings, identity, undefined, request => operatorAuth(lobbyBindings).getSession(request))
     if (lobby) return lobby
     return dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request)))
   },

@@ -66,6 +66,8 @@ archive preserves portable data.
    and export a new archive from the upgraded version. Rehearse restoring that
    archive separately before switching over.
 
+When restoring an older backup, preserve any newer unexpired Business access denials from the source or keep Business access closed until those tokens expire. The erasure journal alone does not establish that a newer denial was restored.
+
 Some migrations rewrite data. A newer checkout can return
 `schema_mismatch:migration_data` if importing an older archive would skip those
 changes. Keep the pre-upgrade source

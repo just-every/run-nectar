@@ -1,8 +1,11 @@
 {
   "version": "0.1.6",
-  "publicReleaseNotes": "Use RER 0.2.190 to start Nectar with the company’s billing profile and optional products. The refreshed agent door exposes scoped setup readiness, and the inherited agent instructions cover setup, deployment and upgrades. No new product migrations since 0.1.5.",
+  "publicReleaseNotes": "Nectar 0.1.6 uses rer 0.2.241. Company setup can populate a new billing profile and catalog with product descriptions. Chargebee move-in protects prior customer metadata during undo and reimport. Business can verify the active owner after setup and revoke one agent access token without interrupting other sessions. Installer grants stay out of backups and issuance stays closed.",
   "previousVersion": "0.1.5",
   "breaking": false,
-  "agentUpdateInstructions": "Back up the installation, merge the release into your adaptation and install the frozen dependencies. Rehearse setup and restore with the existing owner and billing records. For a fresh billing workspace, pass private company answers to rer setup and review billing identity, tax and prices before issuing invoices.",
-  "migrations": []
+  "agentUpdateInstructions": "Back up the installation and rehearse on a restored copy at the old revision. Merge the release, install frozen dependencies and apply migrations 0170 and 0171 in order. Verify the existing owner, billing settings, products and balances. When restoring an older backup, preserve any newer unexpired Business access denials from the source or keep Business access closed until those tokens expire. The erasure journal alone does not establish that a newer denial was restored.",
+  "migrations": [
+    "migrations/core/0170_agent_installer_grants.sql",
+    "migrations/core/0171_agent_access_revocations.sql"
+  ]
 }
