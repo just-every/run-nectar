@@ -2,7 +2,7 @@
 
 ## 0.1.6 — 2026-12-12
 
-Nectar pins rer 0.2.241. Supply company answers to open the staff workspace
+Nectar pins rer 0.2.242. Supply company answers to open the staff workspace
 with the company’s billing profile and optional catalog products. Price
 versions and tax review remain owner-controlled. Existing workspace records
 take precedence over later setup answers.

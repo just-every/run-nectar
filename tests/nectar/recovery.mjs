@@ -116,6 +116,25 @@ async function assertRestoredCatalog(product) {
 const accountant={email:'restore-accountant@example.test',name:'Restored Accountant',role:'accountant'}
 const pending={email:'restore-pending@example.test',name:'Pending Member',role:'accountant'}
 
+function capturedLink(email, before) {
+ assert.equal(h.mails.length,before+1,'Exactly one provider request')
+ assert.equal(h.mailResponses.length,0,'The synthetic response was consumed')
+ const mail=h.mails.at(-1)
+ assert.deepEqual(mail.to,[email])
+ const url=new URL(mail.text.match(/https?:\/\/\S+\/auth\/confirm\?token=\S+/)?.[0])
+ assert.equal(url.origin,h.origin)
+ const token=url.searchParams.get('token')
+ assert.ok(token)
+ return token
+}
+
+async function refusedLink(token) {
+ const response=await h.raw('/auth/confirm',{body:{token}})
+ assert.equal(response.status,400)
+ assert.equal(response.headers.has('set-cookie'),false)
+ assert.equal(response.headers.has('location'),false)
+}
+
 async function restoreTeam(saved, pendingMember, oldSession, customer) {
  const access=()=>h.page('/app/access',owner)
  const member=()=>api('members').then(people=>people.find(person=>person.id===saved.id))
@@ -130,13 +149,31 @@ async function restoreTeam(saved, pendingMember, oldSession, customer) {
  assert.equal(h.mails.length,mailCount,'A failed audit sends no invitation')
  assert.doesNotMatch(await access(),/Resend invitation/,'A failed audit leaves no pending native account')
 
- h.mailResponses.push({to:accountant.email,status:503,body:{error:'temporary test failure'}})
- assert.equal((await api('access.give',accountant,503)).error,'mail_unavailable')
+ // A definitive refusal leaves the owner's manual invitation live until reissue.
+ // Nectar returns the portable member identity, never the credential.
+ h.mailResponses.push({to:accountant.email,status:422,body:{name:'validation_error'}})
+ assert.deepEqual(await api('access.give',accountant),{id:saved.id,email:accountant.email,role:accountant.role})
+ const first=capturedLink(accountant.email,mailCount)
+ const preview=await h.raw('/auth/confirm?'+new URLSearchParams({token:first}))
+ assert.equal(preview.status,200)
+ assert.equal(preview.headers.has('set-cookie'),false)
+ assert.deepEqual(await member(),saved)
  assert.match(await access(),/Resend invitation/)
  const redirect=await h.submit('access.give',owner,accountant,'/app/access')
  assert.equal(redirect.searchParams.has('error'),false)
+ const replacement=capturedLink(accountant.email,mailCount+1)
+ assert.ok(replacement!==first)
+ await refusedLink(first)
  assert.deepEqual(await member(),saved,'Native invitation leaves the entire portable membership unchanged')
  const session=await h.signIn(accountant.email,{requested:true})
+ await refusedLink(replacement)
+ // Ordinary sign-in has no manual handoff. A rejected link is immediately unusable.
+ const before=h.mails.length
+ h.mailResponses.push({to:accountant.email,status:422,body:{name:'validation_error'}})
+ const rejected=await h.raw('/auth/magic-link',{body:{email:accountant.email,returnTo:'/app'}})
+ assert.equal(rejected.status,503)
+ assert.equal((await rejected.json()).error,'mail_unavailable')
+ await refusedLink(capturedLink(accountant.email,before))
  await api('access.give',accountant,409)
  assert.equal((await h.api('customers',session,undefined,403)).error,'mfa_enrollment_required')
  const newFactor=await h.api('mfa.totp.start',session,{})
@@ -150,9 +187,16 @@ async function restoreTeam(saved, pendingMember, oldSession, customer) {
 
  await api('access.give',pending)
  await api('access.end',{member:pendingMember.id})
+ // A provider 5xx can arrive after delivery. The issued link must still work once.
+ const prior=h.mails.length
+ h.mailResponses.push({to:pending.email,status:503,body:{error:'temporary test failure'}})
  const reissued=await api('access.give',pending)
  assert.equal(reissued.id,pendingMember.id,'A cancelled invitation can be given again by the owner')
- await h.signIn(pending.email,{requested:true})
+ assert.equal(reissued.role,pending.role)
+ const uncertain=capturedLink(pending.email,prior)
+ const restored=await h.signIn(pending.email,{requested:true})
+ await refusedLink(uncertain)
+ assert.equal((await h.api('customers',restored,undefined,403)).error,'mfa_enrollment_required')
 }
 
 const before='exports/before-erasure.rer',after='exports/erased.rer',restored='exports/restored.rer'
