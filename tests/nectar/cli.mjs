@@ -46,7 +46,7 @@ export async function serving(root, verb, port, extra = []) {
     if (/^RER_READY \S+$/m.test(output)) {
       return {
         output: () => output,
-        open: () => output.match(/RER_OPEN (\S+)/)?.[1],
+        open: () => output.match(/^RER_OPEN (\S+)$/m)?.[1],
         async stop() {
           const exited = () => child.exitCode !== null || child.signalCode !== null
           if (exited()) return

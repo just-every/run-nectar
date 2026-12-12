@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "39766b0ffe5dc465a8cdac11aadca3fe4ef4548dacd991eaba8eb919aedccaa6",
+      "sha256": "3079f1481b1a6681c97ac9e94f14b41fa0de23c5afc13602e2a59afa23d28503",
       "executable": false
     },
     "CONTRACT.md": {
@@ -1174,7 +1174,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "111a8d3ecdf16639b72fe445dad99ad04740e516456bf70bc020926df552a294",
+      "sha256": "0c5cde3a47d723183c58bb6a4dc87456d6f2b5918a729d1bef044a2ce39a92fd",
       "executable": false
     },
     "packaging.json": {
@@ -1350,7 +1350,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "da81b2dd800ed5887eb4d11a09d3cb4cd53d649c3f3a4d987e6cde00e269f33b",
+      "sha256": "27f759895983f22810164035396a4e3a1c3d8ed6705680d3140c5caa837ea309",
       "executable": false
     },
     "rer-project.json": {
@@ -2178,7 +2178,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "d442f14bc4f6b3b4ebe1c43c846ae2a720da84d6a2aa15bf9d48be9400bb1d59",
+      "sha256": "d875658a869bcda39a4839d70cacf4d3581e573a7d783a34a8b02a88a6db9607",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -7010,7 +7010,7 @@
       "executable": false
     },
     "tests/nectar/cli.mjs": {
-      "sha256": "c5724625c89620c28275e5c6e2649e7de4212ca5bf56866efeec7554147c7ded",
+      "sha256": "63af63a4c95b1b0b550c6f87fd4b8ca8af03e370d6ae51fdbd1be1759a03f766",
       "executable": false
     },
     "tests/nectar/close-tieout-browser.mjs": {

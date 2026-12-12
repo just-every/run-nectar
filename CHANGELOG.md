@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.6 — 2026-12-12
+## 0.1.7 — 2026-12-12
+
+This release includes the changes from the unpublished 0.1.6 tag. The
+installation test reads the sign-in URL from the dedicated RER_OPEN line.
+
+## 0.1.6 — 2026-12-12 (unpublished)
 
 Nectar pins rer 0.2.243. Supply company answers to open the staff workspace
 with the company’s billing profile and optional catalog products. Price
