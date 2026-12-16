@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.8 — 2026-12-16
+
+Home shows the business name above customer search and gives each work item
+an icon. The sidebar keeps everyday links and pending proposals in view and
+groups the other tools by task.
+
+On Customers, jump to the form for a new customer or download the current
+list as a CSV. The form groups customer, billing and tax details. On
+Receivables, the approval link stays readable when you hover over it.
+
+No migrations or changes to billing rules or permissions.
+
 ## 0.1.7 — 2026-12-12
 
 This release includes the changes from the unpublished 0.1.6 tag. The
