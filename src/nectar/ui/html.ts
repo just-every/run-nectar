@@ -40,8 +40,8 @@ function render(value: unknown): string {
   return esc(value)
 }
 
-// The sidebar: the five work destinations, then the rest of the product
-// (also listed with what each does on More), then the business settings.
+// Keep day-to-day work and pending proposals visible. The grouped tools
+// and proposals also appear with descriptions on More.
 // Each destination shows only to a role that can open it (GOV-001).
 export const NAV: { href: string; label: string; icon: IconName; show: (actor: Actor) => boolean }[] = [
   { href: '/app', label: 'Home', icon: 'home', show: () => true },
@@ -50,25 +50,37 @@ export const NAV: { href: string; label: string; icon: IconName; show: (actor: A
   { href: '/app/usage', label: 'Usage', icon: 'usage', show: actor => can(actor, 'read') },
   { href: '/app/billing', label: 'Billing', icon: 'billing', show: actor => can(actor, 'read') },
 ]
-export const MORE: { href: string; label: string; about: string; icon: IconName; show: (actor: Actor) => boolean }[] = [
-  { href: '/app/hierarchies', label: 'Customer hierarchies', icon: 'customers', about: 'Parent payers, division billing and shared commitment tracking.', show: actor => actor.kind === 'member' && actor.role === 'owner' },
-  { href: '/app/webhooks', label: 'Outbound webhooks', icon: 'access', about: 'Register receivers, rotate signing secrets and review delivery attempts.', show: actor => actor.kind === 'member' && can(actor, 'credentials') },
-  { href: '/app/erasures', label: 'Privacy erasure', icon: 'customers', about: 'Verify requests, erase personal data and review financial retention receipts.', show: actor => actor.kind === 'member' && can(actor, 'read') },
-  { href: '/app/cadences', label: 'Collections cadences', icon: 'receivables', about: 'Transfer reminders, promise holds, disputed amounts and owner escalation.', show: actor => can(actor, 'read') || can(actor, 'receivables') },
-  { href: '/app/answers', label: 'Billing answers', icon: 'sparkle', about: 'Ask about saved invoice calculations, source events and billing terms.', show: actor => canRead(actor, 'customers') && canRead(actor, 'invoices') },
-  { href: '/app/catalog', label: 'Catalog', icon: 'catalog', about: 'Products, versioned prices, meters and the features each product grants.', show: actor => canRead(actor, 'catalog') },
-  { href: '/app/reports/billings', label: 'Reports', icon: 'exports', about: 'Billings, collections, receivables, credits, tax and unbilled usage, each figure drilled to its source.', show: actor => !can(actor, 'read') && canRead(actor, 'reports') },
-  { href: '/app/reports/tax-nexus', label: 'Economic nexus', icon: 'exports', about: 'Track US sales and transactions against state thresholds.', show: actor => canRead(actor, 'reports') },
-  { href: '/app/proposals', label: 'Proposals', icon: 'proposals', about: 'Work an agent or a colleague prepared for your approval.', show: actor => can(actor, 'read') },
-  { href: '/app/numbering', label: 'Number register', icon: 'billing', about: 'Captured and issued invoice numbers, credit notes, gaps and invoice series.', show: actor => canRead(actor, 'invoices') },
-  { href: '/app/import', label: 'Move in', icon: 'movein', about: 'Import customer or billing records from your previous biller and compare captured invoices in shadow.', show: actor => can(actor, 'records') },
-  { href: '/app/pantry', label: 'Pantry sync', icon: 'exports', about: 'Post invoices and allocated payments, then compare outstanding balances.', show: canReviewPantry },
-  { href: '/app/exports', label: 'Exports', icon: 'exports', about: 'Invoices, usage, subscriptions and bill runs to keep or hand to your accountant.', show: actor => can(actor, 'export') },
-  { href: '/app/audit', label: 'Audit trail', icon: 'audit', about: 'Every change, approval and issue, with who made it.', show: actor => can(actor, 'export') && can(actor, 'read') },
-  { href: '/app/settings', label: 'Business and tax', icon: 'settings', about: 'Billing identity, timezone, invoice numbering and the declared tax policy.', show: actor => can(actor, 'read') },
-  { href: '/app/security', label: 'Sign-in security', icon: 'access', about: 'Your authenticator app, passkeys and recovery codes.', show: actor => actor.kind === 'member' },
-  { href: '/app/access', label: 'Access', icon: 'access', about: 'Who can sign in, their roles, and agent credentials.', show: actor => actor.kind === 'member' && can(actor, 'credentials') },
+type Destination = (typeof NAV)[number] & { about: string }
+const proposals: Destination = { href: '/app/proposals', label: 'Proposals', icon: 'proposals', about: 'Work an agent or a colleague prepared for your approval.', show: actor => can(actor, 'read') }
+const groups: { label: string; items: Destination[] }[] = [
+  { label: 'Billing tools', items: [
+    { href: '/app/catalog', label: 'Catalog', icon: 'catalog', about: 'Products, versioned prices, meters and the features each product grants.', show: actor => canRead(actor, 'catalog') },
+    { href: '/app/answers', label: 'Billing answers', icon: 'sparkle', about: 'Ask about saved invoice calculations, source events and billing terms.', show: actor => canRead(actor, 'customers') && canRead(actor, 'invoices') },
+    { href: '/app/cadences', label: 'Collections cadences', icon: 'receivables', about: 'Transfer reminders, promise holds, disputed amounts and owner escalation.', show: actor => can(actor, 'read') || can(actor, 'receivables') },
+    { href: '/app/numbering', label: 'Number register', icon: 'billing', about: 'Captured and issued invoice numbers, credit notes, gaps and invoice series.', show: actor => canRead(actor, 'invoices') },
+  ] },
+  { label: 'Customer records', items: [
+    { href: '/app/hierarchies', label: 'Customer hierarchies', icon: 'customers', about: 'Parent payers, division billing and shared commitment tracking.', show: actor => actor.kind === 'member' && actor.role === 'owner' },
+    { href: '/app/erasures', label: 'Privacy erasure', icon: 'customers', about: 'Verify requests, erase personal data and review financial retention receipts.', show: actor => actor.kind === 'member' && can(actor, 'read') },
+  ] },
+  { label: 'Reporting', items: [
+    { href: '/app/reports/billings', label: 'Reports', icon: 'exports', about: 'Billings, collections, receivables, credits, tax and unbilled usage, each figure drilled to its source.', show: actor => !can(actor, 'read') && canRead(actor, 'reports') },
+    { href: '/app/reports/tax-nexus', label: 'Economic nexus', icon: 'exports', about: 'Track US sales and transactions against state thresholds.', show: actor => canRead(actor, 'reports') },
+    { href: '/app/audit', label: 'Audit trail', icon: 'audit', about: 'Every change, approval and issue, with who made it.', show: actor => can(actor, 'export') && can(actor, 'read') },
+    { href: '/app/exports', label: 'Exports', icon: 'exports', about: 'Invoices, usage, subscriptions and bill runs to keep or hand to your accountant.', show: actor => can(actor, 'export') },
+  ] },
+  { label: 'Data & integrations', items: [
+    { href: '/app/import', label: 'Move in', icon: 'movein', about: 'Import customer or billing records from your previous biller and compare captured invoices in shadow.', show: actor => can(actor, 'records') },
+    { href: '/app/pantry', label: 'Pantry sync', icon: 'exports', about: 'Post invoices and allocated payments, then compare outstanding balances.', show: canReviewPantry },
+    { href: '/app/webhooks', label: 'Outbound webhooks', icon: 'access', about: 'Register receivers, rotate signing secrets and review delivery attempts.', show: actor => actor.kind === 'member' && can(actor, 'credentials') },
+  ] },
+  { label: 'Administration', items: [
+    { href: '/app/settings', label: 'Business and tax', icon: 'settings', about: 'Billing identity, timezone, invoice numbering and the declared tax policy.', show: actor => can(actor, 'read') },
+    { href: '/app/access', label: 'Access', icon: 'access', about: 'Who can sign in, their roles, and agent credentials.', show: actor => actor.kind === 'member' && can(actor, 'credentials') },
+    { href: '/app/security', label: 'Sign-in security', icon: 'access', about: 'Your authenticator app, passkeys and recovery codes.', show: actor => actor.kind === 'member' },
+  ] },
 ]
+export const MORE = [proposals, ...groups.flatMap(group => group.items)]
 
 const headers = {
   'content-type': 'text/html; charset=utf-8',
@@ -90,21 +102,31 @@ const clock = (zone: string) => {
   return h`<span>${day}</span> <span>${new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(at)}</span>`
 }
 
-export function page(title: string, actor: Actor | null, body: Html, { current = '', url, status = 200, showNav = true, lang = 'en', script = '' }: { current?: string; url?: URL; status?: number; showNav?: boolean; lang?: string; script?: string } = {}): Response {
+export function page(title: string, actor: Actor | null, body: Html, { current = '', heading, url, status = 200, showNav = true, lang = 'en', script = '' }: { current?: string; heading?: Html; url?: URL; status?: number; showNav?: boolean; lang?: string; script?: string } = {}): Response {
   const notice = url?.searchParams.get('notice'), error = url?.searchParams.get('error')
   const shell = shellOf(actor)
   const link = (item: { href: string; label: string; icon: IconName }, count = 0) => h`<li><a href="${item.href}"${item.href === current ? raw(' aria-current="page"') : ''}>${icon(item.icon)}<span>${item.label}</span>${count ? h`<span class="count-pill" aria-label="${count} waiting">${count}</span>` : ''}</a></li>`
-  const nav = actor && showNav ? h`<nav aria-label="Main"><ul>${NAV.filter(item => item.show(actor)).map(item => link(item))}</ul><ul>${MORE.filter(item => item.show(actor)).map(item => link(item, item.href === '/app/proposals' ? shell?.pending ?? 0 : 0))}</ul></nav>` : ''
+  const nav = actor && showNav ? h`<nav aria-label="Main">
+    <ul aria-label="Workspace">${NAV.filter(item => item.show(actor)).map(item => link(item))}
+      ${proposals.show(actor) ? link(proposals, shell?.pending ?? 0) : ''}</ul>
+    ${groups.map(group => {
+      const visible = group.items.filter(item => item.show(actor))
+      if (!visible.length) return ''
+      const expanded = visible.some(item => item.href === current)
+      return h`<details${expanded ? raw(' open') : ''}><summary>${group.label}</summary>
+        <ul>${visible.map(item => link(item))}</ul></details>`
+    })}
+  </nav>` : ''
   const role = roleName(actor)
   const name = actor && (!actor.name.trim() || actor.name.trim() === role) && actor.email ? actor.email : actor?.name ?? ''
   const who = actor ? h`<div class="side-foot"><p class="who"><span class="avatar" aria-hidden="true">${initials(name)}</span><span class="who-lines"><span class="who-name">${addresses(name)}</span>${role ? h`<span class="role">${role}</span>` : ''}${shell ? h`<span>${shell.legalName}</span>${shell.place ? h`<span>${shell.place}</span>` : ''}` : ''}</span></p>
     ${shell && nav ? h`<p class="synced">${icon('synced')}<span>${shell.lastUsage ? h`Usage imported<br>${ago(shell.lastUsage, shell.timezone)}` : h`No usage imported yet`}</span></p>` : ''}</div>` : ''
   const top = actor && shell && nav ? h`<header class="top"><p class="top-place">${shell.legalName}<span>Billing in ${new Intl.DateTimeFormat('en-US', { timeZone: shell.timezone, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find(part => part.type === 'timeZoneName')?.value ?? shell.timezone}</span></p><p class="top-time">${clock(shell.timezone)}</p>${can(actor, 'records') ? h`<a class="button top-action" href="/app/billing#prepare">Prepare a bill run</a>` : ''}</header>` : ''
   const menu = nav ? h`<label class="menu-button" for="menu">${icon('menu')}<span>Menu</span></label>` : ''
-  const search = actor && nav && canRead(actor, 'customers') ? h`<section class="card"><form role="search" aria-label="Customer lookup" method="get" action="/app/customers" class="row-form">${field('Find a customer', 'search', { required: false, value: url?.pathname === '/app/customers' ? url.searchParams.get('search') ?? '' : '', hint: 'Name, email, customer ID, invoice or credit number, payment reference or metadata.' })}<button class="secondary" type="submit">Search</button></form></section>` : ''
+  const search = actor && nav && canRead(actor, 'customers') ? h`<section class="card lookup"><form role="search" aria-label="Customer lookup" method="get" action="/app/customers">${field('Find a customer', 'search', { required: false, value: url?.pathname === '/app/customers' ? url.searchParams.get('search') ?? '' : '', hint: 'Name, email, customer ID, invoice or credit number, payment reference or metadata.' })}<button class="secondary" type="submit">Search</button></form></section>` : ''
   const document = h`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · ${branding.name}</title><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/brand/favicon-32.svg" type="image/svg+xml"><link rel="preload" href="/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin="anonymous"><link rel="stylesheet" href="/fonts/fonts.css"><link rel="stylesheet" href="/rer-theme.css"><link rel="stylesheet" href="/nectar.css">${script ? h`<script src="${script}" defer></script>` : ''}</head><body>
 <div class="shell${nav ? '' : ' bare'}"><aside class="side"><div class="side-head"><a class="brand" href="/app"><img src="/brand/mark.svg" alt="" width="36" height="36"><span data-rer-name>${branding.name}</span></a>${menu}</div>${nav ? raw('<input type="checkbox" id="menu" class="menu-toggle" aria-label="Show the menu">') : ''}${nav}${who}</aside>
-<div class="column">${top}<main>${notice ? h`<p class="flash" role="status">${icon('paid')}<span>${notice}</span></p>` : ''}${error ? h`<p class="flash error" role="alert">${icon('alert')}<span>That did not work: ${describeError(error)}</span></p>` : ''}${search}${body}</main></div></div></body></html>`
+<div class="column">${top}<main>${notice ? h`<p class="flash" role="status">${icon('paid')}<span>${notice}</span></p>` : ''}${error ? h`<p class="flash error" role="alert">${icon('alert')}<span>That did not work: ${describeError(error)}</span></p>` : ''}${heading ?? ''}${search}${body}</main></div></div></body></html>`
   // Only a page that names its own same-origin script may run one (GOV-007 passkeys).
   return new Response(document.html, { status, headers: script ? { ...headers, 'content-security-policy': headers['content-security-policy'].replace("default-src 'none';", "default-src 'none'; script-src 'self'; connect-src 'self';") } : headers })
 }

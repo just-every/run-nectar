@@ -1,3 +1,4 @@
+import { icon } from './icons'
 import { achPaymentEvidenceSection } from './ach-payment-evidence'
 import { customerPaymentMethodsSection } from './customer-payment-methods'
 import { customerChildRecordsSection } from './customer-child-records'
@@ -62,18 +63,30 @@ export async function customersPage(env: Bindings, actor: Actor, url: URL) {
     criteria.set('metadata_value', filter.value)
   }
   const filterQuery = criteria.size ? '?' + criteria : ''
-  const create = can(actor, 'records') ? h`<section class="card" aria-labelledby="new"><h2 id="new">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
-    ${field('Customer ID', 'external_id', { hint: 'The id your CRM or previous biller uses; usage files refer to customers by it.' })}${field('Name', 'name')}
-    ${categoryLabel ? field(categoryLabel, CUSTOMER_CATEGORY_KEY, { required: false }) : ''}
-    ${select('Billing currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),defaultCurrency)}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
-    ${taxDestinationSelect(null)}${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}${taxFields()}${languageSelect('en')}`, 'Add customer', { layout: 'columns' })}</section>` : ''
+  const create = can(actor, 'records') ? h`<section class="card" aria-labelledby="new"><h2 id="new" tabindex="-1">Add a customer</h2>${form('customer.create', '/app/customers/{id}', h`
+    <fieldset><legend>Customer details</legend>
+      ${field('Name', 'name')}
+      ${field('Customer ID', 'external_id', { hint: 'Use the same ID as your CRM, previous biller or usage files.' })}
+      ${languageSelect('en')}
+      ${categoryLabel ? field(categoryLabel, CUSTOMER_CATEGORY_KEY, { required: false }) : ''}
+    </fieldset>
+    <fieldset><legend>Billing details</legend>
+      ${select('Billing currency','currency',BILLING_CURRENCIES.map(value=>({value,label:value})),defaultCurrency)}${field('Billing email', 'billing_email', { type: 'email' })}${field('Billing address', 'address', { required: false })}
+    </fieldset>
+    <fieldset><legend>Tax details</legend>
+      ${taxDestinationSelect(null)}${taxFields()}
+      <div class="exemption">${check('Tax exempt', 'tax_exempt')}${field('Exemption certificate reference', 'tax_exempt_ref', { required: false })}</div>
+    </fieldset>`, 'Add customer', { layout: 'columns customer-create' })}</section>` : ''
   const categoryCell = (value: string | undefined) => value
     ? h`<a href="/app/customers?${new URLSearchParams({ metadata_key: CUSTOMER_CATEGORY_KEY, metadata_value: value })}">${value}</a>`
     : '—'
-  return page('Customers', actor, h`<h1>Customers</h1>
+  const heading = h`<div class="title-row customer-title"><h1>Customers</h1>
+    ${create ? h`<a class="button" href="#new">Add a customer</a>` : ''}
+    ${can(actor, 'export') ? h`<a class="button secondary" href="/app/exports/customers.csv${filterQuery}">${filterQuery ? 'Download filtered customer CSV' : 'Download CSV'}${icon('movein')}</a>` : ''}
+  </div>`
+  return page('Customers', actor, h`
     <section class="card">${filter ? h`<p>${filter.key === CUSTOMER_CATEGORY_KEY && categoryLabel ? categoryLabel : filter.key}: ${filter.value} · <a href="/app/customers">Clear filter</a></p>` : ''}
-    ${can(actor, 'export') ? h`<p><a href="/app/exports/customers.csv${filterQuery}">${filterQuery ? 'Download filtered customer CSV' : 'Download all customers as CSV'}</a></p>` : ''}
-    ${table(['Customer', 'Customer ID', ...(categoryLabel ? [categoryLabel] : []), 'Billing email', 'Subscriptions$', 'Source'], rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, ...(categoryLabel ? [categoryCell(r.metadata[CUSTOMER_CATEGORY_KEY])] : []), r.billing_email || '—', r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar']), { empty: filterQuery ? 'No customers match this search.' : 'No customers yet. Add one below, or move in from Stripe under More.', lead: true })}</section>${create}`, { current: '/app/customers', url })
+    ${table(['Customer', 'Customer ID', ...(categoryLabel ? [categoryLabel] : []), 'Billing email', 'Subscriptions$', 'Source'], rows.map(r => [h`<a href="/app/customers/${r.id}">${r.name}</a>`, r.external_id, ...(categoryLabel ? [categoryCell(r.metadata[CUSTOMER_CATEGORY_KEY])] : []), r.billing_email || '—', r.subscriptions, r.origin === 'import' ? 'Moved in' : 'Nectar']), { empty: filterQuery ? 'No customers match this search.' : create ? 'No customers yet. Add one below, or open Data & integrations to move in from Stripe.' : 'No customers yet.', lead: true })}</section>${create}`, { current: '/app/customers', heading, url })
 }
 
 export async function customerPage(env: Bindings, actor: Actor, id: string, url: URL) {

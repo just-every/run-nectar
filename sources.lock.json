@@ -1266,7 +1266,7 @@
       "executable": false
     },
     "public/nectar.css": {
-      "sha256": "c93ccd02c7ca722e37e5d8e1228917100bd2ead8ae7c42ccfedf365970ce929b",
+      "sha256": "b73d64726389d053d7f5c1d21b614c2bd085d812af69e195d0aeebbf2460e0d8",
       "executable": false
     },
     "public/rer-theme.css": {
@@ -6334,7 +6334,7 @@
       "executable": false
     },
     "src/nectar/ui/customers.ts": {
-      "sha256": "6257852ee3e6ee29b325c5ffee9649c0481f79da2bf353202e29871c2190984f",
+      "sha256": "e74ae50961f72554b49cd72e5f1a309480518077492af575335440cddfce1d21",
       "executable": false
     },
     "src/nectar/ui/dunning.ts": {
@@ -6354,11 +6354,11 @@
       "executable": false
     },
     "src/nectar/ui/home.ts": {
-      "sha256": "1a48e242adefedc53e535b7eb42775810ab4305f719af470ae10a2e4462fcf71",
+      "sha256": "81f145e2af149b69cab9b9ed77de57bfe77d734b1825d405ce06982381615b4a",
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "c7ab12faff6ea29442847f500c38c0e41a25b2334d7b9d6611cf44348efa05f4",
+      "sha256": "f0ae18e7421cd826c446e469921b444d86d2bd5c653c2e1f8cda37bc1a75e371",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
