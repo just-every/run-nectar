@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "167c53a5fe23e1d918ee88b019e309cf10addf4f5b65b0c6b68fc0c619ebe981",
+      "sha256": "7d5d9ee93ce7bbd059fe2f92f9e5736e14b95e542bd68d29f6415590e124888e",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1167,6 +1167,10 @@
     },
     "migrations/core/0173_company_numbers.sql": {
       "sha256": "63beb6cdd1448b89b6106ba27a01305a4505d6ec2938e0ab7ae72c79d8013da5",
+      "executable": false
+    },
+    "migrations/core/0174_cadence_mail_events.sql": {
+      "sha256": "923358ab88bfa6fb72941da4b80da3f7b809140b0a5164958aa3a91d116935bf",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -4826,7 +4830,7 @@
       "executable": false
     },
     "src/nectar/cadence-actions.ts": {
-      "sha256": "3420b5e0c9ec0735a916fce81ca858ffc9708e9c943040a2934d2fbc1f61bd82",
+      "sha256": "ffe68acfca9349a7174450d72c28f6b6451175fba9e254df7f0e80a27aeabb74",
       "executable": false
     },
     "src/nectar/cadence-basis.ts": {
@@ -4842,7 +4846,7 @@
       "executable": false
     },
     "src/nectar/cadence-mail.ts": {
-      "sha256": "833a736ea88ecbd58940da9fcf8a298275876cccd45a984fbfce8e2359243cff",
+      "sha256": "d1a632002ce72a01c49d589db803d84dfdebeb6e100653765eb03f19b3be78f7",
       "executable": false
     },
     "src/nectar/cadence-policy.ts": {
@@ -4850,7 +4854,7 @@
       "executable": false
     },
     "src/nectar/cadence-reservations.ts": {
-      "sha256": "ab48662d46f8f6bbee83d241e6842498250a8c072462e5d6cf496815d06b312f",
+      "sha256": "5502ac353695188ca358bd6a97595a45f11a35b4a02a28d2c06ae1cb774cbf30",
       "executable": false
     },
     "src/nectar/cadence-scheduler.ts": {
@@ -5182,7 +5186,7 @@
       "executable": false
     },
     "src/nectar/invoice-delivery-http.ts": {
-      "sha256": "bd050b4830d3876dd5f51d9f9508c063e52bc023320d5c8839ace6bfb6245ad8",
+      "sha256": "5771229b8c78774c4d26b29b63b6ea1c74159063ed893d564ba88e60a22354fd",
       "executable": false
     },
     "src/nectar/invoice-delivery.ts": {
@@ -6302,7 +6306,7 @@
       "executable": false
     },
     "src/nectar/ui/cadences.ts": {
-      "sha256": "ad14cd09d4e2657ee786bda69f1aa0b250f012f53a1619ec89de3e59b6201b10",
+      "sha256": "f3ce8671d453bf09e4b8a99366b735dc9d4fa69c9b06e79287fc82bfd89c33e0",
       "executable": false
     },
     "src/nectar/ui/card-expiry-notices.ts": {
@@ -6982,7 +6986,7 @@
       "executable": false
     },
     "tests/nectar/cadences.mjs": {
-      "sha256": "4bfaca5bc776ebf2817cd10ecdda6f557cfaf2e6731b17633436bb2bdbb9bc45",
+      "sha256": "43863b90d6a3ff778809c8c786f6945ed0850f37f0e857e289ae7e021c3d919d",
       "executable": false
     },
     "tests/nectar/card-expiry-notices.mjs": {
