@@ -148,3 +148,48 @@ Pair Nectar through your Business using the installation owner. Connect the agen
 `/mcp` at the installation origin with a Business-issued credential carrying
 `setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
 Review the policy and audit trail at `/agents` in an owner session.
+
+#### Billing summary
+
+With an active owner sponsor and the `read.reports` scope, call
+`nectar.billing.summary` through `/mcp`. A setup-only credential cannot read it.
+For example, pass these tool arguments.
+
+```json
+{
+  "metric": "net_recoveries",
+  "from": "2026-09-01T00:00:00Z",
+  "to": "2026-10-01T00:00:00Z",
+  "asOf": "2026-10-15T00:00:00Z"
+}
+```
+
+Use UTC timestamps ending in `Z`. The window includes `from` and excludes `to`.
+The inclusive `asOf` cutoff must be at least `to` and no later than now.
+The response repeats the window and cutoff, identifies the source, defines the
+metric and explains what evidence is needed. Only `coverage: "complete"`
+makes the result available, including a genuine zero. `no_source` means no
+connected evidence, `partial` means incomplete coverage, `denied` records an
+explicit restriction and `read_failure` means the read failed. Keep nulls
+unavailable. Never divide by a zero denominator.
+
+- `net_recoveries` groups cash by currency and dates recovery by allocation.
+  Nectar can show partial gross cents from payments recorded against executed
+  write-offs. Ordinary receipts do not qualify. Stripe is explicitly denied.
+  A net figure requires authorized failed obligations and their unique payment
+  allocations, including failures before the window, plus linked refunds, lost
+  disputes and reversals through the cutoff. For example, 100.00 recovered less
+  a 20.00 reversal is 80.00 in the same currency.
+- `paid_starts` counts accounts whose first settled positive purchase falls
+  in the window. It needs authorized settlement history from inception through
+  the window end with account, purchase identity, amount, time and trial status.
+  Recorded receipts, attribution, trials and repeat charges cannot prove a start.
+- `paid_conversion` counts unique eligible signup accounts with a first purchase
+  from signup through the cutoff over all eligible accounts signing up in the
+  window. It needs permission to link the complete signup cohort to settlement
+  history through the cutoff. Neither source is connected. Prices and credit
+  balances do not prove payment.
+
+Repeat the same read after reopening the installation. The owner can find the
+call in the audit trail at `/agents`. The summary reads local records and grants
+no provider access.

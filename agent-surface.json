@@ -20,6 +20,20 @@
       "clauses": [
         "NEC-01"
       ]
+    },
+    {
+      "name": "nectar.billing.summary",
+      "scope": "read.reports",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AR-004",
+        "DUN-004",
+        "RPT-001",
+        "RPT-002"
+      ]
     }
   ],
   "notTools": [
@@ -40,6 +54,24 @@
       "id": "setup-status",
       "tool": "nectar.setup.status",
       "args": {},
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "billing-summary",
+      "tool": "nectar.billing.summary",
+      "args": {
+        "metric": "net_recoveries",
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-02-01T00:00:00Z",
+        "asOf": "2026-03-01T00:00:00Z"
+      },
       "expect": [
         {
           "class": "standard",

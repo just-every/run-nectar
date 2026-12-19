@@ -190,7 +190,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "f013cb6369fe759f68533b6633c19b43bdb3bcc2de0807155f9cd7fe0398cd8b",
+      "sha256": "7a7d28fdd19db51b34ba8968861c015652654d0489ba5db2ec016cf82a41223c",
       "executable": false
     },
     "AGENTS.consumer.md": {
@@ -1326,7 +1326,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "8c5a85b7bfba51192ceacdc85efb0d5225d46651065447f179a2650c66bd2a34",
+      "sha256": "b22ca3c2a5c695e1261a0a0ce02ec761b40314b37fa4b5ad59e7fd4c49185f5d",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4689,8 +4689,12 @@
       "sha256": "64c128dc39f6d49a1462b315b4bc1367773d6bfa692bc06343f898c6394fadd0",
       "executable": false
     },
+    "src/nectar/agent-door/billing-summary.ts": {
+      "sha256": "d2a042d0b96010b38f9f8ee306a0086f55adb617c9cdf8416f413357c5e75ea1",
+      "executable": false
+    },
     "src/nectar/agent-door/index.ts": {
-      "sha256": "23f4e5b43bcdad7ad5880c3f9d7482235e7009de3da059d1d528ac344bf37b0e",
+      "sha256": "b202f6c5b9395e8f313e90b33eb3b4be5f24d1d94895dbd1fd9a7bda10202fbf",
       "executable": false
     },
     "src/nectar/agent-door/setup-status.ts": {
@@ -4791,6 +4795,10 @@
     },
     "src/nectar/billing-entities.ts": {
       "sha256": "5d7295b42bf32e8ac93a1cb2911ab58ddca0f1c0b695263cabe4df25439ac39e",
+      "executable": false
+    },
+    "src/nectar/billing-metrics.ts": {
+      "sha256": "3dbc972a09e1eb16225b27d9abe796324a129dd81346cd5d1602833c754bd2a1",
       "executable": false
     },
     "src/nectar/billing-notices.ts": {
@@ -6957,6 +6965,10 @@
       "sha256": "c7800fb6bc4ad9d29cb752f1927cc619519cb891f5e452477b79a7a3837cc2d3",
       "executable": false
     },
+    "tests/nectar/billing-summary.mjs": {
+      "sha256": "f3c1a16e48df46a004bd110ed51e45bfe78a3cd9e1eef8b1e73c023770ac08cf",
+      "executable": false
+    },
     "tests/nectar/cadences.mjs": {
       "sha256": "4bfaca5bc776ebf2817cd10ecdda6f557cfaf2e6731b17633436bb2bdbb9bc45",
       "executable": false
@@ -7250,7 +7262,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "77716781f8b36c154477c73f7527ebfcff31da050fc22752099e91e1e2a5f0d3",
+      "sha256": "70b168dccd2b7b0fc329be81585c240b71707d34875cd3045bfa899863bb7040",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {

@@ -2,6 +2,7 @@ import { operatorAuth, runtimeBindings, type Bindings } from '../../auth.server.
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
 import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } from '../../modules/agent-door/index.ts'
 import { setupStatus } from './setup-status.ts'
+import { billingSummary } from './billing-summary.ts'
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
   const { pathname } = new URL(request.url)
@@ -20,7 +21,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   const businessResponse = await settings.handle(request)
   if (businessResponse) return businessResponse
 
-  // Business setup is delegated by the installation owner. Native staff and
+  // Business reads are delegated by the installation owner. Native staff and
   // service credentials keep their existing routes and permissions.
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
   const owner = async (person: Awaited<ReturnType<typeof native.person>>) =>
@@ -28,7 +29,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
       && !await env.DB.prepare('SELECT 1 FROM nc_scim_users WHERE operator_id=?').bind(person.id).first() ? person : null
   return createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus],
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus, billingSummary],
     notTools: [{ clauses: ['NEC-15'], reason: 'screen' }],
     people: {
       ...native,
