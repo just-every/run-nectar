@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.9 — 2026-12-19
+
+Agents with the read.reports scope can call nectar.billing.summary for one
+billing figure in a UTC window. Each answer repeats the window and cutoff,
+names its source and says what evidence a complete figure needs. Coverage
+keeps a complete zero, no source, partial evidence, a denied source and a
+failed read distinct, and a figure without complete coverage stays null.
+
+No migrations or changes to billing rules or permissions.
+
 ## 0.1.8 — 2026-12-16
 
 Home shows the business name above customer search and gives each work item
