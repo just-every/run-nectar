@@ -6862,7 +6862,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "4a60eaecaa8d0b2a837c5126a07a54557ac183ac333be15bc0c6539a7ae4ae9d",
+      "sha256": "97d4a8901809257719c550b5ae04fcf68d26e92617c70704fe953981b3eba577",
       "executable": false
     },
     "tests/fixtures/chargebee/customers.csv": {
