@@ -168,7 +168,8 @@ Use UTC timestamps ending in `Z`. The window includes `from` and excludes `to`.
 The inclusive `asOf` cutoff must be at least `to` and no later than now.
 The response repeats the window and cutoff, identifies the source, defines the
 metric and explains what evidence is needed. Only `coverage: "complete"`
-makes the result available, including a genuine zero. `no_source` means no
+makes the result available, including a genuine zero, and `reasons` say why
+a figure is partial or missing. `no_source` means no
 connected evidence, `partial` means incomplete coverage, `denied` records an
 explicit restriction and `read_failure` means the read failed. Keep nulls
 unavailable. Never divide by a zero denominator.
@@ -180,15 +181,41 @@ unavailable. Never divide by a zero denominator.
   allocations, including failures before the window, plus linked refunds, lost
   disputes and reversals through the cutoff. For example, 100.00 recovered less
   a 20.00 reversal is 80.00 in the same currency.
-- `paid_starts` counts accounts whose first settled positive purchase falls
-  in the window. It needs authorized settlement history from inception through
-  the window end with account, purchase identity, amount, time and trial status.
-  Recorded receipts, attribution, trials and repeat charges cannot prove a start.
-- `paid_conversion` counts unique eligible signup accounts with a first purchase
-  from signup through the cutoff over all eligible accounts signing up in the
-  window. It needs permission to link the complete signup cohort to settlement
-  history through the cutoff. Neither source is connected. Prices and credit
-  balances do not prove payment.
+- `paid_starts` counts accounts whose first payment applied to an issued
+  invoice with a positive total was applied in the window, known through the
+  cutoff. A trial or a card saved at signup is not a paid start; the first paid
+  invoice is. Accounts imported from another biller are left out (reason
+  `imported_history`), because they may have paid before moving in. Before the
+  first issued invoice's date there is no figure (`no_source`,
+  `billing_not_started`); a window that starts before it is `partial`
+  (`billing_started`).
+- `paid_conversion` counts the accounts that completed a payment link (a join)
+  in the window, as `denominator`, and how many of them had a first paid
+  invoice by the cutoff, as `numerator`. Before any payment link existed there
+  is no figure (`no_join_links`); a window that starts before the first link is
+  `partial` (`join_links_started`).
+- Both return `bySource`: one row per `source`, `medium` and `campaign` that the
+  join link carried, with `via: "join_link"`. `source: null` there means the
+  link carried no source. `via: "other"` counts paid starts of accounts Nectar
+  did not create through a join link (created by staff or the API).
+
+##### Which source led to a paid join
+
+Put a payment link (`/pay-links/LINK`) behind the site's join buttons and
+carry the visit's source on it as `utm_source`, `utm_medium` and
+`utm_campaign`: a campaign link can name them itself, and an analytics script
+such as Vane writes the visit's source onto links marked `data-vane-join`. The
+join page passes those three values, and nothing else from the link, through
+the visitor's start, and Nectar keeps them on the join. They are a label every
+visitor from that source shares, never an identifier, and they grant nothing.
+A visitor can edit them, but every counted join still needed a completed
+payment link and every paid start a payment applied to an issued invoice.
+A product that starts joins from its own server passes the same three fields
+in the JSON `POST /pay-links/LINK/start`.
+
+Read `paid_starts` for which sources brought first payments in a window, and
+`paid_conversion` for how many of a window's joins from each source have paid.
+Visits by source come from the analytics seed over the same dates.
 
 Repeat the same read after reopening the installation. The owner can find the
 call in the audit trail at `/agents`. The summary reads local records and grants

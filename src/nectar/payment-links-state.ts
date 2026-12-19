@@ -15,6 +15,14 @@ export async function paymentLinkOffer(env: Bindings, link: Row, language: strin
     items:terms.items.map(item=>({price:item.price,quantity:item.quantity,unitAmount:item.unitAmount,taxable:item.taxable,timing:item.timing})),tax:terms.tax,promotion:terms.promotion,renewal:terms.renewal,termEnd,language:L.tag,link:link.id,basis:link.basis_hash}
   return {terms,start,trialEnd,termEnd,language:L.tag,wording,hash:await fingerprint(wording)}
 }
+// A join link may carry the source of the visit that led to it (utm_source, utm_medium, utm_campaign, as an analytics
+// script or a campaign link writes them). It is a coarse label every visitor from that source shares; it grants
+// nothing and is kept only to count joins and first paid starts by source.
+export const JOIN_SOURCE_FIELDS=['utm_source','utm_medium','utm_campaign']
+export function joinSource(input: Input) {
+  const [source,medium,campaign]=JOIN_SOURCE_FIELDS.map(field=>input.text(field,{max:100,optional:true}))
+  return source?{source,medium:medium||null,campaign:campaign||null}:null
+}
 export function attemptCookie(id: string, token: string, secure: boolean) {
   return `nectar_payment_link=${token}; Path=/pay-links/attempts/${id}; HttpOnly; SameSite=Lax; Max-Age=86400${secure?'; Secure':''}`
 }
@@ -35,7 +43,7 @@ export function attemptGuard(env: Bindings, row: Row) {
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(a.id,a.customer_id,a.subscription_id)))`,row.id,row.revision,row.status,row.token_hash,clockInstant(env))
 }
 export async function beginPaymentLink(env: Bindings, link: Row, input: Input) {
-  input.only(['name','billing_email','address','language','offer_hash','attempt_token','confirm','make_default'])
+  input.only(['name','billing_email','address','language','offer_hash','attempt_token','confirm','make_default',...JOIN_SOURCE_FIELDS])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
   const offer=await paymentLinkOffer(env,link,input.text('language',{max:35,optional:true}))
   insist(input.text('offer_hash',{max:100})===offer.hash,'payment_link_terms_changed',409)
@@ -51,15 +59,15 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input) {
   }
   // Never guess an existing customer association from an anonymous email.
   insist(!await one(env,'SELECT 1 FROM nc_customers WHERE lower(billing_email)=?',email),'payment_link_existing_customer',409)
-  const id=newId(),at=clockInstant(env)
+  const id=newId(),at=clockInstant(env),source=joinSource(input)
   const choice=input.flag('make_default'),consent={...offer.wording,defaultChoice:choice,acceptedAt:at},hash=await fingerprint(consent)
   insist(offer.terms.kind!=='one_time'||!choice,'payment_link_default_not_offered')
   await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),...linkTermsGuards(env,offer.terms),
     guard(env,'payment_link_exhausted','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND (max_uses IS NULL OR used_count+reserved_count<max_uses))',link.id),
     guard(env,'payment_link_existing_customer','NOT EXISTS(SELECT 1 FROM nc_customers WHERE lower(billing_email)=?)',email),
     stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count+1 WHERE id=?',link.id),
-    stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id)
-      VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null)],
+    stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id,join_source_json)
+      VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null,source&&canonical(source))],
     {actor:'customer:payment-link',action:'payment_link.claim',subject:id,detail:{link:link.id,basis:link.basis_hash,consentHash:hash,defaultChoice:choice,noDebit:true}})
   return {row:(await one(env,'SELECT * FROM nc_payment_link_attempts WHERE id=?',id))!,token,replayed:false}
 }

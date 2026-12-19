@@ -64,37 +64,66 @@ export function netRecoveries(window: BillingWindow, evidence: RecoveryEvidence)
   return { coverage: complete ? 'complete' : 'partial', amounts }
 }
 
-interface Purchase { account: string; settledAt: number | null; cents: number; trial: boolean }
-interface Signup { account: string; at: number; eligible: boolean }
-interface PurchaseHistory { sinceInception: boolean; through: number; purchases: Purchase[] }
-interface SignupCohort { linkageAuthorized: boolean; from: number; to: number; signups: Signup[] }
+// A paid start is an account's first payment applied to an issued invoice with a positive total, at the instant
+// Nectar applied it. A join is a payment link the visitor completed; it carries the source its link carried
+// (utm_source, utm_medium, utm_campaign) or none. Accounts Nectar did not create through a join link count under
+// via "other". Imported accounts may have paid before they moved in, so their firstness is unknown.
+export interface Reason { code: string; detail: string }
+export interface SourceRow { source: string | null; medium: string | null; campaign: string | null; via: 'join_link' | 'other'; numerator: number; denominator: number | null }
 
-export function paidAccounts(metric: 'paid_starts' | 'paid_conversion', window: BillingWindow,
-  history?: PurchaseHistory, cohort?: SignupCohort) {
-  const unavailable = (coverage: 'no_source' | 'partial' | 'denied') => ({ coverage, numerator: null, denominator: null })
+export async function paidAccounts(db: D1Database, metric: 'paid_starts' | 'paid_conversion', window: BillingWindow) {
+  const unavailable = (coverage: 'no_source' | 'read_failure', reasons: Reason[] = []) => ({ coverage, numerator: null, denominator: null, bySource: null, reasons })
+  let paid: { account: string; paidAt: number; imported: number }[], joins: { account: string; joinedAt: number; source: string | null }[], started: { billing: number | null; links: number | null }
+  try {
+    const [first, joined, since] = await db.batch([
+      db.prepare(`SELECT i.customer_id AS account,MIN(al.allocated_at) AS paidAt,MAX(c.origin='import') AS imported
+        FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL AND i.total_cents>0
+        JOIN nc_customers c ON c.id=i.customer_id WHERE al.allocated_at<=? GROUP BY i.customer_id`).bind(window.asOf),
+      db.prepare(`SELECT customer_id AS account,completed_at AS joinedAt,join_source_json AS source FROM nc_payment_link_attempts
+        WHERE status='complete' AND customer_id IS NOT NULL AND completed_at<=?`).bind(window.asOf),
+      db.prepare(`SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS billing,(SELECT MIN(created_at) FROM nc_payment_links) AS links`),
+    ])
+    paid = first.results as typeof paid; joins = joined.results as typeof joins; started = since.results[0] as typeof started
+  } catch {
+    return unavailable('read_failure')
+  }
   const conversion = metric === 'paid_conversion'
-  if (conversion && cohort && !cohort.linkageAuthorized) return unavailable('denied')
-  if (!history && !cohort) return unavailable('no_source')
-  if (!history?.sinceInception || history.through < (conversion ? window.asOf : window.to)
-    || (conversion && (!cohort || cohort.from > window.from || cohort.to < window.to))) return unavailable('partial')
+  const begun = conversion ? started.links : started.billing
+  if (begun === null || begun >= window.to) return unavailable('no_source', [conversion
+    ? { code: 'no_join_links', detail: 'No payment link existed before the window ended, so no join could be counted. Create one and put it behind the site\'s join buttons.' }
+    : { code: 'billing_not_started', detail: 'Nectar has no invoice dated before the window ended, so no paid start could be recorded here.' }])
+  const reasons: Reason[] = []
+  if (begun > window.from) reasons.push(conversion
+    ? { code: 'join_links_started', detail: `The first payment link was created ${new Date(begun).toISOString()}; joins before it are not here.` }
+    : { code: 'billing_started', detail: `Nectar's first issued invoice is dated ${new Date(begun).toISOString().slice(0, 10)}; payments before it are not here.` })
 
-  // Determine firstness over the entire authorized history before filtering.
-  const first = new Map<string, number>()
-  for (const { account, settledAt, cents, trial } of history.purchases) {
-    if (trial !== false || settledAt === null || settledAt > window.asOf || !Number.isSafeInteger(cents) || cents <= 0) continue
-    first.set(account, Math.min(first.get(account) ?? Infinity, settledAt))
+  const joinOf = new Map(joins.map(row => [row.account, row]))
+  const label = (account: string) => {
+    const join = joinOf.get(account)
+    const carried = join?.source ? JSON.parse(join.source) as { source?: string; medium?: string | null; campaign?: string | null } : null
+    return { source: carried?.source ?? null, medium: carried?.medium ?? null, campaign: carried?.campaign ?? null, via: join ? 'join_link' as const : 'other' as const }
   }
-  if (!conversion) return {
-    coverage: 'complete', numerator: [...first.values()].filter(at => inside(at, window)).length, denominator: null,
+  const rows = new Map<string, SourceRow>()
+  const add = (account: string, numerator: number, denominator: number | null) => {
+    const key = label(account), id = JSON.stringify(key)
+    const row = rows.get(id) ?? { ...key, numerator: 0, denominator: denominator === null ? null : 0 }
+    row.numerator += numerator
+    if (denominator !== null) row.denominator! += denominator
+    rows.set(id, row)
   }
-  const eligible = new Map<string, number>()
-  for (const { account, at, eligible: qualifies } of cohort!.signups) {
-    if (qualifies && inside(at, window)) eligible.set(account, Math.min(eligible.get(account) ?? Infinity, at))
+  const paidAt = new Map(paid.map(row => [row.account, row]))
+  if (!conversion) {
+    const imported = paid.filter(row => row.imported && inside(row.paidAt, window)).length
+    if (imported) reasons.push({ code: 'imported_history', detail: `${imported} imported account(s) first paid here in the window but may have paid before moving in; they are not counted.` })
+    for (const row of paid) if (!row.imported && inside(row.paidAt, window)) add(row.account, 1, null)
+  } else {
+    for (const join of joins) if (inside(join.joinedAt, window)) add(join.account, paidAt.has(join.account) ? 1 : 0, 1)
   }
-  let numerator = 0
-  for (const [account, at] of eligible) {
-    const paid = first.get(account)
-    if (paid !== undefined && paid >= at) numerator++
+  const bySource = [...rows.values()].sort((a, b) => b.numerator - a.numerator || (b.denominator ?? 0) - (a.denominator ?? 0) || String(a.source).localeCompare(String(b.source)))
+  return {
+    coverage: reasons.length ? 'partial' as const : 'complete' as const,
+    numerator: bySource.reduce((sum, row) => sum + row.numerator, 0),
+    denominator: conversion ? bySource.reduce((sum, row) => sum + row.denominator!, 0) : null,
+    bySource, reasons,
   }
-  return { coverage: 'complete', numerator, denominator: eligible.size }
 }

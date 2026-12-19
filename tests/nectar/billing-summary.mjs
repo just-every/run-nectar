@@ -9,15 +9,19 @@ import { listedDoor } from '../../src/modules/agent-door/conformance/discovery.m
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.mjs'
 import { accessToken, autonomousPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
-import { netRecoveries, paidAccounts } from '../../src/nectar/billing-metrics.ts'
+import { netRecoveries } from '../../src/nectar/billing-metrics.ts'
+import { paymentLinksEdge } from './payment-links.mjs'
+import { totp } from './mfa.mjs'
 
 const name = 'nectar.billing.summary'
 const period = { from: '2026-09-01T00:00:00Z', to: '2026-10-01T00:00:00Z', asOf: '2026-10-15T00:00:00Z' }
 
+let edge
 export function harnessOptions() {
+  edge = paymentLinksEdge()
   const persistence = mkdtempSync(join(tmpdir(), 'nectar-summary-'))
   process.once('exit', () => rmSync(persistence, { recursive: true, force: true }))
-  return { persistence, localTime: '2026-08-31T12:00:00Z' }
+  return { persistence, localTime: '2026-08-31T12:00:00Z', stripeFetch: edge.fetch, stripeSecret: 'synthetic-nectar-1' }
 }
 
 // Pair this disposable installation through the ordinary signed Business doors.
@@ -56,7 +60,7 @@ export async function billingSummaryFlow(h, owner) {
     assert.deepEqual(schemaErrors(tool.outputSchema, result), [])
     assert.deepEqual([result.metric, result.from, result.to, result.asOf], [metric, dates.from, dates.to, dates.asOf])
     assert.ok(result.source && result.definition && result.needs)
-    assert.equal(result.available, false)
+    assert.equal(result.available, result.coverage === 'complete')
     return result
   }
   const args = { metric: 'net_recoveries', ...period }
@@ -99,10 +103,6 @@ export async function billingSummaryFlow(h, owner) {
   assert.deepEqual(await read(args.metric, { ...period, coverage: 'complete', adjustments: [], provider: 'stripe' }), partial)
   assert.deepEqual(partial.amounts, [{ currency: 'USD', recoveredCents: 10000, deductedCents: null, netCents: null }])
   assert.equal((await read(args.metric, earlier)).amounts, null, 'recovery exactly at to is excluded')
-  for (const metric of ['paid_starts', 'paid_conversion']) {
-    const result = await read(metric)
-    assert.deepEqual([result.coverage, result.numerator, result.denominator], ['no_source', null, null])
-  }
   const setup = { token: await accessToken(agent, { scope: 'setup:read' }) }
   assert.equal(errorCode(await agent.tool('nectar.setup.status', {}, setup)), null)
   const forbidden = await agent.tool(name, args, setup)
@@ -126,6 +126,7 @@ export async function billingSummaryFlow(h, owner) {
     await h.database.prepare('ALTER TABLE unavailable_recoveries RENAME TO nc_write_off_recoveries').run()
   }
   assert.deepEqual(await read(args.metric), partial)
+  await sourcedJoins(h, owner, read, price)
   completeEvidenceExamples()
   console.log('Billing summary passed through MCP and after restart. Covered arithmetic uses synthetic facts only.')
 }
@@ -148,27 +149,93 @@ function completeEvidenceExamples() {
     { currency: 'USD', recoveredCents: 10000, deductedCents: 2000, netCents: 8000 },
   ])
   assert.deepEqual(netRecoveries(window, { ...evidence, recoveries: [] }), { coverage: 'complete', amounts: [] })
+}
 
-  const purchase = (account, settledAt, cents = 100, trial = false) => ({ account, settledAt, cents, trial })
-  const history = { sinceInception: true, through: 30, purchases: [
-    purchase('a', 10), purchase('a', 10), purchase('a', 12), purchase('b', 15), purchase('b', 9),
-    purchase('c', 20), purchase('d', 30), purchase('e', 31), purchase('f', 11, 0), purchase('f', 13, 100, true), purchase('f', null),
-  ] }
-  const signup = (account, at, eligible = true) => ({ account, at, eligible })
-  const cohort = { linkageAuthorized: true, from: 10, to: 20, signups: [
-    signup('a', 10), signup('a', 10), signup('b', 10), signup('c', 20), signup('d', 19),
-    signup('e', 11), signup('f', 10, false), signup('g', 9),
-  ] }
-  const starts = source => paidAccounts('paid_starts', window, source)
-  const conversion = (source, members) => paidAccounts('paid_conversion', window, source, members)
-  assert.deepEqual(starts(history), { coverage: 'complete', numerator: 1, denominator: null })
-  assert.equal(starts({ ...history, purchases: [] }).numerator, 0)
-  assert.equal(starts({ ...history, sinceInception: false }).numerator, null)
-  assert.equal(starts({ ...history, through: 19 }).coverage, 'partial')
-  assert.deepEqual(conversion(history, cohort), { coverage: 'complete', numerator: 2, denominator: 4 })
-  assert.deepEqual(conversion(history, { ...cohort, signups: [] }), { coverage: 'complete', numerator: 0, denominator: 0 })
-  assert.equal(conversion(history, { ...cohort, linkageAuthorized: false }).coverage, 'denied')
-  assert.equal(conversion(history, { ...cohort, from: 11 }).coverage, 'partial')
-  assert.equal(conversion({ ...history, through: 29 }, cohort).coverage, 'partial')
-  assert.equal(conversion(history, undefined).denominator, null)
+// Which visit source led to a paid join: a join link carries the source (utm_*), the payment link keeps it on the
+// join, and the summary counts joins and first paid starts by it. Only the Stripe network edge is faked.
+async function sourcedJoins(h, owner, read, price) {
+  const api = (action, body, status) => h.api(action, owner, body, status)
+  const codes = result => result.reasons.map(reason => reason.code)
+  const window = (from, to) => ({ from: `${from}T00:00:00Z`, to: `${to}T00:00:00Z`, asOf: period.asOf })
+    const none = await read('paid_conversion')
+  assert.deepEqual([none.coverage, none.numerator, none.bySource, codes(none)], ['no_source', null, null, ['no_join_links']])
+  // The first invoice is dated 1 April; the account created through the API first paid on 31 August.
+  const before = await read('paid_starts', window('2026-02-01', '2026-03-01'))
+  assert.deepEqual([before.coverage, before.numerator, codes(before)], ['no_source', null, ['billing_not_started']])
+  const opening = await read('paid_starts', window('2026-03-15', '2026-04-15'))
+  assert.deepEqual([opening.coverage, opening.numerator, codes(opening)], ['partial', 0, ['billing_started']])
+  const other = await read('paid_starts', window('2026-08-01', '2026-09-01'))
+  assert.deepEqual([other.coverage, other.numerator, other.reasons], ['complete', 1, []])
+  assert.deepEqual(other.bySource, [{ source: null, medium: null, campaign: null, via: 'other', numerator: 1, denominator: null }])
+
+  const joinedAt = Date.parse('2026-09-02T09:00:00Z')
+  await h.advanceClock(new Date(joinedAt).toISOString())
+  const factor = await api('mfa.totp.start', {})
+  await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, joinedAt) })
+  const team = await api('payment_link.create', { name: 'Team plan', price: [price], quantity: ['1'], trial_days: 0, months: 1, auto_renew: true,
+    notice_days: 7, uplift_percent: '0', confirm: true, confirm_single: true })
+  const workshop = await api('payment_link.create', { name: 'Workshop', kind: 'one_time', amount: '40', description: 'Workshop seat', taxable: false, confirm: true })
+  const query = '&utm_source=newsletter&utm_medium=email&utm_campaign=spring&visitor=abc'
+  const page = await h.page(`/pay-links/${workshop.id}?language=en${query}`)
+  for (const [field, value] of [['utm_source', 'newsletter'], ['utm_medium', 'email'], ['utm_campaign', 'spring']]) {
+    assert.equal((page.match(new RegExp(`name="${field}" value="${value}"`, 'g')) ?? []).length, 2, `the join page carries ${field} forward`)
+  }
+  assert.doesNotMatch(page, /abc/, 'nothing else from the link is kept')
+  const join = async (link, email, carried, operation) => {
+    const offer = await (await h.raw(`/pay-links/${link.id}?language=en`, { headers: { accept: 'application/json' } })).json()
+    const started = await h.raw(`/pay-links/${link.id}/start`, { body: { name: 'Synthetic join', billing_email: email, address: '1 Synthetic Way', language: 'en',
+      offer_hash: offer.offerHash, attempt_token: offer.attemptToken, confirm: true, ...carried } })
+    assert.equal(started.status, 201, await started.clone().text())
+    const attempt = await started.json(), cookie = started.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    edge.complete(attempt.id)
+    const charge = edge.sessions.get(attempt.id).charge
+    if (charge) charge.created = joinedAt / 1000
+    const done = await h.raw(`/pay-links/attempts/${attempt.id}/${operation}`, { cookie, body: { confirm: true } })
+    const result = await done.json()
+    assert.equal(result.status, 'complete', JSON.stringify(result))
+    return result
+  }
+  await join(workshop, 'join-a@example.test', { utm_source: 'newsletter', utm_medium: 'email', utm_campaign: 'spring' }, 'reconcile')
+  const google = await join(team, 'join-b@example.test', { utm_source: 'Google' }, 'finish')
+  await join(team, 'join-c@example.test', {}, 'finish')
+
+  const newsletter = { source: 'newsletter', medium: 'email', campaign: 'spring', via: 'join_link' }
+  const searched = { source: 'Google', medium: null, campaign: null, via: 'join_link' }
+  const unsourced = { source: null, medium: null, campaign: null, via: 'join_link' }
+  // A paid at the join; B's first invoice (billed in arrears) is paid on 5 October; C never pays.
+  await h.advanceClock('2026-10-03T09:00:00Z')
+  const run = await api('billrun.prepare', { period: '2026-10' })
+  const invoice = (await api(`runs/${run.id}`)).invoices.find(row => row.customer_id === google.customer)
+  assert.ok(invoice, JSON.stringify(run.summary))
+  await api('invoice.approve', { invoice: invoice.id, acknowledge: true })
+  await api('invoice.finalise', { invoice: invoice.id, issue_date: '2026-10-03' })
+  await h.advanceClock('2026-10-05T10:00:00Z')
+  const owed = ((await api(`invoices/${invoice.id}`)).total_cents / 100).toFixed(2)
+  const payment = await api('payment.record', { customer: google.customer, amount: owed, received_on: '2026-10-05', method: 'bank_transfer', reference: 'join-b-first' })
+  await api('payment.allocate', { invoice: invoice.id, payment: payment.payment, amount: owed })
+
+  const september = await read('paid_starts')
+  assert.deepEqual([september.coverage, september.numerator, september.reasons], ['complete', 1, []])
+  assert.deepEqual(september.bySource, [{ ...newsletter, numerator: 1, denominator: null }])
+  const october = await read('paid_starts', window('2026-10-01', '2026-10-15'))
+  assert.deepEqual([october.coverage, october.numerator, october.bySource], ['complete', 1, [{ ...searched, numerator: 1, denominator: null }]],
+    'a September join that first paid in October counts in October under its join source')
+  const joins = await read('paid_conversion')
+  assert.deepEqual([joins.coverage, joins.numerator, joins.denominator, codes(joins)], ['partial', 2, 3, ['join_links_started']])
+  assert.deepEqual(joins.bySource, [{ ...searched, numerator: 1, denominator: 1 }, { ...newsletter, numerator: 1, denominator: 1 }, { ...unsourced, numerator: 0, denominator: 1 }])
+  assert.doesNotMatch(JSON.stringify(joins), /example\.test|join-b-first|Synthetic join/)
+  // As of 1 October, B had joined but not yet paid.
+  const early = await read('paid_conversion', { ...period, asOf: period.to })
+  assert.deepEqual([early.numerator, early.denominator], [1, 3])
+  const quiet = await read('paid_starts', { ...window('2026-10-15', '2026-11-01'), asOf: '2026-11-01T00:00:00Z' })
+  assert.deepEqual([quiet.coverage, quiet.numerator, quiet.bySource], ['complete', 0, []], 'a window with no first payment is a real zero')
+
+  await h.database.prepare('ALTER TABLE nc_payment_link_attempts RENAME TO unavailable_attempts').run()
+  try {
+    const failed = await read('paid_conversion')
+    assert.deepEqual([failed.coverage, failed.numerator, failed.bySource], ['read_failure', null, null])
+  } finally {
+    await h.database.prepare('ALTER TABLE unavailable_attempts RENAME TO nc_payment_link_attempts').run()
+  }
+  assert.deepEqual(await read('paid_conversion'), joins)
 }

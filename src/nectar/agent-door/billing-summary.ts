@@ -10,14 +10,14 @@ const definitions = {
     needs: 'Authorized failure and payment allocations plus linked adjustments through asOf. Local bad-debt recoveries provide gross evidence only.',
   },
   paid_starts: {
-    source: 'No connected settlement history',
-    definition: 'Accounts whose first settled positive non-trial purchase occurred in [from,to).',
-    needs: 'Authorized purchase IDs, accounts, settled amounts, settlement times and trial flags from inception through the window end.',
+    source: 'Payments applied to issued invoices; join links for the source',
+    definition: 'Accounts whose first payment applied to an issued invoice with a positive total was applied in [from,to), known through asOf. bySource splits them by the source their join link carried (utm_source, utm_medium, utm_campaign); via "other" means Nectar did not create the account through a join link.',
+    needs: 'Invoices issued and payments recorded in Nectar from before the window. Accounts imported from another biller are left out, because they may have paid before moving in.',
   },
   paid_conversion: {
-    source: 'No connected signup cohort or settlement history',
-    definition: 'Unique eligible accounts signing up in [from,to) with a first settled positive non-trial purchase from signup through asOf, over all eligible signup accounts.',
-    needs: 'Authorized signup-to-account linkage, eligible signups covering [from,to) and purchase settlements from inception through asOf.',
+    source: 'Completed payment-link joins and payments applied to issued invoices',
+    definition: 'Accounts that completed a payment link (a join) in [from,to), over how many of them had a payment applied to an issued invoice with a positive total by asOf. bySource splits both by the source the join link carried; source null means the link carried none.',
+    needs: 'A payment link behind the site\'s join buttons, with the visit\'s source on the link (an analytics script that writes utm_source onto join links, or a campaign link that names it).',
   },
 }
 
@@ -52,7 +52,7 @@ const inputs = { metric, from: instant, to: instant, asOf: instant }
 export const billingSummary = defineTool({
   name: 'nectar.billing.summary',
   title: 'Billing summary',
-  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. Only complete coverage supports a final number.',
+  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. coverage complete means a 0 is a real zero; partial gives the counted figure with reasons; no_source and read_failure have no figure. paid_starts and paid_conversion give bySource: which join-link source (utm_source, utm_medium, utm_campaign) led to joins and first paid starts.',
   scope: 'read.reports',
   readOnly: true,
   classes: ['standard'],
@@ -66,6 +66,16 @@ export const billingSummary = defineTool({
       available: { type: 'boolean' },
       coverage: { enum: ['complete', 'no_source', 'partial', 'denied', 'read_failure'] },
       numerator: count, denominator: count,
+      bySource: { type: ['array', 'null'], items: {
+        type: 'object', properties: {
+          source: { type: ['string', 'null'] }, medium: { type: ['string', 'null'] }, campaign: { type: ['string', 'null'] },
+          via: { enum: ['join_link', 'other'] }, numerator: { type: 'integer' }, denominator: count,
+        },
+        required: ['source', 'medium', 'campaign', 'via', 'numerator', 'denominator'], additionalProperties: false,
+      } },
+      reasons: { type: 'array', items: {
+        type: 'object', properties: { code: { type: 'string' }, detail: { type: 'string' } }, required: ['code', 'detail'], additionalProperties: false,
+      } },
       amounts: { type: ['array', 'null'], items: {
         type: 'object', properties: {
           currency: { type: 'string' }, recoveredCents: { type: 'integer' }, deductedCents: count, netCents: count,
@@ -86,9 +96,7 @@ export const billingSummary = defineTool({
     const { metric, from, to, asOf } = args as { metric: keyof typeof definitions; from: string; to: string; asOf: string }
     const window = { from: Date.parse(from), to: Date.parse(to), asOf: Date.parse(asOf) }
     if (!(window.from < window.to && window.to <= window.asOf && window.asOf <= now())) throw new ToolRefusal('invalid_arguments')
-    // Recorded receipts and customer creation dates cannot supply a settled
-    // purchase history or an authorized product signup cohort.
-    const aggregate = metric === 'net_recoveries' ? await recoveries(db, window) : paidAccounts(metric, window)
+    const aggregate = metric === 'net_recoveries' ? await recoveries(db, window) : await paidAccounts(db, metric, window)
     return { result: { metric, from, to, asOf, ...definitions[metric], available: aggregate.coverage === 'complete', ...aggregate } }
   },
 })
