@@ -35,4 +35,5 @@ export const isolatedJourneys = [
   { file: 'collection-diagnosis', name: 'collectionDiagnosisFlow', load: () => import('./collection-diagnosis.mjs') },
   { file: 'tax-source-report', name: 'taxSourceReportFlow', load: () => import('./tax-source-report.mjs') },
   { file: 'billing-summary', name: 'billingSummaryFlow', load: () => import('./billing-summary.mjs') },
+  { file: 'company-numbers', name: 'companyNumbersFlow', load: () => import('./company-numbers.mjs') },
 ]

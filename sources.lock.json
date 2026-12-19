@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "02195b9afe85952dad6371b37099da33914293caab67f3837f1c2381e26b402b",
+      "sha256": "167c53a5fe23e1d918ee88b019e309cf10addf4f5b65b0c6b68fc0c619ebe981",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1165,6 +1165,10 @@
       "sha256": "a0faa3f991335387618fd9cc9560b6b7127151bc6ea8f27ac918f92c6e0cfc72",
       "executable": false
     },
+    "migrations/core/0173_company_numbers.sql": {
+      "sha256": "63beb6cdd1448b89b6106ba27a01305a4505d6ec2938e0ab7ae72c79d8013da5",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
@@ -1174,7 +1178,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "a53ff67e8f36b84a757c5898f01cb4400da7d9ce73563bdb53185f098c2a7a79",
+      "sha256": "07ef84ee323bdcb42b63bd21a8fe5595e26abd372c8f7872544e070d2aff63ce",
       "executable": false
     },
     "package.json": {
@@ -2070,7 +2074,7 @@
       "executable": false
     },
     "scripts/installer/local.mjs": {
-      "sha256": "d7e25b6c21b8772e342bd712916f376709e29aafb391e83b7c8a28d42f1b642f",
+      "sha256": "7182d2a4deeb3e167b5478ea2a2adedc11f0419a6e23fa579eb3e025ec2603e0",
       "executable": false
     },
     "scripts/installer/seed.mjs": {
@@ -4905,6 +4909,10 @@
       "sha256": "a5aeeae8024bf59bbfe28fa7bc03b261984cc4a667975f3a236537d53507e15e",
       "executable": false
     },
+    "src/nectar/company-numbers.ts": {
+      "sha256": "371abe1037a46eb6ca1dc69bcb877b2bec032444127d14a1b8287e77213e6981",
+      "executable": false
+    },
     "src/nectar/contract-terms.ts": {
       "sha256": "efc19f9bbdef1d9fe712a95ee0192a5797d45a6a4c23fb29d123f5cff5b57ea4",
       "executable": false
@@ -6714,7 +6722,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "cd51672a4f5c21deb0da6027021ad318173995150fdf9469f80cef5fe7abe1e8",
+      "sha256": "96a22ac20b997a185158ef95a11c80ced4c04e907af0f3dba2a21b2795e5719e",
       "executable": false
     },
     "src/site/docs/docs.css": {
@@ -6866,7 +6874,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "97d4a8901809257719c550b5ae04fcf68d26e92617c70704fe953981b3eba577",
+      "sha256": "4ded2afe0dcba842272d7870f808394429ff072198e5e615e74177ee455d721b",
       "executable": false
     },
     "tests/fixtures/chargebee/customers.csv": {
@@ -7045,6 +7053,10 @@
       "sha256": "96c17048511e956c542a8ca75e53eae84fa208251a929deed924907b037da624",
       "executable": false
     },
+    "tests/nectar/company-numbers.mjs": {
+      "sha256": "8f2bac7ff29c8b5e4fb535f0dd4a5597d39290e569af7c4459e278aa0a345c90",
+      "executable": false
+    },
     "tests/nectar/contract-setup.mjs": {
       "sha256": "3b032746b403d61aa47d1ca8b8470cc11c062e933cc58f93a1242df8353e5454",
       "executable": false
@@ -7186,7 +7198,7 @@
       "executable": false
     },
     "tests/nectar/harness.mjs": {
-      "sha256": "f034fcfa550c8b5f660041294d37e313d2f70915b90a62187471e72ef030c54c",
+      "sha256": "ea9c102fc2e89665543b9aa99de523366a0e46f8e1b501a1c732371b657dc423",
       "executable": false
     },
     "tests/nectar/hierarchies.mjs": {
@@ -7266,7 +7278,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "70b168dccd2b7b0fc329be81585c240b71707d34875cd3045bfa899863bb7040",
+      "sha256": "1ee4698041322ab66ee0170564353432767958f9125fc6bd10039c79fece8175",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {
@@ -7274,7 +7286,7 @@
       "executable": false
     },
     "tests/nectar/job-runs.mjs": {
-      "sha256": "8e6e12b09f1910909c6f85c6e5defa59f2921d540085381877bafeec0d7cf132",
+      "sha256": "22687c20c95bc5205d2f528560e30483db11555179ab3beb44d977a3c40f6ec5",
       "executable": false
     },
     "tests/nectar/journey.mjs": {

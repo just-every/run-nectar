@@ -1068,6 +1068,12 @@
       "name": "core-0172_join_sources.sql",
       "sha256": "a0faa3f991335387618fd9cc9560b6b7127151bc6ea8f27ac918f92c6e0cfc72",
       "sql": "-- The source a join link carried (utm_source, utm_medium, utm_campaign), read back when the visitor starts the\n-- payment link. A coarse label shared by every visitor from that source, never a visitor identifier.\nALTER TABLE nc_payment_link_attempts ADD COLUMN join_source_json TEXT CHECK(join_source_json IS NULL OR json_valid(join_source_json));\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0173_company_numbers.sql",
+      "sha256": "63beb6cdd1448b89b6106ba27a01305a4505d6ec2938e0ab7ae72c79d8013da5",
+      "sql": "-- Company numbers reported to the Business relay (MAIL_PROVIDER=rer). Reporting starts on its first run, so\n-- history from before it is not sent as new; a fact gets a row only once the relay answered it for good.\nCREATE TABLE nc_company_number_start(id INTEGER PRIMARY KEY CHECK(id=1),started_at INTEGER NOT NULL);\nCREATE TABLE nc_company_number_reports(source TEXT PRIMARY KEY,http_status INTEGER NOT NULL,reported_at INTEGER NOT NULL);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
