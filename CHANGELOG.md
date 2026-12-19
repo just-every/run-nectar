@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10 — 2026-12-20
+
+nectar.billing.summary paid_starts and paid_conversion now count real first paid starts and joins, by the source the join's payment link carried (utm_source, utm_medium, utm_campaign), with bySource rows, coverage and reasons, instead of always answering no_source. The payment link keeps those labels on the join. Migration 0172_join_sources adds one nullable column (additive).
+
 ## 0.1.9 — 2026-12-19
 
 Agents with the read.reports scope can call nectar.billing.summary for one

@@ -6,7 +6,7 @@
   "toolchain": {
     "id": "runeditrun/edition-authoring",
     "version": "1.1.0",
-    "sha256": "5cfbabc877752218b1fdb82052bf220ee2be22ef21b573650005250661f70cd8"
+    "sha256": "cff8799694e7f910e548629e94a14af12f2cdf4eeb2a94e6d946d28c5a0c4137"
   },
   "components": [
     {
@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "6a2e9d2c5bf0ba5d107c11d609e1f115c8d26aed5ba2326a0a639bbae39c268b",
+      "sha256": "f6bd817bf1526ab4ac087c138586d8d41cc8f3ff363263e0ad2aa4485855cf54",
       "executable": false
     },
     "CONTRACT.md": {
@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "51c9b1b6c5c161be140ed1194ca68af0f36b704c0ac081d2fb4370010ac42bd2",
+      "sha256": "02195b9afe85952dad6371b37099da33914293caab67f3837f1c2381e26b402b",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1178,7 +1178,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "500ad6151be41785e2866d811b433036ca9d18d325fb2beb7de8cb9f1612a351",
+      "sha256": "98472868e1d2b0b44cf8f3a64541c846e6fab9fc1c9d51e65b4d5737bb5d7e0f",
       "executable": false
     },
     "packaging.json": {
@@ -1354,7 +1354,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "5653bce75bd292bb6a9c6c0eafdf25a1f726a1cdba5b68e13f5882898dd66327",
+      "sha256": "957266f76b23ce89ca9ef82385d433e3db7a0081e344c0bd183d107634908d1d",
       "executable": false
     },
     "rer-project.json": {
@@ -2182,7 +2182,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "952b230aa8726aad75f38b4a5b99d508da7c9709fc5f6adf9d3e752142690766",
+      "sha256": "1b6e1c72aba4761e91aa7158984637ef8c0aeb8b6e49c0685502da7d263a9603",
       "executable": false
     },
     "src/auth.server.ts": {

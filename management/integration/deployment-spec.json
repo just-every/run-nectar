@@ -1062,6 +1062,12 @@
       "name": "core-0171_agent_access_revocations.sql",
       "sha256": "7f2df3cef0a5fe965b88a53c9a89787152f42ae1895d057062c9ef5b939674fe",
       "sql": "CREATE TABLE IF NOT EXISTS agent_door_access_revocations (\n  issuer TEXT NOT NULL,\n  origin TEXT NOT NULL,\n  business TEXT NOT NULL,\n  installation_id TEXT NOT NULL,\n  token_id TEXT NOT NULL,\n  token_exp INTEGER NOT NULL,\n  PRIMARY KEY (issuer, origin, business, installation_id, token_id)\n);\nCREATE INDEX IF NOT EXISTS agent_door_access_revocations_expiry ON agent_door_access_revocations(token_exp);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0172_join_sources.sql",
+      "sha256": "a0faa3f991335387618fd9cc9560b6b7127151bc6ea8f27ac918f92c6e0cfc72",
+      "sql": "-- The source a join link carried (utm_source, utm_medium, utm_campaign), read back when the visitor starts the\n-- payment link. A coarse label shared by every visitor from that source, never a visitor identifier.\nALTER TABLE nc_payment_link_attempts ADD COLUMN join_source_json TEXT CHECK(join_source_json IS NULL OR json_valid(join_source_json));\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

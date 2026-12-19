@@ -1,8 +1,10 @@
 {
-  "version": "0.1.9",
-  "publicReleaseNotes": "Agents can read one billing figure for a UTC window with nectar.billing.summary. Each answer states its coverage, so a complete zero, no source, partial evidence, a denied source and a failed read stay distinct, and a figure without complete coverage stays unavailable rather than estimated.",
-  "previousVersion": "0.1.8",
+  "version": "0.1.10",
+  "publicReleaseNotes": "nectar.billing.summary paid_starts and paid_conversion now count real first paid starts and joins, by the source the join's payment link carried (utm_source, utm_medium, utm_campaign), with bySource rows, coverage and reasons, instead of always answering no_source. The payment link keeps those labels on the join. Migration 0172_join_sources adds one nullable column (additive).",
+  "previousVersion": "0.1.9",
   "breaking": false,
-  "agentUpdateInstructions": "Back up the installation and rehearse the update on a restored copy. Merge v0.1.9, install frozen dependencies and rebuild. No migrations are required from v0.1.8. With a read.reports token, call nectar.billing.summary for one metric and window and check that the answer repeats the window and states its coverage. To roll back, redeploy the saved v0.1.8 build with the same settings.",
-  "migrations": []
+  "agentUpdateInstructions": "Back up the installation and rehearse the update on a restored copy. Merge v0.1.10, install frozen dependencies, apply migration 0172_join_sources (adds a nullable column to nc_payment_link_attempts) and rebuild. With a read.reports token, call nectar.billing.summary for paid_starts over a closed window and check that the answer states its coverage and bySource. To roll back, redeploy the saved v0.1.9 build with the same settings; v0.1.9 ignores the new column.",
+  "migrations": [
+    "migrations/core/0172_join_sources.sql"
+  ]
 }
