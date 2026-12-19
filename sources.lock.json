@@ -4690,7 +4690,7 @@
       "executable": false
     },
     "src/nectar/agent-door/billing-summary.ts": {
-      "sha256": "d2a042d0b96010b38f9f8ee306a0086f55adb617c9cdf8416f413357c5e75ea1",
+      "sha256": "ee6e2dcac15c2bc913dbc43ee6eef9a8814fa445d7f5f1c6f01ae2c86ce69c20",
       "executable": false
     },
     "src/nectar/agent-door/index.ts": {
@@ -6966,7 +6966,7 @@
       "executable": false
     },
     "tests/nectar/billing-summary.mjs": {
-      "sha256": "f3c1a16e48df46a004bd110ed51e45bfe78a3cd9e1eef8b1e73c023770ac08cf",
+      "sha256": "0c702c6e3ce2a284ccfbb6ef6372d82af00618822d686ceeca41d36a6736a31a",
       "executable": false
     },
     "tests/nectar/cadences.mjs": {

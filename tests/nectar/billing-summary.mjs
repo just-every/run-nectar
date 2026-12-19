@@ -61,7 +61,7 @@ export async function billingSummaryFlow(h, owner) {
   }
   const args = { metric: 'net_recoveries', ...period }
   const empty = await read(args.metric)
-  assert.equal(empty.coverage, 'denied')
+  assert.equal(empty.coverage, 'partial')
   assert.deepEqual(empty.deniedSources, ['stripe'])
   assert.equal(empty.amounts, null)
   for (const changes of [{ metric: 'collections' }, { from: period.to }, { asOf: period.from },

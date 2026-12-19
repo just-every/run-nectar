@@ -38,7 +38,7 @@ async function recoveries(db: D1Database, window: BillingWindow) {
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (r.id,w.id,a.id,p.id,i.id,c.id))`)
       .bind(window.from, window.to).all<Recovery>()
     // The processor restriction is explicit and independent of the row count.
-    return netRecoveries(window, { recoveries: rows.results, adjustments: [], coverage: 'denied' })
+    return netRecoveries(window, { recoveries: rows.results, adjustments: [], coverage: 'partial' })
   } catch {
     return { coverage: 'read_failure', amounts: null }
   }
