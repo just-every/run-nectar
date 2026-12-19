@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11 — 2026-12-20
+
+With MAIL_PROVIDER=rer, Nectar reports company numbers to its Business relay each minute: a customer's first paid start, each applied payment and each refund to the original method, in the payment's own currency (any ISO code, not only USD), with hashed retry keys and no customer data; events wait and resend with the same key while the Business is paused or the relay fails, and history from before the first run is not sent. Migration 0173_company_numbers adds two tables (additive).
+
 ## 0.1.10 — 2026-12-20
 
 nectar.billing.summary paid_starts and paid_conversion now count real first paid starts and joins, by the source the join's payment link carried (utm_source, utm_medium, utm_campaign), with bySource rows, coverage and reasons, instead of always answering no_source. The payment link keeps those labels on the join. Migration 0172_join_sources adds one nullable column (additive).

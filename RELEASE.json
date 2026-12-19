@@ -1,10 +1,10 @@
 {
-  "version": "0.1.10",
-  "publicReleaseNotes": "nectar.billing.summary paid_starts and paid_conversion now count real first paid starts and joins, by the source the join's payment link carried (utm_source, utm_medium, utm_campaign), with bySource rows, coverage and reasons, instead of always answering no_source. The payment link keeps those labels on the join. Migration 0172_join_sources adds one nullable column (additive).",
-  "previousVersion": "0.1.9",
+  "version": "0.1.11",
+  "publicReleaseNotes": "With MAIL_PROVIDER=rer, Nectar reports company numbers to its Business relay each minute: a customer's first paid start, each applied payment and each refund to the original method, in the payment's own currency (any ISO code, not only USD), with hashed retry keys and no customer data; events wait and resend with the same key while the Business is paused or the relay fails, and history from before the first run is not sent. Migration 0173_company_numbers adds two tables (additive).",
+  "previousVersion": "0.1.10",
   "breaking": false,
-  "agentUpdateInstructions": "Back up the installation and rehearse the update on a restored copy. Merge v0.1.10, install frozen dependencies, apply migration 0172_join_sources (adds a nullable column to nc_payment_link_attempts) and rebuild. With a read.reports token, call nectar.billing.summary for paid_starts over a closed window and check that the answer states its coverage and bySource. To roll back, redeploy the saved v0.1.9 build with the same settings; v0.1.9 ignores the new column.",
+  "agentUpdateInstructions": "Back up the installation and rehearse the update on a restored copy. Merge v0.1.11, install frozen dependencies, apply migration 0173_company_numbers (adds two tables) and rebuild. With MAIL_PROVIDER=rer and the relay settings the Business issued, record and apply a payment and read billing.paid_starts and billing.revenue on the Business after the next minute. To roll back, redeploy the saved v0.1.10 build with the same settings; v0.1.10 ignores the new tables.",
   "migrations": [
-    "migrations/core/0172_join_sources.sql"
+    "migrations/core/0173_company_numbers.sql"
   ]
 }
