@@ -1,10 +1,10 @@
 {
-  "version": "0.1.11",
-  "publicReleaseNotes": "With MAIL_PROVIDER=rer, Nectar reports company numbers to its Business relay each minute: a customer's first paid start, each applied payment and each refund to the original method, in the payment's own currency (any ISO code, not only USD), with hashed retry keys and no customer data; events wait and resend with the same key while the Business is paused or the relay fails, and history from before the first run is not sent. Migration 0173_company_numbers adds two tables (additive).",
-  "previousVersion": "0.1.10",
+  "version": "0.1.12",
+  "publicReleaseNotes": "Use `nectar.billing.summary` with `confirmed_collections` to see applied payments, cash refunds and net collections by currency. Gross already includes recovered payments. Check coverage before quoting totals. With all four customer billing read scopes and owner sponsorship, `nectar.customer.billing` distinguishes estimates from issued invoices and shows the last verified charge with linked refunds and reversals.\n\nCollections cadences show provider acceptance, delivery and bounce separately. A verified bounce opens one follow-up task. Erasing one customer preserves other customers’ reminder approvals in the same segment.",
+  "previousVersion": "0.1.11",
   "breaking": false,
-  "agentUpdateInstructions": "Back up the installation and rehearse the update on a restored copy. Merge v0.1.11, install frozen dependencies, apply migration 0173_company_numbers (adds two tables) and rebuild. With MAIL_PROVIDER=rer and the relay settings the Business issued, record and apply a payment and read billing.paid_starts and billing.revenue on the Business after the next minute. To roll back, redeploy the saved v0.1.10 build with the same settings; v0.1.10 ignores the new tables.",
+  "agentUpdateInstructions": "Rehearse on a restored copy. Pause writes and scheduled work, record the serving Worker and bindings, and take a D1 Time Travel bookmark before upgrading. Apply additive migration `0174_cadence_mail_events.sql` before switching Workers. Check collections against customer adjustments and review pending reminders.\n\nTo roll back, pause reporting, relay retries, erasure and reminders until compatible handlers are restored. Run signed v0.1.11 on the same stores. Keep 0174, the migration ledger, mail events and all pending relay bytes and retry identities. A portable archive omits relay retry state. Reconcile outstanding work before resuming.",
   "migrations": [
-    "migrations/core/0173_company_numbers.sql"
+    "migrations/core/0174_cadence_mail_events.sql"
   ]
 }
