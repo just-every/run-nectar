@@ -192,7 +192,8 @@ export async function orbitDraft(env: Bindings, actor: Actor, id: string) {
   const status = await one(env, `SELECT d.id,
       CASE WHEN d.subscription_id IS NULL THEN 'pending' ELSE 'approved' END AS status
     FROM nc_orbit_drafts d JOIN nc_customers c ON c.id=d.customer_id
-    JOIN nc_agent_keys k ON k.id=d.submitted_by_key_id
+    JOIN nc_agent_keys original ON original.id=d.submitted_by_key_id AND original.scopes='orbit_status'
+    JOIN nc_agent_keys k ON COALESCE(k.orbit_preparer_id,k.id)=COALESCE(original.orbit_preparer_id,original.id)
     WHERE d.id=? AND k.id=? AND k.scopes='orbit_status' AND k.revoked_at IS NULL AND ${ORBIT_AUTHORITY}
       AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (d.id,c.id))`,
     id, actor.id, clockInstant(env))

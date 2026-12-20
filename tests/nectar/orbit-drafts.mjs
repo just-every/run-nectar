@@ -28,7 +28,11 @@ async function restoreInto(source, target) {
 }
 
 const persistence = await mkdtemp(join(tmpdir(), 'nectar-orbit-'))
-const h = await harness({ persistence, localTime: '2034-10-01T18:00:00Z' })
+const base = process.env.NECTAR_ORBIT_BASE
+const migrations = await coreMigrations()
+const cut = migrations.findIndex(row => row.name === '0180_orbit_continuity.sql')
+assert.equal(migrations[cut - 1].name, '0179_orbit_draft_status.sql')
+const h = await harness({ persistence, ...(base ? { serverDirectory: base, applyMigrations: migrations.slice(0, cut) } : {}), localTime: '2034-10-01T18:00:00Z' })
 try {
   assert.equal((await h.raw('/auth/bootstrap', { body: { token: h.vars.SETUP_TOKEN, displayName: 'Nectar Owner' } })).status, 303)
   const owner = await h.signIn('owner@example.test')
@@ -212,6 +216,99 @@ try {
   assert.deepEqual((await api('audit')).filter(row => row.subject === id).map(row => row.action),
     ['orbit.draft.approve', 'orbit.draft.receive'])
 
+  // With NECTAR_ORBIT_BASE set, the older Worker creates the actual grants
+  // and submissions before we migrate the retained installation in place.
+  const prior = await api('credential.issue', statusGrant)
+  const original = { bearer: prior.key }
+  const deliver = (who, deal_id) => h.api('orbit.deal.receive', who, { ...fresh, deal_id })
+  const early = (await deliver(original, 'before-rotation')).id
+  const late = (await deliver(original, 'after-rotation')).id
+  const decisionFor = async draft => ({ ...approved, draft, start_date: fresh.start_date,
+    review_fingerprint: (await get(draft, finance)).review_fingerprint })
+  await h.api('orbit.draft.approve', finance, await decisionFor(early))
+  const lateDecision = await decisionFor(late)
+  if (base) {
+    for (const migration of migrations.slice(cut)) {
+      await h.database.batch(migration.statements.map(sql => h.database.prepare(sql)))
+    }
+    await h.restart(undefined, 'dist/server')
+  }
+  assert.deepEqual(await get(early, original), { id: early, status: 'approved' })
+  assert.equal((await api('credentials')).find(row => row.id === prior.id).expires_at, prior.expires_at)
+  const access = await h.page('/app/access', owner)
+  assert.ok(access.includes('value="timed" selected') && access.includes('value="until_revoked"'))
+  assert.ok(access.includes(prior.id) && access.includes('Renew for same preparer'))
+  assert.doesNotMatch(await h.page('/app/access', developer), /orbit-renew|name="orbit_duration"/)
+  const renewal = (grant, orbit_duration = 'until_revoked') => ({
+    key: grant.id, api_version: grant.api_version, orbit_duration, confirm: grant.renewable_preparer ?? grant.id,
+  })
+  const renew = (fields, who = owner, worker = h) => worker.raw('/app/access/orbit-renew', {
+    ...(typeof who === 'string' ? { cookie: who } : who), form: new URLSearchParams(fields),
+  })
+  const readIssued = async response => {
+    assert.equal(response.status, 200)
+    const html = await response.text()
+    const bearer = html.match(/<code class="secret">([^<]+)<\/code>/)?.[1]
+    const id = html.match(/Credential ID <code>([^<]+)<\/code>/)?.[1]
+    assert.ok(id && bearer)
+    return { id, bearer }
+  }
+  const fields = renewal(prior)
+  for (const who of [developer, finance, accountant, original]) assert.equal((await renew(fields, who)).status, 403)
+  for (const changed of [{ confirm: 'no' }, { scopes: 'prepare' }, { preparer: first.id }, { orbit_duration: 'forever' }]) {
+    assert.equal((await renew({ ...fields, ...changed })).status, 400)
+  }
+  assert.ok(access.includes(`name="confirm" value="${prior.id}"`))
+  assert.equal((await renew({ ...fields, key: second.id })).status, 400)
+  assert.equal((await renew(renewal(credential))).status, 409)
+  await api('credential.issue', { ...statusGrant, preparer: first.id }, 400)
+  await api('credential.issue', { ...statusGrant, scopes: ['orbit'], orbit_duration: 'until_revoked' }, 400)
+  await api('credential.version', { key: prior.id, api_version: '2026-10-01' })
+  assert.equal((await renew(fields)).status, 409)
+  fields.api_version = '2026-10-01'
+  await h.rejectAudit('credential.issue')
+  assert.equal((await renew(fields)).status, 500)
+  await h.rejectAudit(null)
+  assert.deepEqual(await get(late, original), { id: late, status: 'pending' })
+  const attempts = await Promise.all([renew(fields), renew(fields)])
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409])
+  const continued = await readIssued(attempts.find(r => r.ok))
+  const currentGrant = (await api('credentials')).find(row => row.id === continued.id)
+  assert.equal(currentGrant.api_version, fields.api_version)
+  assert.equal(currentGrant.renewable_preparer, prior.id)
+  assert.equal(currentGrant.until_revoked, 1)
+  assert.equal(currentGrant.expires_at, null)
+  assert.equal((await renew(fields)).status, 409)
+  await get(early, original, 401)
+  await h.api('orbit.deal.receive', original, fresh, 401)
+  assert.deepEqual(await get(early, continued), { id: early, status: 'approved' })
+  assert.deepEqual(await get(late, continued), { id: late, status: 'pending' })
+  await h.api('orbit.draft.approve', continued, lateDecision, 403)
+  await h.api('orbit.draft.approve', finance, lateDecision)
+  assert.deepEqual(await get(late, continued), { id: late, status: 'approved' })
+  const newDraft = (await deliver(continued, 'continued-submission')).id
+  const unrelated = await readIssued(await h.raw('/app/access/credential', { cookie: owner,
+    form: new URLSearchParams({ name: prior.name, scopes: 'orbit_status', orbit_duration: 'until_revoked' }) }))
+  assert.deepEqual(await deliver(unrelated, 'before-rotation'), { id: early, replayed: true })
+  for (const own of [early, late, newDraft]) assert.deepEqual(await get(own, unrelated, 404), missing)
+  assert.deepEqual(await h.api('orbit.deal.receive', continued, fresh), { id, replayed: true })
+  assert.deepEqual(await get(id, continued, 404), missing)
+  for (const resource of ['orbit-drafts', 'customers', 'payments', 'credentials', 'audit', `invoices/${invoice}`]) {
+    await h.api(resource, continued, undefined, 403)
+  }
+  await h.api('invoice.delivery.prepare', continued, { invoice, recipient: email }, 403)
+  await h.api('payment.record', continued, { customer, amount: '10' }, 403)
+  assert.equal(h.mails.length, mailCount)
+  assert.deepEqual(await api(`invoices/${invoice}`), issued)
+  const events = await api('audit')
+  assert.equal(events.filter(row => row.action === 'credential.revoke' && row.subject === prior.id).length, 1)
+  const rotations = events.filter(row => row.action === 'credential.issue' && JSON.parse(row.detail).replaces === prior.id)
+  assert.deepEqual(rotations.map(row => row.subject), [continued.id])
+  assert.ok(!JSON.stringify(events).includes(continued.bearer))
+  await h.restart()
+  assert.deepEqual(await get(newDraft, continued), { id: newDraft, status: 'pending' })
+  await get(early, original, 401)
+
   const tenant = await harness({ databaseId: 'other-nectar', settings: { OWNER_EMAIL: 'owner@other.example.test' } })
   try {
     await restoreInto(h, tenant)
@@ -220,6 +317,10 @@ try {
     await tenant.raw('/setup', { cookie: local, form: new URLSearchParams({ confirm: 'yes' }) })
     assert.deepEqual(await tenant.api(`orbit-drafts/${id}`, local), after)
     assert.equal((await tenant.api('credentials', local)).find(row => row.id === first.id).requires_reissue, 1)
+    await tenant.api(`orbit-drafts/${early}`, continued, undefined, 401)
+    await tenant.api('orbit.deal.receive', continued, fresh, 401)
+    assert.equal((await renew(renewal(currentGrant), local, tenant)).status, 409)
+    assert.equal((await renew(renewal(second), local, tenant)).status, 409)
     const foreign = { bearer: (await tenant.api('credential.issue', local, statusGrant)).key }
     await tenant.api(`orbit-drafts/${id}`, submitter, undefined, 401)
     await tenant.api('orbit.deal.receive', submitter, fresh, 401)
@@ -243,6 +344,8 @@ try {
   assert.deepEqual((await api('orbit-drafts')).map(row => row.id), [peer])
   await api(`orbit-drafts/${draft}`, undefined, 404)
   assert.deepEqual(await get(id, submitter, 404), missing)
+  for (const erased of [early, late, newDraft]) assert.deepEqual(await get(erased, continued, 404), missing)
+  await h.api('orbit.deal.receive', continued, { ...fresh, deal_id: 'before-rotation' }, 410)
   await receive(quote, 410)
   await h.api('orbit.deal.receive', submitter, fresh, 410)
   await h.assertStorageExcludes([quote.deal_id, fresh.deal_id, customerExternal])
@@ -292,6 +395,62 @@ try {
   await h.api('orbit.deal.receive', other, retained, 401)
   assert.equal((await api('credentials')).find(row => row.id === second.id).requires_reissue, 1)
   assert.equal((await get(expiringDraft, finance)).subscription_id, null)
+  // A new issue never inherits expired or revoked submissions. An owner can
+  // rotate an expired local grant, but cannot continue a revoked one.
+  assert.equal((await renew(renewal(first))).status, 409)
+  const postExpiry = { ...retained, deal_id: 'orbit-status-expiring' }
+  const sameName = await api('credential.issue', statusGrant)
+  assert.deepEqual(await h.api('orbit.deal.receive', { bearer: sameName.key }, postExpiry), { id: expiringDraft, replayed: true })
+  assert.deepEqual(await get(expiringDraft, { bearer: sameName.key }, 404), missing)
+  const renewed = await readIssued(await renew(renewal(second, 'timed')))
+  const timed = (await api('credentials')).find(row => row.id === renewed.id)
+  assert.equal(timed.expires_at, Date.parse('2034-11-30T18:00:00Z'))
+  assert.equal(timed.renewable_preparer, second.id)
+  await get(expiringDraft, other, 401)
+  assert.deepEqual(await get(expiringDraft, renewed), { id: expiringDraft, status: 'pending' })
+  assert.deepEqual(await get(revokedDraft, renewed, 404), missing)
+  const later = (await h.api('orbit.deal.receive', continued, { ...retained, deal_id: 'lasting-after-30-days' })).id
+  const separate = (await h.api('orbit.deal.receive', unrelated, { ...retained, deal_id: 'unrelated-after-30-days' })).id
+  await h.restart('2034-11-01T18:00:00Z')
+  assert.deepEqual(await get(later, continued), { id: later, status: 'pending' })
+  assert.deepEqual(await get(separate, unrelated), { id: separate, status: 'pending' })
+  assert.deepEqual(await get(separate, continued, 404), missing)
+  if (base) {
+    await h.restart(undefined, base)
+    for (const who of [original, continued, unrelated, other, renewed]) {
+      await get(expiringDraft, who, 401)
+      await h.api('orbit.deal.receive', who, retained, 401)
+    }
+    assert.equal((await get(expiringDraft, finance)).subscription_id, null)
+    assert.deepEqual(await get(expiringDraft, { bearer: sameName.key }, 404), missing)
+  }
+  await api('credential.revoke', { key: unrelated.id })
+  await h.restart(undefined, 'dist/server')
+  await get(separate, unrelated, 401)
+  await get(expiringDraft, other, 401)
+  await get(later, original, 401)
+  assert.deepEqual(await get(expiringDraft, renewed), { id: expiringDraft, status: 'pending' })
+  const successor = await readIssued(await renew(renewal(currentGrant)))
+  await get(later, continued, 401)
+  assert.deepEqual(await get(later, successor), { id: later, status: 'pending' })
+  assert.deepEqual(await get(early, successor, 404), missing)
+  assert.deepEqual(await get(expiringDraft, successor, 404), missing)
+  await h.advanceClock('2034-11-30T17:59:59.999Z')
+  assert.deepEqual(await get(expiringDraft, renewed), { id: expiringDraft, status: 'pending' })
+  await h.advanceClock('2034-11-30T18:00:00Z')
+  await get(expiringDraft, renewed, 401)
+  await h.api('orbit.deal.receive', renewed, postExpiry, 401)
+  await api('credential.revoke', { key: successor.id })
+  assert.equal((await renew({ ...fields, key: successor.id })).status, 409)
+  await h.restart()
+  for (const who of [original, continued, successor, unrelated, other, renewed]) {
+    await get(later, who, 401)
+    await h.api('orbit.deal.receive', who, retained, 401)
+  }
+  assert.equal((await get(later, finance)).subscription_id, null)
+  assert.equal(h.mails.length, mailCount + 1, 'only the synthetic erasure verification')
+  console.log('CRM-001 owner renewal, independent review, stale and concurrent changes, lasting and timed authority passed')
+  if (base) console.log('CRM-001 retained 0179 upgrade, rollback denial and re-upgrade passed')
   console.log('CRM-001 own status, archive isolation, native approval, erasure, restart, revocation and expiry passed')
   console.log('CRM-001 Orbit replay, reviewed approval, entity routing, first invoice, erasure and pagination passed')
 } finally {

@@ -144,10 +144,11 @@ async function ensureOwnerMember(env: Bindings, email: string, name: string) {
   ])
 }
 
-// Check installation-local authority at authentication and again in the draft
-// statement. The status-enabled scope requires an explicit, unexpired deadline.
+// Authentication and the draft statements use the same installation-local
+// grant. A missing deadline alone never means "until revoked".
 export const ORBIT_AUTHORITY = `EXISTS(SELECT 1 FROM nc_orbit_key_authority a WHERE a.key_id=k.id
-  AND (k.scopes='orbit' OR (k.scopes='orbit_status' AND a.expires_at>?)))`
+  AND (k.scopes='orbit' OR (k.scopes='orbit_status' AND
+    (a.until_revoked=1 OR COALESCE(a.expires_at,a.renewed_until)>?))))`
 
 async function agentActor(env: Bindings, key: string): Promise<Actor> {
   const row = await one<{ id: string; name: string; scopes: string; api_version: string }>(env, `SELECT k.id,k.name,k.scopes,k.api_version

@@ -352,6 +352,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "credential.issue": {
     "api_version": "text",
     "name": "text",
+    "orbit_duration": "text",
     "scopes": "list"
   },
   "credential.revoke": {

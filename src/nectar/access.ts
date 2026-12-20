@@ -61,12 +61,22 @@ export async function updateRole(env: Bindings, actor: Actor, input: Input) {
   return { id: role.id, name: role.name, capabilities, revision: revision + 1 }
 }
 
+// Expiry blocks use, but an owner can replace an expired local status grant.
+// Revocation and restore remove the installation-local row altogether.
+const renewableStatus = `k.scopes='orbit_status' AND k.revoked_at IS NULL AND
+  (a.until_revoked=1 OR COALESCE(a.expires_at,a.renewed_until)>0)`
+const renewalSource = `FROM nc_agent_keys k JOIN nc_orbit_key_authority a ON a.key_id=k.id
+  WHERE k.id=? AND k.api_version=? AND ${renewableStatus}`
+
 export async function agentKeys(env: Bindings, actor: Actor) {
   requireCapability(actor, 'credentials')
   return await all(env, `SELECT k.id,k.name,k.scopes,k.api_version,k.created_by,k.created_at,k.last_used_at,k.revoked_at,
-    a.expires_at, k.revoked_at IS NULL AND (
+    COALESCE(a.expires_at,a.renewed_until) AS expires_at, a.until_revoked,
+    CASE WHEN ${renewableStatus}
+      THEN COALESCE(k.orbit_preparer_id,k.id) END AS renewable_preparer,
+    k.revoked_at IS NULL AND (
       (k.scopes='orbit' AND a.key_id IS NULL) OR
-      (k.scopes='orbit_status' AND (a.expires_at IS NULL OR a.expires_at<=?))
+      (k.scopes='orbit_status' AND COALESCE(a.until_revoked,0)=0 AND COALESCE(a.expires_at,a.renewed_until,0)<=?)
     ) AS requires_reissue
     FROM nc_agent_keys k LEFT JOIN nc_orbit_key_authority a ON a.key_id=k.id ORDER BY k.created_at DESC`, clockInstant(env))
 }
@@ -186,18 +196,62 @@ export async function issueKey(env: Bindings, actor: Actor, input: Input) {
   if (orbit) {
     requireOwner(actor)
     insist(scopes.length === 1, 'orbit_requires_dedicated_credential')
+    input.only(['name', 'scopes', 'api_version', 'orbit_duration', 'returnTo'])
   }
-  const expiresAt = withStatus ? clockInstant(env) + 30 * 86_400_000 : null
+  const duration = input.text('orbit_duration', { optional: true, fallback: 'timed' })
+  insist(duration === 'timed' || (withStatus && duration === 'until_revoked'), 'invalid_orbit_duration')
   const version = checkVersion(input.text('api_version', { optional: true, max: 20 }) || LATEST_VERSION)
-  const grant = { name, scopes: scopes as Scope[], api_version: version, ...(withStatus ? { expires_at: expiresAt } : {}) }
+  return createKey(env, actor, name, scopes as Scope[], version, duration === 'until_revoked')
+}
+
+// The owner confirms the preparer shown on Access. Derive the new credential's
+// identity, name and scope from the selected source, never from form values.
+export async function renewOrbitKey(env: Bindings, actor: Actor, input: Input) {
+  requireOwner(actor)
+  await requireFreshFactor(env, actor)
+  input.only(['key', 'api_version', 'orbit_duration', 'confirm'])
+  const id = input.text('key', { max: 100 })
+  const version = input.text('api_version', { max: 20 })
+  const duration = input.text('orbit_duration')
+  insist(duration === 'timed' || duration === 'until_revoked', 'invalid_orbit_duration')
+  const previous = await one<{ name: string; preparer: string }>(env,
+    `SELECT k.name, COALESCE(k.orbit_preparer_id,k.id) AS preparer ${renewalSource}`, id, version)
+  insist(previous, 'orbit_grant_changed', 409)
+  insist(input.text('confirm', { max: 100 }) === previous.preparer, 'confirm_same_preparer')
+  return createKey(env, actor, previous.name, ['orbit_status'], version, duration === 'until_revoked', { id, preparer: previous.preparer })
+}
+
+async function createKey(env: Bindings, actor: Actor, name: string, scopes: Scope[], version: string, lasting: boolean,
+  previous?: { id: string; preparer: string }) {
+  const withStatus = scopes.includes('orbit_status')
+  const expiresAt = withStatus && !lasting ? clockInstant(env) + 30 * 86_400_000 : null
+  const grant = { name, scopes, api_version: version, ...(withStatus ? { expires_at: expiresAt } : {}),
+    ...(lasting ? { until_revoked: true } : {}), ...(previous ? { replaces: previous.id, preparer: previous.preparer } : {}) }
   const key = `nectar_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
-  const id = newId()
+  const id = newId(), by = actorLabel(actor)
   await commit(env, [
-    stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...new Set(scopes)].sort().join(' '), version, actorLabel(actor), now()),
-    ...(orbit ? [stmt(env, 'INSERT INTO nc_orbit_key_authority(key_id,expires_at) VALUES (?,?)', id, expiresAt)] : []),
-  ],
-    { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: grant })
+    ...(previous ? [
+      guard(env, 'orbit_grant_changed', `EXISTS(SELECT 1 ${renewalSource}
+        AND COALESCE(k.orbit_preparer_id,k.id)=?)`, previous.id, version, previous.preparer),
+      ...retireKey(env, previous.id, by),
+    ] : []),
+    stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, api_version, created_by, created_at, orbit_preparer_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      id, name, await sha256Hex(key), [...new Set(scopes)].sort().join(' '), version, by, now(), previous?.preparer ?? null),
+    ...(withStatus || scopes.includes('orbit') ? [stmt(env,
+      'INSERT INTO nc_orbit_key_authority(key_id,expires_at,renewed_until,until_revoked) VALUES (?,?,?,?)',
+      id, previous ? null : expiresAt, previous ? expiresAt : null, Number(lasting))] : []),
+  ], [
+    ...(previous ? [{ actor: by, action: 'credential.revoke', subject: previous.id, detail: { replaced_by: id } }] : []),
+    { actor: by, action: 'credential.issue', subject: id, detail: grant },
+  ])
   return { id, ...grant, key }
+}
+
+function retireKey(env: Bindings, id: string, by: string) {
+  return [
+    stmt(env, 'UPDATE nc_agent_keys SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now(), by, id),
+    stmt(env, 'DELETE FROM nc_orbit_key_authority WHERE key_id=?', id),
+  ]
 }
 
 export async function revokeKey(env: Bindings, actor: Actor, input: Input) {
@@ -208,8 +262,8 @@ export async function revokeKey(env: Bindings, actor: Actor, input: Input) {
   insist(row, 'credential_not_found', 404)
   insist(!row.revoked_at, 'already_revoked', 409)
   await commit(env, [
-    stmt(env, 'UPDATE nc_agent_keys SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL', now(), actorLabel(actor), id),
-    stmt(env, 'DELETE FROM nc_orbit_key_authority WHERE key_id=?', id),
+    guard(env, 'already_revoked', 'EXISTS(SELECT 1 FROM nc_agent_keys WHERE id=? AND revoked_at IS NULL)', id),
+    ...retireKey(env, id, actorLabel(actor)),
   ], { actor: actorLabel(actor), action: 'credential.revoke', subject: id })
   return { id, revoked: true }
 }
@@ -223,6 +277,8 @@ export async function pinKeyVersion(env: Bindings, actor: Actor, input: Input) {
   const row = await one(env, 'SELECT id, api_version, revoked_at FROM nc_agent_keys WHERE id = ?', id)
   insist(row, 'credential_not_found', 404)
   insist(!row.revoked_at, 'already_revoked', 409)
-  await commit(env, [stmt(env, 'UPDATE nc_agent_keys SET api_version = ? WHERE id = ? AND revoked_at IS NULL', version, id)], { actor: actorLabel(actor), action: 'credential.version', subject: id, detail: { from: row.api_version, to: version } })
+  await commit(env, [
+    guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_agent_keys WHERE id=? AND revoked_at IS NULL AND api_version=?)', id, row.api_version),
+    stmt(env, 'UPDATE nc_agent_keys SET api_version = ? WHERE id = ? AND revoked_at IS NULL', version, id)], { actor: actorLabel(actor), action: 'credential.version', subject: id, detail: { from: row.api_version, to: version } })
   return { id, api_version: version }
 }

@@ -26,9 +26,12 @@ role or credential scope itself.
    `orbit` for intake alone or only `orbit_status` for intake and status checks.
    For the latter, the equivalent request is `POST /api/nectar/credential.issue`
    with `{"name":"Orbit workflow","scopes":["orbit_status"]}`. Store the returned
-   credential in the workflow runner’s secret store. Both permissions on an
-   `orbit_status` credential expire 30 days after issuance (`expires_at` in Unix
-   milliseconds). Existing credentials keep their original permissions.
+   credential in the workflow runner’s secret store and record its credential ID.
+   By default both permissions expire 30 days after issuance (`expires_at` in
+   Unix milliseconds). To keep both until revoked, the owner must select
+   **Until revoked** or include `"orbit_duration":"until_revoked"` when issuing
+   `orbit_status`. This returns `until_revoked: true` and `expires_at: null`.
+   Existing deadlines are unchanged.
 3. Set up a workflow using one self-hosted Orbit workspace as the deal source
    for this Nectar installation. Deal IDs must be unique within the source.
    For example, use [Crank’s Orbit connector](https://run-crank.com/contract) to
@@ -60,19 +63,43 @@ hand off, since a poll can include deals that have already reached the won stage
 
 ### Check one submitted draft
 
-Save the returned `id`. With the same `orbit_status` bearer credential that
-first submitted the deal, call `GET /api/nectar/orbit-drafts/ID`, replacing
+Save the returned `id`. With the original preparer’s current `orbit_status`
+credential, call `GET /api/nectar/orbit-drafts/ID`, replacing
 `ID` with that value. The response is exactly `{"id":"…","status":"pending"}`.
 After a person approves the draft in Nectar, repeat the GET to see
 `{"id":"…","status":"approved"}`. This describes review only. The credential
 cannot list drafts, read terms, customers or invoices, approve or start billing.
 
-An unknown ID, an erased record and another credential’s draft all return
+An unknown ID, an erased record and another preparer’s draft all return
 `404 orbit_draft_not_found`. A matching replay returns the ID without transferring
 access. A credential without status permission gets `403`. Revocation, expiry
-or an archive restore ends both permissions with `401`. Issue a new credential
-and update the runner for future submissions. For earlier drafts, ask a
-signed-in reviewer to check Nectar.
+or an archive restore ends both permissions with `401`.
+
+### Renew for the same Orbit preparer
+
+1. Pause the runner. In **Access → Agent credentials**, the owner finds the
+   current or expired `orbit_status` credential by ID. Open **Renew for same
+   preparer** and verify the preparer ID against the original credential ID.
+   Names can repeat. If you cannot verify the identity, issue a separate
+   credential for future submissions.
+2. Choose **30 days from issuance** (the default on each renewal) or **Until
+   revoked**, confirm the identity and select **Replace credential**. Renewal
+   keeps the scope and API version. The old credential stops immediately.
+   If the form is stale, reload Access and verify the current ID again.
+3. Store the replacement shown once, update the runner and check a saved draft
+   ID before resuming. Approval remains with finance. The runner cannot renew
+   itself. A separate issue, even with the same name, starts a new identity.
+
+**Revoke** ends the current grant and its renewal path, including after expiry.
+An archive carries submission history without local authority. After restore,
+issue a new credential for future work and ask a signed-in reviewer about old
+IDs. Neither revoked nor restored credentials can be continued.
+
+For a retained-store rollback to v0.1.18, pause the runner and revoke any
+grants you want permanently stopped before switching builds. Keep migration
+0180 applied. The older Worker refuses renewed and until-revoked credentials.
+On returning to the newer build, unrevoked grants still follow their own
+deadlines. Replaced or revoked credentials stay disabled.
 
 ### Review in Nectar
 
@@ -167,7 +194,7 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `subscription.adopt` | owner | `subscription`, `cutover_start`, `acknowledge_unreconciled` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member` |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
-| `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]` / `key` / `key`, `api_version` |
+| `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]`, optional `orbit_duration` (timed or until_revoked for orbit_status) / `key` / `key`, `api_version` |
 | `credit.issue` (support) | support or a custom role with `credits.limited` | `invoice`, `amount`, `reason`; at most the support credit limit set through `credit.policy` `support_limit` (zero until set) |
 
 After a local archive restore, native sign-in must be re-established for

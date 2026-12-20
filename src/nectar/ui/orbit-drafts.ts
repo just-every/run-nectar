@@ -14,7 +14,7 @@ const rateLabel = (price: OrbitPriceLabel) =>
 async function mappingSection(env: Bindings, actor: Actor) {
   const [mappings, prices] = await Promise.all([orbitMappings(env, actor), orbitPrices(env, actor)])
   return h`<section class="card"><h2>Orbit price mappings</h2>
-    <p class="hint">Match the product code and won stage sent by your Orbit workflow to an active monthly catalog price. Issue a dedicated <code>orbit</code> credential (or <code>orbit_status</code> to check its own submissions for 30 days from issuance) in <a href="/app/access#agents">Access</a> and post the quote to <code>/api/nectar/orbit.deal.receive</code>.</p>
+    <p class="hint">Match the product code and won stage sent by your Orbit workflow to an active monthly catalog price. Issue a dedicated <code>orbit</code> credential (or <code>orbit_status</code> to check its own submissions for 30 days by default or until revoked) in <a href="/app/access#agents">Access</a> and post the quote to <code>/api/nectar/orbit.deal.receive</code>.</p>
     ${table(['Orbit product', 'Won stage', 'Nectar price'], mappings.map(row => {
       const price = prices.find(price => price.id === row.price_id)
       return [row.product_code, row.won_stage, price ? priceLabel(price) : 'Price unavailable']
