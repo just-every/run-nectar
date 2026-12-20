@@ -89,6 +89,15 @@ export async function reminderDeliveryFlow(h, owner) {
   assert.deepEqual(await snapshot(), before)
 
   await h.advanceClock('2026-10-02T19:00:00Z')
+  const discover = async stage => {
+    const token = await accessToken(agent, { scope: 'read.reminder_due' })
+    const { invoices } = (await agent.tool('nectar.reminder.due', {}, { token })).result.structuredContent
+    const row = invoices.find(row => row.invoice === first.id)
+    assert.deepEqual(row, { invoice: first.id, customer: first.customer, balanceCents: first.total_cents,
+      dueDate: first.due_date, daysOverdue: 1, stage: 1, recordedStage: stage, next: 'check_delivery', hold: null, promisedThrough: null })
+    return { invoice: row.invoice, stage: row.recordedStage }
+  }
+  await check(await discover(-3), 'accepted')
   const bounce = () => callback(h, 'email.bounced', delivery(first), '2026-09-29T12:00:00Z')
   const delivered = row => callback(h, 'email.delivered', delivery(row), sent)
   assert.equal(await callback(h, 'email.bounced', delivery(first), sent, { valid: false }), 401)
@@ -99,6 +108,7 @@ export async function reminderDeliveryFlow(h, owner) {
   await check(args, 'accepted')
   assert.deepEqual(await Promise.all([bounce(), bounce()]), [204, 204])
   await check(args, 'bounced', 'open')
+  await check(await discover(-3), 'bounced', 'open')
   const tasks = (await api('tasks')).filter(t => t.invoice_id === first.id)
   assert.equal(tasks.length, 1)
   await agent.adopt(heldPolicy())
@@ -136,6 +146,7 @@ export async function reminderDeliveryFlow(h, owner) {
   await api('cadence.run', {})
   assert.deepEqual((await inFlight).result.structuredContent, { available: true, status: 'uncertain', followUp: 'none' })
   await check(next, 'accepted')
+  await check(await discover(1), 'accepted')
   // An ordinary delivery followed by a later bounce must keep both facts too.
   assert.equal(await bounce(), 204)
   assert.equal(await callback(h, 'email.bounced', delivery(sibling), '2026-10-02T18:00:00Z'), 204)

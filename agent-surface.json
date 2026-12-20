@@ -60,6 +60,19 @@
       ]
     },
     {
+      "name": "nectar.reminder.due",
+      "scope": "read.reminder_due",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-12",
+        "AR-001",
+        "AGENT-003"
+      ]
+    },
+    {
       "name": "nectar.reminder.plan",
       "scope": "read.reminder_plan",
       "readOnly": true,
@@ -208,6 +221,22 @@
           "class": "sensitive",
           "facts": {
             "kind": "invoice_preview",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "reminder-due",
+      "tool": "nectar.reminder.due",
+      "args": {
+        "limit": 1
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "reminder_due",
             "measure": 1
           }
         }

@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The six book reads use `sensitive`. Billing
+an answered company policy. The seven book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all seven reads. Setup and customer
+The installation owner can sponsor all eight reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -128,7 +128,7 @@ expiry alone leaves a held request eligible for approval.
 Nectar checks the active operator and membership, including saved custom
 permissions, on discovery, execution and approved retries. Full `read`
 covers every family. Otherwise the sponsor needs every listed family.
-For example, Collections can sponsor reminder plans, delivery checks and refund status.
+For example, Collections can sponsor the overdue queue, reminder plans, delivery checks and refund status.
 A custom role with only `read.reports` can sponsor monthly revenue but
 cannot read the summary. Use exact IDs from trusted installation records.
 Verify the requester's association with the account independently before
@@ -137,6 +137,7 @@ disclosing customer information.
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
+| `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue USD invoices and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
@@ -152,6 +153,93 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Review today's overdue invoices
+
+As the billing manager, ask the owner to authorize discovery with
+`read.reminder_due`. For the two follow-up calls obtain `read.reminder_plan`
+and `read.reminder_delivery` separately. None implies either of the others.
+Keep the owner's signed policy, approvals and no-send choices in place.
+The sensitive record limit is charged for the requested page size, even for
+a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
+
+1. With the signed client, send each JSON-RPC request separately to
+   `POST /mcp`. Check that `tools/list` offers the intended reads. Start
+   without a customer ID or date. The Worker supplies `asOf` in the business
+   timezone. An invoice first appears the day **after** its due date.
+
+   ```jsonl
+   {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+   {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.reminder.due","arguments":{"limit":2}}}
+   ```
+
+2. Read `result.structuredContent.invoices` oldest due date first, with
+   invoice UUID breaking ties. Each row identifies one invoice. A customer
+   can appear on several pages. Compare `dueDate`, `daysOverdue` and
+   `balanceCents` with **Receivables** at `/app/receivables`. A $100 invoice
+   with $25.01 applied shows 7499 cents. This is outstanding debt, including
+   held amounts. Keep it separate from the amount in the reminder plan.
+3. Follow `next` for each row. Substitute the returned UUIDs and integer
+   stage in these example calls. A plan covers the customer, so review it
+   once per customer and never add the same plan total twice.
+
+   - For `hold`, check `hold`. A `promise` pauses that invoice through
+     `promisedThrough`, inclusive. An `account_disputed` hold applies to
+     **every** invoice on the account, even for a partial dispute on one
+     line. For `plan_unavailable`, have Finance check the account in Nectar.
+   - For `review_plan`, pass `customer` to the plan. For
+     `review_stale_evidence`, check the plan again and treat the cause as
+     unknown until Finance verifies current evidence. Do not infer a card
+     problem from an old observation.
+   - For `check_delivery`, look up `invoice` with `recordedStage`, the
+     latest local entry, even if it predates today's `stage`. An entry
+     can be awaiting approval or superseded. To check the current stage
+     separately, use `stage` instead. Only the delivery read gives the
+     outcome. Check **Collections cadences** at `/app/cadences` with Finance.
+
+   ```jsonl
+   {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.reminder.plan","arguments":{"customer":"00000000-0000-4000-8000-000000000001"}}}
+   {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.reminder.delivery","arguments":{"invoice":"00000000-0000-4000-8000-000000000002","stage":1}}}
+   ```
+
+4. For `more_pages`, copy the entire `nextCursor` into `cursor` with the
+   same grant and limit. Continue until `nextCursor` is null. Discard the
+   pages and restart at call 2 on `cursor_stale`. A new local day or an
+   audited billing change, including settlement, invalidates the cursor.
+
+   ```json
+   {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nectar.reminder.due","arguments":{"limit":2,"cursor":"REPLACE_WITH_NEXT_CURSOR"}}}
+   ```
+
+5. If call 2 returns `input_required`, wait for the designated person in
+   `/agents`. After approval, copy that result's `requestState` into the
+   retry below with identical arguments. This reads the queue again. A
+   settled invoice drops out and the first page can change. Start the page
+   sequence from the new result.
+
+   ```json
+   {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nectar.reminder.due","arguments":{"limit":2},"requestState":"REPLACE_WITH_APPROVED_REQUEST_STATE"}}
+   ```
+
+Only a complete traversal ending with `coverage: complete` covers the
+eligible queue. It includes active, unerased customers' native issued USD
+invoices with a positive current balance. It excludes imported history,
+drafts, settled balances and future or current due dates. With
+`unsupported_currency`, coverage stays partial even on the last page.
+Use the native currency report for other currencies. Never infer zero from
+partial or unavailable evidence. Discovery grants no contact, retry,
+scheduling, payment, refund or change authority.
+
+To rehearse with synthetic data, build the pinned checkout with
+`pnpm run build:app`, then run
+`node tests/nectar/clause-runner.mjs reminder-due reminderDueFlow`.
+For a retained-store rehearsal, set `NECTAR_DUE_BASE` to the absolute path
+of the previous build's saved `dist/server` for that command. It checks
+discovery before and after switching Workers on one disposable D1 store.
+To undo, revoke affected consents, close outstanding approvals, withdraw
+affected staff links and verify denials. Return to the previous Worker
+with the same store. No migration, settlement reversal or message replay
+is required.
 
 ### Check a reminder
 

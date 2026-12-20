@@ -35,19 +35,31 @@ import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 const KINDS = ['amendment', 'price_change', 'usage_correction', 'collection'] as const
 type Kind = typeof KINDS[number]
 
-export async function collectionPlan(env: Bindings, payload: Row) {
-  const invoice = payload.invoice
-  insist(invoice === undefined || (typeof invoice === 'string' && invoice.length > 0 && invoice.length <= 100), 'invalid_invoice')
-  const basis = await reminderBasis(env, String(payload.customer ?? ''), invoice)
+// Discovery evaluates the ordinary customer plan one invoice at a time. Only
+// the explicit AP proposal selects a different recipient and requires a PO.
+export async function collectionPlanFacts(env: Bindings, customer: string, focus?: { invoice: string; purpose: 'discovery' | 'ap_request' }) {
+  const basis = await reminderBasis(env, customer, focus?.invoice)
   insist(!(await accountContactHold(env, basis.customer.id)).held, 'collection_account_disputed', 409)
   insist(basis.overdue.length, 'nothing_overdue', 409)
   const diagnoses = await collectionDiagnosis(env, basis.customer.id, basis.overdue)
-  let draft: { subject: string; body: string }
   let recipient = String(basis.customer.billing_email ?? '').toLowerCase()
-  if (invoice !== undefined) {
+  if (focus?.purpose === 'ap_request') {
     const diagnosis = diagnoses[0]
     insist(diagnosis.cause === 'missing_po' && diagnosis.apRecipient, 'ap_rejection_required', 409)
     recipient = diagnosis.apRecipient
+  }
+  insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient), 'invalid_recipient')
+  return { basis, diagnoses, recipient }
+}
+
+export async function collectionPlan(env: Bindings, payload: Row) {
+  const invoice = payload.invoice
+  insist(invoice === undefined || (typeof invoice === 'string' && invoice.length > 0 && invoice.length <= 100), 'invalid_invoice')
+  const { basis, diagnoses, recipient } = await collectionPlanFacts(env, String(payload.customer ?? ''),
+    invoice === undefined ? undefined : { invoice, purpose: 'ap_request' })
+  let draft: { subject: string; body: string }
+  if (invoice !== undefined) {
+    const diagnosis = diagnoses[0]
     draft = {
       subject: `Purchase order needed for invoice ${diagnosis.number}`,
       body: `Hello,\n\nAccounts payable reported that invoice ${diagnosis.number} is missing a purchase order. Please reply with the purchase order number for this invoice so we can update our records.\n\n${basis.business.legal_name}`,
@@ -58,7 +70,6 @@ export async function collectionPlan(env: Bindings, payload: Row) {
     if (expired.length) draft.body = draft.body.replace('If you have already paid,',
       `${expired.map(diagnosis => `The payment attempt for invoice ${diagnosis.number} was declined because the card ending ${diagnosis.card!.last4} expired. Please contact us to arrange an updated payment method.`).join('\n')}\n\nIf you have already paid,`)
   }
-  insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient), 'invalid_recipient')
   insist(payload.recipient === undefined || payload.recipient === recipient, 'collection_recipient_changed', 409)
   const normalized = { customer: basis.customer.id, ...(invoice === undefined ? {} : { invoice }), recipient, subject: draft.subject, body: draft.body }
   // Saved wording is immutable; a new proposal is required after any source change.

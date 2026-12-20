@@ -44,7 +44,7 @@ export async function reminderBasis(env: Bindings, customerId: string, invoiceId
   const customer = await one(env, "SELECT id, name, billing_email, revision FROM nc_customers WHERE id = ? AND status='active' AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", customerId)
   insist(customer, 'customer_not_found', 404)
   await requireUsdCurrency(env,{customerId})
-  const candidates = (await openInvoices(env, customerId)).filter(row => row.due_date < day && (invoiceId === undefined || row.id === invoiceId))
+  const candidates = (await openInvoices(env, customerId, invoiceId)).filter(row => row.due_date < day)
   const overdue = (await Promise.all(candidates.map(async row => {
     const held = await collectionHold(env, row.id)
     return { id: row.id, number: row.number, sourceFingerprint: row.source_fingerprint, dueDate: row.due_date, balanceCents: held.collectibleCents, daysOverdue: daysBetween(row.due_date, day),

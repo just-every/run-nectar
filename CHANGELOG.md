@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.20 — 2026-12-20
+
+Agents can use `nectar.reminder.due` to find overdue invoices without knowing a customer ID. The separate sensitive `read.reminder_due` grant returns up to ten invoices per page, oldest first, with open balances, days overdue, holds and stage numbers. It covers active native USD accounts. Other overdue currencies make coverage partial.
+
+Respect disputes and payment promises. Check existing stages before considering a new reminder. Planning and delivery history each require their own grant. Discovery exposes no contact details and grants no approval, sending, retry or payment authority.
+
+Rehearse on a copy. Pause agents, billing, events and transfers. Save the Worker, bindings, D1 bookmark and object storage. Upgrade from signed v0.1.19 on the same stores with 0180 already applied. No migration is needed. Grant discovery separately and restart paging without a cursor if the queue changes.
+
+To undo, pause again, revoke discovery consents and resolve outstanding approvals. Verify access is denied. Restore the signed v0.1.19 Worker and bindings on the same stores. Keep 0180, Orbit keys and drafts, decisions, revocations, erasures, audit history, reporting epoch, frozen transfers and receipts. Honor Stop. Check permissions, balances and queues before resuming. Do not rewind data, replay events or retry transfers by hand.
+
 ## 0.1.19 — 2026-12-20
 
 Nectar owners can renew an Orbit workflow’s dedicated `orbit_status` credential in Access, even after expiry. Match the preparer ID to the original credential ID and choose **Renew for same preparer**. Replacement disables the old credential immediately. The workflow can still submit quotes and check its own saved draft IDs for pending or approved status.

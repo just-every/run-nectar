@@ -1,5 +1,7 @@
 // Public Worker and D1 journey; only Stripe's network boundary is simulated.
 import assert from 'node:assert/strict'
+import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { pairedAgent } from './billing-summary.mjs'
 import { nativeCollectionEdge } from './native-collection.mjs'
 import { processorEdge } from './processor-edge.mjs'
 import { file } from './harness.mjs'
@@ -63,6 +65,20 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   const taskCount = async () => (await api('tasks')).length
   const writes = () => edge.calls.filter(call => call.method === 'POST').length
   const refresh = () => api('customer.payment_methods.refresh', { customer })
+  const signed = await pairedAgent(h, owner)
+  const reminder = async (tool, args) => (await signed.tool('nectar.reminder.' + tool, args,
+    { token: await accessToken(signed, { scope: 'read.reminder_' + tool }) })).result.structuredContent
+  const checkEvidence = async (cause, next) => {
+    const before = [edge.calls.length, h.mails.length, await noticeCount(), await taskCount()]
+    const page = await reminder('due', {})
+    const row = page.invoices.find(row => row.invoice === failed.id)
+    assert.deepEqual([row.customer, row.balanceCents, row.next], [customer, 10000, next])
+    assert.equal(page.invoices.find(row => row.invoice === unproved.id).next, 'review_plan')
+    const plan = await reminder('plan', { customer: row.customer })
+    assert.deepEqual(plan.overdue.map(item => item.cause).sort(), [cause, 'unknown'].sort())
+    assert.doesNotMatch(JSON.stringify([page, plan]), /@|synthetic|visa|last4|recipient|snapshot|intent/i)
+    assert.deepEqual([edge.calls.length, h.mails.length, await noticeCount(), await taskCount()], before)
+  }
 
   // Expiry on an invoice cannot be inferred from the method date alone.
   const absent = await propose()
@@ -72,6 +88,7 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   assert.equal(freshRace[0].id, freshRace[1].id, 'Concurrent first preparation has one exact-source claim')
   const known = freshRace[0], review = await detail(known.id), found = diagnosis(review)
   assert.equal(found.cause, 'expired_card')
+  await checkEvidence('expired_card', 'review_plan')
   assert.deepEqual(found.card, { brand: 'visa', last4: '4242', expMonth: 9, expYear: 2026 })
   assert.equal(found.citations.find(c => c.kind === 'invoice').record, failed.id)
   assert.equal(found.citations.find(c => c.kind === 'payment_failure').record, refusal.id)
@@ -132,6 +149,7 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   observedMethod = 'synthetic-nectar-native-card-1'; await refresh()
   const current = await propose()
   await clock('2026-10-22T10:16:00Z')
+  await checkEvidence('unknown', 'review_stale_evidence')
   assert.equal((await detail(current.id)).stale, true)
   const old = await propose()
   assert.equal(diagnosis(await detail(old.id)).cause, 'unknown')
@@ -185,6 +203,9 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   const observed = (await api(`processor-events?customer=${externalCustomer}`)).objects.find(row => row.object_ref === externalDispute.id)
   assert.equal(observed.customer_id, externalCustomer)
   assert.equal(observed.invoice_id, null, 'The dispute belongs to the customer without an invoice join')
+  const externalRow = async () => (await reminder('due', {})).invoices.find(row => row.invoice === externalInvoice.id)
+  assert.equal((await externalRow()).hold, 'account_disputed')
+  assert.deepEqual(await reminder('plan', { customer: externalCustomer }), { available: false })
   const beforeExternalHold = [await api('proposals'), await api('notices'), await api('tasks'), await api(`invoices/${externalInvoice.id}`), await api('payments'), writes(), h.mails.length]
   const refusedPreparation = await h.raw('/api/nectar/proposal.create', { ...agent, body: { kind: 'collection', title: 'Disputed external payment', payload: { customer: externalCustomer } } })
   const refusedDownload = await h.raw(download, { cookie: owner })
@@ -196,6 +217,7 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   await propose(customer)
   externalDispute.status = 'won'
   await observe('synthetic-nectar-external-closed', 'charge.dispute.closed')
+  assert.equal((await externalRow()).next, 'review_plan')
   await propose(externalCustomer)
   await h.page(download, owner)
 
