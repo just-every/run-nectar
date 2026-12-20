@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The seven book reads use `sensitive`. Billing
+an answered company policy. The eight book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eight reads. Setup and customer
+The installation owner can sponsor all nine reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -140,6 +140,7 @@ disclosing customer information.
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue USD invoices and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
+| `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
@@ -330,6 +331,181 @@ Read `structuredContent` as local evidence only.
 
 Delivery does not establish that anyone read the reminder or paid the invoice.
 Never retry, contact the customer or create a task based on this read.
+
+### Measure payments after reminder attempts
+
+Use the owner's approved signed client at `POST /mcp`. The same consent must
+carry `read.reminder_recovery read.reminder_delivery read.collection_detail`.
+The existing delivery and financial grants alone do not authorize the join.
+The Collections role lacks reports access. Keep it unchanged. The owner
+can sponsor the read or use an already authorized delegate where staff
+sponsorship is supported. Respect a hold, Pause, Stop or denial.
+
+Send these calls separately. Read `result.structuredContent` after any
+required decision. The second call measures the full lab group. The next
+two check the first stage and a cutoff with incomplete refund evidence.
+The last compares the installation's separate cash report.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list",
+  "params": {}
+}
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.reminder.recovery",
+    "arguments": {
+      "from": "2026-09-28T07:00:00Z",
+      "to": "2026-10-03T00:00:00Z",
+      "asOf": "2026-10-23T00:00:00Z"
+    }
+  }
+}
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.reminder.recovery",
+    "arguments": {
+      "from": "2026-09-28T07:00:00Z",
+      "to": "2026-10-02T07:00:00Z",
+      "asOf": "2026-10-02T07:00:00Z"
+    }
+  }
+}
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 4,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.reminder.recovery",
+    "arguments": {
+      "from": "2026-09-28T07:00:00Z",
+      "to": "2026-10-03T00:00:00Z",
+      "asOf": "2026-10-22T10:00:05Z"
+    }
+  }
+}
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.collections.detail",
+    "arguments": {
+      "from": "2026-09-28T07:00:00Z",
+      "to": "2026-10-23T00:00:00Z",
+      "asOf": "2026-10-23T00:00:00Z"
+    }
+  }
+}
+```
+
+**How to read the figures**
+
+- Use UTC instants with `from < to ≤ asOf ≤ now`. The group contains issued
+  USD invoices on currently active, unerased accounts with a native cadence
+  send claim in `[from,to)`. Paid invoices stay in the group even after they
+  leave `reminder.due`. An enrollment, manual download or due date gives no
+  send time. Promises and disputes can prevent an attempt.
+- `stages` counts every stage by its recorded outcome through `asOf`.
+  `not_attempted` counts reservations made in the window still unclaimed
+  at the cutoff, including skipped stages. `unknown_date` flags an attempt
+  with no claim time on a reservation in the window. Neither contributes money.
+  `byFirstOutcome` partitions `totals` by each invoice's earliest in-window
+  claim, breaking ties by stage. This includes unsuccessful attempts.
+  `multipleStages` counts invoices with several attempts in this window.
+  Do not add overlapping windows or combine separate stage reports.
+- `invoicesWithNewPayments` counts distinct invoices with a payment both
+  recorded and applied **after** that claim through the inclusive cutoff.
+  `invoicesWithPriorPayments` counts invoices linked by the cutoff to a
+  payment recorded before or at the claim. An invoice can appear in both.
+  A receipt day alone cannot order cash arrival relative to a reminder.
+- `laterAppliedCents` sums actual allocations, including
+  `appliedFromPriorPaymentsCents`. Earlier and tied applications appear
+  separately in `appliedBeforeOrAtCents`. `appliedBelowRequest` counts
+  invoices with positive later applications below the first claim's
+  collectible amount. Credits and unapplied funds add nothing.
+- `refundedCents` counts verified, invoice- and payment-linked cash refunds
+  once per processor account and refund, using the first verified date from
+  collections detail. `reversedCents` counts separate allocation reversals
+  by occurrence time. Both cover events after the claim through the cutoff
+  and identify their older-payment portions. Keep gross activity separate
+  from current debt. An unlinked return cannot be assigned by customer.
+- These are current local records filtered by event time. A late callback
+  or erasure can change the answer. Only `complete` coverage supports a
+  zero. With `partial`, use the known amounts for investigation only.
+  `refund_date_unknown` includes missing debit dates or two possible legacy
+  instants straddling a boundary. Both instants inside count once.
+  `refund_evidence_incomplete` flags unresolved, inconsistent, insufficiently
+  linked or late evidence. `no_source` and `read_failure` give no totals.
+
+Acceptance alone cannot establish delivery. A delivery and bounce can
+coexist. No outcome establishes that someone saw a reminder, that it caused
+a payment or that funds settled. This read gives no authority to contact,
+retry, approve or move money.
+
+**Reproduce the synthetic lab**
+
+With the pinned installation, run these commands from the checkout.
+The journey makes the calls above against a disposable Worker and checks
+the figures before erasure. Only the network edges are simulated.
+
+```sh
+corepack pnpm@10.12.4 run build:app
+node tests/nectar/clause-runner.mjs reminder-recovery reminderRecoveryFlow
+```
+
+For call 2, six invoices had seven attempts. The first stage was −3.
+Only A had another attempt, accepted at +1. Four +1 reservations still
+awaited approval. Two other invoices had no attempt because of a promise
+and a full dispute. The hand calculation below uses USD cents.
+
+| Invoice | First outcome | Applied before or at | Later from older payments | Later from new payments | Refunds | Reversals |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A | Delivered and bounced | 1,000 | 1,500 | 2,001 + 999 | 0 | 0 |
+| B | Bounced | 200 | 500 | 0 | 0 | 0 |
+| C | Delivered | 0 | 0 | 15,000 | 2,500 | 0 |
+| D | Accepted | 1,000 | 0 | 4,000 | 400 | 4,000 |
+| E | Uncertain | 0 | 0 | 0 | 0 | 0 |
+| F | Rejected | 0 | 0 | 321 | 0 | 0 |
+| Total | | 2,200 | 2,000 | 22,321 | 2,900 | 4,000 |
+
+Four invoices recorded new payments. Five had later applications, seven
+allocations totaling 24,321. A, B, D and F applied less than requested.
+D's 400 refund belongs to its older payment. F's 321 landed at the cutoff,
+and 100 one millisecond later is excluded. Call 3 has six attempts, one
+invoice with new payments and 5,000 applied later. Call 4 is partial with
+2,500 verified refunds because D's debit arrived at 10:00:06 UTC.
+Call 5 counts whole payments at first application with an exclusive end.
+Its gross is 200 + 8,000 + 15,000 + 4,000 = 27,200. A's 8,000 receipt
+also had 2,000 applied outside the group and 3,000 left unallocated.
+
+For a retained-store rehearsal, set `NECTAR_RECOVERY_BASE` to the absolute
+path of the saved pre-change `dist/server` when running the journey. The
+previous Worker lacks this tool. To undo, revoke the affected consent,
+close pending requests, withdraw affected staff links and verify denials.
+Return to the previous Worker with the same store. Keep the owner’s decisions,
+erasure and revocation records. No migration, payment adjustment, reminder
+replay or reporting transfer is needed.
 
 ### Reconcile collections
 

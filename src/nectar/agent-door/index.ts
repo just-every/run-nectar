@@ -6,7 +6,7 @@ import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
-import { billingSponsor, permitsBillingRead, sponsorCapabilities } from './billing-access.ts'
+import { billingSponsor, permitsBillingRead, recoveryScopes, sponsorCapabilities } from './billing-access.ts'
 import { billingSummary } from './billing-summary.ts'
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
@@ -36,10 +36,10 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
     async currentScopes({ person, scopes }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
-      if (person.role === 'owner') {
-        return billingReader(person, scopes) ? scopes : scopes.filter(scope => scope !== billing.scope)
-      }
-      return scopes.filter(scope => permitsBillingRead(held, scope))
+      return scopes.filter(scope => {
+        if (person.role !== 'owner' || scope === recoveryScopes[0]) return permitsBillingRead(held, scope, scopes)
+        return scope !== billing.scope || billingReader(person, scopes) !== null
+      })
     },
     notTools: [{ clauses: ['NEC-15'], reason: 'screen' }],
     people: {
@@ -63,8 +63,11 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   }
   if (pathname !== '/mcp' || !response) return response
   const challenge = response.headers.get('www-authenticate')
-  if (response.status === 403 && challenge?.includes(`scope="${billing.scope}"`)) {
-    response.headers.set('www-authenticate', challenge.replace(`scope="${billing.scope}"`, `scope="${billingScopes.join(' ')}"`))
+  for (const required of [billingScopes, recoveryScopes]) {
+    const primary = `scope="${required[0]}"`
+    if (response.status === 403 && challenge?.includes(primary)) {
+      response.headers.set('www-authenticate', challenge.replace(primary, `scope="${required.join(' ')}"`))
+    }
   }
   return response
 }

@@ -11,12 +11,16 @@ const families = {
   'read.reminder_due': ['customers', 'invoices', 'payments'],
   'read.reminder_plan': ['customers', 'invoices', 'payments'],
   'read.reminder_delivery': ['customers', 'invoices'],
+  'read.reminder_recovery': ['customers', 'invoices', 'payments', 'reports'],
   'read.refund_status': ['invoices', 'payments'],
   'read.collection_detail': ['reports', 'payments', 'invoices'],
   'read.revenue_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
+
+// Consent to either source (or even both) never opts the reader into the join.
+export const recoveryScopes = ['read.reminder_recovery', 'read.reminder_delivery', 'read.collection_detail'] as const
 
 // Keep the operator ID for native attribution. The extra assignment ID travels
 // with the admitted person into the door's saved approval.
@@ -68,17 +72,18 @@ export async function sponsorCapabilities(env: Bindings, person: Sponsor, subjec
   return capabilities
 }
 
-export function permitsBillingRead(held: Set<Capability>, scope: string) {
+export function permitsBillingRead(held: Set<Capability>, scope: string, scopes: readonly string[]) {
   if (!Object.hasOwn(families, scope)) return false
+  if (scope === recoveryScopes[0] && !recoveryScopes.every(required => scopes.includes(required))) return false
   if (held.has('read')) return true
   // Both cadenceReport and tasks require full read or receivables.
-  if ((scope === 'read.reminder_delivery' || scope === 'read.reminder_due') && !held.has('receivables')) return false
+  if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false
   return families[scope as BillingScope].every(family => held.has(`read.${family}`))
 }
 
 export async function requireBillingRead(env: Bindings, ctx: ToolContext, scope: BillingScope) {
   const held = await sponsorCapabilities(env, ctx.person)
-  if (!ctx.scopes.includes(scope) || !held || !permitsBillingRead(held, scope)) throw new ToolRefusal('forbidden', 'The sponsor lacks the current permissions for this billing read.')
+  if (!ctx.scopes.includes(scope) || !held || !permitsBillingRead(held, scope, ctx.scopes)) throw new ToolRefusal('forbidden', 'The sponsor lacks the current permissions for this billing read.')
   if (ctx.approvers.length) {
     // Approval execution re-resolves by native ID. A new assignment to that
     // operator must never inherit an earlier hold or its replay permission.

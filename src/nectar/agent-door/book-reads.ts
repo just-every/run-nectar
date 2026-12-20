@@ -1,7 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
 import type { Actor } from '../actor'
-import { requireBillingRead, type BillingScope } from './billing-access'
+import { recoveryScopes, requireBillingRead, type BillingScope } from './billing-access'
 import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
@@ -11,6 +11,7 @@ import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
 import { billingWindow, confirmedCollections, windowInputs } from './billing-summary'
 import { dueReminders, pageSize, MAX_PAGE, type DuePage } from './reminder-due'
+import { figures, outcomes, reminderRecovery } from './reminder-recovery'
 
 const closed = (properties: Record<string, JsonSchema>) => ({
   type: 'object' as const, properties, required: Object.keys(properties), additionalProperties: false,
@@ -154,6 +155,23 @@ export function bookReads(env: Bindings) {
         : ['accepted', 'rejected', 'rate_limited', 'suppressed', 'failed'].includes(row.status) ? row.status : 'uncertain'
       return { available: true, status, followUp: 'none' }
     }),
+
+    bookRead(env, recoveryScopes[0], {
+      name: 'nectar.reminder.recovery', title: 'Measure applications after reminder attempts',
+      clauses: ['AR-001', 'AGENT-003', 'RPT-002', 'PAY-004'],
+      description: `Requires ${recoveryScopes.join(', ')}. Count distinct USD invoices with newly recorded payments after the first cadence claim in [from,to) UTC through asOf. Check coverage and outcomes. No proof of causation, receipt or settlement. No contact or retry authority.`,
+      inputSchema: closed(windowInputs),
+      outputSchema: closed({
+        ...windowInputs, currency: { const: 'USD' }, definition: text, timing: text, limits: text, available: flag,
+        coverage: { enum: ['complete', 'partial', 'no_source', 'read_failure'] },
+        reasons: list({ enum: ['no_dated_claims', 'attempt_date_unknown', 'refund_date_unknown', 'refund_evidence_incomplete', 'read_failure'] }),
+        stages: { type: ['array', 'null'], items: closed({
+          stage: { enum: [...CADENCE_STAGES] }, outcome: { enum: [...outcomes, 'not_attempted', 'unknown_date'] }, count: integer,
+        }) },
+        totals: { anyOf: [closed(figures), { type: 'null' }] },
+        byFirstOutcome: { type: ['array', 'null'], items: closed({ outcome: { enum: [...outcomes] }, ...figures }) },
+      }),
+    }, async (args, _actor, ctx) => ({ ...args, ...await reminderRecovery(ctx.db, billingWindow(args, ctx.now())) })),
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],

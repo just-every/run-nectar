@@ -97,6 +97,20 @@
       ]
     },
     {
+      "name": "nectar.reminder.recovery",
+      "scope": "read.reminder_recovery",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "AR-001",
+        "AGENT-003",
+        "RPT-002",
+        "PAY-004"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -270,6 +284,24 @@
           "class": "sensitive",
           "facts": {
             "kind": "reminder_delivery",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "reminder-recovery",
+      "tool": "nectar.reminder.recovery",
+      "args": {
+        "from": "2026-09-28T07:00:00Z",
+        "to": "2026-10-03T00:00:00Z",
+        "asOf": "2026-10-23T00:00:00Z"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "reminder_recovery",
             "measure": 1
           }
         }

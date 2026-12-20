@@ -20,6 +20,7 @@ export function harnessOptions() {
 const summary = 'nectar.billing.summary', detail = 'nectar.collections.detail'
 const preview = 'nectar.invoice.preview', revenue = 'nectar.revenue.month'
 const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
+const recovery = 'nectar.reminder.recovery'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
 
@@ -35,7 +36,7 @@ export async function delegatedReadsFlow(h, owner) {
   const invoice = (await api('runs/' + run.id)).invoices[0].id
   await api('invoice.approve', { invoice, acknowledge: true })
   await api('invoice.finalise', { invoice, issue_date: '2026-10-01' })
-  const args = { [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window,
+  const args = { [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
     [preview]: { subscription, period }, [revenue]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
@@ -95,7 +96,10 @@ export async function delegatedReadsFlow(h, owner) {
   const ownerRead = async tool => {
     const answer = await agent.tool(tool, args[tool])
     assert.equal(errorCode(answer), null)
-    assert.equal(answer.result.structuredContent.available, true)
+    if (tool === recovery) {
+      const { available, coverage, totals } = answer.result.structuredContent
+      assert.deepEqual([available, coverage, totals], [false, 'no_source', null])
+    } else assert.equal(answer.result.structuredContent.available, true)
     return answer.result.structuredContent
   }
   const expected = {}
@@ -150,8 +154,13 @@ export async function delegatedReadsFlow(h, owner) {
   const single = await grant(accountant, 'read.revenue_month')
   for (const tool of tools) {
     const scoped = await grant(accountant, agent.listed.get(tool)._meta['com.runeditrun/scope'])
-    await check(scoped, [tool])
+    await check(scoped, tool === recovery ? [] : [tool])
   }
+  const joined = 'read.reminder_recovery read.reminder_delivery read.collection_detail'
+  await check(await grant(accountant, joined), [recovery, delivery, detail])
+  await check(await grant(accountant, 'read.reminder_delivery read.collection_detail'), [delivery, detail])
+  await check(await grant(collections, joined), [delivery])
+  await check(await grant(ledger, joined), [detail])
   await check(await grant(accountant, 'read.reports read.customers read.subscriptions read.invoices read.payments'), [summary])
   for (const [name, input] of [['nectar.setup.status', {}], ['nectar.customer.billing', { customer }]]) {
     assert.equal((await agent.tool(name, input, { token: accountant.token })).status, 403)
@@ -212,6 +221,8 @@ export async function delegatedReadsFlow(h, owner) {
     [[...records, 'receivables'], [delivery]], [[...records, 'read.payments'], [plan, refunds]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
     [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, plan, refunds]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, due, plan, delivery, refunds, recovery]],
     [custom.capabilities, [summary, detail, revenue, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })
@@ -308,11 +319,13 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await call(finance, revenue, { requestState: stopped.result.requestState })).status, 401)
   assert.equal((await agent.tool(revenue, args[revenue])).status, 401)
   assert.equal((await agent.tool(delivery, args[delivery])).status, 401)
+  assert.equal((await agent.tool(recovery, args[recovery])).status, 401)
+  assert.equal((await call(finance, recovery)).status, 401)
   assert.equal((await agent.tool(due, args[due])).status, 401)
   assert.equal((await call(finance, due)).status, 401)
   assert.equal((await call(finance, delivery)).status, 401)
   assert.equal((await call(finance, revenue)).status, 401)
   await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
-  console.log('Native owner binding, all eight scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
+  console.log('Native owner binding, all nine scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.21 — 2026-12-20
+
+Use `nectar.reminder.recovery` to compare reminder attempts with later payment applications on issued USD invoices for active accounts. The read needs all three grants on one consent, including for an owner sponsor. Request `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail`.
+
+Each invoice counts once at its first native cadence claim in the selected window. Later applications include older payments. Check coverage and review verified refunds and reversals separately. Timing alone cannot establish cash arrival, settlement, delivery or causation. This read gives no permission to send, retry or move money.
+
+Rehearse on a copy. Pause agents, billing, events and transfers. Save the Worker, bindings, D1 bookmark and object storage. Upgrade from signed v0.1.20 on the same stores with 0180 already applied. No migration is needed. Check sponsor access and policy before granting recovery.
+
+To undo, pause again, revoke affected consents, withdraw affected links and close open approvals. Verify access is denied. Restore the signed v0.1.20 Worker and bindings on the same stores. Keep 0180, Orbit keys and drafts, decisions, revocations, erasures, audit history, reporting epoch, frozen transfers and receipts. Honor Stop. Check permissions, balances and queues before resuming. Do not rewind data, replay events or retry transfers by hand.
+
 ## 0.1.20 — 2026-12-20
 
 Agents can use `nectar.reminder.due` to find overdue invoices without knowing a customer ID. The separate sensitive `read.reminder_due` grant returns up to ten invoices per page, oldest first, with open balances, days overdue, holds and stage numbers. It covers active native USD accounts. Other overdue currencies make coverage partial.
