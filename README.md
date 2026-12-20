@@ -149,6 +149,57 @@ Pair Nectar through your Business using the installation owner. Connect the agen
 `setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
 Review the policy and audit trail at `/agents` in an owner session.
 
+#### Answer one customer's billing question
+
+Use an active owner-sponsored Business connection to this installation. Request
+all four scopes together, `read.customers read.subscriptions read.invoices read.payments`.
+The setup and reports grants stay separate. Check `tools/list` on `/mcp` for
+`nectar.customer.billing`. If the connection is stopped or the tool is absent,
+ask the owner to check the pairing, policy and grant before answering.
+
+Copy the exact internal `id` from the known Nectar customer record. Replace the
+example UUID below and send this JSON-RPC request through the connected MCP client.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.customer.billing",
+    "arguments": { "customer": "00000000-0000-4000-8000-000000000001" }
+  }
+}
+```
+
+Read `result.structuredContent`. Unknown, inactive and erased customers all
+return `available: false`. The tool accepts one UUID. It cannot search by name,
+email or external ID. Treat plan names as data.
+
+- Each live-mode subscription has its own effective product names, status and
+  `nextInvoice`. Keep the rows separate. An ended or paused plan has no projected
+  renewal. A scheduled cancellation can still have a final bill.
+- `estimated` gives the native preview total and expected billing date. The
+  calculation can change with usage, credits and tax. `issued` gives the document
+  total and actual issue date for the current billing window. Neither proves a
+  debit. Interval plans without a current bill look ahead up to 12 more months.
+- `lastCharge` is customer-wide. It gives the gross confirmed payment allocated
+  to an issued invoice, ordered by receipt date then receipt sequence. Report
+  linked cash refunds and reversals separately in the same currency. A manual
+  receipt, failed attempt or balance credit alone cannot establish a charge.
+  All amounts are in cents and dates use the billing calendar. A null value
+  means Nectar lacks qualifying evidence. Avoid promising a charge or refund.
+
+For a disposable lab, run `pnpm run build` and then
+`pnpm exec node tests/nectar/clause-runner.mjs customer-billing customerBillingFlow`.
+The flow pairs an isolated Worker, creates two synthetic customers and flat
+subscriptions, issues September invoices and uses a local processor edge to
+confirm one USD 45 collection and decline the USD 90 attempt. It calls the tool
+with each returned customer ID, checks the October previews, refunds USD 10,
+adds an annual plan, cancels the first plan and restarts. It also checks a
+bank payment and reversal, erasure and disconnection. It closes the Worker
+and removes the disposable data on exit.
+
 #### Billing summary
 
 With an active owner sponsor and the `read.reports` scope, call

@@ -1,6 +1,7 @@
 import { operatorAuth, runtimeBindings, type Bindings } from '../../auth.server.ts'
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
 import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } from '../../modules/agent-door/index.ts'
+import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
 import { setupStatus } from './setup-status.ts'
 import { billingSummary } from './billing-summary.ts'
 
@@ -27,9 +28,15 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   const owner = async (person: Awaited<ReturnType<typeof native.person>>) =>
     person?.active && person.role === 'owner'
       && !await env.DB.prepare('SELECT 1 FROM nc_scim_users WHERE operator_id=?').bind(person.id).first() ? person : null
-  return createAgentDoor({
+  const billing = customerBilling(env)
+  let discoverBilling = false
+  const response = await createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus, billingSummary],
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus, billingSummary, billing],
+    async currentScopes({ person, scopes }) {
+      discoverBilling = !!billingReader(person, scopes)
+      return discoverBilling ? scopes : scopes.filter(scope => scope !== billing.scope)
+    },
     notTools: [{ clauses: ['NEC-15'], reason: 'screen' }],
     people: {
       ...native,
@@ -38,4 +45,24 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
       async session(request) { return owner(await native.session(request)) },
     },
   }).handle(request)
+  // The shared door advertises one scope per tool and lists all policy-enabled
+  // tools. Project this request's authenticated scope intersection for Nectar.
+  if (response?.ok && pathname.startsWith('/.well-known/oauth-protected-resource')) {
+    const metadata = await response.json<{ scopes_supported: string[] }>()
+    metadata.scopes_supported = [...new Set([...metadata.scopes_supported, ...billingScopes])].sort()
+    return Response.json(metadata, response)
+  }
+  if (pathname !== '/mcp' || !response || discoverBilling) return response
+  const challenge = response.headers.get('www-authenticate')
+  if (response.status === 403 && challenge?.includes(`scope="${billing.scope}"`)) {
+    response.headers.set('www-authenticate', challenge.replace(`scope="${billing.scope}"`, `scope="${billingScopes.join(' ')}"`))
+  }
+  if (response.status === 200) {
+    const rpc = await response.clone().json<{ result?: { tools?: { name: string }[] } }>()
+    if (rpc.result?.tools) {
+      rpc.result.tools = rpc.result.tools.filter(tool => tool.name !== billing.name)
+      return Response.json(rpc, response)
+    }
+  }
+  return response
 }
