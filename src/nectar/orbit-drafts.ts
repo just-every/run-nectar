@@ -1,6 +1,7 @@
 import type { Bindings } from '../auth.server'
-import { actorLabel, requireCapability, requireMember, requireOwner, type Actor } from './actor'
+import { ORBIT_AUTHORITY, actorLabel, can, requireCapability, requireMember, requireOwner, type Actor } from './actor'
 import { requireBusiness } from './business'
+import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, newId, now, one, parseJson, sha256Hex, stmt } from './core'
 import { assertSameCurrency } from './currency'
 import { addMonthsClamped, requireDate } from './dates'
@@ -133,13 +134,14 @@ export async function receiveOrbitDeal(env: Bindings, actor: Actor, input: Input
   const id = newId()
   try {
     await commit(env, [
-      guard(env, 'orbit_credential_revoked', `EXISTS(SELECT 1 FROM nc_agent_keys k JOIN nc_orbit_key_authority a ON a.key_id=k.id
-        WHERE k.id=? AND k.scopes='orbit' AND k.revoked_at IS NULL)`, actor.id),
+      guard(env, 'orbit_credential_revoked', `EXISTS(SELECT 1 FROM nc_agent_keys k
+        WHERE k.id=? AND k.revoked_at IS NULL AND ${ORBIT_AUTHORITY})`, actor.id, clockInstant(env)),
       guard(env, 'orbit_mapping_changed', 'EXISTS(SELECT 1 FROM nc_orbit_price_mappings WHERE product_code=? AND won_stage=? AND price_id=?)', product, stage, price.id),
       guard(env, 'orbit_customer_changed', "EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND external_id=? AND status='active' AND erased_at IS NULL AND currency=?)", customer.id, external, price.currency),
       priceGuard(env, price.id),
-      stmt(env, `INSERT INTO nc_orbit_drafts(id,deal_key,deal_ref,won_stage,payload_hash,customer_id,price_id,quantity,term_months,start_date,created_at,product_code,customer_external_id)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, key, deal, stage, hash, customer.id, price.id, terms.quantity, terms.term_months, terms.start_date, now(), product, external),
+      stmt(env, `INSERT INTO nc_orbit_drafts(id,deal_key,deal_ref,won_stage,payload_hash,customer_id,price_id,quantity,term_months,start_date,created_at,product_code,customer_external_id,submitted_by_key_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, key, deal, stage, hash, customer.id, price.id, terms.quantity, terms.term_months, terms.start_date, now(), product, external,
+        can(actor, 'orbit.status') ? actor.id : null),
     ], { actor: actorLabel(actor), action: 'orbit.draft.receive', subject: id, detail: { deal, stage, product, price: price.id, ...terms } })
   } catch (error) {
     const winner = await existingDraft(env, key)
@@ -183,6 +185,22 @@ async function requireDraft(env: Bindings, id: string) {
 }
 
 export async function orbitDraft(env: Bindings, actor: Actor, id: string) {
+  if (actor.kind !== 'agent' || !can(actor, 'orbit.status')) return orbitDraftReview(env, actor, id)
+
+  // Never load the quote or review evidence for a credential. Replays return
+  // the original ID, but only the winning insert established its submitter.
+  const status = await one(env, `SELECT d.id,
+      CASE WHEN d.subscription_id IS NULL THEN 'pending' ELSE 'approved' END AS status
+    FROM nc_orbit_drafts d JOIN nc_customers c ON c.id=d.customer_id
+    JOIN nc_agent_keys k ON k.id=d.submitted_by_key_id
+    WHERE d.id=? AND k.id=? AND k.scopes='orbit_status' AND k.revoked_at IS NULL AND ${ORBIT_AUTHORITY}
+      AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (d.id,c.id))`,
+    id, actor.id, clockInstant(env))
+  insist(status, 'orbit_draft_not_found', 404)
+  return status
+}
+
+export async function orbitDraftReview(env: Bindings, actor: Actor, id: string) {
   requireMember(actor, 'read')
   const draft = await requireDraft(env, id)
   return { ...draftView(draft), review_fingerprint: draft.subscription_id ? null : await reviewFingerprint(draft) }

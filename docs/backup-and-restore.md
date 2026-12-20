@@ -42,10 +42,11 @@ staff. Check current authority with the issuer before allowing agent traffic.
 
 Nectar agent credentials retain their verifiers and revocation history.
 Credentials with the `prepare` and `usage` scopes remain valid in a restored
-copy until revoked. Orbit intake authority belongs to its installation.
-Reissue dedicated Orbit credentials after restore. Use the archive to restore
-the same company. For a different company, start with an empty checkout and
-apply its own settings.
+copy until revoked. Orbit intake and draft status permissions stay with the
+original installation. After restore, issue [new Orbit credentials](https://github.com/just-every/run-nectar/blob/main/API.md#orbit-subscription-drafts)
+for future submissions. Signed-in reviewers can still check restored drafts.
+Use the archive to restore the same company. For a different company, start
+with an empty checkout and apply its own settings.
 
 ## Restore
 

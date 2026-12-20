@@ -5,6 +5,7 @@
 import { operatorAuth, type Bindings } from '../auth.server'
 import { CUSTOM_CAPABILITIES, ROLES, SCOPES, actorLabel, requireCapability, requireOwner, type Actor, type Capability, type Role, type Scope } from './actor'
 import { LATEST_VERSION, checkVersion } from './api-versions'
+import { clockInstant } from './clock'
 import { all, commit, guard, insist, newId, now, one, sha256Hex, stmt } from './core'
 import type { Input } from './input'
 import { requireFreshFactor } from './mfa'
@@ -63,8 +64,11 @@ export async function updateRole(env: Bindings, actor: Actor, input: Input) {
 export async function agentKeys(env: Bindings, actor: Actor) {
   requireCapability(actor, 'credentials')
   return await all(env, `SELECT k.id,k.name,k.scopes,k.api_version,k.created_by,k.created_at,k.last_used_at,k.revoked_at,
-    k.scopes='orbit' AND k.revoked_at IS NULL AND a.key_id IS NULL AS requires_reissue
-    FROM nc_agent_keys k LEFT JOIN nc_orbit_key_authority a ON a.key_id=k.id ORDER BY k.created_at DESC`)
+    a.expires_at, k.revoked_at IS NULL AND (
+      (k.scopes='orbit' AND a.key_id IS NULL) OR
+      (k.scopes='orbit_status' AND (a.expires_at IS NULL OR a.expires_at<=?))
+    ) AS requires_reissue
+    FROM nc_agent_keys k LEFT JOIN nc_orbit_key_authority a ON a.key_id=k.id ORDER BY k.created_at DESC`, clockInstant(env))
 }
 
 async function operatorByEmail(env: Bindings, request: Request, email: string) {
@@ -177,20 +181,23 @@ export async function issueKey(env: Bindings, actor: Actor, input: Input) {
     requireOwner(actor)
     insist(scopes.length === 1, 'checkout_requires_dedicated_credential')
   }
-  const orbit = scopes.includes('orbit')
+  const withStatus = scopes.includes('orbit_status')
+  const orbit = withStatus || scopes.includes('orbit')
   if (orbit) {
     requireOwner(actor)
     insist(scopes.length === 1, 'orbit_requires_dedicated_credential')
   }
+  const expiresAt = withStatus ? clockInstant(env) + 30 * 86_400_000 : null
   const version = checkVersion(input.text('api_version', { optional: true, max: 20 }) || LATEST_VERSION)
+  const grant = { name, scopes: scopes as Scope[], api_version: version, ...(withStatus ? { expires_at: expiresAt } : {}) }
   const key = `nectar_${base64url(crypto.getRandomValues(new Uint8Array(32)))}`
   const id = newId()
   await commit(env, [
     stmt(env, 'INSERT INTO nc_agent_keys (id, name, key_hash, scopes, api_version, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, name, await sha256Hex(key), [...new Set(scopes)].sort().join(' '), version, actorLabel(actor), now()),
-    ...(orbit ? [stmt(env, 'INSERT INTO nc_orbit_key_authority(key_id) VALUES (?)', id)] : []),
+    ...(orbit ? [stmt(env, 'INSERT INTO nc_orbit_key_authority(key_id,expires_at) VALUES (?,?)', id, expiresAt)] : []),
   ],
-    { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: { name, scopes, api_version: version } })
-  return { id, name, scopes: scopes as Scope[], api_version: version, key }
+    { actor: actorLabel(actor), action: 'credential.issue', subject: id, detail: grant })
+  return { id, ...grant, key }
 }
 
 export async function revokeKey(env: Bindings, actor: Actor, input: Input) {

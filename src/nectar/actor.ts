@@ -4,6 +4,7 @@
 // Every handler checks a capability before it reads or writes; approvals
 // additionally require a member, never a credential.
 import { operatorAuth, type Bindings } from '../auth.server'
+import { clockInstant } from './clock'
 import { NectarError, insist, newId, now, one, sha256Hex, stmt } from './core'
 
 export const ROLES = ['owner', 'finance', 'accountant', 'collections', 'sales', 'support', 'developer', 'custom'] as const
@@ -15,7 +16,7 @@ export type RecordFamily = typeof RECORD_FAMILIES[number]
 
 export const CAPABILITIES = ['read', 'records', 'usage', 'approve', 'receivables', 'export', 'propose', 'settings',
   'read.customers', 'read.catalog', 'read.subscriptions', 'read.invoices', 'read.payments', 'read.reports',
-  'notes', 'draft', 'credits.limited', 'credentials', 'orbit.intake', 'checkout.source'] as const
+  'notes', 'draft', 'credits.limited', 'credentials', 'orbit.intake', 'orbit.status', 'checkout.source'] as const
 export type Capability = typeof CAPABILITIES[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -33,7 +34,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_NAMES: Record<Role, string> = { owner: 'Owner', finance: 'Finance', accountant: 'Accountant', collections: 'Collections', sales: 'Sales', support: 'Support', developer: 'Developer', custom: 'Custom' }
 
 export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
-  owner: CAPABILITIES.filter(capability => capability !== 'orbit.intake' && capability !== 'checkout.source'),
+  owner: CAPABILITIES.filter(capability => !['orbit.intake', 'orbit.status', 'checkout.source'].includes(capability)),
   finance: ['read', 'records', 'usage', 'approve', 'receivables', 'export', 'propose'],
   accountant: ['read', 'export'],
   collections: ['read.customers', 'read.invoices', 'read.payments', 'receivables', 'notes'],
@@ -53,7 +54,13 @@ export function memberCapabilities(role: Role, custom: string | null | undefined
 }
 
 /** Credential scopes grant only their named read or intake capabilities. */
-export const SCOPES = { prepare: ['read', 'propose'], usage: ['usage'], orbit: ['orbit.intake'], checkout: ['checkout.source'] } as const satisfies Record<string, Capability[]>
+export const SCOPES = {
+  prepare: ['read', 'propose'],
+  usage: ['usage'],
+  orbit: ['orbit.intake'],
+  orbit_status: ['orbit.intake', 'orbit.status'],
+  checkout: ['checkout.source'],
+} as const satisfies Record<string, Capability[]>
 export type Scope = keyof typeof SCOPES
 
 export interface Actor {
@@ -137,10 +144,15 @@ async function ensureOwnerMember(env: Bindings, email: string, name: string) {
   ])
 }
 
+// Check installation-local authority at authentication and again in the draft
+// statement. The status-enabled scope requires an explicit, unexpired deadline.
+export const ORBIT_AUTHORITY = `EXISTS(SELECT 1 FROM nc_orbit_key_authority a WHERE a.key_id=k.id
+  AND (k.scopes='orbit' OR (k.scopes='orbit_status' AND a.expires_at>?)))`
+
 async function agentActor(env: Bindings, key: string): Promise<Actor> {
   const row = await one<{ id: string; name: string; scopes: string; api_version: string }>(env, `SELECT k.id,k.name,k.scopes,k.api_version
     FROM nc_agent_keys k WHERE k.key_hash=? AND k.revoked_at IS NULL
-      AND (k.scopes<>'orbit' OR EXISTS(SELECT 1 FROM nc_orbit_key_authority WHERE key_id=k.id))`, await sha256Hex(key))
+      AND (k.scopes NOT IN ('orbit','orbit_status') OR ${ORBIT_AUTHORITY})`, await sha256Hex(key), clockInstant(env))
   if (!row) throw new NectarError('invalid_credential', 401)
   await env.DB.prepare('UPDATE nc_agent_keys SET last_used_at = ? WHERE id = ?').bind(now(), row.id).run()
   const capabilities = new Set<Capability>(row.scopes.split(' ').flatMap(scope => Object.hasOwn(SCOPES, scope) ? SCOPES[scope as Scope] : []))

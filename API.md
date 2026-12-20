@@ -11,7 +11,8 @@ role or credential scope itself.
   - `prepare`: general billing reads, `answer.read`, `answer.propose` and `proposal.create`.
   - `usage`: `usage.submit` and `usage.control` only.
   - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
-  - `orbit`: `orbit.deal.receive` only. The owner issues this scope on its own.
+  - `orbit` accepts `orbit.deal.receive` only.
+  - `orbit_status` accepts the same submissions and lets the workflow check the status of drafts it created. The owner issues either Orbit scope on its own.
 
   A credential never approves, finalises, issues a credit, edits a record or manages access; those calls answer `403`. A revoked key answers `401`.
 
@@ -21,9 +22,13 @@ role or credential scope itself.
    quote product code and its won stage to a monthly catalog price. Use one line
    item per quote, an active simple flat or per-seat price billed in arrears,
    and an existing Nectar customer in the same currency.
-2. In **Access**, issue a credential with only the `orbit` scope. Store it as
-   an authorization secret in the company’s workflow runner. After restoring
-   Nectar from an archive, issue a new credential and update the runner.
+2. In **Access**, as owner, clear the default `prepare` selection. Choose only
+   `orbit` for intake alone or only `orbit_status` for intake and status checks.
+   For the latter, the equivalent request is `POST /api/nectar/credential.issue`
+   with `{"name":"Orbit workflow","scopes":["orbit_status"]}`. Store the returned
+   credential in the workflow runner’s secret store. Both permissions on an
+   `orbit_status` credential expire 30 days after issuance (`expires_at` in Unix
+   milliseconds). Existing credentials keep their original permissions.
 3. Set up a workflow using one self-hosted Orbit workspace as the deal source
    for this Nectar installation. Deal IDs must be unique within the source.
    For example, use [Crank’s Orbit connector](https://run-crank.com/contract) to
@@ -52,6 +57,24 @@ for a stage outside the mapping. A changed quote for a retained deal returns
 `409 orbit_deal_changed`. The saved quote and price version stay visible for
 finance review. Set the workflow’s starting point to the deals you intend to
 hand off, since a poll can include deals that have already reached the won stage.
+
+### Check one submitted draft
+
+Save the returned `id`. With the same `orbit_status` bearer credential that
+first submitted the deal, call `GET /api/nectar/orbit-drafts/ID`, replacing
+`ID` with that value. The response is exactly `{"id":"…","status":"pending"}`.
+After a person approves the draft in Nectar, repeat the GET to see
+`{"id":"…","status":"approved"}`. This describes review only. The credential
+cannot list drafts, read terms, customers or invoices, approve or start billing.
+
+An unknown ID, an erased record and another credential’s draft all return
+`404 orbit_draft_not_found`. A matching replay returns the ID without transferring
+access. A credential without status permission gets `403`. Revocation, expiry
+or an archive restore ends both permissions with `401`. Issue a new credential
+and update the runner for future submissions. For earlier drafts, ask a
+signed-in reviewer to check Nectar.
+
+### Review in Nectar
 
 Finance reviews the draft in Nectar, confirms or edits the quantity, term and
 start date, and approves it there. The detail shows the customer and its current
@@ -96,7 +119,7 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `invoice.manual` | owner, finance | `customer`, `charges[]` (1–20 unbilled charge ids), `service_date`; returns a standalone draft for normal approval and issue |
 | `subscription.addon` | a person with approval | `subscription`, `price`, seat `quantity`, `effective_date`; attaches an immutable catalogue price with recurring proration |
 | `orbit.mapping.save` | owner | `product_code`, `won_stage`, `price` |
-| `orbit.deal.receive` | `orbit` credential | `deal_id`, `stage`, `product_code`, `customer_external_id`, `quantity`, `term_months`, `start_date` |
+| `orbit.deal.receive` | `orbit` or `orbit_status` credential | `deal_id`, `stage`, `product_code`, `customer_external_id`, `quantity`, `term_months`, `start_date` |
 | `orbit.draft.approve` | a person with approval | `draft`, `review_fingerprint` from the draft detail, approved `quantity`, `term_months`, and `start_date` |
 | `subscription.create` | owner, finance | `customer`, `start_date`, `anchor_day`, `trial_end`, `price[]`, `quantity[]`, optional `exception_*`, optional `trial_payment` (`card` or `none`, with `trial_end`) and `promotion_code` (redeemed in the same transaction) |
 | `coupon.create` | a person with approval | `name`, `kind` (`percent` or `amount`), `value`, `duration` (`once`, `repeating` with `months`, `forever`), optional `products[]`; amount coupons apply once per eligible invoice, capped at covered positive charges, and support product restrictions and repeating and forever duration |
@@ -144,7 +167,7 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `subscription.adopt` | owner | `subscription`, `cutover_start`, `acknowledge_unreconciled` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member` |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
-| `credential.issue`, `credential.revoke`, `credential.version` | owner, developer | `name`, `scopes[]` / `key` / `key`, `api_version` |
+| `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]` / `key` / `key`, `api_version` |
 | `credit.issue` (support) | support or a custom role with `credits.limited` | `invoice`, `amount`, `reason`; at most the support credit limit set through `credit.policy` `support_limit` (zero until set) |
 
 After a local archive restore, native sign-in must be re-established for
