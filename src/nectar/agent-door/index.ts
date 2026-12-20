@@ -4,6 +4,8 @@ import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } fr
 import { currentActor } from '../actor'
 import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
+import { reminderAccess, sendScopes } from './reminder-access.ts'
+import { reminderTools } from './reminder-tools.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
 import { trialOutcomes, trialScope } from './trial-outcomes.ts'
@@ -30,15 +32,17 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
 
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
   const billing = customerBilling(env)
-  const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env), trialOutcomes(env)]
+  const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env), trialOutcomes(env), ...reminderTools(env)]
   const response = await createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    instructions: 'Use only granted tools. For overdue invoices use nectar.reminder.due, then nectar.reminder.preview. Only send.reminder with read.reminder_preview permits nectar.reminder.send. Keep the same idempotency key on replay. Check delivery and recovery separately. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
     capabilities: CORE_CAPABILITIES, tools,
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
+      const reminders = source === 'business' && !!consent && await reminderAccess(env, person.role === 'owner', held, scopes)
       return scopes.filter(scope => {
+        if (sendScopes.some(required => scope === required)) return reminders
         if (scope === retentionScope || scope === trialScope) return source === 'business' && !!consent && permitsBillingRead(held, scope, scopes)
         if (person.role !== 'owner' || scope === recoveryScopes[0]) return permitsBillingRead(held, scope, scopes)
         return scope !== billing.scope || billingReader(person, scopes) !== null
@@ -66,7 +70,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   }
   if (pathname !== '/mcp' || !response) return response
   const challenge = response.headers.get('www-authenticate')
-  for (const required of [billingScopes, recoveryScopes]) {
+  for (const required of [billingScopes, recoveryScopes, sendScopes]) {
     const primary = `scope="${required[0]}"`
     if (response.status === 403 && challenge?.includes(primary)) {
       response.headers.set('www-authenticate', challenge.replace(primary, `scope="${required.join(' ')}"`))

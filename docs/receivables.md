@@ -88,6 +88,24 @@ Approving a reminder opens a dated follow-up task. Close it with what happened
 (for example, "Ada confirmed payment run").
 
 
+### Review a delegated cadence reminder
+
+For an enrolled transfer invoice, open **Collections cadences** at
+`/app/cadences`. Check the approved rule, segment, transfer terms, local
+due date, collectible amount, promises, disputes and existing attempts.
+Staff and the daily job can already claim eligible stages. If the policy
+requires human approval, the owner or finance operator must review the
+frozen recipient, subject and body before choosing **Approve exact reminder**.
+That queues the stage for sending through the configured mail provider.
+
+A [separately delegated agent](/docs/agents-and-access#send-one-overdue-reminder)
+can request one current overdue stage. On the review page supplied with
+the request, match the reference to **Agents** and check the sender, recipient
+and exact message. Reject a mismatch. Approval in **Agents** may send the
+message immediately. It cannot approve the native wording or override a hold.
+Check the stage history and any owner task after approval. Escalate an
+uncertain attempt for reconciliation before further contact.
+
 ## Void and reissue an unpaid invoice
 
 The authenticated JSON action `/api/nectar/invoice.void` supports ordinary

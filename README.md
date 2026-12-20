@@ -167,6 +167,12 @@ refund status, collections detail, monthly revenue,
 Grant only the work needed. The company chooses autonomous access, review,
 prior approval or denial.
 
+[Send one overdue reminder](docs/agents-and-access.md#send-one-overdue-reminder)
+covers signed preview, native review, standing permission and approval.
+The action needs `send.reminder` and `read.reminder_preview` together.
+Existing read grants permit no contact. The lab walkthrough exercises the
+built Worker with intercepted mail and rehearses rollback on a retained store.
+
 Hosted Business currently sponsors agents through the owner only. It sends
 no staff roster, staff grants or withdrawal stream. The following test
 exercises Nectar’s receiver on a disposable installation.

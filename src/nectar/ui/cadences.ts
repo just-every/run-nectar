@@ -1,15 +1,16 @@
 import type { Bindings } from '../../auth.server'
 import { can, canReviewDisputes, type Actor } from '../actor'
+import { cadencePreview, overdueStages } from '../cadence-preview'
 import { cadenceReport } from '../cadence-actions'
 import type { Row } from '../core'
 import { money, plainMoney } from '../decimal'
 import { disputeHref } from '../invoice-dispute-records'
-import { area, check, details, field, form, h, hidden, page, select, table, when } from './html'
+import { addresses, area, check, details, field, form, h, hidden, page, select, table, when } from './html'
 
 const outcome: Record<string, string> = { awaiting_approval: 'Needs human approval', pending: 'Approved; awaiting send', sending: 'Send claimed; outcome not recorded',
   accepted: 'Provider accepted', suppressed: 'Development send suppressed', failed: 'Send failed or mail not configured', rejected: 'Provider rejected',
   rate_limited: 'Provider rate limited', uncertain: 'Outcome uncertain', superseded: 'Superseded' }
-const stageLabel = (stage: number) => stage < 0 ? `${-stage} days before due` : `${stage} days overdue`
+const stageLabel = (stage: number) => stage < 0 ? `${-stage} days before due` : `${stage} ${stage === 1 ? 'day' : 'days'} overdue`
 const eventTime = (at: number) => h`<time datetime="${new Date(at).toISOString()}">${when(at, 'UTC')}</time>`
 
 export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
@@ -19,6 +20,17 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
   const approver = actor.kind === 'member' && can(actor, 'approve')
   const invoice = report.invoices.find(row => row.id === url.searchParams.get('invoice')) ?? report.invoices[0]
   const target = invoice ? `/app/cadences?invoice=${invoice.id}` : '/app/cadences'
+  const stage = Number(url.searchParams.get('stage'))
+  const preview = worker && invoice && invoice.id === url.searchParams.get('invoice') && overdueStages.some(day => day === stage)
+    ? await cadencePreview(env, invoice.id, stage) : null
+  const review = preview ? h`<section class="card" id="reminder"><h2>Delegated reminder · ${preview.basis.invoice.number} · ${stageLabel(stage)}</h2>
+    <p>Compare this reference with the request in <a href="/agents">Agents</a>. If it differs, reject the request and ask for a fresh preview.</p>
+    <p><code>${preview.reference}</code></p>
+    ${preview.hold ? h`<p>Contact held (${preview.hold}).</p>` : h`<p>Approval may send one email immediately.${preview.escalate ? ' It also opens an owner task.' : ''}</p>`}
+    ${preview.supersede.length ? h`<p>Missed stages will be marked as skipped (${preview.supersede.map(stageLabel).join(', ')}).</p>` : ''}
+    <p>From ${addresses(env.MAIL_FROM || 'Unavailable')} to ${addresses(preview.basis.recipient)}</p>
+    <h3>${preview.basis.subject}</h3>
+    <p class="message">${preview.basis.body}</p></section>` : ''
   const invoiceMoney = (amount: number) => money(amount, invoice?.currency)
   const reviewTarget = (row: Row) => `/app/cadences?invoice=${row.invoice_id}#dispute-${row.id}`
   const resolve = (row: Row, customerFacing: boolean) => form('cadence.resolve', reviewTarget(row), h`${hidden('dispute', row.id)}${field(customerFacing ? 'Outcome shown to the customer' : 'Resolution evidence', 'outcome')}`, 'Resolve dispute')
@@ -54,6 +66,7 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
     </section>`)
   return page('Collections cadences', actor, h`<h1>Collections cadences</h1>
     <p>Reminders for recorded transfer invoices, three days before due and one, seven and fifteen days overdue. The daily job uses the business timezone; after missed days it selects only the latest stage. Promises, disputed amounts and actual recorded payments are checked before every send.</p>
+    ${review}
     <section class="card"><h2>Current policy</h2><p>Cadences ${report.policy.enabled ? 'enabled' : 'disabled'}. ${report.policy.require_human ? 'Each reminder needs human approval.' : 'The approved policy authorizes reminders.'}</p>${ruleTable(report.policy.rules)}
     <p class="hint">Rules apply in order: the first matching segment with a satisfied minimum balance wins. Segments are explicitly recorded at enrollment. Approval of a reminder queues it for the next daily tick or Run now.</p>
     ${worker ? form('cadence.run', target, '', 'Run due cadences now') : ''}</section>

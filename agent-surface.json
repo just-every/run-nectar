@@ -167,6 +167,31 @@
         "RPT-001",
         "NEC-11"
       ]
+    },
+    {
+      "name": "nectar.reminder.preview",
+      "scope": "read.reminder_preview",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "AR-001",
+        "AGENT-003"
+      ]
+    },
+    {
+      "name": "nectar.reminder.send",
+      "scope": "send.reminder",
+      "readOnly": false,
+      "classes": [
+        "external",
+        "sensitive"
+      ],
+      "clauses": [
+        "AR-001",
+        "AGENT-003"
+      ]
     }
   ],
   "notTools": [
@@ -413,6 +438,59 @@
           }
         }
       ]
+    },
+    {
+      "id": "reminder-preview",
+      "tool": "nectar.reminder.preview",
+      "args": {
+        "invoice": "00000000-0000-4000-8000-000000000001",
+        "stage": 1
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "reminder_preview",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "reminder-send",
+      "tool": "nectar.reminder.send",
+      "args": {
+        "invoice": "00000000-0000-4000-8000-000000000001",
+        "stage": 1,
+        "confirmation": {
+          "$from": "reminder-preview",
+          "pointer": "/confirmation"
+        }
+      },
+      "expect": [
+        {
+          "class": "external",
+          "facts": {
+            "counterparty": "new",
+            "measure": 0
+          }
+        },
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "reminder_send",
+            "measure": 1
+          }
+        }
+      ]
     }
-  ]
+  ],
+  "verification": {
+    "replayAdmission": {
+      "prepare": [
+        "reminder-preview",
+        "reminder-send"
+      ]
+    }
+  }
 }

@@ -8,6 +8,7 @@ import { mfaCovers, mfaPolicy } from '../mfa'
 // The grant names one projection. Its value never supplies native capabilities.
 const families = {
   'read.invoice_preview': ['subscriptions', 'invoices'],
+  'read.reminder_preview': ['customers', 'invoices', 'payments'],
   'read.reminder_due': ['customers', 'invoices', 'payments'],
   'read.reminder_plan': ['customers', 'invoices', 'payments'],
   'read.reminder_delivery': ['customers', 'invoices'],
@@ -77,6 +78,7 @@ export async function sponsorCapabilities(env: Bindings, person: Sponsor, subjec
 export function permitsBillingRead(held: Set<Capability>, scope: string, scopes: readonly string[]) {
   if (!Object.hasOwn(families, scope)) return false
   if (scope === recoveryScopes[0] && !recoveryScopes.every(required => scopes.includes(required))) return false
+  if (scope === 'read.reminder_preview' && !held.has('receivables')) return false
   if (held.has('read')) return true
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false

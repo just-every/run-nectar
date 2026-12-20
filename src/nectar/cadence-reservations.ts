@@ -1,5 +1,5 @@
 import type { Bindings } from '../auth.server'
-import { all, commit, guard, newId, one, stmt } from './core'
+import { all, commit, guard, newId, one, stmt, type Audit } from './core'
 import { cadenceBasis, CADENCE_STAGES } from './cadence-basis'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
@@ -16,9 +16,23 @@ export async function reserveCadenceStage(env: Bindings, invoiceId: string, stag
       {actor:'system:cadences',action:'cadence.stop.paid',subject:invoiceId,detail:{deliveries:pending.map(row=>row.id)}})
   }
   if(basis.reason)return {held:basis.reason}
+  const plan = await planCadenceReservation(env, basis, seq)
+  if ('held' in plan) return plan
+  if (plan.events.length) await commit(env, plan.statements, plan.events)
+  return { delivery: plan.delivery, status: plan.status }
+}
+
+// A one-stage agent call must commit the reservation and claim together.
+// Otherwise a failed authority check could leave new work for the next tick.
+export async function planCadenceReservation(env: Bindings, basis: Awaited<ReturnType<typeof cadenceBasis>>, seq: number) {
+  const { stage, invoice: { id: invoiceId } } = basis
+  const at = clockInstant(env)
+  if (basis.reason) return { held: basis.reason }
   const existing=await one(env,'SELECT * FROM nc_cadence_deliveries WHERE invoice_id=? AND stage=?',invoiceId,stage)
-  if(existing&&!['awaiting_approval','pending'].includes(existing.status))return {delivery:existing.id,status:existing.status}
-  if(existing&&existing.basis_key===basis.basisKey)return {delivery:existing.id,status:existing.status}
+  if (existing && (!['awaiting_approval','pending'].includes(existing.status) || existing.basis_key === basis.basisKey)) {
+    return { delivery: existing.id, status: existing.status, approvedBy: existing.approved_by,
+      statements: [cadenceSourceGuard(env,seq)], events: [] as Audit[] }
+  }
   const id=existing?.id??newId(),human=basis.policy.require_human,status=human?'awaiting_approval':'pending'
   const statements=[cadenceSourceGuard(env,seq)]
   if(existing) {
@@ -51,9 +65,9 @@ export async function reserveCadenceStage(env: Bindings, invoiceId: string, stag
       stmt(env,'INSERT INTO nc_cadence_escalations(invoice_id,task_id,assigned_member_id,created_at) VALUES (?,?,?,?)',invoiceId,task,owner.id,at))
     escalation={task,owner:owner.id,email:owner.email}
   }
-  await commit(env,statements,[{actor:'system:cadences',action:existing?'cadence.stage.refresh':'cadence.stage.reserve',subject:id,
+  const events: Audit[] = [{actor:'system:cadences',action:existing?'cadence.stage.refresh':'cadence.stage.reserve',subject:id,
     detail:{invoice:invoiceId,stage,policyRevision:basis.policy.revision,approval:human?'human-required':'policy',basis:basis.basisKey,recipient:basis.recipient,subject:basis.subject,body:basis.body}},
     ...(skipped.length?[{actor:'system:cadences',action:'cadence.stage.supersede',subject:invoiceId,detail:{stages:skipped,supersededBy:stage}}]:[]),
-    ...(escalation?[{actor:'system:cadences',action:'cadence.escalate',subject:invoiceId,detail:escalation}]:[])])
-  return {delivery:id,status}
+    ...(escalation?[{actor:'system:cadences',action:'cadence.escalate',subject:invoiceId,detail:escalation}]:[])]
+  return { delivery: id, status, approvedBy: human ? null : 'system:cadence-policy', statements, events }
 }

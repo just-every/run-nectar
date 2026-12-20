@@ -22,6 +22,7 @@ const preview = 'nectar.invoice.preview', revenue = 'nectar.revenue.month'
 const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
 const trials = 'nectar.trials.outcomes'
+const reminderActions = ['nectar.reminder.preview', 'nectar.reminder.send']
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
 
@@ -152,8 +153,8 @@ export async function delegatedReadsFlow(h, owner) {
   if (process.env.NECTAR_DELEGATION_BASE) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
-  await check(finance, tools)
-  await check(collections, [due, plan, delivery, refunds])
+  await check(finance, [...tools, ...reminderActions])
+  await check(collections, [due, plan, delivery, refunds, ...reminderActions])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -229,9 +230,9 @@ export async function delegatedReadsFlow(h, owner) {
     [records, []], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
     [[...records, 'receivables'], [delivery]], [[...records, 'read.payments'], [plan, refunds]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, ...reminderActions]],
     [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, ...reminderActions]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })

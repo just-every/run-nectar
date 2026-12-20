@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The ten book reads use `sensitive`. Billing
+an answered company policy. The book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eleven reads. Setup and customer
+The installation owner can sponsor these reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -138,6 +138,7 @@ disclosing customer information.
 | --- | --- | --- | --- | --- |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue USD invoices and check holds before opening a plan or delivery record. |
+| `nectar.reminder.preview` | `read.reminder_preview` | Receivables plus customers, invoices and payments | Issued `invoice` UUID and integer `stage` | Check holds and the exact [reminder for review](#send-one-overdue-reminder). |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
@@ -596,6 +597,137 @@ credentials on the trusted receiver. Preserve customer authorization
 and the required human checks for refunds, posting and access. The owner
 handles provider sign-ins and approvals, account creation, payments, paid
 plans and legal commitments.
+
+## Send one overdue reminder
+
+Use this walkthrough in an isolated lab with synthetic records and intercepted
+outbound requests. The signed client works through `POST /mcp`. The owner
+controls delegation. A billing read, staff link, local credential or approved
+proposal alone never permits this action.
+
+### Check both permissions
+
+- In **Collections cadences** at `/app/cadences`, check the approved, enabled
+  policy, transfer enrollment, segment, minimum, templates and requirement
+  for a person to approve. The agent cannot change these choices. Native
+  staff runs and the daily schedule operate independently.
+- The signed Business consent must include **both** `send.reminder` and
+  `read.reminder_preview`. Grant just the latter to inspect without sending.
+  The current sponsor needs `receivables` plus customers, invoices and payments
+  (or full read for those families). A bearer cannot satisfy native MFA.
+  Use a separate `read.reminder_due` grant for [discovery](#review-todays-overdue-invoices).
+- Check the company's signed answers for **sensitive** and **external**.
+  Preview and action each count one sensitive record. A send counts one
+  known recipient. A native hold permits zero contacts. A blocked or
+  unanswered class stops execution. Review permits execution with follow-up.
+  Approval waits for the named person. Standing permission allows immediate
+  execution only if every applicable rule and native check permits it.
+
+For example, this isolated lab policy asks the owner before external contact.
+Use only with the limited scopes above. Leave existing company decisions intact.
+
+```json
+{
+  "schema": "rer-agent-policy/1",
+  "catalogue": "rer-agent-classes/1",
+  "rules": [
+    {"id":"books","class":"sensitive","do":"autonomous"},
+    {"id":"contact","class":"external","do":"approval","approver":["role:owner"],"wait":"PT1H"},
+    {"id":"otherwise","class":"*","do":"blocked"}
+  ],
+  "spend": {"none":true}
+}
+```
+
+To compare standing permission in the lab, the issuer can use this contact
+rule in the same position. It allows one known recipient per day for Nectar.
+The agent cannot sign policy, issue grants or approve requests.
+
+```json
+{"id":"contact","class":"external","seed":"nectar","counterparty":"known","max_per_day":1,"do":"autonomous"}
+```
+
+### Inspect, decide and reconcile
+
+1. Check `tools/list` and call `nectar.reminder.due` as above. Choose one
+   issued USD invoice and its latest eligible business-local stage, **1**,
+   **7** or **15** days after due. Substitute that UUID and integer below.
+   The pre-due stage and batch sending are outside this action.
+
+   ```json
+   {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.reminder.preview","arguments":{"invoice":"00000000-0000-4000-8000-000000000001","stage":1}}}
+   ```
+
+2. Inspect `result.structuredContent`. Stop for `available: false` or a
+   non-null `hold`. Check `asOf`, `currentStage`, `collectibleCents`,
+   `policyRevision`, `humanRequired`, `wouldEmailBillingAddress` and
+   `wouldOpenOwnerTask` (day 15). Check `wouldSupersedeStages` for missed
+   stages the cadence will mark as skipped. It preserves previous attempts.
+   Have authorized staff open `review` on the
+   same installation, for example `/app/cadences?invoice=00000000-0000-4000-8000-000000000001&stage=1#reminder`.
+   Compare `reference`, sender, billing recipient, subject and exact wording.
+   The signed response omits addresses and message content.
+   - A promise holds through `promisedThrough`. Stop for disputed accounts,
+     pending disputes, stale evidence, bounce follow-up, disabled or
+     suppressed mail, a paid balance or a stage already claimed. Refer an
+     uncertain claim to staff. Never try another stage to bypass a hold.
+   - For `native_approval_required`, wait for native staff or the scheduler
+     to prepare the exact reminder. An owner or finance operator
+     [reviews and approves the frozen message](/docs/receivables#review-a-delegated-cadence-reminder). This queues
+     it for normal sending. Check delivery and preview again. A Business
+     approval cannot supply this approval.
+3. Only for a clear preview, copy its `confirmation` unchanged, keep the
+   same delegation and issue one unique `idempotency_key` for the intent.
+   No sender, recipient, wording, date, payment or cancellation arguments
+   are accepted.
+
+   ```json
+   {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.reminder.send","arguments":{"invoice":"00000000-0000-4000-8000-000000000001","stage":1,"confirmation":"<copy confirmation from step 2>","idempotency_key":"896a1230-debf-4075-a8ba-c8680b3d8e10"}}}
+   ```
+
+4. For `input_required`, the owner checks the request in `/agents` against
+   the signed-in review page. Reject any mismatch. Approval can execute
+   immediately. Retrieve the receipt by repeating the **identical** action
+   arguments, including the original key, even after restart. For a held
+   **read**, repeat its arguments with `result.requestState` copied to
+   `params.requestState`.
+   A changed message, balance, policy, billing address, day, stage or
+   reservation invalidates the preview. On stale evidence check delivery
+   before starting any fresh review. Respect denial, revocation, Pause and Stop.
+5. `not_attempted` gives a hold reason. `accepted` means the provider
+   accepted submission. An interrupted or `uncertain` attempt needs
+   reconciliation. Never retry with a new key. Use the separately granted
+   [delivery read](#check-a-reminder) for events and bounce tasks, then
+   [recovery](#measure-payments-after-reminder-attempts) for later applications.
+   A delivery event proves no payment. Verify outstanding debt in Receivables.
+   A later application can be partial and cannot establish causation.
+
+### Rehearse and undo on a retained lab store
+
+From the seed root after the pinned frozen install and `build:app`, run the
+following built Worker cases. The harness signs synthetic requests and
+intercepts the outbound mail request locally. Use no live trust or provider.
+
+```sh
+node tests/nectar/clause-runner.mjs reminder-send reminderSendFlow
+node tests/nectar/clause-runner.mjs reminder-holds reminderHoldsFlow
+node tests/nectar/clause-runner.mjs reminder-holds reminderApprovalFlow
+node tests/nectar/clause-runner.mjs reminder-race reminderRaceFlow
+node tests/nectar/clause-runner.mjs reminder-authority reminderAuthorityFlow
+node tests/nectar/clause-runner.mjs reminder-authority reminderSponsorFlow
+```
+
+To compare versions, save the previous build's `dist/server` outside the
+checkout before rebuilding. Set `NECTAR_REMINDER_BASE` to that absolute
+directory for the first case. It checks the previous Worker, upgrade,
+rollback and re-upgrade on one retained local store. The old Worker lacks
+both tools. It still sees the native claim. Re-upgrade replays one receipt.
+
+For undo, pause the agent, revoke the action consent, reject pending requests
+and check outstanding native approvals and attempts before returning to the
+previous Worker on the same store. There is no schema change. Preserve
+audit, claim and delivery records. A rollback cannot recall mail or stop
+the independent native schedule.
 
 ## Agent credentials
 
