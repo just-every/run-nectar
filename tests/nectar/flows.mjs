@@ -624,7 +624,7 @@ try {
     assert.equal((await h.api(`subscriptions/${ids.s1}`, cookie.owner)).amendments[0].status, 'approved')
   })
 
-  await check('NEC-05 usage with stable ids and duplicate rejection', async () => {
+  await check('NEC-05 usage with stable ids and duplicate rejection and NEC-06 missing and late usage and exact totals before rating', async () => {
     const rows = [
       ['e-001', 'NW-1001', 'events', '1000000', '2026-07-02T10:00:00-07:00'],
       ['e-002', 'NW-1001', 'events', '2345678.5', '2026-07-15T12:00:00-07:00'],
@@ -646,9 +646,7 @@ try {
     // The same file again adds nothing.
     const again = await h.api('usage.submit', cookie.owner, { file: file('july.csv', csv(rows), 'text/csv') })
     assert.deepEqual([again.accepted, again.duplicates], [0, 6])
-  })
 
-  await check('NEC-06 missing and late usage and exact totals before rating', async () => {
     const view = await h.api('usage/inspect?period=2026-07', cookie.owner)
     const s1 = view.subscriptions.find(sub => sub.subscription === ids.s1)
     const meter = s1.meters[0]
@@ -765,7 +763,7 @@ try {
     await h.api('invoice.approve', cookie.owner, { invoice: northwind.id }, 409)
   })
 
-  await check('NEC-11 credit notes, payment evidence and allocations', async () => {
+  await check('NEC-11 credit notes, payment evidence and allocations and NEC-12 ageing, reminder drafts and follow-up tasks', async () => {
     const id = ids.julyNorthwind
     await h.api('credit.issue', cookie.owner, { invoice: id, amount: '5000.00', reason: 'too much' }, 409)
     const credit = await h.api('credit.issue', cookie.owner, { invoice: id, amount: '500.00', reason: 'Service credit for the 12 July outage' })
@@ -781,9 +779,7 @@ try {
     assert.equal(invoice.balanceCents, 58144)
     const ledger = (await h.api(`customers/${ids.northwind}`, cookie.owner)).ledger
     assert.deepEqual([ledger.invoicedCents, ledger.creditedCents, ledger.paidCents, ledger.balanceCents, ledger.unallocatedCents], [208144, 50000, 100000, 58144, 0])
-  })
 
-  await check('NEC-12 ageing, reminder drafts and follow-up tasks', async () => {
     const age = await h.api('ageing', cookie.owner)
     const row = age.invoices.find(invoice => invoice.id === ids.julyNorthwind)
     assert.ok(row.daysOverdue > 0 && row.bucket !== 'current')
