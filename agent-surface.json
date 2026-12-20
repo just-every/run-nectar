@@ -143,6 +143,17 @@
       "clauses": [
         "REV-001"
       ]
+    },
+    {
+      "name": "nectar.retention.month",
+      "scope": "read.retention_month",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "RPT-001"
+      ]
     }
   ],
   "notTools": [
@@ -352,6 +363,22 @@
           "class": "sensitive",
           "facts": {
             "kind": "revenue_month",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "retention-month",
+      "tool": "nectar.retention.month",
+      "args": {
+        "period": "2026-03"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "retention_month",
             "measure": 1
           }
         }

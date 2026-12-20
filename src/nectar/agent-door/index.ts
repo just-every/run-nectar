@@ -6,6 +6,7 @@ import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
+import { retentionMonth, retentionScope } from './retention-month.ts'
 import { billingSponsor, permitsBillingRead, recoveryScopes, sponsorCapabilities } from './billing-access.ts'
 import { billingSummary } from './billing-summary.ts'
 
@@ -28,15 +29,16 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
 
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
   const billing = customerBilling(env)
-  const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env)]
+  const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env)]
   const response = await createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
     instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
     capabilities: CORE_CAPABILITIES, tools,
-    async currentScopes({ person, scopes }) {
+    async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
       return scopes.filter(scope => {
+        if (scope === retentionScope) return source === 'business' && !!consent && permitsBillingRead(held, scope, scopes)
         if (person.role !== 'owner' || scope === recoveryScopes[0]) return permitsBillingRead(held, scope, scopes)
         return scope !== billing.scope || billingReader(person, scopes) !== null
       })

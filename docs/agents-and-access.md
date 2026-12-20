@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The eight book reads use `sensitive`. Billing
+an answered company policy. The nine book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all nine reads. Setup and customer
+The installation owner can sponsor all ten reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -129,8 +129,8 @@ Nectar checks the active operator and membership, including saved custom
 permissions, on discovery, execution and approved retries. Full `read`
 covers every family. Otherwise the sponsor needs every listed family.
 For example, Collections can sponsor the overdue queue, reminder plans, delivery checks and refund status.
-A custom role with only `read.reports` can sponsor monthly revenue but
-cannot read the summary. Use exact IDs from trusted installation records.
+A custom role with only `read.reports` can sponsor monthly revenue and monthly retention
+under separate grants. The summary also requires invoice and payment access. Use exact IDs from trusted installation records.
 Verify the requester's association with the account independently before
 disclosing customer information.
 
@@ -144,6 +144,7 @@ disclosing customer information.
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
+| [`nectar.retention.month`](saas-metrics.md#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
 
 An autonomous read runs immediately. Review returns the figures with a

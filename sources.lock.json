@@ -182,7 +182,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "d554c52ce9d27e3c197a87ca095a79a5963eef1a709b98c2ae7e0bd5b74dd34f",
+      "sha256": "26c85ac839926b939deff35866792ae55288ae4721735e2c2b15e5837d859cdc",
       "executable": false
     },
     "ADAPTING.md": {
@@ -190,7 +190,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "a47be342f81c53ea5e6909dd3c6349b95a47d5376c25d2a6b010834ef50d0159",
+      "sha256": "7d43e7f52277c79d4e3f6485f5df0098fad2183f602776500315a4705dcd6d86",
       "executable": false
     },
     "AGENTS.consumer.md": {
@@ -214,7 +214,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "81c83dfe6edb6211fd5a9bd4642536f391ceb3cb19ac579c9d84ebf96051db2d",
+      "sha256": "df97912ad7662e7c222cfa93f53c1aa6b7f6f37a86b710e439febc3b69db0116",
       "executable": false
     },
     "DEMO.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "8c9a4051acfec5afe06ec607f4a96dc7b85c9e0ffaef06394ae9834c6ed694ef",
+      "sha256": "bd3a75a56a1ef209f6e69d8a890a6a86186e1e40d302015e4700fb241abc945c",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -250,7 +250,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "2a9973a00fc21d0ee1023acead23a7e7dd829b249b2e638854f58fc453e8f845",
+      "sha256": "eefd6adb1ab62cd5945bb0b25727795bd1643416490f22d511e134ad1549a808",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -310,7 +310,7 @@
       "executable": false
     },
     "docs/saas-metrics.md": {
-      "sha256": "a1b777fd968ea73d0c2572ff78be3c4d6088fa414b90bf26b18039ae627ea914",
+      "sha256": "8646745d7b831a0e2cdd88f05496c689778c96eb3b856af86d135be5f9b6553f",
       "executable": false
     },
     "docs/site.json": {
@@ -1362,7 +1362,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "6e9d8dd8376ee0cce2ffd103adb94705309902b6a654bf55ca7d8228a1137e2b",
+      "sha256": "0a9bbb791debdea2981686149ba5073ffee1b4e7be57dcce9096cb525eae6a2e",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4738,7 +4738,7 @@
       "executable": false
     },
     "src/nectar/agent-door/billing-access.ts": {
-      "sha256": "53c56455b5ce413a521f00d3dfc158ccfbf3354189716084f77ecd8288e3df44",
+      "sha256": "3799ad4a272c615bc2f5eb9b49e6d14f6ae633144edd59d84576e415e6c42f0c",
       "executable": false
     },
     "src/nectar/agent-door/billing-links.ts": {
@@ -4758,7 +4758,7 @@
       "executable": false
     },
     "src/nectar/agent-door/index.ts": {
-      "sha256": "366e5e71c09e320d40b7505d27e64b34ec057009539371f1b22db4d37edf6001",
+      "sha256": "6d9d590fe126340c38e62cc88c8834e8529f56d5f8d42c412c54d041e5958796",
       "executable": false
     },
     "src/nectar/agent-door/last-charge.ts": {
@@ -4775,6 +4775,10 @@
     },
     "src/nectar/agent-door/reminder-recovery.ts": {
       "sha256": "abe9e04e11112fca761cd2efef40119a7aa20d36996cb249755eae075840dc38",
+      "executable": false
+    },
+    "src/nectar/agent-door/retention-month.ts": {
+      "sha256": "aef6232a5481d92dbbd8ece0441981cfd87d50a8871e187e8640f323473816c6",
       "executable": false
     },
     "src/nectar/agent-door/setup-status.ts": {
@@ -7238,7 +7242,7 @@
       "executable": false
     },
     "tests/nectar/delegated-reads.mjs": {
-      "sha256": "3af5fbb4462a1909f2e067e56a338eba2acd3e56e83ffb136aff022c11fb62b0",
+      "sha256": "f3373c98840674c861df7cab8539d5f29f8ed785ec0ee988c0a3490c56dcb904",
       "executable": false
     },
     "tests/nectar/draft-corrections.mjs": {
@@ -7398,7 +7402,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "91bdcb46c95a5e11976ee5db97a613ecf34d9372d58d313e35fc1dc833ae74d1",
+      "sha256": "51986f2c335d7564b2fa443db1e5d22197ff65e066174c5d98c04e3f5278e968",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {
@@ -7875,6 +7879,14 @@
     },
     "tests/nectar/reports.mjs": {
       "sha256": "e1aa27bb848bd1a51219e3fbde99950c4f44a2b0785f36d4cba2d397f6a87c77",
+      "executable": false
+    },
+    "tests/nectar/retention-authority.mjs": {
+      "sha256": "aa384682b50deb090d6202ef11ee20b5c78443f86aa79c7d70f7bb0d6d31a809",
+      "executable": false
+    },
+    "tests/nectar/retention-month.mjs": {
+      "sha256": "7d11b7d92f3e371259c09864b27984e6eaf63f27d588a013f949de669cd124c4",
       "executable": false
     },
     "tests/nectar/retention.mjs": {

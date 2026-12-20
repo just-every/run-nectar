@@ -36,3 +36,107 @@ These definitions deliberately differ from billed recurring revenue and can diff
 Same-price seat replacements retain the adopted item discount and its original dates through each approved replacement. An item discount never spreads to a sibling sharing its price. Metered prices remain part of whole-subscription plan membership in captured history, even though their usage contributes no normalized MRR or ARR.
 
 A shadow correction whose captured subscription history is incomplete remains reviewable with its normalized metric explicitly unavailable. That absence and the retained sources are bound into the reviewed preview; no supported zero or native backfill is claimed for those source months. Historical metric reports continue to require complete captured contract history.
+
+## Read monthly retention through Business
+
+Ask the installation owner for separate consent to `read.retention_month`.
+Use a signed Business client with a current sponsor who can read native
+reports. The company must answer the `sensitive` policy. Existing summary,
+customer, collections and monthly revenue grants confer no retention access.
+See [delegated billing reads](agents-and-access.md#delegate-billing-reads)
+for pairing, staff eligibility and withdrawal.
+
+Send these requests separately to `POST /mcp`. The only input is `period`
+in the business billing timezone. The result covers all retained customers.
+Use the native report for filters and drill-through.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2026-03"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2026-01"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2025-12"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2025-11"}}}
+```
+
+For `input_required`, wait for the designated person's decision in
+`/agents`. For an approved March request, resume with the same consent and
+arguments, replacing the placeholder with that request's `requestState`.
+
+```json
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2026-03"},"requestState":"REPLACE_WITH_APPROVED_REQUEST_STATE"}}
+```
+
+Each executed read uses one sensitive measure, including an unavailable
+answer. A pending, rejected or refused request uses none. An approved retry
+checks current access and policy without a second reservation. Nectar also
+checks the original billing evidence. A change to the installation's billing
+records can invalidate approval even if the totals stay equal. On
+`approval_evidence_changed`, discard the old state and request a new decision.
+Respect denial, Pause, Stop and withdrawal. This grant authorizes no billing,
+customer contact or other action.
+
+### Interpret the result
+
+Use `result.structuredContent`. With `available: true` and `coverage: complete`,
+add all five **signed** movements to opening MRR. Contraction and churn
+already carry minus signs. `movementCustomers` counts distinct customers in
+each movement. Each rate includes the numerator, denominator and fractional
+value. A null value or ARPA has no basis.
+
+Coverage describes currently retained, unerased contracts. Before any
+history exists, `no_source` gives no figures. A month still open or in
+the future returns `partial` with `month_not_ended`. Unsupported prices,
+non-USD contributions and missing captured contract evidence refuse the
+report as a whole. Check the native report before quoting any figure.
+
+A positive month-end balance can come from a subscription with no invoice.
+`paid_starts` counts first qualifying payment applications. Applied cash
+requires allocations, confirmed collections measures first applications
+and verified returns, and recognized revenue follows revenue schedules.
+Each has its own definition and access requirements.
+
+### Reproduce the synthetic book and undo
+
+The disposable lab uses America/Los_Angeles. March becomes observable on
+1 April 2026 at 07:00 UTC. Compare call 2 with the last row of `saas.months`
+from the authorized native `GET /api/nectar/reports/normalized-mrr?period=2026-03`.
+The signed read omits all sources and identities.
+
+| Synthetic account | February USD | March USD | Signed movement in cents |
+| --- | ---: | ---: | --- |
+| A adds an $80 subscription | 100.00 | 180.00 | Expansion +8,000 |
+| B receives a 50% discount | 60.00 | 30.00 | Contraction −3,000 |
+| C cancels on March 31 | 40.00 | 0.00 | Churn −4,000 |
+| D resumes after a February pause | 0.00 | 30.00 | Reactivation +3,000 |
+| E finishes a trial on March 31 | 0.00 | 40.02 | New +4,002 |
+
+Three paying customers became four. A counts once. Closing MRR is 28,002
+cents, up 8,002. Logo churn is 1/3 and revenue churn is 7,000/20,000.
+Net retention is 105%, gross retention is 65% and ARPA rounds to 7,001
+cents. The book has no invoices or payments. January has 23,000 cents of
+new MRR and no opening rate basis. December has a trial, zero MRR and null
+ARPA. November has no source.
+
+Run from the checkout with its pinned Node and pnpm. For the retained-store
+test, first build the unchanged base (`ffa6d2aa4d8a976cb0b56af386cee4d1aec92162`)
+in a separate checkout with the first two commands. Save that build's
+`dist/server` at `$HOME/nectar-retention-base`. Then run the following
+in the updated checkout. On a Cloud builder with the process reaper installed,
+prefix the commands with `"$HOME/reap"` except for `export`.
+
+```sh
+corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 run build:app
+export NECTAR_RETENTION_BASE="$HOME/nectar-retention-base"
+node tests/nectar/clause-runner.mjs retention-month retentionMonthFlow
+node tests/nectar/clause-runner.mjs retention-month retentionRefusalsFlow
+node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+```
+
+To undo, pause activity. Have the owner close pending requests, revoke
+affected consents and withdraw affected staff links. Verify denials, then
+switch to the previous Worker with the same store. The lab checks that the
+old Worker omits the tool and returns `tool_not_found`, revoked discovery
+still returns 401, and the native report retains 10,002 cents after erasing
+A. It checks usage, owner decisions and revocation again after switching
+forward. No migration, data restore or billing replay is needed.

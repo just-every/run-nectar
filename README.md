@@ -161,7 +161,8 @@ Review the policy and audit trail at `/agents` in an owner session.
 [Delegate billing reads](docs/agents-and-access.md#delegate-billing-reads)
 lists the separate scopes for invoice previews, [overdue discovery](docs/agents-and-access.md#review-todays-overdue-invoices), reminder planning,
 reminder delivery, [payments after reminders](docs/agents-and-access.md#measure-payments-after-reminder-attempts),
-refund status, collections detail and monthly revenue.
+refund status, collections detail, monthly revenue and
+[monthly MRR movements and retention](docs/saas-metrics.md#read-monthly-retention-through-business).
 Grant only the work needed. The company chooses autonomous access, review,
 prior approval or denial.
 
@@ -173,7 +174,7 @@ After `pnpm run build`, run
 `pnpm exec node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow`.
 The journey sends a signed synthetic roster, then uses the installation
 owner’s **Access → Delegated billing reads** forms to link and withdraw
-existing staff. It exercises all nine reads, held approvals, replay and Stop
+existing staff. It exercises all ten reads, held approvals, replay and Stop
 across Worker restarts. To rehearse rollback on the same store, set
 `NECTAR_DELEGATION_BASE` to the absolute path of the built `dist/server`
 from signed `v0.1.15` for this command.
