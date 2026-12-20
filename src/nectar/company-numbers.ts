@@ -4,7 +4,7 @@
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { b64url } from './mfa-crypto'
-import { cashRefunds } from './processor-reports'
+import { collectionRefunds } from './processor-reports'
 
 type Fact = { source: string; body: string }
 type Candidate = { source: string; id: string; at: number; legacy: number; amount: number; currency: string }
@@ -24,10 +24,10 @@ const payments = `SELECT 'payment:'||id AS source,id,amount,currency,at,0 AS res
 // the processor identity. Respect acknowledgements under either name.
 const refunds = `SELECT 'refund:'||r.id AS source,
   CASE WHEN p.source IS NULL THEN coalesce(r.native_id,r.id) ELSE r.id END AS id,
-  r.native_id,r.amount,r.currency,r.at,p.source IS NOT NULL AS reserved
-  FROM (${cashRefunds}) r
+  r.native_id,r.amount,r.currency,r.effective_at AS at,p.source IS NOT NULL AS reserved
+  FROM (${collectionRefunds}) r
   LEFT JOIN nc_company_number_reports p ON p.source='pending-refund:'||r.id
-  WHERE r.consistent AND (r.at>?1 OR p.source IS NOT NULL)
+  WHERE r.consistent AND (r.effective_at>?1 OR p.source IS NOT NULL)
   AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='refund:'||r.native_id)`
 
 // Before the first upgraded tick any outstanding 0173 candidate could

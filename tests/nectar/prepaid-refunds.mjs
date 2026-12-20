@@ -37,7 +37,12 @@ export function prepaidRefundEdge(){
     if(path.startsWith('/refunds/')&&request.method==='GET'){calls.push({method:'GET',path,account});const row=refunds.get(path.split('/').at(-1));return row?.account===account?Response.json(row.value):Response.json({},{status:404})}
     return native.fetch(request)
   }
-  return {fetch,native,calls,refunds,loseNext(){lose=true},failNext(){fail=true},visible(value){visible=value},at(value){created=Date.parse(value)/1000;native.capturedAt(value)},pauseNext(){let arrived,release;const seen=new Promise(resolve=>arrived=resolve),wait=new Promise(resolve=>release=resolve);hold={arrived,release:wait};return {arrived:seen,release}}}
+  // The processor may post the balance debit after creating the refund.
+  function debitAt(refund, instant) {
+    const seconds = Date.parse(instant) / 1000
+    Object.assign(transactions.get(refund.balance_transaction).value, { created: seconds, available_on: seconds })
+  }
+  return {fetch,native,calls,refunds,transactions,debitAt,loseNext(){lose=true},failNext(){fail=true},visible(value){visible=value},at(value){created=Date.parse(value)/1000;native.capturedAt(value)},pauseNext(){let arrived,release;const seen=new Promise(resolve=>arrived=resolve),wait=new Promise(resolve=>release=resolve);hold={arrived,release:wait};return {arrived:seen,release}}}
 }
 let edge=prepaidRefundEdge()
 export const harnessOptions=()=>{edge=prepaidRefundEdge();return {stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',stripeSecondarySecret:'synthetic-nectar-2'}}

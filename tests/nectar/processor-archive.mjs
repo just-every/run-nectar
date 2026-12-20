@@ -16,9 +16,9 @@ import { totp } from './mfa.mjs'
 import { hostedSetupArchiveJourney } from './hosted-setup-archive.mjs'
 import { run as runVerification } from '../../scripts/verify-app.mjs'
 
-const eventKinds=['nc_processor_events','nc_processor_transactions','nc_processor_objects','nc_processor_failures','nc_processor_reversals']
+const eventKinds=['nc_processor_events','nc_processor_transactions','nc_processor_objects','nc_processor_failures','nc_processor_reversals','nc_processor_refund_dates']
 const cashKinds=['nc_processor_events','nc_processor_cash_applications','nc_processor_cash_balances','nc_processor_cash_transactions','nc_processor_cash_unmatched','nc_processor_cash_escalations']
-const returnKinds=['nc_processor_cash_returns']
+const returnKinds=['nc_processor_cash_returns','nc_processor_refund_dates']
 const importedKinds=['nc_processor_cash_imported_applications','nc_processor_cash_imported_takeovers']
 const nativeKinds=[...new Set([...eventKinds,...cashKinds])]
 const remittanceKinds=['nc_remittances','nc_remittance_allocations','nc_remittance_origins']

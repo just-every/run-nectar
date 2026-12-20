@@ -150,6 +150,8 @@ async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
   const charged = { date: '2026-10-21', amountCents: 3000, currency: 'USD', adjustments: [] }
   assert.deepEqual(await lastCharge(card.customer), charged)
   const refund = [...edge.refunds.values()][0].value
+  const debited = '2026-10-22T12:00:10Z'
+  edge.debitAt(refund, debited)
   event = { object: 'event', account, id: 'synthetic-refund-event', type: 'refund.created', livemode: false, created: refund.created, data: { object: refund } }
   const received = '2026-10-22T12:01:00Z'
   await h.advanceClock(received)
@@ -169,6 +171,10 @@ async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
   charged.adjustments.push({ kind: 'refund', date: '2026-10-22', amountCents: 3000 })
   assert.deepEqual(await lastCharge(card.customer), charged)
   const cutoff = '2026-10-22T12:00:30Z'
+  const beforeDebit = { from: midnight, to: debited, asOf: received }
+  const earlier = await read(metric, beforeDebit)
+  assert.equal(earlier.coverage, 'complete')
+  assert.ok(earlier.amounts.every(row => row.refundCount === 0))
   const early = await read(metric, { from: midnight, to: cutoff, asOf: cutoff })
   assert.deepEqual([early.coverage, early.amounts], ['partial', null])
   assert.equal((await read(metric, { from: midnight, to: cutoff, asOf: received })).coverage, 'complete')
@@ -207,6 +213,7 @@ async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
   assert.equal(attempts.length, 11)
   assert.equal(effects.size, 10)
   assert.deepEqual(await read(metric, period), first)
+  assert.deepEqual(await read(metric, beforeDebit), earlier, 'Matching the native creation time cannot move a debit earlier')
   assert.equal(first.coverage, 'complete')
   assert.deepEqual((await agent.tool('nectar.billing.summary', { metric, ...period }, bothReads)).result.structuredContent, first)
   assert.deepEqual(await lastCharge(card.customer), charged)

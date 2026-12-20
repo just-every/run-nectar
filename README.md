@@ -279,7 +279,8 @@ unavailable. Never divide by a zero denominator.
   investigate recoveries. Fees, payouts and balance credits are excluded.
   A complete quiet window returns `[]`. Missing or conflicting cash evidence
   for a successful refund gives `partial` coverage and null amounts. This
-  includes a processor-only refund first reported after `asOf`. Before
+  includes a processor debit first reported after `asOf`, even if a
+  native completion later matches that debit. Before
   billing started there is no figure. A window spanning the start is partial.
 - `net_recoveries` groups cash by currency and dates recovery by allocation.
   Nectar can show partial gross cents from payments recorded against executed
@@ -310,11 +311,27 @@ To reconcile Business numbers, read `confirmed_collections` and `paid_starts`
 over the same UTC window. Compare only activity after the relay's first run.
 For new reports, group by `source_day` (YYYY-MM-DD in UTC) after delivery
 finishes. Each paid start and payment uses the first qualifying application.
-A cash return uses the verified refund time, including the processor debit
-when it is the only evidence. Keep currencies separate. The day stays fixed
-on retry even if matching native evidence comes in later. An undated report
-from an older queue has no reliable day on the wire. Reconcile those reports
-over the whole period and avoid assigning them to the day of receipt.
+Keep currencies separate.
+
+For each processor account and refund reference, **the first verified cash
+source fixes the instant**. A processor debit recorded first uses its
+occurrence time. A completed native return recorded first uses its completion
+time (the credit issue time for a prepaid refund). An uncertain claim or
+success notice without a verified debit cannot set it. Both the signed
+window and the managed UTC day use that instant, even if the other source
+arrives before the first reporting tick. The refund report still shows
+native details and the supporting processor transaction with their own dates.
+
+For example, if a Nov 23 00:01 UTC debit is verified first, a later match to
+a Nov 22 23:59:30 UTC completion keeps the refund in Nov 23 collections.
+If the native completion was verified first, both reads keep it on Nov 22.
+Delivery time never determines the day.
+
+An older undated report has no reliable day on the wire. If an older
+settled report has two possible UTC days and no saved body, a window
+separating them returns `partial` with `refund_date_unknown` and null
+amounts. Reconcile over a window including both instants to count the
+return once. See [upgrade and rollback](OPERATIONS.md#managed-numbers-across-an-upgrade).
 
 ##### Which source led to a paid join
 

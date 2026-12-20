@@ -2,12 +2,12 @@ import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
 import { memberCapabilities } from '../actor'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
 import { appliedPayments } from '../company-numbers'
-import { cashRefunds } from '../processor-reports'
+import { collectionRefunds } from '../processor-reports'
 
 const definitions = {
   confirmed_collections: {
     source: 'Locally recorded applied payments and verified cash refunds',
-    definition: 'For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. Gross already includes recovered payments. Excludes fees, payouts and balance credits.',
+    definition: 'For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts and balance credits.',
     needs: 'Issued invoice history from before the window, payment allocations and verified refund evidence. This measures recorded cash activity, without querying a provider.',
   },
   net_recoveries: {
@@ -38,42 +38,50 @@ interface CollectionTotal {
 
 async function confirmedCollections(db: D1Database, window: BillingWindow) {
   try {
-    // Keep the earliest signed refund intake across updates. A later receipt
-    // cannot establish the debit at an earlier cutoff, and a success notice
-    // on its own cannot establish a zero refund.
-    const { results } = await db.prepare(`WITH refunds AS (${cashRefunds}), intake AS (
+    // A debit chosen first still needs intake through asOf after a native
+    // match. A success notice alone cannot establish a zero refund. Only
+    // windows separating the two possible instants of an ambiguous legacy
+    // settlement lack a figure.
+    const { results } = await db.prepare(`WITH refunds AS (${collectionRefunds}), intake AS (
       SELECT account_ref,object_ref,min(received_at) AS received FROM nc_processor_events
       WHERE status='applied' AND event_type IN ('refund.created','refund.updated') GROUP BY account_ref,object_ref
     ), coverage AS (
       SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS begun,
         EXISTS(SELECT 1 FROM refunds r LEFT JOIN intake i ON i.account_ref=r.account_ref AND i.object_ref=r.refund_ref
-          WHERE r.at>=?1 AND r.at<?2 AND (NOT r.consistent OR (r.native_id IS NULL AND i.received>?3))
+          WHERE (r.at>=?1 AND r.at<?2 AND (NOT r.consistent OR r.effective_at IS NULL))
+            OR (r.effective_at>=?1 AND r.effective_at<?2
+              AND (NOT r.consistent OR (r.date_source='processor' AND i.received>?3)))
           UNION ALL SELECT 1 FROM nc_processor_objects o WHERE o.kind='refund' AND o.status='succeeded'
             AND o.observed_at>=?1 AND o.observed_at<?2 AND NOT EXISTS(
-              SELECT 1 FROM refunds r WHERE r.account_ref=o.account_ref AND r.refund_ref=o.object_ref)) AS incomplete
+              SELECT 1 FROM refunds r WHERE r.account_ref=o.account_ref AND r.refund_ref=o.object_ref)) AS incomplete,
+        EXISTS(SELECT 1 FROM refunds WHERE legacy_other_at IS NOT NULL
+          AND (effective_at>=?1 AND effective_at<?2)<>(legacy_other_at>=?1 AND legacy_other_at<?2)) AS ambiguous
     ), movements AS (
       SELECT currency,amount AS gross,NULL AS refunded FROM (${appliedPayments}) WHERE at>=?1 AND at<?2
       UNION ALL
-      SELECT currency,NULL,amount FROM refunds WHERE at>=?1 AND at<?2
+      SELECT currency,NULL,amount FROM refunds WHERE effective_at>=?1 AND effective_at<?2
     ), totals AS (
       SELECT currency,count(gross) AS paymentCount,coalesce(sum(gross),0) AS grossCents,
         count(refunded) AS refundCount,coalesce(sum(refunded),0) AS refundedCents
       FROM movements GROUP BY currency
     )
     SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency`).bind(window.from, window.to, window.asOf)
-      .all<CollectionTotal & { begun: number | null; incomplete: number }>()
-    const { begun, incomplete } = results[0]
+      .all<CollectionTotal & { begun: number | null; incomplete: number; ambiguous: number }>()
+    const { begun, incomplete, ambiguous } = results[0]
     const reasons: Reason[] = []
     if (begun === null || begun >= window.to) {
       reasons.push({ code: 'billing_not_started', detail: 'No invoice was dated before the window ended.' })
-      if (!results[0].currency && !incomplete) return { coverage: 'no_source', amounts: null, reasons }
+      if (!results[0].currency && !incomplete && !ambiguous) return { coverage: 'no_source', amounts: null, reasons }
     } else if (begun > window.from) {
       reasons.push({ code: 'billing_started', detail: 'The first issued invoice is dated within this window.' })
     }
+    if (ambiguous) {
+      reasons.push({ code: 'refund_date_unknown', detail: 'An older settled refund has two possible dates. Include both instants in the window to count it once.' })
+    }
     if (incomplete) {
       reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a confirmed debit through asOf or has inconsistent processor evidence.' })
-      return { coverage: 'partial', amounts: null, reasons }
     }
+    if (incomplete || ambiguous) return { coverage: 'partial', amounts: null, reasons }
     const amounts = results.filter(row => row.currency).map(({ currency, paymentCount, grossCents, refundCount, refundedCents }) => {
       if (!Number.isSafeInteger(grossCents) || !Number.isSafeInteger(refundedCents)) throw new Error('Invalid billing amount')
       return { currency, paymentCount, grossCents, refundCount, refundedCents, netCents: grossCents - refundedCents }

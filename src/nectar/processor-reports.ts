@@ -20,39 +20,10 @@ interface ProcessorEntry extends ReportEntry {
   processor: ProcessorReportEvidence
 }
 
-// The refund belongs to the processor account, independent of the webhook,
-// transaction or native claim that first proved it. Elect one source before
-// filtering by date or customer. A native record keeps its drill-through and
-// refund date, with the matching processor debit as supporting evidence.
-// An attributed payout can prove a debit before a refund event arrives.
-// Pending balance availability is separate from the refund's own status.
-export const cashRefunds = `WITH evidence AS (
-  SELECT r.id AS native_id, NULL AS transaction_id, r.refund_ref, r.customer_id,
-    COALESCE(n.account_ref,json_extract(r.proof_json,'$.accountRef')) AS account_ref,
-    r.amount_cents AS amount, p.currency, r.completed_at AS at, 2 AS priority,
-    r.payment_id,r.invoice_id,NULL AS refunded_on
-  FROM nc_invoice_refunds r JOIN nc_payments p ON p.id=r.payment_id
-  LEFT JOIN nc_native_collections n ON n.payment_id=r.payment_id AND n.status='collected'
-  WHERE r.status='completed' AND r.destination='original'
-  UNION ALL
-  SELECT r.id,NULL,r.refund_ref,r.customer_id,COALESCE(n.account_ref,json_extract(r.proof_json,'$.accountRef')),
-    r.amount_cents,p.currency,c.issued_at,1,r.payment_id,r.purchase_invoice_id,r.refunded_on
-  FROM nc_prepaid_refunds r JOIN nc_payments p ON p.id=r.payment_id JOIN nc_credit_notes c ON c.id=r.credit_id
-  LEFT JOIN nc_native_collections n ON n.payment_id=r.payment_id AND n.status='collected'
-  WHERE r.status='refunded'
-  UNION ALL
-  SELECT r.id,NULL,r.refund_ref,r.customer_id,r.account_ref,r.amount_cents,upper(r.currency),r.completed_at,1,NULL,NULL,NULL
-  FROM nc_processor_cash_returns r WHERE r.status='succeeded' AND r.refund_ref IS NOT NULL
-  UNION ALL
-  SELECT NULL,t.id,t.source_ref,t.customer_id,t.account_ref,-t.amount_cents,upper(t.currency),t.occurred_at,3,
-    t.payment_id,t.invoice_id,NULL
-  FROM nc_processor_transactions t
-  LEFT JOIN nc_processor_objects o ON o.account_ref=t.account_ref AND o.object_ref=t.source_ref
-  WHERE t.type='refund' AND t.amount_cents<0 AND t.customer_id IS NOT NULL AND t.source_ref<>''
-    AND ((o.kind='refund' AND o.status='succeeded' AND o.customer_id=t.customer_id
-      AND o.amount_cents=-t.amount_cents AND o.currency=t.currency)
-      OR (o.object_ref IS NULL AND t.payout_ref IS NOT NULL))
-), ranked AS (
+// Elect the drill-through record before filtering by date or customer.
+// Native details keep their own date even if a verified debit established
+// the collections instant first (0177). Always recheck the live evidence.
+export const cashRefunds = `WITH ranked AS (
   SELECT *,row_number() OVER (identity ORDER BY priority,at,native_id,transaction_id) AS choice,
     first_value(transaction_id) OVER (identity ORDER BY priority DESC,at,transaction_id) AS processor_id,
     coalesce(account_ref,'')<>'' AND refund_ref<>''
@@ -60,11 +31,17 @@ export const cashRefunds = `WITH evidence AS (
       AND min(currency) OVER identity = max(currency) OVER identity
       AND min(customer_id) OVER identity = max(customer_id) OVER identity
       AND min(payment_id) OVER identity IS max(payment_id) OVER identity AS consistent
-  FROM evidence WINDOW identity AS (PARTITION BY account_ref,refund_ref)
+  FROM nc_cash_refund_evidence WINDOW identity AS (PARTITION BY account_ref,refund_ref)
 )
 SELECT json_array(account_ref,refund_ref) AS id,account_ref,refund_ref,native_id,processor_id,amount,currency,at,consistent,
   customer_id,payment_id,invoice_id,refunded_on
 FROM ranked WHERE choice=1`
+
+// Only the signed collections metric and managed numbers use this clock.
+// Joining the date cannot introduce a movement without financial evidence.
+export const collectionRefunds = `SELECT r.*,d.effective_at,d.source AS date_source,d.legacy_other_at
+  FROM (${cashRefunds}) r LEFT JOIN nc_processor_refund_dates d
+    ON d.account_ref=r.account_ref AND d.refund_ref=r.refund_ref`
 
 /** Match actual source references globally, so differing receipt and refund dates do
  * not introduce a second cash movement in another month's report. */

@@ -97,17 +97,43 @@ New reports carry `type`, `idempotency_key` and the UTC event date in
 Changing a body under the same key causes a conflict. Never add a date
 to a pending undated report.
 
-Stop scheduled work before switching Workers and retain the installation
-database, including migration 0176. Run one managed tick on the upgraded
-Worker before resuming billing. The old Worker left no pending marker for
+Pause billing, processor intake and scheduled work. Record the serving
+Worker and bindings, take a D1 Time Travel bookmark and rehearse on a
+restored copy. Stop the old Worker before switching. Keep migration 0176
+and apply the additive `0177_cash_refund_dates.sql` on the same database.
+Run one managed tick on the upgraded Worker before resuming billing.
+
+Workers predating 0176 left no pending marker for
 starts, payments or native refunds when it lost a reply. The first upgraded
 tick conservatively preserves the undated format for that entire outstanding
 backlog. A processor-only reservation keeps its original key even when a
 native refund has since matched it.
 
-For rollback, drain pending reports if possible. Otherwise keep the same
-database. The previous Worker holds frozen reports until the upgraded
-Worker returns. Never reset the reporting start or delete pending rows.
-The reporting tables are installation-local and excluded from portable
-exports. Rehearse with the old build's saved `dist/server` directory and
-the current build using `node tests/nectar/company-numbers-upgrade.mjs PATH`.
+Migration 0177 records the first verified cash instant per processor account
+and refund reference in the same transaction as the evidence. It leaves
+the reporting start, settled identities and pending bytes intact. It takes
+the existing signed selection for retained data, preferring evidence that
+matches a frozen UTC day when one is available. If 0176 already settled a
+refund, both sources were present at upgrade and their UTC days differ,
+the shared local identity cannot reveal which day was sent. Only windows
+separating those two instants return `refund_date_unknown`. Never infer
+a date from a retry, receipt or acknowledgement. Compare the combined
+period for these cases and for undated reports.
+
+For rollback, pause intake, billing and schedules again. If reporting is
+authorized, drain existing reports with the upgraded Worker or hold them
+unchanged. Stop it completely before restoring the saved 0.1.14 Worker
+and bindings on the same stores. Keep 0177, all prior migrations and the
+whole queue. The 0176 Worker can drain frozen bodies but still prefers the
+native date on a match. Keep reporting and reconciliation paused and avoid
+using its split-day summaries until the upgraded Worker returns. After
+re-upgrade, verify the retained queue and compare both UTC days before
+resuming. Always honor Business Stop. Never clear acknowledgements, replay
+history or change a retry key.
+
+Refund dates travel with financial evidence in a portable archive. The
+reporting start and queue are installation-local, so a portable export
+alone cannot restore delivery state. Run `node tests/nectar/refund-dates.mjs`
+against the current build. Pass the saved 0.1.14 `dist/server` directory as
+its argument to rehearse replacement on 0176. For a pre-0176 build, use
+`node tests/nectar/company-numbers-upgrade.mjs PATH`.
