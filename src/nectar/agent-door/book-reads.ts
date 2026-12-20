@@ -10,6 +10,7 @@ import { collectionPlan } from '../proposals'
 import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
 import { billingWindow, confirmedCollections, windowInputs } from './billing-summary'
+import { dueReminders, pageSize, MAX_PAGE, type DuePage } from './reminder-due'
 
 const closed = (properties: Record<string, JsonSchema>) => ({
   type: 'object' as const, properties, required: Object.keys(properties), additionalProperties: false,
@@ -27,11 +28,12 @@ const projection = (fields: Record<string, JsonSchema>) => ({
 // native record families too. Never borrow an owner session or write power.
 function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
   'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
-  read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
+  read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>,
+  measure: (args: Args) => number = () => 1) {
   const kind = scope.slice('read.'.length)
   return defineTool({
     ...tool, scope, readOnly: true, classes: ['sensitive'],
-    classify: () => [{ class: 'sensitive', facts: { kind, measure: 1 } }],
+    classify: args => [{ class: 'sensitive', facts: { kind, measure: measure(args as Args) } }],
     async run(args, ctx) {
       const { agent } = ctx
       const capabilities = await requireBillingRead(env, ctx, scope)
@@ -76,6 +78,27 @@ export function bookReads(env: Bindings) {
       if ((await visible())?.currency !== customer.currency) return unavailable
       return { available: true, currency: customer.currency, invoices }
     }),
+
+    bookRead<DuePage>(env, 'read.reminder_due', {
+      name: 'nectar.reminder.due', title: 'Find overdue invoices for review', clauses: ['NEC-12', 'AR-001', 'AGENT-003'],
+      description: 'Page through active USD accounts by overdue invoice, oldest first. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
+      inputSchema: { type: 'object', additionalProperties: false, properties: {
+        limit: { ...integer, minimum: 1, maximum: MAX_PAGE, default: pageSize({}) },
+        cursor: { ...text, pattern: '^v1[.][0-9a-f-]{36}[.][0-9a-f]{64}$', maxLength: 104 },
+      } },
+      outputSchema: projection({
+        asOf: date, currency: { const: 'USD' }, coverage: { enum: ['complete', 'partial'] },
+        reasons: list({ enum: ['more_pages', 'unsupported_currency'] }), nextCursor: { type: ['string', 'null'] },
+        invoices: { ...list(closed({
+          customer: uuid, invoice: uuid, dueDate: date, daysOverdue: { ...integer, minimum: 1 },
+          balanceCents: { ...integer, minimum: 1 }, stage: { enum: [...CADENCE_STAGES] },
+          recordedStage: { enum: [...CADENCE_STAGES, null] },
+          next: { enum: ['review_plan', 'check_delivery', 'review_stale_evidence', 'hold'] },
+          hold: { enum: ['account_disputed', 'promise', 'plan_unavailable', null] },
+          promisedThrough: { type: ['string', 'null'], format: 'date' },
+        })), maxItems: MAX_PAGE },
+      }),
+    }, (args, _actor, ctx) => dueReminders(env, args, ctx), pageSize),
 
     bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],

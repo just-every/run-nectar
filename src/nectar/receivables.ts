@@ -195,9 +195,11 @@ async function paymentRows(env: Bindings, customerId?: string,url?:URL) {
 }
 
 /** Open (issued, unpaid) invoices with their balances. */
-export async function openInvoices(env: Bindings, customerId?: string) {
+export async function openInvoices(env: Bindings, customerId?: string, invoiceId?: string) {
   return await all(env, `SELECT i.id, i.number, i.source_fingerprint, i.customer_id, c.name AS customer_name, c.billing_email, i.issue_date, i.due_date, i.currency, i.total_cents, ${BALANCE_SQL} AS balance_cents
-    FROM nc_invoices i JOIN nc_customers c ON c.id = i.customer_id WHERE i.status = 'issued' ${customerId ? 'AND i.customer_id = ?' : ''} AND ${BALANCE_SQL} > 0 ORDER BY i.due_date, i.number`, ...(customerId ? [customerId] : []))
+    FROM nc_invoices i JOIN nc_customers c ON c.id = i.customer_id WHERE i.status = 'issued'
+    ${customerId ? 'AND i.customer_id = ?' : ''} ${invoiceId === undefined ? '' : 'AND i.id = ?'}
+    AND ${BALANCE_SQL} > 0 ORDER BY i.due_date, i.number`, ...(customerId ? [customerId] : []), ...(invoiceId === undefined ? [] : [invoiceId]))
 }
 
 export async function customerLedger(env: Bindings, actor: Actor, customerId: string) {
