@@ -87,4 +87,27 @@ The seed-owned `packaging.json` declares the existing Worker, D1 migrations, pri
 
 Managed mail uses the assigned relay URL and private installation credential. Assisted installs configure the chosen provider, sender and private API key; Cloudflare also needs its account ID. Provider acceptance does not prove mailbox delivery. Local development suppresses outbound mail.
 
-With `MAIL_PROVIDER=rer`, Nectar also reports company numbers to the relay's events URL (`events` beside `MAIL_RELAY_URL`, same key) each minute: a customer's first paid start, each applied payment and each refund to the original method, as amounts in the payment's currency with hashed retry keys and no names, addresses or ids. It reports what happens after its first run, never earlier history. A paused Business, a limit or a failed call leaves the event for the next minute with the same key. Any other provider sends nothing.
+With `MAIL_PROVIDER=rer`, Nectar also reports company numbers to the relay's events URL (`events` beside `MAIL_RELAY_URL`, same key) each minute: a customer's first paid start, each applied payment and each refund to the original method, as amounts in the payment's currency with hashed retry keys and no names, addresses or ids. It reports what happens after its first run, never earlier history. A paused Business, a rate limit or a failed call leaves the exact request body for retry. A signed Business Stop blocks delivery. Any other provider sends nothing.
+
+### Managed numbers across an upgrade
+
+New reports carry `type`, `idempotency_key` and the UTC event date in
+`source_day`. Payments and cash refunds also carry `amount_minor` and
+`currency`. A 201 records a new event. An identical retry returns 200.
+Changing a body under the same key causes a conflict. Never add a date
+to a pending undated report.
+
+Stop scheduled work before switching Workers and retain the installation
+database, including migration 0176. Run one managed tick on the upgraded
+Worker before resuming billing. The old Worker left no pending marker for
+starts, payments or native refunds when it lost a reply. The first upgraded
+tick conservatively preserves the undated format for that entire outstanding
+backlog. A processor-only reservation keeps its original key even when a
+native refund has since matched it.
+
+For rollback, drain pending reports if possible. Otherwise keep the same
+database. The previous Worker holds frozen reports until the upgraded
+Worker returns. Never reset the reporting start or delete pending rows.
+The reporting tables are installation-local and excluded from portable
+exports. Rehearse with the old build's saved `dist/server` directory and
+the current build using `node tests/nectar/company-numbers-upgrade.mjs PATH`.

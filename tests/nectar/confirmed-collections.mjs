@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { accessToken, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { summaryAgent } from './billing-summary.mjs'
 import { prepaidRefundEdge } from './prepaid-refunds.mjs'
@@ -27,34 +27,51 @@ export function harnessOptions() {
       if (new URL(request.url).pathname === '/v1/events/' + event?.id) return Response.json(event)
       return processor.fetch(request)
     },
-    relayFetch: async request => fetch(receiver + new URL(request.url).pathname, { method: request.method, body: await request.arrayBuffer() }),
+    relayFetch: async request => {
+      assert.equal(request.headers.get('content-type'), 'application/json')
+      return fetch(receiver + new URL(request.url).pathname, { method: request.method, body: await request.arrayBuffer() })
+    },
   }
 }
 
-export async function confirmedCollectionsFlow(h, owner) {
+// Match the Business contract at a loopback HTTP boundary. Compare raw bytes
+// so any change to order, date, amount or optional fields conflicts.
+export async function withReceiver(run) {
   const attempts = [], effects = new Map()
+  const committed = new Map()
+  let lose = false
   const server = createServer(async (request, response) => {
     if (request.url !== '/api/managed-mail/events' || request.method !== 'POST') return response.writeHead(404).end()
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = Buffer.concat(chunks), fact = JSON.parse(body)
-    const duplicate = effects.has(fact.idempotency_key)
-    if (!duplicate) effects.set(fact.idempotency_key, fact)
-    // The receiver committed the refund but Nectar never got its acknowledgement.
-    const status = duplicate ? 200 : fact.type === 'billing.refund' && !attempts.some(a => a.status === 503) ? 503 : 201
-    attempts.push({ body, status })
-    response.writeHead(status).end()
+    const prior = committed.get(fact.idempotency_key)
+    const result = !prior ? 201 : prior.equals(body) ? 200 : 409
+    if (!prior) {
+      committed.set(fact.idempotency_key, body)
+      effects.set(fact.idempotency_key, fact)
+    }
+    const status = lose ? 503 : result
+    lose = false
+    attempts.push({ body, status, result })
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(
+      status === 409 ? { code: 'idempotency_conflict' } : { status: status === 200 ? 'duplicate' : status === 201 ? 'recorded' : 'unavailable' }))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   receiver = 'http://127.0.0.1:' + server.address().port
   try {
-    await reconcile(h, owner, attempts, effects)
+    const post = body => fetch(receiver + '/api/managed-mail/events', { method: 'POST', body })
+    await run({ attempts, effects, post, loseNext: () => { lose = true } })
   } finally {
     await new Promise(resolve => server.close(resolve))
   }
 }
 
-async function reconcile(h, owner, attempts, effects) {
+export async function confirmedCollectionsFlow(h, owner) {
+  await withReceiver(relay => reconcile(h, owner, relay))
+}
+
+async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
   const { agent, read } = await summaryAgent(h, owner)
   const bothReads = { token: await accessToken(agent, { scope: 'read.reports read.customers read.subscriptions read.invoices read.payments' }) }
   const lastCharge = async customer => {
@@ -108,6 +125,12 @@ async function reconcile(h, owner, attempts, effects) {
   await pay(repeat, '10', 'second')
   await pay(recovery, '20', 'recovered', loss.writeOff)
   await pay(cad, '40', 'cad')
+  // A clock behind the evidence cannot send a future day, or clamp it
+  // onto today. Both sides of midnight wait for the delayed run.
+  await h.advanceClock('2026-10-21T23:58:00Z')
+  await tick()
+  assert.equal(attempts.length, 0)
+  await h.restart('2026-10-22T00:05:00Z')
   await tick()
   const sent = type => [...effects.values()].filter(fact => fact.type === 'billing.' + type)
   assert.equal(sent('paid_start').length, 4)
@@ -152,16 +175,21 @@ async function reconcile(h, owner, attempts, effects) {
   const report = () => api('reports/refunds?period=2026-10')
   const before = await report()
   assert.deepEqual([before.totalCents, before.entries[0].sourceKind], [-3000, 'processor_refund'])
+  await h.advanceClock('2026-10-23T00:01:00Z')
+  loseNext()
   await tick()
   assert.equal(sent('refund').length, 1)
   assert.deepEqual(sent('refund').map(r => [r.currency, r.amount_minor]), [['USD', 3000]])
   for (const fact of effects.values()) {
     const fields = fact.type === 'billing.paid_start' ? [] : ['amount_minor', 'currency']
-    assert.deepEqual(Object.keys(fact).sort(), [...fields, 'idempotency_key', 'type'])
+    assert.deepEqual(Object.keys(fact).sort(), [...fields, 'idempotency_key', 'source_day', 'type'])
     assert.ok(/^[A-Za-z0-9_-]{1,96}$/.test(fact.idempotency_key))
   }
   assert.doesNotMatch(JSON.stringify([...effects.values()]), /synthetic|example\.test|recovered/)
-  assert.equal(attempts.at(-1).status, 503)
+  const refundKey = 'refund-' + createHash('sha256').update(JSON.stringify([account, refund.id])).digest('base64url')
+  assert.equal(attempts.at(-1).body.toString(), JSON.stringify({ type: 'billing.refund', amount_minor: 3000,
+    currency: 'USD', idempotency_key: refundKey, source_day: '2026-10-22' }))
+  assert.deepEqual([attempts.at(-1).result, attempts.at(-1).status], [201, 503])
   const first = await read(metric, period)
   assert.deepEqual(first.amounts, [
     { currency: 'CAD', paymentCount: 1, grossCents: 4000, refundCount: 0, refundedCents: 0, netCents: 4000 },
@@ -192,6 +220,8 @@ async function reconcile(h, owner, attempts, effects) {
     { currency: 'USD', paymentCount: 2, grossCents: 3000, refundCount: 1, refundedCents: 3000, netCents: 0 },
   ])
   for (const [window, count] of [[day1, 2], [day2, 2], [period, 4]]) assert.equal((await read('paid_starts', window)).numerator, count)
+  await compareDay(day1)
+  await compareDay(day2)
   const recovered = await read('net_recoveries', day2)
   assert.deepEqual([recovered.coverage, recovered.amounts], ['partial', [
     { currency: 'USD', recoveredCents: 2000, deductedCents: null, netCents: null },
@@ -236,4 +266,49 @@ async function reconcile(h, owner, attempts, effects) {
   assert.deepEqual((await read(metric, { from: to, to: end, asOf: end })).amounts, [
     { currency: 'USD', paymentCount: 1, grossCents: 1200, refundCount: 1, refundedCents: 1200, netCents: 0 },
   ])
+  await compareDay({ from: to, to: end, asOf: end })
+  assert.equal(effects.size, 13)
+  assert.equal(attempts.filter(a => a.result === 201).length, 13)
+  assert.equal(attempts.filter(a => a.result === 200).length, 1)
+  const changed = await post(JSON.stringify({ ...effects.get(previous), source_day: '2026-10-22' }))
+  assert.equal(changed.status, 409)
+  assert.equal((await changed.json()).code, 'idempotency_conflict')
+  assert.equal(effects.get(previous).source_day, '2026-10-23')
+
+  // Stop with actual new work waiting. Neither the signed read nor the
+  // scheduled outbound path may continue after detachment and restart.
+  const held = await issue('held', '5')
+  await pay(held, '5', 'held')
+  const { issuer, installationId, privateKey, kid } = agent.signer, iat = seconds()
+  const settings = await signJws(privateKey, kid, 'rer-business-settings+jwt', {
+    v: 1, iss: issuer, aud: h.origin, sub: installationId, business: agent.business, email: agent.person.email,
+    owner_id: agent.person.sub, jti: randomUUID(), iat, exp: iat + 300, rev: 2, values: {}, logo: null, team: null, detached: true,
+  })
+  assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, 200)
+  await h.restart()
+  assert.equal((await agent.tool('nectar.billing.summary', { metric, ...period }, bothReads)).status, 401)
+  const stoppedAt = attempts.length
+  await tick()
+  assert.equal(attempts.length, stoppedAt)
+
+  async function compareDay(window) {
+    const day = window.from.slice(0, 10)
+    const rows = new Map()
+    let starts = 0
+    for (const fact of effects.values()) {
+      if (fact.source_day !== day) continue
+      if (fact.type === 'billing.paid_start') { starts++; continue }
+      const { currency, amount_minor: amount } = fact
+      const row = rows.get(currency) ?? { currency, paymentCount: 0, grossCents: 0, refundCount: 0, refundedCents: 0, netCents: 0 }
+      if (fact.type === 'billing.payment') { row.paymentCount++; row.grossCents += amount }
+      else { assert.equal(fact.type, 'billing.refund'); row.refundCount++; row.refundedCents += amount }
+      row.netCents = row.grossCents - row.refundedCents
+      rows.set(currency, row)
+    }
+    const totals = await read(metric, window), paid = await read('paid_starts', window)
+    assert.ok(totals.available && paid.available)
+    assert.deepEqual([...rows.values()].sort((a, b) => a.currency.localeCompare(b.currency)), totals.amounts)
+    assert.equal(starts, paid.numerator)
+    console.log('Matched signed UTC summary', day, starts, 'starts', JSON.stringify(totals.amounts))
+  }
 }

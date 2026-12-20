@@ -308,9 +308,13 @@ unavailable. Never divide by a zero denominator.
 
 To reconcile Business numbers, read `confirmed_collections` and `paid_starts`
 over the same UTC window. Compare only activity after the relay's first run.
-Nectar dates the activity by first application or refund, while the relay can
-receive a retry on a later day. Compare the whole period after delivery
-finishes and keep currencies separate.
+For new reports, group by `source_day` (YYYY-MM-DD in UTC) after delivery
+finishes. Each paid start and payment uses the first qualifying application.
+A cash return uses the verified refund time, including the processor debit
+when it is the only evidence. Keep currencies separate. The day stays fixed
+on retry even if matching native evidence comes in later. An undated report
+from an older queue has no reliable day on the wire. Reconcile those reports
+over the whole period and avoid assigning them to the day of receipt.
 
 ##### Which source led to a paid join
 

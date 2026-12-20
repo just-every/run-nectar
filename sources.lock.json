@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "c231730f02e3ba7001e1b908c9a4ebd4375428107ee58f93eb50cf566e0ef319",
+      "sha256": "b732f447e1dde5ee190ab06fd6cb2bb17ba8aa00c0a900e086673d03bbc11716",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1177,6 +1177,10 @@
       "sha256": "62f1b6ded449db209dc8367e3c6eb89791b733eefc023bc1786ac96229c9817b",
       "executable": false
     },
+    "migrations/core/0176_company_number_queue.sql": {
+      "sha256": "ed43375b660fb16b940ba7b03a83d352164ec7c86b0ede9f8d212258372f5856",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
@@ -1186,7 +1190,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "07ef84ee323bdcb42b63bd21a8fe5595e26abd372c8f7872544e070d2aff63ce",
+      "sha256": "245a6f1d2a30c668377b3c67febba1dbf074f25db9d9a71b52b111cd578c9ce9",
       "executable": false
     },
     "package.json": {
@@ -1342,7 +1346,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "6d84726849b4b5c854fe4f07277e769f76039a73bd491ea9cedddeabf54fb959",
+      "sha256": "2dbf7bae41c27dd532fd9cf436c5093f2041a3a78973eda5cedc8676f3151001",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4930,7 +4934,7 @@
       "executable": false
     },
     "src/nectar/company-numbers.ts": {
-      "sha256": "6ca1a581af33cd06fe9d2fa0dcf4c42dba20a457fcd65d70f4c11397c1788091",
+      "sha256": "005e9e58ea518b5c84ab0dd18388d29e1243fbc9ca5e18157308246d6f9f4029",
       "executable": false
     },
     "src/nectar/contract-terms.ts": {
@@ -7085,12 +7089,16 @@
       "sha256": "96c17048511e956c542a8ca75e53eae84fa208251a929deed924907b037da624",
       "executable": false
     },
+    "tests/nectar/company-numbers-upgrade.mjs": {
+      "sha256": "9b51ee27e676f96ddb0d451678cd08963bf75d302553d4356e8a781459288a4b",
+      "executable": false
+    },
     "tests/nectar/company-numbers.mjs": {
-      "sha256": "8f2bac7ff29c8b5e4fb535f0dd4a5597d39290e569af7c4459e278aa0a345c90",
+      "sha256": "a7e76408609b7bcb25bdc02d5b45e834bb2a56d6b15456f98b76b3e48a9a3832",
       "executable": false
     },
     "tests/nectar/confirmed-collections.mjs": {
-      "sha256": "a43ccf23cb2adac4e8861e241f4d30453d6864af1d977356f9991068cdcf6132",
+      "sha256": "26703da0e7f0434f96c41953b68c65526816312143636350d71b69c531569b61",
       "executable": false
     },
     "tests/nectar/contract-setup.mjs": {
@@ -7238,7 +7246,7 @@
       "executable": false
     },
     "tests/nectar/harness.mjs": {
-      "sha256": "ea9c102fc2e89665543b9aa99de523366a0e46f8e1b501a1c732371b657dc423",
+      "sha256": "6257853134584d56279e467cb8d498a179971c335fc8b0ebbdb8ce8c44186ff8",
       "executable": false
     },
     "tests/nectar/hierarchies.mjs": {

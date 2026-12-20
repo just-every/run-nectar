@@ -20,7 +20,7 @@ export async function coreMigrations() {
   })))
 }
 
-export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, relayFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, settings={} } = {}) {
+export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, relayFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, serverDirectory='dist/server', settings={} } = {}) {
   assert.ok(!wallTime || localTime===undefined&&!('NECTAR_LOCAL_TIME' in settings),'Wall-time journeys refuse a simulated clock')
   const secret = () => randomBytes(32).toString('base64url')
   const vars = { AUTH_LOCAL: 'true', OWNER_EMAIL: 'owner@example.test', SESSION_SECRET: secret(), SETUP_TOKEN: secret(), MFA_KEY: secret(), PORTAL_KEY: secret(), MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-resend-key', MAIL_FROM: 'auth@example.test' }
@@ -35,7 +35,11 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
   if(stripeSecret)vars.STRIPE_BILLING_SECRET=stripeSecret
   if(stripeSecondarySecret)vars.STRIPE_SECONDARY_SECRET_KEY=stripeSecondarySecret
   if(quickbooksFetch)Object.assign(vars,{QUICKBOOKS_ACCESS_TOKEN:'synthetic-nectar-qbo',QUICKBOOKS_ENVIRONMENT:'sandbox',QUICKBOOKS_COMPANY_ID:'synthetic-nectar-company'})
-  const chunks = (await readdir('dist/server', { recursive: true })).filter(path => path.endsWith('.js') && path !== 'index.js')
+  // A retained-data rehearsal can switch between two real build outputs.
+  async function workerModules(modulesRoot) {
+    const chunks = (await readdir(modulesRoot, { recursive: true })).filter(path => path.endsWith('.js') && path !== 'index.js')
+    return { modulesRoot, modules: ['index.js', ...chunks].map(path => ({ type: 'ESModule', path: `${modulesRoot}/${path}` })) }
+  }
   const mails = [], mailResponses = []
   let nativeMailFetch=null
   const outboundService = async request => {
@@ -78,7 +82,7 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
   vars.AUTH_ORIGIN = origin
   const options = {
     // Omitting port lets workerd bind a fresh port 0 on every runtime start.
-    cf: false, unsafeTriggerHandlers: true, host: '127.0.0.1', modulesRoot: 'dist/server', modules: ['index.js', ...chunks].map(path => ({ type: 'ESModule', path: `dist/server/${path}` })), compatibilityDate: '2026-09-08', compatibilityFlags: ['nodejs_compat'],
+    cf: false, unsafeTriggerHandlers: true, host: '127.0.0.1', ...await workerModules(serverDirectory), compatibilityDate: '2026-09-08', compatibilityFlags: ['nodejs_compat'],
     d1Databases: { DB: databaseId }, ...(persistence?{resourcePersistencePath:persistence}:{}), bindings: vars, outboundService,
     ...(assets ? { assets: { directory: 'dist/client', binding: 'ASSETS', run_worker_first: true, routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } } } : {}),
   }
@@ -90,7 +94,8 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
     setupPhase='database-binding'
     // Every committed migration, as `rer setup` leaves a database.
     db = await mf.getD1Database('DB')
-    for (const { name, statements } of applyMigrations ? await coreMigrations() : []) {
+    const migrations = Array.isArray(applyMigrations) ? applyMigrations : applyMigrations ? await coreMigrations() : []
+    for (const { name, statements } of migrations) {
       setupPhase=`migration:${name}`
       await db.batch(statements.map(query => db.prepare(query)))
     }
@@ -188,9 +193,10 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
   }
   // Dispose the real workerd process and reopen the same persisted D1. This
   // interrupts pending scheduled work rather than fabricating unfinished rows.
-  async function restart(instant) {
+  async function restart(instant, directory) {
     assert.ok(persistence, 'restart journeys require durable D1')
     await mf.dispose()
+    if (directory) Object.assign(options, await workerModules(directory))
     if (instant) vars.NECTAR_LOCAL_TIME = instant
     mf = new Miniflare(convertV4MiniflareOptions({...options, bindings: {...vars}}))
     await mf.ready
