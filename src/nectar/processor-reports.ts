@@ -20,6 +20,48 @@ interface ProcessorEntry extends ReportEntry {
   processor: ProcessorReportEvidence
 }
 
+// The refund belongs to the processor account, independent of the webhook,
+// transaction or native claim that first proved it. Elect one source before
+// filtering by date or customer. A native record keeps its drill-through and
+// refund date, with the matching processor debit as supporting evidence.
+// An attributed payout can prove a debit before a refund event arrives.
+// Pending balance availability is separate from the refund's own status.
+export const cashRefunds = `WITH evidence AS (
+  SELECT r.id AS native_id, NULL AS transaction_id, r.refund_ref, r.customer_id,
+    COALESCE(n.account_ref,json_extract(r.proof_json,'$.accountRef')) AS account_ref,
+    r.amount_cents AS amount, p.currency, r.completed_at AS at, 2 AS priority
+  FROM nc_invoice_refunds r JOIN nc_payments p ON p.id=r.payment_id
+  LEFT JOIN nc_native_collections n ON n.payment_id=r.payment_id AND n.status='collected'
+  WHERE r.status='completed' AND r.destination='original'
+  UNION ALL
+  SELECT r.id,NULL,r.refund_ref,r.customer_id,COALESCE(n.account_ref,json_extract(r.proof_json,'$.accountRef')),
+    r.amount_cents,p.currency,c.issued_at,1
+  FROM nc_prepaid_refunds r JOIN nc_payments p ON p.id=r.payment_id JOIN nc_credit_notes c ON c.id=r.credit_id
+  LEFT JOIN nc_native_collections n ON n.payment_id=r.payment_id AND n.status='collected'
+  WHERE r.status='refunded'
+  UNION ALL
+  SELECT r.id,NULL,r.refund_ref,r.customer_id,r.account_ref,r.amount_cents,upper(r.currency),r.completed_at,1
+  FROM nc_processor_cash_returns r WHERE r.status='succeeded' AND r.refund_ref IS NOT NULL
+  UNION ALL
+  SELECT NULL,t.id,t.source_ref,t.customer_id,t.account_ref,-t.amount_cents,upper(t.currency),t.occurred_at,3
+  FROM nc_processor_transactions t
+  LEFT JOIN nc_processor_objects o ON o.account_ref=t.account_ref AND o.object_ref=t.source_ref
+  WHERE t.type='refund' AND t.amount_cents<0 AND t.customer_id IS NOT NULL AND t.source_ref<>''
+    AND ((o.kind='refund' AND o.status='succeeded' AND o.customer_id=t.customer_id
+      AND o.amount_cents=-t.amount_cents AND o.currency=t.currency)
+      OR (o.object_ref IS NULL AND t.payout_ref IS NOT NULL))
+), ranked AS (
+  SELECT *,row_number() OVER (identity ORDER BY priority,at,native_id,transaction_id) AS choice,
+    first_value(transaction_id) OVER (identity ORDER BY priority DESC,at,transaction_id) AS processor_id,
+    coalesce(account_ref,'')<>'' AND refund_ref<>''
+      AND min(amount) OVER identity = max(amount) OVER identity
+      AND min(currency) OVER identity = max(currency) OVER identity
+      AND min(customer_id) OVER identity = max(customer_id) OVER identity AS consistent
+  FROM evidence WINDOW identity AS (PARTITION BY account_ref,refund_ref)
+)
+SELECT json_array(account_ref,refund_ref) AS id,account_ref,refund_ref,native_id,processor_id,amount,currency,at,consistent
+FROM ranked WHERE choice=1`
+
 /** Match actual source references globally, so differing receipt and refund dates do
  * not introduce a second cash movement in another month's report. */
 export async function processorReportSources(env: Bindings, metric: ProcessorMetric, month: string, customer: string | null, day: string, timezone: string) {
@@ -33,9 +75,9 @@ export async function processorReportSources(env: Bindings, metric: ProcessorMet
     EXISTS(SELECT 1 FROM nc_incumbent_history h WHERE h.provider='stripe' AND h.kind='payment' AND h.status='succeeded' AND h.provider_ref=t.source_ref)
       OR EXISTS(SELECT 1 FROM nc_imported_collections h WHERE h.charge_ref=t.source_ref AND h.collected_on IS NOT NULL)
       OR EXISTS(SELECT 1 FROM nc_processor_cash_imported_applications h WHERE h.account_ref=t.account_ref AND h.charge_ref=t.source_ref AND h.status='collected') AS imported_payment,
-    (SELECT r.id FROM nc_invoice_refunds r WHERE r.refund_ref=t.source_ref AND r.status='completed' AND r.destination='original' ORDER BY r.completed_at,r.id LIMIT 1) AS invoice_refund,
-    (SELECT r.id FROM nc_prepaid_refunds r WHERE r.refund_ref=t.source_ref AND r.status='refunded' LIMIT 1) AS prepaid_refund
+    ${refund ? 'r.native_id AS native_refund, r.consistent' : 'NULL AS native_refund'}
     FROM nc_processor_transactions t JOIN nc_customers c ON c.id=t.customer_id
+    ${refund ? `JOIN (${cashRefunds}) r ON r.processor_id=t.id` : ''}
     LEFT JOIN nc_payments p ON p.id=t.payment_id AND p.customer_id=t.customer_id
     WHERE (t.type='refund' OR t.invoice_id IS NOT NULL OR EXISTS(SELECT 1 FROM nc_processor_cash_imported_applications a WHERE a.account_ref=t.account_ref AND a.charge_ref=t.source_ref AND a.status='collected')) AND t.${dateColumn}>=? AND t.${dateColumn}<?
       AND ${refund ? "t.type='refund' AND t.amount_cents<0" : "t.type IN ('charge','payment') AND t.amount_cents>0"}
@@ -53,8 +95,9 @@ export async function processorReportSources(env: Bindings, metric: ProcessorMet
       status: row.status, occurredAt: row.occurred_at, availableAt: row.available_at, payoutRef: row.payout_ref,
       basis: settlement ? 'available_net' : refund ? 'refund_cash' : 'gross_received',
     }
-    if (refund && (row.prepaid_refund || row.invoice_refund)) {
-      refunds.set(row.prepaid_refund || row.invoice_refund, processor)
+    if (refund) insist(row.consistent, 'processor_refund_source_changed', 409)
+    if (row.native_refund) {
+      refunds.set(row.native_refund, processor)
       continue
     }
     if (metric === 'collections' && row.recorded_payment) {

@@ -26,7 +26,7 @@ export function prepaidRefundEdge(){
       const refund={object:'refund',id,amount,currency:'usd',charge:source.value.id,payment_intent:source.value.payment_intent,status:failed?'failed':'succeeded',created,balance_transaction:failed?null:balance,
         metadata:Object.fromEntries([...form].filter(([name])=>name.startsWith('metadata[')).map(([name,value])=>[name.slice(9,-1),value]))}
       refunds.set(id,{account,value:refund})
-      if(!failed){source.value.amount_refunded+=amount;source.value.refunded=source.value.amount_refunded===source.value.amount_captured;transactions.set(balance,{account,value:{object:'balance_transaction',id:balance,type:'refund',amount:-amount,currency:'usd',source:id,status:'available'}})}
+      if(!failed){source.value.amount_refunded+=amount;source.value.refunded=source.value.amount_refunded===source.value.amount_captured;transactions.set(balance,{account,value:{object:'balance_transaction',id:balance,type:'refund',amount:-amount,fee:0,net:-amount,currency:'usd',source:id,status:'available',created,available_on:created}})}
       if(lose){lose=false;return new Response(null,{status:503})}
       return Response.json(refund)
     }

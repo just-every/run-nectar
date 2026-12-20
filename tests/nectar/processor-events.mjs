@@ -17,7 +17,7 @@ export async function processorSetup(edge=processorRecoveryEdge(processorEdge())
  await h.api('tax.review',owner,{revision:(await h.api('business',owner)).revision})
  return {h,owner,edge}
 }
-async function deliverProcessorEvent(h,event,{signature=true,delta=0,status=200}={}) {
+export async function deliverProcessorEvent(h,event,{signature=true,delta=0,status=200}={}) {
  const timestamp=Date.parse('2026-10-22T12:00:00Z')/1000+delta,body=JSON.stringify(event)
  const sig=createHmac('sha256',webhookSecret).update(`${timestamp}.${body}`).digest('hex')
  const response=await h.raw('/api/nectar/stripe/payment-events',{body:event,headers:{'stripe-signature':`t=${timestamp},v1=${signature?sig:'0'.repeat(64)}`}})

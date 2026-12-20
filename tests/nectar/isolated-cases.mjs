@@ -36,4 +36,5 @@ export const isolatedJourneys = [
   { file: 'tax-source-report', name: 'taxSourceReportFlow', load: () => import('./tax-source-report.mjs') },
   { file: 'billing-summary', name: 'billingSummaryFlow', load: () => import('./billing-summary.mjs') },
   { file: 'company-numbers', name: 'companyNumbersFlow', load: () => import('./company-numbers.mjs') },
+  { file: 'confirmed-collections', name: 'confirmedCollectionsFlow', load: () => import('./confirmed-collections.mjs') },
 ]
