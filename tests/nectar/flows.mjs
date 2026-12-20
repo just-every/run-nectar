@@ -720,7 +720,7 @@ try {
     assert.equal(third.summary.invoices, 0); assert.equal(third.summary.skipped.length, 2)
   })
 
-  await check('NEC-08 scheduled changes bill exactly as previewed', async () => {
+  await check('NEC-08 and NEC-09 August draft preserves the approved preview through late usage and flags exceptions', async () => {
     const s1 = await h.api(`subscriptions/${ids.s1}`, cookie.owner)
     const seats = s1.items.find(item => item.kind === 'seat')
     await h.api('change.prepare', cookie.owner, { subscription: ids.s1, item: seats.id, quantity: 8, effective_date: '2026-07-20' }, 409)
@@ -732,13 +732,10 @@ try {
     // Nothing bills from a prepared change until a person approves it; an agent cannot.
     await h.api('change.decide', cookie.owner, { change: ids.change, decision: 'approved' })
     await h.api('change.decide', cookie.owner, { change: stale.change, decision: 'approved' }, 409)
-    const run = await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })
-    ids.augustRun = run.id
-    const draft = await h.api(`invoices/${(await invoiceOf(run.id, 'Northwind Robotics')).id}`, cookie.owner)
+    const initial = await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })
+    const draft = await h.api(`invoices/${(await invoiceOf(initial.id, 'Northwind Robotics')).id}`, cookie.owner)
     assert.deepEqual(recurring(draft.lines), prepared.preview.after.lines.map(({ description, amountCents, periodStart, periodEnd }) => ({ description, amountCents, periodStart, periodEnd })))
-  })
 
-  await check('NEC-09 draft bill run comparison and exceptions', async () => {
     // A late event for issued July is replayed at July's saved price/tax,
     // then its exact governed delta bills on the August statement.
     await usage(cookie.owner, [['e-009', 'NW-1001', 'events', '2500', '2026-07-25T08:00:00-07:00']])
@@ -752,6 +749,7 @@ try {
     assert.deepEqual(northwind.exceptions.map(e => e.code), ['large_change'])
     assert.equal(northwind.comparison.previous.number, 'RB-000002')
     const invoice = await h.api(`invoices/${northwind.id}`, cookie.owner)
+    assert.deepEqual(recurring(invoice.lines), recurring(draft.lines))
     const late = invoice.lines.find(line => line.kind === 'usage_correction')
     assert.equal(late.amount_cents, 100); assert.equal(late.period_start, '2026-07-01')
     assert.deepEqual([...late.evidence.eventIds].sort(), ['e-001','e-002','e-003','e-008','e-009'])

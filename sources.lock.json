@@ -7234,7 +7234,7 @@
       "executable": false
     },
     "tests/nectar/flows.mjs": {
-      "sha256": "ba999a03050237c0ad77a40e29f230e5e64242d0038a30ab8b6b1b514bb94747",
+      "sha256": "1e964a8ee96884f223c9978451dd38ea491068320f1755ab5590783cfdd2ea3a",
       "executable": false
     },
     "tests/nectar/harness.mjs": {
