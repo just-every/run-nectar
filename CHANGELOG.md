@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.14 — 2026-12-20
+
+With `MAIL_PROVIDER=rer`, new paid starts, payments and cash refunds carry their UTC event date in `source_day`. Compare daily account counts and collections by currency with `nectar.billing.summary`. Count a recovered payment once in gross. Checkout attribution is unchanged.
+
+Nectar saves the exact report before sending it. A retry keeps its date and key, even if a processor refund later matches a native refund. If those timestamps fall on different days, reconcile across both days. Older outstanding reports stay undated.
+
+Rehearse on a restored copy. Pause billing, processor intake and scheduled work. Record the serving Worker and bindings and take a D1 Time Travel bookmark. Apply additive migration `0176_company_number_queue.sql`. Stop the previous Worker before starting the new one. Run one managed tick before resuming billing to preserve the undated backlog.
+
+For rollback, pause intake and drain dated reports with the new Worker or hold them unchanged. Stop it completely before returning to signed v0.1.13 on the same stores and bindings. Keep 0176 and all prior migrations, migration and financial ledgers, reporting start, identities, acknowledgements, keys and frozen request bodies. Keep reporting paused after a Business Stop. Resume held reports only with a compatible Worker. Portable exports omit reporting state.
+
 ## 0.1.13 — 2026-12-20
 
 Before answering a billing question, verify the requester’s account association and disclosure rights outside the message. With an active owner-sponsored Business connection and all four read scopes (`read.customers`, `read.subscriptions`, `read.invoices`, `read.payments`), call `nectar.customer.billing` with either the customer UUID or the exact, case-sensitive native `external_id`. External lookup requires a live-mode subscription or an issued manual invoice. Stop on denial or an unavailable result.
