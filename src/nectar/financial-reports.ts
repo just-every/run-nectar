@@ -1,5 +1,5 @@
 import { requireUsdReporting } from './currency'
-import { processorReportSources, processorReportSource } from './processor-reports'
+import { cashRefunds, processorReportSources, processorReportSource } from './processor-reports'
 import { processorCashReturnSources, processorCashReturnSource } from './processor-cash-return-report'
 import { translateReportAmount, invoiceTaxReporting, creditTaxReporting, reportingTotal } from './currency-report-translation'
 import { balanceFinancialSources, balanceSourceComponents } from './financial-balance'
@@ -153,7 +153,11 @@ async function contributions(env: Bindings, metric: string, url: URL) {
   let entries: FinancialReportEntry[]
   if (refunds) {
     entries = [...refunds.values()].map(source => source.entry)
-    const native = await all(env,`SELECT r.*,i.number,c.name AS customer_name,c.erased_at FROM nc_invoice_refunds r JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id WHERE r.status='completed' AND r.destination='original' AND NOT EXISTS(SELECT 1 FROM nc_prepaid_refunds p WHERE p.status='refunded' AND p.refund_ref=r.refund_ref) AND NOT EXISTS(SELECT 1 FROM nc_invoice_refunds p WHERE p.refund_ref=r.refund_ref AND p.status='completed' AND p.destination='original' AND (p.completed_at<r.completed_at OR (p.completed_at=r.completed_at AND p.id<r.id))) AND r.completed_at>=? AND r.completed_at<? ${customer?'AND r.customer_id=?':''} ORDER BY r.completed_at,r.id`,zonedStart(`${month}-01`,business.timezone),zonedStart(addMonths(`${month}-01`,1),business.timezone),...(customer?[customer]:[]))
+    const native = await all(env,`SELECT r.*,i.number,c.name AS customer_name,c.erased_at FROM nc_invoice_refunds r
+      JOIN (${cashRefunds}) f ON f.native_id=r.id
+      JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id
+      WHERE r.completed_at>=? AND r.completed_at<? ${customer?'AND r.customer_id=?':''} ORDER BY r.completed_at,r.id`,
+      zonedStart(`${month}-01`,business.timezone),zonedStart(addMonths(`${month}-01`,1),business.timezone),...(customer?[customer]:[]))
     entries.push(...native.map(row=>({invoiceId:row.id,number:`Refund ${row.number}`,customerId:row.customer_id,customerName:row.erased_at?'Erased customer':row.customer_name,amountCents:-row.amount_cents,sourceKind:'invoice_refund' as const,sourceReference:row.refund_ref,href:sourceHref('refunds',row.id,month,customer)})))
     const processor = await processorReportSources(env, 'refunds', month, customer, today(business.timezone, clockInstant(env)), business.timezone)
     for (const entry of entries) {

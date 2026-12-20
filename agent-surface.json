@@ -31,8 +31,20 @@
       "clauses": [
         "AR-004",
         "DUN-004",
+        "PAY-004",
         "RPT-001",
         "RPT-002"
+      ]
+    },
+    {
+      "name": "nectar.customer.billing",
+      "scope": "read.customers",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "CUS-001"
       ]
     }
   ],
@@ -71,6 +83,39 @@
         "from": "2026-01-01T00:00:00Z",
         "to": "2026-02-01T00:00:00Z",
         "asOf": "2026-03-01T00:00:00Z"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "confirmed-collections",
+      "tool": "nectar.billing.summary",
+      "args": {
+        "metric": "confirmed_collections",
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-02-01T00:00:00Z",
+        "asOf": "2026-03-01T00:00:00Z"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "customer-billing",
+      "tool": "nectar.customer.billing",
+      "args": {
+        "customer": "00000000-0000-4000-8000-000000000001"
       },
       "expect": [
         {

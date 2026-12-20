@@ -17,9 +17,11 @@ const taxDestination = (table: string, column: string) => column === 'tax_destin
 // A customer's tax country is a two-letter code shared by many records: cleared on the erased customer, never searched for elsewhere.
 const taxCountry = (table: string, column: string) => column === 'tax_country' && table === 'nc_customers'
 const financialIdentifier=(table:string,column:string)=>(['nc_remittances','nc_remittance_origins'].includes(table)&&['source_key_hash','payload_hash','confirmation_hash'].includes(column))||(['nc_prepaid_refunds','nc_invoice_refunds'].includes(table)&&column==='refund_ref')||(table.startsWith('nc_processor_')&&['transaction_ref','source_ref','payout_ref','event_ref','object_ref','intent_ref','transfer_ref','stripe_customer_ref','payment_intent_ref','charge_ref','refund_ref'].includes(column))
-// Shared mapping codes are cleared on the erased draft, but cannot identify
-// this customer in another deal's evidence.
-const sharedOrbitMappingField = (table: string, column: string) => table === 'nc_orbit_drafts' && ['product_code', 'won_stage'].includes(column)
+// Clear these labels on owned rows. They select shared mappings or policy
+// rules, so their presence alone cannot identify this customer in other evidence.
+const sharedLabel = (table: string, column: string) =>
+  (table === 'nc_orbit_drafts' && ['product_code', 'won_stage'].includes(column)) ||
+  (table === 'nc_cadence_enrollments' && column === 'segment')
 const reserved = new Set(['nc_remittance_source_keys','nc_incumbent_revenue','nc_erased_records','nc_guard','nc_privacy_generation','nc_privacy_context','nc_erasure_requests','nc_erasure_financial','nc_business','nc_members','nc_agent_keys'])
 const keyed = (value: unknown, ids: Set<string>): boolean => typeof value === 'string' ? ids.has(value) : Array.isArray(value) ? value.some(v => keyed(v, ids)) : !!value && typeof value === 'object' && Object.values(value).some(v => keyed(v, ids))
 const json = (text: unknown) => { try { return JSON.parse(String(text)) } catch { return null } }
@@ -51,7 +53,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const memberIds=new Map((await all(env,'SELECT id,email FROM nc_members')).map(r=>[r.email,r.id]))
   // AP references belong to their invoice and may be reused independently by another account.
-  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedOrbitMappingField(table,column) && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
+  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedLabel(table,column) && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
   const personal = [...new Set([...privateText,customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length))]
   const sandboxEventIds = new Map<string, Map<string, string>>()
   for (const { table, row } of images) {

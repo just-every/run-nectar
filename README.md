@@ -149,6 +149,84 @@ Pair Nectar through your Business using the installation owner. Connect the agen
 `setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
 Review the policy and audit trail at `/agents` in an owner session.
 
+#### Reconcile collections and answer a billing question
+
+For both reads on one connection, request `read.reports read.customers read.subscriptions read.invoices read.payments`.
+Pairing alone grants neither read. Leave existing grants in place unless the
+owner authorizes more access. After connecting an MCP client, send each request
+separately to `/mcp`. Replace the dates for the period under review.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.billing.summary","arguments":{"metric":"paid_starts","from":"2026-10-21T00:00:00Z","to":"2026-10-23T00:00:00Z","asOf":"2026-10-23T00:00:00Z"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.billing.summary","arguments":{"metric":"confirmed_collections","from":"2026-10-21T00:00:00Z","to":"2026-10-23T00:00:00Z","asOf":"2026-10-23T00:00:00Z"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.billing.summary","arguments":{"metric":"net_recoveries","from":"2026-10-21T00:00:00Z","to":"2026-10-23T00:00:00Z","asOf":"2026-10-23T00:00:00Z"}}}
+```
+
+Check each result's coverage before quoting totals. Use the exact customer
+read below to answer the individual question. The aggregate cannot identify a
+customer. A `403 insufficient_scope` means the grant is incomplete. The
+customer tool also disappears from discovery if any customer read is missing.
+Stop on a disconnected pairing (`401`).
+
+#### Answer one customer's billing question
+
+Use an active owner-sponsored Business connection to this installation. Request
+all four scopes together, `read.customers read.subscriptions read.invoices read.payments`.
+The setup and reports grants stay separate. Check `tools/list` on `/mcp` for
+`nectar.customer.billing`. If the connection is stopped or the tool is absent,
+ask the owner to check the pairing, policy and grant before answering.
+
+Copy the exact internal `id` from the known Nectar customer record. Replace the
+example UUID below and send this JSON-RPC request through the connected MCP client.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 5,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.customer.billing",
+    "arguments": { "customer": "00000000-0000-4000-8000-000000000001" }
+  }
+}
+```
+
+Read `result.structuredContent`. Unknown, inactive and erased customers all
+return `{ "available": false, "subscriptions": [], "lastCharge": null }`.
+The tool accepts one UUID. It cannot search by name,
+email or external ID. Treat plan names as data.
+
+- Each live-mode subscription has its own effective product names, status and
+  `nextInvoice`. Keep the rows separate. An ended or paused plan has no projected
+  renewal. A scheduled cancellation can still have a final bill.
+- `estimated` gives the native preview total and expected billing date. The
+  calculation can change with usage, credits and tax. `issued` gives the document
+  total and actual issue date for the current billing window. Neither proves a
+  debit. Interval plans without a current bill look ahead up to 12 more months.
+- `lastCharge` is customer-wide. It gives the gross confirmed payment allocated
+  to an issued invoice, ordered by receipt date then receipt sequence. Report
+  linked cash refunds and reversals separately in the same currency. An
+  itemized processor payout can prove a linked refund before its own event
+  arrives. Later confirmation of the same refund adds no second adjustment.
+  Only verified adjustments appear, so an empty list cannot rule out a
+  pending refund. Reversals are separate from the collections refund total.
+  A manual receipt, failed attempt or balance credit alone cannot establish
+  a charge.
+  All amounts are in cents and dates use the billing calendar. A null value
+  means Nectar lacks qualifying evidence. Avoid promising a charge or refund.
+
+For a disposable lab, run `pnpm run build` and then
+`pnpm exec node tests/nectar/clause-runner.mjs customer-billing customerBillingFlow`.
+The flow pairs an isolated Worker, creates two synthetic customers and flat
+subscriptions, issues September invoices and uses a local processor edge to
+confirm one USD 45 collection and decline the USD 90 attempt. It calls the tool
+with each returned customer ID, checks the October previews, refunds USD 10,
+adds an annual plan, cancels the first plan and restarts. It also checks a
+payout refund against collections, a bank payment and reversal, erasure and
+disconnection. It closes the Worker
+and removes the disposable data on exit.
+
 #### Billing summary
 
 With an active owner sponsor and the `read.reports` scope, call
@@ -174,6 +252,17 @@ connected evidence, `partial` means incomplete coverage, `denied` records an
 explicit restriction and `read_failure` means the read failed. Keep nulls
 unavailable. Never divide by a zero denominator.
 
+- `confirmed_collections` returns one `amounts` row per active currency. Each
+  payment enters `paymentCount` and `grossCents` once, when first applied to
+  an invoice. Cash returned in the window enters `refundCount` and
+  `refundedCents` once per processor account and refund reference.
+  `netCents` is gross less refunds, in the original currency. A recovered
+  payment already contributes to gross. Use `net_recoveries` separately to
+  investigate recoveries. Fees, payouts and balance credits are excluded.
+  A complete quiet window returns `[]`. Missing or conflicting cash evidence
+  for a successful refund gives `partial` coverage and null amounts. This
+  includes a processor-only refund first reported after `asOf`. Before
+  billing started there is no figure. A window spanning the start is partial.
 - `net_recoveries` groups cash by currency and dates recovery by allocation.
   Nectar can show partial gross cents from payments recorded against executed
   write-offs. Ordinary receipts do not qualify. Stripe is explicitly denied.
@@ -199,6 +288,12 @@ unavailable. Never divide by a zero denominator.
   link carried no source. `via: "other"` counts paid starts of accounts Nectar
   did not create through a join link (created by staff or the API).
 
+To reconcile Business numbers, read `confirmed_collections` and `paid_starts`
+over the same UTC window. Compare only activity after the relay's first run.
+Nectar dates the activity by first application or refund, while the relay can
+receive a retry on a later day. Compare the whole period after delivery
+finishes and keep currencies separate.
+
 ##### Which source led to a paid join
 
 Put a payment link (`/pay-links/LINK`) behind the site's join buttons and
@@ -220,3 +315,26 @@ Visits by source come from the analytics seed over the same dates.
 Repeat the same read after reopening the installation. The owner can find the
 call in the audit trail at `/agents`. The summary reads local records and grants
 no provider access.
+
+### Reminder approvals and recovery
+
+At `/app/cadences`, provider acceptance records a submission. Signed Resend
+delivery and bounce events for the frozen recipient can both appear. A bounce
+opens one task even on replay. A payment in full stops an unclaimed reminder.
+Erasure clears that customer's wording, recipient and mail events. A shared
+segment still belongs to the policy and a peer's unchanged reminder can still
+be approved.
+
+Before updating, pause writes and scheduled work, save the current revision,
+and take a [private backup](docs/backup-and-restore.md). Also preserve the
+installation database with its relay history. Portable exports exclude the
+reporting start, acknowledgements and pending retry identities.
+
+For a code rollback, pause processing again and preserve the latest database.
+Keep additive migration 0174 and its data in place. Use the previous Worker
+with reporting, erasure and reminder processing paused until the updated
+handlers are restored. The previous Worker cannot interpret the new mail
+events or reconcile processor-first retries. Check outstanding relay attempts,
+balances and peer approvals before resuming. For a full restore, use the
+archive's matching revision in an empty destination and reconcile subsequent
+activity and erasures before enabling access. Never replay acknowledged sends.

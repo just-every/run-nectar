@@ -1,6 +1,7 @@
 import { requireUsdCurrency } from './currency'
 import type { Bindings } from '../auth.server'
 import { requireAny, actorLabel, canReviewDisputes, requireMember, type Actor } from './actor'
+import { clockInstant } from './clock'
 import { all, commit, guard, insist, newId, now, one, stmt, type Row } from './core'
 import { requireDate } from './dates'
 import type { Input } from './input'
@@ -100,7 +101,7 @@ export async function approveCadenceStage(env: Bindings, actor: Actor, input: In
   insist(basis.basisKey===row.basis_key,'cadence_source_changed',409)
   insist(input.text('recipient',{max:200})===row.recipient&&input.text('subject',{max:400})===row.subject&&input.text('body',{max:16000}).replace(/\r\n/g,'\n')===row.body,'cadence_wording_changed',409)
   await commit(env,[activeFinanceGuard(env,actor),cadenceSourceGuard(env,seq),guard(env,'cadence_already_decided',"EXISTS(SELECT 1 FROM nc_cadence_deliveries WHERE id=? AND status='awaiting_approval')",row.id),
-    stmt(env,"UPDATE nc_cadence_deliveries SET status='pending',approved_by=?,approved_at=?,approval_mode='human' WHERE id=?",actorLabel(actor),now(),row.id)],
+    stmt(env,"UPDATE nc_cadence_deliveries SET status='pending',approved_by=?,approved_at=?,approval_mode='human' WHERE id=?",actorLabel(actor),clockInstant(env),row.id)],
     {actor:actorLabel(actor),action:'cadence.stage.approve',subject:row.id,detail:{invoice:row.invoice_id,stage:row.stage,basis:row.basis_key,recipient:row.recipient,subject:row.subject,body:row.body}})
   return {id:row.invoice_id,delivery:row.id,status:'pending'}
 }
@@ -118,7 +119,13 @@ export async function cadenceReport(env: Bindings, actor: Actor) {
       lines:await all(env,'SELECT id,seq,description,amount_cents FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq',invoice.id)})
   }
   return {policy,requests,invoices:enrolled,
-    deliveries:await all(env,'SELECT d.*,i.number AS invoice_number,c.name AS customer_name FROM nc_cadence_deliveries d JOIN nc_invoices i ON i.id=d.invoice_id JOIN nc_customers c ON c.id=i.customer_id ORDER BY d.reserved_at DESC,d.id'),
+    deliveries:await all(env,`SELECT d.*,i.number AS invoice_number,c.name AS customer_name,
+      delivered.occurred_at AS delivered_at,bounced.occurred_at AS bounced_at,
+      bounced.task_id AS bounce_task_id,t.status AS bounce_task_status
+      FROM nc_cadence_deliveries d JOIN nc_invoices i ON i.id=d.invoice_id JOIN nc_customers c ON c.id=i.customer_id
+      LEFT JOIN nc_cadence_mail_events delivered ON delivered.delivery_id=d.id AND delivered.event='email.delivered'
+      LEFT JOIN nc_cadence_mail_events bounced ON bounced.delivery_id=d.id AND bounced.event='email.bounced'
+      LEFT JOIN nc_tasks t ON t.id=bounced.task_id ORDER BY d.reserved_at DESC,d.id`),
     promises:await all(env,'SELECT * FROM nc_cadence_promises ORDER BY recorded_at DESC'),
     disputes:await all(env,`SELECT d.*,i.currency,p.id IS NOT NULL AS portal_request FROM nc_cadence_disputes d
       JOIN nc_invoices i ON i.id=d.invoice_id LEFT JOIN nc_portal_invoice_disputes p ON p.id=d.id ORDER BY d.recorded_at DESC`),

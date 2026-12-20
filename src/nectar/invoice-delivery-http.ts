@@ -4,7 +4,7 @@ import type { Bindings } from '../auth.server'
 import { verifyWebhook } from '../modules/mail/src/events/verify.mjs'
 import { boundedBody } from './card-lifecycle-webhook'
 import { clockInstant } from './clock'
-import { commit, guard, NectarError, one, sha256Hex, stmt, type Row } from './core'
+import { commit, guard, NectarError, newId, one, sha256Hex, stmt, type Row } from './core'
 import { customerLineFacts } from './customer-invoice'
 import { today } from './dates'
 import { INVOICE_LINK_LIFETIME } from './invoice-delivery'
@@ -78,6 +78,44 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
 
 const eventColumns = new Map([['email.delivered', 'delivered_at'], ['email.bounced', 'bounced_at'], ['email.opened', 'opened_at']])
 const eventResponse = (status: number) => new Response(null, { status, headers: portalHeaders })
+const MAIL_EVENT_TOLERANCE = 300_000
+
+async function cadenceMailEvent(env: Bindings, event: {
+  type: 'email.delivered' | 'email.bounced', reference: string, recipient: string, occurred: number, at: number
+}) {
+  const { type, reference, recipient, occurred, at } = event
+  // Read the accepted reference and any pending claim in one snapshot. Acceptance
+  // could otherwise land between two reads and lose the callback. Only an exact
+  // reference can record evidence. An address alone can only request a retry.
+  const row = await one(env, `SELECT d.id,d.invoice_id,d.stage,d.status,d.claimed_at,i.customer_id,i.number,e.occurred_at,b.timezone
+    FROM nc_cadence_deliveries d JOIN nc_invoices i ON i.id=d.invoice_id JOIN nc_customers c ON c.id=i.customer_id
+    JOIN nc_business b ON b.singleton=1
+    LEFT JOIN nc_cadence_mail_events e ON e.delivery_id=d.id AND e.event=?
+    WHERE d.mail_provider='resend' AND d.recipient=? AND c.status='active' AND c.erased_at IS NULL
+      AND ((d.status='accepted' AND d.provider_ref=?) OR (d.status='sending' AND d.claimed_at>=?))
+    ORDER BY d.status='accepted' DESC LIMIT 1`, type, recipient, reference, at - MAIL_EVENT_TOLERANCE)
+  if (!row) return null
+  if (row.occurred_at !== null || occurred < row.claimed_at - MAIL_EVENT_TOLERANCE) return eventResponse(204)
+  if (row.status === 'sending') return eventResponse(503)
+
+  const task = type === 'email.bounced' ? newId() : null
+  try {
+    await commit(env, [
+      guard(env, 'cadence_mail_event_recorded', `EXISTS(SELECT 1 FROM nc_cadence_deliveries d
+        JOIN nc_invoices i ON i.id=d.invoice_id JOIN nc_customers c ON c.id=i.customer_id
+        WHERE d.id=? AND d.status='accepted' AND c.status='active' AND c.erased_at IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM nc_cadence_mail_events WHERE delivery_id=? AND event=?)`, row.id, row.id, type),
+      ...(task ? [stmt(env, `INSERT INTO nc_tasks(id,customer_id,invoice_id,title,due_date,status,created_by,created_at)
+        VALUES(?,?,?,?,?,'open','system:cadences',?)`, task, row.customer_id, row.invoice_id,
+        `Check billing contact for bounced reminder on ${row.number}`, today(row.timezone, at), at)] : []),
+      stmt(env, 'INSERT INTO nc_cadence_mail_events(delivery_id,event,occurred_at,task_id) VALUES(?,?,?,?)', row.id, type, occurred, task),
+    ], { actor: 'system:cadences', action: 'cadence.mail.event', subject: row.id,
+      detail: { invoice: row.invoice_id, stage: row.stage, type, occurred, task } })
+  } catch (error) {
+    if (!(error instanceof NectarError) || !['cadence_mail_event_recorded', 'precondition_failed'].includes(error.code)) throw error
+  }
+  return eventResponse(204)
+}
 
 /** The provider signature authenticates the event; the stored provider reference
  * and frozen envelope identify the affected delivery inside this installation. */
@@ -97,20 +135,24 @@ export async function invoiceMailEvent(request: Request, env: Bindings) {
   const column = eventColumns.get(event?.type)
   if (!column) return eventResponse(204)
   const data = event.data, recipients: unknown = data?.to, reference = data?.email_id
-  if (typeof reference !== 'string' || reference.length > 255 || !Array.isArray(recipients) || !recipients.length ||
+  if (typeof reference !== 'string' || !reference.trim() || reference.length > 255 || !Array.isArray(recipients) || !recipients.length ||
       recipients.some(address => typeof address !== 'string')) return eventResponse(400)
   const occurred = Date.parse(event.created_at)
-  if (!Number.isFinite(occurred) || occurred > at + 300_000) return eventResponse(400)
+  if (!Number.isFinite(occurred) || occurred > at + MAIL_EVENT_TOLERANCE) return eventResponse(400)
   const row = await one(env, `SELECT n.*,a.basis_json FROM nc_billing_notices n JOIN nc_billing_notice_authority a ON a.id=n.id
     JOIN nc_customers c ON c.id=n.customer_id WHERE n.mail_provider='resend' AND n.provider_ref=? AND n.kind IN ('invoice_issued','invoice_resend')
     AND c.status='active' AND c.erased_at IS NULL`, reference)
   if (!row) {
+    if (recipients.length === 1 && (event.type === 'email.delivered' || event.type === 'email.bounced')) {
+      const response = await cadenceMailEvent(env, { type: event.type, reference, recipient: recipients[0].toLowerCase(), occurred, at })
+      if (response) return response
+    }
     // A callback can arrive before the provider response is committed.
-    return eventResponse(await one(env, "SELECT 1 FROM nc_billing_notices WHERE mail_provider='resend' AND status='sending' AND claimed_at>=?", at - 300_000) ? 503 : 204)
+    return eventResponse(await one(env, "SELECT 1 FROM nc_billing_notices WHERE mail_provider='resend' AND status='sending' AND claimed_at>=?", at - MAIL_EVENT_TOLERANCE) ? 503 : 204)
   }
   const basis = JSON.parse(row.basis_json), message = row.kind === 'invoice_issued' ? basis : basis.message
   const envelope = [...message.to, ...message.cc, ...message.bcc]
-  if (row[column] !== null || occurred < row.claimed_at - 300_000 || !recipients.every(address => envelope.includes(address.toLowerCase()))) return eventResponse(204)
+  if (row[column] !== null || occurred < row.claimed_at - MAIL_EVENT_TOLERANCE || !recipients.every(address => envelope.includes(address.toLowerCase()))) return eventResponse(204)
   const isBounce = column === 'bounced_at'
   const business = isBounce ? await one(env, 'SELECT timezone FROM nc_business WHERE singleton=1') : null
   try {

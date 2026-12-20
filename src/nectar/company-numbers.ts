@@ -5,43 +5,55 @@
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { b64url } from './mfa-crypto'
+import { cashRefunds } from './processor-reports'
 
-type Fact = { source: string; event: Record<string, unknown> }
+type Fact = { source: string; reservation?: string; event: Record<string, unknown> }
 const BATCH = 30
 
 // A customer's first payment applied to an issued invoice with a positive total, as nectar.billing.summary counts
 // paid starts (imported accounts may have paid before they moved in, so they are left out there and here).
-const starts = `SELECT account,payment,at FROM (SELECT i.customer_id AS account,al.payment_id AS payment,MIN(al.allocated_at) AS at,
-  MAX(c.origin='import') AS imported FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL
-  AND i.total_cents>0 JOIN nc_customers c ON c.id=i.customer_id GROUP BY i.customer_id)
-  WHERE imported=0 AND at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='start:'||payment) ORDER BY at LIMIT ${BATCH}`
-// A payment counts once it is applied to an invoice.
-const payments = `SELECT id,amount,currency,at FROM (SELECT p.id,p.amount_cents AS amount,p.currency,MIN(a.allocated_at) AS at
-  FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id GROUP BY p.id)
-  WHERE at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='payment:'||id) ORDER BY at LIMIT ${BATCH}`
-// Cash returned to the customer, as the financial reports count it: one processor refund once.
-const refunds = `SELECT id,amount,currency,at FROM (
-  SELECT r.id,r.amount_cents AS amount,p.currency,r.completed_at AS at FROM nc_invoice_refunds r JOIN nc_payments p ON p.id=r.payment_id
-  WHERE r.status='completed' AND r.destination='original'
-    AND NOT EXISTS(SELECT 1 FROM nc_prepaid_refunds x WHERE x.status='refunded' AND x.refund_ref=r.refund_ref)
-    AND NOT EXISTS(SELECT 1 FROM nc_invoice_refunds x WHERE x.refund_ref=r.refund_ref AND x.status='completed' AND x.destination='original'
-      AND (x.completed_at<r.completed_at OR (x.completed_at=r.completed_at AND x.id<r.id)))
-  UNION ALL
-  SELECT r.id,r.amount_cents,p.currency,r.claimed_at FROM nc_prepaid_refunds r JOIN nc_payments p ON p.id=r.payment_id WHERE r.status='refunded')
-  WHERE at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='refund:'||id) ORDER BY at LIMIT ${BATCH}`
+const starts = `SELECT account,payment,at FROM (SELECT i.customer_id AS account,al.payment_id AS payment,al.allocated_at AS at,
+  row_number() OVER (PARTITION BY i.customer_id ORDER BY al.allocated_at,al.payment_id) AS position
+  FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL
+  AND i.total_cents>0 JOIN nc_customers c ON c.id=i.customer_id WHERE c.origin<>'import')
+  WHERE position=1 AND at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='start:'||payment)
+  ORDER BY at,payment LIMIT ${BATCH}`
+// First application dates the entire payment. Further allocations, including
+// recovery allocations, do not create another receipt.
+export const appliedPayments = `SELECT p.id,p.amount_cents AS amount,p.currency,MIN(a.allocated_at) AS at
+  FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id GROUP BY p.id`
+const payments = `SELECT id,amount,currency,at FROM (${appliedPayments})
+  WHERE at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='payment:'||id)
+  ORDER BY at,id LIMIT ${BATCH}`
+// A native refund may already be pending at the relay under its 0173 row ID.
+// For a processor-only refund reserve the account/refund identity in the same
+// snapshot as selection. A subsequent native match must retry those same bytes.
+// The pending namespace (status 0) is never an acknowledgement.
+const refunds = `SELECT id,native_id,amount,currency,at FROM (${cashRefunds})
+  WHERE consistent AND (at>?1 OR EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='pending-refund:'||id))
+  AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source IN ('refund:'||id,'refund:'||native_id))
+  ORDER BY at,id LIMIT ${BATCH}`
+const reserveRefunds = `INSERT OR IGNORE INTO nc_company_number_reports(source,http_status,reported_at)
+  SELECT 'pending-refund:'||id,0,?2 FROM (${refunds}) WHERE native_id IS NULL`
+const refundKeys = `SELECT CASE WHEN p.source IS NULL THEN r.native_id ELSE r.id END AS id,
+  p.source AS reservation,r.amount,r.currency FROM (${refunds}) r
+  LEFT JOIN nc_company_number_reports p ON p.source='pending-refund:'||r.id ORDER BY r.at,r.id`
 
 async function key(prefix: string, id: string) {
   return `${prefix}-${b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))))}`
 }
 
 async function facts(env: Bindings, since: number): Promise<Fact[]> {
-  const [started, paid, refunded] = await env.DB.batch([starts, payments, refunds].map(query => env.DB.prepare(query).bind(since)))
+  const [started, paid, , refunded] = await env.DB.batch([
+    env.DB.prepare(starts).bind(since), env.DB.prepare(payments).bind(since),
+    env.DB.prepare(reserveRefunds).bind(since, clockInstant(env)), env.DB.prepare(refundKeys).bind(since),
+  ])
   const list: Fact[] = []
   for (const row of started.results as { account: string; payment: string }[])
     list.push({ source: `start:${row.payment}`, event: { type: 'billing.paid_start', idempotency_key: await key('start', row.account) } })
   for (const [type, prefix, result] of [['billing.payment', 'pay', paid], ['billing.refund', 'refund', refunded]] as const)
-    for (const row of result.results as { id: string; amount: number; currency: string }[])
-      list.push({ source: `${prefix === 'pay' ? 'payment' : 'refund'}:${row.id}`,
+    for (const row of result.results as { id: string; reservation?: string; amount: number; currency: string }[])
+      list.push({ reservation: row.reservation, source: `${prefix === 'pay' ? 'payment' : 'refund'}:${row.id}`,
         event: { type, amount_minor: row.amount, currency: row.currency, idempotency_key: await key(prefix, row.id) } })
   return list
 }
@@ -72,8 +84,11 @@ export async function reportCompanyNumbers(env: Bindings) {
     const done = await settled(response)
     await response.body?.cancel().catch(() => undefined)
     if (!done) break
-    await env.DB.prepare('INSERT OR IGNORE INTO nc_company_number_reports(source,http_status,reported_at) VALUES(?,?,?)')
-      .bind(fact.source, response.status, clockInstant(env)).run()
+    const record = env.DB.prepare('INSERT OR IGNORE INTO nc_company_number_reports(source,http_status,reported_at) VALUES(?,?,?)')
+      .bind(fact.source, response.status, clockInstant(env))
+    if (fact.reservation) {
+      await env.DB.batch([record, env.DB.prepare('DELETE FROM nc_company_number_reports WHERE source=?').bind(fact.reservation)])
+    } else await record.run()
     reported++
   }
   return { reported }

@@ -25,7 +25,7 @@ export function harnessOptions() {
 }
 
 // Pair this disposable installation through the ordinary signed Business doors.
-async function pairedAgent(h, owner) {
+export async function pairedAgent(h, owner) {
   const issuer = 'https://business.example.test', installationId = randomUUID(), kid = randomUUID()
   const { privateKey, publicKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
   const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', publicKey)
@@ -43,10 +43,11 @@ async function pairedAgent(h, owner) {
   const agent = createProtocol({ fetch, origin: h.origin, surface, signer: { issuer, installationId, kid, privateKey },
     person, business, consent: randomUUID(), points: [], agentId: randomUUID(), seq: 0, revision: 0 })
   await agent.adopt(autonomousPolicy())
+  agent.resourceScopes = (await (await h.raw('/.well-known/oauth-protected-resource/mcp')).json()).scopes_supported
   return agent
 }
 
-export async function billingSummaryFlow(h, owner) {
+export async function summaryAgent(h, owner) {
   const agent = await pairedAgent(h, owner)
   await listedDoor(agent)
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
@@ -63,6 +64,11 @@ export async function billingSummaryFlow(h, owner) {
     assert.equal(result.available, result.coverage === 'complete')
     return result
   }
+  return { agent, read }
+}
+
+export async function billingSummaryFlow(h, owner) {
+  const { agent, read } = await summaryAgent(h, owner)
   const args = { metric: 'net_recoveries', ...period }
   const empty = await read(args.metric)
   assert.equal(empty.coverage, 'partial')

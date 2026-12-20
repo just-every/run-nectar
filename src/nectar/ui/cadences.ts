@@ -4,12 +4,13 @@ import { cadenceReport } from '../cadence-actions'
 import type { Row } from '../core'
 import { money, plainMoney } from '../decimal'
 import { disputeHref } from '../invoice-dispute-records'
-import { area, check, details, field, form, h, hidden, page, select, table } from './html'
+import { area, check, details, field, form, h, hidden, page, select, table, when } from './html'
 
 const outcome: Record<string, string> = { awaiting_approval: 'Needs human approval', pending: 'Approved; awaiting send', sending: 'Send claimed; outcome not recorded',
   accepted: 'Provider accepted', suppressed: 'Development send suppressed', failed: 'Send failed or mail not configured', rejected: 'Provider rejected',
-  rate_limited: 'Provider rate limited', uncertain: 'Outcome uncertain', superseded: 'Superseded; no attempt' }
+  rate_limited: 'Provider rate limited', uncertain: 'Outcome uncertain', superseded: 'Superseded' }
 const stageLabel = (stage: number) => stage < 0 ? `${-stage} days before due` : `${stage} days overdue`
+const eventTime = (at: number) => h`<time datetime="${new Date(at).toISOString()}">${when(at, 'UTC')}</time>`
 
 export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
   const report = await cadenceReport(env, actor)
@@ -43,10 +44,14 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
     ${invoice.transfer_terms ? h`<p class="hint">Operator-recorded terms: ${invoice.transfer_terms}</p>` : ''}</section>` : ''
   const deliveries = report.deliveries.map(delivery => h`<section class="card"><h3><a href="/app/cadences?invoice=${delivery.invoice_id}">${delivery.invoice_number} · ${delivery.customer_name}</a></h3>
     <p>${stageLabel(delivery.stage)} · ${outcome[delivery.status] || delivery.status}. Requested ${money(delivery.collectible_cents)}.</p>
-    ${details({ Recipient: delivery.recipient, 'Approved by': delivery.approved_by ?? 'Not approved', 'Approval basis': delivery.approval_mode === 'policy' ? 'Owner-approved policy' : delivery.approval_mode === 'human' ? 'Human approval' : 'Awaiting approval' })}
+    ${delivery.status === 'accepted' && delivery.delivered_at === null && delivery.bounced_at === null ? h`<p>No delivery or bounce reported.</p>` : ''}
+    ${delivery.delivered_at !== null ? h`<p>Delivered ${eventTime(delivery.delivered_at)}</p>` : ''}
+    ${delivery.bounced_at !== null ? h`<p><strong>Bounced</strong> ${eventTime(delivery.bounced_at)} · <a href="/app/receivables#tasks">Review follow-up task (${delivery.bounce_task_status})</a></p>` : ''}
+    ${details({ Recipient: delivery.recipient, 'Approved by': delivery.approved_by ?? 'Not approved', 'Approval basis': delivery.approval_mode === 'policy' ? 'Owner-approved policy' : delivery.approval_mode === 'human' ? 'Human approval' : 'Awaiting approval',
+      Provider: delivery.mail_provider ?? 'Not recorded', 'Provider reference': delivery.provider_ref ?? 'None' })}
     <details><summary>Exact reminder</summary><h4>${delivery.subject}</h4><p class="message">${delivery.body}</p></details>
     ${worker && delivery.status === 'awaiting_approval' ? form('cadence.approve', `/app/cadences?invoice=${delivery.invoice_id}`, h`${hidden('delivery', delivery.id)}${hidden('recipient', delivery.recipient)}${hidden('subject', delivery.subject)}${hidden('body', delivery.body)}`, 'Approve exact reminder') : ''}
-    <p class="hint">Provider acceptance does not confirm mailbox delivery. A claimed or uncertain send is never retried automatically.</p></section>`)
+    </section>`)
   return page('Collections cadences', actor, h`<h1>Collections cadences</h1>
     <p>Reminders for recorded transfer invoices, three days before due and one, seven and fifteen days overdue. The daily job uses the business timezone; after missed days it selects only the latest stage. Promises, disputed amounts and actual recorded payments are checked before every send.</p>
     <section class="card"><h2>Current policy</h2><p>Cadences ${report.policy.enabled ? 'enabled' : 'disabled'}. ${report.policy.require_human ? 'Each reminder needs human approval.' : 'The approved policy authorizes reminders.'}</p>${ruleTable(report.policy.rules)}
@@ -65,5 +70,6 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
     <section class="card"><h2>Dispute history</h2>${table(['Invoice', 'Disputed', 'Reason', 'Outcome'], report.disputes.map(row => [h`<a id="dispute-${row.id}" href="${row.portal_request ? disputeHref(row.invoice_id,row.id) : `/app/invoices/${row.invoice_id}`}">Open invoice</a>`, money(row.amount_cents,row.currency), row.reason,
       row.resolved_at ? row.outcome : (row.portal_request ? disputeReviewer : worker) ? resolve(row,!!row.portal_request) : 'Open']))}</section>
     <section class="card"><h2>Owner escalations</h2>${table(['Invoice', 'Assigned owner', 'Task'], report.escalations.map(row => [h`<a href="/app/invoices/${row.invoice_id}">Open invoice</a>`, row.owner_name, h`<a href="/app/receivables#tasks">${row.task_status}</a>`]))}</section>
-    <h2>Reminder custody</h2>${deliveries.length ? deliveries : h`<section class="card"><p>No cadence reminders reserved.</p></section>`}`, { current: '/app/cadences', url })
+    <h2>Reminder custody</h2><p class="hint">Provider acceptance does not confirm mailbox delivery. A claimed or uncertain send is never retried automatically.</p>
+    ${deliveries.length ? deliveries : h`<section class="card"><p>No cadence reminders reserved.</p></section>`}`, { current: '/app/cadences', url })
 }

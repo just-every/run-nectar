@@ -190,7 +190,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "7a7d28fdd19db51b34ba8968861c015652654d0489ba5db2ec016cf82a41223c",
+      "sha256": "e347e96dbe08ab21b7d0858a98f79676f455c360e72954d7cffca300db0fe0af",
       "executable": false
     },
     "AGENTS.consumer.md": {
@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "167c53a5fe23e1d918ee88b019e309cf10addf4f5b65b0c6b68fc0c619ebe981",
+      "sha256": "7d5d9ee93ce7bbd059fe2f92f9e5736e14b95e542bd68d29f6415590e124888e",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1169,6 +1169,10 @@
       "sha256": "63beb6cdd1448b89b6106ba27a01305a4505d6ec2938e0ab7ae72c79d8013da5",
       "executable": false
     },
+    "migrations/core/0174_cadence_mail_events.sql": {
+      "sha256": "923358ab88bfa6fb72941da4b80da3f7b809140b0a5164958aa3a91d116935bf",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "95bb235abff28ac36979868486caf2cb73bfbe4ab63037f3e301d189bb9398d9",
       "executable": false
@@ -1334,7 +1338,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "2ab634ab6237381503179c6745eb98dc557d0a57b54f0f3c1622df763144c4cc",
+      "sha256": "3bfcd10ed13aa1e49629d69358c41332d880441c34dbbb9a4ed6dcdc1ef4b0d0",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4698,11 +4702,19 @@
       "executable": false
     },
     "src/nectar/agent-door/billing-summary.ts": {
-      "sha256": "cbdaab55b3d6fb17d65060a23f491ac0331d9bafdadb37c664bfe3d70f24e5d0",
+      "sha256": "c873975948588b40805d652ddf202965c07760eaa16869b627ddeb2342d1daeb",
+      "executable": false
+    },
+    "src/nectar/agent-door/customer-billing.ts": {
+      "sha256": "9d8fea3a1a3819e4fe2465405f335a735e8209a073e82e19b30a037c1d218dfa",
       "executable": false
     },
     "src/nectar/agent-door/index.ts": {
-      "sha256": "b202f6c5b9395e8f313e90b33eb3b4be5f24d1d94895dbd1fd9a7bda10202fbf",
+      "sha256": "d3a9e397d8b481a6081c004acf86b7543f10c1c4a2ba479fd74e9f668b1ac7c6",
+      "executable": false
+    },
+    "src/nectar/agent-door/last-charge.ts": {
+      "sha256": "dd6ffe703c7ff5f36dad18290a95da2b18cea5c6c1e68bbbefb3fcd1c8668653",
       "executable": false
     },
     "src/nectar/agent-door/setup-status.ts": {
@@ -4826,7 +4838,7 @@
       "executable": false
     },
     "src/nectar/cadence-actions.ts": {
-      "sha256": "3420b5e0c9ec0735a916fce81ca858ffc9708e9c943040a2934d2fbc1f61bd82",
+      "sha256": "ffe68acfca9349a7174450d72c28f6b6451175fba9e254df7f0e80a27aeabb74",
       "executable": false
     },
     "src/nectar/cadence-basis.ts": {
@@ -4842,7 +4854,7 @@
       "executable": false
     },
     "src/nectar/cadence-mail.ts": {
-      "sha256": "833a736ea88ecbd58940da9fcf8a298275876cccd45a984fbfce8e2359243cff",
+      "sha256": "d1a632002ce72a01c49d589db803d84dfdebeb6e100653765eb03f19b3be78f7",
       "executable": false
     },
     "src/nectar/cadence-policy.ts": {
@@ -4850,7 +4862,7 @@
       "executable": false
     },
     "src/nectar/cadence-reservations.ts": {
-      "sha256": "ab48662d46f8f6bbee83d241e6842498250a8c072462e5d6cf496815d06b312f",
+      "sha256": "5502ac353695188ca358bd6a97595a45f11a35b4a02a28d2c06ae1cb774cbf30",
       "executable": false
     },
     "src/nectar/cadence-scheduler.ts": {
@@ -4910,7 +4922,7 @@
       "executable": false
     },
     "src/nectar/company-numbers.ts": {
-      "sha256": "371abe1037a46eb6ca1dc69bcb877b2bec032444127d14a1b8287e77213e6981",
+      "sha256": "6ca1a581af33cd06fe9d2fa0dcf4c42dba20a457fcd65d70f4c11397c1788091",
       "executable": false
     },
     "src/nectar/contract-terms.ts": {
@@ -5046,7 +5058,7 @@
       "executable": false
     },
     "src/nectar/erasure-records.ts": {
-      "sha256": "c9071fb80f001c8bb9883d25d85da03fcb1f5f564a8bd7289cd7b2a759b96c97",
+      "sha256": "7faf889217f93cf824de241950826264faddcedf097a8f78689e729a608cf0ee",
       "executable": false
     },
     "src/nectar/erasure-requests.ts": {
@@ -5086,7 +5098,7 @@
       "executable": false
     },
     "src/nectar/financial-reports.ts": {
-      "sha256": "f4115fdf0d712360dcf96d13df939b9b97e48145fdbda89c36bd5d40f104ac1a",
+      "sha256": "fe482fedbba49d8beadc8e3a62ad1b0702632c587f6a452e250ca9e8aa86ff9c",
       "executable": false
     },
     "src/nectar/first-run.ts": {
@@ -5182,7 +5194,7 @@
       "executable": false
     },
     "src/nectar/invoice-delivery-http.ts": {
-      "sha256": "bd050b4830d3876dd5f51d9f9508c063e52bc023320d5c8839ace6bfb6245ad8",
+      "sha256": "5771229b8c78774c4d26b29b63b6ea1c74159063ed893d564ba88e60a22354fd",
       "executable": false
     },
     "src/nectar/invoice-delivery.ts": {
@@ -5938,7 +5950,7 @@
       "executable": false
     },
     "src/nectar/processor-reports.ts": {
-      "sha256": "8afe3986e4e3f47d37139e7807db27e20dad9a1ca27f432e932da55c74ac97a8",
+      "sha256": "2b91a83bcbaf9f7d939a10bb662c9d58a3eff1dd0f3ae9e2bfabd4d64cb6dfce",
       "executable": false
     },
     "src/nectar/processor-returns.ts": {
@@ -6302,7 +6314,7 @@
       "executable": false
     },
     "src/nectar/ui/cadences.ts": {
-      "sha256": "ad14cd09d4e2657ee786bda69f1aa0b250f012f53a1619ec89de3e59b6201b10",
+      "sha256": "891cc1ec0ad8523e1c530289f741eab368462d146346b2c5ed7758a0dd3fcd19",
       "executable": false
     },
     "src/nectar/ui/card-expiry-notices.ts": {
@@ -6978,11 +6990,19 @@
       "executable": false
     },
     "tests/nectar/billing-summary.mjs": {
-      "sha256": "6c18c4e4d555e9d2779ff04a903d186bc9d613bd69ac67069c8834c1d8c302ed",
+      "sha256": "9ef03f8f828e779715562781440561fc3ab0ce285f89d3697c5e83b0d414db79",
+      "executable": false
+    },
+    "tests/nectar/cadence-erasure-archive.mjs": {
+      "sha256": "2e0e944c5f2fad578735f53f3bceb3bb11975ca8e43e5ceaa9122d039b052ba4",
+      "executable": false
+    },
+    "tests/nectar/cadences-archive.mjs": {
+      "sha256": "a4a7390d519678003df9093b02ea22eec5562dda6aae822f0e0a73235e52530a",
       "executable": false
     },
     "tests/nectar/cadences.mjs": {
-      "sha256": "4bfaca5bc776ebf2817cd10ecdda6f557cfaf2e6731b17633436bb2bdbb9bc45",
+      "sha256": "aacf44f48bf0f3ae406f41d033bda2b94c12314cc0f850fffef0119d1247378c",
       "executable": false
     },
     "tests/nectar/card-expiry-notices.mjs": {
@@ -7057,6 +7077,10 @@
       "sha256": "8f2bac7ff29c8b5e4fb535f0dd4a5597d39290e569af7c4459e278aa0a345c90",
       "executable": false
     },
+    "tests/nectar/confirmed-collections.mjs": {
+      "sha256": "fc44e4d72709db16ef8045c2bdb8746e91634765151320d1a6b06879f1d95ccd",
+      "executable": false
+    },
     "tests/nectar/contract-setup.mjs": {
       "sha256": "3b032746b403d61aa47d1ca8b8470cc11c062e933cc58f93a1242df8353e5454",
       "executable": false
@@ -7091,6 +7115,10 @@
     },
     "tests/nectar/customer-balance.mjs": {
       "sha256": "eebac712f5ffad381ad48ff00e72e700b997db6b041d31ca76feba1eabbf04c1",
+      "executable": false
+    },
+    "tests/nectar/customer-billing.mjs": {
+      "sha256": "b3228bc8c8a4734a322ff80cd184ef97f63a78d3cefe31801722e6fdda9baddd",
       "executable": false
     },
     "tests/nectar/customer-category.mjs": {
@@ -7278,7 +7306,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "1ee4698041322ab66ee0170564353432767958f9125fc6bd10039c79fece8175",
+      "sha256": "1c7dbec3987d58760db0f2f9002df13c54bd876a3d6876adc646501b84ddbe6d",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {
@@ -7562,7 +7590,7 @@
       "executable": false
     },
     "tests/nectar/prepaid-refunds.mjs": {
-      "sha256": "b16a89bb14b63ccee8c276e7b101d56ce7515a6f51b5339d2e2278bb9e664ee2",
+      "sha256": "c851c47c8133a91651c537e1c775b91bbc0531700aca914d75c0d55dcc50fe6c",
       "executable": false
     },
     "tests/nectar/prepaid-report-parity.mjs": {
@@ -7654,7 +7682,7 @@
       "executable": false
     },
     "tests/nectar/processor-events.mjs": {
-      "sha256": "41acb5288316983a8f64f1d059016c4b956aeb42b13c4dac24ae7044e22d4259",
+      "sha256": "07eabe70c123d0a7009b913ba505b94104e649330adb6defa092989272fa34e4",
       "executable": false
     },
     "tests/nectar/processor-journey.mjs": {
