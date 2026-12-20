@@ -29,6 +29,7 @@ import { prepareCardExpiryNotice, sendCardExpiryNotice } from './card-expiry-not
 import { consumeCardLifecycleEvent } from './card-lifecycle'
 import { preparePortalMethodAction } from './portal-method-actions'
 import { configureSso } from './sso-config'
+import { withdrawCheckoutAttribution } from './checkout-orders'
 import { approvePaymentLink } from './payment-links-approval'
 import { createPaymentLink,deactivatePaymentLink,activatePaymentLink,setPaymentLinkPricing } from './payment-links'
 import { configureRetryPolicy } from './retry-policy'
@@ -318,6 +319,7 @@ export const actions: Record<string, Handler> = {
   'access.end': endAccess,
   'role.define': defineRole,
   'role.update': updateRole,
+  'checkout.withdraw': withdrawCheckoutAttribution,
   'credential.issue': issueKey,
   'credential.revoke': revokeKey,
   'credential.version': pinKeyVersion,

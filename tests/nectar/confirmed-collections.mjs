@@ -60,6 +60,11 @@ async function reconcile(h, owner, attempts, effects) {
   const lastCharge = async customer => {
     const response = await agent.tool('nectar.customer.billing', { customer }, bothReads)
     assert.equal(errorCode(response), null)
+    if (customer === card.customer) {
+      const external = await agent.tool('nectar.customer.billing', { external_id: 'card' }, bothReads)
+      assert.equal(errorCode(external), null)
+      assert.deepEqual(external.result.structuredContent, response.result.structuredContent)
+    }
     return response.result.structuredContent.lastCharge
   }
   const absent = await read(metric, period)

@@ -1,4 +1,5 @@
 import { issuePaymentLinkCancellation } from './payment-links-renewals'
+import { currentActor } from './actor'
 import type { Bindings } from '../auth.server'
 import { NectarError, one, parseJson } from './core'
 import { Input } from './input'
@@ -47,7 +48,7 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
       const complete=row.status==='complete',expired=row.status==='expired',consent=parseJson<Record<string,any>>(row.consent_json,{})
       const receipt=row.payment_id?await one(env,'SELECT r.number,p.amount_cents,p.received_on FROM nc_payment_receipts r JOIN nc_payments p ON p.id=r.payment_id WHERE p.id=? AND p.customer_id=?',row.payment_id,row.customer_id):null
       const action=row.status==='customer_ready'?'continue':['creating_customer','creating_checkout','updating_default'].includes(row.status)?'reconcile':'finish'
-      const response=portalPage(L.t(oneTime?'paymentLink.oneTime.heading':'paymentLink.heading'),h`<header><h1>${L.t(oneTime?'paymentLink.oneTime.heading':'paymentLink.heading')}</h1><p>${link?.name}</p></header><section class="card"><h2>${L.t(complete?(oneTime?'paymentLink.oneTime.complete':'paymentLink.complete'):oneTime&&row.payment_id?'paymentLink.oneTime.recording':expired?'paymentLink.expired':'paymentLink.pending')}</h2>${complete||receipt?h`<dl><dt>${L.t(oneTime?'paymentLink.oneTime.total':'paymentLink.monthlyTotal')}</dt><dd>${L.money(consent.monthlyTotal)}</dd>${receipt?h`<dt>${L.t('paymentLink.receipt')}</dt><dd>${receipt.number}</dd><dt>${L.t('portal.payment')}</dt><dd>${L.money(receipt.amount_cents)} · ${L.day(receipt.received_on)}</dd>`:''}${!oneTime&&consent.termEnd?h`<dt>${L.t('paymentLink.termEnd')}</dt><dd>${L.day(consent.termEnd)}</dd>`:''}${row.trial_end?h`<dt>${L.t('paymentLink.trialEnds')}</dt><dd>${L.day(row.trial_end)}</dd>`:''}</dl>`:''}<p>${L.t(oneTime?'paymentLink.oneTime.noRecurring':'paymentLink.noDebit')}</p>
+      const response=portalPage(L.t(oneTime?'paymentLink.oneTime.heading':'paymentLink.heading'),h`<header><h1>${L.t(oneTime?'paymentLink.oneTime.heading':'paymentLink.heading')}</h1><p>${link?.name}</p></header><section class="card"${complete&&row.order_id?h` data-order-id="${row.order_id}"`:null}><h2>${L.t(complete?(oneTime?'paymentLink.oneTime.complete':'paymentLink.complete'):oneTime&&row.payment_id?'paymentLink.oneTime.recording':expired?'paymentLink.expired':'paymentLink.pending')}</h2>${complete||receipt?h`<dl><dt>${L.t(oneTime?'paymentLink.oneTime.total':'paymentLink.monthlyTotal')}</dt><dd>${L.money(consent.monthlyTotal)}</dd>${receipt?h`<dt>${L.t('paymentLink.receipt')}</dt><dd>${receipt.number}</dd><dt>${L.t('portal.payment')}</dt><dd>${L.money(receipt.amount_cents)} · ${L.day(receipt.received_on)}</dd>`:''}${!oneTime&&consent.termEnd?h`<dt>${L.t('paymentLink.termEnd')}</dt><dd>${L.day(consent.termEnd)}</dd>`:''}${row.trial_end?h`<dt>${L.t('paymentLink.trialEnds')}</dt><dd>${L.day(row.trial_end)}</dd>`:''}</dl>`:''}<p>${L.t(oneTime?'paymentLink.oneTime.noRecurring':'paymentLink.noDebit')}</p>
         ${!complete&&!expired?h`<form method="post" action="/pay-links/attempts/${id}/${action}">${hidden('confirm','true')}<button>${L.t(action==='reconcile'?'paymentLink.reconcile':action==='continue'?'paymentLink.continue':'paymentLink.finish')}</button></form>${row.status==='open'?h`<form method="post" action="/pay-links/attempts/${id}/continue">${hidden('confirm','true')}<button>${L.t('paymentLink.continue')}</button></form>`:''}`:''}
       ${complete&&!oneTime?h`<form method="post" action="/pay-links/attempts/${id}/cancellation">${hidden('confirm','true')}<button>${L.t('paymentLink.manage')}</button></form>`:''}</section>`,{lang:L.tag,style:'/portal/theme.css'})
       return new Response(request.method==='HEAD'?null:response.body,{headers:{...Object.fromEntries(response.headers),...headers}})
@@ -57,7 +58,9 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
     const link=await requireActivePaymentLink(env,match[1])
     if(request.method==='POST') {
       if(!match[2])throw new NectarError('not_found',404)
-      const input=await Input.from(request),created=await beginPaymentLink(env,link,input);language=created.row.language
+      const input=await Input.from(request)
+      const actor=request.headers.has('authorization')?await currentActor(env,request):null
+      const created=await beginPaymentLink(env,link,input,actor);language=created.row.language
       headers['set-cookie']=attemptCookie(created.row.id,created.token,url.protocol==='https:')
       // Cookie custody survives either lost provider response. Only this initial
       // invocation creates the provider customer; recovery is always GET-only.

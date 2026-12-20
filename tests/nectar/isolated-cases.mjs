@@ -37,5 +37,6 @@ export const isolatedJourneys = [
   { file: 'billing-summary', name: 'billingSummaryFlow', load: () => import('./billing-summary.mjs') },
   { file: 'customer-billing', name: 'customerBillingFlow', load: () => import('./customer-billing.mjs') },
   { file: 'company-numbers', name: 'companyNumbersFlow', load: () => import('./company-numbers.mjs') },
+  { file: 'checkout-orders', name: 'checkoutOrdersFlow', load: () => import('./checkout-orders.mjs') },
   { file: 'confirmed-collections', name: 'confirmedCollectionsFlow', load: () => import('./confirmed-collections.mjs') },
 ]

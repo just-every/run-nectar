@@ -81,7 +81,7 @@ export async function recordPaymentLinkCash(env:Bindings,link:Row,row:Row) {
     ...allocationFactStatements(env,actor,row.payment_id,invoice,terms.totalCents,allocation),
     guard(env,'payment_link_evidence_mismatch',"EXISTS(SELECT 1 FROM nc_payment_link_attributions WHERE id=? AND customer_id=? AND payment_id=? AND status='captured')",row.id,row.customer_id,row.payment_id),
     stmt(env,"UPDATE nc_payment_link_attributions SET invoice_id=?,status='complete' WHERE id=?",row.invoice_id,row.id),
-    stmt(env,"UPDATE nc_payment_link_attempts SET status='complete',completed_at=?,revision=? WHERE id=?",clockInstant(env),newId(),row.id),
+    stmt(env,"UPDATE nc_payment_link_attempts SET status='complete',completed_at=?,order_id=?,revision=? WHERE id=?",clockInstant(env),newId(),newId(),row.id),
     guard(env,'payment_link_state_changed','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND reserved_count>0)',link.id),stmt(env,'UPDATE nc_payment_links SET used_count=used_count+1,reserved_count=reserved_count-1 WHERE id=?',link.id)],
     [{actor:`agent:payment-link:${row.id}`,action:'payment.allocate',subject:allocation,detail:{payment:row.payment_id,invoice:invoice.number,amount:terms.totalCents}},
       {actor:`agent:payment-link:${row.id}`,action:'payment_link.complete',subject:row.id,detail:{link:link.id,customer:row.customer_id,invoice:row.invoice_id,payment:row.payment_id,owner:link.created_by,amountCents:terms.totalCents,capturedAt:proof.capturedAt}}])

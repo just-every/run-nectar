@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.13 — 2026-12-20
+
+Before answering a billing question, verify the requester’s account association and disclosure rights outside the message. With an active owner-sponsored Business connection and all four read scopes (`read.customers`, `read.subscriptions`, `read.invoices`, `read.payments`), call `nectar.customer.billing` with either the customer UUID or the exact, case-sensitive native `external_id`. External lookup requires a live-mode subscription or an issued manual invoice. Stop on denial or an unavailable result.
+
+For USD test-mode one-time purchases, a trusted server with a dedicated owner-issued `checkout` credential can record verified, consented attribution, withdraw it and read an order by link and attempt. Match the browser receipt by opaque order ID. Use the original capture time for the purchase and cumulative confirmed refunds. Deduplicate first paid starts by event ID. See [the checkout guide](https://github.com/just-every/run-nectar/blob/v0.1.13/API.md#one-time-checkout-attribution) for the receiver’s responsibilities.
+
+Rehearse on a restored copy. Pause writes and scheduled work, record the serving Worker and bindings, and take a D1 Time Travel bookmark. Apply additive migration `0175_checkout_orders.sql` before switching Workers. Check the scoped billing lookup and a test purchase. Earlier completed orders have no checkout ID.
+
+To roll back, revoke all checkout credentials first. Pause checkout, processor intake and relay retries. Run signed v0.1.12 on the same stores and bindings. Keep 0175, 0174, all migration ledgers, grants, order and payment identities, relay history and pending retry bytes and keys. Portable archives omit operational state. Reconcile pending work before resuming. Keep checkout reporting off until a compatible Worker is back.
+
 ## 0.1.12 — 2026-12-20
 
 Use `nectar.billing.summary` with `confirmed_collections` to see applied payments, cash refunds and net collections by currency. Gross already includes recovered payments. Check coverage before quoting totals. With all four customer billing read scopes and owner sponsorship, `nectar.customer.billing` distinguishes estimates from issued invoices and shows the last verified charge with linked refunds and reversals.

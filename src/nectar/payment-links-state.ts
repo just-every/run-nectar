@@ -4,6 +4,7 @@ import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
 import { customerText, languageInput } from './locale'
 import { activeLinkGuard, currentLinkTerms, linkOwnerGuard, linkTermsGuards, paymentLinkCheckoutDates, type LinkTerms } from './payment-links'
+import { checkoutAttribution, checkoutGuard } from './checkout-orders'
 import type { Input } from './input'
 
 export async function paymentLinkOffer(env: Bindings, link: Row, language: string) {
@@ -42,17 +43,18 @@ export function attemptGuard(env: Bindings, row: Row) {
     AND (a.customer_id IS NULL OR (c.erased_at IS NULL AND c.status='active'))
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(a.id,a.customer_id,a.subscription_id)))`,row.id,row.revision,row.status,row.token_hash,clockInstant(env))
 }
-export async function beginPaymentLink(env: Bindings, link: Row, input: Input) {
-  input.only(['name','billing_email','address','language','offer_hash','attempt_token','confirm','make_default',...JOIN_SOURCE_FIELDS])
+export async function beginPaymentLink(env: Bindings, link: Row, input: Input, actor: Actor|null) {
+  input.only(['name','billing_email','address','language','offer_hash','attempt_token','confirm','make_default','attribution',...JOIN_SOURCE_FIELDS])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
   const offer=await paymentLinkOffer(env,link,input.text('language',{max:35,optional:true}))
   insist(input.text('offer_hash',{max:100})===offer.hash,'payment_link_terms_changed',409)
   const name=input.text('name',{max:160}),email=input.text('billing_email',{max:200}).toLowerCase(),address=input.text('address',{max:400})
   insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_billing_email')
   const token=input.text('attempt_token',{max:64});insist(/^[a-f0-9]{64}$/.test(token),'payment_link_return_required',401)
+  const attribution=checkoutAttribution(actor,input,offer.terms.kind==='one_time')
   const tokenHash=await sha256Hex(token),existing=await one(env,'SELECT * FROM nc_payment_link_attempts WHERE token_hash=?',tokenHash)
   if(existing) {
-    insist(existing.link_id===link.id&&existing.name===name&&existing.billing_email===email&&existing.address===address
+    insist(existing.checkout_attribution_json===attribution&&existing.link_id===link.id&&existing.name===name&&existing.billing_email===email&&existing.address===address
       &&existing.language===offer.language&&!!existing.default_choice===input.flag('make_default')&&existing.expires_at>clockInstant(env)
       && (!existing.customer_id||!!await one(env,"SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL AND status='active'",existing.customer_id)),'payment_link_state_changed',409)
     return {row:existing,token,replayed:true}
@@ -62,13 +64,13 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input) {
   const id=newId(),at=clockInstant(env),source=joinSource(input)
   const choice=input.flag('make_default'),consent={...offer.wording,defaultChoice:choice,acceptedAt:at},hash=await fingerprint(consent)
   insist(offer.terms.kind!=='one_time'||!choice,'payment_link_default_not_offered')
-  await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),...linkTermsGuards(env,offer.terms),
+  await commit(env,[...(attribution&&actor?[checkoutGuard(env,actor)]:[]),activeLinkGuard(env,link),linkOwnerGuard(env,link),...linkTermsGuards(env,offer.terms),
     guard(env,'payment_link_exhausted','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND (max_uses IS NULL OR used_count+reserved_count<max_uses))',link.id),
     guard(env,'payment_link_existing_customer','NOT EXISTS(SELECT 1 FROM nc_customers WHERE lower(billing_email)=?)',email),
     stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count+1 WHERE id=?',link.id),
-    stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id,join_source_json)
-      VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null,source&&canonical(source))],
-    {actor:'customer:payment-link',action:'payment_link.claim',subject:id,detail:{link:link.id,basis:link.basis_hash,consentHash:hash,defaultChoice:choice,noDebit:true}})
+    stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id,join_source_json,checkout_attribution_json)
+      VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null,source&&canonical(source),attribution)],
+    {actor:'customer:payment-link',action:'payment_link.claim',subject:id,detail:{link:link.id,basis:link.basis_hash,consentHash:hash,defaultChoice:choice,noDebit:true,...(attribution?{attestedBy:actor?.id}:{})}})
   return {row:(await one(env,'SELECT * FROM nc_payment_link_attempts WHERE id=?',id))!,token,replayed:false}
 }
 export async function changePaymentLinkAttempt(env: Bindings, link: Row, row: Row, updates: Row, action: string, terms?: LinkTerms) {
@@ -78,7 +80,7 @@ export async function changePaymentLinkAttempt(env: Bindings, link: Row, row: Ro
     {actor:'customer:payment-link',action:`payment_link.${action}`,subject:row.id,detail:{link:link.id,status:updates.status??row.status}})
   return (await one(env,'SELECT * FROM nc_payment_link_attempts WHERE id=?',row.id))!
 }
-export const paymentLinkAttemptView=(row:Row)=>({id:row.id,status:row.status,language:row.language,customer:row.customer_id??null,subscription:row.subscription_id??null,invoice:row.invoice_id??null,payment:row.payment_id??null,defaultChoice:!!row.default_choice,method:row.method_json?parseJson(row.method_json,null):null,debitAuthority:false})
+export const paymentLinkAttemptView=(row:Row)=>({id:row.id,...(row.status==='complete'&&row.order_id?{orderId:row.order_id}:{}),status:row.status,language:row.language,customer:row.customer_id??null,subscription:row.subscription_id??null,invoice:row.invoice_id??null,payment:row.payment_id??null,defaultChoice:!!row.default_choice,method:row.method_json?parseJson(row.method_json,null):null,debitAuthority:false})
 
 /** Family-scoped closed projection; customer and child record callers compose this. */
 export async function customerPaymentLinks(env: Bindings, actor: Actor, customer: string) {

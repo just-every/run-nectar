@@ -15,7 +15,7 @@ export type RecordFamily = typeof RECORD_FAMILIES[number]
 
 export const CAPABILITIES = ['read', 'records', 'usage', 'approve', 'receivables', 'export', 'propose', 'settings',
   'read.customers', 'read.catalog', 'read.subscriptions', 'read.invoices', 'read.payments', 'read.reports',
-  'notes', 'draft', 'credits.limited', 'credentials', 'orbit.intake'] as const
+  'notes', 'draft', 'credits.limited', 'credentials', 'orbit.intake', 'checkout.source'] as const
 export type Capability = typeof CAPABILITIES[number]
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -33,7 +33,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_NAMES: Record<Role, string> = { owner: 'Owner', finance: 'Finance', accountant: 'Accountant', collections: 'Collections', sales: 'Sales', support: 'Support', developer: 'Developer', custom: 'Custom' }
 
 export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
-  owner: CAPABILITIES.filter(capability => capability !== 'orbit.intake'),
+  owner: CAPABILITIES.filter(capability => capability !== 'orbit.intake' && capability !== 'checkout.source'),
   finance: ['read', 'records', 'usage', 'approve', 'receivables', 'export', 'propose'],
   accountant: ['read', 'export'],
   collections: ['read.customers', 'read.invoices', 'read.payments', 'receivables', 'notes'],
@@ -53,7 +53,7 @@ export function memberCapabilities(role: Role, custom: string | null | undefined
 }
 
 /** Credential scopes grant only their named read or intake capabilities. */
-export const SCOPES = { prepare: ['read', 'propose'], usage: ['usage'], orbit: ['orbit.intake'] } as const satisfies Record<string, Capability[]>
+export const SCOPES = { prepare: ['read', 'propose'], usage: ['usage'], orbit: ['orbit.intake'], checkout: ['checkout.source'] } as const satisfies Record<string, Capability[]>
 export type Scope = keyof typeof SCOPES
 
 export interface Actor {

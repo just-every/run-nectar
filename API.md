@@ -10,6 +10,7 @@ role or credential scope itself.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
   - `prepare`: general billing reads, `answer.read`, `answer.propose` and `proposal.create`.
   - `usage`: `usage.submit` and `usage.control` only.
+  - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
   - `orbit`: `orbit.deal.receive` only. The owner issues this scope on its own.
 
   A credential never approves, finalises, issues a credit, edits a record or manages access; those calls answer `403`. A revoked key answers `401`.
@@ -969,6 +970,108 @@ owner credential in browser code. A subscription payment link collects a card
 in provider setup mode; a one-time payment link uses the existing test-payment
 flow. Portal issuance requires the existing fresh owner session and approved
 host, and returns a short-lived private capability that must not be logged.
+
+### One-time checkout attribution
+
+Use a trusted signup receiver on the checkout origin, for example behind a
+same-origin proxy. The owner issues a dedicated application credential with
+`POST /api/nectar/credential.issue` and
+`{"name":"Checkout receiver","scopes":["checkout"]}` after the usual factor
+check. Keep it server-side. This scope can attest to or withdraw attribution
+and read a known link and attempt pair in this installation. It cannot list
+orders, record payments, ingest processor events or execute refunds.
+
+1. On the original CTA request, before rewriting its URL, the receiver verifies
+   the handoff (for example with Trowel `readHandoff` v1 or v2) against the
+   expected destination. Strip the raw reference before redirecting, logging,
+   tracing or persisting anything. Bind the verified result to the same signup
+   in server custody. Require current consent. Discard browser assertions and
+   keep editable UTM labels separate. If verification, binding or consent is
+   missing or uncertain, omit `attribution`. Never put contact data in these IDs.
+2. Fetch `GET /pay-links/LINK` with `Accept: application/json` on the server.
+   Keep the returned `attemptToken` private and present the offer to the buyer.
+   After confirmation send `POST /pay-links/LINK/start` with JSON, the Nectar
+   origin in `Origin` and the checkout bearer in `Authorization`. Construct the
+   body from an allowlist. Only the receiver supplies the last field.
+
+   ```js
+   const body = {
+     name, billing_email, address, confirm: true, language: offer.language,
+     offer_hash: offer.offerHash, attempt_token: offer.attemptToken,
+     ...(verified && consent ? { attribution: {
+       consent: true, releaseId: verified.releaseId,
+       ...(verified.clickId !== undefined ? { clickId: verified.clickId } : {})
+     } } : {})
+   }
+   ```
+
+   IDs use 1–128 ASCII letters, digits, underscores or hyphens. A release alone
+   is valid. Invalid attribution is rejected before checkout. For retries use
+   the same token and body. A changed handoff cannot replace a claimed one.
+   Persist the returned `id` as ATTEMPT with LINK in the server's checkout job.
+   Forward the attempt-scoped `Set-Cookie` to that browser unchanged and send
+   it to the returned `url`. Never expose the bearer. If the provider response
+   was lost, use the existing reconciliation form on `returnPath`.
+3. On return, the browser posts `{"confirm":true}` to
+   `/pay-links/attempts/ATTEMPT/finish` with its cookie. A successful JSON
+   response and `GET /pay-links/attempts/ATTEMPT` with JSON accept both give
+   `status: "complete"` and `orderId`. HTML exposes `[data-order-id]`. Use only
+   this opaque ID for browser purchase correlation. It grants no access.
+4. The server reads the saved pair with its checkout bearer. Re-read after
+   verified refund intake through `POST /api/nectar/stripe/payment-events`.
+   The following example produces inputs for the site's signing adapter.
+   The receiver supplies the configured site time zone and its own signer.
+
+```js
+async function readOrder(origin, authorization, link, attempt) {
+  const path = '/api/nectar/checkout-orders/' + encodeURIComponent(link) + '/' + encodeURIComponent(attempt)
+  const response = await fetch(new URL(path, origin), {
+    headers: { authorization }, redirect: 'error', cache: 'no-store'
+  })
+  if (!response.ok) throw new Error('Checkout unavailable')
+  return response.json()
+}
+
+const order = await readOrder(origin, authorization, link, attempt)
+const { orderId, currency, amountMinor, purchasedAt } = order
+const orderDay = new Intl.DateTimeFormat('sv-SE', { timeZone: siteTimeZone }).format(new Date(purchasedAt))
+const original = { orderId, currency, orderDay }
+const purchase = await signPurchase({ ...original, amountMinor })
+
+// After each confirmed return, use the saved purchase identity and local day.
+const next = await readOrder(origin, authorization, link, attempt)
+if (next.orderId !== orderId || next.currency !== currency ||
+    next.purchasedAt !== purchasedAt || next.amountMinor !== amountMinor) throw new Error('Order changed')
+if (next.refundedMinor > lastSignedTotal) {
+  const update = await signRefund({ ...original, refundedMinor: next.refundedMinor })
+}
+```
+
+Use the destination's documented signing format and a private server signer.
+Persist the original day once, even if site settings change. Serialize updates per
+order, retry the same signed bytes until acknowledged, and persist the last
+acknowledged total. For a USD 7500 purchase captured at
+`2026-10-22T06:59:15.000Z`, Los Angeles uses `2026-10-21` for the purchase and
+both cumulative refund values, 2000 then 3000. Fees and balance credits never
+enter the total. The source reflects recorded, reconciled facts. A pending or
+failed refund adds nothing. A success missing its debit, conflicting totals or
+an over-refund can return 409. Pause signing on any error.
+
+`paidStart` is null unless this is the first payment applied to a positive
+issued invoice. Deduplicate by `paidStart.eventId` and use
+`paidStart.occurredAt` (UTC allocation time). The event can fall on a later
+local day than capture. Use only the current non-null `attribution`
+(`releaseId` and optional `clickId`) while consent still holds. Stop attributed
+delivery immediately on withdrawal and call `POST /api/nectar/checkout.withdraw`
+with the checkout bearer and `{"link":"LINK","attempt":"ATTEMPT"}`. Purge
+receiver copies too. Withdrawal clears the IDs without changing cash.
+
+Migration 0175 stores the order ID at completion and keeps attribution on the
+exact D1 attempt. Server reads survive restarts and browser cookie expiry.
+Incomplete checkouts, setup and trials, pre-migration completions and erased
+orders return 404. Erasure removes the attempt. Portable archives exclude
+attempts, so restored financial history cannot be used to resume attribution.
+This is the existing USD test-mode checkout. Nectar makes no analytics delivery.
 
 ### Embeddable pricing table
 
