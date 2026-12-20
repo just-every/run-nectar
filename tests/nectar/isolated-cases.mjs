@@ -45,4 +45,7 @@ export const isolatedJourneys = [
   { file: 'reminder-delivery', name: 'reminderDeliveryFlow', load: () => import('./reminder-delivery.mjs') },
   { file: 'reminder-due', name: 'reminderDueFlow', load: () => import('./reminder-due.mjs') },
   { file: 'reminder-recovery', name: 'reminderRecoveryFlow', load: () => import('./reminder-recovery.mjs') },
+  { file: 'reminder-due-budget', name: 'reminderPairsFlow', load: () => import('./reminder-due-budget.mjs') },
+  { file: 'reminder-due-budget', name: 'reminderSinglesFlow', load: () => import('./reminder-due-budget.mjs') },
+  { file: 'reminder-due-budget', name: 'reminderFiveFlow', load: () => import('./reminder-due-budget.mjs') },
 ]

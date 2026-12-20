@@ -10,7 +10,7 @@ import { collectionPlan } from '../proposals'
 import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
 import { billingWindow, confirmedCollections, windowInputs } from './billing-summary'
-import { dueReminders, pageSize, MAX_PAGE, type DuePage } from './reminder-due'
+import { reminderDue, pageSize, MAX_PAGE } from './reminder-due'
 import { figures, outcomes, reminderRecovery } from './reminder-recovery'
 
 const closed = (properties: Record<string, JsonSchema>) => ({
@@ -29,12 +29,11 @@ const projection = (fields: Record<string, JsonSchema>) => ({
 // native record families too. Never borrow an owner session or write power.
 function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
   'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
-  read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>,
-  measure: (args: Args) => number = () => 1) {
+  read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
   const kind = scope.slice('read.'.length)
   return defineTool({
     ...tool, scope, readOnly: true, classes: ['sensitive'],
-    classify: args => [{ class: 'sensitive', facts: { kind, measure: measure(args as Args) } }],
+    classify: () => [{ class: 'sensitive', facts: { kind, measure: 1 } }],
     async run(args, ctx) {
       const { agent } = ctx
       const capabilities = await requireBillingRead(env, ctx, scope)
@@ -80,7 +79,8 @@ export function bookReads(env: Bindings) {
       return { available: true, currency: customer.currency, invoices }
     }),
 
-    bookRead<DuePage>(env, 'read.reminder_due', {
+    defineTool({
+      ...reminderDue(env),
       name: 'nectar.reminder.due', title: 'Find overdue invoices for review', clauses: ['NEC-12', 'AR-001', 'AGENT-003'],
       description: 'Page through active USD accounts by overdue invoice, oldest first. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {
@@ -99,7 +99,7 @@ export function bookReads(env: Bindings) {
           promisedThrough: { type: ['string', 'null'], format: 'date' },
         })), maxItems: MAX_PAGE },
       }),
-    }, (args, _actor, ctx) => dueReminders(env, args, ctx), pageSize),
+    }),
 
     bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.22 — 2026-12-20
+
+Nectar now counts the overdue invoices on each `nectar.reminder.due` page toward the signed daily allowance. Five invoices fit in pages of two, two and one or in one page of five. An empty page costs zero. A fresh request for the same invoices counts again.
+
+Use `read.reminder_due` for discovery. Discard stale cursors. Changed pages and approvals from earlier versions require a fresh decision. Discovery gives no permission to contact anyone, retry or move money. Recovery still requires `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` on one consent.
+
+Rehearse on a copy. Pause agents, billing, events and transfers. Save the Worker, bindings, D1 bookmark and object storage. Upgrade from signed v0.1.21 on the same stores with 0180 already applied. No migration is needed. Close outstanding approvals and check current policy and sponsor access.
+
+To undo, pause again, revoke affected consents, withdraw affected links and close open approvals. Verify access is denied. Restore the signed v0.1.21 Worker and bindings on the same stores. Keep 0180, Orbit keys and drafts, decisions, revocations, erasures, audit history, reporting epoch, frozen transfers and receipts. Honor Stop. The previous Worker charges the requested page size again. Check permissions, balances and queues before resuming. Do not rewind data, replay events or retry transfers by hand.
+
 ## 0.1.21 — 2026-12-20
 
 Use `nectar.reminder.recovery` to compare reminder attempts with later payment applications on issued USD invoices for active accounts. The read needs all three grants on one consent, including for an owner sponsor. Request `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail`.

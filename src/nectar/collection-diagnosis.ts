@@ -6,7 +6,7 @@ import { bindingValidPaymentMethods } from './customer-payment-methods'
 import { memberCapabilities } from './actor'
 import { apRejection } from './ap-rejections'
 
-const MAX_OBSERVATION_AGE = 15 * 60 * 1000
+export const MAX_OBSERVATION_AGE = 15 * 60 * 1000
 const definitive = 'requires-payment-method-with-error-and-no-succeeded-charge'
 
 /** Fail closed: a card's date alone, a provider error string, and uncertain
