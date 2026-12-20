@@ -3,6 +3,7 @@ import { createBusinessSettings } from '../../modules/business-settings/index.ts
 import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } from '../../modules/agent-door/index.ts'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
 import { setupStatus } from './setup-status.ts'
+import { bookReads } from './book-reads.ts'
 import { billingSummary } from './billing-summary.ts'
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
@@ -29,13 +30,15 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
     person?.active && person.role === 'owner'
       && !await env.DB.prepare('SELECT 1 FROM nc_scim_users WHERE operator_id=?').bind(person.id).first() ? person : null
   const billing = customerBilling(env)
-  let discoverBilling = false
+  const tools = [setupStatus, billingSummary, billing, ...bookReads(env)]
+  let granted: string[] = []
   const response = await createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus, billingSummary, billing],
+    instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    capabilities: CORE_CAPABILITIES, tools,
     async currentScopes({ person, scopes }) {
-      discoverBilling = !!billingReader(person, scopes)
-      return discoverBilling ? scopes : scopes.filter(scope => scope !== billing.scope)
+      granted = billingReader(person, scopes) ? scopes : scopes.filter(scope => scope !== billing.scope)
+      return granted
     },
     notTools: [{ clauses: ['NEC-15'], reason: 'screen' }],
     people: {
@@ -52,7 +55,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
     metadata.scopes_supported = [...new Set([...metadata.scopes_supported, ...billingScopes])].sort()
     return Response.json(metadata, response)
   }
-  if (pathname !== '/mcp' || !response || discoverBilling) return response
+  if (pathname !== '/mcp' || !response) return response
   const challenge = response.headers.get('www-authenticate')
   if (response.status === 403 && challenge?.includes(`scope="${billing.scope}"`)) {
     response.headers.set('www-authenticate', challenge.replace(`scope="${billing.scope}"`, `scope="${billingScopes.join(' ')}"`))
@@ -60,7 +63,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   if (response.status === 200) {
     const rpc = await response.clone().json<{ result?: { tools?: { name: string }[] } }>()
     if (rpc.result?.tools) {
-      rpc.result.tools = rpc.result.tools.filter(tool => tool.name !== billing.name)
+      rpc.result.tools = rpc.result.tools.filter(listed => tools.some(tool => tool.name === listed.name && granted.includes(tool.scope)))
       return Response.json(rpc, response)
     }
   }

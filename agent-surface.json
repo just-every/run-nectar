@@ -46,6 +46,64 @@
       "clauses": [
         "CUS-001"
       ]
+    },
+    {
+      "name": "nectar.invoice.preview",
+      "scope": "read.invoice_preview",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "USE-006",
+        "NEC-09"
+      ]
+    },
+    {
+      "name": "nectar.reminder.plan",
+      "scope": "read.reminder_plan",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-12",
+        "AGENT-003"
+      ]
+    },
+    {
+      "name": "nectar.refund.status",
+      "scope": "read.refund_status",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "INV-005"
+      ]
+    },
+    {
+      "name": "nectar.collections.detail",
+      "scope": "read.collection_detail",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "RPT-002",
+        "PAY-004"
+      ]
+    },
+    {
+      "name": "nectar.revenue.month",
+      "scope": "read.revenue_month",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "REV-001"
+      ]
     }
   ],
   "notTools": [
@@ -121,6 +179,89 @@
         {
           "class": "standard",
           "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "invoice-preview",
+      "tool": "nectar.invoice.preview",
+      "args": {
+        "subscription": "00000000-0000-4000-8000-000000000001",
+        "period": "2026-09"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "invoice_preview",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "reminder-plan",
+      "tool": "nectar.reminder.plan",
+      "args": {
+        "customer": "00000000-0000-4000-8000-000000000001"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "reminder_plan",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "refund-status",
+      "tool": "nectar.refund.status",
+      "args": {
+        "invoice": "00000000-0000-4000-8000-000000000001"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "refund_status",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "collection-detail",
+      "tool": "nectar.collections.detail",
+      "args": {
+        "from": "2026-11-22T00:00:00Z",
+        "to": "2026-11-24T00:00:00Z",
+        "asOf": "2026-11-24T00:00:00Z"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "collection_detail",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "revenue-month",
+      "tool": "nectar.revenue.month",
+      "args": {
+        "period": "2026-09"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "revenue_month",
             "measure": 1
           }
         }

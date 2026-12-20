@@ -64,11 +64,15 @@ for company answers. Use `company.name`, `company.timeZone`, a supported
 Keep customer and financial data in the installation. Setup writes approved
 company details to source, so restrict access to an adapted company's checkout.
 
-Use the native owner/operator session in every private server handler. Check
+Use the native owner/operator session for staff handlers. A signed Business
+agent uses the paired door, its own grant and current company policy. Check
 role and individual read capabilities at the data boundary. Keep customer
 portal sessions and agent grants scoped to their installation and subject.
 Pair as the owner and keep the MCP scope and tool names in `agent-surface.json`
-aligned with the runtime. Use [Backup and restore](docs/backup-and-restore.md)
+aligned with the runtime. See [delegated billing reads](docs/agents-and-access.md#delegate-billing-reads)
+for the separate permissions. Use the native preview, planning and report
+services. A read never authorizes a bill, contact, checkout or money movement.
+Use [Backup and restore](docs/backup-and-restore.md)
 before upgrades and preserve all applied migrations under `migrations/core`.
 
 Lander-Regenerate: node scripts/contract-docs.mjs write

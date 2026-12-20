@@ -39,4 +39,6 @@ export const isolatedJourneys = [
   { file: 'company-numbers', name: 'companyNumbersFlow', load: () => import('./company-numbers.mjs') },
   { file: 'checkout-orders', name: 'checkoutOrdersFlow', load: () => import('./checkout-orders.mjs') },
   { file: 'confirmed-collections', name: 'confirmedCollectionsFlow', load: () => import('./confirmed-collections.mjs') },
+  { file: 'book-reads', name: 'bookPlanningFlow', load: () => import('./book-reads.mjs') },
+  { file: 'book-reads', name: 'bookReconciliationFlow', load: () => import('./book-reads.mjs') },
 ]

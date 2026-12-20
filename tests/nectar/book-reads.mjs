@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict'
+import { accessToken, autonomousPolicy, heldPolicy } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
+import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { summaryAgent } from './billing-summary.mjs'
+import { harnessOptions as collectionOptions, withReceiver } from './confirmed-collections.mjs'
+import { deliverProcessorEvent } from './processor-events.mjs'
+import { prepaidRefundEdge } from './prepaid-refunds.mjs'
+
+export const businessTimezone = 'UTC'
+const from = '2026-11-22T00:00:00Z', to = '2026-11-24T00:00:00Z'
+const window = { from, to, asOf: to }
+const detail = 'nectar.collections.detail'
+let edge, event
+export function harnessOptions() {
+  edge = prepaidRefundEdge()
+  event = null
+  return { ...collectionOptions(), localTime: '2026-11-21T00:00:00Z',
+    stripeFetch: request => new URL(request.url).pathname === '/v1/events/' + event?.id
+      ? Response.json(event) : edge.fetch(request) }
+}
+
+async function reader(h, owner) {
+  const { agent, read } = await summaryAgent(h, owner)
+  const signed = async (name, args, options = {}) => {
+    const scope = agent.listed.get(name)._meta['com.runeditrun/scope']
+    return agent.tool(name, args, { token: await accessToken(agent, { scope }), ...options })
+  }
+  const book = async (name, args, options) => {
+    const answer = await signed(name, args, options)
+    assert.equal(errorCode(answer), null, name + ' ' + errorCode(answer))
+    const result = answer.result.structuredContent
+    assert.deepEqual(schemaErrors(agent.listed.get(name).outputSchema, result), [])
+    assert.doesNotMatch(JSON.stringify(result), /@|synthetic|stripe|recipient|example\.test/i)
+    return result
+  }
+  const old = { token: await accessToken(agent, { scope: 'setup:read read.reports read.customers read.subscriptions read.invoices read.payments' }) }
+  const listed = (await agent.mcp('tools/list', {}, old)).result.tools
+  assert.deepEqual(listed.map(t => t.name), ['nectar.billing.summary', 'nectar.customer.billing', 'nectar.setup.status'])
+  for (const step of agent.surface.journey.filter(step => step.expect[0].class === 'sensitive')) {
+    assert.equal((await agent.tool(step.tool, step.args, old)).status, 403)
+  }
+  return { agent, read, signed, book }
+}
+
+export async function bookPlanningFlow(h, owner) {
+  const { agent, signed, book } = await reader(h, owner)
+  const api = (name, args) => h.api(name, owner, args)
+  const { id: customer } = await api('customer.create', { external_id: 'plan', name: 'Synthetic', billing_email: 'plan@example.test' })
+  const { id: product } = await api('product.create', { code: 'plan', name: 'Synthetic service' })
+  const { id: price } = await api('price.create', { product, kind: 'flat', unit_amount: '30.00', taxable: false })
+  const period = '2026-09'
+  const { id: subscription } = await api('subscription.create', { customer, start_date: period + '-01', anchor_day: 1, price: [price] })
+  const before = await api('runs'), mails = h.mails.length
+  const preview = () => book('nectar.invoice.preview', { subscription, period })
+  const quote = (await preview()).invoices[0]
+  assert.deepEqual([quote.state, quote.totalCents], ['preview', 3000])
+  assert.deepEqual(await api('runs'), before)
+  const run = await api('billrun.prepare', { period })
+  const invoice = (await api('runs/' + run.id)).invoices[0].id
+  await api('invoice.approve', { invoice, acknowledge: true })
+  await api('invoice.finalise', { invoice, issue_date: '2026-10-01' })
+  assert.deepEqual((await preview()).invoices[0], { ...quote, state: 'issued' })
+  const revenue = await book('nectar.revenue.month', { period })
+  assert.deepEqual([revenue.openingCents, revenue.netBillingsCents, revenue.recognizedCents, revenue.closingCents], [0, 0, 3000, -3000])
+  assert.equal(revenue.closingCents, (await api('revenue?period=' + period)).closingCents)
+  const plan = 'nectar.reminder.plan'
+  assert.equal((await signed(plan, { customer }, { token: null })).status, 401)
+  assert.equal(errorCode(await agent.tool('nectar.invoice.approve', { invoice })), 'tool_not_found')
+  const bearer = await accessToken(agent)
+  await h.api('checkout-orders/' + subscription + '/' + invoice, { bearer }, undefined, 401)
+  await h.api('invoice.refund.execute', { bearer }, { invoice, confirm: true }, 401)
+  const proposed = await book(plan, { customer })
+  assert.deepEqual(proposed.overdue, [{ dueDate: '2026-10-31', daysOverdue: 21, balanceCents: 3000, cause: 'unknown' }])
+  await agent.adopt(heldPolicy())
+  const pending = await signed(plan, { customer, approve: true })
+  assert.equal(pending.result.resultType, 'input_required')
+  assert.equal(pending.result.structuredContent, undefined)
+  assert.equal((await agent.decideApproval(pending)).body.approval.state, 'executed')
+  const resume = () => book(plan, { customer }, { requestState: pending.result.requestState })
+  assert.deepEqual(await resume(), proposed)
+  await api('cadence.promise', { invoice, pay_date: '2026-11-30', note: 'Synthetic promise' })
+  assert.deepEqual(await resume(), { available: false }, 'approved read rechecks current holds')
+  await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'restricted', class: '*', do: 'blocked' }] })
+  await h.restart()
+  const blocked = await signed(plan, { customer }, { requestState: pending.result.requestState })
+  assert.equal(errorCode(blocked), 'policy_blocked')
+  assert.equal(blocked.result.structuredContent, undefined)
+  assert.equal(h.mails.length, mails)
+  assert.deepEqual(await api('notices'), [])
+}
+
+export async function bookReconciliationFlow(h, owner) {
+  const { agent, read, signed, book } = await reader(h, owner)
+  const api = (name, args) => h.api(name, owner, args)
+  const tick = async () => {
+    const time = Date.parse(h.vars.NECTAR_LOCAL_TIME)
+    assert.equal((await h.raw('/cdn-cgi/local/scheduled?time=' + time + '&cron=' + encodeURIComponent('* * * * *'))).status, 200)
+  }
+  await withReceiver(async relay => {
+    const base = process.env.NECTAR_BASE_SERVER
+    if (base) await h.restart(undefined, base)
+    await h.setBindings({ MAIL_PROVIDER: 'rer', MAIL_RELAY_URL: 'https://relay.example.test/api/managed-mail/send' })
+    await tick()
+    const date = '2026-11-21'
+    const { id: customer } = await api('customer.create', { external_id: 'cash', name: 'Synthetic', billing_email: 'cash@example.test' })
+    const { charge } = await api('charge.add', { customer, amount: '30', description: 'Synthetic service', effective_date: date, taxable: false })
+    const { id: invoice } = await api('invoice.manual', { customer, charges: [charge], service_date: date })
+    await api('invoice.approve', { invoice, acknowledge: true })
+    await api('invoice.finalise', { invoice, issue_date: date })
+    await api('collection.customer.bind', { customer, account_ref: edge.native.accounts.get(1), stripe_customer_ref: 'synthetic-nectar-native-customer-1', confirm: true })
+    await h.advanceClock(from)
+    edge.at(from)
+    const collection = await api('collection.prepare', { invoice })
+    await api('collection.confirm', collection.instructions.confirm)
+    const params = { invoice, amount: '10', destination: 'original' }
+    const { basis } = await api('invoice.refund.preview', params)
+    edge.loseNext()
+    const claim = await api('invoice.refund.execute', { ...params, basis, reason: 'Synthetic return', confirm: true })
+    assert.equal(claim.status, 'uncertain')
+    if (base) assert.equal(errorCode(await signed(detail, window)), 'tool_not_found')
+    await h.restart(undefined, 'dist/server')
+    const status = () => book('nectar.refund.status', { invoice })
+    assert.equal((await status()).requests[0].status, 'uncertain')
+    // Processor evidence arrives first, a day after the native refund.
+    const refund = [...edge.refunds.values()][0].value
+    const debit = '2026-11-23T00:00:00Z'
+    edge.debitAt(refund, debit)
+    const transaction = refund.balance_transaction
+    // The Worker verifies the event with a second network read of the refund.
+    refund.balance_transaction = null
+    event = { object: 'event', account: edge.native.accounts.get(1), id: 'synthetic-created', type: 'refund.created',
+      livemode: false, created: refund.created, data: { object: refund } }
+    const received = '2026-11-23T00:01:00Z'
+    await h.advanceClock(received)
+    const intake = () => deliverProcessorEvent(h, event, { delta: (Date.parse(received) - Date.parse('2026-10-22T12:00:00Z')) / 1000 })
+    await intake()
+    const partial = await book(detail, window)
+    assert.deepEqual([partial.coverage, partial.amounts, partial.reasons[0].code], ['partial', null, 'refund_evidence_incomplete'])
+    refund.balance_transaction = transaction
+    event = { ...event, id: 'synthetic-updated', type: 'refund.updated', data: { object: refund } }
+    await intake()
+    assert.equal((await intake()).replayed, true)
+    await h.restart(to)
+    assert.equal((await api('invoice.refund.reconcile', { refund: claim.id })).status, 'completed')
+    assert.deepEqual((await status()).requests, [{ status: 'completed', destination: 'original', amountCents: 1000 }])
+    await tick()
+    assert.equal(relay.effects.size, 3)
+    const summary = () => read('confirmed_collections', window)
+    const first = await summary()
+    assert.deepEqual(first.amounts, [{ currency: 'USD', paymentCount: 1, grossCents: 3000, refundCount: 1, refundedCents: 1000, netCents: 2000 }])
+    const snapshot = () => [edge.native.calls.length, edge.calls.length, relay.attempts.length, h.mails.length]
+    const before = snapshot()
+    await h.restart()
+    const result = await book(detail, window)
+    assert.equal(result.coverage, 'complete')
+    assert.deepEqual(result.amounts.map(row => [row.basis, row.netCents]), [['application', 3000], ['processor', -1000]])
+    assert.deepEqual((await book(detail, { ...window, to: debit })).amounts.map(row => row.netCents), [3000])
+    assert.deepEqual((await book(detail, { ...window, from: debit })).amounts.map(row => row.netCents), [-1000])
+    assert.equal([...relay.effects.values()].find(row => row.type === 'billing.refund').source_day, debit.slice(0, 10))
+    if (base) {
+      await h.restart(undefined, base)
+      assert.deepEqual(await summary(), first)
+      assert.equal(errorCode(await signed(detail, window)), 'tool_not_found')
+      await tick()
+      await h.restart(undefined, 'dist/server')
+    }
+    const policy = autonomousPolicy()
+    policy.rules.push({ id: 'review-books', class: 'sensitive', do: 'review' })
+    policy.reviewers = ['sponsor']
+    await agent.adopt(policy)
+    const reviewed = await signed(detail, window)
+    assert.deepEqual(reviewed.result.structuredContent, result)
+    const review = reviewed.result._meta['com.runeditrun/review']
+    assert.ok((await agent.personJson('/agents/api/reviews')).reviews.some(r => r.id === review.id && r.tool === detail))
+    await agent.adopt({ ...policy, rules: [{ id: 'other', class: 'standard', do: 'autonomous' }] })
+    assert.equal(errorCode(await signed(detail, window)), 'policy_unset')
+    await agent.adopt({ ...policy, rules: [{ id: 'block', class: '*', do: 'blocked' }] })
+    assert.equal(errorCode(await signed(detail, window)), 'policy_blocked')
+    await agent.adopt(policy, { paused: true })
+    assert.equal(errorCode(await signed(detail, window)), 'agents_paused')
+    const priorGrant = { token: await accessToken(agent, { scope: 'read.collection_detail' }) }
+    await agent.adopt(policy, { revoked: { agents: [], consents: [agent.consent] } })
+    await h.restart()
+    assert.equal((await signed(detail, window, priorGrant)).status, 401)
+    await tick()
+    assert.deepEqual(snapshot(), before, 'no processor calls, reporting replay or mail')
+    assert.equal(edge.calls.filter(call => call.method === 'POST').length, 1)
+  })
+}

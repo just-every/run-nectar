@@ -69,6 +69,55 @@ Authenticator-app secrets are sealed with the installation's `MFA_KEY`, which
 setup generates. Keep a copy with your archives: a restore without it puts
 members back at enrollment, with the reason shown on Sign-in security.
 
+## Delegate billing reads
+
+Pair the installation owner through Business. Use signed MCP `tools/list`
+and `tools/call` at `/mcp`. Each read below needs its own new scope and an
+answered `sensitive` policy. Obtain the owner's permission for each kind of
+work before granting it. Existing setup, customer and summary grants
+stay unchanged. Use exact IDs from trusted installation records. Verify the
+requester's association with the account independently before disclosing any
+customer information.
+
+| Tool | Grant | Arguments | What to check |
+| --- | --- | --- | --- |
+| `nectar.invoice.preview` | `read.invoice_preview` | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
+| `nectar.reminder.plan` | `read.reminder_plan` | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
+| `nectar.refund.status` | `read.refund_status` | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
+| `nectar.collections.detail` | `read.collection_detail` | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
+| `nectar.revenue.month` | `read.revenue_month` | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
+
+An autonomous read runs immediately. Review returns the figures with a
+linked review in `/agents`. For `input_required`, route the request to the
+named person. After approval, resume with the same arguments and
+`requestState`. Nectar reads current records again. Stop on restriction,
+withdrawn consent, Pause or Stop. Never grant a scope or approve a request
+on the agent's behalf. An unavailable result cannot establish a zero.
+
+For example, compare this request with `nectar.billing.summary` using the
+same dates and `metric` set to `confirmed_collections` under its separate
+`read.reports` grant.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.collections.detail","arguments":{"from":"2026-11-22T00:00:00Z","to":"2026-11-24T00:00:00Z","asOf":"2026-11-24T00:00:00Z"}}}
+```
+
+Use complete coverage for a tie-out. Sum `netCents` within each currency.
+The window includes `from` and excludes `to`. First applications are positive.
+Refunds are negative under their first verified date source, `native` or
+`processor`. A later match keeps that source. A `legacy` amount counts once
+when both possible instants fall inside. A split window with
+`refund_date_unknown` needs a wider comparison. Investigate
+`refund_evidence_incomplete` before quoting any figure.
+
+These reads leave drafts, approvals, schedules and reporting queues alone.
+Keep existing no-send choices. Only native billing policies authorize
+scheduled work. A plan never permits customer contact. Keep checkout
+credentials on the trusted receiver. Preserve customer authorization
+and the required human checks for refunds, posting and access. The owner
+handles provider sign-ins and approvals, account creation, payments, paid
+plans and legal commitments.
+
 ## Agent credentials
 
 Under **Agent credentials**, the owner issues a credential with a name and

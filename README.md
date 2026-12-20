@@ -5,8 +5,8 @@
 Nectar is free, open source subscription billing for a B2B software or service
 business: monthly plans, seats and metered usage turned into invoices you can
 explain line by line, with credits, payment evidence and overdue follow-up.
-It runs on your own Cloudflare account; it never collects payments or sends
-anything for you.
+It runs on your own Cloudflare account. Collection and delivery use your
+configured services and their separate authorizations.
 
 - Guides for the owner and the finance team: [docs/](docs/overview.md), published on the run site at `/docs`
 - What it does and what it will not do: [CONTRACT.md](CONTRACT.md)
@@ -148,6 +148,11 @@ Pair Nectar through your Business using the installation owner. Connect the agen
 `/mcp` at the installation origin with a Business-issued credential carrying
 `setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
 Review the policy and audit trail at `/agents` in an owner session.
+
+[Delegate billing reads](docs/agents-and-access.md#delegate-billing-reads)
+lists the separate scopes for invoice previews, reminder planning, refund
+status, collections detail and monthly revenue. Grant only the work needed.
+The company chooses autonomous access, review, prior approval or denial.
 
 #### Reconcile collections and answer a billing question
 

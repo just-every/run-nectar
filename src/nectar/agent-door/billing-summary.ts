@@ -29,6 +29,7 @@ const definitions = {
 }
 
 interface CollectionTotal {
+  basis: string | null
   currency: string | null
   paymentCount: number
   grossCents: number
@@ -36,7 +37,7 @@ interface CollectionTotal {
   refundedCents: number
 }
 
-async function confirmedCollections(db: D1Database, window: BillingWindow) {
+export async function confirmedCollections(db: D1Database, window: BillingWindow, group: 'currency' | 'source' = 'currency') {
   try {
     // A debit chosen first still needs intake through asOf after a native
     // match. Check every evidence instant for missing or inconsistent dates
@@ -59,15 +60,15 @@ async function confirmedCollections(db: D1Database, window: BillingWindow) {
         EXISTS(SELECT 1 FROM refunds WHERE legacy_other_at IS NOT NULL
           AND (effective_at>=?1 AND effective_at<?2)<>(legacy_other_at>=?1 AND legacy_other_at<?2)) AS ambiguous
     ), movements AS (
-      SELECT currency,amount AS gross,NULL AS refunded FROM (${appliedPayments}) WHERE at>=?1 AND at<?2
+      SELECT currency,amount AS gross,NULL AS refunded,'application' AS source FROM (${appliedPayments}) WHERE at>=?1 AND at<?2
       UNION ALL
-      SELECT currency,NULL,amount FROM refunds WHERE effective_at>=?1 AND effective_at<?2
+      SELECT currency,NULL,amount,iif(legacy_other_at IS NULL,date_source,'legacy') FROM refunds WHERE effective_at>=?1 AND effective_at<?2
     ), totals AS (
-      SELECT currency,count(gross) AS paymentCount,coalesce(sum(gross),0) AS grossCents,
+      SELECT currency,iif(?4,source,NULL) AS basis,count(gross) AS paymentCount,coalesce(sum(gross),0) AS grossCents,
         count(refunded) AS refundCount,coalesce(sum(refunded),0) AS refundedCents
-      FROM movements GROUP BY currency
+      FROM movements GROUP BY currency,basis
     )
-    SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency`).bind(window.from, window.to, window.asOf)
+    SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency,basis`).bind(window.from, window.to, window.asOf, Number(group === 'source'))
       .all<CollectionTotal & { begun: number | null; incomplete: number; ambiguous: number }>()
     const { begun, incomplete, ambiguous } = results[0]
     const reasons: Reason[] = []
@@ -84,9 +85,13 @@ async function confirmedCollections(db: D1Database, window: BillingWindow) {
       reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a verified date or confirmed debit through asOf, or has inconsistent processor evidence.' })
     }
     if (incomplete || ambiguous) return { coverage: 'partial', amounts: null, reasons }
-    const amounts = results.filter(row => row.currency).map(({ currency, paymentCount, grossCents, refundCount, refundedCents }) => {
-      if (!Number.isSafeInteger(grossCents) || !Number.isSafeInteger(refundedCents)) throw new Error('Invalid billing amount')
-      return { currency, paymentCount, grossCents, refundCount, refundedCents, netCents: grossCents - refundedCents }
+    // Splitting refunds by evidence must not make an unsafe currency total look usable.
+    const refundTotals = new Map<string | null, number>()
+    const amounts = results.filter(row => row.currency).map(({ currency, basis, paymentCount, grossCents, refundCount, refundedCents }) => {
+      const total = (refundTotals.get(currency) ?? 0) + refundedCents
+      if (!Number.isSafeInteger(grossCents) || !Number.isSafeInteger(total)) throw new Error('Invalid billing amount')
+      refundTotals.set(currency, total)
+      return { currency, ...(group === 'source' ? { basis } : {}), paymentCount, grossCents, refundCount, refundedCents, netCents: grossCents - refundedCents }
     })
     if (reasons.length) return { coverage: 'partial', amounts: amounts.length ? amounts : null, reasons }
     return { coverage: 'complete', amounts, reasons }
@@ -121,7 +126,15 @@ async function recoveries(db: D1Database, window: BillingWindow) {
 const instant = { type: 'string', format: 'date-time', pattern: '^.{10}T.{8}(\\.[0-9]{1,3})?Z$' }
 const metric = { type: 'string', enum: Object.keys(definitions) }
 const count = { type: ['integer', 'null'] }
-const inputs = { metric, from: instant, to: instant, asOf: instant }
+export const windowInputs = { from: instant, to: instant, asOf: instant }
+const inputs = { metric, ...windowInputs }
+
+export function billingWindow(args: Record<string, unknown>, now: number) {
+  const { from, to, asOf } = args as Record<string, string>
+  const window = { from: Date.parse(from), to: Date.parse(to), asOf: Date.parse(asOf) }
+  if (!(window.from < window.to && window.to <= window.asOf && window.asOf <= now)) throw new ToolRefusal('invalid_arguments')
+  return window
+}
 
 export const billingSummary = defineTool({
   name: 'nectar.billing.summary',
@@ -174,8 +187,7 @@ export const billingSummary = defineTool({
       throw new ToolRefusal('forbidden')
     }
     const { metric, from, to, asOf } = args as { metric: keyof typeof definitions; from: string; to: string; asOf: string }
-    const window = { from: Date.parse(from), to: Date.parse(to), asOf: Date.parse(asOf) }
-    if (!(window.from < window.to && window.to <= window.asOf && window.asOf <= now())) throw new ToolRefusal('invalid_arguments')
+    const window = billingWindow(args, now())
     const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window)
       : metric === 'net_recoveries' ? await recoveries(db, window) : await paidAccounts(db, metric, window)
     return { result: { metric, from, to, asOf, ...definitions[metric], available: aggregate.coverage === 'complete', ...aggregate } }
