@@ -451,6 +451,18 @@ Unresolved `ambiguities:[{issue}]` and unsupported requirements block approval. 
 
 ### Financial reports (RPT-002)
 
+For a staff session with report, invoice and payment access,
+`GET /api/nectar/reports/allocations?from=2026-10-22T10:00:00Z&to=2026-10-22T10:00:02Z&asOf=2026-10-22T10:01:00Z`
+returns original-currency movements, the remaining allocations from that
+window and balances across the book. Use UTC instants ending in `Z` with
+`from < to <= asOf <= now`. A staff session with customer access as well can
+read `GET /api/nectar/reports/allocations/{invoice}?asOf=2026-10-22T10:01:00Z`.
+Both use current evidence through an effective cutoff. Compare
+`GET /api/nectar/invoices/{invoice}` for live debt. Read
+[the allocation guide](docs/agents-and-access.md#reconcile-payment-allocations)
+for field definitions, partial coverage and separate signed permissions.
+These on-demand reads do not change monthly collections, exports or delivery.
+
 `GET reports/{mrr,billings,collections,ar,credits,tax,unbilled}` takes `period=YYYY-MM` and optional `customer=ID`; AR also accepts `bucket=current|1-30|31-60|61-90|90+|overdue`. Each report returns its exact definition, integer-cent total and source contribution links; `GET reports/METRIC/SOURCE` opens the matching calculation/ledger evidence. Credits use actual business-local creation month, tax is original issued tax without invented credit attribution, and unbilled is usage-only engine rating of begun live unissued periods, including snapshot continuation through the service period. All reads require record-read capability. `GET /app/exports/reports/METRIC.csv` uses the same filters, requires export capability and protects spreadsheet formulas.
 
 Humans with export authority use `POST report.schedule {enabled:boolean,day:1..28}` to choose their own monthly report (default off), `GET report-schedule` to read their schedule/outcomes, and `GET report-deliveries/ID` to read only their own frozen reports/source evidence. Unknown recipient/member fields are refused. `/app/report-schedule`, `/app/report-deliveries/ID` and `/app/report-deliveries/ID.csv` are the corresponding signed-in screens/download. The daily scheduled handler reserves the previous-month report on or after the chosen business-local day, freezes current records/AR and source evidence, rechecks active authority and opt-in, then sends figures/definitions with an authenticated snapshot link. Provider acceptance does not prove mailbox delivery; claimed/uncertain sends are never automatically retried.

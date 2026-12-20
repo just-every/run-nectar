@@ -167,6 +167,20 @@
         "RPT-001",
         "NEC-11"
       ]
+    },
+    {
+      "name": "nectar.invoice.allocations",
+      "scope": "read.invoice_allocations",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-11",
+        "PAY-004",
+        "RPT-002",
+        "RPT-003"
+      ]
     }
   ],
   "notTools": [
@@ -409,6 +423,41 @@
           "class": "sensitive",
           "facts": {
             "kind": "trial_outcomes",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "allocation-balances",
+      "tool": "nectar.billing.summary",
+      "args": {
+        "metric": "allocation_balances",
+        "from": "2026-01-01T00:00:00Z",
+        "to": "2026-02-01T00:00:00Z",
+        "asOf": "2026-03-01T00:00:00Z"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "invoice-allocations",
+      "tool": "nectar.invoice.allocations",
+      "args": {
+        "invoice": "00000000-0000-4000-8000-000000000001",
+        "asOf": "2026-03-01T00:00:00Z"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "invoice_allocations",
             "measure": 1
           }
         }

@@ -175,7 +175,7 @@ After `pnpm run build`, run
 `pnpm exec node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow`.
 The journey sends a signed synthetic roster, then uses the installation
 owner’s **Access → Delegated billing reads** forms to link and withdraw
-existing staff. It exercises all ten reads, held approvals, replay and Stop
+existing staff. It exercises the delegated reads, held approvals, replay and Stop
 across Worker restarts. To rehearse rollback on the same store, set
 `NECTAR_DELEGATION_BASE` to the absolute path of the built `dist/server`
 from signed `v0.1.15` for this command.
@@ -311,13 +311,20 @@ connected evidence, `partial` means incomplete coverage, `denied` records an
 explicit restriction and `read_failure` means the read failed. Keep nulls
 unavailable. Never divide by a zero denominator.
 
+- [`allocation_balances`](docs/agents-and-access.md#reconcile-payment-allocations)
+  shows actual applications, reversals, cash refunds and older funds in
+  `activity`. Check `windowApplications` for the portion still applied and
+  `atCutoff` for balances across the book, including unapplied cash and
+  reopened debt. Use a fresh cutoff for current figures. One invoice's
+  dated evidence requires separate `read.invoice_allocations` consent.
 - `confirmed_collections` returns one `amounts` row per active currency. Each
   payment enters `paymentCount` and `grossCents` once, when first applied to
   an invoice. Cash returned in the window enters `refundCount` and
   `refundedCents` once per processor account and refund reference.
   `netCents` is gross less refunds, in the original currency. A recovered
-  payment already contributes to gross. Use `net_recoveries` separately to
-  investigate recoveries. Fees, payouts and balance credits are excluded.
+  payment already contributes to gross. A reversal leaves this historical
+  net unchanged even if the invoice becomes due again. Use `net_recoveries`
+  separately to investigate recoveries. Fees, payouts and balance credits are excluded.
   A complete quiet window returns `[]`. Missing or conflicting cash evidence
   for a successful refund gives `partial` coverage and null amounts. This
   includes a processor debit first reported after `asOf`, even if a
@@ -332,15 +339,17 @@ unavailable. Never divide by a zero denominator.
   a 20.00 reversal is 80.00 in the same currency.
 - `paid_starts` counts accounts whose first payment applied to an issued
   invoice with a positive total was applied in the window, known through the
-  cutoff. A trial or a card saved at signup is not a paid start; the first paid
-  invoice is. Accounts imported from another biller are left out (reason
+  cutoff. Partial payments count. A refund or reversal leaves this historical
+  event intact. It cannot establish retention, settlement or trial impact.
+  Accounts imported from another biller are left out (reason
   `imported_history`), because they may have paid before moving in. Before the
   first issued invoice's date there is no figure (`no_source`,
   `billing_not_started`); a window that starts before it is `partial`
   (`billing_started`).
 - `paid_conversion` counts the accounts that completed a payment link (a join)
-  in the window, as `denominator`, and how many of them had a first paid
-  invoice by the cutoff, as `numerator`. Before any payment link existed there
+  in the window, as `denominator`, and how many of them had an application
+  to a positive invoice by the cutoff, as `numerator`. Partial and reversed
+  applications count. Before any payment link existed there
   is no figure (`no_join_links`); a window that starts before the first link is
   `partial` (`join_links_started`).
 - Both return `bySource`: one row per `source`, `medium` and `campaign` that the

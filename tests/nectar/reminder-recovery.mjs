@@ -4,6 +4,7 @@ import { accessToken, autonomousPolicy, heldPolicy, seconds, signJws } from '../
 import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { checkReminderApplications } from './allocation-reads.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { file } from './harness.mjs'
 import { processorEdge } from './processor-edge.mjs'
@@ -163,6 +164,7 @@ export async function reminderRecoveryFlow(h, owner) {
   const replayed = await read(window, resume)
   await agent.adopt(autonomousPolicy())
   assert.deepEqual(await reconcile(read), replayed)
+  await checkReminderApplications(agent, api, rows, window, replayed.totals)
   assert.deepEqual(await state(), final)
   await controls({ h, api, agent, call, read, state, consent, grant, rows, resume, list })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])

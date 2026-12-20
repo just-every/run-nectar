@@ -193,7 +193,7 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.collection_detail', {
       name: 'nectar.collections.detail', title: 'Reconcile collections by evidence', clauses: ['RPT-002', 'PAY-004'],
-      description: 'Split confirmed_collections for [from,to) UTC through asOf by currency and first evidence. Sum netCents within a currency. Legacy includes both possible instants once. Only complete coverage establishes zero.',
+      description: 'Split confirmed_collections for [from,to) UTC through asOf by currency and first evidence. Whole payment at first application less verified refunds. Reversals leave this history intact. Use allocation_balances for current balances. Legacy includes both possible instants once. Only complete coverage establishes zero.',
       inputSchema: closed(windowInputs),
       outputSchema: closed({
         ...windowInputs, available: flag, coverage: { enum: ['complete', 'partial', 'no_source', 'read_failure'] },

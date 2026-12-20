@@ -8,6 +8,7 @@ import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.m
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { heldRead, holdPolicy, providerRestriction } from './billing-link-lifetime.mjs'
 import { billingAdmin } from './billing-link-admin.mjs'
+import { detail as allocations, evidencePath, reportPath } from './allocation-reads.mjs'
 import { summaryAgent } from './billing-summary.mjs'
 
 export const businessTimezone = 'UTC'
@@ -40,7 +41,7 @@ export async function delegatedReadsFlow(h, owner) {
   const { id: trial } = await api('subscription.create', { customer, start_date: '2026-10-01', price: [price],
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
-  const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
+  const args = { [allocations]: { invoice, asOf: window.asOf }, [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
     [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
@@ -108,6 +109,8 @@ export async function delegatedReadsFlow(h, owner) {
   }
   const expected = {}
   for (const tool of tools) expected[tool] = await ownerRead(tool)
+  assert.equal(expected[allocations].evidence.balanceCents, 3000)
+  assert.deepEqual(await h.api(evidencePath(args[allocations]), accountant.cookie), expected[allocations])
   assert.equal(expected[trials].totals.endedUnpaid, 1)
   assert.equal(expected[revenue].recognizedCents, 3000)
   assert.equal(expected[retention].newMrrCents, 3000)
@@ -230,12 +233,16 @@ export async function delegatedReadsFlow(h, owner) {
     [[...records, 'receivables'], [delivery]], [[...records, 'read.payments'], [plan, refunds]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
     [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, allocations]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, allocations]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })
     await check(ledger, permitted)
+    await h.page('/app/reports/allocations', ledger.cookie, permitted.includes(summary) ? 200 : 403)
+    await h.page('/app/reports/allocations/' + invoice, ledger.cookie, permitted.includes(allocations) ? 200 : 403)
+    await h.api(reportPath(window), ledger.cookie, undefined, permitted.includes(summary) ? 200 : 403)
+    await h.api(evidencePath(args[allocations]), ledger.cookie, undefined, permitted.includes(allocations) ? 200 : 403)
     await h.api(normalized, ledger.cookie, undefined, permitted.includes(retention) ? 200 : 403)
   }
   const families = [...records, 'read.subscriptions', 'read.payments', 'read.reports']
@@ -364,9 +371,11 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await call(finance, retention)).status, 401)
   assert.equal((await agent.tool(trials, args[trials])).status, 401)
   assert.equal((await call(finance, trials)).status, 401)
+  assert.equal((await agent.tool(allocations, args[allocations])).status, 401)
+  assert.equal((await call(finance, allocations)).status, 401)
   assert.equal((await call(finance, delivery)).status, 401)
   assert.equal((await call(finance, revenue)).status, 401)
   await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
-  console.log('Native owner binding, all eleven scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
+  console.log('Native owner binding, delegated scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
 }

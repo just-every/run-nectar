@@ -1,3 +1,5 @@
+import { allocationPage } from './allocation-report'
+import { canReadAllocations } from '../allocation-views'
 import { normalizedSourceBody, saasBody } from './normalized'
 import { taxSourceReportPage, taxSourceDetailPage } from './tax-source-report'
 import { taxNexusPage } from './tax-nexus'
@@ -24,12 +26,14 @@ const tabs = (search: string, actor: Actor) => { const params = new URLSearchPar
 const valuation = (value: ReportCurrencyEvidence) => value.reporting ? h`${cents(value.nativeAmountCents,value.nativeCurrency)}<br>${value.reporting.rate} USD / ${value.nativeCurrency} · ${value.reporting.rateDate}<br>${value.reporting.source}` : 'USD'
 
 export async function reportPage(env: Bindings, actor: Actor, metric: string, url: URL) {
+  if (metric === 'allocations') return allocationPage(env, actor, url)
   if (metric === 'tax-nexus') return taxNexusPage(env, actor, url)
   if (metric === 'tax-sources') return taxSourceReportPage(env, actor, url)
   const r = await report(env, actor, metric, url)
   const normalized = metric === 'normalized-mrr' || metric === 'normalized-arr'
   const translated=r.entries.some(entry=>entry.reporting)
   return page(r.title, actor, h`${tabs(url.search, actor)}<h1>${r.title}</h1><p class="lede">${r.period}</p>
+    ${['ar', 'collections'].includes(metric) && canReadAllocations(actor) ? h`<p><a href="/app/reports/allocations">Payment allocations and reopened balances</a></p>` : ''}
     ${metric === 'tax' ? h`<p><a href="/app/reports/tax-nexus">Economic nexus</a></p>` : ''}
     ${can(actor,'export') ? h`<p><a href="/app/exports/reports/${metric}.csv${url.search}">Download CSV</a> · ${actor.kind==='member'?h`<a href="/app/report-schedule">Your monthly email schedule</a>`:''}</p>` : ''}
     ${metric === 'ar' && canScheduleReceivablesExport(actor) ? h`<p><a href="/app/receivables-export">Scheduled receivables export</a></p>` : ''}
@@ -44,6 +48,7 @@ export async function reportPage(env: Bindings, actor: Actor, metric: string, ur
 }
 
 export async function reportInvoicePage(env: Bindings, actor: Actor, metric: string, invoice: string, url: URL) {
+  if (metric === 'allocations') return allocationPage(env, actor, url, invoice)
   if (metric === 'tax-sources') return taxSourceDetailPage(env, actor, invoice, url)
   const r = await reportInvoice(env, actor, metric, invoice, url)
   const sourceTitle=r.normalized?'Subscription':r.sourceKind==='processor_settlement'?'Processor settlement':r.sourceKind==='processor_refund'||r.sourceKind==='invoice_refund'||r.refund?'Cash refund':r.sourceKind==='processor_payment'?'Processor payment':r.prepaid?'Prepaid credit':r.unbilled?'Unbilled usage':r.credit||r.sourceKind==='credit_note'?'Credit note':r.sourceKind==='customer_balance'?'Customer credit balance':r.payment||r.sourceKind==='payment'?'Payment':'Invoice'

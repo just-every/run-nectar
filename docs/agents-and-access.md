@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The ten book reads use `sensitive`. Billing
+an answered company policy. The book reads use `sensitive`. The billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eleven reads. Setup and customer
+The installation owner can sponsor all listed billing reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -142,6 +142,7 @@ disclosing customer information.
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
+| [`nectar.invoice.allocations`](#reconcile-payment-allocations) | `read.invoice_allocations` | Customers, invoices, payments, reports | `invoice` UUID and UTC `asOf` | Dated applications, reversals, verified refunds and open debt on one issued invoice. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
@@ -571,6 +572,138 @@ Return to the previous Worker with the same store. Keep the owner’s decisions,
 erasure and revocation records. No migration, payment adjustment, reminder
 replay or reporting transfer is needed.
 
+### Reconcile payment allocations
+
+From **Collections** or **AR**, open **Payment allocations and reopened
+balances**. The page starts with the last 30 days of activity and the
+balance now. Set the UTC window and cutoff to repeat an earlier comparison.
+On an issued invoice, **Credits and payments → Dated applications, reversals
+and refunds** shows how the recorded payment changed the amount owed.
+
+The signed summary uses `read.reports` and returns counts and cents by
+original currency. No invoice, payment, customer or event identifiers
+are included. A separate `read.invoice_allocations` grant permits a
+sensitive read of one invoice. The sponsor needs native customer, invoice,
+payment and report access. Neither the summary nor `read.collection_detail`
+opens this read. Use the UUID from an authorized native invoice or a
+separately authorized overdue queue. Keep it private.
+
+Send each request separately to signed `POST /mcp`. For the fourth call
+replace the example UUID with that invoice's ID. Check `result.structuredContent`.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.billing.summary","arguments":{"metric":"confirmed_collections","from":"2026-10-22T10:00:00Z","to":"2026-10-22T10:00:02Z","asOf":"2026-10-22T10:01:00Z"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.billing.summary","arguments":{"metric":"paid_starts","from":"2026-10-22T10:00:00Z","to":"2026-10-22T10:00:02Z","asOf":"2026-10-22T10:01:00Z"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.billing.summary","arguments":{"metric":"allocation_balances","from":"2026-10-22T10:00:00Z","to":"2026-10-22T10:00:02Z","asOf":"2026-10-22T10:01:00Z"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.invoice.allocations","arguments":{"invoice":"00000000-0000-4000-8000-000000000001","asOf":"2026-10-22T10:01:00Z"}}}
+```
+
+For the same two reports use a signed-in staff session with the listed
+families. Substitute the invoice UUID for `INVOICE`.
+
+```text
+GET /api/nectar/reports/allocations?from=2026-10-22T10:00:00Z&to=2026-10-22T10:00:02Z&asOf=2026-10-22T10:01:00Z
+GET /api/nectar/reports/allocations/INVOICE?asOf=2026-10-22T10:01:00Z
+GET /api/nectar/invoices/INVOICE
+```
+
+**Read the three parts separately.** Keep each currency separate.
+
+* `activity` covers UTC `[from,to)`. A recorded receipt can remain entirely
+  unapplied. At its first application the whole receipt enters
+  `firstAppliedPaymentCents` once, even if split across invoices.
+  `appliedCents` counts only the amounts actually applied in the window.
+  `appliedFromOlderPaymentsCents` comes from receipts recorded before
+  `from`. Reversals have their own effective window. The subset
+  `reversedFromEarlierApplicationsCents` reverses applications before `from`.
+* `windowApplications` follows only applications made in that window.
+  Subtract their linked reversals through inclusive `asOf` from
+  `activity.appliedCents` to obtain the amount still allocated from them.
+  Moving `to` changes the population. Moving only `asOf` can change its balance.
+* `atCutoff` covers all active, unerased local accounts through that instant.
+  Recorded cash equals gross applications plus unapplied cash plus recorded
+  returns of unapplied cash. Subtract linked reversals from gross applications
+  to get `allocatedCents`. Reversals never replenish unapplied cash.
+  `reopenedCents` is the additional debt still open because of reversals,
+  capped per invoice by both the reversed amount and remaining balance
+  after credits, applications and net write-offs. A replacement payment
+  can reduce it to zero. Verified invoice-linked cash refunds are shown
+  separately and never subtracted a second time. They do not themselves
+  reinstate debt. Counts of positive allocations do not measure retained payers.
+
+**Check the clocks.** The first two calls retain historical face value less
+verified cash refunds and first qualifying account applications. They stay
+unchanged after a reversal. The allocation reads use effective facts visible
+at `observedAt`. A late notice can restate an earlier cutoff. They cannot
+reconstruct what staff knew then. The invoice issue day and receipt day are
+local dates. The issue timestamp, payment recording, application, reversal
+and refund timestamps are separate. `firstNoticeAt` dates the first matching
+direct processor event received, when available. A notice alone cannot
+verify a debit. The effective refund time uses the elected native completion
+or processor debit. An exact refund needs both invoice and payment links.
+Never add payment face values or remaining cash repeated on application rows.
+The last native call always shows live debt. Compare it with a fresh cutoff.
+
+Use only complete coverage for a tie-out. Missing or conflicting links,
+uncertain cash returns and ambiguous legacy dates can leave refund totals
+null or the whole balance unavailable. A detail list over 100 entries
+withholds the evidence. An unknown or erased invoice returns the same
+unavailable result. Approval binds the new reads to the evidence and
+consent. On `approval_evidence_changed`, discard the old request state and
+seek a fresh decision. An approved replay rechecks access and policy
+without a second usage reservation.
+
+#### Reproduce the reversal in a disposable lab
+
+Save the built `dist/server` from
+`fb072cc4fb2bb6e2fd722d931946c50217a52b99` as
+`$HOME/nectar-allocations-base` before building the update. Use the pinned
+toolchain in each checkout. The last three commands use synthetic records
+and local network fixtures.
+
+```sh
+corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 run build:app
+NECTAR_ALLOCATIONS_BASE="$HOME/nectar-allocations-base" node tests/nectar/clause-runner.mjs allocation-balances allocationBalancesFlow
+node tests/nectar/clause-runner.mjs reminder-recovery reminderRecoveryFlow
+node tests/nectar/clause-runner.mjs trial-adjustments trialAdjustmentsFlow
+```
+
+On 22 October 2026 the lab applies USD 64 at 10:00 UTC. The reversal takes
+effect at 10:00:05 and arrives at 10:01. Both builds report 6,400 historical
+net cents and one start. The base has no allocation metric. With the update,
+repeat calls 3 and 4 with these cutoffs.
+
+| UTC cutoff | Allocated cents | Reversed cents | Still reopened cents | Refunded cents | Unapplied cents |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10:00:02 | 6,400 | 0 | 0 | 0 | 0 |
+| 10:00:05 after intake | 0 | 6,400 | 6,400 | 0 | 0 |
+| 10:01:00 | 0 | 6,400 | 6,400 | 0 | 0 |
+
+At 11:00 a USD 25 application from an older USD 100 receipt leaves
+USD 39 reopened. Later applications cover the remaining USD 39 and a
+second USD 20 invoice. A USD 6 return leaves USD 10 unapplied. The CAD
+receipt and its balance stay in CAD.
+
+Under their own grants, check `nectar.reminder.due` with `{}`,
+`nectar.reminder.recovery` with call 3's dates alone and
+`nectar.trials.outcomes` with `{"from":"2026-08-01","to":"2026-08-02"}`.
+At 10:01 the invoice is overdue again. There is no dated reminder claim.
+One converted trial has both a historical application and a reversal.
+For any attribution require dated exposure on the exact invoice and stage
+or subscription, and a linked later payment and application. Check actual
+delivery and bounce dates in the authorized cadence record. A reservation,
+claim, acceptance, tied timestamp, older funds, sibling invoice or conversion
+total cannot prove impact. For trial outcomes check the subscription's
+effective trial end, qualifying post-trial recurring service and actual
+payment link. No report proves causation, settlement or authority to act.
+
+To undo, pause activity, close pending decisions, revoke the affected
+consents and withdraw affected staff links. Verify denials and switch back
+to the base Worker on the same store. The lab checks that revoked discovery,
+erasure, usage and decisions survive rollback and a return to the update.
+No migration, restore, financial correction, replay or send is needed.
+
 ### Reconcile collections
 
 For example, compare this request with `nectar.billing.summary` using the
@@ -582,6 +715,8 @@ same dates and `metric` set to `confirmed_collections` under its separate
 ```
 
 Use complete coverage for a tie-out. Sum `netCents` within each currency.
+This historical net survives allocation reversals. Check
+[allocation balances](#reconcile-payment-allocations) for the remaining amount.
 The window includes `from` and excludes `to`. First applications are positive.
 Refunds are negative under their first verified date source, `native` or
 `processor`. A later match keeps that source. A `legacy` amount counts once

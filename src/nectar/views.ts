@@ -1,3 +1,4 @@
+import { allocationView } from './allocation-views'
 import { orbitDraft, orbitDrafts } from './orbit-drafts'
 import { partialPaymentRows } from './invoice-partial-payments'
 import { moveRollbackPlans } from './movein/rollback'
@@ -207,11 +208,16 @@ export const views: Record<string, View> = {
   audit: (env, actor) => audit(env, actor),
   mfa: (env, actor) => mfaView(env, actor),
   report: (env, actor, _r, id, url) => {
+    if (id === 'allocations') return allocationView(env, actor, url)
     if (id === 'tax-nexus') return taxNexusReport(env, actor)
     if (id === 'tax-sources') return taxSourceReport(env, actor, url)
     return report(env, actor, id, url)
   },
-  reportInvoice: (env, actor, _r, id, url) => { const [metric, invoice] = id.split('/'); return metric === 'tax-sources' ? taxSourceDetail(env, actor, invoice, url) : reportInvoice(env, actor, metric, invoice, url) },
+  reportInvoice: (env, actor, _r, id, url) => {
+    const [metric, invoice] = id.split('/')
+    if (metric === 'allocations') return allocationView(env, actor, url, invoice)
+    return metric === 'tax-sources' ? taxSourceDetail(env, actor, invoice, url) : reportInvoice(env, actor, metric, invoice, url)
+  },
   reportLine: (env, actor, _r, id) => { const [invoice, , line] = id.split('/'); return reportLine(env, actor, invoice, line) },
 }
 

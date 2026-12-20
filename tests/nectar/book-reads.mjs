@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { accessToken, autonomousPolicy, heldPolicy } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { allocationReads } from './allocation-reads.mjs'
 import { summaryAgent } from './billing-summary.mjs'
 import { harnessOptions as collectionOptions, withReceiver } from './confirmed-collections.mjs'
 import { deliverProcessorEvent } from './processor-events.mjs'
@@ -152,6 +153,14 @@ export async function bookReconciliationFlow(h, owner) {
     const snapshot = () => [edge.native.calls.length, edge.calls.length, relay.attempts.length, h.mails.length]
     const before = snapshot()
     await h.restart()
+    const allocations = await allocationReads(agent, api)
+    const [usd] = (await allocations.book(window)).amounts
+    const matched = (await allocations.evidence({ invoice, asOf: window.asOf })).evidence
+    assert.deepEqual([usd.activity.refunds, usd.activity.refundedCents, usd.atCutoff.allocatedCents,
+      usd.atCutoff.reopenedCents, matched.balanceCents], [1, 1000, 3000, 0, 0])
+    assert.deepEqual(matched.refunds, [{ amountCents: 1000, source: 'processor', payment: matched.applications[0].payment,
+      effectiveAt: new Date(debit).toISOString(), firstNoticeAt: new Date(received).toISOString() }])
+    assert.equal((await allocations.book({ ...window, to: debit })).amounts[0].activity.refundedCents, 0)
     const result = await book(detail, window)
     assert.equal(result.coverage, 'complete')
     assert.deepEqual(result.amounts.map(row => [row.basis, row.netCents]), [['application', 3000], ['processor', -1000]])

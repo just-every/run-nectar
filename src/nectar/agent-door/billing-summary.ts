@@ -1,14 +1,19 @@
-import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
+import { defineTool, ToolRefusal, type ToolContext } from '../../modules/agent-door/index.ts'
 import type { Bindings } from '../../auth.server'
 import { requireBillingRead } from './billing-access'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
+import { allocationBalances, allocationDefinition } from '../allocation-report'
+import { clockInstant } from '../clock'
+import { billingSnapshot, billingTarget, checkBillingTarget, confirmBillingRead } from './billing-evidence'
+import { allocationAmounts } from './invoice-allocations'
 import { appliedPayments } from '../company-numbers'
 import { collectionRefunds } from '../processor-reports'
 
 const definitions = {
+  allocation_balances: allocationDefinition,
   confirmed_collections: {
     source: 'Locally recorded applied payments and verified cash refunds',
-    definition: 'For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts and balance credits.',
+    definition: 'For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts and balance credits. A reversal leaves this history intact. For amounts still allocated use allocation_balances. Net does not establish settlement or retention.',
     needs: 'Issued invoice history from before the window, payment allocations and verified refund evidence. This measures recorded cash activity, without querying a provider.',
   },
   net_recoveries: {
@@ -19,12 +24,12 @@ const definitions = {
   },
   paid_starts: {
     source: 'Payments applied to issued invoices; join links for the source',
-    definition: 'Accounts whose first payment applied to an issued invoice with a positive total was applied in [from,to), known through asOf. bySource splits them by the source their join link carried (utm_source, utm_medium, utm_campaign); via "other" means Nectar did not create the account through a join link.',
+    definition: 'Accounts whose first payment applied to an issued invoice with a positive total was applied in [from,to), known through asOf. Partial applications count and reversals leave this historical start intact. Use allocation_balances for amounts still applied. bySource splits them by the source their join link carried (utm_source, utm_medium, utm_campaign); via "other" means Nectar did not create the account through a join link.',
     needs: 'Invoices issued and payments recorded in Nectar from before the window. Accounts imported from another biller are left out, because they may have paid before moving in.',
   },
   paid_conversion: {
     source: 'Completed payment-link joins and payments applied to issued invoices',
-    definition: 'Accounts that completed a payment link (a join) in [from,to), over how many of them had a payment applied to an issued invoice with a positive total by asOf. bySource splits both by the source the join link carried; source null means the link carried none.',
+    definition: 'Of accounts that completed a payment link in [from,to), count those with any application to a positive issued invoice by asOf. Historical applications include partial and reversed amounts. This gives no trial or retention credit. bySource splits both by the source the join link carried; source null means the link carried none.',
     needs: 'A payment link behind the site\'s join buttons, with the visit\'s source on the link (an analytics script that writes utm_source onto join links, or a campaign link that names it).',
   },
 }
@@ -138,10 +143,17 @@ export function billingWindow(args: Record<string, unknown>, now: number) {
 }
 
 const scope = 'read.reports'
+async function allocationBasis(env: Bindings, args: Record<string, unknown>, ctx: ToolContext) {
+  const observed = clockInstant(env), window = billingWindow(args, observed)
+  const snapshot = await billingSnapshot(env)
+  const id = await billingTarget(env, ctx, snapshot, { kind: 'allocation_balances', window, definition: allocationDefinition })
+  return { id, window, observed, snapshot }
+}
+
 export const billingSummary = (env: Bindings) => defineTool({
   name: 'nectar.billing.summary',
   title: 'Billing summary',
-  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts and paid_conversion give bySource for join links.',
+  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. allocation_balances separates first applications, linked reversals, remaining allocations, refunds, unapplied cash and reopened debt. confirmed_collections counts historical payment face values less verified refunds. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts and paid_conversion give bySource for join links.',
   scope,
   readOnly: true,
   classes: ['standard'],
@@ -150,7 +162,7 @@ export const billingSummary = (env: Bindings) => defineTool({
   outputSchema: {
     type: 'object',
     properties: {
-      ...inputs, source: { type: 'string' }, definition: { type: 'string' }, needs: { type: 'string' },
+      ...inputs, observedAt: instant, source: { type: 'string' }, definition: { type: 'string' }, needs: { type: 'string' },
       deniedSources: { type: 'array', items: { type: 'string' } },
       available: { type: 'boolean' },
       coverage: { enum: ['complete', 'no_source', 'partial', 'denied', 'read_failure'] },
@@ -165,7 +177,7 @@ export const billingSummary = (env: Bindings) => defineTool({
       reasons: { type: 'array', items: {
         type: 'object', properties: { code: { type: 'string' }, detail: { type: 'string' } }, required: ['code', 'detail'], additionalProperties: false,
       } },
-      amounts: { type: ['array', 'null'], items: { oneOf: [{
+      amounts: { type: ['array', 'null'], items: { oneOf: [allocationAmounts, {
         type: 'object', properties: {
           currency: { type: 'string' }, recoveredCents: { type: 'integer' }, deductedCents: count, netCents: count,
         },
@@ -182,10 +194,22 @@ export const billingSummary = (env: Bindings) => defineTool({
     additionalProperties: false,
   },
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],
+  async target(args, ctx) {
+    if (args.metric !== 'allocation_balances') return null
+    await requireBillingRead(env, ctx, scope)
+    return { kind: args.metric, id: (await allocationBasis(env, args, ctx)).id }
+  },
   async run(args, ctx) {
     await requireBillingRead(env, ctx, scope)
     const { db, now } = ctx
     const { metric, from, to, asOf } = args as { metric: keyof typeof definitions; from: string; to: string; asOf: string }
+    if (metric === 'allocation_balances') {
+      const { id, window, observed, snapshot } = await allocationBasis(env, args, ctx)
+      await checkBillingTarget(env, ctx, id)
+      const aggregate = await allocationBalances(env, window, observed)
+      await confirmBillingRead(env, ctx, scope, snapshot)
+      return { result: { metric, from, to, asOf, ...allocationDefinition, available: aggregate.coverage === 'complete', ...aggregate } }
+    }
     const window = billingWindow(args, now())
     const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window)
       : metric === 'net_recoveries' ? await recoveries(db, window) : await paidAccounts(db, metric, window)

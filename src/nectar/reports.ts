@@ -68,11 +68,11 @@ const DEFINITIONS: Record<Exclude<ReportMetric,'normalized-mrr'|'normalized-arr'
   },
   ar: {
     title: 'Accounts receivable',
-    definition: 'Current positive remaining balances of issued invoices: original lines plus tax, less actual credit notes and payment allocations. Ageing uses the due date and today in the business billing timezone. This is a current balance, not a historical month-end snapshot.',
+    definition: 'Current positive remaining balances of issued invoices: original lines plus tax, less actual credits, net write-offs and payment allocations, plus linked reversals. Ageing uses the due date and today in the business billing timezone. This is a current balance, not a historical month-end snapshot.',
   },
   collections: {
     title: 'Collections',
-    definition: 'Recorded external payments received in the selected month up to today in the business billing timezone, by their received-on date. Includes allocated and unallocated receipts. Allocations show which invoices a receipt pays. Owner-confirmed native card captures and authorized prepaid top-ups contribute their recorded captured amount; manually recorded receipts retain their external evidence custody. Retained successful Stripe charges contribute their original gross received amount. Verified refunds are separate negative cash outflows in the refund report. Processor charge and payment balance transactions contribute their gross amount once, with existing receipts retaining custody. Processor availability and fees appear separately in Settlements; no bank settlement is inferred.',
+    definition: 'Recorded external payments received in the selected month up to today in the business billing timezone, by their received-on date. Includes allocated and unallocated receipts. Original applications remain visible after a reversal. Check Payment allocations for balances still applied and debt reopened. Owner-confirmed native card captures and authorized prepaid top-ups contribute their recorded captured amount; manually recorded receipts retain their external evidence custody. Retained successful Stripe charges contribute their original gross received amount. Verified refunds are separate negative cash outflows in the refund report. Processor charge and payment balance transactions contribute their gross amount once, with existing receipts retaining custody. Processor availability and fees appear separately in Settlements; no bank settlement is inferred.',
   },
   settlements: {
     title: 'Processor settlements',

@@ -4,6 +4,7 @@ import { harnessOptions as persistent } from './delegated-reads.mjs'
 import { processorEdge } from './processor-edge.mjs'
 import { deliverProcessorEvent, webhookSecret } from './processor-events.mjs'
 import { adjustments } from './reminder-recovery-evidence.mjs'
+import { allocationReads, checkTrialApplications } from './allocation-reads.mjs'
 import { trialManager } from './trial-outcomes.mjs'
 
 let edge
@@ -51,6 +52,12 @@ export async function trialAdjustmentsFlow(h, owner) {
   // The same signed webhook fixtures as reminder recovery, now applied to
   // sibling recurring invoices. One refund success has no debit until update.
   await adjustments(h, api, edge, { c, d, prior }, async () => {
+    const { book, evidence } = await allocationReads(agent, api)
+    const asOf = h.vars.NECTAR_LOCAL_TIME
+    const incomplete = await book({ from: '2026-10-22T10:00:00Z', to: asOf, asOf })
+    assert.deepEqual([incomplete.coverage, incomplete.amounts[0].atCutoff.refundedCents,
+      incomplete.amounts[0].atCutoff.allocatedCents], ['partial', null, 20000])
+    assert.equal((await evidence({ invoice: c.id, asOf })).evidence.refunds, null)
     const { available, coverage, reasons, totals } = await observe()
     assert.deepEqual([available, coverage, reasons], [false, 'partial', ['refund_evidence_incomplete']])
     assert.deepEqual([totals.due, totals.withAppliedPayment, totals.withVerifiedRefund, totals.refundUncertain], [3, 2, 0, 1])
@@ -60,6 +67,7 @@ export async function trialAdjustmentsFlow(h, owner) {
   assert.deepEqual([available, coverage, reasons], [true, 'complete', []])
   assert.deepEqual(totals, { ...initial.totals, convertedWithPayment: 2, withAppliedPayment: 2,
     convertedWithoutPayment: 1, withVerifiedRefund: 2, withReversal: 1, withAnyReturn: 2 })
+  await checkTrialApplications(agent, api, invoices, h.vars.NECTAR_LOCAL_TIME, totals)
   assert.equal((await api('payments')).length, 3)
   // The extension crosses the 25-hour Los Angeles day. UTC midnight and
   // the previous offset both put it in the wrong cohort.
