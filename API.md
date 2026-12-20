@@ -660,8 +660,13 @@ processor settlement; billings clearing is not gross AR. Each invoice's
 asset/liability is classified before aggregation. Signed decreases reverse
 debit/credit; zero rows are omitted. CSV source links retain period/customer scope.
 
-`revenue.close` (a person with approval and a fresh factor; `period` `YYYY-MM`)
-closes the first past month, then each following month in order. A close saves,
+Only a signed-in owner or finance operator can use `revenue.close`. Members
+covered by the installation's MFA policy must present a fresh factor.
+The `period` (`YYYY-MM`) must have ended in the business timezone. The first
+close may start in an empty earlier month. It cannot skip any recorded billing,
+credit or recognition contribution, even when the opening balance is zero.
+HTTP 409 `period_out_of_order` identifies the earliest such month in
+`detail.firstPeriod`. After that, close each following month in order. A close saves,
 immutably, the month's contribution keys, roll-forward (opening + net billings -
 recognized = closing), the journals and the frozen billings and collections
 reports (opaque source ids and amounts only). It saves one summarized journal per
@@ -671,12 +676,29 @@ the accounts Billings Clearing, Contract Assets, Deferred Revenue and Revenue;
 imported-source revenue is closed in the packet but has no issuer to post for. A
 failed post waits in the `ledger.post` retry queue. `GET /api/nectar/period-closes`
 (and `/period-closes/YYYY-MM`) return closed months, packets and postings.
+The live billings and collections reports still use issue and receipt dates.
+Use the packet's `reports` for the totals saved at close.
 
-After a close, a saved contribution that was not in its month (a credit note, an
-invoice dated inside it, a late recognition) is reported in the earliest open month
-with `adjustedFrom` naming its original month; closed months, their journals and
-CSVs never change. AGENT-002 previews of corrections that touch a closed month show
-`postsIn`, the open month, and refuse approval if a close changed it.
+Only a packet for the exact month sets `closed` on the revenue report, journal
+or signed monthly read. The latest close (`through`) determines the next
+month to close (`open`). A month before the first packet has no retroactive
+close. On older installations, a native issue snapshot that predates that
+first close in the audit log keeps its original month unless a packet already
+owns it. Credits need their own issue evidence. Reads never create packets
+or queue journals for the earlier months.
+
+If a later packet has already absorbed earlier revenue and the consolidated
+projection disagrees with a saved opening or closing balance, the affected
+report or journal returns HTTP 409 `revenue_close_balance_mismatch` with
+`detail.period`. The signed read withholds the figures. Compare the original
+packets in `period-closes` with the recorded ledger postings before deciding
+on a correction.
+
+After a close, new contributions dated at or before `through` are reported in
+the earliest open month with `adjustedFrom` naming the original month. Closed
+months, their journals and CSVs remain unchanged. AGENT-002 previews of
+corrections that touch a closed month show `postsIn`, the open month, and
+refuse approval if a close changed it.
 
 ### Collecting a retained open Stripe invoice
 

@@ -137,10 +137,10 @@ function position(rows: RevenueContribution[], before: string) {
 export async function nativeRevenueContributions(env: Bindings) {
   const records = (await revenueInvoices(env)).filter(record => !record.source && !record.invoice.erased_at)
   const active = new Set((await all(env, 'SELECT id FROM nc_customers WHERE erased_at IS NULL')).map(row => row.id))
-  return adjustForClosed(records.filter(record => active.has(record.invoice.customer_id)).flatMap(record => sourceContributions(record)), await closedPeriods(env))
+  return adjustForClosed(env, records.filter(record => active.has(record.invoice.customer_id)).flatMap(record => sourceContributions(record)), await closedPeriods(env))
 }
 
-export async function revenueReport(env: Bindings, actor: Actor, url: URL, options: { nativeActiveOnly?: boolean } = {}): Promise<RevenueReport> {
+export async function revenueReport(env: Bindings, actor: Actor, url: URL, options: { nativeActiveOnly?: boolean; firstClose?: boolean } = {}): Promise<RevenueReport> {
   requireRead(actor, 'reports')
   await requireUsdReporting(env)
   const business = await requireBusiness(env)
@@ -153,15 +153,28 @@ export async function revenueReport(env: Bindings, actor: Actor, url: URL, optio
     const active = new Set((await all(env, 'SELECT id FROM nc_customers WHERE erased_at IS NULL')).map(row => row.id))
     records = records.filter(record => !record.source && active.has(record.invoice.customer_id))
   }
-  const rows: RevenueContribution[] = adjustForClosed(records.flatMap(record => sourceContributions(record, search)), closed)
+  const rows = await adjustForClosed(env, records.flatMap(record => sourceContributions(record, search)), closed)
+  if (options.firstClose) {
+    // Check the whole consolidated history before trimming it to the requested
+    // month. Earlier billing and recognition can cancel to a zero opening.
+    const firstPeriod = rows.reduce((first, row) => row.period < first ? row.period : first, from)
+    insist(firstPeriod === from, 'period_out_of_order', 409, { firstPeriod })
+  }
   const months: RevenueMonth[] = []
   for (let index = monthIndex(from); index <= monthIndex(to); index++) {
     const period = monthAt(index), before = position(rows, period), after = position(rows, monthAt(index + 1))
+    const packet = closed.packets.get(period)
+    // A later legacy packet may already own the skipped entries. Never quote
+    // a conflicting projection as the frozen consolidated balance.
+    if (packet && !customer && !entity && !options.nativeActiveOnly) {
+      insist(packet.openingCents === before.signedCents && packet.closingCents === after.signedCents,
+        'revenue_close_balance_mismatch', 409, { period })
+    }
     const billings = total(rows, row => row.period === period && row.kind === 'billing')
     const credits = total(rows, row => row.period === period && row.kind === 'credit-billing')
     const recognized = total(rows, row => row.period === period && !isBilling(row))
     insist(BigInt(before.signedCents) + BigInt(billings) + BigInt(credits) - BigInt(recognized) === BigInt(after.signedCents), 'revenue_rollforward_mismatch', 409)
-    months.push({ period, openingCents: before.signedCents, openingAccruedContractAssetCents: before.accruedContractAssetCents, openingDeferredLiabilityCents: before.deferredLiabilityCents, billingsCents: billings, creditsCents: credits, netBillingsCents: billings + credits, recognizedCents: recognized, closingCents: after.signedCents, accruedContractAssetCents: after.accruedContractAssetCents, deferredLiabilityCents: after.deferredLiabilityCents , closed: !!closed.through && period <= closed.through })
+    months.push({ period, openingCents: before.signedCents, openingAccruedContractAssetCents: before.accruedContractAssetCents, openingDeferredLiabilityCents: before.deferredLiabilityCents, billingsCents: billings, creditsCents: credits, netBillingsCents: billings + credits, recognizedCents: recognized, closingCents: after.signedCents, accruedContractAssetCents: after.accruedContractAssetCents, deferredLiabilityCents: after.deferredLiabilityCents, closed: !!packet })
   }
   const contributions = rows.filter(row => row.period >= from && row.period <= to).sort((a, b) => a.period.localeCompare(b.period) || a.invoiceId.localeCompare(b.invoiceId) || a.kind.localeCompare(b.kind) || (a.lineId ?? a.creditId ?? '').localeCompare(b.lineId ?? b.creditId ?? ''))
   const historicalPolicyVersion = records.find(record => record.source)?.source?.policyVersion
@@ -185,7 +198,7 @@ export async function revenueSource(env: Bindings, actor: Actor, invoiceId: stri
     entity: attribution, entityDefinition: REVENUE_ENTITY_DEFINITION,
     ...(record.source ? { source: record.source } : {}),
     invoice: { id: record.invoice.id, number: record.invoice.number, customerId: record.invoice.customer_id, customerName: record.invoice.customer_name, issueDate: record.invoice.issue_date, subtotalCents: record.invoice.subtotal_cents, taxCents: record.invoice.tax_cents, totalCents: record.invoice.total_cents, sourceFingerprint: record.invoice.source_fingerprint },
-    schedules: record.schedules, credits: record.credits, contributions: adjustForClosed(sourceContributions(record, search), await closedPeriods(env)) }
+    schedules: record.schedules, credits: record.credits, contributions: await adjustForClosed(env, sourceContributions(record, search), await closedPeriods(env)) }
 }
 
 const csvCell = (value: unknown) => {
