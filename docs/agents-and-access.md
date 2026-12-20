@@ -212,6 +212,12 @@ scopes:
 
 - **prepare**: read records and propose work for approval.
 - **usage**: submit usage events.
+- **orbit** accepts Orbit drafts. **orbit_status** also lets that preparer
+  check one saved draft ID for pending or approved status. The owner chooses
+  either scope alone. For status, choose 30 days (default) or until revoked.
+  To keep earlier IDs, use [Renew for same preparer](https://github.com/just-every/run-nectar/blob/main/API.md#renew-for-the-same-orbit-preparer)
+  on the exact credential before or after expiry. A new issue starts a separate
+  identity. Revocation and archive restore end the renewal path.
 
 The key is shown once; Nectar keeps only its fingerprint. Send it as
 `Authorization: Bearer …` to `/api/nectar/`. **Revoke** ends it immediately.

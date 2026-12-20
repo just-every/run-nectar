@@ -144,8 +144,10 @@ MIT licensed.
 
 ### Check an Orbit draft
 
-An owner can issue a dedicated `orbit_status` credential in Access. For 30 days
-the workflow can [submit quotes and check its own drafts](API.md#orbit-subscription-drafts).
+An owner can issue a dedicated `orbit_status` credential in Access. Choose
+30 days (default) or until revoked. The owner can renew the same preparer
+before or after expiry. With its current credential the workflow can
+[submit quotes and check its own drafts](API.md#orbit-subscription-drafts).
 It sees only the draft ID and whether review is pending or approved. A person
 still reviews the terms and approves the subscription in Nectar.
 

@@ -1110,6 +1110,12 @@
       "name": "core-0179_orbit_draft_status.sql",
       "sha256": "da319a371acf9281213bc6b140b35faa327c200c8c5bcb947fc96b87d8416395",
       "sql": "-- Older submissions have no provable credential owner. A replay never claims them.\nALTER TABLE nc_orbit_drafts ADD COLUMN submitted_by_key_id TEXT REFERENCES nc_agent_keys(id);\n\n-- Like intake authority, the deadline stays in this installation, outside archives.\n-- Only the original intake-only scope can operate without a deadline.\nALTER TABLE nc_orbit_key_authority ADD COLUMN expires_at INTEGER;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0180_orbit_continuity.sql",
+      "sha256": "4c5ccde040dde8f512eb854c34a39d2ab56b333da179fc975696f481ce720292",
+      "sql": "-- The original credential ID is the preparer identity. A successor records\n-- that identity without rewriting any draft's actual submitting credential.\n-- This is historical attribution only. Live permission stays installation-local.\nALTER TABLE nc_agent_keys ADD COLUMN orbit_preparer_id TEXT;\n\n-- Keep expires_at untouched for original timed grants. Leave it NULL for\n-- every new kind of grant so the 0179 Worker refuses both reads and intake.\nALTER TABLE nc_orbit_key_authority ADD COLUMN renewed_until INTEGER;\nALTER TABLE nc_orbit_key_authority ADD COLUMN until_revoked INTEGER NOT NULL DEFAULT 0\n  CHECK (until_revoked IN (0, 1) AND (until_revoked = 0 OR (expires_at IS NULL AND renewed_until IS NULL)));\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

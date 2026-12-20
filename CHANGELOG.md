@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.19 — 2026-12-20
+
+Nectar owners can renew an Orbit workflow’s dedicated `orbit_status` credential in Access, even after expiry. Match the preparer ID to the original credential ID and choose **Renew for same preparer**. Replacement disables the old credential immediately. The workflow can still submit quotes and check its own saved draft IDs for pending or approved status.
+
+Each issue or renewal defaults to 30 days. Choose **Until revoked** explicitly for lasting access. Existing deadlines stay in place. A separate credential with the same name cannot inherit past drafts. Revocation and archive restore end renewal. Approval stays with an authorized person. This scope grants no invoice reads, reminders, sending or payments.
+
+Rehearse on a copy. Pause intake, billing, events, agents and transfers. Save the Worker, bindings, D1 bookmark and object storage. From signed v0.1.18 with 0179 applied, stop the Worker and apply only 0180_orbit_continuity.sql once. Check draft status, independent review, permissions, totals and queues before resuming.
+
+For undo, pause again. Revoke renewed and until-revoked credentials and any other grants to retire. Verify intake and lookup are refused. Unrevoked grants can resume on return. Restore the signed v0.1.18 Worker and bindings on the same stores. Keep 0180, drafts, approvals, identities, revocations, erasures, audit history, reporting epoch, frozen transfers and receipts. Honor Stop. Never rewind stores, rerun migrations, replay events or retry transfers by hand. Check decisions and queues before resuming.
+
 ## 0.1.18 — 2026-12-20
 
 An Orbit workflow can now check whether a person has approved a subscription draft it submitted. In Access, the owner can issue a dedicated `orbit_status` credential. For 30 days it can submit quotes and read only the ID and `pending` or `approved` status of drafts it created. Save the ID returned by intake and use the same credential for `GET /api/nectar/orbit-drafts/ID`.

@@ -116,7 +116,7 @@ const CAPABILITY_LABELS: Partial<Record<Capability, string>> = {
 }
 const capabilityChoices = () => CUSTOM_CAPABILITIES.map(value => ({ value, label: CAPABILITY_LABELS[value] ?? value }))
 
-export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?: { name: string; key: string }) {
+export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?: { id: string; name: string; key: string }) {
   // A developer manages credentials here; people, roles and sign-in rules stay with the owner (GOV-001).
   const owner = actor.role === 'owner'
   const keys = await agentKeys(env, actor)
@@ -147,26 +147,39 @@ export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?:
     ${form('mfa.policy', '/app/access', h`${select('Requirement', 'scope', scopes, policy.scope)}${checks('Roles that must use it', 'roles', (['owner', 'finance', 'accountant', 'collections', 'sales', 'support', 'developer', 'custom'] as const).map(role => ({ value: role, label: ROLE_NAMES[role] })), policy.scope === 'roles' ? policy.roles : DEFAULT_ROLES)}`, 'Save requirement', { layout: 'columns' })}</section>`
   }
   return page('Access', actor, h`<h1>Access</h1>
-    ${issued ? h`<section class="card key" aria-labelledby="new-key"><h2 id="new-key">Credential for ${issued.name}</h2><p>Copy it now; Nectar keeps only its fingerprint and cannot show it again.</p><p><code class="secret">${issued.key}</code></p><p class="hint">Send it as <code>Authorization: Bearer …</code> to <code>/api/nectar/</code>.</p></section>` : ''}
+    ${issued ? h`<section class="card key" aria-labelledby="new-key"><h2 id="new-key">Credential for ${issued.name}</h2><p>Credential ID <code>${issued.id}</code></p><p>Copy it now; Nectar keeps only its fingerprint and cannot show it again.</p><p><code class="secret">${issued.key}</code></p><p class="hint">Send it as <code>Authorization: Bearer …</code> to <code>/api/nectar/</code>.</p></section>` : ''}
     ${owner ? await ownerSections() : ''}
     <section class="card" aria-labelledby="agents"><h2 id="agents">Agent credentials</h2><p class="hint">A credential lets your own agent read and prepare proposals, lets a metering pipeline submit usage, or lets an Orbit workflow submit subscription drafts. Financial approval stays with a signed-in member.</p>
     ${table(['Name', 'Scopes', 'API version', 'Last used', 'Status', ''], keys.map(k => [
-      k.name, k.scopes,
+      k.scopes === 'orbit_status' ? h`${k.name}<span class="sub">Credential ID ${k.id}</span>` : k.name, k.scopes,
       (k.revoked_at || k.requires_reissue) ? k.api_version : form('credential.version', '/app/access', h`${hidden('key', k.id)}${versionSelect(k.api_version)}`, 'Pin version', { secondary: true }),
       when(k.last_used_at, zone),
-      k.revoked_at ? tag('Revoked') : k.requires_reissue ? tag('Needs reissue')
+      k.revoked_at ? tag('Revoked') : k.requires_reissue ? tag(k.renewable_preparer ? 'Expired' : 'Needs reissue')
+        : k.until_revoked ? tag('Until revoked')
         : k.expires_at ? h`${tag('Active')}<span class="sub">Expires ${when(k.expires_at, zone)}</span>` : tag('Active'),
-      k.revoked_at ? '' : form('credential.revoke', '/app/access', hidden('key', k.id), 'Revoke', { secondary: true }),
+      k.revoked_at ? '' : h`${form('credential.revoke', '/app/access', hidden('key', k.id), 'Revoke', { secondary: true })}
+        ${owner && k.renewable_preparer ? h`<details><summary>Renew for same preparer</summary>
+          <form method="post" action="/app/access/orbit-renew">
+            ${hidden('key', k.id)}${hidden('api_version', k.api_version)}
+            <p>Preparer ID ${k.renewable_preparer}. Renewal disables the old credential immediately and keeps access to this preparer’s draft IDs. For a different preparer, issue a new credential below.</p>
+            ${orbitDuration()}${check('I verified this is the same preparer', 'confirm', { value: k.renewable_preparer })}
+            <button type="submit">Replace credential</button>
+          </form></details>` : ''}`,
     ]), { empty: 'No credentials issued.' })}
-    <h3>Issue a credential</h3><form method="post" action="/app/access/credential" class="columns">${field('Name', 'name', { hint: 'For example: "Finance agent" or "Metering pipeline".' })}${checks('Scopes', 'scopes', Object.keys(SCOPES).filter(scope => owner || !['orbit','orbit_status','checkout'].includes(scope)).map(scope => ({ value: scope, label: scopeLabels[scope as keyof typeof SCOPES] })), ['prepare'])}${versionSelect(LATEST_VERSION, 'Responses use this dated shape unless a request sends a Nectar-Version header.')}<button type="submit">Issue credential</button></form></section>`, { current: '/app/access', url })
+    <h3>Issue a credential</h3><form method="post" action="/app/access/credential" class="columns">${field('Name', 'name', { hint: 'For example: "Finance agent" or "Metering pipeline".' })}${checks('Scopes', 'scopes', Object.keys(SCOPES).filter(scope => owner || !['orbit','orbit_status','checkout'].includes(scope)).map(scope => ({ value: scope, label: scopeLabels[scope as keyof typeof SCOPES] })), ['prepare'])}${owner ? orbitDuration() : ''}${versionSelect(LATEST_VERSION, 'Responses use this dated shape unless a request sends a Nectar-Version header.')}<button type="submit">Issue credential</button></form></section>`, { current: '/app/access', url })
 }
+
+const orbitDuration = () => select('Orbit intake and status duration (orbit_status only)', 'orbit_duration', [
+  { value: 'timed', label: '30 days from issuance' },
+  { value: 'until_revoked', label: 'Until revoked' },
+], 'timed')
 
 const scopeLabels = {
   prepare: 'prepare — read records and propose work for approval',
   usage: 'usage — submit usage events',
   checkout: 'checkout — record consented attribution and read completed one-time orders (choose this scope on its own)',
   orbit: 'orbit — receive Orbit subscription drafts (choose this scope on its own)',
-  orbit_status: 'orbit_status — submit Orbit drafts and check their status for 30 days from issuance (choose this scope on its own)',
+  orbit_status: 'orbit_status — submit Orbit drafts and check the status of those drafts (choose this scope on its own)',
 }
 
 const versionSelect = (selected: string, hint = '') => select('API version', 'api_version', VERSIONS.map(version => ({ value: version, label: version === LATEST_VERSION ? `${version} (latest)` : version })), selected, { hint })
