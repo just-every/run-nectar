@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.24 — 2026-12-20
+
+Use `nectar.trials.outcomes` to compare trials due on local dates with recorded conversions and subscriptions that received a payment application. Count each subscription once at its extended trial end. Check coverage and uncertainty before quoting figures. Even a partial application counts and a later return leaves the gross count intact. The report distinguishes retries, verified refunds and reversals. It cannot establish settlement or retained cash.
+
+Grant `read.trial_outcomes` separately. Sensitive policy and current access to customers, subscriptions, invoices, payments and reports are required. The tool grants no billing, collection, delivery or contact authority. Resolved trial erasure now clears the erased account’s trial labels while preserving peer labels and retained financial evidence.
+
+Pause agents, approvals, schedules, intake and transfers. Stop writes. Back up the Worker, bindings, D1 bookmark and objects. Upgrade from signed v0.1.23 with 0180 in place. No migration is needed. Recheck sponsor access and request fresh approval if evidence changes.
+
+To undo, pause again, close holds, retire affected consents, withdraw affected links and confirm denial. Restore the signed v0.1.23 Worker and bindings on the same stores. Keep 0180, erasures, reporting epoch, decisions, revocations, keys, locked transfers and receipts. The trial read disappears. The previous Worker can fail erasure for resolved trials. Keep affected requests pending for a corrected Worker and verify completion. Honor Stop and reconcile queues and balances before resuming. Never rewind or replay.
+
 ## 0.1.23 — 2026-12-20
 
 Use `nectar.retention.month` to explain changes in normalized USD monthly recurring revenue for one elapsed month in the business time zone. See opening and closing MRR, new business, expansion, contraction, churn and reactivation. Net and gross retention use the opening customers. A missing denominator gives a null rate.
