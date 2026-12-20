@@ -5046,7 +5046,7 @@
       "executable": false
     },
     "src/nectar/erasure-records.ts": {
-      "sha256": "c9071fb80f001c8bb9883d25d85da03fcb1f5f564a8bd7289cd7b2a759b96c97",
+      "sha256": "7faf889217f93cf824de241950826264faddcedf097a8f78689e729a608cf0ee",
       "executable": false
     },
     "src/nectar/erasure-requests.ts": {
@@ -6981,8 +6981,12 @@
       "sha256": "6c18c4e4d555e9d2779ff04a903d186bc9d613bd69ac67069c8834c1d8c302ed",
       "executable": false
     },
+    "tests/nectar/cadence-erasure-archive.mjs": {
+      "sha256": "9c1d5e6d5c2231b6c3c1eeaf75753e497b56310493443f83101686a028f8ecdb",
+      "executable": false
+    },
     "tests/nectar/cadences.mjs": {
-      "sha256": "4bfaca5bc776ebf2817cd10ecdda6f557cfaf2e6731b17633436bb2bdbb9bc45",
+      "sha256": "7d9d7741b29896d0207d3514b435dbce9794c0d7ce2319a8d2e410df1cdabb5f",
       "executable": false
     },
     "tests/nectar/card-expiry-notices.mjs": {

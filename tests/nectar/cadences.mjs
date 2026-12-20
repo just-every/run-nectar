@@ -10,7 +10,7 @@ const dueText = 'October 1, 2026'
 const frozen = row => ({ delivery: row.id, recipient: row.recipient, subject: row.subject, body: row.body })
 const content = mail => `${mail.text ?? ''} ${mail.html ?? ''}`
 
-async function issued(h, owner, name, amounts = ['100.00', '50.00']) {
+export async function issued(h, owner, name, amounts = ['100.00', '50.00']) {
   const email = `ap-${name}@cadence.example`
   const customer = (await h.api('customer.create', owner, { external_id: `AR001-${name}`, name: `Cadence ${name}`, billing_email: email })).id
   const charges = []
