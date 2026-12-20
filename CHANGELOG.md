@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.18 — 2026-12-20
+
+An Orbit workflow can now check whether a person has approved a subscription draft it submitted. In Access, the owner can issue a dedicated `orbit_status` credential. For 30 days it can submit quotes and read only the ID and `pending` or `approved` status of drafts it created. Save the ID returned by intake and use the same credential for `GET /api/nectar/orbit-drafts/ID`.
+
+Existing credentials keep their permissions. Replaying a quote never transfers access. Review and approval stay with authorized people in Nectar. This scope grants no invoice access, sending or payment authority. After an archive restore, issue a new credential for future drafts. Signed-in reviewers can check earlier drafts.
+
+Rehearse on a copy. Pause intake, billing, events, agents and transfers. Save the Worker, bindings, D1 bookmark and object storage. From v0.1.17 with 0177 and 0178 applied, stop the Worker and apply only 0179_orbit_draft_status.sql once. Check human review, status isolation, reminder delivery, current permissions, totals and queues before resuming.
+
+For undo, pause again and revoke affected `orbit_status` keys. Verify denial and keep intake isolated if retirement is uncertain. Restore the signed v0.1.17 Worker and bindings on the retained stores. It lacks this scope. Unrevoked keys could regain access on return until expiry. Keep 0179, draft ownership, keys, revocations, decisions, erasures, events, tasks, refund dates, reporting epoch, frozen transfers and receipts. Honor Stop. Never rewind stores, rerun migrations or replay events. Check authority and queues before resuming.
+
 ## 0.1.17 — 2026-12-20
 
 An authorized agent can check one issued invoice and reminder stage with `nectar.reminder.delivery`. The answer distinguishes provider acceptance, unresolved attempts, delivery, bounce and conflicting events. It includes the state of the linked bounce task without exposing contact details or message content. Delivery proves neither payment nor permission to contact anyone.

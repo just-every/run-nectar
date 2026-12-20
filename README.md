@@ -142,6 +142,13 @@ hosted acceptance. See `OPERATIONS.md`, `SEED-COMMAND-CONTRACT.md` and
 
 MIT licensed.
 
+### Check an Orbit draft
+
+An owner can issue a dedicated `orbit_status` credential in Access. For 30 days
+the workflow can [submit quotes and check its own drafts](API.md#orbit-subscription-drafts).
+It sees only the draft ID and whether review is pending or approved. A person
+still reviews the terms and approves the subscription in Nectar.
+
 ### Connect a company agent
 
 Pair Nectar through your Business using the installation owner. Connect the agent to
