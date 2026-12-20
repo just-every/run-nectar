@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.15 — 2026-12-20
+
+For new cash refunds, `nectar.billing.summary` and managed `source_day` use the first verified source. If Nectar records the processor debit first, a later native match keeps the debit instant. If native completion comes first, its instant stands. The refund counts once even when the dates straddle midnight UTC.
+
+For older refunds with two possible times, a window that separates them returns partial coverage, null amounts and `refund_date_unknown`. Widen the window to include both times. If the date is missing, investigate `refund_evidence_incomplete` before quoting a total.
+
+Rehearse on a restored copy. Pause billing, processor intake and reporting. Record the serving Worker and bindings, stop the Worker and take a D1 Time Travel bookmark. Apply `0177_cash_refund_dates.sql` once over 0176 on the same database. Never replace a previously applied migration. Check the queue and signed windows, then run one authorized managed tick before resuming billing. Honor Business Stop.
+
+To roll back, pause billing, processor intake and reporting. Stop the Worker and restore signed v0.1.14 and its bindings on the same stores. Keep 0177, earlier migrations, ledgers, reporting start, receipts, keys, reservations and pending bytes. Keep all three activities paused until a compatible Worker returns and you verify the queue and signed windows. Never replay delivery history or use a portable archive to restore the reporting queue.
+
 ## 0.1.14 — 2026-12-20
 
 With `MAIL_PROVIDER=rer`, new paid starts, payments and cash refunds carry their UTC event date in `source_day`. Compare daily account counts and collections by currency with `nectar.billing.summary`. Count a recovered payment once in gross. Checkout attribution is unchanged.
