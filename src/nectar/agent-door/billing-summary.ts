@@ -1,5 +1,6 @@
 import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
-import { memberCapabilities } from '../actor'
+import type { Bindings } from '../../auth.server'
+import { requireBillingRead } from './billing-access'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
 import { appliedPayments } from '../company-numbers'
 import { collectionRefunds } from '../processor-reports'
@@ -136,11 +137,12 @@ export function billingWindow(args: Record<string, unknown>, now: number) {
   return window
 }
 
-export const billingSummary = defineTool({
+const scope = 'read.reports'
+export const billingSummary = (env: Bindings) => defineTool({
   name: 'nectar.billing.summary',
   title: 'Billing summary',
   description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts and paid_conversion give bySource for join links.',
-  scope: 'read.reports',
+  scope,
   readOnly: true,
   classes: ['standard'],
   clauses: ['AR-004', 'DUN-004', 'PAY-004', 'RPT-001', 'RPT-002'],
@@ -180,12 +182,9 @@ export const billingSummary = defineTool({
     additionalProperties: false,
   },
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],
-  async run(args, { db, person, now }) {
-    if (!person.active || person.role !== 'owner') throw new ToolRefusal('forbidden')
-    const held = memberCapabilities(person.role, null)
-    if (!held.has('read') && !(held.has('read.reports') && held.has('read.payments') && held.has('read.invoices'))) {
-      throw new ToolRefusal('forbidden')
-    }
+  async run(args, ctx) {
+    await requireBillingRead(env, ctx, scope)
+    const { db, now } = ctx
     const { metric, from, to, asOf } = args as { metric: keyof typeof definitions; from: string; to: string; asOf: string }
     const window = billingWindow(args, now())
     const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window)

@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { accessToken, autonomousPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.mjs'
+import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
+import { summaryAgent } from './billing-summary.mjs'
+
+export const businessTimezone = 'UTC'
+export function harnessOptions() {
+  const persistence = mkdtempSync(join(tmpdir(), 'nectar-delegation-'))
+  process.once('exit', () => rmSync(persistence, { recursive: true, force: true }))
+  return { persistence, localTime: '2026-11-21T00:00:00Z' }
+}
+
+const summary = 'nectar.billing.summary', detail = 'nectar.collections.detail'
+const preview = 'nectar.invoice.preview', revenue = 'nectar.revenue.month'
+const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
+const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
+
+export async function delegatedReadsFlow(h, owner) {
+  const { agent } = await summaryAgent(h, owner)
+  const api = (path, body) => h.api(path, owner, body)
+  const period = '2026-09'
+  const { id: customer } = await api('customer.create', { external_id: 'private-account', name: 'Synthetic', billing_email: 'private@example.test' })
+  const { id: product } = await api('product.create', { code: 'billing', name: 'Synthetic service' })
+  const { id: price } = await api('price.create', { product, kind: 'flat', unit_amount: '30.00', taxable: false })
+  const { id: subscription } = await api('subscription.create', { customer, start_date: period + '-01', anchor_day: 1, price: [price] })
+  const run = await api('billrun.prepare', { period })
+  const invoice = (await api('runs/' + run.id)).invoices[0].id
+  await api('invoice.approve', { invoice, acknowledge: true })
+  await api('invoice.finalise', { invoice, issue_date: '2026-10-01' })
+  const args = { [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window,
+    [preview]: { subscription, period }, [revenue]: { period }, [plan]: { customer }, [refunds]: { invoice } }
+  const tools = Object.keys(args).sort()
+  const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
+  async function sponsor(role, businessRole = 'member') {
+    const email = role + '@example.test', sub = randomUUID(), name = 'Synthetic ' + role
+    const { id } = await api('access.give', { email, name, role, ...(role === 'custom' ? { custom_role: custom.id } : {}) })
+    const cookie = await h.signIn(email, { requested: true })
+    assert.equal((await h.api('me', cookie)).role, role)
+    const { operator } = await (await h.raw('/auth/session', { cookie })).json()
+    assert.equal(operator.role, 'member')
+    const member = { id: sub, email, name, role: businessRole, invite: 1 }
+    const claims = { sub, email, act: { sub: randomUUID(), name: 'Synthetic agent' }, consent: randomUUID() }
+    return { id, operatorId: operator.id, member, cookie, claims, token: await accessToken(agent, claims) }
+  }
+  const accountant = await sponsor('accountant'), finance = await sponsor('finance')
+  const collections = await sponsor('collections'), sales = await sponsor('sales', 'admin'), ledger = await sponsor('custom')
+  const staff = [accountant, finance, collections, sales, ledger]
+  const roster = staff.map(person => person.member)
+  const settings = async (rev, team, extra = {}) => {
+    const { issuer, installationId, kid, privateKey } = agent.signer, iat = seconds()
+    const settings = await signJws(privateKey, kid, 'rer-business-settings+jwt', {
+      v: 1, iss: issuer, aud: h.origin, sub: installationId, business: agent.business, email: agent.person.email,
+      owner_id: agent.person.sub, jti: randomUUID(), iat, exp: iat + 300, rev, values: {}, logo: null, team, ...extra,
+    })
+    assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, 200)
+  }
+  const call = (who, tool, options) => agent.tool(tool, args[tool], { token: who.token, ...options })
+  await settings(2, roster)
+  assert.equal((await call(accountant, revenue)).status, 401, 'a signed roster email alone cannot link a native account')
+  // This edition has no team provisioner. Model an installation with existing
+  // durable Business bindings. Never derive these links from a bearer in Nectar.
+  for (const { member, operatorId } of staff) {
+    const result = await h.database.prepare(`INSERT INTO bs_team(email,operator_id,invite,state,business_id,business_role)
+      VALUES(?,?,1,'active',?,?)`).bind(member.email, operatorId, member.id, member.role).run()
+    assert.equal(result.meta.changes, 1)
+  }
+  for (const state of ['invited', 'conflict', 'inactive', 'active']) {
+    await h.database.prepare('UPDATE bs_team SET state=? WHERE business_id=?').bind(state, accountant.claims.sub).run()
+    if (state !== 'active') assert.equal((await call(accountant, revenue)).status, 401)
+  }
+  const snapshot = async () => ({
+    runs: await api('runs'), invoice: await api('invoices/' + invoice), notices: await api('notices'),
+    reports: (await h.database.prepare('SELECT * FROM nc_company_number_reports').all()).results,
+    mails: h.mails.length,
+  })
+  const before = await snapshot()
+  const ownerRead = async tool => {
+    const answer = await agent.tool(tool, args[tool])
+    assert.equal(errorCode(answer), null)
+    assert.equal(answer.result.structuredContent.available, true)
+    return answer.result.structuredContent
+  }
+  const expected = {}
+  for (const tool of tools) expected[tool] = await ownerRead(tool)
+  assert.equal(expected[revenue].recognizedCents, 3000)
+  assert.equal(expected[plan].balanceCents, 3000)
+  assert.equal(expected[preview].invoices[0].totalCents, 3000)
+  assert.deepEqual(expected[refunds].requests, [])
+  for (const tool of [summary, detail]) assert.deepEqual(expected[tool].amounts, [])
+  const checkBase = async () => {
+    await h.restart(undefined, process.env.NECTAR_DELEGATION_BASE)
+    for (const tool of tools) {
+      assert.equal((await call(accountant, tool)).status, 401)
+      assert.deepEqual(await ownerRead(tool), expected[tool])
+    }
+    await h.restart(undefined, 'dist/server')
+  }
+  if (process.env.NECTAR_DELEGATION_BASE) await checkBase()
+  const check = async (who, permitted) => {
+    const listed = await agent.mcp('tools/list', {}, { token: who.token })
+    assert.equal(listed.status, 200)
+    assert.deepEqual(listed.result.tools.map(tool => tool.name), permitted.toSorted())
+    for (const tool of tools) {
+      const answer = await call(who, tool)
+      if (permitted.includes(tool)) {
+        assert.equal(answer.status, 200)
+        assert.deepEqual(answer.result.structuredContent, expected[tool], tool)
+        assert.doesNotMatch(JSON.stringify(answer.result.structuredContent), /@|private|synthetic|recipient/i)
+      } else {
+        assert.deepEqual([answer.status, errorCode(answer)], [403, 'insufficient_scope'], tool)
+        assert.equal(answer.result, undefined)
+      }
+    }
+  }
+  await check(accountant, tools)
+  if (process.env.NECTAR_DELEGATION_BASE) {
+    for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), '401 -> 200', JSON.stringify(expected[tool]))
+  }
+  await check(finance, tools)
+  await check(collections, [plan, refunds])
+  await check(sales, [])
+  await check(ledger, [summary, detail, revenue, refunds])
+
+  const grant = async (who, scope, changes = {}) => ({ token: await accessToken(agent, { ...who.claims, scope, ...changes }) })
+  const single = await grant(accountant, 'read.revenue_month')
+  await check(single, [revenue])
+  await check(await grant(accountant, 'read.reports read.customers read.subscriptions read.invoices read.payments'), [summary])
+  for (const [name, input] of [['nectar.setup.status', {}], ['nectar.customer.billing', { customer }]]) {
+    assert.equal((await agent.tool(name, input, { token: accountant.token })).status, 403)
+  }
+  assert.equal((await call(accountant, revenue, await grant(accountant, 'read.revenue_month', { email: sales.claims.email }))).status, 401)
+  assert.equal((await call(accountant, revenue, await grant(accountant, 'read.revenue_month', { sub: randomUUID() }))).status, 401)
+  assert.equal((await call(accountant, revenue, await grant(accountant, 'read.revenue_month', { consent: '' }))).status, 401)
+  assert.equal(errorCode(await agent.tool('nectar.invoice.approve', { invoice }, single)), 'tool_not_found')
+  await h.api('invoice.refund.execute', { bearer: accountant.token }, { invoice, confirm: true }, 401)
+
+  const policy = autonomousPolicy()
+  policy.rules.push({ id: 'owner-check', class: 'sensitive', do: 'review' })
+  policy.reviewers = ['role:owner']
+  await agent.adopt(policy)
+  const reviewed = await call(single, revenue)
+  assert.deepEqual(reviewed.result.structuredContent, expected[revenue])
+  assert.equal(reviewed.decision.disposition, 'review')
+  const review = reviewed.result._meta['com.runeditrun/review']
+  await h.restart()
+  const reviews = (await agent.personJson('/agents/api/reviews')).reviews
+  assert.ok(reviews.some(row => row.id === review.id && row.tool === revenue && row.decision_id === reviewed.decision.id))
+  for (const path of ['reviews', 'audit', 'state']) {
+    assert.equal((await h.raw('/agents/api/' + path, { cookie: accountant.cookie })).status, 401)
+  }
+  const audit = (await auditRows(agent, { agents: [accountant.claims.act.sub] })).rows.find(row => row.id === reviewed.decision.id)
+  assert.deepEqual([audit.sponsor.id, audit.review.id, audit.scopes, audit.outcome], [accountant.operatorId, review.id, ['read.revenue_month'], 'done'])
+  assert.equal((await call(sales, revenue)).status, 403)
+  assert.deepEqual((await agent.personJson('/agents/api/reviews')).reviews, reviews)
+
+  // The same signed grant loses authority on both a pending and a completed read.
+  await agent.adopt({ ...autonomousPolicy(), rules: [
+    { id: 'hold', class: '*', do: 'approval', approver: ['role:owner'], wait: 'PT1H' },
+  ] })
+  const held = await call(ledger, detail)
+  const pending = await call(ledger, summary)
+  for (const answer of [held, pending]) {
+    assert.equal(answer.result.resultType, 'input_required')
+    assert.equal(answer.result.structuredContent, undefined)
+  }
+  assert.equal((await agent.decideApproval(held)).body.approval.state, 'executed')
+  const resume = () => call(ledger, detail, { requestState: held.result.requestState })
+  assert.deepEqual((await resume()).result.structuredContent, expected[detail])
+  await api('role.update', { role: custom.id, revision: 1, capabilities: ['read.reports'] })
+  const refused = (await agent.decideApproval(pending)).body.approval
+  assert.deepEqual([refused.state, refused.code], ['refused', 'insufficient_scope'])
+  assert.equal((await resume()).status, 403)
+  await agent.adopt(autonomousPolicy())
+  await h.restart()
+  await check(ledger, [revenue])
+  await api('role.update', { role: custom.id, revision: 2, capabilities: ['read.invoices', 'read.reports'] })
+  await check(ledger, [revenue])
+  await api('role.update', { role: custom.id, revision: 3, capabilities: custom.capabilities })
+  await check(ledger, [summary, detail, revenue, refunds])
+  if (process.env.NECTAR_DELEGATION_BASE) {
+    await checkBase()
+    await check(accountant, tools)
+  }
+  assert.deepEqual(await snapshot(), before, 'no invoice, reporting, notice or mail effects')
+
+  const business = agent.business
+  agent.business = 'different-business'
+  await agent.adopt(autonomousPolicy())
+  assert.equal((await call(await grant(accountant, 'read.revenue_month'), revenue)).status, 403)
+  agent.business = business
+  await agent.adopt(autonomousPolicy())
+  await api('mfa.policy', { scope: 'roles', roles: ['finance'] })
+  assert.equal((await call(finance, revenue)).status, 401)
+  await api('access.end', { member: collections.id })
+  assert.equal((await call(collections, plan)).status, 401)
+  await settings(3, roster.filter(row => row.id !== ledger.claims.sub))
+  assert.equal((await call(ledger, revenue)).status, 401)
+  await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'standard', class: 'standard', do: 'autonomous' }] })
+  assert.equal(errorCode(await call(single, revenue)), 'policy_unset')
+  await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'stop', class: '*', do: 'blocked' }] })
+  assert.equal(errorCode(await call(single, revenue)), 'policy_blocked')
+  await agent.adopt(policy, { paused: true })
+  assert.equal(errorCode(await call(single, revenue)), 'agents_paused')
+  await agent.adopt(policy, { revoked: { agents: [], consents: [accountant.claims.consent] } })
+  assert.equal((await call(single, revenue)).status, 401)
+  assert.deepEqual(await ownerRead(revenue), expected[revenue])
+  await agent.adopt(autonomousPolicy(), { revoked: { agents: [], consents: [accountant.claims.consent] } })
+  await api('mfa.policy', { scope: 'off' })
+  assert.deepEqual((await call(finance, revenue)).result.structuredContent, expected[revenue])
+  await settings(4, null, { detached: true })
+  await h.restart()
+  assert.equal((await agent.tool(revenue, args[revenue])).status, 401)
+  assert.equal((await call(finance, revenue)).status, 401)
+  assert.deepEqual(agent.points.filter(point => !point.ok), [])
+}

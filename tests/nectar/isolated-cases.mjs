@@ -41,4 +41,5 @@ export const isolatedJourneys = [
   { file: 'confirmed-collections', name: 'confirmedCollectionsFlow', load: () => import('./confirmed-collections.mjs') },
   { file: 'book-reads', name: 'bookPlanningFlow', load: () => import('./book-reads.mjs') },
   { file: 'book-reads', name: 'bookReconciliationFlow', load: () => import('./book-reads.mjs') },
+  { file: 'delegated-reads', name: 'delegatedReadsFlow', load: () => import('./delegated-reads.mjs') },
 ]

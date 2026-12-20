@@ -154,6 +154,13 @@ lists the separate scopes for invoice previews, reminder planning, refund
 status, collections detail and monthly revenue. Grant only the work needed.
 The company chooses autonomous access, review, prior approval or denial.
 
+After `pnpm run build`, run
+`pnpm exec node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow`.
+The journey uses synthetic records, including retained Business team bindings
+in disposable D1. It checks that the signed roster alone grants no access.
+To rehearse rollback on the same store, set `NECTAR_DELEGATION_BASE` to the
+absolute path of the built `dist/server` from `b340507` for this command.
+
 #### Reconcile collections and answer a billing question
 
 For both reads on one connection, request `read.reports read.customers read.subscriptions read.invoices read.payments`.
@@ -252,8 +259,10 @@ closes its Worker and removes its disposable data on exit.
 
 #### Billing summary
 
-With an active owner sponsor and the `read.reports` scope, call
-`nectar.billing.summary` through `/mcp`. A setup-only credential cannot read it.
+Call `nectar.billing.summary` through `/mcp` with the `read.reports` grant.
+The owner or an [already linked staff sponsor](docs/agents-and-access.md#delegate-billing-reads)
+must have current access to reports, payments and invoices. A setup-only
+credential cannot read it.
 For example, pass these tool arguments.
 
 ```json

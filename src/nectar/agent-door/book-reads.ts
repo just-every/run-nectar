@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
-import { memberCapabilities, type Actor, type RecordFamily } from '../actor'
+import type { Actor } from '../actor'
+import { requireBillingRead, type BillingScope } from './billing-access'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
 import { invoiceRefunds } from '../invoice-refunds'
@@ -23,21 +24,18 @@ const projection = (fields: Record<string, JsonSchema>) => ({
 
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
-function bookRead(kind: string, families: RecordFamily[], tool: Pick<ToolDefinition,
+function bookRead(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
   'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
   read: (args: Record<string, string>, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
-  const scope = 'read.' + kind
+  const kind = scope.slice('read.'.length)
   return defineTool({
     ...tool, scope, readOnly: true, classes: ['sensitive'],
     classify: () => [{ class: 'sensitive', facts: { kind, measure: 1 } }],
     async run(args, ctx) {
-      const { person, agent, scopes } = ctx
-      if (!person.active || person.role !== 'owner' || !scopes.includes(scope)) throw new ToolRefusal('forbidden')
-      const held = memberCapabilities(person.role, null)
-      const reads = families.map(family => `read.${family}` as const)
-      if (!held.has('read') && !reads.every(read => held.has(read))) throw new ToolRefusal('forbidden')
+      const { agent } = ctx
+      const capabilities = await requireBillingRead(env, ctx, scope)
       const actor: Actor = { kind: 'agent', id: agent.id, name: agent.name, email: '', role: null,
-        sessionId: null, capabilities: new Set(reads) }
+        sessionId: null, capabilities }
       try {
         return { result: await read(args as Record<string, string>, actor, ctx) }
       } catch (error) {
@@ -54,7 +52,7 @@ function bookRead(kind: string, families: RecordFamily[], tool: Pick<ToolDefinit
 
 export function bookReads(env: Bindings) {
   return [
-    bookRead('invoice_preview', ['subscriptions', 'invoices'], {
+    bookRead(env, 'read.invoice_preview', {
       name: 'nectar.invoice.preview', title: 'Preview subscription invoices', clauses: ['USE-006', 'NEC-09'],
       description: 'Calculate one live subscription for a billing month. Distinguish estimates from issued figures. No saved draft, approval or issue.',
       inputSchema: closed({ subscription: uuid, period }),
@@ -78,7 +76,7 @@ export function bookReads(env: Bindings) {
       return { available: true, currency: customer.currency, invoices }
     }),
 
-    bookRead('reminder_plan', ['customers', 'invoices', 'payments'], {
+    bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],
       description: 'Check an active USD customer for overdue balances after promises and account disputes. Internal planning only. No recipient, message, approval, contact permission or send.',
       inputSchema: closed({ customer: uuid }),
@@ -101,7 +99,7 @@ export function bookReads(env: Bindings) {
       }
     }),
 
-    bookRead('refund_status', ['invoices', 'payments'], {
+    bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],
       description: 'Local USD invoice refund requests only. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
       inputSchema: closed({ invoice: uuid }),
@@ -119,7 +117,7 @@ export function bookReads(env: Bindings) {
       return await visible() ? { available: true, currency: 'USD', requests } : unavailable
     }),
 
-    bookRead('collection_detail', ['reports', 'payments', 'invoices'], {
+    bookRead(env, 'read.collection_detail', {
       name: 'nectar.collections.detail', title: 'Reconcile collections by evidence', clauses: ['RPT-002', 'PAY-004'],
       description: 'Split confirmed_collections for [from,to) UTC through asOf by currency and first evidence. Sum netCents within a currency. Legacy includes both possible instants once. Only complete coverage establishes zero.',
       inputSchema: closed(windowInputs),
@@ -136,7 +134,7 @@ export function bookReads(env: Bindings) {
       return { ...args, ...result, available: result.coverage === 'complete' }
     }),
 
-    bookRead('revenue_month', ['reports'], {
+    bookRead(env, 'read.revenue_month', {
       name: 'nectar.revenue.month', title: 'Reconcile monthly revenue', clauses: ['REV-001'],
       description: 'Read the native USD pretax roll-forward for one business-local month. Opening plus net billings less recognition equals closing. No close, journal posting or sync.',
       inputSchema: closed({ period }),

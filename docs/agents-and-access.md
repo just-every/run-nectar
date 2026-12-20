@@ -71,26 +71,45 @@ members back at enrollment, with the reason shown on Sign-in security.
 
 ## Delegate billing reads
 
-Pair the installation owner through Business. Use signed MCP `tools/list`
-and `tools/call` at `/mcp`. Each read below needs its own new scope and an
-answered `sensitive` policy. Obtain the owner's permission for each kind of
-work before granting it. Existing setup, customer and summary grants
-stay unchanged. Use exact IDs from trusted installation records. Verify the
-requester's association with the account independently before disclosing any
-customer information.
+Pair the installation owner through Business. Obtain the owner's permission
+for each kind of work before granting it. Use signed MCP `tools/list` and
+`tools/call` at `/mcp`. Each tool needs its own grant, current consent and
+an answered company policy. The five book reads use `sensitive`. Billing
+summary keeps its existing `standard` policy and separate grant.
 
-| Tool | Grant | Arguments | What to check |
-| --- | --- | --- | --- |
-| `nectar.invoice.preview` | `read.invoice_preview` | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
-| `nectar.reminder.plan` | `read.reminder_plan` | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
-| `nectar.refund.status` | `read.refund_status` | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
-| `nectar.collections.detail` | `read.collection_detail` | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
-| `nectar.revenue.month` | `read.revenue_month` | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
+**Who can sponsor a read?** The owner can sponsor all six. A staff sponsor
+needs an existing active Business person ID linked to their native operator
+ID and listed in the current signed team for the same Business. This edition
+does not provision that link. A fresh invitation, matching email or Business
+admin role cannot establish it. Without the link, keep using the owner.
+Provider-managed staff and staff who require a native second factor cannot
+sponsor these reads because the grant carries no session proof. Setup and
+customer billing still require the owner.
+
+Nectar checks the active operator and membership, including saved custom
+permissions, on discovery, execution and approved retries. Full `read`
+covers every family. Otherwise the sponsor needs every listed family.
+For example, Collections can sponsor reminder plans and refund status.
+A custom role with only `read.reports` can sponsor monthly revenue but
+cannot read the summary. Use exact IDs from trusted installation records.
+Verify the requester's association with the account independently before
+disclosing customer information.
+
+| Tool | Grant | Native read families | Arguments | What to check |
+| --- | --- | --- | --- | --- |
+| `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
+| `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
+| `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
+| `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
+| `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
+| `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
 
 An autonomous read runs immediately. Review returns the figures with a
-linked review in `/agents`. For `input_required`, route the request to the
-named person. After approval, resume with the same arguments and
-`requestState`. Nectar reads current records again. Stop on restriction,
+linked review in `/agents`. For staff sponsorship, select `role:owner` for
+human review or prior approval. Only the owner can open those screens.
+For `input_required`, route the request to the designated approver. After
+approval, resume with the same arguments and `requestState`. Nectar reads
+current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
 

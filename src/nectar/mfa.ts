@@ -33,7 +33,7 @@ export async function mfaPolicy(env: Bindings): Promise<Policy> {
 
 // A custom role is covered when Custom is chosen, and also, holding Support's
 // bounded credit authority, whenever Support is chosen (GOV-001).
-const covers = (policy: Policy, actor: Actor) => !!actor.role && (policy.scope === 'all' || (policy.scope === 'roles' && (policy.roles.includes(actor.role)
+export const mfaCovers = (policy: Policy, actor: Pick<Actor, 'role' | 'capabilities'>) => !!actor.role && (policy.scope === 'all' || (policy.scope === 'roles' && (policy.roles.includes(actor.role)
   || (actor.role === 'custom' && actor.capabilities.has('credits.limited') && policy.roles.includes('support')))))
 
 type Factor = { id: string; kind: 'totp' | 'passkey'; label: string; status: string; sealed_secret: string | null; last_step: number; credential_id: string | null; public_key: string | null; sign_count: number; created_at: number }
@@ -50,7 +50,7 @@ export async function standing(env: Bindings, actor: Actor) {
   const usable: Factor[] = [], unreadable: Factor[] = []
   for (const factor of factors) (factor.kind === 'passkey' || await unseal(env.MFA_KEY, factor.sealed_secret!, binding(factor.id, actor.id)) ? usable : unreadable).push(factor)
   const session = actor.sessionId ? await one<{ verified_at: number; method: string }>(env, 'SELECT verified_at, method FROM nc_mfa_sessions WHERE session_id = ? AND member_id = ?', actor.sessionId, actor.id) : null
-  const required = covers(policy, actor)
+  const required = mfaCovers(policy, actor)
   const reason = !usable.length && unreadable.length ? (env.MFA_KEY ? 'mfa_key_changed' : 'mfa_key_missing') : null
   const state: 'enroll' | 'verify' | null = !required ? null : session?.method === 'saml' ? null : !usable.length ? 'enroll' : !session ? 'verify' : null
   return { policy, required, usable, unreadable, verifiedAt: session?.verified_at ?? null, state, reason }
