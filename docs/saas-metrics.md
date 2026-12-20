@@ -43,18 +43,30 @@ Ask the installation owner for separate consent to `read.retention_month`.
 Use a signed Business client with a current sponsor who can read native
 reports. The company must answer the `sensitive` policy. Existing summary,
 customer, collections and monthly revenue grants confer no retention access.
-See [delegated billing reads](agents-and-access.md#delegate-billing-reads)
+See [delegated billing reads](/docs/agents-and-access#delegate-billing-reads)
 for pairing, staff eligibility and withdrawal.
 
 Send these requests separately to `POST /mcp`. The only input is `period`
 in the business billing timezone. The result covers all retained customers.
 Use the native report for filters and drill-through.
 
-```jsonl
+```json
 {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+```
+
+```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2026-03"}}}
+```
+
+```json
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2026-01"}}}
+```
+
+```json
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2025-12"}}}
+```
+
+```json
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2025-11"}}}
 ```
 
@@ -121,8 +133,7 @@ Run from the checkout with its pinned Node and pnpm. For the retained-store
 test, first build the unchanged base (`ffa6d2aa4d8a976cb0b56af386cee4d1aec92162`)
 in a separate checkout with the first two commands. Save that build's
 `dist/server` at `$HOME/nectar-retention-base`. Then run the following
-in the updated checkout. On a Cloud builder with the process reaper installed,
-prefix the commands with `"$HOME/reap"` except for `export`.
+in the updated checkout.
 
 ```sh
 corepack pnpm@10.12.4 install --frozen-lockfile

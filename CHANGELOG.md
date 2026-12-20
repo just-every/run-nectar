@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.23 — 2026-12-20
+
+Use `nectar.retention.month` to explain changes in normalized USD monthly recurring revenue for one elapsed month in the business time zone. See opening and closing MRR, new business, expansion, contraction, churn and reactivation. Net and gross retention use the opening customers. A missing denominator gives a null rate.
+
+Grant `read.retention_month` separately. The sponsor needs reports access and company policy must allow the sensitive read. The result contains aggregates only. Check coverage before quoting figures. MRR describes contracts and cannot establish collections, cash or recognized revenue.
+
+Rehearse on a copy. Pause agents, billing, jobs, intake, events and transfers. Save the Worker, bindings, D1 bookmark and object storage. Upgrade from signed v0.1.22 on the same stores with 0180 already applied. No migration is needed. Confirm current sponsor access and policy before granting the new read. Seek a fresh decision when approval evidence changes.
+
+To undo, pause again, retire affected holds and consents, withdraw affected links and verify denial. Restore the signed v0.1.22 Worker and bindings on the same stores. The monthly retention tool disappears. Keep 0180, Orbit drafts and keys, decisions, revocations, erasures, audit history, reporting epoch, frozen transfers and receipts. Honor Stop. Reconcile permissions, balances, usage and queues before resuming. Do not rewind data, replay events or retry transfers by hand.
+
 ## 0.1.22 — 2026-12-20
 
 Nectar now counts the overdue invoices on each `nectar.reminder.due` page toward the signed daily allowance. Five invoices fit in pages of two, two and one or in one page of five. An empty page costs zero. A fresh request for the same invoices counts again.
