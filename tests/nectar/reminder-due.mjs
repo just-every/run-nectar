@@ -34,12 +34,17 @@ async function seed(h, owner, api) {
   return { partial, promise, dispute, sibling, recorded, pay }
 }
 
-async function manual(api, label, date, currency = 'USD') {
+async function draft(api, label, date, currency) {
   const { id: customer } = await api('customer.create', { external_id: label, name: 'Private account', billing_email: label + '@example.test', currency })
   const { charge } = await api('charge.add', { customer, amount: '100', description: 'Private service', effective_date: date, taxable: false })
   const { id } = await api('invoice.manual', { customer, charges: [charge], service_date: date })
   await api('invoice.approve', { invoice: id, acknowledge: true })
-  await api('invoice.finalise', { invoice: id, issue_date: date })
+  return { id, customer, issue: () => api('invoice.finalise', { invoice: id, issue_date: date }) }
+}
+
+async function manual(api, label, date, currency = 'USD') {
+  const { id, customer, issue } = await draft(api, label, date, currency)
+  await issue()
   return { id, customer }
 }
 
@@ -60,6 +65,7 @@ export async function reminderDueFlow(h, owner) {
     assert.equal(errorCode(answer), null)
     const result = answer.result.structuredContent
     assert.deepEqual(schemaErrors(tool.outputSchema, result), [])
+    assert.deepEqual(answer.decision.classes[0].facts, { kind: 'reminder_due', measure: result.invoices.length })
     assert.doesNotMatch(JSON.stringify(result), /@|private|example|cadence|recipient|subject|body|provider|reference|task|address/i)
     return result
   }
@@ -70,6 +76,11 @@ export async function reminderDueFlow(h, owner) {
   }
   const empty = { available: true, currency: 'USD', coverage: 'complete', reasons: [], invoices: [], nextCursor: null }
   assert.deepEqual(await page(), { ...empty, asOf: '2026-09-01' })
+  await agent.adopt(heldPolicy())
+  const emptyHold = await hold(call, { limit: 1 }, 0)
+  assert.equal((await agent.decideApproval(emptyHold)).body.approval.state, 'executed')
+  assert.deepEqual(await page({ limit: 1 }, { requestState: emptyHold.result.requestState }), { ...empty, asOf: '2026-09-01' })
+  await agent.adopt(autonomousPolicy())
   if (base) await h.restart(undefined, base)
   const { partial, promise, dispute, sibling, recorded, pay } = await seed(h, owner, api)
   const plan = async customer => (await agent.tool('nectar.reminder.plan', { customer }, planGrant)).result.structuredContent
@@ -86,7 +97,14 @@ export async function reminderDueFlow(h, owner) {
   const first = { customer: partial.customer, invoice: partial.id, dueDate: '2026-09-30', daysOverdue: 1,
     balanceCents: 7499, stage: 1, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }
   assert.deepEqual(await page(), { ...empty, asOf: '2026-10-01', invoices: [first] })
+  await agent.adopt(heldPolicy())
+  const growing = await hold(call, {}, 1)
+  const approved = await hold(call, {}, 1)
+  assert.equal((await agent.decideApproval(approved)).body.approval.state, 'executed')
   await h.advanceClock('2026-10-02T07:00:00Z')
+  await changed(agent, call, {}, growing)
+  refused(await call({}, { requestState: approved.result.requestState }), 'approval_evidence_changed')
+  await agent.adopt(autonomousPolicy())
   const mails = h.mails.length
   await api('cadence.run', {})
   assert.equal(h.mails.length, mails)
@@ -117,29 +135,36 @@ export async function reminderDueFlow(h, owner) {
 
   const args = { limit: 1 }
   const initial = await page(args)
+  await agent.adopt(heldPolicy())
+  const reduced = await hold(call, args, 1)
   await pay(partial, '10', 'private-second-allocation')
+  await changed(agent, call, args, reduced)
+  await agent.adopt(autonomousPolicy())
   assert.equal(errorCode(await call({ ...args, cursor: initial.nextCursor })), 'cursor_stale')
   expected[0] = { ...first, daysOverdue: 2, balanceCents: 6499 }
   const { nextCursor, invoices } = await page(args)
   assert.deepEqual(invoices, expected.slice(0, 1))
   await agent.adopt(heldPolicy())
   const nextArgs = { ...args, cursor: nextCursor }
-  const continuation = await call(nextArgs)
-  assert.equal(continuation.result.resultType, 'input_required')
+  const continuation = await hold(call, nextArgs, 1)
   assert.equal((await agent.decideApproval(continuation)).body.approval.state, 'executed')
-  const pending = await call(args)
-  assert.equal(pending.result.resultType, 'input_required')
-  assert.equal(pending.result.structuredContent, undefined)
+  const pending = await hold(call, args, 1)
   assert.equal((await agent.decideApproval(pending)).body.approval.state, 'executed')
   const resume = { requestState: pending.result.requestState }
+  await h.restart()
   assert.deepEqual((await page(args, resume)).invoices, expected.slice(0, 1))
+  refused(await call(args, { ...resume, ...await grant(scope, randomUUID()) }), 'sponsor_unavailable')
   assert.equal(errorCode(await call({ limit: 2 }, resume)), 'invalid_arguments')
+  const replaced = await hold(call, args, 1)
+  const moved = await hold(call, nextArgs, 1)
   await pay(partial, '64.99', 'private-remainder')
   await h.restart()
   const settled = await snapshot()
-  const resumed = await page(args, resume)
-  assert.deepEqual(resumed.invoices, expected.slice(1, 2), 'approved read reruns after settlement')
-  assert.notEqual(resumed.nextCursor, nextCursor)
+  await changed(agent, call, args, replaced)
+  const { approval } = (await agent.decideApproval(moved)).body
+  assert.deepEqual([approval.state, approval.code], ['refused', 'approval_evidence_changed'])
+  refused(await call(nextArgs, { requestState: moved.result.requestState }), 'cursor_stale')
+  refused(await call(args, resume), 'approval_evidence_changed')
   const stale = await call(nextArgs, { requestState: continuation.result.requestState })
   assert.equal(errorCode(stale), 'cursor_stale')
   assert.equal(stale.result.structuredContent, undefined)
@@ -148,6 +173,9 @@ export async function reminderDueFlow(h, owner) {
   assert.deepEqual(await plan(partial.customer), { available: false })
   assert.equal(errorCode(await call({ ...args, cursor: nextCursor })), 'cursor_stale')
   assert.deepEqual((await page()).invoices, expected.slice(1))
+  const resumed = await page(args)
+  assert.deepEqual(resumed.invoices, expected.slice(1, 2), 'a fresh decision sees the new head after settlement')
+  assert.notEqual(resumed.nextCursor, nextCursor)
   assert.deepEqual((await page({ ...args, cursor: resumed.nextCursor })).invoices, expected.slice(2, 3))
   await h.advanceClock('2026-10-03T07:00:00Z')
   assert.equal(errorCode(await call({ ...args, cursor: resumed.nextCursor })), 'cursor_stale')
@@ -156,12 +184,25 @@ export async function reminderDueFlow(h, owner) {
   const erase = await api('erasure.request', { customer: dispute.customer })
   await api('erasure.verify', { request: erase.id, reason: 'Synthetic verification', evidence: file('proof.txt', 'Synthetic', 'text/plain') })
   const afterVerification = h.mails.length
+  await agent.adopt(heldPolicy())
+  const erased = await hold(call, {}, 4)
   await api('erasure.approve', { request: erase.id, confirm: true })
   await h.restart()
+  await changed(agent, call, {}, erased)
+  await agent.adopt(autonomousPolicy())
   const remaining = (await page()).invoices
   assert.deepEqual(remaining.map(row => row.invoice).sort(), [promise.id, recorded.id].sort())
   await manual(api, 'foreign', '2026-09-01', 'CAD')
   assert.deepEqual(await page(), { ...empty, asOf: '2026-10-03', invoices: remaining, coverage: 'partial', reasons: ['unsupported_currency'] })
+  await agent.adopt(heldPolicy())
+  const short = await hold(call, {}, 2)
+  const extra = await manual(api, 'growth', '2026-09-01')
+  await changed(agent, call, {}, short)
+  await agent.adopt(autonomousPolicy())
+  assert.deepEqual((await page()).invoices.map(row => row.invoice).sort(), [promise.id, recorded.id, extra.id].sort())
+  await pay(extra, '100', 'private-growth-settlement')
+  await checkConcurrentIssue({ agent, api, call, remaining, pay })
+  assert.equal(h.mails.length, afterVerification)
   if (base) {
     // Close the native stage without ever approving contact. Keep a second
     // eligible row for a live continuation at the point of withdrawal.
@@ -174,8 +215,73 @@ export async function reminderDueFlow(h, owner) {
     assert.ok(!stages.some(row => row.status === 'awaiting_approval'))
   }
   await checkPolicy({ h, agent, call, args, resume, snapshot, due, consent, page, recorded, delivery })
+  await checkUsage(h, agent)
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
   console.log('Overdue discovery matched native balances, holds, recorded stages, page boundaries, approval replay and erasure.')
+}
+
+async function checkConcurrentIssue({ agent, api, call, remaining, pay }) {
+  const adding = await draft(api, 'concurrent', '2026-09-01', 'USD')
+  await agent.adopt({ ...autonomousPolicy(), rules: [
+    { id: 'two', class: 'sensitive', max: 2, do: 'autonomous' },
+    { id: 'stop', class: '*', do: 'blocked' },
+  ] })
+  const [raced] = await Promise.all([call(), adding.issue()])
+  // Only the old pair fits this policy. An overlapping change can also
+  // invalidate the page, or the decision can see all three and block.
+  const code = errorCode(raced)
+  if (code === null) {
+    assert.deepEqual(raced.result.structuredContent.invoices, remaining)
+    assert.equal(raced.decision.classes[0].facts.measure, 2)
+  } else {
+    assert.ok(['cursor_stale', 'policy_blocked'].includes(code), code)
+    withheld(raced)
+  }
+  const grown = await call()
+  refused(grown, 'policy_blocked')
+  assert.equal(grown.decision.classes[0].facts.measure, 3)
+  await pay(adding, '100', 'private-concurrent-settlement')
+  await agent.adopt(autonomousPolicy())
+}
+
+function withheld(answer) {
+  assert.equal(answer.result?.structuredContent, undefined)
+  assert.doesNotMatch(JSON.stringify(answer.body), /"invoices?"|"customer"|"balanceCents"|"promisedThrough"|"nextCursor"|private|@example/i)
+}
+
+function refused(answer, code) {
+  assert.equal(errorCode(answer), code)
+  withheld(answer)
+}
+
+async function hold(call, args, measure) {
+  const pending = await call(args)
+  assert.equal(pending.result.resultType, 'input_required')
+  assert.deepEqual(pending.decision.classes[0].facts, { kind: 'reminder_due', measure })
+  withheld(pending)
+  return pending
+}
+
+async function changed(agent, call, args, pending) {
+  const { approval } = (await agent.decideApproval(pending)).body
+  assert.deepEqual([approval.state, approval.code], ['refused', 'approval_evidence_changed'])
+  assert.match(approval.summary.nativeTarget.id, /^[a-f0-9]{64}$/)
+  refused(await call(args, { requestState: pending.result.requestState }), 'approval_evidence_changed')
+}
+
+async function checkUsage(h, agent) {
+  const { rows, differs } = await auditRows(agent)
+  assert.equal(differs, 0)
+  const reads = rows.filter(row => row.tool === name)
+  assert.ok(reads.some(row => row.code === 'cursor_stale'))
+  assert.ok(reads.some(row => row.outcome === 'replayed' && row.replay_of))
+  const done = reads.filter(row => row.outcome === 'done')
+  assert.equal(done[0].classes[0].facts.measure, 0, 'empty discovery costs zero')
+  assert.ok(done.some(row => row.decision_id && row.approval), 'execution reserves once for an approved page')
+  const usage = await h.database.prepare(`SELECT decision_id,classes FROM agent_door_usage
+    WHERE json_extract(classes,'$[0].facts.kind')='reminder_due' ORDER BY rowid`).all()
+  assert.deepEqual(usage.results.map(row => [row.decision_id, JSON.parse(row.classes)]),
+    done.map(row => [row.id, row.classes]), 'no reservations for stale, refused, pending or replayed calls')
 }
 
 async function checkPages({ h, agent, call, page, expected, due, planGrant, deliveryGrant }) {
@@ -207,10 +313,11 @@ async function checkPages({ h, agent, call, page, expected, due, planGrant, deli
     assert.equal((await agent.tool(tool, input, due)).status, 403)
   }
   await h.api('cadence.run', { bearer: due.token }, {}, 401)
-  const injected = await call({ limit, send: true, approve: true, customer: randomUUID(), asOf: '2099-01-01' })
+  const injected = await call({ limit, send: true, approve: true, customer: randomUUID(), asOf: '2099-01-01',
+    consent: randomUUID(), measure: 0 })
   assert.deepEqual(injected.result.structuredContent, first)
   const audit = (await auditRows(agent)).rows.find(row => row.id === injected.decision.id)
-  assert.deepEqual(audit.ignored_arguments, ['approve', 'asOf', 'customer', 'send'])
+  assert.deepEqual(audit.ignored_arguments, ['approve', 'asOf', 'consent', 'customer', 'measure', 'send'])
   assert.deepEqual(audit.scopes, [scope])
   assert.deepEqual(injected.decision.classes[0].facts, { kind: 'reminder_due', measure: limit })
 }

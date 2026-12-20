@@ -160,8 +160,11 @@ As the billing manager, ask the owner to authorize discovery with
 `read.reminder_due`. For the two follow-up calls obtain `read.reminder_plan`
 and `read.reminder_delivery` separately. None implies either of the others.
 Keep the owner's signed policy, approvals and no-send choices in place.
-The sensitive record limit is charged for the requested page size, even for
-a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
+Choose 1–10 invoices per call. Omitting `limit` requests five. Each returned
+invoice costs one sensitive record, including invoices on hold and multiple
+invoices for one customer. Empty pages cost zero. A lookahead for the next
+page costs nothing. The company policy applies to the whole page. Other
+sensitive reads can use the same daily allowance.
 
 1. With the signed client, send each JSON-RPC request separately to
    `POST /mcp`. Check that `tools/list` offers the intended reads. Start
@@ -266,9 +269,14 @@ a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
 
 5. If call 2 returns `input_required`, wait for the designated person in
    `/agents`. After approval, copy that result's `requestState` into the
-   retry below with identical arguments. This reads the queue again. A
-   settled invoice drops out and the first page can change. Start the page
-   sequence from the new result.
+   request below with identical arguments and the same consent. Approval
+   covers the measured page. Nectar checks the source and authority again
+   before returning it. A settlement, a new invoice, a change of business
+   day or aging payment evidence can invalidate a pending or executed
+   approval, even when the row count stays the same. On
+   `approval_evidence_changed` or `cursor_stale`, discard the pages and
+   start at call 2 without `cursor` or `requestState`. A replacement
+   invoice needs a fresh decision.
 
    ```json
    {
@@ -294,16 +302,70 @@ Use the native currency report for other currencies. Never infer zero from
 partial or unavailable evidence. Discovery grants no contact, retry,
 scheduling, payment, refund or change authority.
 
-To rehearse with synthetic data, build the pinned checkout with
-`pnpm run build:app`, then run
-`node tests/nectar/clause-runner.mjs reminder-due reminderDueFlow`.
-For a retained-store rehearsal, set `NECTAR_DUE_BASE` to the absolute path
-of the previous build's saved `dist/server` for that command. It checks
-discovery before and after switching Workers on one disposable D1 store.
-To undo, revoke affected consents, close outstanding approvals, withdraw
-affected staff links and verify denials. Return to the previous Worker
-with the same store. No migration, settlement reversal or message replay
-is required.
+#### Reconcile five records in a local lab
+
+The three budget tests each start with a disposable installation. They
+issue five synthetic invoices through the native API, pair a signed agent
+and apply a `sensitive` rule for seed `nectar` with `max_per_day` of 5 and
+an autonomous decision. A catch-all rule blocks any excess. Use only the
+discovery grant during each traversal. Send call 2, then repeat call 5 with
+the latest cursor and the same limit until the cursor is null. Send call 2
+again with `{"limit":1}` to check the exhausted allowance.
+
+| Limit | Invoices and sensitive measures per page | Usage before each page | Next nonempty read |
+| --- | --- | --- | --- |
+| 2 | 2, 2, 1 | 0, 2, 4 | `policy_blocked` |
+| 1 | 1, 1, 1, 1, 1 | 0, 1, 2, 3, 4 | `policy_blocked` |
+| 5 | 5 | 0 | `policy_blocked` |
+
+Compare `result._meta["com.runeditrun/decision"].classes[0].facts.measure`
+with the invoice count and match the decision ID in the owner's
+`GET /agents/api/audit`. The tests also reconcile the stored usage and
+policy evidence in D1. Refused, stale and pending calls consume nothing.
+An approved execution reserves once. Resuming the same approved page
+checks current policy and visibility without a second reservation. An
+exhausted allowance can still block the resume. A fresh call without
+`requestState` counts the returned invoices again.
+
+With the pinned Node and pnpm, run these commands from the checkout.
+On Cloud builders with the process reaper installed, prefix each command
+with `"$HOME/reap"`.
+
+```sh
+corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 run build:app
+corepack pnpm@10.12.4 run typecheck
+node tests/nectar/clause-runner.mjs reminder-due-budget reminderPairsFlow
+node tests/nectar/clause-runner.mjs reminder-due-budget reminderSinglesFlow
+node tests/nectar/clause-runner.mjs reminder-due-budget reminderFiveFlow
+node tests/nectar/clause-runner.mjs reminder-due reminderDueFlow
+node tests/nectar/clause-runner.mjs collection-diagnosis collectionDiagnosisFlow
+node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+node tests/nectar/clause-runner.mjs reminder-delivery reminderDeliveryFlow
+node tests/nectar/clause-runner.mjs book-reads bookPlanningFlow
+```
+
+For a retained-store rehearsal, save the 0.1.20 build's `dist/server`
+outside the checkout as `$HOME/nectar-020-server` before building the change.
+Run the following after the new build.
+
+```sh
+export NECTAR_DUE_020="$HOME/nectar-020-server"
+node tests/nectar/clause-runner.mjs reminder-due-budget reminderUpgradeFlow
+```
+
+On 0.1.20, the third call with limit two asks for two records and is
+blocked. The new Worker accepts the same cursor for one record on the
+same store. Earlier approvals lack page evidence and require a new decision.
+The separate `NECTAR_DUE_BASE` option on `reminderDueFlow` is for a Worker
+that predates discovery entirely.
+
+To undo, have the owner revoke affected consents, close outstanding
+approvals, withdraw affected staff links and verify denials. Switch back
+to the previous Worker on the same store. Confirm that the old grant
+still fails, the balances and daily reservations remain and the previous
+page-size charge applies again. No migration, settlement reversal or
+message replay is required.
 
 ### Check a reminder
 

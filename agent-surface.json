@@ -237,7 +237,7 @@
           "class": "sensitive",
           "facts": {
             "kind": "reminder_due",
-            "measure": 1
+            "measure": 0
           }
         }
       ]

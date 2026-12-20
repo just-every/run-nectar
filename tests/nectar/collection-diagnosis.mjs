@@ -1,6 +1,7 @@
 // Public Worker and D1 journey; only Stripe's network boundary is simulated.
 import assert from 'node:assert/strict'
-import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { accessToken, autonomousPolicy, heldPolicy } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { nativeCollectionEdge } from './native-collection.mjs'
 import { processorEdge } from './processor-edge.mjs'
@@ -148,7 +149,19 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   assert.equal(diagnosis(await detail(mismatch.id)).cause, 'unknown')
   observedMethod = 'synthetic-nectar-native-card-1'; await refresh()
   const current = await propose()
+  // The queue, balance and local day stay the same while the observation
+  // ages out. That changes the next step on the approved page.
+  await signed.adopt(heldPolicy())
+  const due = { token: await accessToken(signed, { scope: 'read.reminder_due' }) }
+  const heldRead = await signed.tool('nectar.reminder.due', {}, due)
+  assert.equal(heldRead.result.resultType, 'input_required')
   await clock('2026-10-22T10:16:00Z')
+  const { approval } = (await signed.decideApproval(heldRead)).body
+  assert.deepEqual([approval.state, approval.code], ['refused', 'approval_evidence_changed'])
+  const stale = await signed.tool('nectar.reminder.due', {}, { ...due, requestState: heldRead.result.requestState })
+  assert.equal(errorCode(stale), 'approval_evidence_changed')
+  assert.equal(stale.result.structuredContent, undefined)
+  await signed.adopt(autonomousPolicy())
   await checkEvidence('unknown', 'review_stale_evidence')
   assert.equal((await detail(current.id)).stale, true)
   const old = await propose()

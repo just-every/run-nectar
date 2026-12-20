@@ -1,19 +1,19 @@
 import type { Bindings } from '../../auth.server'
-import { ToolRefusal, type ToolContext } from '../../modules/agent-door/index.ts'
-import { requireBusiness } from '../business'
+import { ToolRefusal, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
 import { BALANCE_SQL } from '../balance-sql'
 import { latestCadenceStage } from '../cadence-basis'
 import { collectionHold } from '../cadence-holds'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { clockInstant } from '../clock'
+import { MAX_OBSERVATION_AGE } from '../collection-diagnosis'
 import { all, fingerprint, insist, NectarError, one } from '../core'
 import { daysBetween, today } from '../dates'
 import { collectionPlanFacts } from '../proposals'
+import { requireBillingRead } from './billing-access'
 
-export type DuePage = { limit?: number; cursor?: string }
+const scope = 'read.reminder_due'
+type DuePage = { limit?: number; cursor?: string }
 export const MAX_PAGE = 10
-// Charge the full page capacity to sensitive policy, even on a short page or
-// before approval. A later execution can have more records than the first.
 export const pageSize = ({ limit = 5 }: DuePage) => limit
 
 type Invoice = {
@@ -49,41 +49,131 @@ function restart() {
     { next: 'Discard prior pages and start again without a cursor.' })
 }
 
-export async function dueReminders(env: Bindings, args: DuePage, ctx: ToolContext) {
-  const sequence = await cadenceSourceSequence(env)
-  const { timezone } = await requireBusiness(env)
-  const asOf = today(timezone, clockInstant(env)), limit = pageSize(args)
-  // A cursor checks continuity, never authority. Bind the last key to this
-  // reader and the same audited source revision without exposing the journal.
-  const cursorFor = async (invoice: string) => 'v1.' + invoice + '.' + await fingerprint({
-    kind: 'reminder_due', installation: env.RER_OWNER_CLAIM_INSTALLATION_ID, sponsor: ctx.person.id,
-    agent: ctx.agent.id, consent: ctx.consent, asOf, sequence, limit, invoice,
-  })
-  let after: [string, string] = ['', '']
-  if (args.cursor) {
-    const invoice = args.cursor.split('.')[1]
-    if (args.cursor !== await cursorFor(invoice)) throw restart()
-    const anchor = await one(env, `SELECT i.due_date ${overdue} AND ${usd} AND i.id=?`, asOf, invoice)
-    if (!anchor) throw restart()
-    after = [anchor.due_date, invoice]
-  }
+function changedApproval() {
+  return new ToolRefusal('approval_evidence_changed', 'The approved overdue page changed.',
+    { next: 'Discard prior pages and request a new decision without a cursor or requestState.' })
+}
 
-  // Limit candidates in D1 before evaluating the native plan. The stage is
-  // just a lookup key. Only reminder.delivery discloses outcomes and tasks.
+// Resolve only the ordered row positions and the first expiry of current
+// payment evidence. No account, invoice, balance or plan payload goes into
+// policy facts or the approval. Native writes advance the cadence journal.
+async function pageIndex(env: Bindings, args: DuePage, ctx: ToolContext) {
+  const sequence = await cadenceSourceSequence(env)
+  const settings = await one(env, `SELECT json_extract(envelope,'$.seq') AS policySequence,
+    (SELECT timezone FROM nc_business WHERE singleton=1) AS timezone FROM agent_door_state WHERE id=1`)
+  if (!settings) throw new ToolRefusal('policy_unavailable', 'The company policy is unavailable.')
+  const { timezone, policySequence } = settings
+  const instant = clockInstant(env), limit = pageSize(args)
+  const asOf = timezone ? today(timezone, instant) : null
+  const source = { kind: 'reminder_due', installation: env.RER_OWNER_CLAIM_INSTALLATION_ID,
+    sponsor: ctx.person.id, agent: ctx.agent.id, consent: ctx.consent, asOf, sequence, limit }
+  const cursorFor = async (invoice: string) => 'v1.' + invoice + '.' + await fingerprint({ ...source, invoice })
+  const after = args.cursor?.split('.')[1] ?? ''
+  if (args.cursor) {
+    if (!asOf || args.cursor !== await cursorFor(after)
+      || !await one(env, `SELECT 1 ${overdue} AND ${usd} AND i.id=?`, asOf, after)) {
+      throw ctx.approvers.length ? changedApproval() : restart()
+    }
+  }
+  const positions = !asOf ? [] : await all<{ position: number; expires: number | null }>(env, `
+    SELECT i.rowid AS position,(SELECT MIN(reconciled_at)+? FROM nc_native_collections
+      WHERE invoice_id=i.id AND status='declined' AND reconciled_at BETWEEN ? AND ?) AS expires
+    ${overdue} AND ${usd} AND (i.due_date,i.id)>(COALESCE((SELECT due_date FROM nc_invoices WHERE id=?),''),?)
+    ORDER BY i.due_date,i.id LIMIT ?`,
+    MAX_OBSERVATION_AGE, instant - MAX_OBSERVATION_AGE, instant, asOf, after, after, limit + 1)
+  const page = positions.slice(0, limit), more = positions.length > limit
+  const id = await fingerprint({ source, client: ctx.clientId, after, page, more })
+  const check = async () => {
+    const current = await cadenceSourceSequence(env), now = clockInstant(env)
+    if (sequence !== current || timezone && asOf !== today(timezone, now)
+      || page.some(({ expires }) => expires !== null && now > expires)) throw restart()
+  }
+  return { id, asOf, positions: page.map(row => row.position), more, cursorFor, check, policySequence }
+}
+
+type PageIndex = Awaited<ReturnType<typeof pageIndex>>
+
+async function disclose(env: Bindings, index: PageIndex) {
+  const { asOf, positions, more, cursorFor } = index
+  if (!asOf) return { available: false }
+  // Never fill a vacated position from a new query. The lookahead is only
+  // for cursor continuity and never enters the charged or disclosed set.
   const rows = await all<Invoice>(env, `SELECT c.id AS customer,i.id AS invoice,i.due_date AS dueDate,
     ${BALANCE_SQL} AS balanceCents,(SELECT MAX(d.stage) FROM nc_cadence_deliveries d
       WHERE d.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=d.id)) AS recordedStage
-    ${overdue} AND ${usd} AND (i.due_date,i.id)>(?,?) ORDER BY i.due_date,i.id LIMIT ?`,
-    asOf, ...after, limit + 1)
+    ${overdue} AND ${usd} AND i.rowid IN (SELECT value FROM json_each(?)) ORDER BY i.due_date,i.id`,
+    asOf, JSON.stringify(positions))
+  if (rows.length !== positions.length) throw restart()
   const reasons = []
-  if (rows.length > limit) reasons.push('more_pages')
+  if (more) reasons.push('more_pages')
   if (await one(env, `SELECT 1 ${overdue} AND NOT (${usd}) LIMIT 1`, asOf)) reasons.push('unsupported_currency')
-  const invoices = await Promise.all(rows.slice(0, limit).map(async row => {
+  const invoices = await Promise.all(rows.map(async row => {
     insist(Number.isSafeInteger(row.balanceCents), 'invalid_balance')
     return { ...row, daysOverdue: daysBetween(row.dueDate, asOf), stage: latestCadenceStage(row.dueDate, asOf),
       ...await action(env, row) }
   }))
-  const nextCursor = rows.length > limit ? await cursorFor(rows[limit - 1].invoice) : null
-  if (sequence !== await cadenceSourceSequence(env) || asOf !== today(timezone, clockInstant(env))) throw restart()
+  const nextCursor = more ? await cursorFor(rows[rows.length - 1].invoice) : null
   return { available: true, asOf, currency: 'USD', coverage: reasons.length ? 'partial' : 'complete', reasons, nextCursor, invoices }
+}
+
+function unavailable(error: unknown): never {
+  if (error instanceof ToolRefusal) throw error
+  throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify this billing result.',
+    { next: 'Check the source records in Nectar before quoting any figure.' })
+}
+
+// A policy replacement (including consent withdrawal), local pause or
+// sponsor change during native evaluation needs a new door decision.
+async function confirmAccess(env: Bindings, ctx: ToolContext, index: PageIndex) {
+  await requireBillingRead(env, ctx, scope)
+  const active = await one(env, `SELECT 1 FROM agent_door_state s JOIN agent_door_agents a ON a.id=?
+    WHERE s.id=1 AND a.sponsor=? AND a.revoked=0 AND s.local_paused=0
+    AND json_extract(s.envelope,'$.seq')=? AND json_extract(s.envelope,'$.exp')*1000>?
+    AND json_extract(s.envelope,'$.paused')=0
+    AND NOT EXISTS(SELECT 1 FROM json_each(s.envelope,'$.revoked.consents') WHERE value=?)
+    AND NOT EXISTS(SELECT 1 FROM json_each(s.envelope,'$.revoked.agents') WHERE value=a.id)`,
+    ctx.agent.id, ctx.person.id, index.policySequence, ctx.now(), ctx.consent ?? null)
+  if (!active) throw new ToolRefusal('forbidden', 'The authority for this billing read changed.')
+  await index.check()
+}
+
+export function reminderDue(env: Bindings): Pick<ToolDefinition, 'scope' | 'readOnly' | 'classes' | 'target' | 'classify' | 'run'> {
+  // The door resolves the target before classification. Keep only this
+  // call's index. Approval and replay each resolve their own current index.
+  const prepared = new WeakMap<object, PageIndex>()
+  async function current(args: DuePage, ctx: ToolContext) {
+    await requireBillingRead(env, ctx, scope)
+    const index = prepared.get(args)
+    if (!index) throw restart()
+    await index.check()
+    return index
+  }
+  return {
+    scope, readOnly: true, classes: ['sensitive'],
+    async target(args, ctx) {
+      await requireBillingRead(env, ctx, scope)
+      const index = await pageIndex(env, args, ctx).catch(unavailable)
+      prepared.set(args, index)
+      return { kind: 'reminder_due', id: index.id }
+    },
+    async classify(args, ctx) {
+      const index = await current(args, ctx)
+      return [{ class: 'sensitive', facts: { kind: 'reminder_due', measure: index.positions.length } }]
+    },
+    async run(args, ctx) {
+      try {
+        const index = await current(args, ctx)
+        prepared.delete(args)
+        // The door compares the target on approval execution. A completed
+        // read can also be resumed later, under the original operation ID.
+        if (ctx.approvers.length && !await one(env, `SELECT 1 FROM agent_door_audit WHERE id=?
+          AND json_extract(row,'$.resource.id')=?`, ctx.operationId, index.id)) throw changedApproval()
+        const result = await disclose(env, index)
+        await confirmAccess(env, ctx, index)
+        return { result }
+      } catch (error) {
+        unavailable(error)
+      }
+    },
+  }
 }
