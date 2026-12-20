@@ -174,6 +174,17 @@ connected evidence, `partial` means incomplete coverage, `denied` records an
 explicit restriction and `read_failure` means the read failed. Keep nulls
 unavailable. Never divide by a zero denominator.
 
+- `confirmed_collections` returns one `amounts` row per active currency. Each
+  payment enters `paymentCount` and `grossCents` once, when first applied to
+  an invoice. Cash returned in the window enters `refundCount` and
+  `refundedCents` once per processor account and refund reference.
+  `netCents` is gross less refunds, in the original currency. A recovered
+  payment already contributes to gross. Use `net_recoveries` separately to
+  investigate recoveries. Fees, payouts and balance credits are excluded.
+  A complete quiet window returns `[]`. Missing or conflicting cash evidence
+  for a successful refund gives `partial` coverage and null amounts. This
+  includes a processor-only refund first reported after `asOf`. Before
+  billing started there is no figure. A window spanning the start is partial.
 - `net_recoveries` groups cash by currency and dates recovery by allocation.
   Nectar can show partial gross cents from payments recorded against executed
   write-offs. Ordinary receipts do not qualify. Stripe is explicitly denied.
@@ -198,6 +209,12 @@ unavailable. Never divide by a zero denominator.
   join link carried, with `via: "join_link"`. `source: null` there means the
   link carried no source. `via: "other"` counts paid starts of accounts Nectar
   did not create through a join link (created by staff or the API).
+
+To reconcile Business numbers, read `confirmed_collections` and `paid_starts`
+over the same UTC window. Compare only activity after the relay's first run.
+Nectar dates the activity by first application or refund, while the relay can
+receive a retry on a later day. Compare the whole period after delivery
+finishes and keep currencies separate.
 
 ##### Which source led to a paid join
 

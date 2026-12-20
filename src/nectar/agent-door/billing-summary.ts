@@ -1,8 +1,15 @@
 import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
 import { memberCapabilities } from '../actor'
-import { netRecoveries, paidAccounts, type BillingWindow, type Recovery } from '../billing-metrics'
+import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
+import { appliedPayments } from '../company-numbers'
+import { cashRefunds } from '../processor-reports'
 
 const definitions = {
+  confirmed_collections: {
+    source: 'Locally recorded applied payments and verified cash refunds',
+    definition: 'For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. Gross already includes recovered payments. Excludes fees, payouts and balance credits.',
+    needs: 'Issued invoice history from before the window, payment allocations and verified refund evidence. This measures recorded cash activity, without querying a provider.',
+  },
   net_recoveries: {
     source: 'Local write-off recoveries',
     deniedSources: ['stripe'],
@@ -19,6 +26,63 @@ const definitions = {
     definition: 'Accounts that completed a payment link (a join) in [from,to), over how many of them had a payment applied to an issued invoice with a positive total by asOf. bySource splits both by the source the join link carried; source null means the link carried none.',
     needs: 'A payment link behind the site\'s join buttons, with the visit\'s source on the link (an analytics script that writes utm_source onto join links, or a campaign link that names it).',
   },
+}
+
+interface CollectionTotal {
+  currency: string | null
+  paymentCount: number
+  grossCents: number
+  refundCount: number
+  refundedCents: number
+}
+
+async function confirmedCollections(db: D1Database, window: BillingWindow) {
+  try {
+    // Keep the earliest signed refund intake across updates. A later receipt
+    // cannot establish the debit at an earlier cutoff, and a success notice
+    // on its own cannot establish a zero refund.
+    const { results } = await db.prepare(`WITH refunds AS (${cashRefunds}), intake AS (
+      SELECT account_ref,object_ref,min(received_at) AS received FROM nc_processor_events
+      WHERE status='applied' AND event_type IN ('refund.created','refund.updated') GROUP BY account_ref,object_ref
+    ), coverage AS (
+      SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS begun,
+        EXISTS(SELECT 1 FROM refunds r LEFT JOIN intake i ON i.account_ref=r.account_ref AND i.object_ref=r.refund_ref
+          WHERE r.at>=?1 AND r.at<?2 AND (NOT r.consistent OR (r.native_id IS NULL AND i.received>?3))
+          UNION ALL SELECT 1 FROM nc_processor_objects o WHERE o.kind='refund' AND o.status='succeeded'
+            AND o.observed_at>=?1 AND o.observed_at<?2 AND NOT EXISTS(
+              SELECT 1 FROM refunds r WHERE r.account_ref=o.account_ref AND r.refund_ref=o.object_ref)) AS incomplete
+    ), movements AS (
+      SELECT currency,amount AS gross,NULL AS refunded FROM (${appliedPayments}) WHERE at>=?1 AND at<?2
+      UNION ALL
+      SELECT currency,NULL,amount FROM refunds WHERE at>=?1 AND at<?2
+    ), totals AS (
+      SELECT currency,count(gross) AS paymentCount,coalesce(sum(gross),0) AS grossCents,
+        count(refunded) AS refundCount,coalesce(sum(refunded),0) AS refundedCents
+      FROM movements GROUP BY currency
+    )
+    SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency`).bind(window.from, window.to, window.asOf)
+      .all<CollectionTotal & { begun: number | null; incomplete: number }>()
+    const { begun, incomplete } = results[0]
+    const reasons: Reason[] = []
+    if (begun === null || begun >= window.to) {
+      reasons.push({ code: 'billing_not_started', detail: 'No invoice was dated before the window ended.' })
+      if (!results[0].currency && !incomplete) return { coverage: 'no_source', amounts: null, reasons }
+    } else if (begun > window.from) {
+      reasons.push({ code: 'billing_started', detail: 'The first issued invoice is dated within this window.' })
+    }
+    if (incomplete) {
+      reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a confirmed debit through asOf or has inconsistent processor evidence.' })
+      return { coverage: 'partial', amounts: null, reasons }
+    }
+    const amounts = results.filter(row => row.currency).map(({ currency, paymentCount, grossCents, refundCount, refundedCents }) => {
+      if (!Number.isSafeInteger(grossCents) || !Number.isSafeInteger(refundedCents)) throw new Error('Invalid billing amount')
+      return { currency, paymentCount, grossCents, refundCount, refundedCents, netCents: grossCents - refundedCents }
+    })
+    if (reasons.length) return { coverage: 'partial', amounts: amounts.length ? amounts : null, reasons }
+    return { coverage: 'complete', amounts, reasons }
+  } catch {
+    return { coverage: 'read_failure', amounts: null, reasons: [{ code: 'read_failure', detail: 'Could not verify recorded cash activity.' }] }
+  }
 }
 
 // AR-004 records one allocation per recovery, capped by the executed write-off.
@@ -52,11 +116,11 @@ const inputs = { metric, from: instant, to: instant, asOf: instant }
 export const billingSummary = defineTool({
   name: 'nectar.billing.summary',
   title: 'Billing summary',
-  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. coverage complete means a 0 is a real zero; partial gives the counted figure with reasons; no_source and read_failure have no figure. paid_starts and paid_conversion give bySource: which join-link source (utm_source, utm_medium, utm_campaign) led to joins and first paid starts.',
+  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts and paid_conversion give bySource for join links.',
   scope: 'read.reports',
   readOnly: true,
   classes: ['standard'],
-  clauses: ['AR-004', 'DUN-004', 'RPT-001', 'RPT-002'],
+  clauses: ['AR-004', 'DUN-004', 'PAY-004', 'RPT-001', 'RPT-002'],
   inputSchema: { type: 'object', properties: inputs, required: Object.keys(inputs), additionalProperties: false },
   outputSchema: {
     type: 'object',
@@ -76,12 +140,18 @@ export const billingSummary = defineTool({
       reasons: { type: 'array', items: {
         type: 'object', properties: { code: { type: 'string' }, detail: { type: 'string' } }, required: ['code', 'detail'], additionalProperties: false,
       } },
-      amounts: { type: ['array', 'null'], items: {
+      amounts: { type: ['array', 'null'], items: { oneOf: [{
         type: 'object', properties: {
           currency: { type: 'string' }, recoveredCents: { type: 'integer' }, deductedCents: count, netCents: count,
         },
         required: ['currency', 'recoveredCents', 'deductedCents', 'netCents'], additionalProperties: false,
-      } },
+      }, {
+        type: 'object', properties: {
+          currency: { type: 'string' }, paymentCount: { type: 'integer' }, grossCents: { type: 'integer' },
+          refundCount: { type: 'integer' }, refundedCents: { type: 'integer' }, netCents: { type: 'integer' },
+        },
+        required: ['currency', 'paymentCount', 'grossCents', 'refundCount', 'refundedCents', 'netCents'], additionalProperties: false,
+      }] } },
     },
     required: [...Object.keys(inputs), 'source', 'definition', 'needs', 'available', 'coverage'],
     additionalProperties: false,
@@ -96,7 +166,8 @@ export const billingSummary = defineTool({
     const { metric, from, to, asOf } = args as { metric: keyof typeof definitions; from: string; to: string; asOf: string }
     const window = { from: Date.parse(from), to: Date.parse(to), asOf: Date.parse(asOf) }
     if (!(window.from < window.to && window.to <= window.asOf && window.asOf <= now())) throw new ToolRefusal('invalid_arguments')
-    const aggregate = metric === 'net_recoveries' ? await recoveries(db, window) : await paidAccounts(db, metric, window)
+    const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window)
+      : metric === 'net_recoveries' ? await recoveries(db, window) : await paidAccounts(db, metric, window)
     return { result: { metric, from, to, asOf, ...definitions[metric], available: aggregate.coverage === 'complete', ...aggregate } }
   },
 })

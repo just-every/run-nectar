@@ -5,30 +5,32 @@
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { b64url } from './mfa-crypto'
+import { cashRefunds } from './processor-reports'
 
 type Fact = { source: string; event: Record<string, unknown> }
 const BATCH = 30
 
 // A customer's first payment applied to an issued invoice with a positive total, as nectar.billing.summary counts
 // paid starts (imported accounts may have paid before they moved in, so they are left out there and here).
-const starts = `SELECT account,payment,at FROM (SELECT i.customer_id AS account,al.payment_id AS payment,MIN(al.allocated_at) AS at,
-  MAX(c.origin='import') AS imported FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL
-  AND i.total_cents>0 JOIN nc_customers c ON c.id=i.customer_id GROUP BY i.customer_id)
-  WHERE imported=0 AND at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='start:'||payment) ORDER BY at LIMIT ${BATCH}`
-// A payment counts once it is applied to an invoice.
-const payments = `SELECT id,amount,currency,at FROM (SELECT p.id,p.amount_cents AS amount,p.currency,MIN(a.allocated_at) AS at
-  FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id GROUP BY p.id)
-  WHERE at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='payment:'||id) ORDER BY at LIMIT ${BATCH}`
-// Cash returned to the customer, as the financial reports count it: one processor refund once.
-const refunds = `SELECT id,amount,currency,at FROM (
-  SELECT r.id,r.amount_cents AS amount,p.currency,r.completed_at AS at FROM nc_invoice_refunds r JOIN nc_payments p ON p.id=r.payment_id
-  WHERE r.status='completed' AND r.destination='original'
-    AND NOT EXISTS(SELECT 1 FROM nc_prepaid_refunds x WHERE x.status='refunded' AND x.refund_ref=r.refund_ref)
-    AND NOT EXISTS(SELECT 1 FROM nc_invoice_refunds x WHERE x.refund_ref=r.refund_ref AND x.status='completed' AND x.destination='original'
-      AND (x.completed_at<r.completed_at OR (x.completed_at=r.completed_at AND x.id<r.id)))
-  UNION ALL
-  SELECT r.id,r.amount_cents,p.currency,r.claimed_at FROM nc_prepaid_refunds r JOIN nc_payments p ON p.id=r.payment_id WHERE r.status='refunded')
-  WHERE at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='refund:'||id) ORDER BY at LIMIT ${BATCH}`
+const starts = `SELECT account,payment,at FROM (SELECT i.customer_id AS account,al.payment_id AS payment,al.allocated_at AS at,
+  row_number() OVER (PARTITION BY i.customer_id ORDER BY al.allocated_at,al.payment_id) AS position
+  FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL
+  AND i.total_cents>0 JOIN nc_customers c ON c.id=i.customer_id WHERE c.origin<>'import')
+  WHERE position=1 AND at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='start:'||payment)
+  ORDER BY at,payment LIMIT ${BATCH}`
+// First application dates the entire payment. Further allocations, including
+// recovery allocations, do not create another receipt.
+export const appliedPayments = `SELECT p.id,p.amount_cents AS amount,p.currency,MIN(a.allocated_at) AS at
+  FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id GROUP BY p.id`
+const payments = `SELECT id,amount,currency,at FROM (${appliedPayments})
+  WHERE at>?1 AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='payment:'||id)
+  ORDER BY at,id LIMIT ${BATCH}`
+// The same account/refund pair always hashes to the same wire key. Respect
+// acknowledgements written under native row ids by earlier installations.
+const refunds = `SELECT id,amount,currency,at FROM (${cashRefunds})
+  WHERE at>?1 AND consistent
+  AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source IN ('refund:'||id,'refund:'||native_id))
+  ORDER BY at,id LIMIT ${BATCH}`
 
 async function key(prefix: string, id: string) {
   return `${prefix}-${b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))))}`

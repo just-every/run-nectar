@@ -46,7 +46,7 @@ async function pairedAgent(h, owner) {
   return agent
 }
 
-export async function billingSummaryFlow(h, owner) {
+export async function summaryAgent(h, owner) {
   const agent = await pairedAgent(h, owner)
   await listedDoor(agent)
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
@@ -63,6 +63,11 @@ export async function billingSummaryFlow(h, owner) {
     assert.equal(result.available, result.coverage === 'complete')
     return result
   }
+  return { agent, read }
+}
+
+export async function billingSummaryFlow(h, owner) {
+  const { agent, read } = await summaryAgent(h, owner)
   const args = { metric: 'net_recoveries', ...period }
   const empty = await read(args.metric)
   assert.equal(empty.coverage, 'partial')

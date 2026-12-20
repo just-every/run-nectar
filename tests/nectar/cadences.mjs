@@ -1,5 +1,30 @@
 import assert from 'node:assert/strict'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { applyPolicy } from './policy-helper.mjs'
+
+const signingKey = randomBytes(32)
+let persistence
+export function cadenceOptions(persistence) {
+  return { persistence, settings: { MAIL_RESEND_WEBHOOK_SECRET: `whsec_${signingKey.toString('base64')}` } }
+}
+
+export function harnessOptions() {
+  persistence = mkdtempSync(join(tmpdir(), 'nectar-cadences-'))
+  return cadenceOptions(persistence)
+}
+
+async function callback(h, type, row, occurred, { to = [row.recipient], ref = row.provider_ref, valid = true } = {}) {
+  const body = { type, created_at: occurred, data: { email_id: ref, to } }
+  const id = `msg_${randomUUID()}`, seconds = Math.floor(Date.parse(h.vars.NECTAR_LOCAL_TIME) / 1000)
+  const signature = createHmac('sha256', valid ? signingKey : randomBytes(32)).update(`${id}.${seconds}.${JSON.stringify(body)}`).digest('base64')
+  return (await h.raw('/api/nectar/mail/resend-events', { body, headers: {
+    'svix-id': id, 'svix-timestamp': String(seconds), 'svix-signature': `v1,${signature}`,
+  } })).status
+}
 
 const issueDate = '2026-09-01'
 const dueDate = '2026-10-01'
@@ -37,6 +62,8 @@ export async function seedCadenceRecords(h, owner) {
 
 /** AR-001: named, real Worker/D1 public HTTP, form and Cron collection journey. */
 export async function cadencesFlow(h, owner) {
+  const close = h.close
+  h.close = async () => { try { await close() } finally { await rm(persistence, { recursive: true, force: true }) } }
   const business = await h.api('business', owner)
   assert.equal(business.payment_terms_days, 30)
   assert.equal(business.timezone, 'America/Los_Angeles')
@@ -68,6 +95,8 @@ export async function cadencesFlow(h, owner) {
   const assertSent = async (invoice, stage, collectible, disputes = []) => {
     const row = await delivery(invoice, stage)
     assert.equal(row.status, 'accepted', 'provider acceptance is recorded without claiming delivery')
+    assert.equal(row.mail_provider, 'resend')
+    assert.ok(row.reserved_at <= row.approved_at && row.approved_at <= row.claimed_at && row.claimed_at <= row.finished_at)
     assert.ok(row.provider_ref)
     assert.equal(row.collectible_cents, collectible)
     assert.equal(row.recipient, invoice.email)
@@ -118,12 +147,58 @@ export async function cadencesFlow(h, owner) {
   assert.equal((await invoiceState(primary)).disputedCents, 4000)
   await tick('2026-09-28T06:59:59Z')
   assert.equal((await deliveries(primary)).length, 0, 'UTC has crossed the date but the business has not reached day -3')
-  await tick('2026-09-28T07:00:00Z')
-  await assertSent(primary, -3, primary.total_cents - 4000, excluded)
+  const sentAt = '2026-09-28T07:00:00Z'
+  const racing = { recipient: paid.email, provider_ref: 'cadence-racing-acceptance' }
+  let early
+  h.mailResponses.push({
+    to: paid.email, status: 200, body: { id: racing.provider_ref },
+    // Resend reports delivery while the Worker still awaits its submission response.
+    get waitFor() {
+      early = callback(h, 'email.delivered', racing, sentAt)
+      return early
+    },
+  })
+  await tick(sentAt)
+  assert.equal(await early, 503, 'ask Resend to retry the event until the reference is committed')
+  const first = await assertSent(primary, -3, primary.total_cents - 4000, excluded)
   for (const invoice of [paid, promise]) await assertSent(invoice, -3, invoice.total_cents)
   for (const invoice of [segment, minimum]) assert.equal((await deliveries(invoice)).length, 0, 'unmatched segments and amounts below the rule minimum stay quiet')
   await tick(instant)
   assert.equal(mails(primary).length, 1, 'duplicate Cron ticks do not send twice')
+
+  instant = '2026-09-28T07:05:00Z'
+  await h.advanceClock(instant)
+  const delivered = '2026-09-28T07:00:04.123Z', bounced = '2026-09-28T07:03:09.456Z'
+  const bounce = options => callback(h, 'email.bounced', first, bounced, options)
+  const tasks = async () => (await h.api('tasks', prepare)).filter(task => task.invoice_id === primary.id)
+  assert.equal(await bounce({ valid: false }), 401)
+  assert.equal(await bounce({ to: [paid.email] }), 204)
+  assert.equal(await bounce({ to: [first.recipient, paid.email] }), 204)
+  assert.equal(await bounce({ ref: 'unknown-reference' }), 204)
+  assert.equal(await callback(h, 'email.delivered', first, '2026-09-27T07:00:00Z'), 204)
+  assert.deepEqual(await delivery(primary, -3), first)
+  assert.deepEqual(await tasks(), [])
+  assert.deepEqual(await Promise.all([bounce(), bounce()]), [204, 204])
+  assert.equal(await callback(h, 'email.delivered', first, delivered), 204)
+  const observed = (await h.api('cadences', prepare)).deliveries.find(row => row.id === first.id)
+  const followUp = await tasks()
+  assert.deepEqual([observed.delivered_at, observed.bounced_at, followUp.length], [Date.parse(delivered), Date.parse(bounced), 1])
+  assert.deepEqual(observed, { ...first, delivered_at: Date.parse(delivered), bounced_at: Date.parse(bounced), bounce_task_id: followUp[0].id, bounce_task_status: 'open' })
+  assert.equal(followUp[0].customer_id, primary.customer)
+  assert.match(followUp[0].title, /bounced reminder/i)
+  const page = await h.page('/app/cadences', finance)
+  assert.ok(page.includes(delivered) && page.includes(bounced) && page.includes('/app/receivables#tasks'))
+  await h.api('task.complete', prepare, { task: followUp[0].id, outcome: 'Unapproved closure' }, 403)
+  await h.api('task.complete', finance, { task: followUp[0].id, outcome: 'Billing contact reviewed' })
+  await h.restart(instant)
+  assert.equal(await bounce(), 204)
+  assert.equal(await callback(h, 'email.delivered', first, instant), 204)
+  await h.api('cadence.run', finance, {})
+  assert.deepEqual(await delivery(primary, -3), { ...observed, bounce_task_status: 'done' })
+  assert.deepEqual((await tasks()).map(row => row.status), ['done'])
+  assert.equal(mails(primary).length, 1)
+  const events = (await h.api('audit', owner)).filter(row => row.subject === first.id && row.action === 'cadence.mail.event')
+  assert.deepEqual(events.map(row => JSON.parse(row.detail).occurred).sort(), [Date.parse(delivered), Date.parse(bounced)])
 
   await h.advanceClock('2026-10-02T07:00:00Z')
   instant = '2026-10-02T07:00:00Z'
@@ -147,6 +222,16 @@ export async function cadencesFlow(h, owner) {
   await h.api('credit.issue', owner, { invoice: primary.id, amount: '10.00', reason: 'Actual goodwill credit, separate from the disputed line.' })
   await pay(primary, '20.00', 'AR001-PARTIAL')
   await pay(paid, (paid.total_cents / 100).toFixed(2), 'AR001-SETTLED')
+  const previous = await h.api(`customers/${paid.customer}`, owner)
+  const replacement = 'replacement@cadence.example'
+  await h.api('customer.update', finance, { customer: paid.customer, revision: previous.revision, name: previous.name, billing_email: replacement })
+  const settled = await h.api(`invoices/${paid.id}`, owner)
+  assert.equal(await callback(h, 'email.delivered', racing, sentAt, { to: [replacement] }), 204)
+  assert.equal((await delivery(paid, -3)).delivered_at, null, 'only the frozen address matches')
+  assert.equal(await callback(h, 'email.delivered', racing, sentAt), 204)
+  assert.equal((await delivery(paid, -3)).delivered_at, Date.parse(sentAt))
+  assert.deepEqual(await h.api(`invoices/${paid.id}`, owner), settled)
+  assert.equal((await invoiceState(paid)).hold, 'paid')
   await tick(instant)
   await assertSent(primary, 1, primary.total_cents - 7000, excluded)
   assert.equal(mails(paid).length, 1, 'allocated payment prevents all later reminders')
@@ -189,7 +274,12 @@ export async function cadencesFlow(h, owner) {
   await policy(true, finance)
   const human = await issued(h, owner, 'human')
   await h.api('cadence.enroll', finance, { invoice: human.id, segment: rule.segment, transfer_terms: 'Signed Net30 transfer terms.' })
+  const beforeClaim = await issued(h, owner, 'before-claim')
+  await h.api('cadence.enroll', finance, { invoice: beforeClaim.id, segment: rule.segment, transfer_terms: 'Signed Net30 transfer terms.' })
   await tick('2026-10-17T07:00:00Z')
+  await h.api('cadence.approve', finance, frozen(await delivery(beforeClaim, 15)))
+  assert.equal((await delivery(beforeClaim, 15)).status, 'pending')
+  await pay(beforeClaim, (beforeClaim.total_cents / 100).toFixed(2), 'AR001-PAID-BEFORE-CLAIM')
   let pending = await delivery(human, 15)
   assert.equal(pending.status, 'awaiting_approval')
   assert.equal(mails(human).length, 0, 'human-required stages never send on preparation')
@@ -197,6 +287,8 @@ export async function cadencesFlow(h, owner) {
   await h.api('cadence.dispute', finance, { invoice: human.id, line: human.lines[0].id, amount_cents: 1000, reason: 'Source changed after the draft was frozen.' })
   await h.api('cadence.approve', finance, frozen(pending), 409)
   await tick(instant)
+  const stopped = await delivery(beforeClaim, 15)
+  assert.deepEqual([stopped.status, stopped.claimed_at, stopped.provider_ref, mails(beforeClaim).length], ['superseded', null, null, 0])
   pending = await delivery(human, 15)
   await policy(true, finance)
   await h.api('cadence.approve', finance, frozen(pending), 409)
@@ -259,3 +351,5 @@ export async function cadencesFlow(h, owner) {
   console.log('AR-001 scheduled transfer cadence, exact human approvals, holds, line disputes, ledger balances, roles and truthful mail outcomes passed')
   return { invoice: primary.id, customer: primary.customer, promise: promise.id, human: human.id }
 }
+
+export { callback, issued, rule }
