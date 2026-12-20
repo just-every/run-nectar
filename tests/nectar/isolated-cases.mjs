@@ -44,4 +44,5 @@ export const isolatedJourneys = [
   { file: 'delegated-reads', name: 'delegatedReadsFlow', load: () => import('./delegated-reads.mjs') },
   { file: 'reminder-delivery', name: 'reminderDeliveryFlow', load: () => import('./reminder-delivery.mjs') },
   { file: 'reminder-due', name: 'reminderDueFlow', load: () => import('./reminder-due.mjs') },
+  { file: 'reminder-recovery', name: 'reminderRecoveryFlow', load: () => import('./reminder-recovery.mjs') },
 ]
