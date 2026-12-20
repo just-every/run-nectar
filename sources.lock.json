@@ -7342,7 +7342,7 @@
       "executable": false
     },
     "tests/nectar/invoice-content.mjs": {
-      "sha256": "be2e9bcdfbc13992b179c93fde05b68c2bf3a5eaa386142eb633317c6c4aa4f0",
+      "sha256": "3e8fa6644d478e7051e0738076cbbb782a313e5267446e836d33ecf79ea84f98",
       "executable": false
     },
     "tests/nectar/invoice-delivery-archive.mjs": {
