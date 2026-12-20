@@ -9,6 +9,7 @@ import { mfaCovers, mfaPolicy } from '../mfa'
 const families = {
   'read.invoice_preview': ['subscriptions', 'invoices'],
   'read.reminder_plan': ['customers', 'invoices', 'payments'],
+  'read.reminder_delivery': ['customers', 'invoices'],
   'read.refund_status': ['invoices', 'payments'],
   'read.collection_detail': ['reports', 'payments', 'invoices'],
   'read.revenue_month': ['reports'],
@@ -67,8 +68,11 @@ export async function sponsorCapabilities(env: Bindings, person: Sponsor, subjec
 }
 
 export function permitsBillingRead(held: Set<Capability>, scope: string) {
-  return Object.hasOwn(families, scope) && (held.has('read') ||
-    families[scope as BillingScope].every(family => held.has(`read.${family}`)))
+  if (!Object.hasOwn(families, scope)) return false
+  if (held.has('read')) return true
+  // Both cadenceReport and tasks require full read or receivables.
+  if (scope === 'read.reminder_delivery' && !held.has('receivables')) return false
+  return families[scope as BillingScope].every(family => held.has(`read.${family}`))
 }
 
 export async function requireBillingRead(env: Bindings, ctx: ToolContext, scope: BillingScope) {

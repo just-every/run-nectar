@@ -2,6 +2,7 @@ import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
 import type { Actor } from '../actor'
 import { requireBillingRead, type BillingScope } from './billing-access'
+import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
 import { invoiceRefunds } from '../invoice-refunds'
@@ -24,9 +25,9 @@ const projection = (fields: Record<string, JsonSchema>) => ({
 
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
-function bookRead(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
+function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
   'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
-  read: (args: Record<string, string>, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
+  read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
   const kind = scope.slice('read.'.length)
   return defineTool({
     ...tool, scope, readOnly: true, classes: ['sensitive'],
@@ -37,7 +38,7 @@ function bookRead(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, t
       const actor: Actor = { kind: 'agent', id: agent.id, name: agent.name, email: '', role: null,
         sessionId: null, capabilities }
       try {
-        return { result: await read(args as Record<string, string>, actor, ctx) }
+        return { result: await read(args as Args, actor, ctx) }
       } catch (error) {
         if (error instanceof ToolRefusal) throw error
         if (error instanceof NectarError && ['business_not_configured', 'subscription_not_in_period',
@@ -97,6 +98,38 @@ export function bookReads(env: Bindings) {
           'invalid_recipient', 'currency_path_not_supported'].includes(error.code)) return unavailable
         throw error
       }
+    }),
+
+    bookRead<{ invoice: string; stage: number }>(env, 'read.reminder_delivery', {
+      name: 'nectar.reminder.delivery', title: 'Check a cadence reminder', clauses: ['AR-001', 'AGENT-003'],
+      description: 'Local evidence for one issued invoice and stage (days from due date). Acceptance leaves delivery uncertain. Both events can coexist. No proof of payment or permission to contact or retry.',
+      inputSchema: closed({ invoice: uuid, stage: { type: 'integer', enum: [...CADENCE_STAGES] } }),
+      outputSchema: projection({
+        status: { enum: ['no_record', 'not_attempted', 'uncertain', 'accepted', 'rejected', 'rate_limited',
+          'suppressed', 'failed', 'delivered', 'bounced', 'delivered_and_bounced'] },
+        followUp: { enum: ['none', 'open', 'done', 'unknown'] },
+      }),
+    }, async ({ invoice, stage }) => {
+      // Same event keys as cadenceReport, in one snapshot with visibility and the exact bounce task.
+      const row = await one(env, `SELECT d.status,d.claimed_at,delivered.occurred_at AS delivered,
+        bounced.occurred_at AS bounced,t.status AS follow_up
+        FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
+        LEFT JOIN nc_cadence_deliveries d ON d.invoice_id=i.id AND d.stage=?
+        LEFT JOIN nc_cadence_mail_events delivered ON delivered.delivery_id=d.id AND delivered.event='email.delivered'
+        LEFT JOIN nc_cadence_mail_events bounced ON bounced.delivery_id=d.id AND bounced.event='email.bounced'
+        LEFT JOIN nc_tasks t ON t.id=bounced.task_id AND t.invoice_id=i.id AND t.customer_id=c.id
+        WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,d.id,bounced.task_id))`, stage, invoice)
+      if (!row) return unavailable
+      if (row.bounced !== null) {
+        const followUp = ['open', 'done'].includes(row.follow_up) ? row.follow_up : 'unknown'
+        return { available: true, status: row.delivered !== null ? 'delivered_and_bounced' : 'bounced', followUp }
+      }
+      const status = row.delivered !== null ? 'delivered'
+        : row.status === null ? 'no_record'
+        : row.claimed_at === null && ['awaiting_approval', 'pending', 'superseded'].includes(row.status) ? 'not_attempted'
+        : ['accepted', 'rejected', 'rate_limited', 'suppressed', 'failed'].includes(row.status) ? row.status : 'uncertain'
+      return { available: true, status, followUp: 'none' }
     }),
 
     bookRead(env, 'read.refund_status', {

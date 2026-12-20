@@ -190,7 +190,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "ebb3da50d0562fd62cd94415066912e10db4be7740eb9df21ae2a14806563053",
+      "sha256": "a1ef8702803dbc35c79057fb95bc779d457895e6a4b769301a043a19361895fe",
       "executable": false
     },
     "AGENTS.consumer.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "44f2b8d52c927d89fed04f9c4680df95754d18a04ac7d1940dbb67dadc4dc087",
+      "sha256": "a18c5543a568c4b3da256a13222c3663e5f279f748a7fa504f8f7d591fb0dbdc",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -1354,7 +1354,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "f5c1a2f236e86e2c49c9cfe2bd3477f35c8656d0d4702258512d309df656cf41",
+      "sha256": "cd1cf43d90294ec61f292c19f3f924cb5631f32f4cddaca4841c7f6b940192b3",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4730,7 +4730,7 @@
       "executable": false
     },
     "src/nectar/agent-door/billing-access.ts": {
-      "sha256": "a16a0929ea697b5be5b47d5589c0fb78e177e527b042e031a084b6a77b064c4e",
+      "sha256": "be763a5b5d02c264ba87cb25e3bcd345421cfd92b8a54075776f014fb8016fb6",
       "executable": false
     },
     "src/nectar/agent-door/billing-links.ts": {
@@ -4742,7 +4742,7 @@
       "executable": false
     },
     "src/nectar/agent-door/book-reads.ts": {
-      "sha256": "aac9e117bfea2f11c1b45d98f03dca7b390cf799d0082a5a6da5b75f3ba3b92c",
+      "sha256": "f0cd6ecb5e21ccb94dddd931cf64a8dbfe013972ab55ac3d47d756cf817771ae",
       "executable": false
     },
     "src/nectar/agent-door/customer-billing.ts": {
@@ -7218,7 +7218,7 @@
       "executable": false
     },
     "tests/nectar/delegated-reads.mjs": {
-      "sha256": "489f901b3db5b5a5311eeb6d94b2042a0ad9d9bc9e875967a26ead348d7291c7",
+      "sha256": "93cbd6a9656a52280a792c4f833ef4042a965cd9d14f1901c8bd2449e12193a1",
       "executable": false
     },
     "tests/nectar/draft-corrections.mjs": {
@@ -7819,6 +7819,10 @@
     },
     "tests/nectar/regional-ie.mjs": {
       "sha256": "0765b15e71776a15335c0c99ab4fa8f58da80b838169535d6865e8afb7c1634a",
+      "executable": false
+    },
+    "tests/nectar/reminder-delivery.mjs": {
+      "sha256": "0134369a2a328b3e18fc9a6b973bb18717bfdd7f919ee0373cab8960ce88ab3f",
       "executable": false
     },
     "tests/nectar/remittance-files.mjs": {

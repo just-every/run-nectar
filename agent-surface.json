@@ -72,6 +72,18 @@
       ]
     },
     {
+      "name": "nectar.reminder.delivery",
+      "scope": "read.reminder_delivery",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "AR-001",
+        "AGENT-003"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -212,6 +224,23 @@
           "class": "sensitive",
           "facts": {
             "kind": "reminder_plan",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "reminder-delivery",
+      "tool": "nectar.reminder.delivery",
+      "args": {
+        "invoice": "00000000-0000-4000-8000-000000000001",
+        "stage": 1
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "reminder_delivery",
             "measure": 1
           }
         }

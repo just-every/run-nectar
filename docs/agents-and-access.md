@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The five book reads use `sensitive`. Billing
+an answered company policy. The six book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all six reads. Setup and customer
+The installation owner can sponsor all seven reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -128,7 +128,7 @@ expiry alone leaves a held request eligible for approval.
 Nectar checks the active operator and membership, including saved custom
 permissions, on discovery, execution and approved retries. Full `read`
 covers every family. Otherwise the sponsor needs every listed family.
-For example, Collections can sponsor reminder plans and refund status.
+For example, Collections can sponsor reminder plans, delivery checks and refund status.
 A custom role with only `read.reports` can sponsor monthly revenue but
 cannot read the summary. Use exact IDs from trusted installation records.
 Verify the requester's association with the account independently before
@@ -138,6 +138,7 @@ disclosing customer information.
 | --- | --- | --- | --- | --- |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
+| `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
@@ -151,6 +152,34 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Check a reminder
+
+Use a signed Business bearer with `read.reminder_delivery` at `POST /mcp`.
+The plan grant alone cannot read delivery. Supply the issued invoice ID
+and the stage in calendar days relative to its due date (`-3`, `1`, `7` or `15`).
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.reminder.delivery","arguments":{"invoice":"00000000-0000-4000-8000-000000000001","stage":1}}}
+```
+
+Read `structuredContent` as local evidence only.
+
+- `available: false` gives no answer. With `available: true`, `no_record` means
+  there is no entry for this stage. `not_attempted` means an entry exists
+  and Nectar has never claimed it for sending.
+- `uncertain` includes in-flight and interrupted attempts. `accepted` records
+  provider acceptance only. Neither establishes delivery. `rejected`,
+  `rate_limited`, `failed` and `suppressed` describe submission outcomes.
+- `delivered` and `bounced` reflect recorded events. Late evidence can yield
+  `delivered_and_bounced` in either order. Escalate conflicting evidence.
+- `followUp` describes only the linked bounce task. It is `open` or `done`,
+  `unknown` if the link cannot be verified, or `none` without a recorded bounce.
+
+Delivery does not establish that anyone read the reminder or paid the invoice.
+Never retry, contact the customer or create a task based on this read.
+
+### Reconcile collections
 
 For example, compare this request with `nectar.billing.summary` using the
 same dates and `metric` set to `confirmed_collections` under its separate

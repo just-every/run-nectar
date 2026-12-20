@@ -150,9 +150,10 @@ Pair Nectar through your Business using the installation owner. Connect the agen
 Review the policy and audit trail at `/agents` in an owner session.
 
 [Delegate billing reads](docs/agents-and-access.md#delegate-billing-reads)
-lists the separate scopes for invoice previews, reminder planning, refund
-status, collections detail and monthly revenue. Grant only the work needed.
-The company chooses autonomous access, review, prior approval or denial.
+lists the separate scopes for invoice previews, reminder planning,
+reminder delivery, refund status, collections detail and monthly revenue.
+Grant only the work needed. The company chooses autonomous access, review,
+prior approval or denial.
 
 Hosted Business currently sponsors agents through the owner only. It sends
 no staff roster, staff grants or withdrawal stream. The following test
@@ -162,10 +163,18 @@ After `pnpm run build`, run
 `pnpm exec node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow`.
 The journey sends a signed synthetic roster, then uses the installation
 owner’s **Access → Delegated billing reads** forms to link and withdraw
-existing staff. It exercises all six reads, held approvals, replay and Stop
+existing staff. It exercises all seven reads, held approvals, replay and Stop
 across Worker restarts. To rehearse rollback on the same store, set
 `NECTAR_DELEGATION_BASE` to the absolute path of the built `dist/server`
 from signed `v0.1.15` for this command.
+
+For the signed reminder evidence journey, run
+`pnpm exec node tests/nectar/clause-runner.mjs reminder-delivery reminderDeliveryFlow`.
+Set `NECTAR_DELIVERY_BASE` to the absolute path of the built 0.1.16
+`dist/server` to compare the same synthetic store before and after the change
+and rehearse rollback. The previous Worker retains the native events and tasks
+and has no `nectar.reminder.delivery` tool. Withdraw the new grant before a
+downgrade. No data migration or event replay is needed.
 
 #### Reconcile collections and answer a billing question
 
