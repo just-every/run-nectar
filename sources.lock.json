@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "65f135687cbf9716ac75339a520688fa330ed0ca6e8f64695034185af357c9f6",
+      "sha256": "706f0e04db5db1d4636245544168af67c48d973d481a4d18be85dffe5e8af462",
       "executable": false
     },
     "base-copies.json": {
@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "7d5d9ee93ce7bbd059fe2f92f9e5736e14b95e542bd68d29f6415590e124888e",
+      "sha256": "c231730f02e3ba7001e1b908c9a4ebd4375428107ee58f93eb50cf566e0ef319",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1171,6 +1171,10 @@
     },
     "migrations/core/0174_cadence_mail_events.sql": {
       "sha256": "923358ab88bfa6fb72941da4b80da3f7b809140b0a5164958aa3a91d116935bf",
+      "executable": false
+    },
+    "migrations/core/0175_checkout_orders.sql": {
+      "sha256": "62f1b6ded449db209dc8367e3c6eb89791b733eefc023bc1786ac96229c9817b",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -4682,7 +4686,7 @@
       "executable": false
     },
     "src/nectar/access.ts": {
-      "sha256": "9cc91c2f2fdbabc20be63cfe13f5a45dc335a25a804d7c3bf24670c612d4d451",
+      "sha256": "d0d7cc5aa6125a33b7088ee1175766dc0e665611ea0aee418278454d6c032e00",
       "executable": false
     },
     "src/nectar/ach-payment-evidence.ts": {
@@ -4690,11 +4694,11 @@
       "executable": false
     },
     "src/nectar/actions.ts": {
-      "sha256": "b030f062ece40c5a53c0dcb9295ccc92688e6397063a151c81437636785130fe",
+      "sha256": "d4a119375633e6fcda810a562a0ed80612a89d6030b5ddcd49231c7a065d8228",
       "executable": false
     },
     "src/nectar/actor.ts": {
-      "sha256": "92bd1de069c8025eafd61130f3fe452355bbfbe6c9d819cbc36a25f2c4e1e42e",
+      "sha256": "af102c16e469fc8b3483c45075625ca68a82b2d60b064a1f30c7e105a2b81577",
       "executable": false
     },
     "src/nectar/addons.ts": {
@@ -4730,7 +4734,7 @@
       "executable": false
     },
     "src/nectar/api-fields.ts": {
-      "sha256": "e0847e25b3f5bd094846bd4d92a368b997e78550ca9de8c19a8a1d8232f992b3",
+      "sha256": "6aa8b2f2a078f08e711bda8ed1c7c64a3d1772560dc2238c6e46cebee0c70c3b",
       "executable": false
     },
     "src/nectar/api-versions.ts": {
@@ -4901,6 +4905,10 @@
       "sha256": "82fb3d9ec559a63696447ab4d2d071adebbafa09c06830aecac934af2b6893d6",
       "executable": false
     },
+    "src/nectar/checkout-orders.ts": {
+      "sha256": "0909e40b50593a4442326544dd8d69ec63b2942fb3b3094b25cf433206b28417",
+      "executable": false
+    },
     "src/nectar/clock.ts": {
       "sha256": "0074ee703f6479fc16d31a26d06dcbe8df504f08dc5264c38068e5d499f2728c",
       "executable": false
@@ -4998,7 +5006,7 @@
       "executable": false
     },
     "src/nectar/doors.ts": {
-      "sha256": "43774d32efeab14d8b5caa5350f9869ff5270875de743c8f744adbab14933b7f",
+      "sha256": "067e7c69901340781769a0dd63f18829a66e31f7587ce705b6aad980b27f02ad",
       "executable": false
     },
     "src/nectar/draft-correction-mail.ts": {
@@ -5554,11 +5562,11 @@
       "executable": false
     },
     "src/nectar/payment-links-http.ts": {
-      "sha256": "e38ec3b4990190254126b43785c29058767ee8bfa526d5d26db4754710d4f849",
+      "sha256": "28b3e4e6880a32cde4eb88a4830d006689644e63408ba0c267cbed52f32434bc",
       "executable": false
     },
     "src/nectar/payment-links-one-time.ts": {
-      "sha256": "00227ccab34efdbaa49caf861582217a4ebaee229673aed5a0ca9df9baa1ff93",
+      "sha256": "18be944233b8edb03a79e81d44874c09cf293cbc772172f2c7371219d7e0b1d3",
       "executable": false
     },
     "src/nectar/payment-links-payment.ts": {
@@ -5578,7 +5586,7 @@
       "executable": false
     },
     "src/nectar/payment-links-state.ts": {
-      "sha256": "88b5437535d755eb6fd003e659bb16a5fde63f1fc6c4c7ec6a7d965074633b35",
+      "sha256": "c0d073d1ce2020c7b8cb46f95215a0c8089de3374a0ca97231d910e971382eb8",
       "executable": false
     },
     "src/nectar/payment-links-stripe.ts": {
@@ -5938,7 +5946,7 @@
       "executable": false
     },
     "src/nectar/processor-facts.ts": {
-      "sha256": "8e56eb58ac06e2d8b66aa255eba16b24a93734581fd59be16889ce560b3ebc93",
+      "sha256": "50f6303ab3892634ed153b4f7b63bf78559fd4b0f2a15458e59a5ac2b963c970",
       "executable": false
     },
     "src/nectar/processor-http.ts": {
@@ -5958,7 +5966,7 @@
       "executable": false
     },
     "src/nectar/processor-source.ts": {
-      "sha256": "9174a953bfa5f571488c01f23811b931667e47f655c3d8d749e7b8621af3af95",
+      "sha256": "52cf42a74a070fc64e36376b54b445fe3c90ba64e04b0643f017e6f36629a277",
       "executable": false
     },
     "src/nectar/promotions.ts": {
@@ -6386,7 +6394,7 @@
       "executable": false
     },
     "src/nectar/ui/home.ts": {
-      "sha256": "81f145e2af149b69cab9b9ed77de57bfe77d734b1825d405ce06982381615b4a",
+      "sha256": "bba656485a9ba78d53fa822d081e6845595a7554e38637a45ef78ace8fc75279",
       "executable": false
     },
     "src/nectar/ui/html.ts": {
@@ -6694,7 +6702,7 @@
       "executable": false
     },
     "src/nectar/views.ts": {
-      "sha256": "c8b21a27080048a1d6855aaa40bdb402bc73bce3d0105a219e1bd2d56db4a243",
+      "sha256": "49ea32e9b840350053d15fc0f09ccbcc97c8bb2547a4473fe8fee8555050854b",
       "executable": false
     },
     "src/nectar/webauthn.ts": {
@@ -7045,6 +7053,10 @@
       "sha256": "6502af65e2e638784eea4aee01ad25211f973468b062ae83e4f317f6de2f7989",
       "executable": false
     },
+    "tests/nectar/checkout-orders.mjs": {
+      "sha256": "3900fb82b4a2e782a60d9c117cd8a4c383ac984a1718d23763f42bc283cb4b4d",
+      "executable": false
+    },
     "tests/nectar/clause-browser.mjs": {
       "sha256": "33e3ed6b3810c245a2a097991a49b96ee662a22126ebe5adc3544d613e8e516e",
       "executable": false
@@ -7306,7 +7318,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "1c7dbec3987d58760db0f2f9002df13c54bd876a3d6876adc646501b84ddbe6d",
+      "sha256": "5255a5def3980c76909720ea95dce146bd16f339428e86e03befba41ed12fb46",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {

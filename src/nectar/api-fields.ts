@@ -274,6 +274,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "customer": "text",
     "method": "text"
   },
+  "checkout.withdraw": {
+    "attempt": "text",
+    "link": "text"
+  },
   "close.scan": {
     "basis": "text",
     "owner": "text",

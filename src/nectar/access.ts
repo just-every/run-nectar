@@ -173,6 +173,10 @@ export async function issueKey(env: Bindings, actor: Actor, input: Input) {
   const name = input.text('name', { max: 80 })
   const scopes = input.list('scopes')
   insist(scopes.length > 0 && scopes.every(scope => Object.hasOwn(SCOPES, scope)), 'invalid_scopes')
+  if (scopes.includes('checkout')) {
+    requireOwner(actor)
+    insist(scopes.length === 1, 'checkout_requires_dedicated_credential')
+  }
   const orbit = scopes.includes('orbit')
   if (orbit) {
     requireOwner(actor)

@@ -25,6 +25,25 @@ export async function processorBinding(env:Bindings,account:string,customer:stri
  const row=await findProcessorBinding(env,account,customer)
  insist(row,'processor_customer_binding_required',409);return row
 }
+// A one-time checkout proves just this charge. It does not bind the
+// processor customer for collections, saved methods or other invoices.
+export async function chargeBinding(env: Bindings, account: string, charge: Row) {
+ const customer=ref(charge.customer), intent=ref(charge.payment_intent)
+ if(!customer)return null
+ const matches=await all(env,`SELECT n.account_ref,n.customer_ref AS stripe_customer_ref,n.customer_id,n.charge_ref,
+   n.payment_intent_ref,n.payment_id AS checkout_payment,n.invoice_id AS checkout_invoice,c.currency
+   FROM nc_payment_link_attributions n JOIN nc_customers c ON c.id=n.customer_id
+   WHERE n.account_ref=? AND (n.charge_ref=? OR n.payment_intent_ref=?) AND n.status='complete'
+   AND n.payment_id IS NOT NULL AND n.subscription_id IS NULL AND c.status='active' AND c.erased_at IS NULL
+   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.customer_id,n.invoice_id,n.payment_id))`,
+   account,charge.id,intent)
+ const binding=await findProcessorBinding(env,account,customer)
+ if(!matches.length)return binding
+ const [link]=matches
+ insist(matches.length===1&&link.stripe_customer_ref===customer&&link.charge_ref===charge.id&&link.payment_intent_ref===intent
+   &&(!binding||binding.customer_id===link.customer_id),'processor_payment_mismatch',409)
+ return link
+}
 export async function processorInvoice(env:Bindings,binding:Row,object:Row,intent?:Row|null) {
  const chargeRef=object.object==='charge'?object.id:'',intentRef=object.object==='payment_intent'?object.id:intent?.id??''
  const native=await all(env,`SELECT invoice_id FROM nc_native_collections WHERE account_ref=? AND stripe_customer_ref=? AND (charge_ref=? OR payment_intent_ref=?)
@@ -33,7 +52,7 @@ export async function processorInvoice(env:Bindings,binding:Row,object:Row,inten
  UNION SELECT invoice_id FROM nc_processor_cash_applications WHERE account_ref=? AND stripe_customer_ref=? AND (charge_ref=? OR payment_intent_ref=?)`,
  binding.account_ref,binding.stripe_customer_ref,chargeRef||null,intentRef||null,binding.account_ref,binding.stripe_customer_ref,chargeRef||null,intentRef||null,
  binding.account_ref,binding.stripe_customer_ref,chargeRef||null,intentRef||null,binding.account_ref,binding.stripe_customer_ref,chargeRef||null,intentRef||null)
- const ids=new Set([object.metadata?.nectar_native_invoice,intent?.metadata?.nectar_native_invoice,...native.map(row=>row.invoice_id)].filter(Boolean))
+ const ids=new Set([binding.checkout_invoice,object.metadata?.nectar_native_invoice,intent?.metadata?.nectar_native_invoice,...native.map(row=>row.invoice_id)].filter(Boolean))
  insist(ids.size<=1,'processor_invoice_mismatch',409)
  const id=[...ids][0]
  if(!id)return null
@@ -41,7 +60,7 @@ export async function processorInvoice(env:Bindings,binding:Row,object:Row,inten
  insist(row&&row.currency.toLowerCase()===object.currency,'processor_invoice_mismatch',409)
  return row
 }
-export async function knownPayment(env:Bindings,account:string,charge:Row,intent:Row|null) {
+export async function knownPayment(env:Bindings,account:string,charge:Row,intent:Row|null,binding:Row) {
  const matches=await all(env,`SELECT payment_id FROM nc_native_collections WHERE account_ref=? AND (charge_ref=? OR payment_intent_ref=?) AND payment_id IS NOT NULL
  UNION SELECT payment_id FROM nc_automatic_collections WHERE account_ref=? AND (charge_ref=? OR payment_intent_ref=?) AND payment_id IS NOT NULL
  UNION SELECT payment_id FROM nc_ach_payment_evidence WHERE account_ref=? AND charge_ref=?
@@ -49,6 +68,16 @@ export async function knownPayment(env:Bindings,account:string,charge:Row,intent
  UNION SELECT payment_id FROM nc_processor_transactions WHERE account_ref=? AND source_ref=? AND payment_id IS NOT NULL`,
  account,charge.id,intent?.id??'',account,charge.id,intent?.id??'',account,charge.id,account,charge.id,account,charge.id)
  insist(matches.length<=1,'processor_payment_ambiguous',409)
+ if(binding.checkout_payment){
+  insist(intent?.id===ref(charge.payment_intent)&&ref(intent?.latest_charge)===charge.id&&intent?.status==='succeeded'
+    &&intent.amount===charge.amount&&intent.amount_received===charge.amount&&intent.currency===charge.currency
+    &&charge.status==='succeeded'&&charge.captured===true&&charge.paid===true&&charge.amount_captured===charge.amount,
+    'processor_payment_mismatch',409)
+  insist(!matches.length||matches[0].payment_id===binding.checkout_payment,'processor_payment_ambiguous',409)
+  const payment=await one(env,'SELECT * FROM nc_payments WHERE id=?',binding.checkout_payment)
+  insist(payment,'processor_payment_mismatch',409)
+  return payment
+ }
  if(matches.length)return one(env,'SELECT * FROM nc_payments WHERE id=?',matches[0].payment_id)
  return one(env,'SELECT * FROM nc_payments WHERE reference=?',`stripe:${account}:${intent?.id??charge.id}`)
 }
@@ -72,12 +101,16 @@ export async function payoutAttribution(env:Bindings,stripe:StripeClient,account
   :ref(charge.balance_transaction)===transaction.id&&transaction.amount===integer(charge.amount)
    ||ref(charge.failure_balance_transaction)===transaction.id&&transaction.amount===-integer(charge.amount)
  insist(linked&&source.currency===transaction.currency,'processor_payout_source_mismatch',409)
- const binding=await findProcessorBinding(env,account,ref(charge.customer))
+ const binding=await chargeBinding(env,account,charge)
  if(!binding)return {}
+ if(binding.checkout_payment&&source.object==='refund'){
+  insist(!ref(source.payment_intent)||ref(source.payment_intent)===ref(charge.payment_intent),'processor_refund_mismatch',409)
+  if(source.status!=='succeeded')return {}
+ }
  const intent=ref(charge.payment_intent)?await stripe(`/payment_intents/${encodeURIComponent(providerReference(ref(charge.payment_intent)))}`):null
  if(intent)insist(intent.object==='payment_intent'&&intent.id===ref(charge.payment_intent)&&ref(intent.customer)===binding.stripe_customer_ref&&intent.currency===charge.currency&&intent.livemode===false,'processor_intent_mismatch',409)
  if(await processorImportedCash(env,stripe,binding,charge,intent,false))return {customer:binding.customer_id}
- const payment=await knownPayment(env,account,charge,intent)
+ const payment=await knownPayment(env,account,charge,intent,binding)
  if(payment)insist(payment.customer_id===binding.customer_id&&payment.amount_cents===charge.amount&&payment.currency.toLowerCase()===charge.currency,'processor_payment_mismatch',409)
  if(!payment&&!(charge.status==='succeeded'&&charge.paid===true&&charge.captured===true&&charge.amount_captured===charge.amount))return {}
  let invoice=await processorInvoice(env,binding,charge,intent)

@@ -36,6 +36,7 @@ export const API_DOORS: [string, string][] = [
   ['^prepaid/refunds$','prepaidRefunds'],
   ['^prepaid/topup-authorizations$','prepaidTopupAuthorizations'],
   ['^prepaid/topup-claims$','prepaidTopupClaims'],
+  ['^checkout-orders/([\\w-]+/[\\w-]+)$','checkoutOrder'],
   ['^payment-links$','paymentLinks'],
   ['^retry-comparison$', 'retryComparison'],
   ['^billing-notices$','billingNotices'],

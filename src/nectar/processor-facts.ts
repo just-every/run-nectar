@@ -8,17 +8,18 @@ import { localDate } from './dates'
 import { providerReference, type StripeClient } from './payments/stripe'
 import { allocationFactStatements, issuedInvoice, paymentFactStatement } from './receivables'
 import { bankNetworkReturnCode, processorReturnStatements } from './processor-returns'
-import { completeList, instant, integer, knownPayment, objectStatement, payoutAttribution, processorBinding, processorImportedCash, processorInvoice, ref, transactionStatement } from './processor-source'
+import { chargeBinding, completeList, instant, integer, knownPayment, objectStatement, payoutAttribution, processorBinding, processorImportedCash, processorInvoice, ref, transactionStatement } from './processor-source'
 export const processorActor:Actor={id:'system:processor',kind:'member',name:'Verified processor',email:'',role:'owner',sessionId:null,capabilities:new Set(ROLE_CAPABILITIES.owner)}
 
 export async function chargeFacts(env:Bindings,stripe:StripeClient,account:string,chargeRef:string,event:Row) {
  const charge=await stripe(`/charges/${encodeURIComponent(providerReference(chargeRef))}`)
  insist(charge.object==='charge'&&charge.id===chargeRef&&charge.livemode===false,'processor_charge_invalid',409)
- const binding=await processorBinding(env,account,providerReference(ref(charge.customer)))
+ const binding=await chargeBinding(env,account,charge)
+ insist(binding,'processor_customer_binding_required',409)
  const intent=ref(charge.payment_intent)?await stripe(`/payment_intents/${encodeURIComponent(providerReference(ref(charge.payment_intent)))}`):null
  if(intent)insist(intent.object==='payment_intent'&&ref(intent.customer)===binding.stripe_customer_ref&&intent.livemode===false,'processor_intent_mismatch',409)
  let invoice=await processorInvoice(env,binding,charge,intent)
- let payment=await knownPayment(env,account,charge,intent)
+ let payment=await knownPayment(env,account,charge,intent,binding)
  if(payment){
   insist(payment.customer_id===binding.customer_id&&payment.amount_cents===charge.amount&&payment.currency.toLowerCase()===charge.currency,'processor_payment_mismatch',409)
   const allocations=await all(env,'SELECT DISTINCT invoice_id FROM nc_allocations WHERE payment_id=?',payment.id)
@@ -76,10 +77,16 @@ export async function refundFacts(env:Bindings,stripe:StripeClient,account:strin
  const refund=await stripe(`/refunds/${encodeURIComponent(providerReference(refundRef))}`)
  insist(refund.object==='refund'&&refund.id===refundRef&&refund.livemode!==true,'processor_refund_invalid',409)
  const facts=chargeContext?{...chargeContext,statements:[] as D1PreparedStatement[]}:await chargeFacts(env,stripe,account,providerReference(ref(refund.charge)),event)
- insist(refund.currency===facts.charge.currency&&integer(refund.amount)>0&&refund.amount<=facts.charge.amount,'processor_refund_mismatch',409)
+ insist(ref(refund.charge)===facts.charge.id&&(!ref(refund.payment_intent)||ref(refund.payment_intent)===ref(facts.charge.payment_intent))
+  &&refund.currency===facts.charge.currency&&integer(refund.amount)>0&&refund.amount<=facts.charge.amount,'processor_refund_mismatch',409)
+ if(facts.binding.checkout_payment)facts.statements.push(guard(env,'processor_refund_mismatch',
+  `NOT EXISTS(SELECT 1 FROM nc_processor_objects WHERE account_ref=? AND object_ref=? AND
+    (kind<>'refund' OR customer_id IS NOT ? OR invoice_id IS NOT ? OR amount_cents<>? OR currency<>?))`,
+  account,refund.id,facts.customer,facts.invoice,refund.amount,refund.currency))
  if(refund.status==='succeeded'&&ref(refund.balance_transaction)) {
   const transaction=await stripe(`/balance_transactions/${encodeURIComponent(providerReference(ref(refund.balance_transaction)))}`)
-  insist(ref(transaction.source)===refund.id&&transaction.amount===-refund.amount&&transaction.currency===refund.currency,'processor_refund_transaction_mismatch',409)
+  insist(transaction.id===ref(refund.balance_transaction)&&(!facts.binding.checkout_payment||transaction.type==='refund')
+   &&ref(transaction.source)===refund.id&&transaction.amount===-refund.amount&&transaction.currency===refund.currency,'processor_refund_transaction_mismatch',409)
   facts.statements.push(await transactionStatement(env,account,transaction,{customer:facts.customer,invoice:facts.invoice,payment:facts.payment?.id}))
  }
  facts.statements.push(objectStatement(env,account,refund,'refund',facts.customer,facts.invoice,refund.status,refund.failure_reason??null,clockInstant(env)))

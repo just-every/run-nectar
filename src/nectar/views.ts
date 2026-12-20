@@ -16,6 +16,7 @@ import { billingNotices } from './billing-notices'
 import { dunningReport } from './dunning'
 import { retryComparisonReport } from './retry-comparison'
 import { retryRecoveryReport } from './retry-report'
+import { checkoutOrder } from './checkout-orders'
 import { readPaymentLinks } from './payment-links'
 import { automaticCollections } from './automatic-collection-records'
 import { assuranceCases,assuranceCase } from './assurance'
@@ -136,6 +137,7 @@ export const views: Record<string, View> = {
   prepaidRefunds:(env,actor,_r,_id,url)=>readPrepaidRefunds(env,actor,url.searchParams.get('subscription')??undefined),
   prepaidTopupAuthorizations:(env,actor,_r,_id,url)=>readPrepaidTopupAuthorizations(env,actor,url.searchParams.get('subscription')??undefined),
   prepaidTopupClaims:(env,actor,_r,_id,url)=>readPrepaidTopupClaims(env,actor,url.searchParams.get('subscription')??undefined),
+  checkoutOrder: (env, actor, _request, id) => checkoutOrder(env, actor, id),
   paymentLinks:(env,actor)=>readPaymentLinks(env,actor),
   billingNotices:(env,actor)=>billingNotices(env,actor),
   dunning:(env,actor)=>dunningReport(env,actor),
