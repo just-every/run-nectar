@@ -6994,7 +6994,7 @@
       "executable": false
     },
     "tests/nectar/billing-roles.mjs": {
-      "sha256": "c7800fb6bc4ad9d29cb752f1927cc619519cb891f5e452477b79a7a3837cc2d3",
+      "sha256": "bfac35cfadd49fe767b8d7efdf07ffe76740a40f6cca93029f05b2ba3b49f5a9",
       "executable": false
     },
     "tests/nectar/billing-summary.mjs": {
