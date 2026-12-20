@@ -20,11 +20,11 @@ export function billingAdmin(h, owner) {
   async function selection(who) {
     const form = nodes(await page(), 'form').find(node => attr(node, 'action') === linkPath)
     assert.ok(form, 'owner can link staff')
-    const options = name => nodes(nodes(form, 'select').find(node => attr(node, 'name') === name), 'option')
+    const options = name => nodes(form, 'input').filter(node => attr(node, 'type') === 'radio' && attr(node, 'name') === name)
       .map(node => attr(node, 'value')).filter(Boolean)
     const operator = options('operator').find(value => value.startsWith(who.operatorId + '/'))
     assert.ok(operator && options('person').includes(who.member.id))
-    return { ...Object.fromEntries(nodes(form, 'input').map(input => [attr(input, 'name'), attr(input, 'value')])),
+    return { ...Object.fromEntries(nodes(form, 'input').filter(input => attr(input, 'type') === 'hidden').map(input => [attr(input, 'name'), attr(input, 'value')])),
       operator, person: who.member.id }
   }
   const link = async who => {

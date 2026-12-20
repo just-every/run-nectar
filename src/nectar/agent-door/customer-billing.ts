@@ -122,7 +122,7 @@ export const customerBilling = (env: Bindings) => defineTool({
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],
   async run({ customer, external_id }, { person, scopes }) {
     const actor = billingReader(person, scopes)
-    if (!actor) throw new ToolRefusal('forbidden')
+    if (!actor) throw new ToolRefusal('forbidden', 'The sponsor lacks the current permissions for this billing read.')
     const row = await visible(env, customer, external_id)
     const unavailable = { result: { available: false, subscriptions: [], lastCharge: null } }
     if (!row) return unavailable

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.16 — 2026-12-20
+
+An authorized manager can request invoice previews, overdue reminder plans, invoice refund status, collections detail and monthly revenue through Nectar’s signed agent door. Each read needs its own scope and company policy answer. The existing billing summary still works with `read.reports` alone. None of these tools can issue a bill, send a reminder or move money.
+
+Hosted Business currently issues owner-sponsored grants only. Nectar also accepts independently revocable staff links when an issuer supplies a signed roster, staff grants and withdrawals. This receiver was tested with synthetic data. Hosted Business does not supply those staff services. Owners can page through approval and review queues even when a page contains no work for them.
+
+Rehearse on a copy. Pause agent work, billing, processor intake and reporting. Save the Worker and bindings and take a D1 bookmark. Stop the Worker. On v0.1.15 with 0177 already applied, apply only 0178_billing_links.sql once. Verify the installation, issuer, Business and owner across signed settings, policy and grant. Check the owner’s summary and refund windows. Keep staff closed without a verified roster, matching native links and current grants. Honor Stop.
+
+Before rollback, pause the same work, settle or close pending decisions, revoke affected consents and withdraw every staff link in Access with a recent owner factor. Verify denials before switching. If proof is unavailable, keep agent traffic isolated. Restore the signed v0.1.15 Worker and bindings on the same stores. It retains owner summary, lacks the five new tools and ignores links. Retained links could reactivate on return. Preserve 0178 and earlier migrations, revocations, audit and erasure records, refund dates, reporting epoch, receipts, keys and frozen retries. Never rewind data, rerun migrations or replay deliveries. Keep transfers and automation paused until a compatible return verifies rights, queues and totals.
+
 ## 0.1.15 — 2026-12-20
 
 For new cash refunds, `nectar.billing.summary` and managed `source_day` use the first verified source. If Nectar records the processor debit first, a later native match keeps the debit instant. If native completion comes first, its instant stands. The refund counts once even when the dates straddle midnight UTC.

@@ -7,15 +7,26 @@ import { mfaCovers, mfaPolicy, STEP_UP_MS } from '../mfa'
 
 // Only the installation's verified, persisted settings supply Business IDs.
 // No submitted label, address, role or agent identity participates in lookup.
-export const roster = `SELECT s.rev,s.stopped,json_extract(s.document,'$.business') AS business,
+// The door verifies each policy and grant. Cross-check the two retained
+// envelopes against this installation too, including after a binding change.
+export const runningBusiness = `s.stopped=0 AND EXISTS(
+  SELECT 1 FROM agent_door_state a WHERE a.id=1
+    AND json_extract(a.envelope,'$.business')=json_extract(s.document,'$.business')
+    AND json_extract(a.envelope,'$.iss')=json_extract(s.document,'$.iss')
+    AND json_extract(a.envelope,'$.sub')=json_extract(s.document,'$.sub')
+    AND json_extract(a.envelope,'$.aud')=json_extract(s.document,'$.aud'))`
+
+export const signedSettings = `s.singleton=1 AND s.owner_id=json_extract(s.document,'$.owner_id')
+    AND json_extract(s.document,'$.iss')=? AND json_extract(s.document,'$.sub')=?
+    AND json_extract(s.document,'$.aud')=? AND json_extract(s.document,'$.email')=?`
+
+export const roster = `SELECT s.rev,(${runningBusiness}) AS running,json_extract(s.document,'$.business') AS business,
     json_extract(p.value,'$.id') AS person,json_extract(p.value,'$.name') AS name,
     json_extract(p.value,'$.email') AS email,json_extract(p.value,'$.invite') AS invite
   FROM bs_settings s,json_each(s.document,'$.team') p
-  WHERE s.singleton=1 AND s.owner_id=json_extract(s.document,'$.owner_id')
+  WHERE ${signedSettings}
     AND json_extract(p.value,'$.id')<>s.owner_id
-    AND json_extract(p.value,'$.email')<>json_extract(s.document,'$.email')
-    AND json_extract(s.document,'$.iss')=? AND json_extract(s.document,'$.sub')=?
-    AND json_extract(s.document,'$.aud')=? AND json_extract(s.document,'$.email')=?`
+    AND json_extract(p.value,'$.email')<>json_extract(s.document,'$.email')`
 
 export const installation = (env: Bindings) => [env.RER_OWNER_CLAIM_ISSUER ?? null,
   env.RER_OWNER_CLAIM_INSTALLATION_ID ?? null, env.AUTH_ORIGIN, env.OWNER_EMAIL]
@@ -52,7 +63,7 @@ export async function billingChoices(env: Bindings, actor: Actor) {
   requireOwner(actor)
   if (!await one(env, owner, ...ownerArgs(actor))) return null
   const [people, links, operators, policy, revision] = await Promise.all([
-    all<Person>(env, `SELECT * FROM (${roster}) WHERE stopped=0 ORDER BY name`, ...installation(env)),
+    all<Person>(env, `SELECT * FROM (${roster}) WHERE running ORDER BY name`, ...installation(env)),
     all<Link>(env, `SELECT l.*,m.name FROM nc_billing_links l LEFT JOIN nc_members m ON m.id=l.member_id`),
     all<Staff>(env, staff + ' ORDER BY m.name'),
     mfaPolicy(env), one<{ seq: number }>(env, `SELECT (${changes}) AS seq`),
@@ -89,7 +100,7 @@ export async function linkBilling(env: Bindings, actor: Actor, input: Input) {
   const id = newId()
   await commit(env, [authority,
     guard(env, 'stale', `(${changes})=? AND EXISTS(SELECT 1 FROM (${roster})
-      WHERE stopped=0 AND rev=? AND person=? AND email=? AND business=?)
+      WHERE running AND rev=? AND person=? AND email=? AND business=?)
       AND EXISTS(SELECT 1 FROM (${staff}) WHERE operator=? AND version=? AND member=? AND updated_at=?
         AND email=? AND role=? AND custom IS ?)
       AND coalesce((SELECT scope||':'||roles FROM nc_mfa_policy WHERE singleton=1),'off:')=?

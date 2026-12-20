@@ -29,7 +29,6 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
   const billing = customerBilling(env)
   const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env)]
-  let granted: string[] = []
   const response = await createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
     instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
@@ -38,11 +37,9 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
       if (person.role === 'owner') {
-        granted = billingReader(person, scopes) ? scopes : scopes.filter(scope => scope !== billing.scope)
-      } else {
-        granted = scopes.filter(scope => permitsBillingRead(held, scope))
+        return billingReader(person, scopes) ? scopes : scopes.filter(scope => scope !== billing.scope)
       }
-      return granted
+      return scopes.filter(scope => permitsBillingRead(held, scope))
     },
     notTools: [{ clauses: ['NEC-15'], reason: 'screen' }],
     people: {
@@ -52,14 +49,13 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
       // Sponsorship never opens the owner's policy, audit or decision screens.
       async session(request) {
         const person = await native.session(request)
-        if (person?.role !== 'owner' || !await sponsorCapabilities(env, person)) return null
+        if (person?.role !== 'owner' || !await sponsorCapabilities(env, person, undefined, true)) return null
         const actor = await currentActor(env, request)
         return actor?.role === 'owner' && !await mfaHold(env, actor) ? person : null
       },
     },
   }).handle(request)
-  // The shared door advertises one scope per tool and lists all policy-enabled
-  // tools. Project this request's authenticated scope intersection for Nectar.
+  // Customer billing requires all four native scopes in addition to the primary discovery check.
   if (response?.ok && pathname.startsWith('/.well-known/oauth-protected-resource')) {
     const metadata = await response.json<{ scopes_supported: string[] }>()
     metadata.scopes_supported = [...new Set([...metadata.scopes_supported, ...billingScopes])].sort()
@@ -69,13 +65,6 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   const challenge = response.headers.get('www-authenticate')
   if (response.status === 403 && challenge?.includes(`scope="${billing.scope}"`)) {
     response.headers.set('www-authenticate', challenge.replace(`scope="${billing.scope}"`, `scope="${billingScopes.join(' ')}"`))
-  }
-  if (response.status === 200) {
-    const rpc = await response.clone().json<{ result?: { tools?: { name: string }[] } }>()
-    if (rpc.result?.tools) {
-      rpc.result.tools = rpc.result.tools.filter(listed => tools.some(tool => tool.name === listed.name && granted.includes(tool.scope)))
-      return Response.json(rpc, response)
-    }
   }
   return response
 }

@@ -44,7 +44,7 @@ function bookRead(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, t
           'previous_biller_period', 'billing_window_not_due', 'usd_report_requires_currency_report'].includes(error.code)) {
           return { result: unavailable }
         }
-        throw new ToolRefusal('book_read_unavailable')
+        throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify this billing result.', { next: 'Check the source records in Nectar before quoting any figure.' })
       }
     },
   })
@@ -87,8 +87,8 @@ export function bookReads(env: Bindings) {
       try {
         const sequence = await cadenceSourceSequence(env)
         const { impact } = await collectionPlan(env, { customer })
-        if (sequence !== await cadenceSourceSequence(env)) throw new ToolRefusal('cadence_source_changed')
-        if (!Number.isSafeInteger(impact.balanceCents)) throw new ToolRefusal('book_read_unavailable')
+        if (sequence !== await cadenceSourceSequence(env)) throw new ToolRefusal('cadence_source_changed', 'The account changed during reminder planning.', { next: 'Read the current plan again before considering any reminder.' })
+        if (!Number.isSafeInteger(impact.balanceCents)) throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify this billing result.', { next: 'Check the source records in Nectar before quoting any figure.' })
         const overdue = impact.overdue.map(({ dueDate, daysOverdue, balanceCents }, index) =>
           ({ dueDate, daysOverdue, balanceCents, cause: impact.diagnoses[index].cause }))
         return { available: true, currency: 'USD', balanceCents: impact.balanceCents, overdue }

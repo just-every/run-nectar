@@ -133,7 +133,7 @@ const inputs = { metric, ...windowInputs }
 export function billingWindow(args: Record<string, unknown>, now: number) {
   const { from, to, asOf } = args as Record<string, string>
   const window = { from: Date.parse(from), to: Date.parse(to), asOf: Date.parse(asOf) }
-  if (!(window.from < window.to && window.to <= window.asOf && window.asOf <= now)) throw new ToolRefusal('invalid_arguments')
+  if (!(window.from < window.to && window.to <= window.asOf && window.asOf <= now)) throw new ToolRefusal('invalid_arguments', 'The billing window requires from < to ≤ asOf, with asOf no later than now.')
   return window
 }
 

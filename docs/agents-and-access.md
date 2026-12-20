@@ -80,7 +80,16 @@ summary keeps its existing `standard` policy and separate grant.
 ### Link an existing staff member
 
 The installation owner can sponsor all six reads. Setup and customer
-billing still require the owner. For a staff sponsor, use these steps.
+billing still require the owner. Hosted Business currently signs the owner
+as the grant subject and the executor as the actor. Signed settings identify
+the installation and owner with `team: null`. The owner needs no roster.
+
+**Staff sponsorship is a receiver capability tested with a synthetic issuer.**
+Hosted Business sends no signed staff roster, staff grants or withdrawal
+stream today. Leave staff access closed until your issuer delivers all three.
+Never infer a sponsor from a computer, name or address. Nectar does not
+automatically invite or reconcile the team. To exercise the receiver with
+an eligible issuer, follow these steps.
 
 1. Confirm the staff member already has active Nectar access and has
    accepted their native invitation. Verify the Business person ID and
@@ -109,8 +118,9 @@ link**. This leaves native access intact. Ending membership, removing the
 person from the signed roster or replacing their identity also ends the
 link. If the roster omits identity evidence, have the owner link again
 after it is restored. A replacement or restored installation needs its own
-links. Previous approvals cannot transfer to a new link. Revoke the grant
-or consent in Business as well if it should never be used again. Bearer
+links. Previous approvals cannot transfer to a new link. Revoke consent with the issuer as well to
+prevent reuse after a new assignment. Before a downgrade, revoke affected
+consents, withdraw all links and verify the denials. Bearer
 expiry alone leaves a held request eligible for approval.
 
 ### Check the permitted reads

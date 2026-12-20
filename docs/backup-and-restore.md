@@ -36,6 +36,10 @@ before returning to work. Enterprise SSO and SCIM configuration is excluded.
 An owner should plan enterprise identity recovery separately. On a different
 origin, review the approved portal origins before issuing customer links.
 
+Billing links stay on this installation. The archive can retain signed
+settings, policy and audit evidence. Restoring that evidence does not link
+staff. Check current authority with the issuer before allowing agent traffic.
+
 Nectar agent credentials retain their verifiers and revocation history.
 Credentials with the `prepare` and `usage` scopes remain valid in a restored
 copy until revoked. Orbit intake authority belongs to its installation.

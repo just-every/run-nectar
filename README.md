@@ -154,6 +154,10 @@ lists the separate scopes for invoice previews, reminder planning, refund
 status, collections detail and monthly revenue. Grant only the work needed.
 The company chooses autonomous access, review, prior approval or denial.
 
+Hosted Business currently sponsors agents through the owner only. It sends
+no staff roster, staff grants or withdrawal stream. The following test
+exercises Nectar’s receiver on a disposable installation.
+
 After `pnpm run build`, run
 `pnpm exec node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow`.
 The journey sends a signed synthetic roster, then uses the installation
@@ -161,7 +165,7 @@ owner’s **Access → Delegated billing reads** forms to link and withdraw
 existing staff. It exercises all six reads, held approvals, replay and Stop
 across Worker restarts. To rehearse rollback on the same store, set
 `NECTAR_DELEGATION_BASE` to the absolute path of the built `dist/server`
-from `7891542` for this command.
+from signed `v0.1.15` for this command.
 
 #### Reconcile collections and answer a billing question
 
@@ -262,7 +266,7 @@ closes its Worker and removes its disposable data on exit.
 #### Billing summary
 
 Call `nectar.billing.summary` through `/mcp` with the `read.reports` grant.
-The owner or an [already linked staff sponsor](docs/agents-and-access.md#delegate-billing-reads)
+The owner (or [linked staff in the synthetic journey](docs/agents-and-access.md#delegate-billing-reads))
 must have current access to reports, payments and invoices. A setup-only
 credential cannot read it.
 For example, pass these tool arguments.

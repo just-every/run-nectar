@@ -22,7 +22,7 @@ const financialIdentifier=(table:string,column:string)=>(['nc_remittances','nc_r
 const sharedLabel = (table: string, column: string) =>
   (table === 'nc_orbit_drafts' && ['product_code', 'won_stage'].includes(column)) ||
   (table === 'nc_cadence_enrollments' && column === 'segment')
-const reserved = new Set(['nc_remittance_source_keys','nc_incumbent_revenue','nc_erased_records','nc_guard','nc_privacy_generation','nc_privacy_context','nc_erasure_requests','nc_erasure_financial','nc_business','nc_members','nc_agent_keys'])
+const reserved = new Set(['nc_billing_links','nc_remittance_source_keys','nc_incumbent_revenue','nc_erased_records','nc_guard','nc_privacy_generation','nc_privacy_context','nc_erasure_requests','nc_erasure_financial','nc_business','nc_members','nc_agent_keys'])
 const keyed = (value: unknown, ids: Set<string>): boolean => typeof value === 'string' ? ids.has(value) : Array.isArray(value) ? value.some(v => keyed(v, ids)) : !!value && typeof value === 'object' && Object.values(value).some(v => keyed(v, ids))
 const json = (text: unknown) => { try { return JSON.parse(String(text)) } catch { return null } }
 const blankJson = (value: string) => Array.isArray(json(value)) ? '[]' : '{}'

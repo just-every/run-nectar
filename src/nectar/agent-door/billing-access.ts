@@ -1,7 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { ToolRefusal, type PeopleAdapter, type Person, type ToolContext } from '../../modules/agent-door/index.ts'
 import { memberCapabilities, type Capability, type RecordFamily, type Role } from '../actor'
-import { installation, roster, staff } from './billing-links'
+import { installation, roster, runningBusiness, signedSettings, staff } from './billing-links'
 import { one } from '../core'
 import { mfaCovers, mfaPolicy } from '../mfa'
 
@@ -35,14 +35,16 @@ export async function billingSponsor(env: Bindings, native: PeopleAdapter, key: 
   return await sponsorCapabilities(env, sponsor, subject) ? sponsor : null
 }
 
-export async function sponsorCapabilities(env: Bindings, person: Sponsor, subject?: string) {
+export async function sponsorCapabilities(env: Bindings, person: Sponsor, subject?: string, nativeSession = false) {
   if (!person.active) return null
   if (person.role === 'owner') {
     const owner = await one(env, `SELECT 1 FROM oa_operators o
       WHERE o.id=? AND o.status='active' AND o.role='owner' AND o.email=?
       AND NOT EXISTS(SELECT 1 FROM nc_scim_users WHERE operator_id=o.id)
-      AND (?3 IS NULL OR EXISTS(SELECT 1 FROM bs_settings WHERE singleton=1 AND owner_id=?3))`,
-      person.id, person.email, subject ?? null)
+      AND (? OR EXISTS(SELECT 1 FROM bs_settings s WHERE ${signedSettings}
+        AND json_extract(s.document,'$.email')=lower(o.email)
+        AND ${subject === undefined ? runningBusiness : 's.owner_id=?'}))`,
+      person.id, person.email, Number(nativeSession), ...installation(env), ...(subject === undefined ? [] : [subject]))
     return owner ? memberCapabilities('owner', null) : null
   }
 
@@ -55,8 +57,7 @@ export async function sponsorCapabilities(env: Bindings, person: Sponsor, subjec
     JOIN (${staff}) n ON n.operator=l.operator_id AND n.version=l.operator_version
       AND n.member=l.member_id AND n.email=p.email
     WHERE l.id=? AND n.operator=? AND n.email=? AND ${subject !== undefined ? 'p.person=?' :
-      `p.stopped=0 AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1
-        AND json_extract(envelope,'$.business')=l.business)`}`,
+      'p.running'}`,
     ...installation(env), person.billingLink, person.id, person.email, ...(subject === undefined ? [] : [subject]))
   if (!member) return null
   const capabilities = memberCapabilities(member.role, member.custom)
@@ -72,7 +73,7 @@ export function permitsBillingRead(held: Set<Capability>, scope: string) {
 
 export async function requireBillingRead(env: Bindings, ctx: ToolContext, scope: BillingScope) {
   const held = await sponsorCapabilities(env, ctx.person)
-  if (!ctx.scopes.includes(scope) || !held || !permitsBillingRead(held, scope)) throw new ToolRefusal('forbidden')
+  if (!ctx.scopes.includes(scope) || !held || !permitsBillingRead(held, scope)) throw new ToolRefusal('forbidden', 'The sponsor lacks the current permissions for this billing read.')
   if (ctx.approvers.length) {
     // Approval execution re-resolves by native ID. A new assignment to that
     // operator must never inherit an earlier hold or its replay permission.
@@ -83,7 +84,7 @@ export async function requireBillingRead(env: Bindings, ctx: ToolContext, scope:
         AND json_extract(h.saved,'$.principal.person.billingLink') IS ?
         AND json_extract(h.saved,'$.principal.consent') IS ?`,
       ctx.operationId, person.id, person.billingLink ?? null, ctx.consent ?? null)
-    if (!original) throw new ToolRefusal('sponsor_unavailable')
+    if (!original) throw new ToolRefusal('sponsor_unavailable', 'This approval belongs to a different billing assignment or consent.', { next: 'Request a fresh decision under the current assignment.' })
   }
   return new Set(families[scope].map(family => `read.${family}` as const))
 }

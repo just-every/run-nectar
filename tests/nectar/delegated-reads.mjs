@@ -66,6 +66,17 @@ export async function delegatedReadsFlow(h, owner) {
     assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, status)
   }
   const call = (who, tool, options) => agent.tool(tool, args[tool], { token: who.token, ...options })
+  // Hosted Business supplies the owner subject and a separate executor, with team=null.
+  const original = { token: await accessToken(agent, { scope: 'read.reports' }) }
+  const listed = await agent.mcp('tools/list', {}, original)
+  assert.deepEqual(listed.result.tools.map(tool => tool.name), [summary])
+  assert.equal(listed.result.tools[0].annotations.readOnlyHint, true)
+  for (const tool of tools) {
+    assert.equal((await agent.tool(tool, args[tool])).status, 200)
+    assert.equal((await call(original, tool)).status, tool === summary ? 200 : 403)
+    assert.equal((await call(accountant, tool)).status, 401)
+  }
+  assert.doesNotMatch(await h.page('/app/access', owner), /action="[^"]*billing-link"/)
   await settings(2, roster, { sub: randomUUID() }, 403)
   await settings(2, roster.map(({ id, ...rest }) => rest))
   assert.equal((await call(accountant, revenue)).status, 401)
@@ -97,7 +108,11 @@ export async function delegatedReadsFlow(h, owner) {
     await h.restart(undefined, process.env.NECTAR_DELEGATION_BASE)
     for (const tool of tools) {
       assert.equal((await call(accountant, tool)).status, 401)
-      assert.deepEqual(await ownerRead(tool), expected[tool])
+      if (tool === summary) assert.deepEqual(await ownerRead(tool), expected[tool])
+      else {
+        const absent = await agent.tool(tool, args[tool])
+        assert.deepEqual([absent.status, errorCode(absent)], [400, 'tool_not_found'])
+      }
     }
     await h.restart(undefined, 'dist/server')
   }
@@ -120,7 +135,7 @@ export async function delegatedReadsFlow(h, owner) {
   }
   await check(accountant, tools)
   if (process.env.NECTAR_DELEGATION_BASE) {
-    for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), '401 -> 200', JSON.stringify(expected[tool]))
+    for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
   await check(finance, tools)
   await check(collections, [plan, refunds])
@@ -202,8 +217,15 @@ export async function delegatedReadsFlow(h, owner) {
   agent.business = 'different-business'
   await agent.adopt(autonomousPolicy())
   assert.equal((await call(await grant(accountant, 'read.revenue_month'), revenue)).status, 403)
+  assert.equal((await agent.tool(summary, args[summary])).status, 403)
   agent.business = business
   await agent.adopt(autonomousPolicy())
+  for (const key of ['RER_OWNER_CLAIM_INSTALLATION_ID', 'RER_OWNER_CLAIM_ISSUER']) {
+    const value = h.vars[key]
+    await h.setBindings({ [key]: value + '-changed' })
+    for (const who of [accountant, original]) assert.equal((await call(who, summary)).status, 401)
+    await h.setBindings({ [key]: value })
+  }
   await api('mfa.policy', { scope: 'roles', roles: ['finance', 'owner'] })
   const unverified = await h.signIn(h.vars.OWNER_EMAIL)
   assert.equal((await h.raw('/agents/api/approvals', { cookie: unverified })).status, 401)
