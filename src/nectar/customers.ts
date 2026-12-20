@@ -14,7 +14,7 @@ import { business } from './business'
 import { US_STATES, countryCode, taxNumber } from './regions'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const EXTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/
+export const EXTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/
 export const CUSTOMER_CATEGORY_KEY = 'customer_category'
 
 function taxDestinationState(input: Input, current: string | null = null) {

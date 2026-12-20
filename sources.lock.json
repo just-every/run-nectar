@@ -1338,7 +1338,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "3bfcd10ed13aa1e49629d69358c41332d880441c34dbbb9a4ed6dcdc1ef4b0d0",
+      "sha256": "6d84726849b4b5c854fe4f07277e769f76039a73bd491ea9cedddeabf54fb959",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4706,7 +4706,7 @@
       "executable": false
     },
     "src/nectar/agent-door/customer-billing.ts": {
-      "sha256": "9d8fea3a1a3819e4fe2465405f335a735e8209a073e82e19b30a037c1d218dfa",
+      "sha256": "aa179a564f306c43f5907da931bb72b035767c973abe1013a7c2fef8cef31072",
       "executable": false
     },
     "src/nectar/agent-door/index.ts": {
@@ -4986,7 +4986,7 @@
       "executable": false
     },
     "src/nectar/customers.ts": {
-      "sha256": "ec01a3f253be002d8865fc6fe11662f0455ea20ef11ed931074751ab7454a0ef",
+      "sha256": "7d0339cf8f4d94916f18620162d5cf0dc5c8b577db86024b1910b9b6f4089f4d",
       "executable": false
     },
     "src/nectar/dates.ts": {
@@ -7078,7 +7078,7 @@
       "executable": false
     },
     "tests/nectar/confirmed-collections.mjs": {
-      "sha256": "fc44e4d72709db16ef8045c2bdb8746e91634765151320d1a6b06879f1d95ccd",
+      "sha256": "a43ccf23cb2adac4e8861e241f4d30453d6864af1d977356f9991068cdcf6132",
       "executable": false
     },
     "tests/nectar/contract-setup.mjs": {
@@ -7118,7 +7118,7 @@
       "executable": false
     },
     "tests/nectar/customer-billing.mjs": {
-      "sha256": "b3228bc8c8a4734a322ff80cd184ef97f63a78d3cefe31801722e6fdda9baddd",
+      "sha256": "f047438002bf6589d1061ff4ae2e9f02add66e1ec30c9546dbf1f91f9d8f5a2b",
       "executable": false
     },
     "tests/nectar/customer-category.mjs": {

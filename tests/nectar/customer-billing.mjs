@@ -34,12 +34,15 @@ export async function customerBillingFlow(h, owner) {
   const full = await auth(scopes.join(' '))
   const discover = async options => (await agent.mcp('tools/list', {}, options)).result.tools.find(t => t.name === name)
   const tool = await discover(full)
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['customer', 'external_id'])
   assert.equal(tool.annotations.readOnlyHint, true)
   assert.equal(tool._meta['com.runeditrun/scope'], scopes[0])
   for (const scope of scopes) assert.ok(agent.resourceScopes.includes(scope))
-  const read = async customer => {
+  const read = customer => lookup({ customer })
+  const external = external_id => lookup({ external_id })
+  const lookup = async args => {
     const counts = [edge.calls.length, edge.native.calls.length, bank?.calls.length, h.mails.length]
-    const response = await agent.tool(name, { customer }, full)
+    const response = await agent.tool(name, args, full)
     assert.equal(errorCode(response), null)
     const result = response.result.structuredContent
     assert.deepEqual(schemaErrors(tool.outputSchema, result), [])
@@ -50,16 +53,22 @@ export async function customerBillingFlow(h, owner) {
   const create = async code => (await api('customer.create', {
     external_id: code, name: 'Synthetic ' + code, billing_email: code + '@example.test',
   })).id
-  const a = await create('lab-a'), b = await create('lab-b')
+  const a = await create('lab-a'), b = await create(a)
   const unavailable = { available: false, subscriptions: [], lastCharge: null }
   assert.deepEqual(await read(randomUUID()), unavailable)
   assert.deepEqual(await read(a), { ...unavailable, available: true })
+  assert.deepEqual(await external('lab-a'), unavailable, 'no live billing yet')
+  for (const args of [{}, { customer: a, external_id: 'lab-a' }, { email: 'lab-a@example.test' },
+    ...['', ' lab-a', 'lab-a@example.test', 'Synthetic lab-a', 'lab%', 'x'.repeat(81), ['lab-a']].map(external_id => ({ external_id }))]) {
+    assert.equal(errorCode(await agent.tool(name, args, full)), 'invalid_arguments')
+  }
   for (const customer of ['lab-a', 'lab-a@example.test', a.slice(0, 8), [a, b]]) {
     assert.equal(errorCode(await agent.tool(name, { customer }, full)), 'invalid_arguments')
   }
   for (const scope of ['setup:read', 'read.reports', ...scopes.map(missing => scopes.filter(s => s !== missing).join(' '))]) {
     const options = await auth(scope)
     assert.equal(await discover(options), undefined)
+    assert.equal((await agent.tool(name, { external_id: 'lab-a' }, options)).status, 403)
     const denied = await agent.tool(name, { customer: a }, options)
     assert.equal(denied.status, 403)
     assert.equal(errorCode(denied), 'insufficient_scope')
@@ -71,6 +80,7 @@ export async function customerBillingFlow(h, owner) {
     return (await api('subscription.create', { customer, price: [price], start_date, anchor_day: 1 })).id
   }
   const first = await subscribe(a, 'basic', '45'), second = await subscribe(b, 'plus', '90')
+  for (const ref of ['lab', 'LAB-A', b]) assert.deepEqual(await external(ref), unavailable)
   const run = await api('billrun.prepare', { period: '2026-09' })
   const invoices = (await api(`runs/${run.id}`)).invoices
   const collect = async (customer, subscription, number, decline) => {
@@ -80,6 +90,7 @@ export async function customerBillingFlow(h, owner) {
     await api('collection.customer.bind', { customer, account_ref: 'synthetic-nectar-native-account-1',
       stripe_customer_ref: 'synthetic-nectar-native-customer-' + number, confirm: true })
     const request = await api('collection.prepare', { invoice })
+    if (!decline) assert.equal((await external('lab-a')).lastCharge, null)
     if (decline) edge.native.refuseNext('card_declined')
     assert.equal((await api('collection.confirm', request.instructions.confirm)).status, decline ? 'declined' : 'collected')
     return invoice
@@ -92,11 +103,19 @@ export async function customerBillingFlow(h, owner) {
     subscriptions: [{ plans: ['basic'], status: 'active', nextInvoice: estimate(4500) }] })
   assert.deepEqual(await read(b), { available: true, lastCharge: null,
     subscriptions: [{ plans: ['plus'], status: 'past_due', nextInvoice: estimate(9000) }] })
+  assert.deepEqual(await external('lab-a'), await read(a))
+  assert.deepEqual(await external(a), await read(b))
+  const window = { from: '2026-10-22T00:00:00Z', to: '2026-10-23T00:00:00Z', asOf: '2026-10-23T00:00:00Z' }
+  const starts = await agent.tool('nectar.billing.summary', { metric: 'paid_starts', ...window }, await auth('read.reports'))
+  assert.equal(starts.result.structuredContent.coverage, 'complete')
+  assert.equal(starts.result.structuredContent.numerator, 1)
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000' })
   const refund = { invoice, amount: '10', destination: 'original' }
   const { basis } = await api('invoice.refund.preview', refund)
-  assert.equal((await api('invoice.refund.execute', { ...refund, basis, confirm: true, reason: 'Synthetic correction' })).status, 'completed')
+  const completed = await api('invoice.refund.execute', { ...refund, basis, confirm: true, reason: 'Synthetic correction' })
+  assert.equal(completed.status, 'completed')
   charge.adjustments.push({ kind: 'refund', amountCents: 1000, date: '2026-10-22' })
+  assert.deepEqual((await external('lab-a')).lastCharge, charge)
   const annual = await subscribe(a, 'extra', '150', { billing_interval: 'annual', billing_timing: 'advance' }, '2026-10-01')
   const october = await api('billrun.prepare', { period: '2026-10' })
   const issued = (await api(`runs/${october.id}`)).invoices.find(i => i.subscription_id === annual).id
@@ -120,6 +139,10 @@ export async function customerBillingFlow(h, owner) {
   const audit = (await auditRows(agent)).rows.find(row => row.id === decision)
   assert.deepEqual([audit.tool, audit.outcome], [name, 'done'])
   assert.deepEqual(await read(a), after)
+  assert.deepEqual(await external('lab-a'), after)
+  assert.equal((await api('invoice.refund.reconcile', { refund: completed.id })).status, 'completed')
+  assert.equal(edge.calls.filter(call => call.method === 'POST').length, 1)
+  assert.deepEqual(await external('lab-a'), after)
   // The payout itemization proves an additional refund before its own event arrives.
   bank = processorEdge({ account: 'synthetic-nectar-native-account-1' })
   const card = bank.seed(issued, 13800, 'annual')
@@ -140,8 +163,7 @@ export async function customerBillingFlow(h, owner) {
   }
   bank.payoutMembers.set(payout.id, [card.transaction.id, returned.balance_transaction])
   await consume('payout.paid', payout)
-  const args = { metric: 'confirmed_collections', from: '2026-10-22T00:00:00Z',
-    to: '2026-10-23T00:00:00Z', asOf: '2026-10-23T00:00:00Z' }
+  const args = { metric: 'confirmed_collections', ...window }
   const denied = await agent.tool('nectar.billing.summary', args, full)
   assert.deepEqual([denied.status, errorCode(denied)], [403, 'insufficient_scope'])
   const summary = await agent.tool('nectar.billing.summary', args, await auth('read.reports'))
@@ -150,7 +172,9 @@ export async function customerBillingFlow(h, owner) {
   ])
   const annualCharge = { ...charge, amountCents: 13800, adjustments: [{ kind: 'refund', date: '2026-10-22', amountCents: 1100 }] }
   assert.deepEqual((await read(a)).lastCharge, annualCharge)
+  assert.deepEqual((await external('lab-a')).lastCharge, annualCharge)
   await consume('refund.created', returned)
+  assert.deepEqual((await external('lab-a')).lastCharge, annualCharge)
   assert.deepEqual((await read(a)).lastCharge, annualCharge)
 
   // The second customer then pays by bank and the bank returns the funds.
@@ -168,6 +192,7 @@ export async function customerBillingFlow(h, owner) {
   await api('erasure.verify', { request, reason: 'Synthetic verification', evidence: file('proof.txt', 'Synthetic proof', 'text/plain') })
   await api('erasure.approve', { request, confirm: true })
   assert.deepEqual(await read(b), unavailable)
+  assert.deepEqual(await external(a), unavailable)
   assert.deepEqual((await read(a)).lastCharge, annualCharge)
   await h.advanceClock('2026-11-01T18:00:00Z')
   assert.deepEqual((await read(a)).subscriptions[1].nextInvoice,
@@ -180,5 +205,6 @@ export async function customerBillingFlow(h, owner) {
   assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, 200)
   assert.equal((await agent.mcp('tools/list', {}, full)).status, 401)
   assert.equal((await agent.tool(name, { customer: a }, full)).status, 401)
+  assert.equal((await agent.tool(name, { external_id: 'lab-a' }, full)).status, 401)
   console.log('Customer billing passed through scoped MCP discovery, reads, restart, erasure and disconnect.')
 }
