@@ -168,9 +168,27 @@ a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
    without a customer ID or date. The Worker supplies `asOf` in the business
    timezone. An invoice first appears the day **after** its due date.
 
-   ```jsonl
-   {"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
-   {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.reminder.due","arguments":{"limit":2}}}
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "tools/list",
+     "params": {}
+   }
+   ```
+
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 2,
+     "method": "tools/call",
+     "params": {
+       "name": "nectar.reminder.due",
+       "arguments": {
+         "limit": 2
+       }
+     }
+   }
    ```
 
 2. Read `result.structuredContent.invoices` oldest due date first, with
@@ -197,9 +215,33 @@ a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
      separately, use `stage` instead. Only the delivery read gives the
      outcome. Check **Collections cadences** at `/app/cadences` with Finance.
 
-   ```jsonl
-   {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.reminder.plan","arguments":{"customer":"00000000-0000-4000-8000-000000000001"}}}
-   {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.reminder.delivery","arguments":{"invoice":"00000000-0000-4000-8000-000000000002","stage":1}}}
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 3,
+     "method": "tools/call",
+     "params": {
+       "name": "nectar.reminder.plan",
+       "arguments": {
+         "customer": "00000000-0000-4000-8000-000000000001"
+       }
+     }
+   }
+   ```
+
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "id": 4,
+     "method": "tools/call",
+     "params": {
+       "name": "nectar.reminder.delivery",
+       "arguments": {
+         "invoice": "00000000-0000-4000-8000-000000000002",
+         "stage": 1
+       }
+     }
+   }
    ```
 
 4. For `more_pages`, copy the entire `nextCursor` into `cursor` with the
@@ -208,7 +250,18 @@ a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
    audited billing change, including settlement, invalidates the cursor.
 
    ```json
-   {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nectar.reminder.due","arguments":{"limit":2,"cursor":"REPLACE_WITH_NEXT_CURSOR"}}}
+   {
+     "jsonrpc": "2.0",
+     "id": 5,
+     "method": "tools/call",
+     "params": {
+       "name": "nectar.reminder.due",
+       "arguments": {
+         "limit": 2,
+         "cursor": "REPLACE_WITH_NEXT_CURSOR"
+       }
+     }
+   }
    ```
 
 5. If call 2 returns `input_required`, wait for the designated person in
@@ -218,7 +271,18 @@ a short page. Choose 1–10 invoices per call. Omitting `limit` requests five.
    sequence from the new result.
 
    ```json
-   {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nectar.reminder.due","arguments":{"limit":2},"requestState":"REPLACE_WITH_APPROVED_REQUEST_STATE"}}
+   {
+     "jsonrpc": "2.0",
+     "id": 6,
+     "method": "tools/call",
+     "params": {
+       "name": "nectar.reminder.due",
+       "arguments": {
+         "limit": 2
+       },
+       "requestState": "REPLACE_WITH_APPROVED_REQUEST_STATE"
+     }
+   }
    ```
 
 Only a complete traversal ending with `coverage: complete` covers the
