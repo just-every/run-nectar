@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { nativeCollectionEdge } from './native-collection.mjs'
 import { totp } from './mfa.mjs'
+import { trialManager } from './trial-outcomes.mjs'
 
 const trialEdge = nativeCollectionEdge()
 trialEdge.accounts.set(1, 'synthetic-nectar-600')
@@ -194,6 +195,19 @@ export async function trialsFlow(h, owner, onState = async () => {}, interaction
   assert.deepEqual((await api(`customers/${ext.cust}`)).ledger.invoices.map(row => row.total_cents), [22258], 'the only charging invoice is the one after the new end date')
   await onState({ phase: 'billed', ext, none, card })
   await automaticTrialFlow(h, owner, onState, interaction)
+  const { read, state: snapshot } = await trialManager(h, owner)
+  const before = await snapshot(), calls = trialEdge.calls.length
+  const arrears = (await read()).totals
+  assert.deepEqual([arrears.due, arrears.convertedWithoutPayment, arrears.endedUnpaid, arrears.unresolved,
+    arrears.withAppliedPayment], [3, 1, 1, 1, 0])
+  const advance = (await read({ from: '2026-11-15', to: '2026-11-16' })).totals
+  assert.deepEqual([advance.due, advance.converted, advance.withAppliedPayment, advance.convertedWithoutPayment], [5, 5, 1, 4])
+  const unknown = await read({ from: '2026-11-16', to: '2026-11-17' })
+  assert.deepEqual([unknown.coverage, unknown.totals.paymentUncertain, unknown.totals.withAppliedPayment], ['partial', 1, 0])
+  const moved = (await read({ from: '2026-11-29', to: '2026-11-30' })).totals
+  assert.deepEqual([moved.due, moved.convertedWithPayment], [1, 1])
+  assert.equal(trialEdge.calls.length, calls)
+  assert.deepEqual(await snapshot(), before)
   console.log('CAT-005 trials passed')
 }
 

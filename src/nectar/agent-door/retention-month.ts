@@ -2,12 +2,13 @@ import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
 import type { Actor } from '../actor'
 import { clockInstant } from '../clock'
-import { fingerprint, NectarError, one } from '../core'
+import { NectarError } from '../core'
 import { today } from '../dates'
 import { NORMALIZED_POLICY } from '../normalized-metrics'
 import { normalizedReport } from '../normalized-reports'
 import type { SaasMonth } from '../saas-metrics'
 import { requireBillingRead } from './billing-access'
+import { billingSnapshot, billingTarget, changed, checkBillingTarget, confirmBillingRead } from './billing-evidence'
 
 export const retentionScope = 'read.retention_month'
 const kind = 'retention_month'
@@ -40,42 +41,17 @@ function aggregate(month: SaasMonth) {
   return { ...Object.fromEntries(fields.map(field => [field, month[field]])), movementCustomers }
 }
 
-type BillingState = { generation: number; timezone: string | null; sequence: number; revision: number }
 const hasEnded = (env: Bindings, timezone: string | null, period: string) =>
   !!timezone && period < today(timezone, clockInstant(env)).slice(0, 7)
 
-// The native privacy generation advances with billing writes, including erasure.
-// Bind even a change that leaves every total identical, without saving any rows
-// in the approval. A month becoming observable also requires a new decision.
 async function evidence(env: Bindings, ctx: ToolContext, period: string) {
-  const row = await one<BillingState>(env, `SELECT g.value AS generation,b.timezone,
-    json_extract(s.envelope,'$.seq') AS sequence,json_extract(s.envelope,'$.revision') AS revision
-    FROM nc_privacy_generation g LEFT JOIN nc_business b ON b.singleton=1
-    JOIN agent_door_state s ON s.id=1 WHERE g.id=1`)
-  if (!row || !Number.isSafeInteger(row.generation)) throw new ToolRefusal('book_read_unavailable', 'Cannot verify billing history.')
+  const row = await billingSnapshot(env)
   const ended = hasEnded(env, row.timezone, period)
-  const id = await fingerprint({ kind, period, ended, generation: row.generation, timezone: row.timezone,
-    revision: row.revision, definition: NORMALIZED_POLICY, installation: env.RER_OWNER_CLAIM_INSTALLATION_ID,
-    sponsor: ctx.person.id, agent: ctx.agent.id, client: ctx.clientId, consent: ctx.consent })
+  const id = await billingTarget(env, ctx, row, { kind, period, ended, definition: NORMALIZED_POLICY })
   return { ...row, id, ended }
 }
 
 type Basis = Awaited<ReturnType<typeof evidence>>
-
-// The report reads several tables. Confirm visibility, policy and the same
-// generation after evaluating history, before releasing even a zero.
-async function confirmRead(env: Bindings, ctx: ToolContext, period: string, basis: Basis) {
-  await requireBillingRead(env, ctx, retentionScope)
-  const current = await one<{ generation: number }>(env, `SELECT g.value AS generation FROM agent_door_state s
-    JOIN agent_door_agents a ON a.id=? JOIN nc_privacy_generation g ON g.id=1
-    WHERE s.id=1 AND a.sponsor=? AND a.revoked=0 AND s.local_paused=0 AND json_extract(s.envelope,'$.paused')=0
-    AND json_extract(s.envelope,'$.seq')=? AND json_extract(s.envelope,'$.exp')*1000>?
-    AND NOT EXISTS(SELECT 1 FROM json_each(s.envelope,'$.revoked.consents') WHERE value=?)
-    AND NOT EXISTS(SELECT 1 FROM json_each(s.envelope,'$.revoked.agents') WHERE value=a.id)`,
-    ctx.agent.id, ctx.person.id, basis.sequence, ctx.now(), ctx.consent ?? null)
-  if (!current) throw new ToolRefusal('forbidden', 'The authority for this billing read changed.')
-  if (current.generation !== basis.generation || hasEnded(env, basis.timezone, period) !== basis.ended) throw changed()
-}
 
 async function readMonth(env: Bindings, actor: Actor, origin: string, period: string, basis: Basis) {
   const { timezone, ended } = basis
@@ -112,12 +88,10 @@ export const retentionMonth = (env: Bindings) => defineTool({
     const period = args.period as string
     try {
       const basis = await evidence(env, ctx, period)
-      // Execution checks the held summary. On resume the door runs the read
-      // afresh under the original operation, so compare that target here too.
-      if (!await one(env, `SELECT 1 FROM agent_door_audit WHERE id=? AND json_extract(row,'$.resource.id')=?`,
-        ctx.operationId, basis.id)) throw changed()
+      await checkBillingTarget(env, ctx, basis.id)
       const result = await readMonth(env, actor, ctx.origin, period, basis)
-      await confirmRead(env, ctx, period, basis)
+      await confirmBillingRead(env, ctx, retentionScope, basis)
+      if (hasEnded(env, basis.timezone, period) !== basis.ended) throw changed()
       return { result }
     } catch (error) {
       if (error instanceof ToolRefusal) throw error
@@ -129,7 +103,3 @@ export const retentionMonth = (env: Bindings) => defineTool({
     }
   },
 })
-
-function changed() {
-  return new ToolRefusal('approval_evidence_changed', 'The billing evidence changed.', { next: 'Request a fresh decision without requestState.' })
-}

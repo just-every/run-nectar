@@ -17,9 +17,13 @@ const taxDestination = (table: string, column: string) => column === 'tax_destin
 // A customer's tax country is a two-letter code shared by many records: cleared on the erased customer, never searched for elsewhere.
 const taxCountry = (table: string, column: string) => column === 'tax_country' && table === 'nc_customers'
 const financialIdentifier=(table:string,column:string)=>(['nc_remittances','nc_remittance_origins'].includes(table)&&['source_key_hash','payload_hash','confirmation_hash'].includes(column))||(['nc_prepaid_refunds','nc_invoice_refunds'].includes(table)&&column==='refund_ref')||(table.startsWith('nc_processor_')&&['transaction_ref','source_ref','payout_ref','event_ref','object_ref','intent_ref','transfer_ref','stripe_customer_ref','payment_intent_ref','charge_ref','refund_ref'].includes(column))
-// Clear these labels on owned rows. They select shared mappings or policy
-// rules, so their presence alone cannot identify this customer in other evidence.
+// The trial fields are nullable enums. Empty strings fail the database checks.
+// Their shared labels cannot identify this customer in a peer's records.
+const trialField = (table: string, column: string) =>
+  table === 'nc_subscriptions' && (column === 'trial_payment' || column === 'trial_outcome')
+// Clear these labels on owned rows without redacting matching text elsewhere.
 const sharedLabel = (table: string, column: string) =>
+  trialField(table, column) ||
   (table === 'nc_orbit_drafts' && ['product_code', 'won_stage'].includes(column)) ||
   (table === 'nc_cadence_enrollments' && column === 'segment')
 const reserved = new Set(['nc_billing_links','nc_remittance_source_keys','nc_incumbent_revenue','nc_erased_records','nc_guard','nc_privacy_generation','nc_privacy_context','nc_erasure_requests','nc_erasure_financial','nc_business','nc_members','nc_agent_keys'])
@@ -102,7 +106,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (taxDestination(table, column)) { if (table === 'nc_customers') updates[column] = null; continue }
       if (taxCountry(table, column)) { updates[column] = ''; continue }
       if (column === 'token_hash') { updates[column] = null; continue }
-      if (table==='nc_subscriptions'&&column==='trial_payment') { updates[column]=null; continue }
+      if (trialField(table, column)) { updates[column] = null; continue }
       if (foreignKeys.has(column) || (column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) || column === 'id' || (column === 'subject' && table === 'nc_audit') || keep.has(column) || financialIdentifier(table,column) || typedPlanField(table,column) || /(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)) continue
       if (column === 'external_id' || column === 'event_id' || column === 'reference') updates[column] = `erased-${row.id ?? customer.id}`
       else if (column === 'name' && table === 'nc_customers') updates[column] = 'Erased customer'

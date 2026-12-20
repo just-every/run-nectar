@@ -161,7 +161,8 @@ Review the policy and audit trail at `/agents` in an owner session.
 [Delegate billing reads](docs/agents-and-access.md#delegate-billing-reads)
 lists the separate scopes for invoice previews, [overdue discovery](docs/agents-and-access.md#review-todays-overdue-invoices), reminder planning,
 reminder delivery, [payments after reminders](docs/agents-and-access.md#measure-payments-after-reminder-attempts),
-refund status, collections detail, monthly revenue and
+refund status, collections detail, monthly revenue,
+[trial outcomes and applied payments](docs/saas-metrics.md#compare-trial-outcomes-with-payments) and
 [monthly MRR movements and retention](docs/saas-metrics.md#read-monthly-retention-through-business).
 Grant only the work needed. The company chooses autonomous access, review,
 prior approval or denial.

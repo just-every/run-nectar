@@ -151,3 +151,148 @@ old Worker omits the tool and returns `tool_not_found`, revoked discovery
 still returns 401, and the native report retains 10,002 cents after erasing
 A. It checks usage, owner decisions and revocation again after switching
 forward. No migration, data restore or billing replay is needed.
+
+## Compare trial outcomes with payments
+
+To answer **“Of the trials due on September 15, how many paid?”**, compare
+`withAppliedPayment` with `due`. To check how many recorded conversions
+still lack a qualifying application, use `convertedWithoutPayment`.
+A card choice alone can produce a recorded conversion.
+
+Ask the owner for the single grant `read.trial_outcomes`. The signed Business
+sponsor needs current native read access to customers, subscriptions,
+invoices, payments and reports. The company must decide the `sensitive`
+policy. See [delegated billing reads](/docs/agents-and-access#delegate-billing-reads)
+for pairing, staff eligibility and withdrawal. Summary, customer and normalized
+retention permissions do not include this read. The grant returns counts
+only and conveys no authority to resolve a trial, contact anyone or move money.
+
+Use the signed client to send these requests separately to `POST /mcp`.
+The first discovers the tool. The next two select the due day and the
+preceding two days in the billing timezone.
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nectar.trials.outcomes","arguments":{"from":"2026-09-15","to":"2026-09-16"}}}
+```
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"nectar.trials.outcomes","arguments":{"from":"2026-09-13","to":"2026-09-15"}}}
+```
+
+Use `result.structuredContent`. If the client receives `input_required`,
+wait for the owner's decision in `/agents`. After approval, use the same
+consent and arguments and the returned `requestState` in `params`.
+
+```json
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"nectar.trials.outcomes","arguments":{"from":"2026-09-15","to":"2026-09-16"},"requestState":"REPLACE_WITH_APPROVED_REQUEST_STATE"}}
+```
+
+One executed report uses one sensitive measure, including a report without
+figures. A hold, rejection or refusal uses none. Resuming a completed
+approval rechecks access, consent, policy and evidence without a second
+charge against usage. A local date change or a billing write, even a second
+allocation that leaves every count equal, can invalidate the decision.
+For `approval_evidence_changed`, request a fresh decision without the old state.
+Respect approval refusals, Pause, revocation and Stop.
+
+### Read the counts
+
+- Choose 1 to 366 calendar dates. `from` is inclusive and `to` exclusive.
+  Each live subscription on an active account counts once on its current
+  trial end, including extensions. The date must have arrived by
+  `observedOn`. A subscription ending on that date counts. Earlier
+  cancellations, shadow and pre-cutover trials and erased accounts are
+  excluded. Several subscriptions for one customer count separately.
+- `converted`, `endedUnpaid` and `unresolved` add to `due`. The first two
+  reflect the saved trial outcome. An unresolved trial has neither outcome.
+  `convertedWithPayment`, `endedUnpaidWithPayment` and
+  `unresolvedWithPayment` add to `withAppliedPayment`. A payment can exist
+  before anyone resolves a trial.
+- A positive allocation must match the customer and currency of a positive
+  issued recurring invoice for that subscription. The invoice must be dated
+  on or after trial end and include a positive service line covering time
+  after the trial, including a prorated first period. An older receipt
+  applied later can qualify. A draft, a credit, an unrelated payment or
+  an invoice containing only a one-time fee cannot. Multiple applications
+  and later qualifying invoices still count one subscription.
+- `paidOnRetry` requires the matching collected retry or reconfirmation.
+  A scheduled attempt or a processor intent contributes no payment.
+  The gross count includes partial applications and stays unchanged after
+  returns. `withVerifiedRefund` counts linked cash refunds and
+  `withReversal` counts reversed allocations. `withAnyReturn` counts a
+  subscription in both groups once.
+- `complete` describes current retained evidence. The window selects trial
+  ends only. Later outcomes and payments can change an earlier cohort.
+  There is no historical cutoff. `no_source` returns null totals for a
+  missing business or no eligible trials. `partial` flags future dates,
+  uncertain collections, indirect consolidated billing or incomplete refund
+  evidence. Check `reasons`, `paymentUncertain` and `refundUncertain`.
+  Use partial figures only as known observations. A missing application
+  cannot establish nonpayment outside Nectar. A read failure gives no report.
+
+These counts establish neither full settlement nor how much cash remained.
+A partial return flags the entire subscription. They cannot establish
+renewal, causation or net revenue retention. For changes in the contract
+run rate of opening customers use the separate [monthly retention read](#read-monthly-retention-through-business).
+
+### Run the synthetic trial lab and undo
+
+Use a disposable local build with the project's pinned toolchain. The lab
+pairs a synthetic Business client and uses ordinary authenticated Nectar
+actions. The manager's read itself creates no billing records.
+
+```sh
+npm_config_ignore_scripts=false corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 run build:app
+node tests/nectar/clause-runner.mjs trial-outcomes trialOutcomesFlow
+node tests/nectar/clause-runner.mjs trial-retry trialRetryFlow
+node tests/nectar/clause-runner.mjs trial-adjustments trialAdjustmentsFlow
+node tests/nectar/clause-runner.mjs promotions trialsFlow
+node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+```
+
+In the first lab, September 15 starts at 07:00 UTC in America/Los_Angeles.
+Just before midnight call 11 returns `partial` and null totals. At midnight
+all three are unresolved. The lab uses `subscription.create` with a $300
+monthly price and day-one anchor, then `trial.resolve` through the staff
+door. For the September run, it uses `billrun.prepare`, `invoice.approve`
+and `invoice.finalise` with an October 1 issue date.
+
+| Trial | Native evidence | Call 11 after billing |
+| --- | --- | --- |
+| No card | September 15 end, no service billed | Ended unpaid |
+| Card choice | September 15 end, $160 service credited in full. A separately paid August fee belongs to the trial period. | Converted without payment |
+| Second card choice on the same account | Two one-day `trial.extend` calls move September 13 to September 15. `payment.record` records $160. `payment.allocate` applies $10 to its September invoice and later the remaining $150. | Converted with payment, counted once |
+
+Call 11 gives three due, two converted, one ended unpaid and one with
+applied payment. Call 12 has no source. The following day has a paid,
+unresolved trial. Erasing the shared account through verified owner approval
+leaves only the unpaid trial in call 11 despite retained financial records.
+The retry and return labs use synthetic processor responses at the network
+edge. They exercise a lost response, subsequent reconciliation, a refund
+notice without debit evidence, verified refunds and a bank reversal. The
+return lab also checks that a second paid period leaves the count unchanged
+and that an extended trial falls due at 08:00 UTC on November 2, after the
+25-hour local day.
+
+For a retained-store rehearsal, save the unchanged
+`ef87e9299947dc8bfe07827c228cad03f3c0485f` build's `dist/server` directory
+at `$HOME/nectar-base-dist/server` before building the change. Then run
+the first lab with that directory selected.
+
+```sh
+NECTAR_TRIAL_BASE="$HOME/nectar-base-dist/server" node tests/nectar/clause-runner.mjs trial-outcomes trialOutcomesFlow
+```
+
+To undo, pause activity, close outstanding decisions, revoke affected
+consents and withdraw affected staff links. Verify denial and switch the
+Worker back on the same store. The previous Worker omits the tool and
+returns `tool_not_found`. The lab checks that erasure, owner decisions,
+sensitive usage and revocation survive switching back and forward.
+No migration, restore or billing replay is needed. The older Worker still
+has its resolved-trial erasure constraint error. Use the corrected erasure
+path for any outstanding requests.

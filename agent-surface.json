@@ -154,6 +154,19 @@
       "clauses": [
         "RPT-001"
       ]
+    },
+    {
+      "name": "nectar.trials.outcomes",
+      "scope": "read.trial_outcomes",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "CAT-005",
+        "RPT-001",
+        "NEC-11"
+      ]
     }
   ],
   "notTools": [
@@ -379,6 +392,23 @@
           "class": "sensitive",
           "facts": {
             "kind": "retention_month",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "trial-outcomes",
+      "tool": "nectar.trials.outcomes",
+      "args": {
+        "from": "2026-09-15",
+        "to": "2026-09-16"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "trial_outcomes",
             "measure": 1
           }
         }

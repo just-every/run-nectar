@@ -15,6 +15,7 @@ const families = {
   'read.refund_status': ['invoices', 'payments'],
   'read.collection_detail': ['reports', 'payments', 'invoices'],
   'read.revenue_month': ['reports'],
+  'read.trial_outcomes': ['customers', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.retention_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
 } satisfies Record<string, RecordFamily[]>
