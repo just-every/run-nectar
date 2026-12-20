@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { accessToken, autonomousPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { accessToken, autonomousPolicy, heldPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { heldRead, holdPolicy, providerRestriction } from './billing-link-lifetime.mjs'
@@ -240,6 +240,23 @@ export async function delegatedReadsFlow(h, owner) {
   }
   const families = [...records, 'read.subscriptions', 'read.payments', 'read.reports']
   const limited = await grant(ledger, 'read.trial_outcomes')
+  await api('role.update', { role: custom.id, revision: revision++, capabilities: families })
+  await agent.adopt(heldPolicy())
+  for (const reader of [limited, await grant(accountant, 'read.trial_outcomes')]) {
+    const unavailable = await call(reader, trials)
+    assert.equal(errorCode(unavailable), 'trial_approver_unavailable')
+    assert.equal(unavailable.result.requestState, undefined)
+  }
+  const authorized = await grant(finance, 'read.trial_outcomes')
+  const trialHold = await call(authorized, trials)
+  assert.equal(trialHold.result.resultType, 'input_required')
+  const path = '/agents/api/approvals/' + trialHold.result._meta['com.runeditrun/approval'].id
+  assert.equal((await h.raw(path, { cookie: owner })).status, 403)
+  const { approval: { revision: policyRevision, summary_sha256 } } = await (await h.raw(path, { cookie: finance.cookie })).json()
+  const decision = await h.raw(path + '/approve', { cookie: finance.cookie, body: { revision: policyRevision, summary_sha256 } })
+  assert.equal((await decision.json()).approval.state, 'executed')
+  assert.deepEqual((await call(authorized, trials, { requestState: trialHold.result.requestState })).result.structuredContent, expected[trials])
+  await agent.adopt(autonomousPolicy())
   for (const missing of families) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities: families })
     await check(limited, [trials])

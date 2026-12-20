@@ -149,13 +149,86 @@ disclosing customer information.
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
 
 An autonomous read runs immediately. Review returns the figures with a
-linked review in `/agents`. For staff sponsorship, select `role:owner` for
-human review or prior approval. Only the owner can open those screens.
-For `input_required`, route the request to the designated approver. After
+linked review in `/agents`. The owner handles reviews and the approval queue.
+Use an explicit `role:owner` rule for staff-sponsored approvals except for
+the individual trial decisions below. Route each request to its designated approver. After
 approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Decide a staff-sponsored trial report
+
+For `nectar.trials.outcomes` the signed `sensitive` rule can require
+`"approver":["sponsor"]`. The linked sponsor needs both the five reads in
+the table and Nectar's `approve` capability (Finance). A custom reader can
+sponsor a read but cannot approve it. A Business admin title adds no
+Nectar permissions. Keep required MFA and provider restrictions in place.
+
+1. As the manager, use a signed grant for `read.trial_outcomes` and an active
+   consent. For the local UTC lab, send this JSON to `POST /mcp` with
+   `MCP-Protocol-Version: 2026-07-28`, `Mcp-Method: tools/call` and
+   `Mcp-Name: nectar.trials.outcomes`. For a legacy client, use its version
+   header and omit `_meta`.
+
+   ```json
+   {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.trials.outcomes","arguments":{"from":"2026-11-01","to":"2026-11-02"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"url":{}}}}}}
+   ```
+
+2. Keep `result.requestState` private. With MCP 2026-07-28, `input_required`
+   carries the link in `result._meta["com.runeditrun/approval"].url`.
+   With 2025-11-25 or 2025-06-18, `approval_required` carries it in
+   `result._meta["com.runeditrun/error"].approval.url`. Give the link only
+   to the designated person. No counts are available yet.
+3. The sponsor signs in to Nectar and opens `/agents/approvals/{id}`.
+   Check the agent, sponsor, dates and policy, then **Approve** or **Decline**.
+   The page uses the person's session. An API client with that same session
+   can GET `/agents/api/approvals/{id}`. Copy only `revision` and
+   `summary_sha256` from the returned `approval` into a JSON object. POST it
+   to that path plus `/approve` or `/reject`, with the installation's Origin.
+   Never include a bearer. Staff cannot browse other holds, audit or policy.
+4. After approval repeat call 1 with a new RPC id and the returned
+   `requestState` alongside `arguments` in `params`. Keep the same sponsor,
+   assignment, agent, client, consent and arguments. The lab returns one
+   unpaid trial. Execution uses one sensitive measure. Retry uses no more.
+   On `approval_evidence_changed`, discard the old state and start again.
+
+`trial_approver_unavailable` means no new hold was opened. Check the link and
+native role. Staff decisions support only the sole `sponsor` reference.
+For a read-only sponsor, ask the policy owner to explicitly select
+`role:owner` in Business if appropriate. Mixed or unreachable approvers
+require a policy correction. Submit a new call without `requestState`.
+Changing the policy never assigns an existing hold to the owner.
+
+**Old holds and withdrawal.** An unexpired sponsor hold from 0.1.24 can
+open with the original eligible finance assignment and current authority.
+For an inaccessible hold, including after withdrawal and relinking, leave
+the record intact. Let it expire or have Business revoke the affected
+consent or agent in signed policy. Verify denial before requesting fresh
+work. Retiring one bearer at `/api/rer/agent-access/revoke` blocks that
+token only. A fresh bearer with the same consent can still resume a valid
+decision. Pause temporarily suspends work. Business **Stop** closes all
+Business grants and staff decisions on the installation, retaining the
+mapping needed for signed policy updates. Use targeted revocation to end
+one delegation.
+
+**Rehearse and undo.** After the [pinned build](/docs/saas-metrics#run-the-synthetic-trial-lab-and-undo),
+run `node tests/nectar/clause-runner.mjs trial-staff trialStaffFlow`.
+For an upgrade rehearsal, first save the unmodified 0.1.24 build
+(`fb072cc4fb2bb6e2fd722d931946c50217a52b99`) in a separate directory.
+Run the following against the updated build with that directory selected.
+
+```sh
+NECTAR_STAFF_HOLD_BASE="$HOME/nectar-base-dist/server" node tests/nectar/clause-runner.mjs trial-staff trialStaffFlow
+```
+
+The lab switches Workers on one disposable store and checks executed and
+expired decisions, usage and revoked consent after rollback and upgrade.
+To roll back, pause new calls, revoke affected consents, withdraw staff
+links and verify denial. Switch back on the same store. No migration or
+data restore is needed. The old Worker lacks the staff decision path.
+Keep staff delegation closed until the updated Worker is back or the
+policy owner explicitly assigns future approvals to the owner.
 
 ### Review today's overdue invoices
 

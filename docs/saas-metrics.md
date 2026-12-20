@@ -183,8 +183,9 @@ preceding two days in the billing timezone.
 {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"nectar.trials.outcomes","arguments":{"from":"2026-09-13","to":"2026-09-15"}}}
 ```
 
-Use `result.structuredContent`. If the client receives `input_required`,
-wait for the owner's decision in `/agents`. After approval, use the same
+Use `result.structuredContent`. For `input_required` or legacy `approval_required`,
+route the returned link to the [designated approver](/docs/agents-and-access#decide-a-staff-sponsored-trial-report).
+After approval, use the same
 consent and arguments and the returned `requestState` in `params`.
 
 ```json
