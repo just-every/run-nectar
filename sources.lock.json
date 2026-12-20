@@ -182,7 +182,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "cda56149933f747ec96f9f3d5b7c4f1c4522c7cf12fd8316fba6a8f2c9c30b34",
+      "sha256": "eabb7c8664dc67944e185238a40ac044992d3cf5f71be1db82b7a50c031e7fee",
       "executable": false
     },
     "ADAPTING.md": {
@@ -210,11 +210,11 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "665a25faaca2cda261f1e14487d7f276368cea206297baabca8925e41965c0a8",
+      "sha256": "672d11ade63e83eeef354991a983e8a1d5275e142337a5862f0bfac7f63c0230",
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "1c93efe2308f706c391eac6d6a770ccc11cdd5c05900c3aa9d6a071d81d65b1c",
+      "sha256": "442ca921069fcf95f1ce452f80182226b2eef604240ee37426270cc077ddd291",
       "executable": false
     },
     "DEMO.md": {
@@ -250,7 +250,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "bcca8799cc566ae34acb7d33e2e5613c722afbe2256970eecedb2b2157f5a60b",
+      "sha256": "10116babdd7d08572dbd7934b86c82eab3005b12833d0bc4aa7a50910ad224b9",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -1202,7 +1202,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "93e06ecf2481f7ac1417e115ca81458de5781440c1061804503a17527eb55c61",
+      "sha256": "e742bbc95880b8ff75edf0c6f1f4250cf88c89a9b41724173276e43080bcfa65",
       "executable": false
     },
     "packaging.json": {
@@ -1354,7 +1354,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "cd1cf43d90294ec61f292c19f3f924cb5631f32f4cddaca4841c7f6b940192b3",
+      "sha256": "fc77f057f81d340b77b3834833ec8f91b4a8259526e484c3d78afd460e655278",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1378,7 +1378,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "6061b4adf7087400eaddf1987d6394b7a88c5f1b21588be1442996f67cebff3b",
+      "sha256": "9cc5c78c9bf14c1a8b62535a250455b1e40c2f5a6d6282d3aa405796b905de57",
       "executable": false
     },
     "rer-project.json": {
@@ -2206,7 +2206,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "abe22e203fe385e757e7489bb89b97b2512eec73fbfe9b9bbd1a723d8851ebf0",
+      "sha256": "67ece65e14574dcff15883b20f0b74515f8c56fba63a27ae916377bcfa4f1c83",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -6934,7 +6934,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "2a40f2436ce66dfee3ea2ff9d198ace4502c8e5d9964105d2b64b97a4658c672",
+      "sha256": "2ad1dbb2de7e2d15f840fb37d8d025e0af2afef07ca29eda881b3a63f305eb6d",
       "executable": false
     },
     "tests/fixtures/chargebee/customers.csv": {
@@ -7378,7 +7378,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "8367d247fe84736738ade9363584c93d28cf10a0d4c6b84fc3d0227f7ab5447e",
+      "sha256": "6f9eaf77021860721e0554cd5e02af3e5de7869b0196d05de243ac51a858701e",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {
@@ -7822,7 +7822,7 @@
       "executable": false
     },
     "tests/nectar/reminder-delivery.mjs": {
-      "sha256": "0134369a2a328b3e18fc9a6b973bb18717bfdd7f919ee0373cab8960ce88ab3f",
+      "sha256": "88b10b3df43ce7743a36ec747c1f53ece53d5beb1368d28c58bee4ec66642f37",
       "executable": false
     },
     "tests/nectar/remittance-files.mjs": {

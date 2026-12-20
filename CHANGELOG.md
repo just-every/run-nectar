@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.17 — 2026-12-20
+
+An authorized agent can check one issued invoice and reminder stage with `nectar.reminder.delivery`. The answer distinguishes provider acceptance, unresolved attempts, delivery, bounce and conflicting events. It includes the state of the linked bounce task without exposing contact details or message content. Delivery proves neither payment nor permission to contact anyone.
+
+This sensitive read requires a separate `read.reminder_delivery` grant and a company policy decision. Reminder planning and reports grant no delivery access. The sponsor needs full native read access or receivables plus both customer and invoice reads. Hosted Business currently sponsors through the owner only. Confirm scope availability with the issuer before use.
+
+Rehearse on a copy. Pause agent work, billing, event intake and transfers. Save the Worker, bindings and a D1 bookmark. Upgrade from v0.1.16 on the same stores without migrations. Check discovery and one known stage against the native cadence and task. Honor Pause and Stop.
+
+Before undo, revoke affected consents with the issuer, close pending decisions and withdraw affected staff links. Verify denial and isolate agent traffic if retirement is unconfirmed. Restore the signed v0.1.16 Worker and bindings on the same stores. It lacks this read. Preserve migrations 0177 and 0178, retirement and erasure history, event and task records, refund dates, transfer epoch, frozen requests, keys and receipts. Never rewind data or replay events. Verify authority, balances and queues before resuming.
+
 ## 0.1.16 — 2026-12-20
 
 An authorized manager can request invoice previews, overdue reminder plans, invoice refund status, collections detail and monthly revenue through Nectar’s signed agent door. Each read needs its own scope and company policy answer. The existing billing summary still works with `read.reports` alone. None of these tools can issue a bill, send a reminder or move money.

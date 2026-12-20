@@ -173,8 +173,8 @@ For the signed reminder evidence journey, run
 Set `NECTAR_DELIVERY_BASE` to the absolute path of the built 0.1.16
 `dist/server` to compare the same synthetic store before and after the change
 and rehearse rollback. The previous Worker retains the native events and tasks
-and has no `nectar.reminder.delivery` tool. Withdraw the new grant before a
-downgrade. No data migration or event replay is needed.
+and has no `nectar.reminder.delivery` tool. Revoke affected consents, close pending
+approvals and withdraw affected links before a downgrade. No data migration or event replay is needed.
 
 #### Reconcile collections and answer a billing question
 

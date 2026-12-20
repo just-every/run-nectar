@@ -24,7 +24,9 @@ export async function reminderDeliveryFlow(h, owner) {
   const agent = await pairedAgent(h, owner)
   // Pair against the declared catalogue before exercising the previous Worker on the same D1.
   if (base) await h.restart(undefined, base)
-  const grant = { token: await accessToken(agent, { scope }) }
+  assert.ok(agent.resourceScopes.includes(scope))
+  const consent = randomUUID()
+  let grant = { token: await accessToken(agent, { scope, consent }) }
   const { request } = await api('cadence.policy.prepare', { enabled: true, require_human: false, rules: [rule] })
   await api('cadence.policy.decide', { request, decision: 'approved', confirm_single: true })
   const first = await issued(h, owner, 'first')
@@ -90,6 +92,8 @@ export async function reminderDeliveryFlow(h, owner) {
   const bounce = () => callback(h, 'email.bounced', delivery(first), '2026-09-29T12:00:00Z')
   const delivered = row => callback(h, 'email.delivered', delivery(row), sent)
   assert.equal(await callback(h, 'email.bounced', delivery(first), sent, { valid: false }), 401)
+  assert.equal(await callback(h, 'email.bounced', delivery(first), sent, { to: [lost.email] }), 204)
+  await check({ ...args, invoice: lost.id }, 'uncertain')
   assert.equal(await delivered(sibling), 204)
   await check({ ...args, invoice: sibling.id }, 'delivered')
   await check(args, 'accepted')
@@ -144,12 +148,41 @@ export async function reminderDeliveryFlow(h, owner) {
   const after = await snapshot()
   assert.equal(after.tasks.filter(t => t.invoice_id === first.id).length, 1)
   assert.equal(after.invoice.balanceCents, first.total_cents)
+  const native = after.report.deliveries.find(d => d.id === delivery(first).id)
+  assert.deepEqual([native.delivered_at, native.bounced_at, native.bounce_task_id, native.bounce_task_status],
+    [Date.parse(sent), Date.parse('2026-09-29T12:00:00Z'), tasks[0].id, 'done'])
+  await check(args, 'delivered_and_bounced', native.bounce_task_status)
+  await check(next, 'accepted')
+  await check({ ...args, invoice: lost.id }, 'uncertain')
+  assert.deepEqual(await snapshot(), after)
   if (base) {
+    await agent.adopt(heldPolicy())
+    const pending = await call()
+    assert.equal(pending.result.resultType, 'input_required')
+    const retired = grant
+    const revoked = { agents: [], consents: [consent] }
+    await agent.adopt(autonomousPolicy(), { revoked })
+    const expired = await agent.decideApproval(pending)
+    assert.deepEqual([expired.status, expired.body.code], [409, 'approval_expired'])
+    assert.equal((await call()).status, 401)
+    assert.equal((await call(args, resume)).status, 401)
+    const checkRetired = async () => {
+      assert.equal((await agent.mcp('tools/list', {}, retired)).status, 401)
+      const row = await h.database.prepare('SELECT envelope FROM agent_door_state').first()
+      assert.deepEqual(JSON.parse(row.envelope).revoked, revoked)
+      const approval = await agent.personJson('/agents/api/approvals/' + pending.result._meta['com.runeditrun/approval'].id)
+      assert.equal(approval.approval.state, 'expired')
+    }
     await h.restart(undefined, base)
+    await checkRetired()
+    grant = { token: await accessToken(agent, { scope }) }
     await checkBase()
     assert.deepEqual(await plan(), overdue)
     assert.deepEqual(await snapshot(), after)
     await h.restart(undefined, 'dist/server')
+    await checkRetired()
+    assert.equal((await call(args, resume)).status, 401)
+    console.log('Closed delivery hold and revoked consent retained through rollback. Native evidence, tasks and plan unchanged.')
   }
   await check(args, 'delivered_and_bounced', 'done')
   assert.deepEqual(await plan(), overdue)
@@ -175,7 +208,7 @@ export async function reminderDeliveryFlow(h, owner) {
   assert.equal(errorCode(await call()), 'policy_blocked')
   await agent.adopt(autonomousPolicy(), { paused: true })
   assert.equal(errorCode(await call()), 'agents_paused')
-  await agent.adopt(autonomousPolicy(), { revoked: { agents: [], consents: [agent.consent] } })
+  await agent.adopt(autonomousPolicy(), { revoked: { agents: [], consents: [consent, agent.consent] } })
   await h.restart()
   assert.equal((await call()).status, 401)
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
