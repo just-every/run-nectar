@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
-import { ToolRefusal, type Person, type ToolContext } from '../../modules/agent-door/index.ts'
+import { ToolRefusal, type PeopleAdapter, type Person, type ToolContext } from '../../modules/agent-door/index.ts'
 import { memberCapabilities, type Capability, type RecordFamily, type Role } from '../actor'
+import { installation, roster, staff } from './billing-links'
 import { one } from '../core'
 import { mfaCovers, mfaPolicy } from '../mfa'
 
@@ -15,10 +16,26 @@ const families = {
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
 
-// operatorAuthPeople resolves the signed subject to an installation operator.
-// As in currentActor, only that operator's current address selects a Nectar
-// member. A Business role, a token email or a roster entry alone cannot do so.
-export async function sponsorCapabilities(env: Bindings, person: Person, subject?: string) {
+// Keep the operator ID for native attribution. The extra assignment ID travels
+// with the admitted person into the door's saved approval.
+type Sponsor = Person & { billingLink?: string }
+
+export async function billingSponsor(env: Bindings, native: PeopleAdapter, key: { sub: string } | { id: string }) {
+  const subject = 'sub' in key ? key.sub : undefined
+  const link = await one<{ id: string; operator_id: string }>(env, 'sub' in key
+    ? 'SELECT id,operator_id FROM nc_billing_links WHERE person_id=?'
+    : 'SELECT id,operator_id FROM nc_billing_links WHERE operator_id=?', 'sub' in key ? key.sub : key.id)
+  if (!link) {
+    const owner = 'sub' in key ? await native.sponsor(key) : await native.person(key.id)
+    return owner?.role === 'owner' && await sponsorCapabilities(env, owner, subject) ? owner : null
+  }
+  const operator = await native.person(link.operator_id)
+  if (!operator || operator.role === 'owner') return null
+  const sponsor: Sponsor = { ...operator, billingLink: link.id }
+  return await sponsorCapabilities(env, sponsor, subject) ? sponsor : null
+}
+
+export async function sponsorCapabilities(env: Bindings, person: Sponsor, subject?: string) {
   if (!person.active) return null
   if (person.role === 'owner') {
     const owner = await one(env, `SELECT 1 FROM oa_operators o
@@ -29,25 +46,18 @@ export async function sponsorCapabilities(env: Bindings, person: Person, subject
     return owner ? memberCapabilities('owner', null) : null
   }
 
-  // Nectar doesn't provision the team or update its ledger on roster removal.
-  // Require one retained active binding and the current signed roster. During
-  // policy adoption a named subject can resolve before the first policy exists.
-  // Scope narrowing and execution also require the same Business on both.
-  const member = await one<{ role: Role; custom: string | null }>(env, `SELECT m.role,r.capabilities AS custom
-    FROM oa_operators o JOIN bs_team t ON t.operator_id=o.id
-    JOIN bs_settings s ON s.singleton=1
-    JOIN nc_members m ON m.email=lower(o.email)
-    LEFT JOIN nc_roles r ON r.id=m.custom_role_id
-    WHERE o.id=? AND o.email=? AND o.status='active' AND o.role IN ('member','admin')
-      AND t.state='active' AND t.business_id IS NOT NULL AND t.business_id IS NOT s.owner_id
-      AND (?3 IS NULL OR t.business_id=?3)
-      AND NOT EXISTS(SELECT 1 FROM bs_team other WHERE other.operator_id=o.id AND other.email<>t.email)
-      AND (?3 IS NOT NULL OR EXISTS(SELECT 1 FROM agent_door_state WHERE id=1
-        AND json_extract(envelope,'$.business')=json_extract(s.document,'$.business')))
-      AND EXISTS(SELECT 1 FROM json_each(s.document,'$.team') WHERE json_extract(value,'$.id')=t.business_id)
-      AND m.status='active' AND m.role<>'owner'
-      AND NOT EXISTS(SELECT 1 FROM nc_scim_users WHERE operator_id=o.id OR member_id=m.id)`,
-    person.id, person.email, subject ?? null)
+  // Signed policy may reference a sponsor before policy installation or after
+  // Stop. Admission, scope narrowing and execution require a running match.
+  if (!person.billingLink) return null
+  const member = await one<{ role: Role; custom: string | null }>(env, `SELECT n.role,n.custom
+    FROM nc_billing_links l JOIN (${roster}) p ON p.person=l.person_id
+      AND p.business=l.business AND p.invite=l.invite
+    JOIN (${staff}) n ON n.operator=l.operator_id AND n.version=l.operator_version
+      AND n.member=l.member_id AND n.email=p.email
+    WHERE l.id=? AND n.operator=? AND n.email=? AND ${subject !== undefined ? 'p.person=?' :
+      `p.stopped=0 AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1
+        AND json_extract(envelope,'$.business')=l.business)`}`,
+    ...installation(env), person.billingLink, person.id, person.email, ...(subject === undefined ? [] : [subject]))
   if (!member) return null
   const capabilities = memberCapabilities(member.role, member.custom)
   // A signed grant provides neither a provider session nor a native MFA check.
@@ -63,5 +73,17 @@ export function permitsBillingRead(held: Set<Capability>, scope: string) {
 export async function requireBillingRead(env: Bindings, ctx: ToolContext, scope: BillingScope) {
   const held = await sponsorCapabilities(env, ctx.person)
   if (!ctx.scopes.includes(scope) || !held || !permitsBillingRead(held, scope)) throw new ToolRefusal('forbidden')
+  if (ctx.approvers.length) {
+    // Approval execution re-resolves by native ID. A new assignment to that
+    // operator must never inherit an earlier hold or its replay permission.
+    const person: Sponsor = ctx.person
+    const original = await one(env, `SELECT 1 FROM agent_door_audit a
+      JOIN agent_door_approvals h ON h.id=json_extract(a.row,'$.approval.id')
+      WHERE a.id=? AND json_extract(h.saved,'$.principal.person.id')=?
+        AND json_extract(h.saved,'$.principal.person.billingLink') IS ?
+        AND json_extract(h.saved,'$.principal.consent') IS ?`,
+      ctx.operationId, person.id, person.billingLink ?? null, ctx.consent ?? null)
+    if (!original) throw new ToolRefusal('sponsor_unavailable')
+  }
   return new Set(families[scope].map(family => `read.${family}` as const))
 }

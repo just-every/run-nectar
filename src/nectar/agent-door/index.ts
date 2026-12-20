@@ -1,10 +1,12 @@
 import { operatorAuth, runtimeBindings, type Bindings } from '../../auth.server.ts'
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
-import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Person, type Trust } from '../../modules/agent-door/index.ts'
+import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } from '../../modules/agent-door/index.ts'
+import { currentActor } from '../actor'
+import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
-import { permitsBillingRead, sponsorCapabilities } from './billing-access.ts'
+import { billingSponsor, permitsBillingRead, sponsorCapabilities } from './billing-access.ts'
 import { billingSummary } from './billing-summary.ts'
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
@@ -25,8 +27,6 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   if (businessResponse) return businessResponse
 
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
-  const sponsor = async (person: Person | null, subject?: string) =>
-    person && await sponsorCapabilities(env, person, subject) ? person : null
   const billing = customerBilling(env)
   const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env)]
   let granted: string[] = []
@@ -47,12 +47,14 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
     notTools: [{ clauses: ['NEC-15'], reason: 'screen' }],
     people: {
       ...native,
-      async person(id) { return sponsor(await native.person(id)) },
-      async sponsor(claims) { return sponsor(await native.sponsor(claims), claims.sub) },
+      async person(id) { return billingSponsor(env, native, { id }) },
+      async sponsor(claims) { return billingSponsor(env, native, claims) },
       // Sponsorship never opens the owner's policy, audit or decision screens.
       async session(request) {
         const person = await native.session(request)
-        return person?.role === 'owner' ? sponsor(person) : null
+        if (person?.role !== 'owner' || !await sponsorCapabilities(env, person)) return null
+        const actor = await currentActor(env, request)
+        return actor?.role === 'owner' && !await mfaHold(env, actor) ? person : null
       },
     },
   }).handle(request)

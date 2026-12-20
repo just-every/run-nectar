@@ -156,10 +156,12 @@ The company chooses autonomous access, review, prior approval or denial.
 
 After `pnpm run build`, run
 `pnpm exec node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow`.
-The journey uses synthetic records, including retained Business team bindings
-in disposable D1. It checks that the signed roster alone grants no access.
-To rehearse rollback on the same store, set `NECTAR_DELEGATION_BASE` to the
-absolute path of the built `dist/server` from `b340507` for this command.
+The journey sends a signed synthetic roster, then uses the installation
+owner’s **Access → Delegated billing reads** forms to link and withdraw
+existing staff. It exercises all six reads, held approvals, replay and Stop
+across Worker restarts. To rehearse rollback on the same store, set
+`NECTAR_DELEGATION_BASE` to the absolute path of the built `dist/server`
+from `7891542` for this command.
 
 #### Reconcile collections and answer a billing question
 

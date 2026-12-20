@@ -1,3 +1,4 @@
+import { billingLinks } from './billing-links'
 import { icon, type IconName } from './icons'
 import { retrySettings } from './retry-settings'
 import { BALANCE_SQL } from '../receivables'
@@ -138,6 +139,7 @@ export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?:
         ${form('access.end', '/app/access', hidden('member', m.id), 'End access', { secondary: true })}` : '']
     }))}
     <p><a href="/app/sso">Enterprise sign-in and provisioning</a></p><h3>Give someone access</h3><p class="hint">Choose Accountant for someone who needs to read and download billing records. After the invitation, ask them to sign in with their own email.</p>${form('access.give', '/app/access', h`${field('Name', 'name')}${field('Email', 'email', { type: 'email' })}${select('Role', 'role', [...grantable, ...(roles.length ? [{ value: 'custom', label: 'Custom role (choose it below)' }] : [])], '', { blank: 'Choose a role' })}${roles.length ? select('Custom role', 'custom_role', roles.map(r => ({ value: r.id, label: r.name })), '', { required: false, blank: '—' }) : ''}`, 'Invite', { layout: 'columns' })}</section>
+    ${await billingLinks(env, actor)}
     <section class="card" aria-labelledby="roles"><h2 id="roles">Custom roles</h2><p class="hint">A custom role holds only the capabilities ticked here. A change applies to every member in the role from their next request, without signing them out. Custom roles never change settings, access, credentials or approvals.</p>
     ${roles.map(r => h`<article><h3>${r.name}</h3>${form('role.update', '/app/access#roles', h`${hidden('role', r.id)}${hidden('revision', r.revision)}${checks('Capabilities', 'capabilities', capabilityChoices(), r.capabilities)}`, `Save ${r.name}`, { secondary: true })}</article>`)}
     <h3>Define a custom role</h3>${form('role.define', '/app/access#roles', h`${field('Role name', 'name', { hint: 'For example: "Billing analyst".' })}${checks('Capabilities', 'capabilities', capabilityChoices(), [])}`, 'Define role', { layout: 'columns' })}</section>

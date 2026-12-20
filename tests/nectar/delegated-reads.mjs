@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { accessToken, autonomousPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
+import { heldRead, holdPolicy, providerRestriction } from './billing-link-lifetime.mjs'
+import { billingAdmin } from './billing-link-admin.mjs'
 import { summaryAgent } from './billing-summary.mjs'
 
 export const businessTimezone = 'UTC'
@@ -49,30 +51,29 @@ export async function delegatedReadsFlow(h, owner) {
   }
   const accountant = await sponsor('accountant'), finance = await sponsor('finance')
   const collections = await sponsor('collections'), sales = await sponsor('sales', 'admin'), ledger = await sponsor('custom')
+  const promoted = await h.raw('/auth/operator/role', { cookie: owner, body: { operatorId: sales.operatorId, role: 'admin' } })
+  assert.equal(promoted.status, 200)
+  sales.cookie = await h.signIn(sales.member.email)
+  assert.equal((await h.api('me', sales.cookie)).role, 'sales')
   const staff = [accountant, finance, collections, sales, ledger]
   const roster = staff.map(person => person.member)
-  const settings = async (rev, team, extra = {}) => {
+  const settings = async (rev, team, extra = {}, status = 200) => {
     const { issuer, installationId, kid, privateKey } = agent.signer, iat = seconds()
     const settings = await signJws(privateKey, kid, 'rer-business-settings+jwt', {
       v: 1, iss: issuer, aud: h.origin, sub: installationId, business: agent.business, email: agent.person.email,
       owner_id: agent.person.sub, jti: randomUUID(), iat, exp: iat + 300, rev, values: {}, logo: null, team, ...extra,
     })
-    assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, 200)
+    assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, status)
   }
   const call = (who, tool, options) => agent.tool(tool, args[tool], { token: who.token, ...options })
-  await settings(2, roster)
-  assert.equal((await call(accountant, revenue)).status, 401, 'a signed roster email alone cannot link a native account')
-  // This edition has no team provisioner. Model an installation with existing
-  // durable Business bindings. Never derive these links from a bearer in Nectar.
-  for (const { member, operatorId } of staff) {
-    const result = await h.database.prepare(`INSERT INTO bs_team(email,operator_id,invite,state,business_id,business_role)
-      VALUES(?,?,1,'active',?,?)`).bind(member.email, operatorId, member.id, member.role).run()
-    assert.equal(result.meta.changes, 1)
-  }
-  for (const state of ['invited', 'conflict', 'inactive', 'active']) {
-    await h.database.prepare('UPDATE bs_team SET state=? WHERE business_id=?').bind(state, accountant.claims.sub).run()
-    if (state !== 'active') assert.equal((await call(accountant, revenue)).status, 401)
-  }
+  await settings(2, roster, { sub: randomUUID() }, 403)
+  await settings(2, roster.map(({ id, ...rest }) => rest))
+  assert.equal((await call(accountant, revenue)).status, 401)
+  await settings(3, roster)
+  for (const tool of tools) assert.equal((await call(accountant, tool)).status, 401)
+  assert.equal((await agent.mcp('tools/list', {}, { token: accountant.token })).status, 401)
+  const admin = billingAdmin(h, owner)
+  await admin.verify(staff, agent)
   const snapshot = async () => ({
     runs: await api('runs'), invoice: await api('invoices/' + invoice), notices: await api('notices'),
     reports: (await h.database.prepare('SELECT * FROM nc_company_number_reports').all()).results,
@@ -128,7 +129,10 @@ export async function delegatedReadsFlow(h, owner) {
 
   const grant = async (who, scope, changes = {}) => ({ token: await accessToken(agent, { ...who.claims, scope, ...changes }) })
   const single = await grant(accountant, 'read.revenue_month')
-  await check(single, [revenue])
+  for (const tool of tools) {
+    const scoped = await grant(accountant, agent.listed.get(tool)._meta['com.runeditrun/scope'])
+    await check(scoped, [tool])
+  }
   await check(await grant(accountant, 'read.reports read.customers read.subscriptions read.invoices read.payments'), [summary])
   for (const [name, input] of [['nectar.setup.status', {}], ['nectar.customer.billing', { customer }]]) {
     assert.equal((await agent.tool(name, input, { token: accountant.token })).status, 403)
@@ -159,9 +163,8 @@ export async function delegatedReadsFlow(h, owner) {
   assert.deepEqual((await agent.personJson('/agents/api/reviews')).reviews, reviews)
 
   // The same signed grant loses authority on both a pending and a completed read.
-  await agent.adopt({ ...autonomousPolicy(), rules: [
-    { id: 'hold', class: '*', do: 'approval', approver: ['role:owner'], wait: 'PT1H' },
-  ] })
+  await agent.adopt(holdPolicy)
+  await heldRead(h, agent, call, grant, finance, admin, expected[revenue])
   const held = await call(ledger, detail)
   const pending = await call(ledger, summary)
   for (const answer of [held, pending]) {
@@ -188,33 +191,83 @@ export async function delegatedReadsFlow(h, owner) {
   }
   assert.deepEqual(await snapshot(), before, 'no invoice, reporting, notice or mail effects')
 
+  await admin.unlink(accountant)
+  await h.restart()
+  for (const tool of tools) assert.equal((await call(accountant, tool)).status, 401)
+  assert.equal((await agent.mcp('tools/list', {}, { token: accountant.token })).status, 401)
+  await admin.link(accountant)
+  await check(accountant, tools)
+
   const business = agent.business
   agent.business = 'different-business'
   await agent.adopt(autonomousPolicy())
   assert.equal((await call(await grant(accountant, 'read.revenue_month'), revenue)).status, 403)
   agent.business = business
   await agent.adopt(autonomousPolicy())
-  await api('mfa.policy', { scope: 'roles', roles: ['finance'] })
+  await api('mfa.policy', { scope: 'roles', roles: ['finance', 'owner'] })
+  const unverified = await h.signIn(h.vars.OWNER_EMAIL)
+  assert.equal((await h.raw('/agents/api/approvals', { cookie: unverified })).status, 401)
   assert.equal((await call(finance, revenue)).status, 401)
   await api('access.end', { member: collections.id })
   assert.equal((await call(collections, plan)).status, 401)
-  await settings(3, roster.filter(row => row.id !== ledger.claims.sub))
+  await api('access.give', { email: collections.member.email, name: collections.member.name, role: 'accountant' })
+  assert.equal((await call(collections, revenue)).status, 401, 'reinstatement does not transfer a link')
+  await admin.link(collections)
+  await check(collections, tools)
+  await providerRestriction(h, owner, { ...collections, cookie: await h.signIn(collections.member.email) }, call)
+
+  const replacement = { ...ledger.member, id: randomUUID() }
+  const changed = roster.map(p => p === ledger.member ? replacement : p)
+  await agent.adopt(holdPolicy)
+  const orphan = await call(ledger, revenue)
+  await settings(4, changed)
+  await settings(2, roster, {}, 409)
+  const successor = { ...ledger, member: replacement, ...await grant(ledger, 'read.revenue_month', { sub: replacement.id }) }
+  for (const who of [ledger, successor]) assert.equal((await call(who, revenue)).status, 401)
+  await admin.link(successor)
   assert.equal((await call(ledger, revenue)).status, 401)
+  assert.equal((await agent.decideApproval(orphan)).body.approval.code, 'sponsor_unavailable')
+  assert.equal((await call(successor, revenue)).result.resultType, 'input_required')
+  await settings(5, roster.filter(row => row.id !== ledger.claims.sub))
+  await settings(6, changed)
+  assert.equal((await call(successor, revenue)).status, 401, 're-listing does not restore a withdrawn link')
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'standard', class: 'standard', do: 'autonomous' }] })
   assert.equal(errorCode(await call(single, revenue)), 'policy_unset')
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'stop', class: '*', do: 'blocked' }] })
   assert.equal(errorCode(await call(single, revenue)), 'policy_blocked')
   await agent.adopt(policy, { paused: true })
   assert.equal(errorCode(await call(single, revenue)), 'agents_paused')
+  await agent.adopt(holdPolicy)
+  const revoked = await call(single, revenue)
   await agent.adopt(policy, { revoked: { agents: [], consents: [accountant.claims.consent] } })
+  const expired = await agent.decideApproval(revoked)
+  assert.deepEqual([expired.status, expired.body.code], [409, 'approval_expired'])
+  assert.equal((await call(single, revenue, { requestState: revoked.result.requestState })).status, 401)
   assert.equal((await call(single, revenue)).status, 401)
   assert.deepEqual(await ownerRead(revenue), expected[revenue])
   await agent.adopt(autonomousPolicy(), { revoked: { agents: [], consents: [accountant.claims.consent] } })
   await api('mfa.policy', { scope: 'off' })
   assert.deepEqual((await call(finance, revenue)).result.structuredContent, expected[revenue])
-  await settings(4, null, { detached: true })
+  await agent.adopt(holdPolicy, { revoked: { agents: [], consents: [accountant.claims.consent] } })
+  await settings(7, changed, { owner_id: undefined })
+  assert.equal((await call(finance, revenue)).status, 401)
+  await settings(8, changed)
+  assert.equal((await call(finance, revenue)).status, 401, 'missing signed owner evidence ended the assignment')
+  await admin.link(finance)
+  const stopped = await call(finance, revenue)
+  const handle = stopped.result._meta['com.runeditrun/approval']
+  const approvalPath = '/agents/api/approvals/' + handle.id
+  const { approval } = await agent.personJson(approvalPath)
+  await settings(9, null, { detached: true })
   await h.restart()
+  await settings(10, roster, {}, 404)
+  const decided = await agent.personRequest(approvalPath + '/approve', { method: 'POST',
+    body: JSON.stringify({ revision: approval.revision, summary_sha256: approval.summary_sha256 }) })
+  assert.equal(decided.status, 403)
+  assert.equal((await call(finance, revenue, { requestState: stopped.result.requestState })).status, 401)
   assert.equal((await agent.tool(revenue, args[revenue])).status, 401)
   assert.equal((await call(finance, revenue)).status, 401)
+  await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
+  console.log('Native owner binding, all six scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
 }

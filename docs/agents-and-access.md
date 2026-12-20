@@ -77,14 +77,43 @@ for each kind of work before granting it. Use signed MCP `tools/list` and
 an answered company policy. The five book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
-**Who can sponsor a read?** The owner can sponsor all six. A staff sponsor
-needs an existing active Business person ID linked to their native operator
-ID and listed in the current signed team for the same Business. This edition
-does not provision that link. A fresh invitation, matching email or Business
-admin role cannot establish it. Without the link, keep using the owner.
-Provider-managed staff and staff who require a native second factor cannot
-sponsor these reads because the grant carries no session proof. Setup and
-customer billing still require the owner.
+### Link an existing staff member
+
+The installation owner can sponsor all six reads. Setup and customer
+billing still require the owner. For a staff sponsor, use these steps.
+
+1. Confirm the staff member already has active Nectar access and has
+   accepted their native invitation. Verify the Business person ID and
+   Nectar operator ID independently. Neither an email match nor an admin
+   role establishes a link.
+2. As the installation owner, confirm with a passkey or authenticator in
+   **Sign-in security**. Within 15 minutes open **Access → Delegated billing
+   reads** at `/app/access`. Choose the Business person and the Nectar
+   operator separately. Check both IDs, addresses and the billing role,
+   then choose **Link for billing reads**. The addresses must agree.
+   Linking creates no account, invitation, grant or consent.
+3. Request only the approved scopes below. Check `tools/list` and call
+   each permitted tool. Provider-managed accounts and staff who require
+   native MFA cannot sponsor these reads. A Business grant carries no
+   proof of a native session. Keep those protections in place.
+
+If no person is available, check that Business delivered a current, signed
+settings revision to `/api/rer/business-settings` for this installation
+with `owner_id` and a `team` entry whose durable `id` equals the staff
+token’s `sub`. The policy and grant must name that Business. Missing
+identity evidence keeps staff access closed. Ask the installation service
+for a corrected signed roster. Never enter IDs by hand or edit the store.
+
+To end the delegation, confirm again if necessary and choose **Withdraw
+link**. This leaves native access intact. Ending membership, removing the
+person from the signed roster or replacing their identity also ends the
+link. If the roster omits identity evidence, have the owner link again
+after it is restored. A replacement or restored installation needs its own
+links. Previous approvals cannot transfer to a new link. Revoke the grant
+or consent in Business as well if it should never be used again. Bearer
+expiry alone leaves a held request eligible for approval.
+
+### Check the permitted reads
 
 Nectar checks the active operator and membership, including saved custom
 permissions, on discovery, execution and approved retries. Full `read`

@@ -1,3 +1,4 @@
+import { billingLinkPosts } from './billing-links'
 import { pantrySyncPage } from './pantry'
 import { orbitDraftPage, orbitDraftsPage } from './orbit-drafts'
 import { closeTieoutPage } from './close-tieout'
@@ -150,6 +151,7 @@ export const postPages: Record<string, PostPage> = {
   '/app/webhooks/register':async(env,actor,input,url)=>webhooksPage(env,actor,url,await registerWebhook(env,actor,input)),
   '/app/webhooks/rotate':async(env,actor,input,url)=>webhooksPage(env,actor,url,await rotateWebhook(env,actor,input)),
   '/app/usage/replay':(env,actor,input,url)=>usageReplayPage(env,actor,url,input),
+  ...billingLinkPosts,
   ...securityPosts,
   '/app/answers':(env,actor,input,url)=>billingAnswersPage(env,actor,url,input),
   '/app/renewal-link':async(env,actor,input)=>{const result=await issueCancellationLink(env,actor,input);return page('Cancellation link',actor,h`<h1>Cancellation link</h1><section class="card"><p>The previous link is now inactive. Share this private link only with this subscription’s customer. It allows cancellation of the next renewal only.</p><p><a href="${result.cancelUrl}">Open cancellation page</a></p><p><a href="/app/subscriptions/${result.id}#renewals">Back to subscription</a></p></section>`)},
