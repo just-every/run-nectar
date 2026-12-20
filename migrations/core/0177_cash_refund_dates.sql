@@ -61,10 +61,11 @@ BEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;
 -- pending body can distinguish two days. Otherwise retain the existing
 -- signed selection (native first when both are already present). A settled
 -- 0176 row has discarded its body and both paths used the same local name.
--- Flag split-day ambiguity instead of guessing from the acknowledgement.
+-- Even a frozen day cannot distinguish two instants on that day. Keep
+-- both possibilities at upgrade only, before a retry can clear the body.
 INSERT INTO nc_processor_refund_dates(account_ref,refund_ref,customer_id,effective_at,source,legacy_other_at)
 WITH retained AS (
-  SELECT e.*,p.http_status,json_extract(p.pending_body,'$.source_day') AS frozen_day
+  SELECT e.*,p.http_status,p.pending_body IS NOT NULL AS frozen,json_extract(p.pending_body,'$.source_day') AS frozen_day
   FROM nc_cash_refund_evidence e LEFT JOIN nc_company_number_reports p
     ON p.source='refund:'||json_array(e.account_ref,e.refund_ref)
   WHERE e.account_ref<>'' AND e.refund_ref<>'' AND e.at IS NOT NULL
@@ -75,8 +76,8 @@ WITH retained AS (
   FROM retained WINDOW identity AS (PARTITION BY account_ref,refund_ref)
 )
 SELECT account_ref,refund_ref,customer_id,at,iif(native_id IS NULL,'processor','native'),
-  CASE WHEN native_id IS NOT NULL AND http_status IN (200,201) AND frozen_day IS NULL
-    AND date(at/1000,'unixepoch')<>date(debit_at/1000,'unixepoch') THEN debit_at END
+  CASE WHEN native_id IS NOT NULL AND at<>debit_at AND (http_status IN (200,201) OR frozen)
+    AND (frozen_day IS NULL OR date(debit_at/1000,'unixepoch')=frozen_day) THEN debit_at END
 FROM ranked WHERE choice=1;
 
 -- The audit is appended after the financial writes in the same D1 batch.

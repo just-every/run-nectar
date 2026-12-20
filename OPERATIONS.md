@@ -113,12 +113,15 @@ Migration 0177 records the first verified cash instant per processor account
 and refund reference in the same transaction as the evidence. It leaves
 the reporting start, settled identities and pending bytes intact. It takes
 the existing signed selection for retained data, preferring evidence that
-matches a frozen UTC day when one is available. If 0176 already settled a
-refund, both sources were present at upgrade and their UTC days differ,
-the shared local identity cannot reveal which day was sent. Only windows
-separating those two instants return `refund_date_unknown`. Never infer
-a date from a retry, receipt or acknowledgement. Compare the combined
-period for these cases and for undated reports.
+matches a frozen UTC day when one is available. A settled 0176 report
+has discarded its body. A pending body may still identify a day, but
+cannot resolve two different times on that day. If both sources are
+present at upgrade and either instant could explain the report, 0177
+retains both possibilities even after delivery. Windows separating them
+return `refund_date_unknown`. Compare a period covering both to count
+the refund once. If the date record itself is missing, investigate
+`refund_evidence_incomplete` for any window containing a source instant.
+Never infer a date from a retry, receipt or acknowledgement.
 
 For rollback, pause intake, billing and schedules again. If reporting is
 authorized, drain existing reports with the upgraded Worker or hold them
@@ -126,7 +129,7 @@ unchanged. Stop it completely before restoring the saved 0.1.14 Worker
 and bindings on the same stores. Keep 0177, all prior migrations and the
 whole queue. The 0176 Worker can drain frozen bodies but still prefers the
 native date on a match. Keep reporting and reconciliation paused and avoid
-using its split-day summaries until the upgraded Worker returns. After
+using its split windows until the upgraded Worker returns. After
 re-upgrade, verify the retained queue and compare both UTC days before
 resuming. Always honor Business Stop. Never clear acknowledgements, replay
 history or change a retry key.

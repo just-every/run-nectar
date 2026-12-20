@@ -39,18 +39,20 @@ interface CollectionTotal {
 async function confirmedCollections(db: D1Database, window: BillingWindow) {
   try {
     // A debit chosen first still needs intake through asOf after a native
-    // match. A success notice alone cannot establish a zero refund. Only
-    // windows separating the two possible instants of an ambiguous legacy
-    // settlement lack a figure.
+    // match. Check every evidence instant for missing or inconsistent dates
+    // before relying on the single elected record for totals. A success
+    // notice alone cannot establish a zero refund.
     const { results } = await db.prepare(`WITH refunds AS (${collectionRefunds}), intake AS (
       SELECT account_ref,object_ref,min(received_at) AS received FROM nc_processor_events
       WHERE status='applied' AND event_type IN ('refund.created','refund.updated') GROUP BY account_ref,object_ref
     ), coverage AS (
       SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS begun,
-        EXISTS(SELECT 1 FROM refunds r LEFT JOIN intake i ON i.account_ref=r.account_ref AND i.object_ref=r.refund_ref
-          WHERE (r.at>=?1 AND r.at<?2 AND (NOT r.consistent OR r.effective_at IS NULL))
-            OR (r.effective_at>=?1 AND r.effective_at<?2
-              AND (NOT r.consistent OR (r.date_source='processor' AND i.received>?3)))
+        EXISTS(SELECT 1 FROM nc_cash_refund_evidence e LEFT JOIN refunds r
+            ON r.account_ref=e.account_ref AND r.refund_ref=e.refund_ref
+          WHERE e.at>=?1 AND e.at<?2 AND (r.effective_at IS NULL OR NOT r.consistent)
+          UNION ALL SELECT 1 FROM refunds r LEFT JOIN intake i ON i.account_ref=r.account_ref AND i.object_ref=r.refund_ref
+          WHERE r.effective_at>=?1 AND r.effective_at<?2
+            AND (NOT r.consistent OR ((r.date_source='processor' OR r.legacy_other_at IS NOT NULL) AND i.received>?3))
           UNION ALL SELECT 1 FROM nc_processor_objects o WHERE o.kind='refund' AND o.status='succeeded'
             AND o.observed_at>=?1 AND o.observed_at<?2 AND NOT EXISTS(
               SELECT 1 FROM refunds r WHERE r.account_ref=o.account_ref AND r.refund_ref=o.object_ref)) AS incomplete,
@@ -76,10 +78,10 @@ async function confirmedCollections(db: D1Database, window: BillingWindow) {
       reasons.push({ code: 'billing_started', detail: 'The first issued invoice is dated within this window.' })
     }
     if (ambiguous) {
-      reasons.push({ code: 'refund_date_unknown', detail: 'An older settled refund has two possible dates. Include both instants in the window to count it once.' })
+      reasons.push({ code: 'refund_date_unknown', detail: 'An older refund has two possible instants. Include both instants in the window to count it once.' })
     }
     if (incomplete) {
-      reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a confirmed debit through asOf or has inconsistent processor evidence.' })
+      reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a verified date or confirmed debit through asOf, or has inconsistent processor evidence.' })
     }
     if (incomplete || ambiguous) return { coverage: 'partial', amounts: null, reasons }
     const amounts = results.filter(row => row.currency).map(({ currency, paymentCount, grossCents, refundCount, refundedCents }) => {

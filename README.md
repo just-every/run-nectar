@@ -327,11 +327,14 @@ a Nov 22 23:59:30 UTC completion keeps the refund in Nov 23 collections.
 If the native completion was verified first, both reads keep it on Nov 22.
 Delivery time never determines the day.
 
-An older undated report has no reliable day on the wire. If an older
-settled report has two possible UTC days and no saved body, a window
-separating them returns `partial` with `refund_date_unknown` and null
-amounts. Reconcile over a window including both instants to count the
-return once. See [upgrade and rollback](OPERATIONS.md#managed-numbers-across-an-upgrade).
+A frozen UTC day can distinguish Nov 22 from Nov 23. It cannot distinguish
+23:59:30 from 23:59:55 on Nov 22. When both sources predate the upgrade
+and a pending or settled report leaves both instants possible, a window
+containing just one returns `partial` with `refund_date_unknown` and null
+amounts. A window covering both counts one refund. If the date record is
+missing, any window covering either source returns `partial` with
+`refund_evidence_incomplete` and null amounts, even when it covers both.
+An older undated report has no reliable day on the wire. See [upgrade and rollback](OPERATIONS.md#managed-numbers-across-an-upgrade).
 
 ##### Which source led to a paid join
 

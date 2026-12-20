@@ -181,12 +181,13 @@ async function sourcedJoins(h, owner, read, price) {
   const team = await api('payment_link.create', { name: 'Team plan', price: [price], quantity: ['1'], trial_days: 0, months: 1, auto_renew: true,
     notice_days: 7, uplift_percent: '0', confirm: true, confirm_single: true })
   const workshop = await api('payment_link.create', { name: 'Workshop', kind: 'one_time', amount: '40', description: 'Workshop seat', taxable: false, confirm: true })
-  const query = '&utm_source=newsletter&utm_medium=email&utm_campaign=spring&visitor=abc'
+  const visitor = 'private-visitor-must-never-appear'
+  const query = '&utm_source=newsletter&utm_medium=email&utm_campaign=spring&visitor=' + visitor
   const page = await h.page(`/pay-links/${workshop.id}?language=en${query}`)
   for (const [field, value] of [['utm_source', 'newsletter'], ['utm_medium', 'email'], ['utm_campaign', 'spring']]) {
     assert.equal((page.match(new RegExp(`name="${field}" value="${value}"`, 'g')) ?? []).length, 2, `the join page carries ${field} forward`)
   }
-  assert.doesNotMatch(page, /abc/, 'nothing else from the link is kept')
+  assert.equal(page.includes(visitor), false, 'nothing else from the link is kept')
   const join = async (link, email, carried, operation) => {
     const offer = await (await h.raw(`/pay-links/${link.id}?language=en`, { headers: { accept: 'application/json' } })).json()
     const started = await h.raw(`/pay-links/${link.id}/start`, { body: { name: 'Synthetic join', billing_email: email, address: '1 Synthetic Way', language: 'en',

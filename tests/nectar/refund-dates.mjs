@@ -12,6 +12,8 @@ const start = '2026-11-21T00:00:00Z', first = '2026-11-22T00:00:00Z', midnight =
 const paid = '2026-11-22T23:59:00Z', created = '2026-11-22T23:59:30Z', debit = '2026-11-23T00:01:00Z'
 const intake = '2026-11-23T00:01:30Z', tomorrow = '2026-11-24T00:00:00Z', end = '2026-12-20T04:00:00Z'
 const metric = 'confirmed_collections'
+const sameDay = '2026-11-22T23:59:55Z'
+const unknown = 'refund_date_unknown', missing = 'refund_evidence_incomplete'
 
 // An outside refund has no Nectar claim or refund request. The processor
 // lists the return when the signed charge event prompts a fresh read.
@@ -27,7 +29,7 @@ function externalRefund(edge) {
   return charge
 }
 
-async function journey(name, run, { processorOnly = false, ...options } = {}) {
+async function journey(name, run, { processorOnly = false, missingDate = false, debitAt = debit, ...options } = {}) {
   const edge = prepaidRefundEdge()
   const account = edge.native.accounts.get(1)
   let event
@@ -76,7 +78,7 @@ async function journey(name, run, { processorOnly = false, ...options } = {}) {
       assert.equal(claim.status, 'uncertain')
     }
     const refund = [...edge.refunds.values()][0].value
-    edge.debitAt(refund, debit)
+    edge.debitAt(refund, debitAt)
     event = { object: 'event', type: processorOnly ? 'charge.refunded' : 'refund.created', account,
       id: 'synthetic-refund-event', livemode: false, created: refund.created, data: { object: charge ?? refund } }
     const sign = () => deliverProcessorEvent(h, event, {
@@ -98,7 +100,7 @@ async function journey(name, run, { processorOnly = false, ...options } = {}) {
     await h.advanceClock(intake)
     await run({ h, read, api, tick, sales, sign, reconcile, check, ...relay })
     assert.equal(edge.calls.filter(call => call.method === 'POST').length, processorOnly ? 0 : 1)
-    assert.equal(relay.effects.size, 7)
+    assert.equal(relay.effects.size, missingDate ? 6 : 7)
     assert.ok(relay.attempts.every(a => a.result !== 409))
   }
 }
@@ -145,7 +147,38 @@ const base = process.argv[2]
 if (base) await retained(base)
 else await current()
 
+async function precision(read, native, processor, both = 1) {
+  const after = at => new Date(Date.parse(at) + 1).toISOString()
+  for (const [from, to, expected] of [
+    [sameDay, after(sameDay), processor], [created, after(created), native],
+    [created, after(sameDay), both], [after(created), sameDay, 0],
+  ]) {
+    const result = await read(metric, { from, to, asOf: end })
+    if (typeof expected === 'string') assert.deepEqual([result.coverage, result.amounts, result.reasons[0]?.code], ['partial', null, expected])
+    else {
+      assert.equal(result.coverage, 'complete')
+      assert.deepEqual(result.amounts.map(r => [r.refundCount, r.refundedCents]), expected ? [[1, 3000]] : [])
+    }
+  }
+}
+
 async function current() {
+  for (const expected of [missing, sameDay, created]) {
+    await journey('same-day-' + expected, async ({ h, read, sign, reconcile, sales, tick }) => {
+      if (expected === missing) {
+        await h.database.prepare('CREATE TRIGGER omit_date BEFORE INSERT ON nc_processor_refund_dates BEGIN SELECT RAISE(IGNORE); END').run()
+      }
+      if (expected === created) await reconcile()
+      await sign()
+      if (expected !== created) await reconcile()
+      await sales()
+      await h.restart(tomorrow)
+      await tick()
+      if (expected === missing) await precision(read, missing, missing, missing)
+      else await precision(read, Number(expected === created), Number(expected === sameDay))
+    }, { debitAt: sameDay, missingDate: expected === missing })
+  }
+
   await journey('processor-first', async ({ h, api, read, sign, sales, tick, reconcile, check, attempts }) => {
     await sign()
     await sales()
@@ -245,6 +278,27 @@ async function retained(base) {
     await h.restart(tomorrow, 'dist/server')
     assert.deepEqual(await h.database.prepare('SELECT * FROM nc_company_number_start').first(), start)
     assert.ok(JSON.stringify(await reports(h)) === JSON.stringify(before), 'All report identities, statuses and bytes retained')
+  }
+
+  for (const pending of [false, true]) {
+    await journey(pending ? 'same-day-pending' : 'same-day-settled', async ({ h, read, tick, sales, sign, reconcile, attempts, loseNext }) => {
+      await sales()
+      await tick()
+      await sign()
+      if (pending) loseNext()
+      await tick()
+      assert.equal(attempts[6].status, pending ? 503 : 201)
+      await reconcile()
+      await upgrade(h)
+      await precision(read, unknown, unknown)
+      await h.restart(undefined, base)
+      await tick()
+      await h.restart(undefined, 'dist/server')
+      await tick()
+      await precision(read, unknown, unknown)
+      assert.equal(attempts.length, pending ? 8 : 7)
+      if (pending) assert.ok(attempts[6].body.equals(attempts[7].body))
+    }, { ...old, debitAt: sameDay })
   }
 
   await journey('settled-0176', async ({ h, tick, sales, sign, reconcile, check, attempts }) => {

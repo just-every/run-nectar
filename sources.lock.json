@@ -454,7 +454,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "9d13c351f399cefa26f611e10a1a6006d8dd270a558e108e047d30564ff77f4d",
+      "sha256": "1c79d7575c45bf897c0810c7070300a58d0e5c875bede4c86b36c7633547052e",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1182,7 +1182,7 @@
       "executable": false
     },
     "migrations/core/0177_cash_refund_dates.sql": {
-      "sha256": "160e247d885ad160b73a2cb76810edb8497b35dc7ef8c936551202b87a684801",
+      "sha256": "5dccf827855d8fca0479c46c9498925ed0e784670442d16c1943284584943fd7",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -1194,7 +1194,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "9a47d1e59d66e7d36c017393e0c7bd0eb0b39c8f3917b63941db2ed7ba865381",
+      "sha256": "b0c23c663093566e749016d7bbce5768481fb5bfa694e0519648eacea2e27a67",
       "executable": false
     },
     "package.json": {
@@ -1350,7 +1350,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "16f571bd1ec411d136ae1885e41be1a61f575029c52d3988dc6c0de99f569c75",
+      "sha256": "153da2e3cab034b074139c1ead1bff4ca4dac3664b3c2acabf02cdea0a2b63b9",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -4714,7 +4714,7 @@
       "executable": false
     },
     "src/nectar/agent-door/billing-summary.ts": {
-      "sha256": "279acc2f4e0d2a6d492a155a0a5d76490dd86ed460c402b7e98d5186747d144c",
+      "sha256": "a23280b43b40590fd7ec1502ef8da682eb834016068510fcea585c130d1c8bd1",
       "executable": false
     },
     "src/nectar/agent-door/customer-billing.ts": {
@@ -7006,7 +7006,7 @@
       "executable": false
     },
     "tests/nectar/billing-summary.mjs": {
-      "sha256": "9ef03f8f828e779715562781440561fc3ab0ce285f89d3697c5e83b0d414db79",
+      "sha256": "80b8b5ce35d582ad9e968f1c3556d32cdf3e8e86d2f5bcbe3ea79e1329516c99",
       "executable": false
     },
     "tests/nectar/cadence-erasure-archive.mjs": {
@@ -7766,7 +7766,7 @@
       "executable": false
     },
     "tests/nectar/refund-dates.mjs": {
-      "sha256": "0c331c9ecdd7b099a2f3dd75047e05d48973cbda4e9ff611f185235d287fcabe",
+      "sha256": "2c8516a924c6fa9cd21d0cea7188c9388aa8bd5c5bf6b9204b5ab9fed663ffdd",
       "executable": false
     },
     "tests/nectar/regional-ie.mjs": {
