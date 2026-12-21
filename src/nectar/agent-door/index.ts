@@ -1,12 +1,13 @@
 import { operatorAuth, runtimeBindings, type Bindings } from '../../auth.server.ts'
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
-import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } from '../../modules/agent-door/index.ts'
+import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type AgentDoorOptions, type Trust } from '../../modules/agent-door/index.ts'
 import { currentActor } from '../actor'
 import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
 import { trialOutcomes, trialScope } from './trial-outcomes.ts'
+import { trialApprovalSession, withTrialPreflight } from './trial-approvals.ts'
 import { retentionMonth, retentionScope } from './retention-month.ts'
 import { billingSponsor, permitsBillingRead, recoveryScopes, sponsorCapabilities } from './billing-access.ts'
 import { billingSummary } from './billing-summary.ts'
@@ -30,11 +31,12 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
 
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
   const billing = customerBilling(env)
-  const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env), trialOutcomes(env)]
-  const response = await createAgentDoor({
+  const trials = trialOutcomes(env)
+  let staffCall: Pick<Request, 'json'> | undefined
+  const options: AgentDoorOptions = {
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
     instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
-    capabilities: CORE_CAPABILITIES, tools,
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env)],
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
@@ -48,16 +50,28 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
     people: {
       ...native,
       async person(id) { return billingSponsor(env, native, { id }) },
-      async sponsor(claims) { return billingSponsor(env, native, claims) },
-      // Sponsorship never opens the owner's policy, audit or decision screens.
+      async sponsor(claims) {
+        const sponsor = await billingSponsor(env, native, claims)
+        // The door parses MCP before narrowing scopes. Preserve the request
+        // at sponsor resolution and read it only inside trial classification.
+        if (pathname === '/mcp' && sponsor && sponsor.role !== 'owner' && !request.bodyUsed) {
+          staffCall ??= request.clone()
+        }
+        return sponsor
+      },
+      // Staff can enter only an individually assigned trial decision.
       async session(request) {
         const person = await native.session(request)
-        if (person?.role !== 'owner' || !await sponsorCapabilities(env, person, undefined, true)) return null
+        if (!person) return null
+        if (person.role !== 'owner') return trialApprovalSession(env, request, person, trials.name)
+        if (!await sponsorCapabilities(env, person, undefined, true)) return null
         const actor = await currentActor(env, request)
         return actor?.role === 'owner' && !await mfaHold(env, actor) ? person : null
       },
     },
-  }).handle(request)
+  }
+  options.tools.push(withTrialPreflight(env, options, trials, () => staffCall))
+  const response = await createAgentDoor(options).handle(request)
   // Customer billing requires all four native scopes in addition to the primary discovery check.
   if (response?.ok && pathname.startsWith('/.well-known/oauth-protected-resource')) {
     const metadata = await response.json<{ scopes_supported: string[] }>()

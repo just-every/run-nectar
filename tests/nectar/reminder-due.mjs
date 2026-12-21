@@ -77,7 +77,7 @@ export async function reminderDueFlow(h, owner) {
   const empty = { available: true, currency: 'USD', coverage: 'complete', reasons: [], invoices: [], nextCursor: null }
   assert.deepEqual(await page(), { ...empty, asOf: '2026-09-01' })
   await agent.adopt(heldPolicy())
-  const emptyHold = await hold(call, { limit: 1 }, 0)
+  const emptyHold = await hold(agent, call, { limit: 1 }, 0)
   assert.equal((await agent.decideApproval(emptyHold)).body.approval.state, 'executed')
   assert.deepEqual(await page({ limit: 1 }, { requestState: emptyHold.result.requestState }), { ...empty, asOf: '2026-09-01' })
   await agent.adopt(autonomousPolicy())
@@ -98,8 +98,8 @@ export async function reminderDueFlow(h, owner) {
     balanceCents: 7499, stage: 1, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }
   assert.deepEqual(await page(), { ...empty, asOf: '2026-10-01', invoices: [first] })
   await agent.adopt(heldPolicy())
-  const growing = await hold(call, {}, 1)
-  const approved = await hold(call, {}, 1)
+  const growing = await hold(agent, call, {}, 1)
+  const approved = await hold(agent, call, {}, 1)
   assert.equal((await agent.decideApproval(approved)).body.approval.state, 'executed')
   await h.advanceClock('2026-10-02T07:00:00Z')
   await changed(agent, call, {}, growing)
@@ -136,7 +136,7 @@ export async function reminderDueFlow(h, owner) {
   const args = { limit: 1 }
   const initial = await page(args)
   await agent.adopt(heldPolicy())
-  const reduced = await hold(call, args, 1)
+  const reduced = await hold(agent, call, args, 1)
   await pay(partial, '10', 'private-second-allocation')
   await changed(agent, call, args, reduced)
   await agent.adopt(autonomousPolicy())
@@ -146,17 +146,17 @@ export async function reminderDueFlow(h, owner) {
   assert.deepEqual(invoices, expected.slice(0, 1))
   await agent.adopt(heldPolicy())
   const nextArgs = { ...args, cursor: nextCursor }
-  const continuation = await hold(call, nextArgs, 1)
+  const continuation = await hold(agent, call, nextArgs, 1)
   assert.equal((await agent.decideApproval(continuation)).body.approval.state, 'executed')
-  const pending = await hold(call, args, 1)
+  const pending = await hold(agent, call, args, 1)
   assert.equal((await agent.decideApproval(pending)).body.approval.state, 'executed')
   const resume = { requestState: pending.result.requestState }
   await h.restart()
   assert.deepEqual((await page(args, resume)).invoices, expected.slice(0, 1))
-  refused(await call(args, { ...resume, ...await grant(scope, randomUUID()) }), 'sponsor_unavailable')
+  refused(await call(args, { ...resume, ...await grant(scope, randomUUID()) }), 'approval_authority_lost')
   assert.equal(errorCode(await call({ limit: 2 }, resume)), 'invalid_arguments')
-  const replaced = await hold(call, args, 1)
-  const moved = await hold(call, nextArgs, 1)
+  const replaced = await hold(agent, call, args, 1)
+  const moved = await hold(agent, call, nextArgs, 1)
   await pay(partial, '64.99', 'private-remainder')
   await h.restart()
   const settled = await snapshot()
@@ -185,7 +185,7 @@ export async function reminderDueFlow(h, owner) {
   await api('erasure.verify', { request: erase.id, reason: 'Synthetic verification', evidence: file('proof.txt', 'Synthetic', 'text/plain') })
   const afterVerification = h.mails.length
   await agent.adopt(heldPolicy())
-  const erased = await hold(call, {}, 4)
+  const erased = await hold(agent, call, {}, 4)
   await api('erasure.approve', { request: erase.id, confirm: true })
   await h.restart()
   await changed(agent, call, {}, erased)
@@ -195,7 +195,7 @@ export async function reminderDueFlow(h, owner) {
   await manual(api, 'foreign', '2026-09-01', 'CAD')
   assert.deepEqual(await page(), { ...empty, asOf: '2026-10-03', invoices: remaining, coverage: 'partial', reasons: ['unsupported_currency'] })
   await agent.adopt(heldPolicy())
-  const short = await hold(call, {}, 2)
+  const short = await hold(agent, call, {}, 2)
   const extra = await manual(api, 'growth', '2026-09-01')
   await changed(agent, call, {}, short)
   await agent.adopt(autonomousPolicy())
@@ -239,12 +239,15 @@ async function checkConcurrentIssue({ agent, api, call, remaining, pay }) {
   }
   const grown = await call()
   refused(grown, 'policy_blocked')
-  assert.equal(grown.decision.classes[0].facts.measure, 3)
+  const audit = (await auditRows(agent)).rows.find(row => row.id === grown.decision.id)
+  assert.deepEqual(audit.classes[0].facts, { kind: 'reminder_due', measure: 3 })
   await pay(adding, '100', 'private-concurrent-settlement')
   await agent.adopt(autonomousPolicy())
 }
 
 function withheld(answer) {
+  for (const item of answer.decision?.classes ?? []) assert.deepEqual(item.facts, {})
+  assert.equal(answer.result?._meta?.['com.runeditrun/receipt'], undefined)
   assert.equal(answer.result?.structuredContent, undefined)
   assert.doesNotMatch(JSON.stringify(answer.body), /"invoices?"|"customer"|"balanceCents"|"promisedThrough"|"nextCursor"|private|@example/i)
 }
@@ -254,10 +257,12 @@ function refused(answer, code) {
   withheld(answer)
 }
 
-async function hold(call, args, measure) {
+async function hold(agent, call, args, measure) {
   const pending = await call(args)
   assert.equal(pending.result.resultType, 'input_required')
-  assert.deepEqual(pending.decision.classes[0].facts, { kind: 'reminder_due', measure })
+  const { approval } = await agent.personJson('/agents/api/approvals/' + pending.result._meta['com.runeditrun/approval'].id)
+  assert.equal(approval.decision_id, pending.decision.id)
+  assert.deepEqual(approval.classes, [{ class: 'sensitive', facts: { kind: 'reminder_due', measure } }])
   withheld(pending)
   return pending
 }
@@ -343,12 +348,12 @@ async function checkPolicy({ h, agent, call, args, resume, snapshot, due, consen
   const pending = await call(args)
   assert.equal(pending.result.resultType, 'input_required')
   await agent.adopt(autonomousPolicy(), { revoked: { agents: [], consents: [consent] } })
-  assert.equal((await agent.decideApproval(pending)).body.code, 'approval_expired')
+  assert.equal((await agent.decideApproval(pending)).body.approval.code, 'approval_authority_lost')
   const checkStore = async () => {
     assert.equal((await agent.mcp('tools/list', {}, due)).status, 401)
     const handle = pending.result._meta['com.runeditrun/approval']
     const { approval } = await agent.personJson('/agents/api/approvals/' + handle.id)
-    assert.equal(approval.state, 'expired')
+    assert.equal(approval.state, 'refused')
     assert.deepEqual(await delivery(recorded.id, 1), { available: true, status: 'not_attempted', followUp: 'none' })
     assert.deepEqual(await snapshot(), before)
   }

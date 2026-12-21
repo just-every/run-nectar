@@ -73,6 +73,58 @@ Some migrations rewrite data. A newer checkout can return
 changes. Keep the pre-upgrade source
 and archive together. Restore on the matching old source, then run the upgrade
 on that populated copy. Compare exports only within the same schema version.
-To roll back a migrated installation, use a fresh checkout of the recorded old
-company commit and the pre-upgrade backup. Writes after the backup need to be
-reconciled before switching back.
+For migrations 0181 and 0182, follow the code rollback below. For other
+migrations that require restoring a backup, use a fresh checkout of the
+recorded old company commit and the pre-upgrade backup. Reconcile later
+writes before switching back.
+
+## Agent approvals across migrations 0181 and 0182
+
+These migrations prepare the store for a coordinated door and verifier
+upgrade. The door shipped with Nectar 0.1.24 still exposes report counts on some
+unapproved calls. Applying SQL alone does not change its responses or make
+it a safe writer for the new authority model.
+
+1. Before upgrading or rolling back, isolate affected reads, direct calls,
+   queued deliveries, retries and event routes outside the Worker. Verify
+   isolation even under Stop. Resolve holds individually through authorized
+   controls, retire affected consents, withdraw links and verify denial.
+   Close policy delivery and human decisions. Pause jobs, intake, billing and
+   transfers. Drain old writers and outstanding executions. Freeze changes
+   and back up the Worker, bindings, D1 bookmark and objects privately.
+   Reconcile the installed exclusion lists with the issuer.
+2. On the copy, inspect `PRAGMA table_info(agent_door_reviews)`. With Nectar
+   through 0180 the last column is `marked_at`. Apply 0181 once to append
+   `version`, then 0182 once to install withdrawal on the existing token,
+   policy and Business Stop writes. Discard old review snapshots. Existing
+   marks start at version zero.
+3. Keep `approval_unbound` refusals closed. Reconcile any `uncertain`
+   execution against native records and audit. Never supply a replacement
+   grant, reset a claim or replay a request to recover its outcome. Keep
+   successful reads subject to the original authority and deadline.
+4. Switch all writers together with rer 0.2.262 and its installed verifier. Compare the
+   private approvals, marks, audit, usage, denials and native books. Check
+   that a stopped installation stays stopped. Signed policy Resume cannot
+   undo a withdrawal. Nectar's signed detachment has no Resume route.
+
+For a local synthetic rehearsal, set `PREVIOUS_SERVER` to the absolute
+path of the saved 0.1.24 `dist/server` outside the checkout. Run these checks
+from the refreshed seed after installing the matching verifier. The sponsor probe covers a reminder request. Only trial reports support
+an individual staff decision.
+
+```sh
+pnpm run build:app
+pnpm run typecheck
+node node_modules/@runeditrun/rer/cli/agent-door.mjs "$PWD"
+node tests/nectar/sanity.mjs --clause door-sponsor sponsorApprovalFlow
+node tests/nectar/door-upgrade.mjs "$PREVIOUS_SERVER"
+```
+
+For a code rollback, repeat step 1. Restore signed 0.1.24 and its bindings,
+frozen dependencies and rer 0.2.243 together. Keep the migrated database,
+authority history, keys, decisions, audit, usage, receipts, reporting epoch,
+migration history, newer withdrawals, closed claims, erasures and completed
+effects. Do not replace it with the earlier snapshot. Keep the outer isolation in place. Leave Business traffic,
+policy delivery, decisions and retries closed on an older Worker until
+equivalent enforcement is restored. An older writer can ignore withdrawals
+or mark reviews without advancing their versions.

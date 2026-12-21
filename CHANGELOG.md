@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.25 — 2026-12-21
+
+Pending and refused agent reads now withhold class facts and receipts. Check the signed-in approval or audit for evidence. A successful retry returns the original receipt while rechecking the report. A fresh token cannot extend the original approval deadline or restore withdrawn authority.
+
+For trial outcomes, explicitly select role:owner or, with a supported staff issuer, the linked finance sponsor alone. Only the designated person can decide. A sponsor with the five reads but no approval permission gets trial_approver_unavailable under sponsor-only policy. Hosted staff issuance remains unavailable. No new grants or billing rights.
+
+Before upgrade or undo, isolate affected reads, direct calls, queued deliveries, retries and event routes outside the Worker, even under Stop. Resolve holds individually, revoke affected consents, withdraw staff links and verify denial. Pause jobs, billing, intake and transfers. Drain writers, freeze changes and back up the Worker, bindings, D1 and objects. On signed v0.1.24 through 0180, apply 0181_agent_review_version.sql then 0182_agent_saved_authority.sql once. Switch the whole Worker and rer 0.2.262 together. Reconcile uncertain executions with native records and audit. Never backfill authority or replay.
+
+For undo, repeat isolation and shutdown. Restore signed v0.1.24 with its bindings and rer 0.2.243 on the same migrated stores. Preserve data, migration history, authority history, decisions, revocations, keys, erasures, audit, usage and receipts. Honor Stop. Keep affected routes, decisions, policy delivery and old writers closed until the fixed pair is verified. The old Worker can disclose counts and ignore withdrawals.
+
 ## 0.1.24 — 2026-12-20
 
 Use `nectar.trials.outcomes` to compare trials due on local dates with recorded conversions and subscriptions that received a payment application. Count each subscription once at its extended trial end. Check coverage and uncertainty before quoting figures. Even a partial application counts and a later return leaves the gross count intact. The report distinguishes retries, verified refunds and reversals. It cannot establish settlement or retained cash.

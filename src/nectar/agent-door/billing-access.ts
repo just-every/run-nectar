@@ -26,7 +26,7 @@ export const recoveryScopes = ['read.reminder_recovery', 'read.reminder_delivery
 
 // Keep the operator ID for native attribution. The extra assignment ID travels
 // with the admitted person into the door's saved approval.
-type Sponsor = Person & { billingLink?: string }
+export type Sponsor = Person & { billingLink?: string }
 
 export async function billingSponsor(env: Bindings, native: PeopleAdapter, key: { sub: string } | { id: string }) {
   const subject = 'sub' in key ? key.sub : undefined
@@ -87,6 +87,9 @@ export async function requireBillingRead(env: Bindings, ctx: ToolContext, scope:
   const held = await sponsorCapabilities(env, ctx.person)
   if (!ctx.scopes.includes(scope) || !held || !permitsBillingRead(held, scope, ctx.scopes)) throw new ToolRefusal('forbidden', 'The sponsor lacks the current permissions for this billing read.')
   if (ctx.approvers.length) {
+    if (scope === 'read.trial_outcomes' && ctx.approvers.some(approver => approver.id === ctx.person.id) && !held.has('approve')) {
+      throw new ToolRefusal('sponsor_unavailable', 'The sponsor no longer has approval authority.')
+    }
     // Approval execution re-resolves by native ID. A new assignment to that
     // operator must never inherit an earlier hold or its replay permission.
     const person: Sponsor = ctx.person

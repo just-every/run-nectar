@@ -173,8 +173,8 @@ export async function reminderDeliveryFlow(h, owner) {
     const retired = grant
     const revoked = { agents: [], consents: [consent] }
     await agent.adopt(autonomousPolicy(), { revoked })
-    const expired = await agent.decideApproval(pending)
-    assert.deepEqual([expired.status, expired.body.code], [409, 'approval_expired'])
+    const closed = await agent.decideApproval(pending)
+    assert.deepEqual([closed.status, closed.body.approval.state, closed.body.approval.code], [200, 'refused', 'approval_authority_lost'])
     assert.equal((await call()).status, 401)
     assert.equal((await call(args, resume)).status, 401)
     const checkRetired = async () => {
@@ -182,7 +182,7 @@ export async function reminderDeliveryFlow(h, owner) {
       const row = await h.database.prepare('SELECT envelope FROM agent_door_state').first()
       assert.deepEqual(JSON.parse(row.envelope).revoked, revoked)
       const approval = await agent.personJson('/agents/api/approvals/' + pending.result._meta['com.runeditrun/approval'].id)
-      assert.equal(approval.approval.state, 'expired')
+      assert.equal(approval.approval.state, 'refused')
     }
     await h.restart(undefined, base)
     await checkRetired()

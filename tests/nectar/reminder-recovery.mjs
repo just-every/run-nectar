@@ -148,7 +148,7 @@ export async function reminderRecoveryFlow(h, owner) {
   const narrower = { ...resume, token: await accessToken(agent, { scope: scope + ' ' + delivery, consent }) }
   assert.equal((await call(window, narrower)).status, 403)
   const other = { ...resume, token: await accessToken(agent, { scope: joined, consent: randomUUID() }) }
-  assert.equal(errorCode(await call(window, other)), 'sponsor_unavailable')
+  assert.equal(errorCode(await call(window, other)), 'approval_authority_lost')
   assert.deepEqual(await state(), before)
   await rows.evidence()
   assert.equal((await read(window, resume)).totals.laterAppliedCents, 5000)
@@ -182,11 +182,12 @@ async function controls({ h, api, agent, call, read, state, consent, grant, rows
     [['application', 27200, 0], ['processor', 0, 2900]])
 
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'block', class: 'sensitive', do: 'blocked' }] })
-  assert.equal(errorCode(await call(window, resume)), 'policy_blocked')
+  assert.equal(errorCode(await call(window, resume)), 'approval_authority_lost')
+  assert.equal(errorCode(await call()), 'policy_blocked')
   await agent.adopt(autonomousPolicy(), { paused: true })
   assert.equal(errorCode(await call(window, resume)), 'agents_paused')
   await agent.adopt(heldPolicy())
-  assert.equal(errorCode(await call(window, resume)), 'approval_required', 'a new policy revision needs its own decision')
+  assert.equal(errorCode(await call(window, resume)), 'approval_authority_lost', 'Resume cannot restore authority')
   const current = await call()
   assert.equal((await agent.decideApproval(current)).body.approval.state, 'executed')
   const approved = { requestState: current.result.requestState }
@@ -206,12 +207,12 @@ async function controls({ h, api, agent, call, read, state, consent, grant, rows
 
   const revoked = { agents: [], consents: [consent] }
   await agent.adopt(autonomousPolicy(), { revoked })
-  assert.equal((await agent.decideApproval(pending)).body.code, 'approval_expired')
+  assert.equal((await agent.decideApproval(pending)).body.approval.code, 'approval_authority_lost')
   const retained = await state()
   const checkRevoked = async () => {
     assert.equal((await agent.mcp('tools/list', {}, grant)).status, 401)
     const handle = pending.result._meta['com.runeditrun/approval']
-    assert.equal((await agent.personJson('/agents/api/approvals/' + handle.id)).approval.state, 'expired')
+    assert.equal((await agent.personJson('/agents/api/approvals/' + handle.id)).approval.state, 'refused')
     assert.deepEqual(await state(), retained)
   }
   const fresh = { token: await accessToken(agent, { scope: joined, consent: randomUUID() }) }
@@ -221,7 +222,7 @@ async function controls({ h, api, agent, call, read, state, consent, grant, rows
     assert.ok(!(await list(fresh)).some(t => t.name === name))
     assert.equal(errorCode(await call(window, fresh)), 'tool_not_found')
     await h.restart(undefined, 'dist/server')
-    console.log('Base had no recovery tool. Rollback retained native evidence, erasure, expired approval and revoked consent.')
+    console.log('Base had no recovery tool. Rollback retained native evidence, erasure, withdrawn approval and revoked consent.')
   } else await h.restart()
   await checkRevoked()
   assert.equal((await call()).status, 401)

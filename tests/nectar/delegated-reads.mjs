@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { accessToken, autonomousPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { accessToken, autonomousPolicy, heldPolicy, policyEnvelope, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { auditRows } from '../../src/modules/agent-door/conformance/audit-rows.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { heldRead, holdPolicy, providerRestriction } from './billing-link-lifetime.mjs'
@@ -240,6 +240,23 @@ export async function delegatedReadsFlow(h, owner) {
   }
   const families = [...records, 'read.subscriptions', 'read.payments', 'read.reports']
   const limited = await grant(ledger, 'read.trial_outcomes')
+  await api('role.update', { role: custom.id, revision: revision++, capabilities: families })
+  await agent.adopt(heldPolicy())
+  for (const reader of [limited, await grant(accountant, 'read.trial_outcomes')]) {
+    const unavailable = await call(reader, trials)
+    assert.equal(errorCode(unavailable), 'trial_approver_unavailable')
+    assert.equal(unavailable.result.requestState, undefined)
+  }
+  const authorized = await grant(finance, 'read.trial_outcomes')
+  const trialHold = await call(authorized, trials)
+  assert.equal(trialHold.result.resultType, 'input_required')
+  const path = '/agents/api/approvals/' + trialHold.result._meta['com.runeditrun/approval'].id
+  assert.equal((await h.raw(path, { cookie: owner })).status, 403)
+  const { approval: { revision: policyRevision, summary_sha256 } } = await (await h.raw(path, { cookie: finance.cookie })).json()
+  const decision = await h.raw(path + '/approve', { cookie: finance.cookie, body: { revision: policyRevision, summary_sha256 } })
+  assert.equal((await decision.json()).approval.state, 'executed')
+  assert.deepEqual((await call(authorized, trials, { requestState: trialHold.result.requestState })).result.structuredContent, expected[trials])
+  await agent.adopt(autonomousPolicy())
   for (const missing of families) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities: families })
     await check(limited, [trials])
@@ -280,9 +297,13 @@ export async function delegatedReadsFlow(h, owner) {
 
   const business = agent.business
   agent.business = 'different-business'
-  await agent.adopt(autonomousPolicy())
-  assert.equal((await call(await grant(accountant, 'read.revenue_month'), revenue)).status, 403)
-  assert.equal((await agent.tool(summary, args[summary])).status, 403)
+  const foreign = await policyEnvelope(agent, autonomousPolicy())
+  const conflict = await h.raw('/api/rer/agent-policy', { body: { policy: foreign.policy } })
+  assert.equal(conflict.status, 409)
+  assert.equal((await conflict.json()).code, 'policy_stale')
+  assert.equal((await agent.personJson('/agents/api/policy/head')).head.seq, agent.seq)
+  assert.equal((await call(await grant(accountant, 'read.revenue_month'), revenue)).status, 401)
+  assert.equal((await agent.tool(summary, args[summary])).status, 401)
   agent.business = business
   await agent.adopt(autonomousPolicy())
   for (const key of ['RER_OWNER_CLAIM_INSTALLATION_ID', 'RER_OWNER_CLAIM_ISSUER']) {
@@ -329,8 +350,8 @@ export async function delegatedReadsFlow(h, owner) {
   await agent.adopt(holdPolicy)
   const revoked = await call(single, revenue)
   await agent.adopt(policy, { revoked: { agents: [], consents: [accountant.claims.consent] } })
-  const expired = await agent.decideApproval(revoked)
-  assert.deepEqual([expired.status, expired.body.code], [409, 'approval_expired'])
+  const closed = await agent.decideApproval(revoked)
+  assert.deepEqual([closed.status, closed.body.approval.state, closed.body.approval.code], [200, 'refused', 'approval_authority_lost'])
   assert.equal((await call(single, revenue, { requestState: revoked.result.requestState })).status, 401)
   assert.equal((await call(single, revenue)).status, 401)
   assert.deepEqual(await ownerRead(revenue), expected[revenue])
@@ -366,7 +387,7 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await call(finance, trials)).status, 401)
   assert.equal((await call(finance, delivery)).status, 401)
   assert.equal((await call(finance, revenue)).status, 401)
-  await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true })
+  await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true, revoked: { agents: [], consents: [accountant.claims.consent] } })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
   console.log('Native owner binding, all eleven scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
 }

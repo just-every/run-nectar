@@ -38,9 +38,10 @@ async function traverse(h, owner, limit, sizes) {
   const blocked = answer => {
     assert.equal(errorCode(answer), 'policy_blocked')
     assert.equal(answer.result.structuredContent, undefined)
+    assert.equal(answer.result._meta['com.runeditrun/receipt'], undefined)
     assert.ok(expected.every(id => !JSON.stringify(answer.body).includes(id)))
     assert.deepEqual(answer.decision.classes, [
-      { class: 'sensitive', facts: { kind: 'reminder_due', measure: 1 }, do: 'blocked', rule: 'stop' },
+      { class: 'sensitive', facts: {}, do: 'blocked', rule: 'stop' },
     ])
     decisions.set(answer.decision.id, { used: 5, size: 1, code: 'policy_blocked' })
   }

@@ -10,6 +10,8 @@ const resume = held => ({ requestState: held.result.requestState })
 const refused = (answer, code) => {
   assert.equal(errorCode(answer), code)
   assert.equal(answer.result?.structuredContent, undefined)
+  assert.equal(answer.result?._meta?.['com.runeditrun/receipt'], undefined)
+  for (const item of answer.decision?.classes ?? []) assert.deepEqual(item.facts, {})
 }
 
 async function usage(h) {
@@ -57,14 +59,15 @@ async function policy(h, { agent, call, args, read, scope }, march) {
   await h.restart()
   assert.deepEqual(await read(args.period, resume(approved)), march)
   refused(await call({ period: '2026-02' }, resume(approved)), 'invalid_arguments')
-  refused(await call(args, { ...resume(approved), token: await accessToken(agent, { scope, consent: randomUUID() }) }), 'sponsor_unavailable')
+  refused(await call(args, { ...resume(approved), token: await accessToken(agent, { scope, consent: randomUUID() }) }), 'approval_authority_lost')
   assert.deepEqual(await usage(h), charged)
   await agent.adopt(autonomousPolicy(), { paused: true })
   refused(await call(args, resume(approved)), 'agents_paused')
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'deny', class: '*', do: 'blocked' }] })
-  refused(await call(args, resume(approved)), 'policy_blocked')
+  refused(await call(), 'policy_blocked')
+  refused(await call(args, resume(approved)), 'approval_authority_lost')
   await agent.adopt(heldPolicy())
-  refused(await call(args, resume(approved)), 'approval_required')
+  refused(await call(args, resume(approved)), 'approval_authority_lost')
   assert.deepEqual(await usage(h), charged)
 }
 
@@ -105,14 +108,14 @@ export async function retentionControls(h, lab, a, march, reconcile) {
 async function withdraw(h, { agent, args, api, call, grant, list, consent, scope, state, base, read }, current, pending, reduced) {
   const revoked = { agents: [], consents: [consent] }
   await agent.adopt(autonomousPolicy(), { revoked })
-  assert.equal((await agent.decideApproval(pending)).body.code, 'approval_expired')
+  assert.equal((await agent.decideApproval(pending)).body.approval.code, 'approval_authority_lost')
   const retained = await state(), reservations = await usage(h)
   const fresh = { token: await accessToken(agent, { scope, consent: randomUUID() }) }
   const revokedRevenue = { token: await accessToken(agent, { scope: 'read.revenue_month', consent }) }
   const check = async () => {
     assert.equal((await agent.mcp('tools/list', {}, grant)).status, 401)
     assert.equal((await agent.tool('nectar.revenue.month', args, revokedRevenue)).status, 401)
-    assert.equal((await agent.personJson(approvalPath(pending))).approval.state, 'expired')
+    assert.equal((await agent.personJson(approvalPath(pending))).approval.state, 'refused')
     assert.equal((await agent.personJson(approvalPath(current))).approval.state, 'executed')
     assert.deepEqual(await usage(h), reservations)
     assert.deepEqual(await state(), retained)
