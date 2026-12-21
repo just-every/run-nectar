@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.30 — 2026-12-21
+
+Nectar now checks for a gap between the first revenue close and a later invoice or credit. The issue could have occupied the close’s current position and the close could have occupied the gap. When that uncertainty changes a month or its opening balance, Nectar withholds the affected reports, journals, both CSVs and signed monthly reads, including retrieval after approval. It also blocks the next close. Independent months and supported late adjustments remain available.
+
+A complete reorder or a lost tail can leave no visible gap. Genuine late activity can also be withheld. Keep imports paused. Hold affected figures, openings, comparisons, cached results, exports, forecasts, posting and close until Finance independently reconciles the full sequence, source records, packets, openings, journals and ledger.
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0182. This update needs no migration or new permission. Even under Stop, isolate calls, decisions, events, retries, queues and jobs outside the Worker. Pause intake, billing and transfers. Reconcile uncertain effects against requests, receipts, audit, packets and ledger. Resolve each native hold separately. Retire each affected grant while linked, including separate owner grants. Confirm receiver enforcement, revoke affected consents, withdraw links and verify denial. Close remaining policy and decision delivery. Drain, freeze writers and back up the Worker, bindings, D1 and objects.
+
+For isolated rollback, restore only signed v0.1.29 with its original bindings on the same stores. Preserve migrations, ledger, packets, issue evidence, grants, holds, decisions, keys, receipts, usage, erasures, audit and revocations. Never rewind, backfill, reissue or replay. Version 0.1.29 can silently move a March credit into May. Keep affected paths shut until corrected code returns and Finance completes independent reconciliation.
+
 ## 0.1.29 — 2026-12-21
 
 Nectar checks whether missing audit entries could have held both an invoice and its credit, or the first revenue close itself. When the order could change a figure, Finance reports, journals, both CSVs and signed monthly reads withhold it. This includes a single month requested again after approval. Nectar also blocks the next close. Independent months and supported late adjustments remain readable.
