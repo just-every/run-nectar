@@ -167,6 +167,17 @@
         "RPT-001",
         "NEC-11"
       ]
+    },
+    {
+      "name": "nectar.checkout.assent",
+      "scope": "read.checkout_assent",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "PAY-006"
+      ]
     }
   ],
   "notTools": [
@@ -409,6 +420,22 @@
           "class": "sensitive",
           "facts": {
             "kind": "trial_outcomes",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "checkout-assent",
+      "tool": "nectar.checkout.assent",
+      "args": {
+        "customer": "00000000-0000-4000-8000-000000000001"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "checkout_assent",
             "measure": 1
           }
         }

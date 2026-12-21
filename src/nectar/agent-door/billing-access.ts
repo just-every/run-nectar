@@ -15,6 +15,7 @@ const families = {
   'read.refund_status': ['invoices', 'payments'],
   'read.collection_detail': ['reports', 'payments', 'invoices'],
   'read.revenue_month': ['reports'],
+  'read.checkout_assent': ['customers', 'catalog', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.trial_outcomes': ['customers', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.retention_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
@@ -77,6 +78,8 @@ export async function sponsorCapabilities(env: Bindings, person: Sponsor, subjec
 export function permitsBillingRead(held: Set<Capability>, scope: string, scopes: readonly string[]) {
   if (!Object.hasOwn(families, scope)) return false
   if (scope === recoveryScopes[0] && !recoveryScopes.every(required => scopes.includes(required))) return false
+  // Native payment-link review also requires approval authority. Full read alone is insufficient.
+  if (scope === 'read.checkout_assent' && !held.has('approve')) return false
   if (held.has('read')) return true
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false

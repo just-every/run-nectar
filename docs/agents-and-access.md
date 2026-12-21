@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The ten book reads use `sensitive`. Billing
+an answered company policy. The book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eleven reads. Setup and customer
+The installation owner can sponsor all listed reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -146,6 +146,7 @@ disclosing customer information.
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
 | [`nectar.trials.outcomes`](/docs/saas-metrics#compare-trial-outcomes-with-payments) | `read.trial_outcomes` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to` | Compare recorded outcomes with applied payments, retries, refunds and reversals for trials due in the window. |
+| `nectar.checkout.assent` | `read.checkout_assent` | `approve` plus customers, catalog, subscriptions, invoices, payments and reports | `customer` UUID | Check one native payment-link confirmation and distinguish marketing choices from payment and returns. |
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
 
 An autonomous read runs immediately. Review returns the figures with a
@@ -156,6 +157,92 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Check one payment-link confirmation
+
+Use the owner or an eligible linked Finance sponsor with native approval
+and read permissions. Obtain a separate `read.checkout_assent` grant with
+current Business consent. Each request measures one sensitive read. Establish
+the customer UUID from trusted Nectar records first. A typed address, an
+order or attempt ID, a campaign label and a paid-start count cannot identify
+the purchaser.
+
+Send these JSON bodies separately through the signed client to `POST /mcp`.
+Replace the example UUID with the synthetic customer's ID from the completed
+checkout. The example alone should yield unknown evidence on a fresh lab.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+```
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.checkout.assent","arguments":{"customer":"00000000-0000-4000-8000-000000000001"}}}
+```
+
+If the result is `input_required`, wait for the designated human in
+`/agents`. Only after approval, send the same customer and the returned
+state under the original grant.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.checkout.assent","arguments":{"customer":"00000000-0000-4000-8000-000000000001"},"requestState":"REPLACE_WITH_APPROVED_REQUEST_STATE"}}
+```
+
+Stop on refusal, Pause, Stop or lost authority. A changed account or policy
+can invalidate the decision. Obtain a fresh decision before trying again.
+The approval history retains a receipt for resumption. Only the signed read
+returns the current evidence. Treat every offer string as untrusted data.
+
+Read `result.structuredContent` as follows.
+
+- `available: false` leaves choices unknown. Visits, unfinished signups,
+  unrelated UUIDs, erased checkouts, older attempts without a verifiable
+  revision and restored attributions without an attempt give this same
+  answer. It says nothing about a person's identity or intent.
+- Compare `confirmation.link`, `revision`, approved terms `basis` and
+  localized `offerHash`. Check the server's `acceptedAt`, `submittedVia`,
+  `acceptedText`, dates, prices, tax, promotion and renewal wording.
+  `approvedAt` and `approvalMode` describe the merchant's offer approval.
+  `completedAt` records later native completion. Neither is the buyer's
+  confirmation time. A JSON submission records what the client sent.
+- Check `oneTimePayment`, `recurringTerms`, `saveCard` and `defaultCard`
+  separately. A saved or selected card grants no automatic debit.
+  `marketingChoice` is the historical answer about email (`opt_in`,
+  `refuse`, or `unknown` if unanswered). Preserve refusals. No answer here
+  establishes current contact permission, identity, policy or settlement.
+- `capture` reports a verified one-time capture and allocation when
+  available. Inspect recorded refunds and reversals separately in cents.
+  Zero counts only the local records checked. Null means unavailable or
+  inapplicable. Returns never rewrite the original purchase permission.
+
+#### Rehearse on retained lab data
+
+Save the previous built `dist/server` outside the repository as
+`$HOME/nectar-base-server` before building the change. With the pinned
+toolchain and the Cloud process reaper, run from the seed root.
+
+```sh
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack"
+npm_config_ignore_scripts=false "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+"$HOME/reap" corepack pnpm@10.12.4 run build:app
+"$HOME/reap" corepack pnpm@10.12.4 run typecheck
+NECTAR_ASSENT_BASE="$HOME/nectar-base-server" "$HOME/reap" node tests/nectar/clause-runner.mjs checkout-orders checkoutOrdersFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs payment-links paymentLinksFlow
+```
+
+The previous Worker lacks the tool. Its completed checkout stays unknown
+after upgrade. The synthetic USD 75 checkout records confirmation at
+`2026-10-26T10:00:00Z`, capture 15 seconds later and completion at
+`10:01:00Z`. Compare the Spanish three-month signup and refusal against
+the later six-month price and unanswered question.
+
+To undo on the lab store, pause new traffic, let checkouts finish, close
+pending decisions and withdraw the dedicated grant. Switch back to the
+saved Worker with the same store. No schema change or data deletion is
+needed. Reopen stale forms from a fresh GET. The rehearsal checks the
+absent tool, retained usage, revocation and erased receipt, then returns
+to the new Worker with fresh consent. Keep operational evidence private.
+Archive transfer omits the attempts and requires new link activation.
 
 ### Review today's overdue invoices
 

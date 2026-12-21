@@ -25,7 +25,7 @@ export function harnessOptions() {
 }
 
 // Pair this disposable installation through the ordinary signed Business doors.
-export async function pairedAgent(h, owner) {
+export async function pairedAgent(h, owner, { subject = randomUUID(), settingsRevision = 1, seq = 0, revision = 0 } = {}) {
   const issuer = 'https://business.example.test', installationId = randomUUID(), kid = randomUUID()
   const { privateKey, publicKey } = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
   const { kty, crv, x, y } = await crypto.subtle.exportKey('jwk', publicKey)
@@ -33,15 +33,15 @@ export async function pairedAgent(h, owner) {
     RER_OWNER_CLAIM_ISSUER: issuer, RER_OWNER_CLAIM_INSTALLATION_ID: installationId,
     RER_OWNER_CLAIM_PUBLIC_KEYS: JSON.stringify({ [kid]: { kty, crv, x, y, kid, alg: 'ES256', use: 'sig' } }),
   })
-  const person = { email: h.vars.OWNER_EMAIL, sub: randomUUID(), cookie: owner }
+  const person = { email: h.vars.OWNER_EMAIL, sub: subject, cookie: owner }
   const business = 'synthetic', iat = seconds()
   const settings = await signJws(privateKey, kid, 'rer-business-settings+jwt', {
     v: 1, iss: issuer, aud: h.origin, sub: installationId, business, email: person.email, owner_id: person.sub,
-    jti: randomUUID(), iat, exp: iat + 300, rev: 1, values: {}, logo: null, team: null,
+    jti: randomUUID(), iat, exp: iat + 300, rev: settingsRevision, values: {}, logo: null, team: null,
   })
   assert.equal((await h.raw('/api/rer/business-settings', { body: { settings } })).status, 200)
   const agent = createProtocol({ fetch, origin: h.origin, surface, signer: { issuer, installationId, kid, privateKey },
-    person, business, consent: randomUUID(), points: [], agentId: randomUUID(), seq: 0, revision: 0 })
+    person, business, consent: randomUUID(), points: [], agentId: randomUUID(), seq, revision })
   await agent.adopt(autonomousPolicy())
   agent.resourceScopes = (await (await h.raw('/.well-known/oauth-protected-resource/mcp')).json()).scopes_supported
   return agent

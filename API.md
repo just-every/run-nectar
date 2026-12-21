@@ -1021,6 +1021,30 @@ in provider setup mode; a one-time payment link uses the existing test-payment
 flow. Portal issuance requires the existing fresh owner session and approved
 host, and returns a short-lived private capability that must not be logged.
 
+### Payment-link confirmation
+
+`GET /pay-links/LINK?language=es-US` with `Accept: application/json`
+returns the approved `terms`, localized `disclosure`, `offerHash` and a
+private `attemptToken`. Present the returned wording, items, tax, dates,
+totals and choices together before asking for confirmation. The hash binds
+the link revision, approved basis and disclosure. A stale form needs a
+fresh GET and a new decision.
+
+Send the matching `language`, `offer_hash`, `attempt_token`, checkout
+details and `confirm: true` to `POST /pay-links/LINK/start` at the Nectar
+origin. Use `make_default: true` only for a separate subscription default
+selection. Offer the optional email marketing question with no answer
+selected. Send `marketing: "opt_in"` or `marketing: "refuse"` only for an
+explicit choice. Omit the field or send an empty string for unknown. A
+query parameter, a checkout handoff, an email address or payment success
+cannot supply this answer. Keep the original choices on retries. The
+private return and finish step cannot revise them.
+
+The signed `nectar.checkout.assent` read requires separate Business
+authority. See [Check one payment-link confirmation](docs/agents-and-access.md#check-one-payment-link-confirmation).
+It reports only a completed native association. This flow creates no
+marketing contact, subscription to email, or permission to act.
+
 ### One-time checkout attribution
 
 Use a trusted signup receiver on the checkout origin, for example behind a

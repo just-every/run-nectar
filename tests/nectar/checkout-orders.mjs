@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { checkoutAssent } from './checkout-assent.mjs'
+import { manager } from './checkout-assent-access.mjs'
 import { totp } from './mfa.mjs'
 import { paymentLinksEdge } from './payment-links.mjs'
 import { deliverProcessorEvent, webhookSecret } from './processor-events.mjs'
@@ -97,6 +99,15 @@ export async function checkoutOrdersFlow(h, owner) {
   await h.api(path(first, { id: orderId }), server, undefined, 404)
   await h.api(path({ id: orderId }), server, undefined, 404)
   const order = await read(first)
+  const signed = await manager(h, owner)
+  const evidence = await signed.read(receipt.customer)
+  // Receiver handoff consent and an editable campaign are not marketing answers.
+  assert.deepEqual([evidence.marketingChoice, evidence.identityProof, evidence.settlement], ['unknown', 'unknown', 'unknown'])
+  assert.deepEqual(evidence.capture, { capturedAt: captured, allocatedAt: applied, amountCents: 7500,
+    recordedRefundCents: 0, recordedReversalCents: 0 })
+  const checkRefund = async recordedRefundCents => {
+    assert.deepEqual(await signed.read(receipt.customer), { ...evidence, capture: { ...evidence.capture, recordedRefundCents } })
+  }
   assert.match(order.paidStart.eventId, /^[A-Za-z0-9_-]{1,128}$/)
   assert.deepEqual(order, { orderId, amountMinor: 7500, currency: 'USD', purchasedAt: captured, refundedMinor: 0,
     paidStart: { eventId: order.paidStart.eventId, occurredAt: applied }, attribution: ids })
@@ -110,7 +121,7 @@ export async function checkoutOrdersFlow(h, owner) {
   const second = await claim(await payload('second'), {})
   const otherCharge = complete(second)
   assert.equal((await h.raw(second.returnPath, { cookie: first.cookie })).status, 401)
-  await finish(second)
+  const secondReceipt = await finish(second)
   const other = await read(second)
   assert.equal(other.attribution, null)
   assert.notEqual(other.paidStart.eventId, order.paidStart.eventId)
@@ -139,18 +150,21 @@ export async function checkoutOrdersFlow(h, owner) {
   const twenty = refund(charge, 'partial', 2000, 'pending')
   await deliver('pending', twenty)
   await deliver('failed', refund(charge, 'declined', 1000, 'failed'))
+  await checkRefund(0)
   assert.deepEqual(await read(first), order)
   twenty.status = 'succeeded'
   const debit = twenty.balance_transaction
   twenty.balance_transaction = null
   await deliver('incomplete', twenty)
   await read(first, 409)
+  await checkRefund(null)
   twenty.balance_transaction = debit
   await deliver('twenty', twenty)
   assert.deepEqual(await read(first), { ...order, refundedMinor: 2000 })
   await h.restart('2026-10-22T07:02:00.000Z')
   assert.equal((await deliver('twenty', twenty)).replayed, true)
   await deliver('twenty_again', twenty)
+  await checkRefund(2000)
   assert.deepEqual(await read(first), { ...order, refundedMinor: 2000 })
   const ten = refund(charge, 'another', 1000)
   // A reconciled payout can prove the same debit before its refund event.
@@ -183,6 +197,7 @@ export async function checkoutOrdersFlow(h, owner) {
   await api('payment.allocate', { invoice, payment, amount: '20' })
   assert.deepEqual(await read(first), { ...order, refundedMinor: 3000 })
 
+  await checkRefund(3000)
   const product = (await api('product.create', { code: 'trial', name: 'Trial' })).id
   const price = (await api('price.create', { product, kind: 'flat', unit_amount: '75' })).id
   const trial = await api('payment_link.create', { name: 'Trial', price: [price], trial_days: 7, months: 1,
@@ -211,6 +226,8 @@ export async function checkoutOrdersFlow(h, owner) {
   assert.deepEqual(await read(first), { ...order, refundedMinor: 3000 })
   await deliver('excess', refund(otherCharge, 'excess', 7500))
   await read(second, 409)
+  assert.equal((await signed.read(secondReceipt.customer)).capture.recordedRefundCents, null)
+  await checkRefund(3000)
 
   const privacy = await api('erasure.request', { customer: receipt.customer })
   const mail = h.mails.findLast(value => [value.to].flat().includes(body.billing_email))
@@ -228,4 +245,5 @@ export async function checkoutOrdersFlow(h, owner) {
   await api('mfa.verify', { code: totp(factor.secret, Date.parse(h.vars.NECTAR_LOCAL_TIME)) })
   await api('credential.revoke', { key: receiver.id })
   await read(third, 401)
+  await checkoutAssent(h, owner, edge, signed, factor)
 }

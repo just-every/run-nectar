@@ -152,7 +152,15 @@ export async function delegatedReadsFlow(h, owner) {
   if (process.env.NECTAR_DELEGATION_BASE) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
-  await check(finance, tools)
+  const assent = 'nectar.checkout.assent'
+  await check(finance, [...tools, assent])
+  for (const who of [finance, accountant, collections, sales, ledger]) {
+    const result = await agent.tool(assent, { customer }, { token: who.token })
+    if (who === finance) {
+      assert.equal(result.result.structuredContent.available, false, 'ordinary account has no checkout proof')
+      assert.equal(result.result.structuredContent.marketingChoice, 'unknown')
+    } else assert.deepEqual([result.status, errorCode(result), result.result], [403, 'insufficient_scope', undefined])
+  }
   await check(collections, [due, plan, delivery, refunds])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
@@ -199,7 +207,19 @@ export async function delegatedReadsFlow(h, owner) {
 
   // The same signed grant loses authority on both a pending and a completed read.
   await agent.adopt(holdPolicy)
+  const checkoutGrant = await grant(finance, 'read.checkout_assent')
+  const checkoutRead = options => agent.tool(assent, { customer }, { ...checkoutGrant, ...options })
+  const priorCheckout = await checkoutRead(), waitingCheckout = await checkoutRead()
+  assert.equal((await agent.decideApproval(priorCheckout)).body.approval.state, 'executed')
+  const replayCheckout = () => checkoutRead({ requestState: priorCheckout.result.requestState })
+  assert.equal((await replayCheckout()).result.structuredContent.available, false)
   await heldRead(h, agent, call, grant, finance, admin, expected[revenue])
+  // Re-linking the same operator cannot transfer approval or replay rights.
+  const reassigned = await replayCheckout()
+  assert.equal(errorCode(reassigned), 'sponsor_unavailable')
+  assert.equal(reassigned.result.structuredContent, undefined)
+  assert.equal((await agent.decideApproval(waitingCheckout)).body.approval.state, 'refused')
+  assert.equal((await checkoutRead()).result.resultType, 'input_required')
   const held = await call(ledger, detail)
   const pending = await call(ledger, summary)
   for (const answer of [held, pending]) {
@@ -368,5 +388,5 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await call(finance, revenue)).status, 401)
   await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
-  console.log('Native owner binding, all eleven scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
+  console.log('Native owner binding, scope and payment-link approval checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
 }
