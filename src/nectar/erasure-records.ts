@@ -99,7 +99,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (!affected && table === 'nc_pantry_postings' && column === 'body_json') continue
       const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.some(v=>value.includes(v)))
       if (!affected && !shared) continue
-      if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal)); continue }
+      if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal,table,column)); continue }
       if (column === 'csv') { updates[column] = affected ? '' : redactSnapshotCsv(String(value),personal); continue }
       if (!affected || typeof value !== 'string') continue
       // The issued state's tax evidence stays with the retained invoice. Clear the live customer field.
