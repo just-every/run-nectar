@@ -32,7 +32,7 @@ export async function cardLifecycleWebhookFlow(h,owner) {
   await api('mfa.totp.confirm',{factor:factor.factor,code:totp(factor.secret,instant)})
   const customer=(await api('customer.create',{external_id:'signed-card-primary',name:'Signed card primary',billing_email:'signed-primary@example.test'})).id
   const other=(await api('customer.create',{external_id:'signed-card-other',name:'Signed card other',billing_email:'signed-other@example.test'})).id
-  await api('collection.customer.bind',{customer,account_ref:'synthetic-nectar-native-account-1',stripe_customer_ref:edge.method.customer,confirm:true})
+  const binding=await api('collection.customer.bind',{customer,account_ref:'synthetic-nectar-native-account-1',stripe_customer_ref:edge.method.customer,confirm:true})
   await api('collection.customer.bind',{customer:other,account_ref:'synthetic-nectar-native-account-1',stripe_customer_ref:'synthetic-nectar-native-customer-3',confirm:true})
   const signature=(text,time=seconds,secret=webhookSecret)=>`t=${time},v1=${createHmac('sha256',secret).update(`${time}.${text}`).digest('hex')}`
   const post=async(text,{time=seconds,signed=signature(text,time),status=200,headers={},cookie,method='POST'}={})=>{
@@ -45,9 +45,10 @@ export async function cardLifecycleWebhookFlow(h,owner) {
     data:{object:structuredClone(edge.method)}})
   const original=event();edge.events.set(original.id,structuredClone(original))
   // Delivered values differ from the provider's current values on purpose.
-  original.data.object.card={brand:'visa',last4:'9999',exp_month:1,exp_year:2030}
+  original.data.object.card={brand:'mastercard',last4:'9999',exp_month:1,exp_year:2030}
   original.data.object.billing_details={email:'private-envelope@example.test'}
   const text=JSON.stringify(original,null,2),beforeCalls=edge.calls.length,beforeMail=h.mails.length
+  const priorAudit=await api('audit')
   delete h.vars.STRIPE_WEBHOOK_SECRET
   await h.advanceClock(new Date(instant).toISOString());await post(text,{status:503})
   h.vars.STRIPE_WEBHOOK_SECRET=webhookSecret;await h.advanceClock(new Date(instant).toISOString())
@@ -74,10 +75,40 @@ export async function cardLifecycleWebhookFlow(h,owner) {
   const read=async id=>(await api(`customers/${id??customer}`)).billingRecord.cardLifecycle
   assert.deepEqual(await read(),[])
   assert.deepEqual(await post(text),{received:true,replayed:false})
-  const [saved]=await read()
-  assert.deepEqual(saved.card,{brand:'visa',last4:'1111',expMonth:8,expYear:2038},'Only current provider facts reach the lifecycle record')
+  // Compare entire projections. Generated UUIDs and millisecond timestamps
+  // can contain the delivered last four digits without carrying card data.
+  const refs={accountRef:binding.account_ref,customerRef:edge.method.customer,methodRef:edge.method.id}
+  const currentCard={brand:'visa',last4:'1111',expMonth:8,expYear:2038}
+  function checkProjections(rows,history,events){
+    const id=rows[0].id,latest=events[0]
+    assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    assert.deepEqual(rows,[{id,customer,binding:binding.id,...refs,usable:true,unusableReason:null,unusableAt:null,
+      card:currentCard,sourceEventRef:latest.id,sourceCreatedAt:latest.created*1000,observedAt:instant,debitAuthority:false}])
+    assert.deepEqual(history.slice(events.length),priorAudit)
+    for(const [index,item] of events.entries()){
+      const {at}=history[index]
+      assert.ok(Number.isSafeInteger(at)&&at>=priorAudit[0].at&&at<=Date.now())
+      assert.deepEqual(history[index],{seq:priorAudit[0].seq+events.length-index,at,actor:'system:stripe-card-event',
+        action:'card.lifecycle.updated',subject:customer,detail:JSON.stringify({...refs,eventRef:item.id,
+          eventType:item.type,providerCreatedAt:item.created*1000,observationOnly:true})})
+    }
+  }
+  const initial=await read(),[saved]=initial
+  assert.deepEqual(saved.card,currentCard,'Only current provider facts reach the lifecycle record')
   assert.deepEqual(await read(other),[])
   const afterApply=edge.calls.length,audit=await api('audit')
+  checkProjections(initial,audit,[original])
+  // Change only a copy of the generated ID. The former substring check
+  // rejected this valid UUID. A leak alongside it must still fail.
+  const collision=[{...saved,id:'00009999-0000-4000-8000-000000000000'}]
+  checkProjections(collision,audit,[original])
+  const {card,billing_details}=original.data.object
+  for(const value of [billing_details.email,card.brand,card.last4,Number(card.last4),card.exp_month,card.exp_year]){
+    const leaked=[{...collision[0],extra:{raw:value}}]
+    const log=[{...audit[0],detail:JSON.stringify({...JSON.parse(audit[0].detail),raw:value})},...audit.slice(1)]
+    assert.throws(()=>checkProjections(leaked,audit,[original]),assert.AssertionError)
+    assert.throws(()=>checkProjections(collision,log,[original]),assert.AssertionError)
+  }
   assert.deepEqual(await post(text),{received:true,replayed:true})
   assert.equal(edge.calls.length,afterApply)
   assert.deepEqual(await api('audit'),audit,'Replayed signature delivery creates no duplicate application or audit')
@@ -90,8 +121,10 @@ export async function cardLifecycleWebhookFlow(h,owner) {
   assert.deepEqual(delivered.map(value=>value.replayed).sort(),[false,true])
   assert.equal(h.mails.length,beforeMail)
   assert.equal(edge.calls.filter(call=>call.method!=='GET').length,0,'Verified intake never sends a processor write')
-  const snapshot=JSON.stringify([await read(),await api('audit')])
-  assert.ok(!snapshot.includes('private-envelope@example.test')&&!snapshot.includes('9999'),'Raw webhook fields are excluded from saved projections')
+  const final=await read()
+  assert.equal(final[0].id,saved.id)
+  checkProjections(final,await api('audit'),[concurrent,original])
+  assert.deepEqual(await read(other),[])
   await h.advanceClock(new Date(instant+3600*1000).toISOString())
   await post(text,{status:401})
   console.log('PAY-005 signed Stripe intake, exact-byte verification, stale, tampered and foreign refusal, current provider facts and deduplicated delivery passed')

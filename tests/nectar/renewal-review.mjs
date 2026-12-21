@@ -553,7 +553,11 @@ export async function renewalHandoffFlow(h, owner) {
   // A withdrawal request alone supplies neither a decision nor reaffirmation.
   const withdrawal = { ...resolve(held), decision: 'withdraw', evidence: 'Please withdraw the objection.' }
   await decide(withdrawal, 400)
-  await decide({ ...withdrawal, decision: 'restore' }, 400)
+  // Neither a later question nor proof of the paid term supplies reaffirmation.
+  for (const evidence of [withdrawal.evidence, ...questions.map(([, , question]) => question), receipt.number]) {
+    await decide({ ...withdrawal, decision: 'restore', evidence }, 400)
+    assert.deepEqual(await review(), held)
+  }
   assert.equal((await sub.detail()).renewal.terms[0].auto_renew, 0)
   const restore = { ...resolve(held, 'restore'), evidence: 'Verified fresh agreement to renew Jan 1, case 432' }
   for (const mismatch of [{ hold: sibling.hold }, { revision: request.revision }, { cycle: 1 }, { receipt: other.receipt }])

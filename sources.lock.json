@@ -297,6 +297,10 @@
       "sha256": "8c2236874d3657ac5e7cde4140c103bf1bcbdb3d1fc2947431e208443a900534",
       "executable": false
     },
+    "docs/evidence/renewal-webhook.txt": {
+      "sha256": "ec97c64940936f45635c8459165edfae67560b16aa97db03c69c1fe6c75f0cd5",
+      "executable": false
+    },
     "docs/evidence/revenue-close-boundary.txt": {
       "sha256": "4a57334e4ab04729f1deb004000623ab633abcc5e11ac96a3ad893e127eb9a3e",
       "executable": false
@@ -7206,7 +7210,7 @@
       "executable": false
     },
     "tests/nectar/card-lifecycle-webhook.mjs": {
-      "sha256": "893a711edf2aac5d654bab649f5afb53a93e08ac0371d2db3f97275233a285e0",
+      "sha256": "d0216c7b1bde086cbff24971da34c94fb930d48a4479648ab13e44534ef05e28",
       "executable": false
     },
     "tests/nectar/card-lifecycle.mjs": {
@@ -8022,7 +8026,7 @@
       "executable": false
     },
     "tests/nectar/renewal-review.mjs": {
-      "sha256": "06881dc6b69a8e03ed7089b79e2ee792ec69de3356a52597334a2037033abb94",
+      "sha256": "502d692e6b11f7f09a6759ea4f47628264315f1bd2786a8cad1f3d4bf0568461",
       "executable": false
     },
     "tests/nectar/renewals.mjs": {

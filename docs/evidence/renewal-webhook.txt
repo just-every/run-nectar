@@ -1,0 +1,149 @@
+PAY-005 and SUB-004 on prepared .29
+Base 7d951d56ee67807f5db43a991142c1b4f4cd1b63
+Verify 50762437041, flows-zero job 156645470584, card-lifecycle-webhook.mjs:94
+
+The old assertion searched all serialized lifecycle and audit bytes for
+9999. core.ts newId uses crypto.randomUUID(). One valid UUID in an
+otherwise clean copy of the final Worker projection reproduced the exact
+failure with a single match and no envelope email. We have no snapshot
+from that CI process to identify its particular matching field.
+
+card-lifecycle-webhook.ts passes the resolved binding and event reference
+to applyCardLifecycleEvent. card-lifecycle.ts verifies the provider event,
+reads the current method, and writes its summary and reference metadata.
+The synthetic store contained one Visa ending 1111 expiring 8/2038, two
+event rows and two lifecycle audits. The delivered Mastercard ended 9999 with
+expiry 1/2030. No prohibited content was observed in those projections.
+
+Changed assertions
+
+Compare the entire lifecycle array after the first delivery and again after
+the concurrent pair. Validate the generated UUID, stable identity, binding,
+timestamps, provider values and references. Require the other customer to
+stay empty. Match every new audit row including serialized detail and check
+the whole earlier history against its pre-delivery snapshot. Audit time is
+a wall-clock integer, distinct from the controlled observation clock.
+This deliberately detects changes to detail serialization too.
+
+The valid collision passes. Alongside it each of the email, brand, string and
+numeric last four, month and year must fail separately when added inside
+a nested lifecycle field or serialized audit detail. The delivered brand now also
+differs from the verified method so copying it is observable. Negative
+controls operate on copies only. No fake application or changed generator.
+
+Finance now also tries to restore using each later invoice question and
+the old paid receipt number without reaffirmation. Each attempt, including
+withdrawal alone, returns 400 and leaves the full review unchanged. No
+automatic release follows from asking, recording notes or reading payment
+history. Keep the hold until fresh agreement for this renewal is verified
+independently. Staff can attest even with contradictory text and restart
+invoicing. Both attestation controls produced an unpaid USD 100 invoice.
+Nectar does not authenticate agreement or grant debit authority here.
+
+Keep the subscription and exact hold ID together. A second objection on
+the same receipt has a distinct ID. The signed dispute read requires its
+own scope and separates historical status from current hold and renewal.
+The historical Worker lacks that tool. The original native reviews survive
+the round trip. Paid access through Dec 31 remains separate from Jan 1
+renewal, queued work, collection and late catch-up. A hold cannot recall
+an issued bill or in-flight payment.
+
+Retained-store undo
+
+This patch changes tests and evidence only. Revert those and the lock
+together. Leave 0183 and all data intact. For a historical rehearsal freeze
+writers, agents, jobs, queues and integrations. Back up privately and use
+an isolated copy. Keep both hold IDs, decisions, audit, receipts, grants,
+cancellations and pending work. Older code can lose the dispute tool or
+queue safeguards. Return to compatible code and reconcile those records,
+paid boundary and renewal off before resuming. Never restore a pre-hold
+store to undo code. No live downgrade, real provider, delivery, agreement,
+full suite, deployment or CI run was attempted.
+
+Commands from the seed root using the supplied HOME reaper
+
+npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+node -v
+corepack pnpm@10.12.4 --version
+corepack pnpm@10.12.4 install --frozen-lockfile
+~/reap corepack pnpm@10.12.4 run build
+mkdir -p ~/tmp
+printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+export TMPDIR="$HOME/tmp"
+(mkdir ~/20b1879 && git archive 20b187906604c63cdf980f4a6ed2b85bf3a01be9 | tar -x -C ~/20b1879 && cd ~/20b1879 && ~/reap corepack pnpm@10.12.4 install --frozen-lockfile && ~/reap corepack pnpm@10.12.4 run build:app)
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+cat > ~/before.mjs <<'JS'
+import {execFileSync} from 'node:child_process'
+import {pathToFileURL} from 'node:url'
+const root=pathToFileURL(process.cwd()+'/tests/nectar/')
+const {runIsolated}=await import(new URL('isolated.mjs',root))
+const source=execFileSync('git',['show','7d951d56ee67807f5db43a991142c1b4f4cd1b63:tests/nectar/card-lifecycle-webhook.mjs'],{encoding:'utf8'})
+  .replaceAll("from './","from '"+root)
+  .replace("const snapshot=JSON.stringify([await read(),await api('audit')])",`
+  const rows=await read(), history=await api('audit')
+  assert.equal(rows[0].card.last4,'1111')
+  const snapshot=JSON.stringify([[{...rows[0],id:'00009999-0000-4000-8000-000000000000'}],history])
+  assert.ok(!snapshot.includes('private-envelope@example.test'))
+  console.log('Matches',snapshot.split('9999').length-1)`)
+await runIsolated('card-lifecycle-webhook','cardLifecycleWebhookFlow',()=>import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')))
+JS
+~/reap node ~/before.mjs
+# Expected exit 1 on base. Matches 1, Raw webhook fields are excluded from saved projections.
+
+~/reap corepack pnpm@10.12.4 run typecheck
+node scripts/contract-docs.mjs check
+~/reap node tests/nectar/clause-runner.mjs card-lifecycle-webhook cardLifecycleWebhookFlow
+~/reap node tests/nectar/clause-runner.mjs portal-renewal portalRenewalFlow
+cat > ~/storage.mjs <<'JS'
+import assert from 'node:assert/strict'
+import {pathToFileURL} from 'node:url'
+const root=pathToFileURL(process.cwd()+'/tests/nectar/')
+const {runIsolated}=await import(new URL('isolated.mjs',root))
+const {harnessOptions,cardLifecycleWebhookFlow}=await import(new URL('card-lifecycle-webhook.mjs',root))
+async function inspect(h,owner){
+  await cardLifecycleWebhookFlow(h,owner)
+  const query=async sql=>(await h.database.prepare(sql).all()).results
+  const cards=await query('SELECT * FROM nc_card_lifecycle')
+  const events=await query('SELECT * FROM nc_card_lifecycle_events')
+  const audit=await query('SELECT * FROM nc_audit')
+  assert.deepEqual(cards.map(r=>[r.brand,r.last4,r.exp_month,r.exp_year,r.source_request_ref]),[['visa','1111',8,2038,null]])
+  assert.equal(events.length,2)
+  assert.equal(audit.filter(r=>r.action==='card.lifecycle.updated').length,2)
+  for(const row of [...cards,...events,...audit]){
+    assert.ok(!JSON.stringify(row).includes('private-envelope@example.test'))
+    for(const value of Object.values(row))assert.ok(value!==9999&&value!=='9999')
+  }
+}
+await runIsolated('card-lifecycle-webhook','inspect',async()=>({harnessOptions,inspect}))
+JS
+~/reap node ~/storage.mjs
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalHandoffFlow
+NECTAR_TERMREAD_BASE="$HOME/20b1879/dist/server" ~/reap node tests/nectar/clause-runner.mjs renewal-dispute renewalDisputeFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-authority renewalAuthorityFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+NECTAR_BASE_SERVER="$HOME/20b1879/dist/server" ~/reap node tests/nectar/clause-runner.mjs renewal-authority renewalQueuedUndoFlow
+~/reap corepack pnpm@10.12.4 run build
+git diff --exit-code HEAD -- migrations src package.json pnpm-lock.yaml
+sha256sum migrations/core/0183_renewal_holds.sql
+git add -- tests/nectar/card-lifecycle-webhook.mjs tests/nectar/renewal-review.mjs docs/evidence/renewal-webhook.txt
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --check
+git diff --cached --check
+date -u +%FT%TZ
+
+Results
+Node v22.20.0 and pnpm 10.12.4 matched. Both frozen installs, builds,
+typecheck, nine focused journeys and the read-only inspection exited 0.
+The native review deliberately rejects two audit writes to test rollback.
+20b1879 also reported canRestore false with the draft queued. Only the
+intentional base collision exited 1. Contract documents current, 132
+clauses (62 done, 56 partial, 14 missing). The source comparison,
+lock generation, lock check and whitespace checks exited 0.
+0183 SHA256 e1485c4049af7314181a194250642180c7ac559798e4f8c06769b2f251aafc73
+2026-12-21T08:59:06Z
