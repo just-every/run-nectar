@@ -273,6 +273,10 @@
       "sha256": "dab2557e35a8137ede3b65aa30f9d63069e4ea24c140b8c8c20d0a50d4e3b1f5",
       "executable": false
     },
+    "docs/evidence/renewal-handoff.txt": {
+      "sha256": "5ca406ec6bc39c70070df0f02edb51991a6a6901a8f142c8c34ca031ca674f92",
+      "executable": false
+    },
     "docs/evidence/renewal-review.txt": {
       "sha256": "8c2236874d3657ac5e7cde4140c103bf1bcbdb3d1fc2947431e208443a900534",
       "executable": false
