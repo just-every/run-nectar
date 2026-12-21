@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "6ee92f5ca6c77c6c3762e662568a3bcf2df02a4c089a6dd1272ecece5c08ad67",
+      "sha256": "5738025ff199e8195effd2af57c6e819f5db672b5f234d860da67bd540db7fbe",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -295,6 +295,10 @@
     },
     "docs/evidence/revenue-close-sequence.txt": {
       "sha256": "09c6b0867ce29991a49ff4c7e4f4d9d0ce07004ebcc2cb5e3cc18f76ce4be577",
+      "executable": false
+    },
+    "docs/evidence/revenue-close-site.txt": {
+      "sha256": "3746e331b3763335b1f3b0c234824a2f4b77714fecf1376f9269d03508361327",
       "executable": false
     },
     "docs/evidence/revenue-close-witness.txt": {

@@ -1,0 +1,114 @@
+REV-002   Run site repair for revenue close evidence
+Base abfcfee2e431c8b4923a02e468229976e3b8204e
+Verify 50778282287, source job 156698482463
+
+The published access guide asked Finance to follow ../API.md to check
+a packet. The site resolves that to /API.md and has no such page.
+The guide now gives the check in place, including how to reconstruct
+the version 2 set from two row counts, why a restore can change it and
+when to hold reports and actions. Only the witness size is bounded.
+Reading the rows still takes work proportional to the snapshot counts.
+The version 1 list stays valid. A legacy packet cannot prove the missing
+order, and a later close cannot fill that gap. Keep the Finance hold
+until the independent archive and ledger records reconcile.
+
+No product, test assertion, clause status or publication scope changed.
+The one-off output checks below inspect the emitted guide, backup route,
+all public clause statuses and the retained REV-002 evidence and gap.
+The unrelated external link for Orbit renewal is outside this repair.
+
+Local reproduction in Bash from the seed root
+All commands exited 0 except the unmodified site build (4).
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  ~/reap corepack pnpm@10.12.4 install --frozen-lockfile
+  ~/reap corepack pnpm@10.12.4 run build --site
+
+Node v22.20.0 and pnpm 10.12.4. ~/reap is the supplied child subreaper.
+Base exit 4 after generating 22 pages
+  docs/agents-and-access.html links to /API.md, which the site does not have.
+
+After the repair, both the initial and final site builds exited 0
+with 22 pages and 57 files. The application build reported dynamic
+import warnings. Regeneration left the contract and both derived
+records unchanged (62 done, 56 partial, 14 missing).
+
+  ~/reap corepack pnpm@10.12.4 run build --site
+  ~/reap corepack pnpm@10.12.4 run build
+  node scripts/contract-docs.mjs check
+  node scripts/contract-docs.mjs write
+  git diff --exit-code -- CONTRACT.md docs/CLAIMS.md ACCEPTANCE.md
+  ~/reap corepack pnpm@10.12.4 run typecheck
+  ~/reap corepack pnpm@10.12.4 run build --site
+
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync as read, existsSync} from 'node:fs'
+import {parse} from 'parse5'
+import {parseContract} from './src/base/seed-contract.mjs'
+const page = slug => parse(read('dist/site/docs/'+slug+'.html','utf8'))
+const all = (n,t) => n.tagName===t ? [n] : (n.childNodes||[]).flatMap(c=>all(c,t))
+const text = n => n.value ?? (n.childNodes||[]).map(text).join('')
+const doc = page('agents-and-access')
+const section = text(doc).split('Check the first packet against an independent archive.').at(-1).split('Decide a staff-sponsored trial report')[0].replace(/\s+/g,' ')
+for (const phrase of ['issueWitness.closeId','packetHash','Version 2','rowid','nc_revenue_schedules','nc_revenue_credits','sorted list of distinct','SHA-256','issuesHash','restore','Version 1','on hold until Finance independently verifies','Legacy packets without a witness','No later close supplies']) assert.ok(section.includes(phrase),phrase)
+const links = all(doc,'a').map(a=>a.attrs.find(x=>x.name==='href')?.value)
+assert.ok(!links.some(h=>h && new URL(h,'https://run-nectar.com/docs/agents-and-access').pathname==='/API.md'))
+assert.ok(links.includes('/docs/backup-and-restore') && existsSync('dist/site/docs/backup-and-restore.html'))
+assert.ok(!existsSync('dist/site/API.md'))
+const rows = all(page('claims'),'tr').map(r=>all(r,'td').map(text)).filter(r=>r.length)
+const {clauses} = parseContract(read('CONTRACT.md','utf8'))
+assert.deepEqual(rows.map(r=>[r[0],r[2]]),clauses.map(c=>[c.id,c.status]))
+const rev = rows.find(r=>r[0]==='REV-002')
+assert.match(rev[3],/explicit-list, digest and unwitnessed packets/)
+assert.match(rev[4],/Live ledger sandbox proof/)
+console.log('Guidance, links, REV-002 proof and gap, and',rows.length,'claim statuses passed')
+JS
+
+Historical Workers from disposable archives of this checkout, using
+the same frozen dependencies, and the existing isolated journey runner
+
+sed -n '/^const root =/,/^JS$/p' docs/evidence/revenue-close-witness.txt | head -n -1 > ~/focused.mjs
+set -eo pipefail
+for rev in dffd850f64bafa466fcb42e75c5ba704ec31c48c 8c39c4b107fb69c294e5d9a474e9127a0df86654; do
+  mkdir "$HOME/$rev"
+  git archive "$rev" | tar -x -C "$HOME/$rev"
+  ln -s "$PWD/node_modules" "$HOME/$rev/node_modules"
+  (cd "$HOME/$rev" && ~/reap corepack pnpm@10.12.4 run build:app) > "$HOME/$rev.log" 2>&1
+done
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+export NECTAR_V1_SERVER=$HOME/dffd850f64bafa466fcb42e75c5ba704ec31c48c/dist/server
+export NECTAR_BASE_SERVER=$HOME/8c39c4b107fb69c294e5d9a474e9127a0df86654/dist/server
+~/reap node ~/focused.mjs first-close-witness:{prefixFlow,damagedWitnessFlow,lateCreditFlow,swappedCreditFlow,firstSlotFlow,listSwapFlow,listLateFlow,legacySwapFlow,legacyLateFlow}
+
+All nine journeys passed with synthetic local Worker/D1 records and
+network fakes at the test edge. The intentional audit failure returned
+500 without changing retained rows or posting. With a later credit moved
+into the recorded prefix, the approved read and next close were refused.
+Restoring row order recovered the approved March figure of 290 cents.
+The version 1 list also exposes a swap. With neither marker on legacy
+packets, the swap and genuine late issue both read as 300 cents in March.
+A successful read alone cannot lift the hold.
+
+Undo on a retained store
+Revert this documentation commit and its source lock together. That
+would restore the broken site reference, so keep the last good static
+output until a replacement passes the site build. Leave the Worker and
+store in place. No migration, row edit, reissue, close or posting is
+needed. Preserve original packet bytes, audit order and snapshot row
+order. The historical Workers above are comparison controls only.
+
+No full suite, CI wait, live provider, hosted proof or deployment.
+
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  ~/reap corepack pnpm@10.12.4 run check
+  git diff --check
+  git diff --cached --check
+  date -u +%Y-%m-%dT%H:%M:%SZ
+
+Evidence recorded 2026-12-21T10:35:26Z

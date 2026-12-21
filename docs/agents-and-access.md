@@ -248,20 +248,37 @@ a later action, a filled hole or a renumbered history can leave no visible
 gap. Equal timestamps do not resolve order. Reconcile even successful
 reads with independent evidence before resuming Finance work.
 
-Check the packet hash against the close audit. Compare the actual
-invoice and credit IDs at close with the packet’s `issueWitness`.
-Version 1 lists them directly. Version 2 records schedule and credit
-row counts and a digest of the distinct IDs. Verify the [packet
-format](../API.md) against independently archived snapshots. A restore
-that mixes later rows into those counts can invalidate the digest.
-Keep affected figures and actions on hold until Finance independently
-verifies issue order, packet contents and ledger references.
+**Check the first packet against an independent archive.** Even an empty
+month can have issue evidence. Match `issueWitness.closeId` to the close
+ID and check the packet period against the close and its audit entry.
+Compare the recomputed packet hash with both the saved hash and the
+close audit’s `packetHash`.
+
+- **Version 2** bounds the size of the witness by storing two row counts
+  and a digest. In ascending SQLite `rowid` order, take the first
+  `schedules` rows of `nc_revenue_schedules` and the first `credits` rows
+  of `nc_revenue_credits`. Count every row, including multiple schedules
+  for one invoice. Form a sorted list of distinct `invoice:ID` and
+  `credit:ID` strings from those rows. Both counts must match, and the
+  lowercase SHA-256 hex digest of the list’s canonical JSON must equal
+  `issuesHash`. A restore that moves later rows across either boundary
+  can invalidate this check.
+- **Version 1** lists the sorted IDs directly in `issues`. Compare that
+  list with the archived snapshots at close. Preserve the original packet.
+
+The set identifies native snapshots present at close. It does not assign amounts
+to a packet or resolve gaps in audit order. If only one of `issueWitness`
+and `packetHash` survives, treat the evidence as damaged. Keep affected
+reports, exports, approved reads, posting and the next close on hold until
+Finance independently verifies issue order, packet contents and ledger
+references.
+
 If the credit appears in April’s set but follows April in the audit,
 Nectar withholds March and May even with no gap. The same applies to
 a late credit moved before the close. A genuine late credit absent from
 the set belongs in May when the audit supports that order.
 
-Packets without a witness cannot distinguish that swap from a genuine late credit.
+Legacy packets without a witness cannot distinguish that swap from a genuine late credit.
 No later close supplies the missing history. If both markers were removed
 and the hash replaced, or all local evidence was rewritten consistently,
 only independent records can expose the change. Use the verified archive
