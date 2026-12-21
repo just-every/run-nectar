@@ -19,7 +19,7 @@ export function harnessOptions() {
   return { persistence, localTime: '2026-04-01T06:59:59Z', quickbooksFetch: ledger.fetch }
 }
 
-export async function history(h, owner, issueDate = '2026-02-01', serviceDate = '2026-03-15') {
+export async function history(h, owner, issueDate = '2026-02-01', serviceDate = '2026-03-15', deferCredit = false) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   const email = 'finance@example.test'
   await api('access.give', { email, name: 'Synthetic finance', role: 'finance' })
@@ -43,7 +43,7 @@ export async function history(h, owner, issueDate = '2026-02-01', serviceDate = 
   const run = await api('billrun.prepare', { period: january })
   const invoice = await issue((await api('runs/' + run.id)).invoices[0].id, issueDate)
   await manual(serviceDate, '3.00', '2026-03-15')
-  await api('credit.issue', { invoice, amount: '0.10', reason: 'March local adjustment' })
+  if (!deferCredit) await api('credit.issue', { invoice, amount: '0.10', reason: 'March local adjustment' })
   assert.equal((await close(march, 409)).error, 'period_not_ended')
   await h.advanceClock(midnight)
 

@@ -2,7 +2,7 @@
 // closed. Each packet owns its exact contribution keys. Later activity posts
 // in the earliest open month. A date alone cannot prove packet ownership.
 import type { Bindings } from '../auth.server'
-import { all, insist, parseJson } from './core'
+import { all, fingerprint, insist, one, parseJson, type Row } from './core'
 
 export interface ClosedPeriods {
   through: string | null
@@ -103,6 +103,24 @@ async function issueSequences(env: Bindings, packet: string, subjects: Set<strin
   return new Map(evidence.map(row => [row.event, BigInt(row.seq)]))
 }
 
+// Undefined means a legacy packet. Either surviving marker requires both
+// copies of the digest and the matching, versioned packet. A damaged
+// witness (null) cannot be treated as an empty set of original issues.
+async function originalIssues(env: Bindings, id: string, period: string) {
+  const row = await one(env, `SELECT p.packet_json,p.packet_hash,a.detail FROM nc_period_closes p
+    JOIN nc_audit a ON a.action='revenue.close' AND a.subject=p.id WHERE p.id=?`, id)
+  if (!row) return null
+  const packet = parseJson<Row>(row.packet_json, {})
+  const detail = parseJson<Row>(row.detail, {})
+  if (!packet || !detail || await fingerprint(packet) !== row.packet_hash) return null
+  if (!Object.hasOwn(packet, 'issueWitness') && !Object.hasOwn(detail, 'packetHash')) return undefined
+  const witness = packet.issueWitness
+  if (witness?.version !== 1 || witness.closeId !== id || packet.period !== period ||
+    !Array.isArray(witness.issues) || !witness.issues.every((key: unknown) => typeof key === 'string') ||
+    detail.period !== period || detail.packetHash !== row.packet_hash) return null
+  return new Set<string>(witness.issues)
+}
+
 function placement(sequences: Map<string, bigint>, key: string, row: SavedContribution, knownAtClose: Set<string>) {
   const close = sequences.get('close'), issue = sequences.get(key)
   if (close === undefined || issue === undefined) return 'unknown'
@@ -176,6 +194,7 @@ async function beforeFirstClose(env: Bindings, rows: SavedContribution[], closed
   }
   const sequences = await issueSequences(env, packet.id, subjects)
   const close = sequences.get('close')
+  const originals = await originalIssues(env, packet.id, period)
   for (const [credit, invoice] of credits) {
     const issue = sequences.get('credit:' + credit)
     const parent = 'invoice:' + invoice
@@ -185,12 +204,15 @@ async function beforeFirstClose(env: Bindings, rows: SavedContribution[], closed
   }
   for (const [key, group] of groups) {
     const order = placement(sequences, key, group[0], knownAtClose)
-    if (order === 'late') continue
-    if (order === 'unknown') {
+    // The independent snapshot can veto either placement. Never use it
+    // to bypass missing events, gaps or conflicting prerequisites.
+    const conflict = originals === null || (originals !== undefined && originals.has(key) !== (order === 'original'))
+    if (order === 'unknown' || conflict) {
       // Only retain the original rows for a projection that cannot expose
       // their dates or distinguish the two possible opening balances.
       insist(unaffected(group, closed.open!, range), 'revenue_close_evidence_unavailable', 409)
     }
+    if (order === 'late') continue
     for (const row of group) earlier.add(contributionKey(row))
   }
   return earlier

@@ -1,0 +1,179 @@
+REV-002   Native issue evidence at close
+Base 8c39c4b107fb69c294e5d9a474e9127a0df86654
+
+What changed
+
+Each new packet binds its close ID to a versioned, sorted set of opaque
+invoice and credit IDs from the native revenue schedule and credit tables.
+The existing D1 generation guard covers both tables. Each close records
+presence as of its own transaction, including sources from prior months.
+The existing packet hash covers the set. The close audit saves that hash
+in the same batch as the packet and posting reservations. No migration,
+backfill, posting logic change or additional audit action.
+
+Only unowned native issue snapshots before the first retained packet use
+this comparison. Ownership, gaps, prerequisite checks, exact sequence
+arithmetic and frozen balances still apply. A set can contradict an
+otherwise plausible order. It cannot excuse missing audit events. Check
+each source within the requested scope. A conflict affects its possible
+months and openings, full source reads and close preparation. An unaffected
+projection can still be read. Later closes cannot witness earlier order.
+
+Synthetic evidence and changed assertions
+
+The local built Worker and a persistent Miniflare D1 create the issues and
+real closes through the ordinary HTTP actions. Only the network edge is
+simulated. A fresh installation would refuse to skip January. The existing
+retained fixture therefore keeps only the actual April packet and its
+four relevant audit actions, compacted in order. It restores D1 triggers
+within each fixture batch. This is a disposable test, never a repair.
+Amounts below are USD cents in America/Los_Angeles.
+
+  Retained order                       Jan   Feb   Mar   Apr   May
+  Invoice, invoice, credit, close      100     0   290     0     0
+  Invoice, invoice, close, credit      100     0   300     0   -10
+  Close, invoice, invoice, credit        0     0     0     0   390
+
+The first invoice earns in January and bills in February. In rows two
+and three, only audit sequence changes. With no gap or later action, the
+base build returns the displaced amounts even under the original signed
+approvals. Journals balance, both CSVs agree with the displaced reports
+and April is unchanged. The corrected Worker on the same store refuses
+the affected figures, including February's opening in the third case.
+The tests check 409 revenue_close_evidence_unavailable, signed
+book_read_unavailable without figures or receipt, held approval refusal,
+both exports, source, scan, tie-out, next close, unchanged financial and
+audit rows, intact April, unaffected scopes and no new ledger calls.
+
+The new optional timing in first-close.mjs and first-close-gaps.mjs lets
+the Worker issue the same March credit after April closes. This gives the
+second order legitimately. May receives -10. Moving that late credit back
+before the close is also refused. A synthetic audit failure leaves no
+partial packet or posting. Two concurrent May closes give one 200 and one
+409, one packet with its own updated set, one audit and one ledger POST.
+Other tests remove or change the set, recompute just the packet hash,
+remove the audit marker or remove both markers with a stale hash. Reads
+recover after the original fixture bytes are restored.
+
+The existing adjacentPairFlow originally expected March 300 when only
+the parent fit after approval. That final assertion failed on new packets
+because the credit was already present. legacyAdjacentPairFlow retains
+the original 300 assertion with an actual base packet, and adjacentPairFlow
+now also requires refusal with the new evidence. Both run the same
+adjacent integer and gap checks. Existing first-close timing stays the
+default for all earlier journeys.
+
+Limits
+
+The two base-created April journeys with a genuine late credit and a
+swapped credit both yield March 300 and May -10 on both builds. They
+preserve each store's packet, postings and rows across code return. The
+installations have different opaque IDs. The final comparison gives all
+four audit actions the same timestamp in both disposable stores. The observed order, surviving
+financial facts and empty legacy packet supply no independent proof
+of the credit's side of the close. Service dates and credit dates can
+be backdated. Wall times need not establish commit order. A balanced
+journal and an authorization to retrieve current figures add no proof.
+
+The check assumes intact native source identity and a surviving first
+packet. It establishes membership at that close, never relative order
+within one side, completeness of deleted history, independent prepaid
+earnings, imported custody or external settlement. Losing a whole packet
+can lose its ownership and boundary. Removing both markers and replacing
+the packet hash can look legacy. Rewriting the set, hashes and sequence
+consistently can pass. There is no external signature or archive in this
+check. Reconcile against independently retained originals. Packet storage
+grows with the number of native issues at each close and remains subject
+to D1 size limits. Large-store capacity was not tested.
+
+Retained-store code return
+
+Isolate the installation. Pause jobs, imports, writers, approvals, close
+and ledger posting or retries. Drain requests. Preserve and verify a
+backup of the stores, code and matching bindings. Return the prior code
+and bindings together on the retained schema. Keep packets, audit,
+decisions, erasures, queues and posting references intact. Do not rewind
+D1, reissue documents, reconstruct events or replay writes. The base
+ignores the new evidence. Keep affected reads, exports and writes blocked
+until the corrected code is restored and Finance has reconciled each
+source, journal, signed result and ledger reference against the archive.
+
+Commands from the seed root with the supplied $HOME/reap
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+  mkdir -p ~/tmp
+  export TMPDIR=$HOME/tmp NECTAR_BASE_SERVER=$HOME/base-server
+
+On the base with local proxies unset
+
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  cp -r dist/server "$HOME/base-server"
+
+cat > ~/focused.mjs <<'JS'
+const root = process.cwd() + '/tests/nectar/'
+const { runIsolated } = await import(root + 'isolated.mjs')
+for (const spec of process.argv.slice(2)) {
+  const [file, name] = spec.split(':')
+  await runIsolated(file, name, () => import(root + file + '.mjs'))
+}
+JS
+
+With the changes and pinned environment
+
+  printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+  chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+  ~/reap corepack pnpm@10.12.4 run build:app
+  ~/reap corepack pnpm@10.12.4 run typecheck
+
+Intermediate journeys
+
+  ~/reap node ~/focused.mjs first-close-gaps:missingCreditFlow first-close-gaps:exactCloseFlow first-close-gaps:retainedLateFlow first-close-gaps:independentBookFlow first-close-gaps:adjacentPairFlow
+  ~/reap node ~/focused.mjs first-close-witness:swappedCreditFlow first-close-witness:firstSlotFlow
+  ~/reap node ~/focused.mjs first-close-witness:lateCreditFlow first-close-witness:legacySwapFlow first-close-witness:legacyLateFlow
+  ~/reap node ~/focused.mjs first-close-witness:damagedWitnessFlow
+
+The first command exited 1 at adjacentPairFlow as described above.
+The other three exited 0. After adding the stale-hash and approval
+assertions, the legacy comparison and the final evidence checks
+
+  ~/reap corepack pnpm@10.12.4 run typecheck
+
+With original networking for the build and the same pinned environment
+
+  ~/reap corepack pnpm@10.12.4 run build
+
+Final isolated journeys with proxies unset as above
+
+  ~/reap node ~/focused.mjs first-close-witness:swappedCreditFlow first-close-witness:firstSlotFlow first-close-witness:damagedWitnessFlow first-close-witness:lateCreditFlow first-close-witness:legacySwapFlow first-close-witness:legacyLateFlow
+  ~/reap node ~/focused.mjs first-close-gaps:adjacentPairFlow first-close-gaps:legacyAdjacentPairFlow first-close-gaps:missingCreditFlow first-close-gaps:exactCloseFlow first-close-gaps:retainedLateFlow first-close-gaps:independentBookFlow
+  ~/reap node ~/focused.mjs first-close:firstCloseFlow first-close:emptyFirstCloseFlow period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow revenue-erasure:revenueErasureFlow
+  ~/reap node ~/focused.mjs first-close-gaps:missingCloseFlow first-close-gaps:ambiguousFlow first-close-gaps:missingOpeningFlow first-close-gaps:sparseLateFlow first-close-gaps:creditWindowFlow first-close-gaps:witnessedWindowFlow first-close-gaps:earlierCloseFlow
+
+Repeat after parsing CSV cents as exact digits and tying audit wall times
+in the two legacy controls
+
+  ~/reap node ~/focused.mjs first-close-witness:swappedCreditFlow first-close-witness:firstSlotFlow
+  ~/reap node ~/focused.mjs first-close-witness:lateCreditFlow first-close-witness:legacySwapFlow first-close-witness:legacyLateFlow
+
+  node scripts/contract-docs.mjs write
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+Verification completed 2026-12-21T09:55:52Z
+
+Node v22.20.0 and pnpm 10.12.4 matched. Frozen install, both build:app
+runs, both typechecks and rer build exited 0. All four final groups
+(6 + 6 + 7 + 7 distinct journeys) and the two repeats (2 + 3) exited 0.
+The synthetic audit errors in lateCreditFlow and closeTieoutFlow are
+deliberate rollback checks. Contract generation and check, edition lock
+and check and both diff checks exited 0. The edition tool also printed
+existing branding advisories. No full suite, CI, real provider,
+production data, deployment or release was exercised.

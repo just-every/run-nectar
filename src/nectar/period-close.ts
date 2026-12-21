@@ -60,7 +60,13 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
     reports[metric] = { totalCents: view.totalCents, entries: view.entries.map(entry => ({ source: entry.invoiceId, amountCents: entry.amountCents })) }
   }
   const id = newId(), at = clockInstant(env)
-  const packet = { period, closedAt: at, closedBy: actorLabel(actor), policyVersion: overall.policyVersion, rollforward: { openingCents: month.openingCents, billingsCents: month.billingsCents, creditsCents: month.creditsCents, netBillingsCents: month.netBillingsCents, recognizedCents: month.recognizedCents, closingCents: month.closingCents, accruedContractAssetCents: month.accruedContractAssetCents, deferredLiabilityCents: month.deferredLiabilityCents },
+  // Presence in native snapshot storage is independent of audit order and
+  // packet ownership. Include prior months even when this month is empty.
+  // Inserts in either table advance the generation guarded in this batch.
+  const issues = await all<{ issue: string }>(env, `SELECT 'invoice:' || invoice_id AS issue FROM nc_revenue_schedules
+    UNION SELECT 'credit:' || credit_id FROM nc_revenue_credits ORDER BY issue`)
+  const issueWitness = { version: 1, closeId: id, issues: issues.map(row => row.issue) }
+  const packet = { issueWitness, period, closedAt: at, closedBy: actorLabel(actor), policyVersion: overall.policyVersion, rollforward: { openingCents: month.openingCents, billingsCents: month.billingsCents, creditsCents: month.creditsCents, netBillingsCents: month.netBillingsCents, recognizedCents: month.recognizedCents, closingCents: month.closingCents, accruedContractAssetCents: month.accruedContractAssetCents, deferredLiabilityCents: month.deferredLiabilityCents },
     journals: books.map(({ key, name, entries, debitCents, creditCents }) => ({ book: key, name, entries, debitCents, creditCents })), reports, contributions: keys.length }
   insist(BigInt(month.openingCents) + BigInt(month.netBillingsCents) - BigInt(month.recognizedCents) === BigInt(month.closingCents), 'revenue_rollforward_mismatch', 409)
   const date = addDays(addMonths(`${period}-01`, 1), -1)
@@ -68,13 +74,14 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
     const lines: JournalLine[] = book.entries.map(entry => ({ side: entry.debitCents ? 'debit' : 'credit', account: ACCOUNTS[entry.account], amountCents: entry.debitCents || entry.creditCents }))
     return { id: newId(), kind: 'period_close', sourceId: `${id}:${book.key}`, period, txnDate: date, entityId: book.entityId, companyRef: book.companyRef, amountCents: book.debitCents, lines, docNumber: `PC-${period}-${book.entityId ? book.entityId.slice(0, 8) : 'BUSINESS'}`.slice(0, 21) }
   })
+  const packetHash = await fingerprint(packet)
   await commit(env, [
     guard(env, 'period_out_of_order', '(SELECT MAX(period) FROM nc_period_closes) IS ?', closed.through),
     guard(env, 'stale', '(SELECT value FROM nc_privacy_generation WHERE id=1)=?', generation),
     guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role IN ('owner','finance'))", actor.id),
-    stmt(env, 'INSERT INTO nc_period_closes(id,period,closed_by_id,closed_by,closed_at,keys_json,keys_hash,packet_json,packet_hash) VALUES(?,?,?,?,?,?,?,?,?)', id, period, actor.id, actorLabel(actor), at, JSON.stringify(keys), await fingerprint(keys), canonical(packet), await fingerprint(packet)),
+    stmt(env, 'INSERT INTO nc_period_closes(id,period,closed_by_id,closed_by,closed_at,keys_json,keys_hash,packet_json,packet_hash) VALUES(?,?,?,?,?,?,?,?,?)', id, period, actor.id, actorLabel(actor), at, JSON.stringify(keys), await fingerprint(keys), canonical(packet), packetHash),
     ...postings.map(seed => postingStatement(env, seed)),
-  ], { actor: actorLabel(actor), action: 'revenue.close', subject: id, detail: { period, contributions: keys.length, rollforward: packet.rollforward, journals: packet.journals.map(book => [book.book, book.debitCents]) } })
+  ], { actor: actorLabel(actor), action: 'revenue.close', subject: id, detail: { period, packetHash, contributions: keys.length, rollforward: packet.rollforward, journals: packet.journals.map(book => [book.book, book.debitCents]) } })
   const posted = []
   for (const seed of postings) posted.push(await postLedgerEntry(env, actor, seed.id))
   return { id, period, rollforward: packet.rollforward, postings: posted.map(row => ({ id: row.id, entity: row.entity, status: row.status, error: row.error })) }

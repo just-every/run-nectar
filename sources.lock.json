@@ -182,7 +182,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "9f23f88a3bdaf86ba600a44709d8b59e0fe35c30e96a6aa93298b6c9caf74ad9",
+      "sha256": "39d0bf5ec04540348eb7cc4b46984871892c9466521d42b5e61537d6eb7d17fb",
       "executable": false
     },
     "ADAPTING.md": {
@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "129b3936e98f43f50b514d36972838ec842ac8120987c4778fd7d1e7dfc26b50",
+      "sha256": "925c4fce6fd6836560b0adf497c3fd928764c2546fad58ffcd3d8377541a07a6",
       "executable": false
     },
     "base-copies.json": {
@@ -214,7 +214,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "4a260a4695d6a606d65073d98953f997e08fd2bb07905ffb3bf63c158b975898",
+      "sha256": "ae6734be1f8893b11bb0162ca5c158520136bae6ab1fa4b864622ebc9817b40d",
       "executable": false
     },
     "DEMO.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "0a406e88c783e9e90ee10339e0ff2d6f5aac9b7fcaab481e69a8b695baa9b18b",
+      "sha256": "9a41e201c69f7d8d122a991b476dc962706bacea190f57c0c1383a288994d04e",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -250,7 +250,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "2b4aa3699a08c6f1eb8043d0b3749c06cd850462bd5bb15a9c3fa7e4c101f213",
+      "sha256": "64e7cbfc3accd2551a5f2ae4d63264c27c2e54014563a5f03c2d9be2dc3a6a9f",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -291,6 +291,10 @@
     },
     "docs/evidence/revenue-close-sequence.txt": {
       "sha256": "09c6b0867ce29991a49ff4c7e4f4d9d0ce07004ebcc2cb5e3cc18f76ce4be577",
+      "executable": false
+    },
+    "docs/evidence/revenue-close-witness.txt": {
+      "sha256": "7ea8fcc1dbd4b9506579aa81ca68b11e46cf2c1946dff4396da334c35eaabfd3",
       "executable": false
     },
     "docs/evidence/stripe-history-sandbox.json": {
@@ -5770,11 +5774,11 @@
       "executable": false
     },
     "src/nectar/period-close-keys.ts": {
-      "sha256": "3ff6fcad4c58b5a69f5da65b017b00adc96945fee5902593253d8d3c79514e2c",
+      "sha256": "e1694363689430c5935d386e1548e1488e5bd8348a0b100e81d37f158fa4ac77",
       "executable": false
     },
     "src/nectar/period-close.ts": {
-      "sha256": "ec92f9287c3bf770434ddc1c494f43d412108ead18dff4c88881e1119248e3fc",
+      "sha256": "d7ed2713a8c819bd12aba97cdc3195f147bbf8f59216541985ebe4c2739bea12",
       "executable": false
     },
     "src/nectar/plan-change-history.ts": {
@@ -7406,7 +7410,7 @@
       "executable": false
     },
     "tests/nectar/first-close-gaps.mjs": {
-      "sha256": "a461e0f31edd16c0b2b9a133e0c9b9029a7ac8786db1373ddb634d11e6029f51",
+      "sha256": "6ae3d095dacd87197b53f712bc539b982a1f398f5bbfeed7d76aef4b72e6171b",
       "executable": false
     },
     "tests/nectar/first-close-legacy.mjs": {
@@ -7417,8 +7421,12 @@
       "sha256": "f3d96254ddc3a7ba716e7cb7f161562fbf1044d6f8530f5a6242c3f49616d570",
       "executable": false
     },
+    "tests/nectar/first-close-witness.mjs": {
+      "sha256": "a6ea453c0d677f2e18b38f9563961c4de98889fd6ef61cf02af6435269ada674",
+      "executable": false
+    },
     "tests/nectar/first-close.mjs": {
-      "sha256": "1226244aa30b2f33002968dfdab53fa09d0c39c7b67d53b1d257ba218329ba5f",
+      "sha256": "58ed8cef07da996f16d6875b63502aca4f548b882df9cd1eaf8fd29499192409",
       "executable": false
     },
     "tests/nectar/flows.mjs": {

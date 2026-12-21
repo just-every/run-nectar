@@ -19,8 +19,8 @@ async function fixture(db, guards, statements) {
     ...triggers.map(sql => db.prepare(sql))])
 }
 
-async function packetHistory(h, owner, period, issueDate, serviceDate) {
-  const state = await history(h, owner, issueDate, serviceDate)
+async function packetHistory(h, owner, period, issueDate, serviceDate, deferCredit) {
+  const state = await history(h, owner, issueDate, serviceDate, deferCredit)
   const { api, close } = state
   await close(jan)
   await close(feb)
@@ -33,13 +33,18 @@ async function packetHistory(h, owner, period, issueDate, serviceDate) {
   return { state, packet }
 }
 
-async function retained(h, owner, period, issueDate, expected = original, serviceDate) {
-  const { state, packet } = await packetHistory(h, owner, period, issueDate, serviceDate)
+async function retained(h, owner, period, issueDate, expected = original, serviceDate, deferCredit = false) {
+  const { state, packet } = await packetHistory(h, owner, period, issueDate, serviceDate, deferCredit)
   const { api, invoice, reconcile } = state
+  if (deferCredit) {
+    await h.advanceClock('2026-04-01T06:59:59Z')
+    await api('credit.issue', { invoice, amount: '0.10', reason: 'March local adjustment' })
+  }
   const db = h.database
   const events = (await db.prepare(`SELECT seq,action,subject FROM nc_audit
     WHERE action IN ('invoice.issue','credit.issue') OR (action='revenue.close' AND subject=?) ORDER BY seq`).bind(packet.id).all()).results
-  assert.deepEqual(events.map(e => e.action), ['invoice.issue', 'invoice.issue', 'credit.issue', 'revenue.close'])
+  assert.deepEqual(events.map(e => e.action), ['invoice.issue', 'invoice.issue',
+    ...(deferCredit ? ['revenue.close', 'credit.issue'] : ['credit.issue', 'revenue.close'])])
   assert.equal(events[0].subject, invoice)
   await fixture(db, ['nc_period_closes_keep', 'nc_ledger_postings_keep', 'nc_audit_no_delete', 'nc_audit_no_update'], [
     db.prepare('DELETE FROM nc_period_closes WHERE period<>?').bind(period),
@@ -496,8 +501,14 @@ export const nativePairFlow = (h, owner) => paired(h, owner, true)
 
 // Two adjacent slots after approval can hold both issues. Move approval
 // one slot forward and only the parent fits. Keep arithmetic inside SQLite.
-export async function adjacentPairFlow(h, owner) {
+async function adjacentPair(h, owner, legacy) {
+  if (legacy) {
+    assert.ok(process.env.NECTAR_BASE_SERVER)
+    await h.restart(undefined, process.env.NECTAR_BASE_SERVER)
+  }
   const { api, reader } = await nativeApril(h, owner)
+  if (legacy) await h.restart(undefined, 'dist/server')
+  assert.equal(!!(await api('period-closes')).closes[0].packet.issueWitness, !legacy)
   const db = h.database
   await fixture(db, ['nc_audit_no_update'], [
     db.prepare(`UPDATE nc_audit SET seq=9007199254740992 + CASE seq
@@ -525,9 +536,18 @@ export async function adjacentPairFlow(h, owner) {
     db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=9007199254740992'),
   ])
   await withheld(reader, jan)
-  const month = await reader.read(mar)
-  assert.deepEqual([month.openingCents, month.creditsCents, month.recognizedCents], [0, 0, 300])
+  if (legacy) {
+    const month = await reader.read(mar)
+    assert.deepEqual([month.openingCents, month.creditsCents, month.recognizedCents], [0, 0, 300])
+  } else {
+    // Even when only the parent fits, the witnessed credit cannot be late.
+    await withheld(reader, mar)
+    assert.deepEqual(await api('revenue?period=' + mar, undefined, 409), refused)
+  }
 }
+
+export const adjacentPairFlow = (h, owner) => adjacentPair(h, owner, false)
+export const legacyAdjacentPairFlow = (h, owner) => adjacentPair(h, owner, true)
 
 // Move only the empty close across a genuine late issue. The retained
 // packet and both balanced journals cannot distinguish these histories.
@@ -761,3 +781,6 @@ export const afterCloseCreditFlow = (h, owner) => gap(h, owner, apr, 3, [mar, ma
 // placement also changes February's opening, without any February service.
 export const afterCloseInvoiceFlow = (h, owner) => gap(h, owner, apr, 2, [jan, feb, mar, may], afterClose,
   [[jan, 0, 0, 0, 400, -400], [feb, -400, 100, 0, 0, -300], [mar, -300, 300, -10, -10, 0], original[3]], '2026-01-15')
+
+// Reuse the same retained store and full refusal checks for gap-free histories.
+export { fixture, gap, retained, retainedRows, withheld }

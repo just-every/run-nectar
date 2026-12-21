@@ -684,6 +684,17 @@ A packet owns its recorded contributions even if it is a later adjustment.
 For an unclaimed native issue snapshot in a skipped month, Nectar compares
 the unique invoice issue (or prepaid top-up purchase issue) or credit issue
 with the first packet's own `revenue.close` in audit sequence order.
+New packets also record `issueWitness` with version 1, the close ID and
+a sorted set of `invoice:ID` and `credit:ID` strings in `issues`. These
+identify native revenue snapshots present at close, even for a zero-key
+month. The close audit detail carries the same `packetHash` as the close.
+The packet, audit and posting reservations commit together. Presence in
+this set establishes which side of that close the snapshot belongs on.
+It grants no contribution ownership and cannot resolve an ambiguous
+audit sequence. A contradiction in either direction, a damaged packet
+hash or a missing half of this evidence blocks the affected projections
+described below.
+
 A unique close can itself be a surviving copy. A missing slot before
 an apparently earlier issue could put the close first. A visible hole
 after an apparently later issue could put the close last, up to the next
@@ -732,8 +743,12 @@ Compare the exact action and subject IDs, packet and key hashes, source
 amounts and ledger posting references with a verified archive. Keep the
 originals intact. A genuine late direct credit and a copy of an earlier
 credit can leave the same records when a slot is missing after the parent
-issue. Both are withheld. A fully renumbered history or a filled gap with
-no independent contradiction can pass this check. It cannot reconstruct
+issue. Both are withheld. Legacy packets have neither marker and keep the
+sequence checks. A gap-free swap can still pass on those books. A later
+packet cannot establish order at an earlier close. Removing both markers
+and recomputing the packet hash can mimic a legacy close. Consistently
+rewriting the set, both hashes and the audit order can also pass. These
+local hashes cannot authenticate a rewritten store. Nectar cannot reconstruct
 missing sources, date independent prepaid consumption, certify imported
 history or prove external settlement.
 
