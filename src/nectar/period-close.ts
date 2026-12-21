@@ -13,7 +13,7 @@ import type { Input } from './input'
 import { ledgerPostingView, postingStatement, postLedgerEntry, type PostingSeed } from './ledger-postings'
 import { defaultCompany, type JournalLine } from './ledger/quickbooks'
 import { requireFreshFactor } from './mfa'
-import { closedPeriods, contributionKey, nextMonth } from './period-close-keys'
+import { closedPeriods, contributionKey } from './period-close-keys'
 import { report } from './reports'
 import { revenueJournal } from './revenue-journal'
 import { revenueReport } from './revenue-reports'
@@ -42,9 +42,13 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
   insist(isMonth(period), 'invalid_period')
   const business = await requireBusiness(env), current = localDate(clockInstant(env), business.timezone).slice(0, 7)
   insist(period < current, 'period_not_ended', 409)
+  // Reject the close if an invoice, credit or other source changes while
+  // checking earlier history or preparing the packet.
+  const generation = (await one(env, 'SELECT value FROM nc_privacy_generation WHERE id=1'))!.value
   const closed = await closedPeriods(env)
-  insist(!closed.through || period === nextMonth(closed.through), closed.through && period <= closed.through ? 'period_already_closed' : 'period_out_of_order', 409)
-  const overall = await revenueReport(env, actor, query({ period }))
+  insist(!closed.packets.has(period), 'period_already_closed', 409)
+  insist(!closed.open || period === closed.open, 'period_out_of_order', 409)
+  const overall = await revenueReport(env, actor, query({ period }), { firstClose: !closed.through })
   const keys = overall.contributions.filter(row => row.period === period).map(contributionKey).sort()
   const month = overall.months[0]
   const books = await journals(env, actor, period)
@@ -65,8 +69,9 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
     return { id: newId(), kind: 'period_close', sourceId: `${id}:${book.key}`, period, txnDate: date, entityId: book.entityId, companyRef: book.companyRef, amountCents: book.debitCents, lines, docNumber: `PC-${period}-${book.entityId ? book.entityId.slice(0, 8) : 'BUSINESS'}`.slice(0, 21) }
   })
   await commit(env, [
-    guard(env, 'period_out_of_order', closed.through ? 'NOT EXISTS(SELECT 1 FROM nc_period_closes WHERE period>=?)' : 'NOT EXISTS(SELECT 1 FROM nc_period_closes)', ...(closed.through ? [period] : [])),
-    guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", actor.id),
+    guard(env, 'period_out_of_order', '(SELECT MAX(period) FROM nc_period_closes) IS ?', closed.through),
+    guard(env, 'stale', '(SELECT value FROM nc_privacy_generation WHERE id=1)=?', generation),
+    guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role IN ('owner','finance'))", actor.id),
     stmt(env, 'INSERT INTO nc_period_closes(id,period,closed_by_id,closed_by,closed_at,keys_json,keys_hash,packet_json,packet_hash) VALUES(?,?,?,?,?,?,?,?,?)', id, period, actor.id, actorLabel(actor), at, JSON.stringify(keys), await fingerprint(keys), canonical(packet), await fingerprint(packet)),
     ...postings.map(seed => postingStatement(env, seed)),
   ], { actor: actorLabel(actor), action: 'revenue.close', subject: id, detail: { period, contributions: keys.length, rollforward: packet.rollforward, journals: packet.journals.map(book => [book.book, book.debitCents]) } })

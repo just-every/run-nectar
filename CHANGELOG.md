@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.26 — 2026-12-21
+
+Finance and authorized monthly reads now show January service earned before a March-only first close when the issue audit proves it and no packet already owns it. Only months with packets count as closed, including empty closes. Start a new close sequence no later than the earliest contribution, even when the opening balance is zero. Later entries move to the next open month. Frozen packets and postings stay intact.
+
+If consolidated balances disagree with a packet, stop the comparison and reconcile the journal, issue evidence and packet. A refused or held read gives no result. Never enter zero for a missing month. This update grants no access.
+
+Keep imports paused. Before switching either way, isolate affected calls, decisions, events, queues and retries outside the Worker even under Stop. Resolve each hold separately through restricted native controls and reconcile uncertain outcomes with audit and ledger evidence before retiring grants. Revoke affected consents, withdraw links and verify denial. Close policy delivery and decision access. Pause jobs, intake, billing and transfers. Drain and freeze writers. Back up the Worker, bindings, D1 and objects. Keep rer 0.2.262 and the frozen dependencies together. Keep migrations through 0182. No new migration.
+
+For isolated undo restore signed v0.1.25 and its bindings on the retained stores. Preserve the ledger, packets, issue evidence, holds, authority history, revocations, receipts, usage, audit, erasures and keys. Do not replay or rewind. Keep writers and affected routes closed. Withhold affected comparisons, exports and derived totals until the corrected Worker is restored and Finance reconciles the full range. The older projection can move January recognition to April and mark January closed. Closing April there can freeze that displacement permanently.
+
 ## 0.1.25 — 2026-12-21
 
 Pending and refused agent reads now withhold class facts and receipts. Check the signed-in approval or audit for evidence. A successful retry returns the original receipt while rechecking the report. A fresh token cannot extend the original approval deadline or restore withdrawn authority.

@@ -6,6 +6,21 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.25 to 0.1.26
+
+Keep imports paused. Before switching either way, isolate affected calls, decisions, events, queues and retries outside the Worker even under Stop. Resolve each hold separately through restricted native controls and reconcile uncertain outcomes with audit and ledger evidence before retiring grants. Revoke affected consents, withdraw links and verify denial. Close policy delivery and decision access. Pause jobs, intake, billing and transfers. Drain and freeze writers. Back up the Worker, bindings, D1 and objects. Keep rer 0.2.262 and the frozen dependencies together. Keep migrations through 0182. No new migration.
+
+For isolated undo restore signed v0.1.25 and its bindings on the retained stores. Preserve the ledger, packets, issue evidence, holds, authority history, revocations, receipts, usage, audit, erasures and keys. Do not replay or rewind. Keep writers and affected routes closed. Withhold affected comparisons, exports and derived totals until the corrected Worker is restored and Finance reconciles the full range. The older projection can move January recognition to April and mark January closed. Closing April there can freeze that displacement permanently.
+
+On a restored copy, compare the same full period range in Finance and
+the authorized monthly reads. Check packet membership, the issue audit
+sequence and each journal against the ledger. A month without a packet
+before an existing close cannot be closed retroactively. For
+`revenue_close_balance_mismatch` or a missing signed result, withhold
+the whole comparison. Never splice months from different builds or
+substitute cached figures. Recheck from the beginning after reconciliation.
+The older migration rehearsal below applies to installations before 0181.
+
 ## Rehearse on a copy
 
 1. Commit the company source you want to keep. Record the exact running commit,
