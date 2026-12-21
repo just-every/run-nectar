@@ -182,7 +182,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "40c0547e986efe24e1cc6c12d8a8672fd808ab3425e0ba3a53fcebc28f7ba0df",
+      "sha256": "6c9c5398f896e8d05eaca12569488b5e4a18a958da0d066519fa4255860a73d9",
       "executable": false
     },
     "ADAPTING.md": {
@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "67452c0e2686520a03b8182d5cf8b7db89916040932553b54bea097563f9f402",
+      "sha256": "83b4c5c89aa8a33ba3b03f53ab019759022618310d7920c6b74f163541be34d0",
       "executable": false
     },
     "base-copies.json": {
@@ -210,11 +210,11 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "e10cbdbe0f38a4a26a735ad3e1ce92ea0684ec9a10928e64cd58df6c81414d25",
+      "sha256": "3261c558fa23acd71338fbde4e4a371b4ac53c777a58b4194b3ef6e0da5be5fa",
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "51c59dca2f5447d091db8d40a6c607f3af78c161e92e9bb248c2873ff5603ff2",
+      "sha256": "f8eaa73ad584c81898a2080050615a643f2a0f18903d93ae5be0ecaba686ccea",
       "executable": false
     },
     "DEMO.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "5754d330b615fc5907ab2ab5623ce6663aa597029384b0bb09bb28b463705d70",
+      "sha256": "1604b8a27f605dac9163a40b9d6920c2014f97eda602a3b6462a6ba3788c1184",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -250,7 +250,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "a84d9990f074f00786113c2f66fca6ea1cfdaa4d705de0bb5105b2757b2d94ab",
+      "sha256": "d94fcbab7df95cbb8127caae8eb74fbb4246993502c9e94d292f0711a37ed98d",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -275,6 +275,10 @@
     },
     "docs/evidence/revenue-close-gaps.txt": {
       "sha256": "c10e97cec0e6e6bf7e269fa26a79eb6a3a401c4affe751a2f4239c6b991ca798",
+      "executable": false
+    },
+    "docs/evidence/revenue-close-sequence.txt": {
+      "sha256": "09c6b0867ce29991a49ff4c7e4f4d9d0ce07004ebcc2cb5e3cc18f76ce4be577",
       "executable": false
     },
     "docs/evidence/stripe-history-sandbox.json": {
@@ -1222,7 +1226,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "88d80737d5538e1428f6667edbfc7cb8d5c99373579752f3f4507d57e3ca5be5",
+      "sha256": "725b8f74c19c20f17d3bcf8cee724d02b64e7221d9370793dc041239ffc602fe",
       "executable": false
     },
     "packaging.json": {
@@ -1398,7 +1402,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "b83cd372cf052da0587b5814f503671318081a6934424ff837316c618d5a9bbd",
+      "sha256": "a5f5139621acb9c5fb5b72ca2fff536ba072669eff2feaa83b64b120e7a047c7",
       "executable": false
     },
     "rer-project.json": {
@@ -2226,7 +2230,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "9c2ce2fde6775a6b4980242a4f76f4f3ca4056c09337514744914e3229c10eb4",
+      "sha256": "423a86ba9ca99dc85db85fe91fd6147b22446507c0efe8da9e2338408023c4dd",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -5754,7 +5758,7 @@
       "executable": false
     },
     "src/nectar/period-close-keys.ts": {
-      "sha256": "1468678b7a6daa07313f05d260d5d5f916ffc07e4708b29ff0d422b7b151cf29",
+      "sha256": "399c49c68d765b562ddc354372c0ca8384e946e334d2ec3bc2b17fa2913d63f8",
       "executable": false
     },
     "src/nectar/period-close.ts": {
@@ -7390,7 +7394,7 @@
       "executable": false
     },
     "tests/nectar/first-close-gaps.mjs": {
-      "sha256": "5c3e7cfb5ca85477e3f8cef343d3efc998e7e6532c3121052cbe4686bf7db2a1",
+      "sha256": "ad676472b1668fd01c2c06cda327674a5f3a06ce8b917e4805d7ef680b4e970c",
       "executable": false
     },
     "tests/nectar/first-close-legacy.mjs": {
@@ -8178,7 +8182,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "bcb1173faaa51caec9651d3b5b6ed662ffa43706ea76dadf8a19be738e99e26f",
+      "sha256": "a1300fac279772728f1f2e9b3fe3fd22d5c2395a0aba16eccab57c9c57db04f9",
       "executable": false
     },
     "verification.json": {

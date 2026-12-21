@@ -1,0 +1,146 @@
+REV-002   Surviving issue after the first close
+Base      e8543f951d3a02933f3b956c4b4298c1fc741afe (0.1.27)
+Worker checks through 2026-12-21T05:51:30Z (date -u)
+
+Observations on disposable stores
+
+The local built Worker issued two invoices, a credit and consecutive
+Finance closes through ordinary doors. The retained fixture in
+tests/nectar/first-close-gaps.mjs keeps only the specified first packet,
+its postings and four audit rows, in order. It restores the D1 guards in
+the same transaction and restarts workerd. This reproduces history that
+the current first-close guard prevents creating through new closes.
+
+The intact Finance report, journal and signed monthly read agreed on
+the following USD cents in America/Los_Angeles.
+
+Month    Opening    Billings    Credits    Net    Recognized    Closing
+Jan            0           0          0      0           100       -100
+Feb         -100         100          0    100             0          0
+Mar            0         300        -10    290           290          0
+Apr            0           0          0      0             0          0
+
+Sequence 1 issued the January service invoice billed in February, 2 the
+March invoice, 3 the March credit on the first invoice, 4 the first close.
+After the intact check, one atomic fixture batch copied only the chosen
+event and removed its original. The tests compare every audit column,
+including at, actor, action, subject and detail. Exactly one copy survives
+at a sequence above 4. No application code edits any evidence.
+
+* March alone closed, sequence 1 replaced. The base reported zero for
+  January and February and billed and recognized 100 in April. The March
+  packet owns both credit movements against the original invoice. That
+  contradicts a first issue after the packet, even with a compacted prefix.
+  The fix withholds January, February and April. March remains closed at
+  290 recognized with zero closing position.
+* Only empty April closed, sequence 3 replaced. The packet has no keys.
+  The base reported 300 recognized in March and a credit and recognition
+  of -10 in May. The fix withholds March and May. January, February and
+  closed April remain readable. A separate sequence 1 replacement with
+  this empty packet also withholds January, February and May.
+
+The base journals balanced in both failures. The signed reads agreed
+with the displaced native results. The corrected Worker refuses the
+ambiguous placements. The intact figures above are verified controls,
+not recovered amounts from the ambiguous stores.
+
+Changed assertions and limits
+
+The existing gap checks now also exercise pending approval across a
+restart, rejected reads, approved retrieval before and after restart,
+customer and business filters, a second restart after refused close,
+and identical unaffected signed, native and CSV results. No prior
+assertion was removed or weakened. The same checks cover both copies.
+Affected reports, comparison ranges, journals, CSVs, source detail,
+tie-out, scan and next close return 409 revenue_close_evidence_unavailable.
+Signed execution and retrieval return book_read_unavailable. Pending and
+refused replies disclose no totals, class facts, structured result or
+receipt. Audit, invoice, credit, schedule, entry, packet, posting and
+assurance rows and ledger call counts are compared around the refusals.
+
+Only gaps before the unique first close can hold an earlier issue.
+A unique required step after the last such gap and before the issue
+rules out all those slots. All audit actions count. Equal audit times
+and a gap before closing still allowed a late 40-cent invoice, a -5
+credit on it and a -3 credit with a linked request. May closed at 32
+recognized. Its keys still held after loss of the reviewed credit event.
+A real late -7 direct credit was readable with a gap before its parent.
+With the gap after all three earlier issues, it could equally be a copy.
+Both histories must wait for Finance. No timestamp resolves the order.
+
+A filled gap, coordinated resequencing or a lost source without a
+surviving contradiction can escape detection. The check trusts retained
+packet keys and native prerequisites. It does not reassign frozen keys,
+recover erased evidence or establish the order of imported sources or
+independent prepaid earnings. See API.md and the reconciliation steps in
+docs/agents-and-access.md under "When a monthly revenue read fails".
+
+Scoped undo on a retained store
+
+The two return journeys ran the original build for comparison reads on
+each same synthetic D1, then restored the corrected build. Refusals
+returned, the retained rows matched and no ledger call was added.
+For an operational code return, isolate the affected installation, block
+reports, downloads, signed retrieval, approval, close, posting and retry
+traffic, pause jobs and writers and drain requests. Preserve a verified
+backup of stores, code and bindings. Return only code and matching bindings
+on the unchanged schema. Keep audit, decisions, revocations, erasures,
+queues, postings and packet ownership intact. Do not rewind D1, replay
+writes or reissue documents. The base silently displaces revenue. Keep
+affected paths blocked until corrected code and independent Finance
+reconciliation are in place. Escalate any frozen or posted difference
+to the accountant for an authorized adjustment.
+
+Commands and results
+
+From the seed root on the base, with the supplied reaper at $HOME/reap,
+use the package.json and .node-version pins. Save the base server once.
+
+  mkdir -p "$HOME/.tmp"
+  export TMPDIR="$HOME/.tmp"
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  cp -r dist/server "$HOME/base-server"
+
+cat > "$HOME/focused.mjs" <<'JS'
+const root = process.cwd() + '/tests/nectar/'
+const { runIsolated } = await import(root + 'isolated.mjs')
+for (const spec of process.argv.slice(2)) {
+  const [file, name] = spec.split(':')
+  await runIsolated(file, name, () => import(root + file + '.mjs'))
+}
+JS
+
+With the new tests but still the base build, these two commands each
+exited 1 as expected. Approved retrieval succeeded instead of refusing.
+
+  "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:replacedInvoiceFlow
+  "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:replacedCreditFlow
+
+With the fix in the same environment, run the following checks.
+
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  "$HOME/reap" corepack pnpm@10.12.4 run typecheck
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:replacedInvoiceFlow first-close-gaps:replacedCreditFlow first-close-gaps:unownedInvoiceFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:creditWindowFlow first-close-gaps:packetConflictFlow first-close-gaps:invoiceReturnFlow first-close-gaps:creditReturnFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:sparseLateFlow first-close-gaps:retainedLateFlow first-close-gaps:independentBookFlow first-close-gaps:missingOpeningFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:missingIssueFlow first-close-gaps:missingCreditFlow first-close-gaps:missingCloseFlow first-close-gaps:ambiguousFlow first-close-gaps:retainedReturnFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close:firstCloseFlow first-close:emptyFirstCloseFlow period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow
+  node scripts/contract-docs.mjs write
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+Node v22.20.0 and pnpm 10.12.4 matched. Frozen installation, both builds,
+typecheck, all five focused commands (22 journeys), contract generation
+and check, source lock generation and check and both diff checks exited 0.
+The close tie-out test deliberately injects audit failures and verifies
+rollback. Synthetic local data and network-edge fakes only. No full suite,
+live provider, deployment or production archive was exercised.

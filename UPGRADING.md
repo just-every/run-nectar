@@ -6,6 +6,17 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.27 to 0.1.28
+
+Keep imports paused. Retain rer 0.2.262, frozen dependencies and migrations through 0182. No new migration. Even under Stop, isolate calls, decisions, events, retries, queues and jobs outside the Worker. Pause intake, billing and transfers. Resolve each native hold separately through restricted controls. Reconcile uncertain effects against original requests, receipts, audit, packets and ledger before retiring affected grants. Confirm retirement, revoke affected consents, withdraw links and verify denial. Close decision and policy delivery. Drain work, freeze writers and back up the Worker, bindings, D1 and objects.
+
+For isolated undo, restore signed v0.1.27 with its original bindings on the retained stores. Preserve migrations, ledger, packets, issue evidence, holds, grant history, revocations, receipts, usage, audit, erasures and keys. Never replay, rewind or infer order from dates. Version 0.1.27 can silently shift January earnings into April or a March credit into May. A further close can freeze the error. Keep affected data, exports, comparisons, posting and close blocked until corrected code is restored and Finance independently reconciles the full history.
+
+On an isolated copy, follow the [Finance reconciliation steps](docs/agents-and-access.md#when-a-monthly-revenue-read-fails).
+Compare each issue and credit with the complete audit sequence, packet
+keys, journals and ledger. A balanced journal can contain a displaced
+amount. Recheck authority and reread the entire range before resuming.
+
 ## Moving from 0.1.26 to 0.1.27
 
 Keep imports paused and rer 0.2.262 paired with the frozen dependencies and migrations through 0182. No new migration. Before switching, isolate affected calls, decisions, events, queues and retries outside the Worker even under Stop. Resolve each native hold separately under restricted controls. Reconcile uncertain outcomes against receipts, audit, packets and ledger before retiring grants. Confirm retirement, revoke affected consents, withdraw links and verify denial. Close policy and decision delivery. Pause jobs, intake, transfers and billing. Drain and freeze writers. Back up the Worker, bindings, D1 and objects.

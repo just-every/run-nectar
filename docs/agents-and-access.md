@@ -170,18 +170,43 @@ the history, with current authority and any required approval.
 “revenue close evidence unavailable”, suspend the affected reports, CSVs,
 journal posting and next close. Start with the first saved packet in
 `/api/nectar/period-closes` and check later packets for adjustments.
-Compare the retained schedule and credit records with their own issue
-events and the packet's close event. A credit has its own sequence even
-when the original invoice is known. A balanced journal and a zero opening
-can hide earnings and billing that moved together.
+A balanced journal and a zero opening can hide earnings and billing
+that moved together. Preserve the current store and ask the owner to
+[rehearse a verified backup](/docs/backup-and-restore) separately.
 
-Preserve the current store and ask the owner to [rehearse a verified
-backup](/docs/backup-and-restore) separately. Reconcile the source month,
-intervening balances and open month against the packet, journal and ledger
-with the accountant. Never insert a guessed audit event, reissue the bill
-or close over the gap. If the order cannot be established, keep the affected
-figures unavailable. An independent book or an intact packet can still be
-reviewed within its own scope.
+1. Compare the first and later packet IDs, key and packet hashes,
+   roll-forwards, journal lines and posting references against the archive.
+   Match each contribution by invoice, line or credit ID, kind, original
+   month and signed cents. Keep amounts already owned by a packet there.
+2. For each unassigned native snapshot before the first packet, locate its
+   own issue and the first packet's close by action and subject ID in the
+   complete retained audit history. Check exact sequence numbers across
+   **all** actions, including the beginning. A recent activity list can be
+   truncated. Match approval, parent invoice and linked credit request
+   records. A credit in the first packet or issued before that close
+   requires an issued parent, even if the packet has no keys.
+   A single later issue row can be a copy if a preceding slot is empty.
+   Dates, matching event text and a gap alone cannot identify the original.
+3. With the accountant, recompute each source month through the open month
+   in pretax cents. Add billings and signed credits to opening, subtract
+   net recognition and carry closing into the next opening. Compare accrued
+   assets and deferred liabilities per invoice before netting. Match both
+   sides of each journal to its sources and each ledger reference once.
+   Check the restored reports, both CSVs and a fresh authorized monthly read
+   against those amounts before resuming comparisons or posting.
+
+For example, suppose the verified archive shows both invoices and the
+credit issued before the first close, with no other activity. January
+service of 100 cents billed in February leaves a January position of −100
+and February at zero. March billing and earnings of 300 less a 10-cent
+credit give 290 net for each. With only March closed, April stays at zero.
+With only an empty April closed, May stays at zero. Stop if an export
+instead shows 100 billed and earned in April or −10 in May. Withdraw
+affected comparisons and review any posted difference with the accountant.
+
+Never insert a guessed event, reissue a bill or close over the gap. If two
+orders still fit, keep the affected figures unavailable. An independent
+book or an intact packet can still be reviewed within its own scope.
 
 ### Decide a staff-sponsored trial report
 

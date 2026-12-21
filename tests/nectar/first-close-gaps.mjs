@@ -57,6 +57,34 @@ async function remove(h, seq) {
   assert.deepEqual((await db.prepare('SELECT * FROM nc_audit ORDER BY seq').all()).results, before.filter(row => row.seq !== seq))
 }
 
+// Leave exactly one surviving issue, byte-for-byte identical except for
+// its sequence. No reader can observe a duplicate, even between statements.
+async function laterCopy(h, seq) {
+  const db = h.database
+  const [audit, ...financial] = await retainedRows(h)
+  assert.deepEqual(audit.map(row => row.seq), [1, 2, 3, 4])
+  const [packet] = financial[0]
+  const keys = JSON.parse(packet.keys_json)
+  if (packet.period === apr) assert.deepEqual(keys, [])
+  else {
+    // The first packet itself witnesses a credit on the January invoice.
+    for (const kind of ['credit-billing', 'credit-recognition']) {
+      assert.ok(keys.includes([audit[0].subject, kind, audit[2].subject, mar, -10].join('|')))
+    }
+  }
+  const source = audit[seq - 1]
+  assert.equal(source.action, seq === 1 ? 'invoice.issue' : 'credit.issue')
+  await fixture(db, ['nc_audit_no_delete'], [
+    db.prepare('INSERT INTO nc_audit(at,actor,action,subject,detail) SELECT at,actor,action,subject,detail FROM nc_audit WHERE seq=?').bind(seq),
+    db.prepare('DELETE FROM nc_audit WHERE seq=?').bind(seq),
+  ])
+  const [after, ...retained] = await retainedRows(h)
+  const last = after.at(-1).seq
+  assert.ok(last > 4)
+  assert.deepEqual(after, [...audit.filter(row => row.seq !== seq), { ...source, seq: last }])
+  assert.deepEqual(retained, financial)
+}
+
 async function withheld(reader, period, options) {
   const answer = await reader.call(period, options)
   assert.equal(errorCode(answer), 'book_read_unavailable')
@@ -65,14 +93,27 @@ async function withheld(reader, period, options) {
 
 async function retainedRows(h) {
   return Promise.all(['nc_audit', 'nc_period_closes', 'nc_ledger_postings', 'nc_revenue_schedules',
-    'nc_revenue_entries', 'nc_revenue_credits'].map(async table =>
+    'nc_revenue_entries', 'nc_revenue_credits', 'nc_invoices', 'nc_credit_notes',
+    'nc_assurance_cases', 'nc_assurance_observations'].map(async table =>
     (await h.database.prepare('SELECT * FROM ' + table + ' ORDER BY rowid').all()).results))
 }
 
-async function gap(h, owner, packet, seq, affected) {
+async function gap(h, owner, packet, seq, affected, change = remove) {
   const { api, close, finance, invoice, ledger, reader } = await retained(h, owner, packet)
   const open = affected.at(-1)
   const basis = (await api('close-tieout?period=' + open)).basis
+  const customer = (await api('revenue/' + invoice)).invoice.customerId
+  const intact = async period => {
+    const query = '?period=' + period
+    const csv = async name => {
+      const response = await h.raw('/app/exports/' + name + '.csv' + query, { cookie: finance })
+      assert.equal(response.status, 200)
+      return response.text()
+    }
+    return [await reader.read(period), await h.api('revenue' + query, finance), await h.api('revenue-journal' + query, finance),
+      await csv('revenue'), await csv('revenue-journal')]
+  }
+  const unchanged = await intact(packet)
   const snapshot = async () => ({
     closes: await api('period-closes'), postings: await api('ledger-postings'), calls: ledger.calls.length,
     rows: await retainedRows(h),
@@ -80,10 +121,16 @@ async function gap(h, owner, packet, seq, affected) {
   await reader.agent.adopt(heldPolicy())
   const approved = await reader.approve(open)
   assert.equal((await reader.read(open, approved)).recognizedCents, 0)
-  await remove(h, seq)
+  const pending = await reader.hold(affected[0])
+  await change(h, seq)
+  await withheld(reader, open, approved)
   await h.restart(packet === mar ? '2026-05-01T07:00:00Z' : '2026-06-01T07:00:00Z')
   const before = await snapshot()
   await withheld(reader, open, approved)
+  const { approval } = (await reader.agent.decideApproval(pending)).body
+  assert.deepEqual([approval.state, approval.code], ['refused', 'book_read_unavailable'])
+  await withheld(reader, affected[0], { requestState: pending.result.requestState })
+  await reader.reject(open)
   await reader.agent.adopt(autonomousPolicy())
   for (const period of affected) {
     await withheld(reader, period)
@@ -92,7 +139,8 @@ async function gap(h, owner, packet, seq, affected) {
     }
   }
   const query = '?from=' + jan + '&to=' + open
-  for (const path of ['revenue' + query, 'revenue-journal' + query, 'revenue/' + invoice, 'close-tieout?period=' + open]) {
+  for (const path of ['revenue' + query, 'revenue-journal' + query, 'revenue/' + invoice, 'close-tieout?period=' + open,
+    'revenue' + query + '&customer=' + customer, 'revenue-journal' + query + '&entity=business']) {
     assert.deepEqual(await api(path, undefined, 409), refused)
   }
   for (const path of ['revenue', 'exports/revenue.csv', 'exports/revenue-journal.csv', 'revenue/' + invoice, 'close-tieout']) {
@@ -102,6 +150,13 @@ async function gap(h, owner, packet, seq, affected) {
   }
   assert.deepEqual(await api('close.scan', { period: open, basis, owner: (await api('me')).id }, 409), refused)
   assert.deepEqual(await close(open, 409), refused)
+  await h.restart()
+  await withheld(reader, open)
+  assert.deepEqual(await intact(packet), unchanged)
+  if (seq === 3) {
+    assert.equal((await reader.read(jan)).recognizedCents, 100)
+    assert.equal((await reader.read(feb)).openingCents, -100)
+  }
   const frozen = await reader.read(packet)
   assert.equal(frozen.closed, true)
   assert.equal(frozen.recognizedCents, packet === mar ? 290 : 0)
@@ -111,6 +166,9 @@ async function gap(h, owner, packet, seq, affected) {
   assert.deepEqual(await snapshot(), before)
 }
 
+export const replacedInvoiceFlow = (h, owner) => gap(h, owner, mar, 1, [jan, feb, apr], laterCopy)
+export const unownedInvoiceFlow = (h, owner) => gap(h, owner, apr, 1, [jan, feb, may], laterCopy)
+export const replacedCreditFlow = (h, owner) => gap(h, owner, apr, 3, [mar, may], laterCopy)
 export const missingIssueFlow = (h, owner) => gap(h, owner, mar, 1, [jan, feb, apr])
 export const missingCreditFlow = (h, owner) => gap(h, owner, apr, 3, [mar, may])
 export const missingCloseFlow = (h, owner) => gap(h, owner, mar, 4, [jan, feb, apr])
@@ -211,4 +269,118 @@ export async function retainedReturnFlow(h, owner) {
   assert.deepEqual(await api('period-closes'), packet)
   assert.deepEqual(await retainedRows(h), before)
   assert.equal(ledger.calls.length, calls)
+}
+
+// Genuine late issues, even with a gap before the close and equal audit
+// times. Backdate only the disposable business clock for the credit notes.
+export async function sparseLateFlow(h, owner) {
+  const { api, close, finance, invoice, ledger, manual, reader, reconcile } = await retained(h, owner, apr)
+  const packet = (await api('period-closes')).closes[0]
+  assert.deepEqual([packet.packet.contributions, packet.postings], [0, []])
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [db.prepare('UPDATE nc_audit SET seq=5 WHERE seq=4')])
+  await h.advanceClock('2026-04-01T06:59:59Z')
+  const late = await manual('2026-01-20', '0.40')
+  const direct = await api('credit.issue', { invoice: late, amount: '0.05', reason: 'Late credit' })
+  const { request } = await api('credit.prepare', { invoice, amount: '0.03', reason: 'Reviewed credit' })
+  const reviewed = await api('credit.approve', { request })
+  await fixture(h.database, ['nc_audit_no_update'], [
+    h.database.prepare('UPDATE nc_audit SET at=(SELECT at FROM nc_audit WHERE seq=5)'),
+  ])
+  await h.restart('2026-06-01T07:00:00Z')
+  const audit = (await h.database.prepare('SELECT seq,at FROM nc_audit ORDER BY seq').all()).results
+  assert.deepEqual(audit.slice(0, 4).map(row => row.seq), [1, 2, 3, 5])
+  assert.equal(new Set(audit.map(row => row.at)).size, 1)
+  await reconcile(original, [apr])
+  const report = await h.api('revenue?period=' + may, finance)
+  const signed = await reader.read(may)
+  assert.deepEqual([signed.billingsCents, signed.creditsCents, signed.recognizedCents, signed.closingCents], [40, -8, 32, 0])
+  for (const [id, from, amount] of [[late, jan, 40], [direct.credit, mar, -5], [reviewed.credit, mar, -3]]) {
+    assert.deepEqual(report.contributions.filter(c => (c.creditId ?? c.invoiceId) === id).map(c => [c.adjustedFrom, c.amountCents]),
+      [[from, amount], [from, amount]])
+  }
+  await close(may)
+  assert.equal(ledger.summary().at(-1), 'D:90:0.32 C:93:0.32')
+  await remove(h, await h.database.prepare("SELECT seq FROM nc_audit WHERE subject=? AND action='credit.issue'").bind(reviewed.credit).first('seq'))
+  await h.restart()
+  assert.deepEqual(await reader.read(may), { ...signed, closed: true })
+  assert.deepEqual((await api('period-closes')).closes[0], packet)
+  assert.deepEqual((await api('revenue?period=' + may)).contributions, report.contributions)
+}
+
+// Inspect the bad projection on the original Worker on the same disposable
+// D1. Never close or post with that build. Return to the corrected Worker.
+async function sequenceReturn(h, owner, packet, seq, expected) {
+  const base = process.env.NECTAR_BASE_SERVER
+  assert.ok(base, 'Provide the saved original Worker build in NECTAR_BASE_SERVER')
+  const { api, finance, ledger, reader } = await retained(h, owner, packet)
+  await laterCopy(h, seq)
+  const before = await retainedRows(h), calls = ledger.calls.length
+  const open = expected.at(-1)[0]
+  await withheld(reader, open)
+  await h.restart(undefined, base)
+  const query = '?from=' + jan + '&to=' + open
+  const report = await h.api('revenue' + query, finance)
+  const journal = await h.api('revenue-journal' + query, finance)
+  assert.deepEqual(report.months.map(m => [m.period, m.openingCents, m.billingsCents, m.creditsCents, m.recognizedCents, m.closingCents]), expected)
+  assert.deepEqual(journal.sources, report.contributions)
+  assert.equal(journal.periods.length, expected.length)
+  for (const [i, { debitCents, creditCents, ...month }] of journal.periods.entries()) {
+    assert.equal(debitCents, creditCents)
+    assert.deepEqual(month, report.months[i])
+    const { openingAccruedContractAssetCents, openingDeferredLiabilityCents, ...totals } = month
+    assert.deepEqual(await reader.read(month.period), { available: true, currency: 'USD', ...totals })
+  }
+  assert.deepEqual(await retainedRows(h), before)
+  await h.restart(undefined, 'dist/server')
+  await withheld(reader, seq === 1 ? jan : mar)
+  await withheld(reader, open)
+  assert.deepEqual(await api('revenue' + query, undefined, 409), refused)
+  assert.deepEqual(await retainedRows(h), before)
+  assert.equal(ledger.calls.length, calls)
+}
+
+export const invoiceReturnFlow = (h, owner) => sequenceReturn(h, owner, mar, 1,
+  [[jan, 0, 0, 0, 0, 0], [feb, 0, 0, 0, 0, 0], original[2], [apr, 0, 100, 0, 100, 0]])
+export const creditReturnFlow = (h, owner) => sequenceReturn(h, owner, apr, 3,
+  [original[0], original[1], [mar, 0, 300, 0, 300, 0], original[3], [may, 0, 0, -10, -10, 0]])
+
+// A real late direct credit. A hole before its parent cannot have held
+// this issue. Move only the hole past the parent and both histories fit.
+export async function creditWindowFlow(h, owner) {
+  const { api, close, invoice, reader, reconcile } = await retained(h, owner, apr)
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [4, 3, 2, 1].map(seq =>
+    db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=?').bind(seq)))
+  await h.advanceClock('2026-04-01T06:59:59Z')
+  const { credit } = await api('credit.issue', { invoice, amount: '0.07', reason: 'Late March credit' })
+  await h.restart('2026-06-01T07:00:00Z')
+  await reconcile(original, [apr])
+  const mayReport = await api('revenue?period=' + may)
+  assert.deepEqual(mayReport.contributions.map(c => [c.creditId, c.adjustedFrom, c.amountCents]),
+    [[credit, mar, -7], [credit, mar, -7]])
+  assert.equal((await reader.read(may)).recognizedCents, -7)
+
+  await fixture(h.database, ['nc_audit_no_update'], [2, 3, 4].map(seq =>
+    h.database.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=?').bind(seq)))
+  await withheld(reader, mar)
+  await withheld(reader, may)
+  assert.deepEqual(await close(may, 409), refused)
+  assert.equal((await reader.read(jan)).recognizedCents, 100)
+}
+
+// Even without a visible hole the invoice cannot have arrived after
+// the packet that already owns a credit against it.
+export async function packetConflictFlow(h, owner) {
+  const { api, close, reader } = await retained(h, owner, mar)
+  await laterCopy(h, 1)
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [2, 3, 4].map(seq =>
+    db.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=?').bind(seq)))
+  await h.restart('2026-05-01T07:00:00Z')
+  await withheld(reader, jan)
+  await withheld(reader, apr)
+  assert.deepEqual(await api('revenue?period=' + feb, undefined, 409), refused)
+  assert.deepEqual(await close(apr, 409), refused)
+  assert.equal((await reader.read(mar)).recognizedCents, 290)
 }

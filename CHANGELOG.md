@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.28 — 2026-12-21
+
+A single invoice or credit event after the first revenue close can be a copy of an earlier event. Nectar now checks the first packet and gaps in the audit sequence before treating the issue as late. If the order is uncertain, Finance reports, comparisons, CSVs and signed monthly reads withhold affected amounts. Approved retrieval checks again. Nectar also blocks the next close.
+
+Independent months remain readable. Verified late adjustments still enter the open month. Frozen packets and ledger postings keep their recorded amounts. A filled gap or reordered history can still hide a displacement. This update grants no access.
+
+Keep imports paused. Retain rer 0.2.262, frozen dependencies and migrations through 0182. No new migration. Even under Stop, isolate calls, decisions, events, retries, queues and jobs outside the Worker. Pause intake, billing and transfers. Resolve each native hold separately through restricted controls. Reconcile uncertain effects against original requests, receipts, audit, packets and ledger before retiring affected grants. Confirm retirement, revoke affected consents, withdraw links and verify denial. Close decision and policy delivery. Drain work, freeze writers and back up the Worker, bindings, D1 and objects.
+
+For isolated undo, restore signed v0.1.27 with its original bindings on the retained stores. Preserve migrations, ledger, packets, issue evidence, holds, grant history, revocations, receipts, usage, audit, erasures and keys. Never replay, rewind or infer order from dates. Version 0.1.27 can silently shift January earnings into April or a March credit into May. A further close can freeze the error. Keep affected data, exports, comparisons, posting and close blocked until corrected code is restored and Finance independently reconciles the full history.
+
 ## 0.1.27 — 2026-12-21
 
 When a first close skipped earlier months, Nectar now checks the audit order of each unassigned invoice or credit against that close. If an event is missing or duplicated, Finance reports, CSVs and signed monthly reads withhold affected figures, including uncertain opening balances. Approved retrieval checks the evidence again. Further close is blocked until the order is clear.
