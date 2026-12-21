@@ -1,0 +1,113 @@
+REV-002 paired issue displacement
+Base 04fb010b40d289f98ab203a9f98af90a4b7adb22
+
+Built Worker, persistent local Miniflare D1, synthetic test mode and a
+QuickBooks network edge only. No changes to existing assertions. The
+new cases share the existing history and public close setup. Current
+writes prevent a late first close. Only the disposable fixture removes
+the earlier packets and postings and arranges the audit sequence, with
+guards restored in the batch. It keeps the real empty April packet.
+
+January service earns 100 cents and February bills 100. March opens at
+zero and earns 300 less a 10-cent credit against January's invoice.
+The approved March read gives 290. The compact case moves only invoice
+issue 1 to 11 and credit issue 3 to 12, leaving issue 2 and close 4.
+The native case keeps all actions through 21 including approval 12,
+places the April close at 22 and moves issues 13 and 21 to 29 and 30.
+
+On both stores the base failed the new approved retrieval refusal.
+The fixed journeys also switch to that saved build on the identical
+store and check that Finance and the approved March read show 300.
+Returning to the fix withholds March again. The two missing slots can
+hold both originals in order. Checking a range starting in January or
+containing May alone would miss this defect because the uncertain
+invoice already blocks those reads.
+
+Assertions cover pending and approved collection, fresh signed reads
+without figures or receipts, Finance reports, journals, both CSVs,
+March alone and ranges, May close refusal, April and June availability,
+identical retained audit and financial rows and unchanged ledger calls.
+A third case puts adjacent free slots above 2^53. Advancing the approval
+by one slot leaves room for only one issue. January stays uncertain but
+March can show 300. Existing single-event and genuine late controls run
+separately, including packet contradictions and equal timestamps.
+
+Limits and same-store undo
+
+Genuine late events and surviving copies can have indistinguishable
+histories. Coordinated gap filling or renumbering can remove all visible
+contradictions. No inference here authenticates the retained prerequisites,
+restores missing sources or corrects a frozen packet. Finance should use
+the archive and ledger reconciliation in docs/agents-and-access.md before
+relying on affected figures, even if the sequence appears complete.
+
+For a code return, isolate the installation, block reports, downloads,
+approval, collection, closing, posting and retries, pause jobs and writers
+and drain requests. Preserve a verified backup of stores, code and bindings.
+Return the code and matching bindings on the same unchanged schema.
+Keep packets, audit, decisions, erasures, queues and ledger references
+intact. Do not rewind D1, fill gaps, replay writes or reissue documents.
+The old build can silently overstate March. Keep affected paths blocked
+until fixed code is back and Finance has reconciled each source, journal,
+CSV and signed read. Refer posted differences to the accountant.
+
+Reproduction from the seed root with the supplied reaper
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+  mkdir -p "$HOME/tmp"
+  export TMPDIR="$HOME/tmp"
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  cp -r dist/server "$HOME/base-server"
+
+cat > "$HOME/focused.mjs" <<'JS'
+const root = process.cwd() + '/tests/nectar/'
+const { runIsolated } = await import(root + 'isolated.mjs')
+for (const spec of process.argv.slice(2)) {
+  const [file, name] = spec.split(':')
+  await runIsolated(file, name, () => import(root + file + '.mjs'))
+}
+JS
+
+With the new journeys and the base build, each exited 1 as expected.
+The approved read succeeded instead of returning book_read_unavailable.
+
+  "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:pairedIssueFlow
+  "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:nativePairFlow
+
+With the fix
+
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  "$HOME/reap" corepack pnpm@10.12.4 run typecheck
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:pairedIssueFlow first-close-gaps:nativePairFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:creditWindowFlow first-close-gaps:packetConflictFlow first-close-gaps:sparseLateFlow first-close-gaps:retainedLateFlow first-close-gaps:independentBookFlow first-close-gaps:missingOpeningFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:replacedInvoiceFlow first-close-gaps:replacedCreditFlow first-close-gaps:unownedInvoiceFlow first-close-gaps:missingIssueFlow first-close-gaps:missingCreditFlow first-close-gaps:missingCloseFlow first-close-gaps:ambiguousFlow first-close-gaps:retainedReturnFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:adjacentPairFlow first-close:firstCloseFlow first-close:emptyFirstCloseFlow period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow
+
+For nested pnpm calls, keep the same pin. Run the final build in a new
+shell with the original network settings for rer's separate pnpm cache.
+
+  printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+  chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false TMPDIR="$HOME/tmp"
+  "$HOME/reap" corepack pnpm@10.12.4 run build
+  node scripts/contract-docs.mjs write
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+2026-12-21T07:19:51Z UTC
+Node v22.20.0 and pnpm 10.12.4 matched. Frozen install, both build:app
+runs, typecheck and all four fixed commands (2 + 6 + 8 + 7 journeys)
+exited 0. The close tie-out journey injects an audit failure and passed
+its rollback checks. The first run build exited 3 with proxies unset
+because rer could not fetch its own pnpm. With the original network
+settings it exited 0. Contract generation and check, source lock generation
+and check and both diff checks exited 0. No full suite, live provider,
+production store, older release build or deployment was exercised.

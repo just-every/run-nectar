@@ -19,9 +19,9 @@ async function fixture(db, guards, statements) {
     ...triggers.map(sql => db.prepare(sql))])
 }
 
-async function retained(h, owner, period, issueDate, expected = original) {
+async function packetHistory(h, owner, period, issueDate) {
   const state = await history(h, owner, issueDate)
-  const { api, close, invoice, reconcile } = state
+  const { api, close } = state
   await close(jan)
   await close(feb)
   await close(mar)
@@ -30,6 +30,12 @@ async function retained(h, owner, period, issueDate, expected = original) {
     await close(apr)
   }
   const packet = (await api('period-closes/' + period)).closes[0]
+  return { state, packet }
+}
+
+async function retained(h, owner, period, issueDate, expected = original) {
+  const { state, packet } = await packetHistory(h, owner, period, issueDate)
+  const { api, invoice, reconcile } = state
   const db = h.database
   const events = (await db.prepare(`SELECT seq,action,subject FROM nc_audit
     WHERE action IN ('invoice.issue','credit.issue') OR (action='revenue.close' AND subject=?) ORDER BY seq`).bind(packet.id).all()).results
@@ -383,4 +389,99 @@ export async function packetConflictFlow(h, owner) {
   assert.deepEqual(await api('revenue?period=' + feb, undefined, 409), refused)
   assert.deepEqual(await close(apr, 409), refused)
   assert.equal((await reader.read(mar)).recognizedCents, 290)
+}
+
+// Keep the native prefix through credit issue, including approval and all
+// intervening actions. Replace the earlier closes with just the empty April.
+async function nativeApril(h, owner) {
+  const { state, packet } = await packetHistory(h, owner, apr)
+  const db = h.database
+  await fixture(db, ['nc_period_closes_keep', 'nc_ledger_postings_keep', 'nc_audit_no_delete', 'nc_audit_no_update'], [
+    db.prepare('DELETE FROM nc_period_closes WHERE period<>?').bind(apr),
+    db.prepare("DELETE FROM nc_ledger_postings WHERE kind='period_close' AND period<>?").bind(apr),
+    db.prepare('DELETE FROM nc_audit WHERE seq BETWEEN 22 AND 27'),
+    db.prepare('UPDATE nc_audit SET seq=22 WHERE seq=28 AND subject=?').bind(packet.id),
+  ])
+  await h.restart('2026-06-01T07:00:00Z')
+  assert.deepEqual((await state.api('period-closes')).closes, [packet])
+  await state.reconcile(original, [apr])
+  return state
+}
+
+async function paired(h, owner, native) {
+  const { api, close, finance, invoice, ledger, reader } = native
+    ? await nativeApril(h, owner) : await retained(h, owner, apr)
+  const [parent, credit, boundary, later] = native ? [13, 21, 22, 29] : [1, 3, 4, 11]
+  await reader.agent.adopt(heldPolicy())
+  const approved = await reader.approve(mar)
+  const month = await reader.read(mar, approved)
+  assert.deepEqual([month.openingCents, month.creditsCents, month.recognizedCents], [0, -10, 290])
+  const pending = await reader.hold(mar)
+  const [audit, ...financial] = await retainedRows(h)
+  assert.deepEqual(audit.map(e => e.seq), Array.from({ length: boundary }, (_, i) => i + 1))
+  const event = seq => audit[seq - 1]
+  if (native) assert.deepEqual([event(12).action, event(12).subject], ['invoice.approve', invoice])
+  assert.deepEqual([event(parent).action, event(parent).subject], ['invoice.issue', invoice])
+  assert.equal(event(credit).action, 'credit.issue')
+  assert.equal(event(boundary).action, 'revenue.close')
+  assert.deepEqual(JSON.parse(financial[0][0].keys_json), [])
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [parent, credit].map((seq, i) =>
+    db.prepare('UPDATE nc_audit SET seq=? WHERE seq=?').bind(later + i, seq)))
+  const before = await retainedRows(h), calls = ledger.calls.length
+  assert.deepEqual(before, [[...audit.filter(e => e.seq !== parent && e.seq !== credit),
+    { ...event(parent), seq: later }, { ...event(credit), seq: later + 1 }], ...financial])
+
+  // The parent nets to zero before March. Only the credit can block March alone.
+  await withheld(reader, mar, approved)
+  const base = process.env.NECTAR_BASE_SERVER
+  assert.ok(base, 'Provide the saved original Worker build in NECTAR_BASE_SERVER')
+  await h.restart(undefined, base)
+  const displaced = await reader.read(mar, approved)
+  assert.deepEqual([displaced.openingCents, displaced.creditsCents, displaced.recognizedCents], [0, 0, 300])
+  assert.equal((await h.api('revenue?period=' + mar, finance)).recognizedCents, 300)
+  assert.deepEqual(await retainedRows(h), before)
+  await h.restart(undefined, 'dist/server')
+  await withheld(reader, mar, approved)
+  const { approval } = (await reader.agent.decideApproval(pending)).body
+  assert.deepEqual([approval.state, approval.code], ['refused', 'book_read_unavailable'])
+  await withheld(reader, mar, { requestState: pending.result.requestState })
+  await reader.agent.adopt(autonomousPolicy())
+  for (const period of [jan, feb, mar, may]) await withheld(reader, period)
+  for (const query of ['?period=' + mar, '?from=' + mar + '&to=' + apr, '?from=' + jan + '&to=' + may]) {
+    for (const report of ['revenue', 'revenue-journal']) {
+      assert.deepEqual(await h.api(report + query, finance, undefined, 409), refused)
+      const csv = await h.raw('/app/exports/' + report + '.csv' + query, { cookie: finance })
+      assert.equal(csv.status, 409)
+      assert.doesNotMatch(await csv.text(), /Cents|rollforward,|pretax-billings-clearing/i)
+    }
+  }
+  assert.deepEqual(await close(may, 409), refused)
+  assert.equal((await reader.read(apr)).closed, true)
+  assert.equal((await reader.read('2026-06')).recognizedCents, 0)
+  assert.deepEqual(await retainedRows(h), before)
+  assert.equal(ledger.calls.length, calls)
+}
+
+export const pairedIssueFlow = (h, owner) => paired(h, owner, false)
+export const nativePairFlow = (h, owner) => paired(h, owner, true)
+
+// Two adjacent slots after approval can hold both issues. Move approval
+// one slot forward and only the parent fits. Keep arithmetic inside SQLite.
+export async function adjacentPairFlow(h, owner) {
+  const { api, reader } = await nativeApril(h, owner)
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare(`UPDATE nc_audit SET seq=9007199254740992 + CASE seq
+      WHEN 12 THEN 0 WHEN 22 THEN 3 WHEN 13 THEN 4 WHEN 21 THEN 5 END
+      WHERE seq IN (12,13,21,22)`),
+  ])
+  await withheld(reader, mar)
+  assert.deepEqual(await api('revenue?period=' + mar, undefined, 409), refused)
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=9007199254740992'),
+  ])
+  await withheld(reader, jan)
+  const month = await reader.read(mar)
+  assert.deepEqual([month.openingCents, month.creditsCents, month.recognizedCents], [0, 0, 300])
 }

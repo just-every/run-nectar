@@ -204,6 +204,16 @@ With only an empty April closed, May stays at zero. Stop if an export
 instead shows 100 billed and earned in April or −10 in May. Withdraw
 affected comparisons and review any posted difference with the accountant.
 
+Check March on its own even when January and February net to zero.
+Suppose the only close is empty April at sequence 4, the March invoice
+is at 2 and the first invoice and its credit now appear at 11 and 12.
+Slots 1 and 3 could hold their originals. The same records could reflect
+genuine late issues with unrelated missing events. The surviving invoice
+cannot settle the credit date. Withhold March and May in either case.
+If someone filled both slots with other actions, the sequence could look
+complete. Compare all actions and subjects with independent archives
+even when the report succeeds.
+
 Never insert a guessed event, reissue a bill or close over the gap. If two
 orders still fit, keep the affected figures unavailable. An independent
 book or an intact packet can still be reviewed within its own scope.

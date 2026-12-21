@@ -697,7 +697,11 @@ A gap after the close is irrelevant. So is a gap before a required step
 if a unique record of that step falls after the last pre-close gap and
 before the issue. An invoice needs its approval. A credit requires its
 parent invoice and can also have an issued request linked to its own
-preparation. If the packet is consistent and no gap could hold the issue,
+preparation. A later parent issue can itself be a copy. Nectar checks
+whether two distinct slots could hold the invoice after approval and then
+the credit before close. The slots may be consecutive. If just one slot
+remains after approval and before the surviving parent, it cannot hold
+both issues. If the packet is consistent and no gap could hold the issue,
 the later event places the adjustment in the open month.
 
 Missing, duplicate, conflicting or ambiguous evidence gives HTTP 409

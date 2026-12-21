@@ -57,20 +57,26 @@ function unaffected(rows: SavedContribution[], open: string, range?: Range) {
 }
 
 // A surviving issue after the close could be a copy if an earlier slot
-// is empty. Find the last such slot (including a missing 1), counting ALL
-// audit actions. A prerequisite after that slot rules out every earlier gap.
+// is empty. Find the last two free slots, counting ALL audit actions. They
+// may be consecutive, so include the preceding slot of each gap if free.
 // Keep SQLite integers exact across D1, including sequences above 2^53.
 async function issueSequences(env: Bindings, packet: string, subjects: Set<string>) {
   const evidence = await all<{ event: string; seq: string }>(env, `WITH boundary AS (
     SELECT MIN(seq) AS seq FROM nc_audit WHERE action='revenue.close' AND subject=? HAVING COUNT(*)=1
-  ), last_gap AS (
+  ), gap_ends AS (
     SELECT a.seq - 1 AS seq FROM nc_audit a
     WHERE a.seq BETWEEN 2 AND (SELECT seq FROM boundary)
       AND NOT EXISTS (SELECT 1 FROM nc_audit previous WHERE previous.seq=a.seq-1)
-    ORDER BY a.seq DESC LIMIT 1
+    ORDER BY a.seq DESC LIMIT 2
+  ), gaps AS (
+    SELECT seq FROM gap_ends
+    UNION ALL SELECT g.seq-1 FROM gap_ends g WHERE g.seq>1
+      AND NOT EXISTS (SELECT 1 FROM nc_audit a WHERE a.seq=g.seq-1)
+    ORDER BY seq DESC LIMIT 2
   ), events AS (
     SELECT 'close' AS event,seq FROM boundary
-    UNION ALL SELECT 'gap',seq FROM last_gap
+    UNION ALL SELECT 'gap',MAX(seq) FROM gaps HAVING COUNT(*)>0
+    UNION ALL SELECT 'prior',MIN(seq) FROM gaps HAVING COUNT(*)=2
     UNION ALL SELECT CASE a.action
       WHEN 'invoice.approve' THEN 'approval:' || a.subject
       WHEN 'credit.prepare' THEN 'request:' || r.credit_id
@@ -94,14 +100,20 @@ function placement(sequences: Map<string, bigint>, key: string, row: SavedContri
   const gap = sequences.get('gap')
   if (gap === undefined) return 'late'
 
-  // An invoice must follow its approval. A credit must follow its invoice
-  // and, for a governed request, its own preparation. Only a unique event
-  // strictly between the last gap and the issue proves the gap irrelevant.
-  const prerequisites = ['approval:' + row.invoiceId]
-  if (row.creditId) prerequisites.push('invoice:' + row.invoiceId, 'request:' + row.creditId)
-  for (const prerequisite of prerequisites) {
-    const seq = sequences.get(prerequisite)
-    if (seq !== undefined && gap < seq && seq < issue) return 'late'
+  // Try the latest free slot for the issue. A required step after it
+  // excludes all earlier slots too.
+  const approval = sequences.get('approval:' + row.invoiceId)
+  if (approval !== undefined && gap < approval && approval < issue) return 'late'
+  if (row.creditId) {
+    const request = sequences.get('request:' + row.creditId)
+    if (request !== undefined && gap < request && request < issue) return 'late'
+    const parent = sequences.get('invoice:' + row.invoiceId)
+    if (parent !== undefined && gap < parent && parent < issue) {
+      // The surviving parent may itself be a copy. Both originals fit
+      // only if a distinct earlier slot can hold the invoice after approval.
+      const prior = sequences.get('prior')
+      if (prior === undefined || (approval !== undefined && prior < approval && approval < parent)) return 'late'
+    }
   }
   return 'unknown'
 }
