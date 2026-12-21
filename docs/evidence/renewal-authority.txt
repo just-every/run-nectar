@@ -1,0 +1,243 @@
+SUB-004    Restoring a disputed renewal with work still queued
+Mon Dec 21 06:49:30 UTC 2026  (date -u)
+Base 2dab549952789374669dd791c47414bb7b9302fa
+Branch cloud/sl-nectar-renewal-2
+Verify 50740850868 job 156575520428    Local reproduction
+
+Deployment inventory
+
+On the base build check:deployment-spec exited 1 with a stale specification.
+delivery:spec added only core-0183_renewal_holds.sql. All 188 ordered DB
+entries match their original SQL bytes and SHA-256 values. The prefix maps
+back to the native ledger. The packaged splitter applied the statements to
+empty SQLite with clean integrity and foreign key checks. RER reproduced
+the migration evidence. The resource capability check is local. No change
+to migration bytes, release metadata, versions, dependencies or CI.
+The existing 0.1.27 instructions still describe migrations through 0182.
+
+What failed and what changed
+
+A single USD 100 advance invoice had one direct receipt and allocation
+through Jan 1, 2027 exclusive in America/Los_Angeles. To stage adverse
+ordering, the disposable Worker clock reached the next period, then returned
+to the review date. The test prepared a real renewal invoice, obtained the
+separate synthetic customer acceptance for that invoice and retries, and
+approved collection and issue before placing the hold. This ordering tests
+stale work. It does not establish how frequently such work can occur.
+
+The base accepted a staff restore with a checked affirmation and evidence
+stating there was no new instruction. Restoring the original term made the
+old approved inputs match again. After restart, a delayed invoice.finalise
+could issue and consume the pre-existing authorization. The same public
+journey produced these results, excluding other subscriptions' writes.
+
+                                        Base            Patched
+Staff read canRestore                   true            false
+Staff POST term.resolve                 200             409
+Delayed POST invoice.finalise           200             409
+Renewal invoice                         issued          approved, unnumbered
+Paid cents on that invoice              10000           0
+Synthetic processor writes for it       1               0
+
+The open hold already prevented issue. The failure required closing it
+over queued work. The new check applies to restoration only, both at read
+and in the guarded write. An unissued draft or approved recurring invoice
+on that subscription extending past the boundary prevents restoration.
+Nothing discards the work, rewrites the receipt or revokes a mandate on
+behalf of staff. Customer cancellation and nonrenewal remain possible.
+
+Buyer authority and changed assertions
+
+* renewalAuthorityFlow drops entire hold and resolution responses on a
+  loopback connection. Readback and keyed replays show one recorded action.
+  Wrong revisions, missing reaffirmation, blank evidence and stale replays
+  fail. A portal restore attempt fails. A customer cancellation defeats old
+  and fresh staff requests. No notice, renewal or extra invoice appears
+  for that subscription. Access lasts through Dec 31. The original invoice
+  and receipt compare equal after the Jan 1 jobs.
+* Without queued work, a checked staff assertion alone and staff evidence
+  describing a separately verified synthetic follow-up both restore. Both
+  controls get one USD 100 invoice and neither pays. The negative control
+  deliberately has no buyer instruction. No test establishes real assent.
+  Nectar records the authorized staff account, text and decision. It checks
+  the paid records, applicable revisions, timing and cancellation state.
+  It cannot authenticate a new buyer instruction, the sender's right
+  to bind the buyer or the truth of the evidence. Staff must verify all three
+  outside the review. Leave it held if unsure. The portal has no reaffirmation
+  action. No review operation grants payment authority.
+* renewalDebitFlow now compares the before and after results above, checks
+  manual collection and reconciliation refusals and delivers late work
+  again in February. The original receipt and unclaimed collection stay
+  unchanged. The other account still has exactly three synthetic writes
+  including a successful retry. No prior assertion was removed or weakened.
+* renewalQueuedUndoFlow covers a draft before approval. It leaves a sibling
+  on the same account eligible, permits cancellation and nonrenewal with a
+  queued draft, then verifies the ordinary replacement run discards the
+  stale draft while held. Staff can then restore using a fresh read. The
+  old invoice cannot be approved.
+* renewal-retained.mjs also checks the staff warning and unchecked
+  affirmation in Chromium, the pre-upgrade link after a code swap, the
+  original end, access, cancellation and receipt across local midnight.
+
+Retained-store undo
+
+Freeze writers, schedules, consumers, retries and external connections.
+Keep a private post-hold backup, the complete migrated store and 0183.
+Use older code for isolated inspection only. On the same store the exact
+base still offered restoration over an unapproved draft. The earlier
+0182 build could not read the review. Both preserved the stopped term.
+Return to patched code and verify the private history, auto_renew=0,
+cancellation, paid end, receipt, invoice and collection before considering
+any resumption. Both undo rehearsals recorded zero jobs. An isolated
+native archive import to empty storage also preserved the hold and receipt.
+Never remove 0183 or roll back to a pre-hold snapshot. See
+docs/backup-and-restore.md for the procedure.
+
+Reproduction from the seed root
+
+Use the supplied child subreaper at $HOME/reap. Node 22.20.0 is specified
+by engines.node and .node-version. There is no .nvmrc or .tool-versions.
+packageManager pins pnpm 10.12.4. Commands below omit log redirection.
+
+T="$HOME/.toolchain"
+npm install --prefix "$T" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+export PATH="$T/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+node -v
+corepack pnpm@10.12.4 --version
+"$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+export WRANGLER_SEND_METRICS=false
+"$HOME/reap" corepack pnpm@10.12.4 run build
+"$HOME/reap" corepack pnpm@10.12.4 check:deployment-spec
+"$HOME/reap" corepack pnpm@10.12.4 delivery:spec
+"$HOME/reap" corepack pnpm@10.12.4 check:deployment-spec
+"$HOME/reap" corepack pnpm@10.12.4 run typecheck
+
+The first check above is the expected exit 1 on the untouched base.
+Build, regeneration, comparison and typecheck exited 0 on the patched tree.
+
+base=$(mktemp -d "$HOME/nectar-0183.XXXXXX")
+printf '%s\n' "$base" > "$HOME/nectar-0183-path"
+git archive 2dab549952789374669dd791c47414bb7b9302fa | tar -x -C "$base" &&
+(cd "$base" && "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile && "$HOME/reap" corepack pnpm@10.12.4 run build)
+prior=$(mktemp -d "$HOME/nectar-prehold.XXXXXX")
+printf '%s\n' "$prior" > "$HOME/nectar-prehold-path"
+git archive e8543f951d3a02933f3b956c4b4298c1fc741afe | tar -x -C "$prior" &&
+(cd "$prior" && "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile && "$HOME/reap" corepack pnpm@10.12.4 run build)
+
+mkdir -p "$HOME/tmp"
+export TMPDIR="$HOME/tmp"
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+
+Expected exit 1 using the patched assertion against the actual base Worker
+
+(cd "$(cat "$HOME/nectar-0183-path")" && "$HOME/reap" node "$HOME/run-nectar/tests/nectar/clause-runner.mjs" renewal-review renewalDebitFlow)
+
+Focused checks on the patched build
+
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+NECTAR_BASE_SERVER="$(cat "$HOME/nectar-0183-path")/dist/server" "$HOME/reap" node tests/nectar/clause-runner.mjs renewal-authority renewalQueuedUndoFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-authority renewalAuthorityFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs portal-renewal portalRenewalFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewals renewalsFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-pricing renewalPricing
+"$HOME/reap" node tests/nectar/clause-runner.mjs retention retentionFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs retention retentionIntervalFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs billing-roles billingRolesFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs api-platform apiPlatformFlow
+"$HOME/reap" node tests/nectar/renewal-retained.mjs "$(cat "$HOME/nectar-prehold-path")/dist/server"
+
+Inventory, SQL replay and portable data checks
+
+"$HOME/reap" node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { assertPortableResourceSupport } from './scripts/delivery/base/capabilities.mjs'
+import { validateCandidateSpec } from './scripts/delivery/base/spec.mjs'
+import { mapMigrationLedger } from './node_modules/@runeditrun/rer/cli/portability-migrations.mjs'
+import { splitSqlStatements } from './scripts/delivery/base/sql-statements.mjs'
+import { generateMigrationEvidence } from '@runeditrun/rer/portability-evidence'
+import { DatabaseSync } from 'node:sqlite'
+const path = 'management/integration/deployment-spec.json'
+const spec = validateCandidateSpec(JSON.parse(readFileSync(path)))
+const prior = JSON.parse(execFileSync('git', ['show','2dab549952789374669dd791c47414bb7b9302fa:' + path], { maxBuffer: 16777216 }))
+const prefix = JSON.parse(readFileSync('packaging.json')).artifact.specInputs.migrationPrefix
+const files = readdirSync('migrations/core').filter(name => name.endsWith('.sql')).sort()
+const entries = files.map(name => {
+  const bytes = readFileSync('migrations/core/' + name)
+  return { name, sha256: createHash('sha256').update(bytes).digest('hex'), sql: bytes.toString() }
+})
+assert.deepEqual(spec.migrations, entries.map(({name,...row}) => ({binding:'DB',name:prefix + name,...row})))
+assert.deepEqual({...spec,migrations:spec.migrations.slice(0,-1)}, prior)
+assert.equal(spec.migrations.at(-1).name,'core-0183_renewal_holds.sql')
+const mapped = await mapMigrationLedger({root:process.cwd(), binding:'DB', platformMigrations:{prefix}, entries:spec.migrations})
+assert.deepEqual(mapped, entries.map(({name,sha256}) => ({name,sha256})))
+assert.equal(assertPortableResourceSupport(spec).complete,true)
+const evidence = await generateMigrationEvidence(process.cwd())
+assert.deepEqual(evidence.files.map(({name,sha256}) => ({name,sha256})), mapped)
+const db = new DatabaseSync(':memory:')
+try {
+  for (const {sql} of spec.migrations) for (const statement of splitSqlStatements(sql)) db.exec(statement)
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok')
+  assert.equal(db.prepare("SELECT count(*) n FROM sqlite_schema WHERE type='table' AND name='nc_renewal_holds'").get().n, 1)
+  console.log('Replayed SQL, checked SQLite integrity and RER migration evidence')
+} finally { db.close() }
+console.log('Verified', entries.length, 'migrations, ledger mapping and portable resources')
+JS
+
+Contract, source and whitespace checks
+
+node scripts/contract-docs.mjs write
+node scripts/contract-docs.mjs check
+node scripts/api-fields.mjs --check
+node scripts/check-locales.mjs
+"$HOME/reap" corepack pnpm@10.12.4 exec rer check --profile first-party
+git diff --check
+git add -- ACCEPTANCE.md API.md CONTRACT.md docs/CLAIMS.md docs/backup-and-restore.md docs/catalog-and-customers.md management/integration/deployment-spec.json src/nectar/renewal-review.ts src/nectar/ui/renewals.ts tests/nectar/renewal-retained.mjs tests/nectar/renewal-review.mjs
+git add -- tests/nectar/renewal-authority.mjs docs/evidence/renewal-authority.txt
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Local release source and portable archive checks on clean HEAD
+
+archive=$(mktemp "$HOME/nectar-source.XXXXXX")
+git archive --format=tar HEAD > "$archive" &&
+"$HOME/reap" node --input-type=module - "$archive" <<'JS'
+import assert from 'node:assert/strict'
+import { inspectSource } from './node_modules/@runeditrun/rer/modules/release/source.mjs'
+import { assertArchiveTracked } from './node_modules/@runeditrun/rer/modules/release/archive-guard.mjs'
+import { archiveMembers } from './node_modules/@runeditrun/rer/modules/release/archive-members.mjs'
+const source = inspectSource(process.cwd(), 'HEAD')
+const files = [...source.entries.keys()].sort()
+assertArchiveTracked(process.argv[2], files)
+assert.deepEqual(archiveMembers(process.argv[2]).filter(m => m.type !== '5').map(m => m.path).sort(), files)
+console.log('Source and archive agree on',files.length,'paths, version',source.release.version)
+JS
+
+Exit codes and limits
+
+1  Base deployment check before regeneration. Base renewalDebitFlow with
+   the new regression assertion. Both failures are reproduced above.
+0  Pinned installation, both historical installs, all three Worker builds,
+   typecheck, delivery:spec, check:deployment-spec and inventory replay.
+0  All focused patched journeys above, including both code undo rehearsals
+   and the empty-store archive restore. The existing audit fault tests
+   intentionally exercise HTTP 500 responses and check atomic rollback.
+0  Contract generation and check, API field and locale checks, first-party
+   check, edition lock and check, working and staged whitespace checks,
+   local source inspection and tracked archive comparison.
+
+The last rebuild changed only the branding of two staff messages.
+The retained browser, authority, queued undo and debit checks ran against
+that build. The other focused checks used the same billing change.
+
+Synthetic local Workers and D1 only. Chromium used loopback HTTP. The
+network edges used local fakes. No real customer agreement, provider,
+payment, mail, production downgrade, deployment or release was exercised.
+No full suite or remote CI run was inspected or awaited.

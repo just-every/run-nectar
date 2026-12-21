@@ -40,17 +40,19 @@ function door(pattern: string) {
 
 export function openApiDocument(origin: string) {
   const paths: Record<string, Record<string, unknown>> = {}
+  const reviewer = { security: [{ session: [] }], description: 'Private renewal review for a signed-in owner or finance operator. Writes require the installation origin and a current review target. A superseded result cannot be replayed.' }
   for (const [pattern, name] of API_DOORS) {
     const { path, params } = door(pattern)
     const query = LIST_DOORS.includes(name) || name === 'invoices'
       ? [{ name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 100 } }, { name: 'cursor', in: 'query', required: false, description: 'The previous page\'s next_cursor; it binds the page size.', schema: { type: 'string' } }]
       : []
-    paths[path] = { get: { operationId: operationId(name, 'get'), parameters: [...params.map(p => ({ name: p, in: 'path', required: true, schema: { type: 'string' } })), ...query, ...(name === 'customer' ? [{ name: 'preview_period', in: 'query', required: false, description: 'YYYY-MM chooses each subscription period starting in that month for the customer upcoming composition; omit or leave empty for current anchor periods.', schema: { type: 'string', pattern: '^$|^[0-9]{4}-(0[1-9]|1[0-2])$' } }] : []), versionHeader], responses } }
+    paths[path] = { get: { ...(name === 'renewalReview' ? reviewer : {}), operationId: operationId(name, 'get'), parameters: [...params.map(p => ({ name: p, in: 'path', required: true, schema: { type: 'string' } })), ...query, ...(name === 'customer' ? [{ name: 'preview_period', in: 'query', required: false, description: 'YYYY-MM chooses each subscription period starting in that month for the customer upcoming composition; omit or leave empty for current anchor periods.', schema: { type: 'string', pattern: '^$|^[0-9]{4}-(0[1-9]|1[0-2])$' } }] : []), versionHeader], responses } }
   }
   for (const name of Object.keys(actions).sort()) {
     const fields = API_FIELDS[name] ?? {}
     const properties = Object.fromEntries(Object.entries(fields).filter(([field]) => field !== '*').map(([field, kind]) => [field, SCHEMAS[kind]]))
     paths[`/api/nectar/${name}`] = { post: {
+      ...(name === 'term.hold' || name === 'term.resolve' ? reviewer : {}),
       operationId: operationId(name), parameters: [header('Idempotency-Key', 'Up to 255 printable characters. Repeating a write with the same key and identical request within 24 hours returns the first successful result without a second record; a different request under the key is refused (409).', { type: 'string', maxLength: 255 }), versionHeader],
       requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties, additionalProperties: '*' in fields } } } },
       responses,

@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The ten book reads use `sensitive`. Billing
+an answered company policy. The eleven book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eleven reads. Setup and customer
+The installation owner can sponsor all twelve reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -145,16 +145,110 @@ disclosing customer information.
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
 | [`nectar.trials.outcomes`](/docs/saas-metrics#compare-trial-outcomes-with-payments) | `read.trial_outcomes` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to` | Compare recorded outcomes with applied payments, retries, refunds and reversals for trials due in the window. |
+| `nectar.renewal.dispute` | `read.renewal_dispute` | Owner or Finance with full read and approval | Exact `subscription` and original `hold` UUIDs | Compare one historical review and paid interval with current renewal settings. |
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
 
 An autonomous read runs immediately. Review returns the figures with a
 linked review in `/agents`. The owner handles reviews and the approval queue.
 Use an explicit `role:owner` rule for staff-sponsored approvals except for
-the individual trial decisions below. Route each request to its designated approver. After
+the individual trial and renewal read decisions below. Route each request to its designated approver. After
 approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Verify one disputed renewal after handoff
+
+Finance first signs in as the active installation owner or a Finance member.
+Use `GET /api/nectar/subscriptions/{id}/renewal-review` and match the original
+instruction in `reviews[]` to the restricted correspondence. Check the term,
+cycle, renewal boundary, issued invoice, advance service dates and direct
+receipt allocation. Match later replies to the actual question they answer.
+Give the manager only the subscription UUID and that row's original `id`
+as `hold` over a private channel. The latest hold, receipt number, list
+position and a reply about an invoice balance cannot identify the dispute.
+
+The manager needs a separate signed Business MCP grant for
+`read.renewal_dispute`, current consent and a company policy for `sensitive`.
+The active owner or a linked Finance reviewer must sponsor it with native
+full read and approval rights. Accountant, custom reporting access, trial
+and billing grants alone cannot supply it. The issuer must explicitly issue
+this scope in a live `at+jwt` for this installation's `/mcp` audience.
+Use the paired issuer, installation and Business, the sponsor's `sub` and
+current email, a separate executor in `act`, client ID and consent ID.
+Require signed settings, policy and prompt delivery of withdrawals.
+For staff, require the signed roster and native link described above.
+Hosted Business staff issuance remains unavailable. Never expand existing
+consents from discovered scopes or substitute a local credential.
+
+Have the signed client POST JSON to `/mcp` with its bearer,
+`MCP-Protocol-Version: 2026-07-28`, `Mcp-Method: tools/call` and
+`Mcp-Name: nectar.renewal.dispute`. Replace these synthetic UUIDs together
+with the verified pair from Finance.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "nectar.renewal.dispute",
+    "arguments": {
+      "subscription": "00000000-0000-4000-8000-000000000001",
+      "hold": "00000000-0000-4000-8000-000000000002"
+    },
+    "_meta": {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientCapabilities": { "elicitation": { "url": {} } }
+    }
+  }
+}
+```
+
+After restoration and a second objection, `result.structuredContent`
+could look like this.
+
+```json
+{
+  "available": true,
+  "cycle": 0,
+  "review": "restored",
+  "paidFrom": "2026-01-01",
+  "paidUntil": "2027-01-01",
+  "receiptNumber": "RCT-00000001",
+  "currentAutomaticRenewal": "off",
+  "currentHold": "another",
+  "definition": "Historical paid interval at hold, end exclusive. Staff review and current settings do not establish buyer authority, collection, settlement or service now or later."
+}
+```
+
+Read `review` (`held`, `restored` or `nonrenewal`) only for the requested
+hold and its zero-based cycle. The receipt and business-local invoice
+interval describe the paid record used when Finance placed it. The end
+is the disputed renewal date. The current active term can differ.
+`currentAutomaticRenewal` is `on`, `off` or `no_active_term`. `currentHold`
+is `this`, `another` or `none`. Another hold's ID and decision stay private.
+Verify any later refund, reversal, actual settlement, service entitlement
+or invoice separately. A staff decision cannot authenticate the buyer,
+authorize a payment or predict collection. This read cannot resolve a
+dispute, resume billing, issue, send or collect.
+
+Only ask about a known pair. Missing, mismatched and erased evidence all
+give `{"available":false}`. Stop there and return to Finance. Never search
+for alternatives. For a policy requiring approval, use the assigned owner
+or sole `sponsor` in their native session. Resume with identical arguments
+and the returned `requestState` under the original authority. Changes to
+the review or even unrelated billing writes can invalidate the decision.
+Request fresh review without that state if still authorized.
+
+Keep both IDs and the result private. The signed scope can check **any
+known pair** in this installation. It has no per-case allowlist. Agent
+Door retains its own actor attribution, opaque audit targets, approval
+arguments and completed approval results, including receipt number and
+dates. Customer erasure closes fresh and resumed reads but does not purge
+those approval records, private archives or copies already returned.
+The projection excludes correspondence, decision evidence and customer
+and reviewer identities. Protect the approval store and limit exports.
 
 ### When a monthly revenue read fails
 

@@ -1,0 +1,114 @@
+Mon Dec 21 08:00:46 UTC 2026
+SUB-004    Native renewal dispute candidate on 0.1.28
+Branch cloud/sl-nectar-renewal-3
+Base 04fb010b40d289f98ab203a9f98af90a4b7adb22
+
+Applied e8543f951d3a02933f3b956c4b4298c1fc741afe..eb027fd179dadc9136319898f8249888cbc46cb4
+including 2dab549952789374669dd791c47414bb7b9302fa, excluding the old
+edition lock. Only 0183 was added, unchanged. renewal-review.txt and
+renewal-authority.txt are historical runs. renewal-handoff.txt comes from
+eeccbf2cd49d1c275383053198b83f83e92a5e05. Its temporary driver and command
+list describe that earlier run. Use renewalHandoffFlow for this candidate.
+
+How Finance reconciles the two disputes
+
+Use an independently authenticated current owner or Finance session. All
+paths below are relative to /api/nectar/. POST actions require same origin.
+
+GET subscriptions/{id}/renewal-review
+POST term.hold { ...target, instruction, confirm: true }
+GET subscriptions/{id}/renewal-review
+GET payments/{receipt_id}/receipt
+GET invoices/{invoice_id}
+POST term.resolve { ...target, hold, decision: "restore", evidence,
+                    customer_reaffirmed: true, confirm: true }
+GET subscriptions/{id}/renewal-review
+POST term.hold { ...target, instruction, confirm: true }
+GET subscriptions/{id}/renewal-review
+POST term.resolve { ...target, hold, decision: "nonrenewal", evidence, confirm: true }
+GET subscriptions/{id}/renewal-review
+
+Expand each freshly read target as in API.md. Stop if it is absent, the
+hold is ambiguous or the readback conflicts. Match reviews[].id, original
+words, customer, subscription, term, cycle and exclusive end. After closure
+target can be null. Use the receipt allocation and issued invoice lines to
+reconstruct the paid interval. The HTML history omits the IDs.
+
+Added renewalHandoffFlow to tests/nectar/renewal-review.mjs. It checks
+POST answer.read (total and balance), separate POST note.add transcriptions,
+GET notes/customer/{id}, three restarts, two objections on RCT-00000001,
+cycle 0, USD 100 paid for [2026-01-01, 2027-01-01), a separate subscription
+on the same customer, stale and substituted fields, exact text and actors,
+decision evidence, private reads, unchanged money and zero additional mail.
+The second objection ends with renewal off and paid access intact.
+
+A withdrawal request warrants review. It supplies no new authorization.
+There is no withdraw decision. A restore requires a separate verified
+instruction covering this precise renewal. Staff record their attestation.
+The server checks the flag and text but cannot verify the sender or the
+truth of that statement. A false assertion can resume ordinary billing.
+Keep disputed terms held if uncertain. Neither decision grants payment
+authority. No live correspondence, delivery, external trust or payment was
+tested. All records were synthetic, with local network edges only.
+
+Retained-store undo
+
+Freeze billing, timers, queues, provider connections and all writers first.
+Keep the current store including 0183, decisions, cancellation, revisions,
+receipts and pending work. Preserve a private backup. Inspect older code
+offline on a copy only. The .28 Worker lacks the review endpoint. The
+earlier 0183 Worker can offer restore despite a queued invoice. Do not
+resolve, issue or run jobs there. Return to compatible code with the retained
+store, verify both IDs, terms, paid dates, allocations, cancellation and
+queued work, and reconcile pending invoices before resuming. Never drop
+0183, restore a pre-hold snapshot over the store or toggle renewal as undo.
+
+Commands from the candidate root
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+node -v
+corepack pnpm@10.12.4 --version
+corepack pnpm@10.12.4 install --frozen-lockfile
+~/reap corepack pnpm@10.12.4 run build:app
+corepack enable --install-directory "$HOME/.toolchain/node_modules/.bin" pnpm
+~/reap corepack pnpm@10.12.4 run build
+~/reap corepack pnpm@10.12.4 run typecheck
+git worktree add -q --detach ~/pre 04fb010b40d289f98ab203a9f98af90a4b7adb22
+git worktree add -q --detach ~/prior 2dab5499
+for name in pre prior; do
+  (cd ~/$name && ~/reap corepack pnpm@10.12.4 install --frozen-lockfile && ~/reap corepack pnpm@10.12.4 run build:app)
+done
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalHandoffFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-authority renewalAuthorityFlow
+NECTAR_BASE_SERVER="$HOME/prior/dist/server" ~/reap node tests/nectar/clause-runner.mjs renewal-authority renewalQueuedUndoFlow
+~/reap node tests/nectar/renewal-retained.mjs "$HOME/pre/dist/server"
+~/reap node tests/nectar/clause-runner.mjs portal-renewal portalRenewalFlow
+~/reap node tests/nectar/clause-runner.mjs billing-roles billingRolesFlow
+~/reap node tests/nectar/clause-runner.mjs api-platform apiPlatformFlow
+~/reap corepack pnpm@10.12.4 run check:deployment-spec
+~/reap node scripts/api-fields.mjs --check
+~/reap node scripts/contract-docs.mjs check
+~/reap node scripts/check-locales.mjs
+git diff --exit-code eb027fd1 -- migrations/core
+git diff --exit-code eeccbf2c -- docs/evidence/renewal-handoff.txt
+git diff --check
+git add -- tests/nectar/renewal-review.mjs docs/evidence/renewal-{handoff,candidate}.txt
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Results on the candidate
+Node v22.20.0 and pnpm 10.12.4. Commands above exited 0. The initial
+locale log redirection failed before execution. The direct check passed.
+The role matrix treats the new review read as private. The cancellation,
+concurrent decisions, response loss, attestation control and expiry checks
+passed. Synthetic audit failures exercised rollback. With pending future
+work, restore and delayed issue returned 409. The held approved invoice
+remained unnumbered and unpaid, with zero processor writes for it. A
+separate control exercised the synthetic debit and retry. The downgrade
+observations above were reproduced with zero scheduled runs. A fresh
+archive destination recovered the review and receipt after local sign-in.
+No full suite, CI, deployment or live provider verification.

@@ -44,7 +44,7 @@ async function notice(env:Bindings,term:Row,day:string) {
 export async function runRenewals(env:Bindings,instant=Date.now()) {
   const b=await business(env);if(!b)return
   const day=localDate(instant,b.timezone)
-  for(const initial of await all(env,"SELECT * FROM nc_renewal_terms WHERE status='active' ORDER BY end_date,id")) {
+  for(const initial of await all(env,"SELECT * FROM nc_renewal_terms t WHERE status='active' AND NOT EXISTS(SELECT 1 FROM nc_renewal_holds h WHERE h.term_id=t.id AND h.cycle=t.cycle AND h.status='held') ORDER BY end_date,id")) {
     let term=initial
     while(term.end_date<=day) {
       const sub=await one(env,'SELECT * FROM nc_subscriptions WHERE id=?',term.subscription_id)

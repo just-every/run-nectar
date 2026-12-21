@@ -1,0 +1,146 @@
+SUB-004  Review one upcoming paid renewal
+Mon Dec 21 06:08:36 UTC 2026  (date -u)
+Base e8543f951d3a02933f3b956c4b4298c1fc741afe
+Branch cloud/sl-nectar-renewal-1
+
+Native checks and scope
+
+subscription.pause requires a resume date, affects paid service and allows
+the term job to roll. The customer cancellation link and portal write
+cancelled_at. Neither stores an unresolved instruction. The subscription's
+end date alone is insufficient because billing-plan.ts and inputs.ts project
+automatic service past that date, and scheduled issuance can precede rollover.
+
+0183 adds private review history and write guards. A hold atomically binds
+the direct paid receipt, customer, subscription, term, revisions and cycle,
+turns off automatic projection, rotates revisions and audits the decision.
+The original cancellation link and receipt survive. The renewal job leaves
+the held cycle untouched. A conflicting term approval or future recurring
+invoice cannot commit across the boundary, even from a prepared draft.
+If issue wins first, the hold loses. Both collection and retries depend
+on issue. An existing unissued approval may remain visible and blocked.
+The hold creates no refund, payment permission, send or dispute decision.
+
+See API.md, “Review one upcoming renewal”, for manager calls and exact fields.
+Use the subscription's Review automatic renewal section for staff readback.
+Only an active native owner or finance session can hold or resolve. Staff
+must verify the original instruction and any later evidence themselves.
+A positive advance line, one full direct receipt and one allocation must
+prove current service to the exclusive boundary. Split, imported, indirect,
+unsettled or already renewed work needs separate reconciliation. No timeout,
+automatic release, inferred assent or catch-up charge. Restoration requires
+fresh explicit customer agreement before the notice window, unchanged
+records and no cancellation. Confirmed nonrenewal keeps the original end.
+Separately authorized later service needs a new subscription.
+
+Reproduction from the seed root
+
+Node 22.20.0 from .node-version and engines.node. No .nvmrc or .tool-versions
+in this checkout. packageManager specifies pnpm 10.12.4. Use the Cloud child
+subreaper at $HOME/reap. Commands below ran locally with synthetic fixtures.
+The root install retained the frozen dependency lock and allowed build scripts.
+
+T="$HOME/.toolchain"
+npm install --prefix "$T" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+export PATH="$T/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+node -v
+corepack pnpm@10.12.4 --version
+"$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+node scripts/api-fields.mjs
+"$HOME/reap" corepack pnpm@10.12.4 run build:app
+"$HOME/reap" corepack pnpm@10.12.4 run typecheck
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewals renewalsFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-pricing renewalPricing
+"$HOME/reap" node tests/nectar/clause-runner.mjs portal-renewal portalRenewalFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs retention retentionFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs retention retentionIntervalFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs billing-roles billingRolesFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs api-platform apiPlatformFlow
+
+Isolated upgrade, native archive restore and retained-store code undo
+
+base=$(mktemp -d "$HOME/nectar-base.XXXXXX")
+echo "$base" > "$HOME/nectar-review-base-path"
+git archive e8543f951d3a02933f3b956c4b4298c1fc741afe | tar -x -C "$base"
+(cd "$base" && "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile && "$HOME/reap" corepack pnpm@10.12.4 run build:app)
+"$HOME/reap" node tests/nectar/renewal-retained.mjs "$(cat "$HOME/nectar-review-base-path")/dist/server"
+
+Changed assertions and observations
+
+* billing-roles.mjs adds the new private read to the developer denial
+  expectations. The role matrix still probes every action and route. No
+  existing test or assertion was removed, skipped or weakened.
+* renewalReviewFlow exercises the actual HTTP Worker and member sessions.
+  It refuses the prior cycle, an unpaid current cycle, split receipts, wrong
+  customer, receipt, number, term, date, cycle or revision, import, wrong
+  principal, revoked member, wrong origin and duplicate form input. Competing
+  holds, replacement approval and competing resolutions have one winner.
+  Forced audit failure at the database boundary returns the expected 500
+  and rolls back all changes. A repeated keyed response cannot confirm a
+  superseded hold. The private text round-trips exactly and is HTML escaped.
+  Audit, ordinary subscription, customer, receipt, export, scoped read,
+  portal and local mail projections omit it. Native erasure removes it.
+  Both cancellation paths work and defeat restoration. A valid explicit
+  restoration rolls normally. A pending review survives two due years,
+  restart and repeated jobs. A late nonrenewal records the original end.
+  Entitlements, receipt and invoice comparisons prove the paid interval.
+* renewalTimerFlow races a staff request from the last second of service
+  with the scheduled dispatcher crossing local midnight. After restart,
+  enabled invoice automation issues the sibling on the same customer only
+  where eligible. Access paths are checked per subscription. Customer edits
+  invalidate old writes, cached confirmations and restoration eligibility.
+* renewalDebitFlow stages real approved drafts and retry consent using a
+  disposable Worker clock. It holds the network response open at the payment
+  edge and checks claimed work is refused. A settled renewal is also refused
+  even on the earlier clock. After restart the held draft stays unnumbered
+  and unclaimed. Three synthetic processor writes belong to the other
+  account, one settled invoice plus one refusal and successful retry. A
+  repeated minute tick causes no further write.
+* renewal-retained.mjs begins with the base Worker and migrations through
+  0182. Applying 0183 leaves the paid record identical. Chromium exercises
+  the real staff form over loopback HTTP and checks readback at 1440 and
+  390 pixels. The native archive streams into an empty isolated installation.
+  A new session sees the exact hold and receipt. The old session is denied.
+  The base Worker then reads the original migrated store with auto_renew=0,
+  unchanged end, cancellation and receipt. Switching forward restores the
+  same private review. Both stores have zero job runs throughout this test.
+  See docs/backup-and-restore.md for the freeze, post-hold backup and
+  inspection-only undo. Keep jobs, retries and all external connections off.
+  Never remove 0183 or load a pre-hold copy as a rollback.
+
+During development the stale-write proof hit D1's expression depth limit.
+Grouping predicates retained all checks. A narrow browser exposed overflowing
+instruction text, fixed using the wrapping message style. A mixed synthetic
+clock ran issuance before the fixture crossed midnight. The timer journey
+now sets the native issue hour to 06:00 and verifies the sibling after
+restart at that hour. Each affected check passed on rerun.
+
+Only focused local built Worker journeys were run. Provider and mail edges
+were synthetic. No full suite, live delivery, actual debit, company records,
+production authorization, deployment or live rollback was exercised.
+
+Contract, locale, source lock and whitespace validation from the seed root
+
+node scripts/contract-docs.mjs write
+node scripts/contract-docs.mjs check
+node scripts/api-fields.mjs --check
+node scripts/check-locales.mjs
+git diff --check
+git add -- docs/evidence/renewal-review.txt
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Final exit codes
+
+0  Pinned setup, both frozen installs, both builds and typecheck.
+0  renewalReviewFlow, renewalTimerFlow and renewalDebitFlow.
+0  renewalsFlow, renewalPricing, portalRenewalFlow and both retention flows.
+0  billingRolesFlow, apiPlatformFlow and renewal-retained.mjs.
+0  API field generation and check, contract write and check, locale check,
+   source lock and check, working-tree and staged whitespace checks.
+   The contract totals remain 132 clauses, 62 done, 56 partial, 14 missing.

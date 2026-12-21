@@ -23,6 +23,7 @@ export async function declineSaveStatements(env:Bindings,term:Row,reason:string)
   return offer?[stmt(env,"UPDATE nc_retention_offers SET status='declined',reason=?,decided_at=?,token_hash=NULL WHERE id=? AND status='offered'",reason,now(),offer.id)]:[]
 }
 export async function acceptSave(env:Bindings,term:Row,offerId:string,reason:string,guards:D1PreparedStatement[]=[],prepared?:Row) {
+  insist(term.auto_renew && !term.cancelled_at, 'offer_stale', 409)
   const offer=prepared??await savedOffer(env,term);insist(offer&&offer.id===offerId,'offer_not_found',404)
   const sequence=(await one(env,'SELECT COALESCE(MAX(seq),0) AS n FROM nc_audit'))!.n
   const terms=parseJson<Row>(offer.terms_json,{}),fresh=await retentionTerms(env,term.subscription_id,'save',terms.from),b=(await business(env))!

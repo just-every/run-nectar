@@ -28,8 +28,9 @@ export class Input {
     return this.values[name]
   }
 
-  only(names: string[]) {
+  only(names: string[], { unique = false } = {}) {
     const keys = this.form ? [...this.form.keys()] : Object.keys(this.values)
+    if (unique) insist(new Set(keys).size === keys.length, 'duplicate_input')
     insist(keys.every(key => names.includes(key)), 'unexpected_input')
   }
 
@@ -38,15 +39,17 @@ export class Input {
     return value !== undefined && value !== null && value !== ''
   }
 
-  text(name: string, { max = 200, optional = false, fallback = '' } = {}): string {
+  text(name: string, { max = 200, optional = false, fallback = '', verbatim = false } = {}): string {
     const value = this.raw(name)
     if (value === undefined && optional) return fallback
     if ((value === undefined || value === null || value === '') && optional) return ''
     insist(typeof value === 'string', `missing_${name}`)
     const trimmed = value.trim()
     insist(optional || trimmed.length > 0, `missing_${name}`)
-    insist(trimmed.length <= max, `too_long_${name}`)
-    return trimmed
+    if (verbatim) insist(!/[\0\uD800-\uDFFF]/u.test(value), `invalid_${name}`)
+    const text = verbatim ? value : trimmed
+    insist(text.length <= max, `too_long_${name}`)
+    return text
   }
 
   integer(name: string, { min = 0, max = 100_000, optional = false } = {}): number | null {

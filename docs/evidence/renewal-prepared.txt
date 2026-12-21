@@ -1,0 +1,242 @@
+SUB-004 | Renewal review on prepared .29 | Unreleased, synthetic only
+
+Base 8be51bcc531b6445c5ee8c271ac8c88643e50500
+Range 04fb010b40d289f98ab203a9f98af90a4b7adb22
+   to 20b187906604c63cdf980f4a6ed2b85bf3a01be9
+ then f1941211e786edda915ed66f11bc13a505b6e0e4
+
+The other renewal evidence files record earlier builds. This run applied
+the combined delta without its old lock. The .29 close code, journeys and
+release files stay intact. Only 0183 is added, byte-identical to the range.
+No new product or test changes beyond that range. The extra two-person
+probe below runs outside the checkout.
+
+Finance handoff
+
+Verify the instruction independently. Read the subscription's private
+renewal-review, compare the invoice allocation, receipt, term, cycle and
+exclusive end, then submit term.hold with that target. Save the returned
+hold ID privately with the subscription ID. A second Finance operator can
+look up reviews[].id through the same native read after restart. The
+current hold field changes and the receipt alone cannot identify a case.
+The page shows private text and decisions. Use the API for exact IDs.
+
+The two-person probe kept 2026-12-31 access on a paid USD 100 year and
+denied 2027-01-01. Questions about total and balance left the hold intact.
+A separate attested restore followed by another objection on the same
+receipt left the first row restored and automatic renewal off. Substituting
+the original ID for the current one returned 409. Confirming nonrenewal
+on the second left the first row and receipt unchanged. Neither resolution
+conferred payment authority. The imported handoff also checks three notes,
+escaped private text, reviewer identity, a sibling and no extra mail.
+
+Assertions and limits
+
+* The role matrix excludes renewalReview from general full reads. The
+  delegated all-scopes Finance listing adds only nectar.renewal.dispute.
+  No prior trial, revenue or conformance assertions were edited.
+* read.renewal_dispute checks a known pair under its own sensitive grant.
+  A restored row can coexist with currentHold another and renewal off.
+  The second row reads held, then nonrenewal. The projection omits words
+  and identities. Other scopes cannot substitute and the bearer cannot
+  use native writes. Original pending and executed requests lose access
+  on changed evidence. Consent change, unlink, relink, erasure and Stop
+  exercise fresh or resumed refusal. Erasure hides both IDs but retained
+  approvals still contain receipt data. Protect them and prior exports.
+  Permission covers any known pair in the installation.
+* Withdrawal alone gives no restore authority. A staff assertion with
+  evidence can restart scheduled invoicing even when its text admits no
+  new instruction. Both synthetic restoration controls issued another
+  unpaid USD 100 invoice. Nectar cannot authenticate buyer agreement.
+  Leave the hold in place until independently verified. Cancellation wins.
+* Both a draft and an approved competing future invoice block restoration.
+  Delayed finalisation returned 409, zero cents paid, zero synthetic debit
+  writes for the held invoice, collection unclaimed across restart and
+  delayed jobs. Separate controls exercise in-flight and retry activity.
+  A hold cannot recall an already issued bill or an in-flight payment.
+* Signed trial approvals, delegated reads and original revenue approvals
+  exercise the same door. Displaced issue pairs and first-close moves use
+  the .28 Worker as historical control on disposable retained fixtures.
+  The candidate withholds affected approved results, refuses pending
+  approval with book_read_unavailable and preserves unaffected reads.
+  These audit perturbations model retained damage, not live authority.
+
+Retained-store undo
+
+Freeze all billing, manual writers, timers, queues, integrations and agent
+access. Preserve a private post-hold backup including 0183, approval and
+audit records, receipts, revisions, cancellations and queued invoices.
+Inspect only an isolated offline copy. Prepared .29 lacks the review
+endpoint (404). With both disputes retained, its subscription and receipt
+matched and no jobs ran. Return to compatible code on that store and
+verify both IDs, original evidence, renewal off, paid boundary and pending
+work before any resumption. The browser journey also restores an archive
+into an empty installation and checks cancellation across local midnight.
+20b1879 retains the native review and blocks queued restore, but lacks the
+signed tool. Code changes cannot revoke retained grants. Revoke separately.
+Never drop 0183, re-enable renewal or replace the store with pre-hold data.
+No live downgrade, production recovery, provider, external delivery, real
+consent, deployment, release, full suite or CI was exercised.
+
+Commands from the seed root (HOME reaper as supplied)
+
+npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+node -v
+corepack pnpm@10.12.4 --version
+~/reap corepack pnpm@10.12.4 install --frozen-lockfile
+mkdir -p ~/tmp
+export TMPDIR="$HOME/tmp"
+printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+~/reap corepack pnpm@10.12.4 run build:app
+cp -r dist/server ~/base-server
+git diff --binary 04fb010b40d289f98ab203a9f98af90a4b7adb22 f1941211e786edda915ed66f11bc13a505b6e0e4 -- . ':!sources.lock.json' | git apply --3way
+for rev in 04fb010 20b1879; do
+  (mkdir ~/"$rev"; git archive "$rev" | tar -x -C ~/"$rev"; cd ~/"$rev"; ~/reap corepack pnpm@10.12.4 install --frozen-lockfile && ~/reap corepack pnpm@10.12.4 run build:app)
+done
+~/reap corepack pnpm@10.12.4 run typecheck
+~/reap corepack pnpm@10.12.4 run build
+~/reap corepack pnpm@10.12.4 exec rer check --profile first-party
+git diff --cached --exit-code f194121 -- migrations management/integration/deployment-spec.json agent-surface.json
+git diff --cached --exit-code HEAD -- src/modules src/nectar/period-close-keys.ts tests/nectar/first-close-gaps.mjs RELEASE.json package.json seed.json pnpm-lock.yaml
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalHandoffFlow
+NECTAR_TERMREAD_BASE="$HOME/20b1879/dist/server" ~/reap node tests/nectar/clause-runner.mjs renewal-dispute renewalDisputeFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-authority renewalAuthorityFlow
+NECTAR_BASE_SERVER="$HOME/20b1879/dist/server" ~/reap node tests/nectar/clause-runner.mjs renewal-authority renewalQueuedUndoFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+~/reap node tests/nectar/clause-runner.mjs portal-renewal portalRenewalFlow
+~/reap node tests/nectar/renewal-retained.mjs "$HOME/base-server"
+~/reap node tests/nectar/clause-runner.mjs trial-staff trialStaffFlow
+~/reap node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+NECTAR_BASE_SERVER="$HOME/04fb010/dist/server" ~/reap node tests/nectar/clause-runner.mjs first-close-gaps pairedIssueFlow
+NECTAR_BASE_SERVER="$HOME/04fb010/dist/server" ~/reap node tests/nectar/clause-runner.mjs first-close-gaps nativePairFlow
+NECTAR_BASE_SERVER="$HOME/04fb010/dist/server" ~/reap node tests/nectar/clause-runner.mjs first-close-gaps displacedInvoiceCloseFlow
+NECTAR_BASE_SERVER="$HOME/04fb010/dist/server" ~/reap node tests/nectar/clause-runner.mjs first-close-gaps displacedCreditCloseFlow
+NECTAR_BASE_SERVER="$HOME/04fb010/dist/server" ~/reap node tests/nectar/clause-runner.mjs first-close-gaps earlierCloseFlow
+NECTAR_BASE_SERVER="$HOME/04fb010/dist/server" ~/reap node tests/nectar/clause-runner.mjs first-close-gaps missingOpeningFlow
+~/reap node tests/nectar/clause-runner.mjs first-close firstCloseFlow
+~/reap node tests/nectar/clause-runner.mjs first-close emptyFirstCloseFlow
+~/reap node tests/nectar/clause-runner.mjs door-sponsor sponsorApprovalFlow
+~/reap node tests/nectar/clause-runner.mjs billing-roles billingRolesFlow
+~/reap node tests/nectar/clause-runner.mjs api-platform apiPlatformFlow
+node scripts/contract-docs.mjs check
+node scripts/api-fields.mjs --check
+node scripts/check-locales.mjs
+~/reap corepack pnpm@10.12.4 run check:deployment-spec
+sed -n '154,/^JS$/{ /^JS$/!p; }' docs/evidence/renewal-authority.txt | sed 's/2dab549952789374669dd791c47414bb7b9302fa/8be51bcc531b6445c5ee8c271ac8c88643e50500/' | ~/reap node --input-type=module
+~/reap node node_modules/@runeditrun/rer/cli/agent-door.mjs
+
+~/reap node tests/nectar/clause-runner.mjs first-close-gaps exactCloseFlow
+~/reap node tests/nectar/clause-runner.mjs first-close-gaps witnessedWindowFlow
+git diff --cached --exit-code f194121 -- src tests ':!src/nectar/period-close-keys.ts' ':!tests/nectar/first-close-gaps.mjs'
+
+Extra isolated Finance probe
+
+cat > ~/finance.mjs <<'JS'
+import assert from 'node:assert/strict'
+const root = process.cwd() + '/tests/nectar/'
+const { runIsolated } = await import(root + 'isolated.mjs')
+const { workspace, harnessOptions } = await import(root + 'renewal-review.mjs')
+async function verify(h, owner) {
+  const { api, create, runs, pay } = await workspace(h, owner)
+  const sub = await create('handover')
+  await pay(sub, await runs('2026-01'))
+  async function staff(name) {
+    const email = name + '@example.test'
+    await api('access.give', { name, email, role: 'finance' })
+    const cookie = await h.signIn(email, { requested: true })
+    return (path, body, status) => h.api(path, cookie, body, status)
+  }
+  const record = await staff('intake'), inspect = await staff('reviewer')
+  const mails = h.mails.length
+  const read = () => inspect(sub.reviewPath)
+  const start = (await record(sub.reviewPath)).target
+  const receipt = () => inspect('payments/' + start.receipt + '/receipt')
+  const original = await receipt()
+  async function object(instruction) {
+    const { target } = await record(sub.reviewPath)
+    assert.equal(target.receipt, start.receipt)
+    return (await record('term.hold', { ...target, instruction, confirm: true })).hold
+  }
+  const first = await object('Keep this year only')
+  for (const topic of ['total', 'balance']) {
+    await inspect('answer.read', { customer: sub.customer, invoice: start.invoice,
+      topic, question: 'What is the ' + topic + '?' })
+  }
+  await h.restart()
+  const held = await read()
+  assert.equal(held.hold, first)
+  assert.equal((await sub.detail()).renewal.terms[0].auto_renew, 0)
+  assert.equal(await sub.access('2026-12-31'), true)
+  const restore = { ...held.target, hold: first, decision: 'restore', confirm: true,
+    customer_reaffirmed: true, evidence: 'Synthetic separate verification for Jan 1' }
+  assert.equal((await inspect('term.resolve', restore)).paymentAuthority, false)
+  const second = await object('Decline again')
+  assert.notEqual(first, second)
+  await h.restart()
+  const both = await read()
+  assert.equal(both.hold, second)
+  const match = (view, id) => view.reviews.find(row => row.id === id)
+  const prior = match(both, first)
+  assert.deepEqual([prior.reviewer, prior.resolver, prior.status, prior.instruction,
+    prior.evidence, prior.receipt_id], ['intake@example.test', 'reviewer@example.test',
+    'restored', 'Keep this year only', restore.evidence, original.id])
+  assert.equal(match(both, second).receipt_id, original.id)
+  assert.equal(match(both, second).status, 'held')
+  const close = { ...both.target, decision: 'nonrenewal', confirm: true, evidence: 'Keep paid year' }
+  await inspect('term.resolve', { ...close, hold: first }, 409)
+  const state = async () => [await sub.detail(), await receipt(), await api('job-runs'), h.mails.length]
+  const frozen = await state()
+  assert.equal(frozen[0].renewal.terms[0].auto_renew, 0)
+  assert.deepEqual(frozen.slice(1), [original, { runs: [] }, mails])
+  await h.restart(undefined, process.env.NECTAR_BASE_SERVER)
+  await inspect(sub.reviewPath, undefined, 404)
+  assert.deepEqual(await state(), frozen)
+  await h.restart(undefined, 'dist/server')
+  assert.deepEqual(await state(), frozen)
+  assert.deepEqual(await read(), both)
+  assert.equal((await inspect('term.resolve', { ...close, hold: second })).paymentAuthority, false)
+  await h.restart()
+  const final = await read()
+  assert.deepEqual(match(final, first), prior)
+  assert.equal(match(final, second).status, 'nonrenewal')
+  assert.equal((await sub.detail()).end_date, '2027-01-01')
+  assert.equal((await sub.detail()).renewal.terms[0].auto_renew, 0)
+  assert.equal(await sub.access('2026-12-31'), true)
+  assert.equal(await sub.access('2027-01-01'), false)
+  assert.deepEqual((await state()).slice(1), frozen.slice(1))
+}
+await runIsolated('renewal-review', 'verify', async () => ({ harnessOptions, verify }))
+JS
+NECTAR_BASE_SERVER="$HOME/base-server" ~/reap node ~/finance.mjs
+
+Source inventory and whitespace
+
+git add -- docs/evidence/renewal-prepared.txt
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --check
+git diff --cached --check
+
+After local commit, compare the archive to tracked source
+
+archive=$(mktemp "$HOME/nectar-source.XXXXXX")
+git archive --format=tar HEAD > "$archive" &&
+sed -n '212,/^JS$/{ /^JS$/!p; }' docs/evidence/renewal-authority.txt | ~/reap node --input-type=module - "$archive"
+2026-12-21T08:41:31Z
+Node v22.20.0 and pnpm 10.12.4 matched package.json and .node-version.
+No .nvmrc or .tool-versions present. All three frozen installs, control
+builds, candidate build and typecheck exited 0. All 23 clause invocations,
+retained browser test and separate Finance probe exited 0. The native
+review deliberately forces an audit failure to check atomic rollback.
+Agent Door passed 1858/1858. Deployment specification, portable resources,
+ledger mapping, all 188 migration entries, SQL replay, integrity and
+foreign keys passed. Contract check reported 132 clauses, 62 done,
+56 partial, 14 missing. First-party, API fields, locales, unchanged
+source comparisons, source lock generation and check (2026 files),
+archive comparison and both whitespace checks exited 0.
