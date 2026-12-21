@@ -81,6 +81,57 @@ charge; a trial with no recorded payment method is never resolved automatically.
 Nectar does not charge the card by itself: collect the first invoice through the
 owner-confirmed card collection.
 
+## Review an automatic renewal
+
+When a customer instruction was missed, open **Customers**, choose the
+customer and subscription, then select **Review automatic renewal**. An owner
+or finance operator must verify the instruction against the actual account,
+paid invoice, receipt number, term, cycle and next renewal date. If the details
+disagree or the action is unavailable, reconcile the records before making
+any assurance. A person or agent interprets the message. Nectar never acts on
+the words alone.
+
+Use **Hold renewal for review**. Preserve the customer's exact instruction in
+the private field and confirm the match. Reopen the subscription and verify
+**Renewal on hold**, the receipt, cycle and date. **Private instruction and
+review history** shows the saved text, reviewer, time and any later decision.
+Keep that text out of notes, exports and customer communications. Protect
+whole-installation backups as private records.
+
+The hold stops the next automatic renewal of this subscription. Paid access
+continues to the original end date, exclusive in the business timezone.
+It leaves the receipt and payment intact. A service pause requires a resume
+date and can still allow a term to roll. The customer can still cancel renewal
+online during the term or use their existing cancellation link. Cancellation
+is recorded separately and always rules out restoration.
+
+The hold has no timeout. Record supporting evidence and choose **Confirm
+nonrenewal** to keep the original end date. The next due renewal job records
+the end. Only a new, verified request from the customer for this exact
+renewal can support **Restore automatic renewal**. That option closes at the
+start of the notice window, or sooner if the records change. Silence, a
+payment method on file or a resolved complaint provide no such instruction.
+
+Nectar records which staff member confirmed the request and the evidence
+they entered. It cannot verify the sender, their authority to bind the
+customer or what they agreed to. Check those facts independently and record
+how you verified them. The portal allows cancellation during a hold and has
+no way to approve restoration. If in doubt, keep the hold. Restoring can
+restart scheduled invoicing without another staff decision.
+There is no catch-up billing. Later new service requires a separate agreement.
+
+An unissued recurring invoice extending past the paid end blocks restoration,
+even if someone already approved it. Leave the hold in place and reconcile
+that bill run and any separate collection instructions. Repreparing a run can
+replace other customers' drafts too. Review its full scope first. Read the
+renewal again after reconciliation. Never use an old approval as evidence
+that the customer wants to renew.
+
+A hold leaves other subscriptions, collection of existing debts, payment
+authority, disputes and contact permissions alone. It sends no message or
+refund. See [the manager calls and eligibility limits](https://github.com/just-every/run-nectar/blob/main/API.md#review-one-upcoming-renewal)
+and [how to preserve a hold during recovery](/docs/backup-and-restore#preserve-renewal-holds-during-recovery).
+
 ## Customer payment methods
 
 From a customer's saved payment methods, an owner with a fresh authenticator or passkey verification prepares a card or ACH setup. The customer opens the hosted portal, explicitly accepts saving the method, and separately chooses whether it becomes the default. Stripe owns the financial fields and ACH verification. Setup grants no debit authority.

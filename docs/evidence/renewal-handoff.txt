@@ -1,0 +1,108 @@
+SUB-004   Recover a renewal objection after staff handoff
+Mon Dec 21 06:52:32 UTC 2026   date -u
+Built from 2dab549952789374669dd791c47414bb7b9302fa
+
+Private procedure
+
+1. A current owner or finance member signs in independently. From the verified
+   customer, check each candidate /app/subscriptions/{id} under Review automatic
+   renewal. Expand Private instruction and review history. Compare the original
+   words, reviewer, date, cycle and receipt. The page shows the history but
+   does not label each entry with its hold ID. Never select by position.
+
+2. In that session GET /api/nectar/subscriptions/{id}/renewal-review.
+   Recover reviews[].id from the matching row. Check customer_id, subscription_id,
+   term_id, cycle, renewal_date, receipt_id, receipt_number, invoice_id and the
+   verbatim instruction. For an action require one unambiguous held row matching
+   top-level hold and the current target. Stop on ambiguity or null target.
+   Historical rows remain readable even if the current target disappears.
+
+3. GET /api/nectar/payments/{receipt_id}/receipt and /api/nectar/invoices/{invoice_id}.
+   Match the receipt number and full direct allocation to that issued invoice,
+   subscriber and subscription. Check amount, currency, balance and advance line
+   dates. Compare period_start with current serviceStart when available and
+   period_end with the exclusive renewal_date. History alone lacks serviceStart.
+
+4. Keep the original inbound messages and source identifiers in the restricted
+   correspondence system. Preserve sender and authority verification, recipients,
+   timestamps, thread and reply-to links, exact question each reply addresses,
+   and the mapping to subscription, cycle and hold ID. Hand over the case
+   reference privately. Check later messages for contradictory instructions.
+   A reply about a balance settles no renewal question. Nectar records staff
+   submissions and actors. It cannot authenticate the correspondent, certify
+   delivery, prove complete chronology or verify that a withdrawal is genuine.
+   A thread alone cannot prove Nectar saved a hold or granted payment rights.
+   Keep private words out of ordinary notes, exports, mentions and public links.
+
+5. Leave unresolved work held. For withdrawal require fresh verified explicit
+   agreement to renew this exact term, no cancellation and canRestore true.
+   Before the notice window, POST /api/nectar/term.resolve same-origin with
+   the freshly read target fields expanded, hold, decision "restore", distinct
+   evidence of that agreement and verification, customer_reaffirmed true and
+   confirm true. For verified nonrenewal use decision "nonrenewal" with its
+   own evidence and confirm true, omitting customer_reaffirmed. See API.md,
+   Review one upcoming renewal. On conflict or uncertain outcome stop and read
+   again. Match that ID, status, original instruction, evidence, resolver and
+   time. Check the term and receipt again. Neither action authorizes payment.
+
+Reproduction and observations
+
+Used tests/nectar/isolated.mjs runIsolated with renewal-review.mjs harnessOptions
+and workspace in a disposable driver outside Git. Built Worker HTTP only,
+persisted D1, synthetic clock, local network edges. Repeat with these inputs.
+
+* On 2026-10-22 create two annual advance subscriptions on one synthetic
+  customer starting 2026-01-01. Use runs('2026-01') and pay for each. Grant
+  finance after setup. Owner posts term.hold for each using its own target.
+  First instruction included leading and trailing spaces, newline, < and &.
+* On the first invoice owner and finance respectively POST answer.read with
+  explicit total and balance topics. Neither added notes. Separately POST
+  note.add (customer, no mentions) for each unrelated question and a finance
+  follow-up naming only the balance note ID in its body. GET notes/customer/{id}
+  under /api/nectar returned all three after h.restart on Oct 23. This was
+  staff transcription, with no native addressed reply or handoff assignment
+  established. The review was unchanged after each question and follow-up.
+* Finance recovered the exact owner hold ID and whitespace, escaped HTML,
+  RCT-00000001, cycle 0, 10000 cents paid, zero balance, [2026-01-01, 2027-01-01).
+  Peer hold ID, pre-hold revision, cycle 1 and peer receipt each gave 409.
+  Blank evidence or false reaffirmation gave 400. Review unchanged throughout.
+* Finance restored with separate synthetic reaffirmation. Owner opened a new
+  objection on the same target business facts using refreshed revisions.
+  After restart Oct 24 both IDs shared receipt and cycle. Replaying the first
+  resolution, substituting its ID on fresh fields or using the peer ID gave
+  409. Finance confirmed nonrenewal on the second. Replay gave 409.
+* After restart Oct 25 both sessions read identical history, newest first,
+  nonrenewal then restored, each with its own words and evidence. Target null.
+  Neither ID appeared in final subscription HTML. Both texts per decision
+  remained visible there. Receipt, invoice, notes and peer review rows were
+  unchanged. Portal renewal was off. No private markers in that portal read,
+  ordinary subscription/customer reads, audit, customer CSV, invoice, receipt
+  or test mail. Zero additional mail after sign-in. Both decisions returned
+  paymentAuthority false. No external correspondence or live trust tested.
+
+Commands from seed root, all exit 0. The temporary driver followed the steps
+above. No tracked assertions changed. No full suite, deployment or restore.
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+node -v
+corepack pnpm@10.12.4 --version
+"$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+"$HOME/reap" corepack pnpm@10.12.4 run build
+"$HOME/reap" corepack pnpm@10.12.4 run typecheck
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs portal-renewal portalRenewalFlow
+"$HOME/reap" node ~/handoff.mjs
+node scripts/contract-docs.mjs check
+node scripts/api-fields.mjs --check
+git diff --check
+git add -- docs/evidence/renewal-handoff.txt
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Undo this evidence by reverting the document and regenerating the source lock.
+Leave the store untouched. For code recovery follow docs/backup-and-restore.md.
+Freeze writes, jobs and connections. Retain the post-hold store including 0183.
+Inspect older code offline on a copy only. Return to compatible code and verify
+the IDs, decisions, paid dates and receipts before resuming. Never roll back
+to pre-hold data or restore automatic renewal as an undo operation.

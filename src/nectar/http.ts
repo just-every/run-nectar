@@ -11,6 +11,7 @@ import { business } from './business'
 import { Input } from './input'
 import { LIST_DOORS, PAGE_DOORS, match } from './doors'
 import { present, requestVersion } from './api-versions'
+import { checkReviewReplay, requireReviewer } from './renewal-review'
 import { idempotent } from './idempotency'
 import { paged } from './list-cursor'
 import { route } from './views'
@@ -86,14 +87,25 @@ async function apiResponse(env: Bindings, actor: Actor, request: Request, url: U
   if (request.method === 'POST') {
     const action = Object.hasOwn(actions, path) ? actions[path] : undefined
     if (!action) throw new NectarError('not_found', 404)
+    const review = path === 'term.hold' || path === 'term.resolve'
+    if (review) {
+      // Only same-origin staff sessions, including on idempotent replays.
+      requireReviewer(actor)
+      insist(!request.headers.has('authorization') && request.headers.get('origin') === env.AUTH_ORIGIN, 'forbidden', 403)
+    }
     const key = request.headers.get('idempotency-key')
     if (key === null) return send(await action(env, actor, await Input.from(request), request))
     const stored = await idempotent(env, actor, request, key, `${path}\n${version}`, async () => await action(env, actor, await Input.from(request), request))
+    if (review && stored.replayed) await checkReviewReplay(env, stored.body)
     return send(stored.body, stored.replayed ? { 'idempotent-replayed': 'true' } : {})
   }
   const { name, view, id } = route(path)
   insist(name === 'invoices' || LIST_DOORS.includes(name) || (!url.searchParams.has('limit') && !url.searchParams.has('cursor')), 'not_a_list')
   // Check the reader's family before saying anything about an erased record (GOV-001).
+  if (name === 'renewalReview') {
+    requireReviewer(actor)
+    insist(!request.headers.has('authorization'), 'forbidden', 403)
+  }
   if (/^proposals\//.test(path)) requireCapability(actor,'read')
   if (/^subscriptions\//.test(path)) requireRead(actor,'subscriptions')
   if (/^invoices\/[^/]+\/lines\//.test(path)) insist(canRead(actor,'reports')||canRead(actor,'invoices'),'forbidden',403)

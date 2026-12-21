@@ -471,6 +471,79 @@ Ordinary amendment and unbilled `usage_correction` proposals retain their existi
 
 Subscription detail exposes `renewal.terms`, immutable `renewal.events` and notice snapshots/outcomes, also in subscription CSV's `renewal_json`. Daily Cron uses business-local dates, applies each renewal once, compounds unit/tier monetary prices to six decimals half away from zero, and reserves one notice attempt before the mail edge. Notices retain scheduled date, exact quoted figures and accepted/rejected/uncertain/not-configured custody; uncertain sends do not retry and acceptance does not mean delivery. Original catalogue prices and issued evidence remain unchanged. New item prices start their own dated uplift history. Contract setup accepts quoted `subscription.renewal`; full-term historical simulation and catalog renewal migrations use the actual term length/boundary.
 
+#### Review one upcoming renewal
+
+Use a current native owner or finance session. These are installation-local
+manager calls. Send JSON POSTs with the installation's exact `Origin` and
+session cookie. No bearer grant, customer link or customer session can read
+the instruction or make these decisions.
+
+1. `GET /api/nectar/subscriptions/{subscription}/renewal-review` returns
+   `day`, private `reviews` and a `target`. Stop on `target: null`. For an
+   eligible renewal, check `invoiceNumber`, `serviceStart`, `amountCents`,
+   `currency`, `hold`, `cancelledAt` and `canRestore`. Verify the subscriber
+   and the original message against `GET /api/nectar/invoices/{invoice}` and
+   `GET /api/nectar/payments/{receipt}/receipt`. The receipt ID is the payment
+   ID. The display number alone cannot identify the decision.
+2. With no open hold, use `POST /api/nectar/term.hold` with
+   `{...target, instruction: originalText, confirm: true}`.
+   Expand `target` into the top-level fields `customer`, `customer_revision`,
+   `subscription`, `revision` (subscription revision), `term`, `term_revision`,
+   `cycle` (integer), `renewal_date` (exclusive), `invoice`, `receipt` and
+   `receipt_number`. Preserve the exact submitted instruction. Each private
+   text field requires nonblank text up to 4,000 UTF-16 code units.
+3. Read the review again. Match the returned `hold` ID and `held` status
+   against `reviews` before reporting success. Use **the new target** from
+   this read for a decision. `POST /api/nectar/term.resolve` takes
+   `{...target, hold, decision: "nonrenewal", evidence: verifiedFacts, confirm: true}`.
+   This keeps renewal off permanently for that subscription. A subsequent
+   due tick records the ordinary end at the original boundary.
+4. Only when `canRestore` is true and the customer explicitly reaffirmed
+   this exact renewal, the alternative body for `POST /api/nectar/term.resolve`
+   is `{...target, hold, decision: "restore", evidence: newInstructionAndVerification, customer_reaffirmed: true, confirm: true}`.
+   Staff verify and document that instruction. Restoration requires unchanged
+   held revisions, valid payment evidence, no customer cancellation and a
+   business day strictly before the notice window. It restores the previously
+   approved automatic term and grants no payment authority.
+
+`canRestore` reports record and timing eligibility only. The staff session
+supplies both `customer_reaffirmed` and the free-text `evidence`. Nectar checks
+the flag and requires nonblank text, but cannot tell a staff assertion from
+a genuine new agreement. A `restored` response records the staff decision.
+Neither the receipt nor the portal supplies proof of fresh buyer agreement.
+Verify the sender, their authority and the exact terms independently before
+restoring. Keep the hold if any of those checks is uncertain. Normal invoice
+automation can issue a new bill after restoration.
+
+Successful writes return `id` (subscription), `hold`, `status` (`held`,
+`nonrenewal` or `restored`), `revision`, `termRevision`, `customerRevision`,
+`renewalDate` and `paymentAuthority: false`. Read back after each write and
+after an uncertain response. A stale target or superseded idempotent result
+returns 409. Refresh and reconcile before deciding again. The private review
+records the original target, text, actors, times and resolution. Ordinary
+audit events carry identifiers and outcome without the private text.
+
+A new hold requires one live native direct subscription and a current
+advance service charge through the term boundary, fully covered by one
+receipt and one allocation. Arrears alone, split or ambiguous receipts,
+hierarchy billing, imports, credits, reversals, conflicting claims and
+unsettled work cannot establish that match. Already issued future service
+or an active debit for it is too late. Reconcile it separately. An unissued
+future draft may remain visible, even with earlier approval, but cannot
+issue or enter collection across the held boundary. While a recurring
+invoice for this subscription extends past the boundary in `draft` or
+`approved` status, `canRestore` is false and a restore returns 409. The
+resolution transaction checks again even if the earlier read was clear.
+Nonrenewal and customer cancellation remain available. A hold leaves
+existing payment authorizations alone.
+
+The review persists past expiry until staff resolve it. It prevents renewal
+notices, optional saves, win-backs and term replacement for that boundary.
+The meter reservation persists during review unless the customer cancels.
+The end of paid access never moves. Use a separate authorized subscription
+for later service after nonrenewal. No decision infers consent, collects
+money, changes a mandate, resolves a dispute or changes marketing consent.
+
 ### SUB-005 cancellation saves and returns
 
 `GET /api/nectar/retention` (read capability) returns the current policy, immutable policy requests and offer outcomes without bearer tokens. `/app/retention` exposes the same report and owner policy preparation. `retention.policy.prepare` requires owner and the current `revision`; `retention.policy.decide` takes `{request, decision, confirm_single?}` under GOV-002. Policy fields: `enabled`, `save_kind` (`discount`, `pause`, `downgrade`), integer `save_percent` 0–100, `save_months` 1–36, `pause_months` 1–12, exact `downgrade_source_price_id`/`downgrade_price_id`, `winback_enabled`, `winback_days` 1–365, `winback_percent` 0–100 and `winback_months` 1–36. Defaults are off, 50% for two save periods, and 30% for three return periods within 60 days.

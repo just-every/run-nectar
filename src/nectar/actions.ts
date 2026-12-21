@@ -1,3 +1,4 @@
+import { holdRenewal, resolveRenewal } from './renewal-review'
 import { approveInvoiceResend, prepareInvoiceResend } from './invoice-delivery'
 import { configureTaxNexus } from './tax-nexus'
 import { refreshPurseInvoice, submitPurseInvoice } from './purse-invoices'
@@ -283,6 +284,8 @@ export const actions: Record<string, Handler> = {
   'term.prepare':prepareTerm,
   'term.decide':decideTerm,
   'term.link':issueCancellationLink,
+  'term.hold': holdRenewal,
+  'term.resolve': resolveRenewal,
   'proposal.credit.prepare':prepareInvoiceCredit,
   'imported.collection.prepare':prepareImportedCollection,
   'imported.collection.execute':executeImportedCollection,
