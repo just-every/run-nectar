@@ -1,3 +1,4 @@
+import { renewalReview } from './renewal-review'
 import { orbitDraft, orbitDrafts } from './orbit-drafts'
 import { partialPaymentRows } from './invoice-partial-payments'
 import { moveRollbackPlans } from './movein/rollback'
@@ -114,6 +115,7 @@ export async function customerView(env: Bindings, actor: Actor, id: string, url?
 }
 
 export const views: Record<string, View> = {
+  renewalReview: (env, actor, _request, id) => renewalReview(env, actor, id),
   invoicePartialPayments:(env,actor,_r,_id,url)=>partialPaymentRows(env,actor,url.searchParams.get('customer')??undefined),
   moveRollbacks: (env,actor,_r,id)=>moveRollbackPlans(env,actor,id),
   sandbox: (env,actor) => sandboxView(env,actor),

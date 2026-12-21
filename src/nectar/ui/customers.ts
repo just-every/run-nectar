@@ -16,6 +16,7 @@ import { trialCollectionSection,trialSection } from './promotions'
 import { intervalLabel } from './intervals'
 import { importedCollectionsSection } from './imported-collections'
 import { customerInvoiceForm } from './invoice-content'
+import { renewalReview } from '../renewal-review'
 import { renewalSection } from './renewals'
 // Customers, one customer (contacts, subscriptions, balance, entitlements,
 // previous-biller history) and one subscription (items, contract exceptions,
@@ -161,7 +162,7 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
   const trialDay = localDate(clockInstant(env), (await requireBusiness(env)).timezone)
   const open = s.items.filter((i: any) => !i.effective_to)
   const prices = records || can(actor,'draft')&&canRead(actor,'catalog') ? await all(env, "SELECT p.id,p.currency, pr.name, p.version, p.kind, p.unit_amount, p.pricing_model, p.nickname,b.interval_unit,b.interval_count,b.billing_timing FROM nc_prices p JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id WHERE p.status = 'active' AND p.kind <> 'unit' ORDER BY pr.name, p.version DESC") : []
-  return page('Subscription', actor, h`<p class="crumbs"><a href="/app/customers/${s.customer_id}">${s.customer_name}</a></p><h1>Subscription ${s.external_id ? h`<span>${s.external_id}</span>` : ''}</h1><p>${metadataLink('subscription',s.id)}${canRead(actor,'invoices')?h` · <a href="/app/prepaid/${s.id}">Prepaid credits</a>`:''}</p>
+  return page('Subscription', actor, h`<p class="crumbs"><a href="/app/customers/${s.customer_id}">${s.customer_name}</a></p><h1>Subscription ${s.external_id ? h`<span>${s.external_id}</span>` : ''}</h1><p>${metadataLink('subscription',s.id)}${approver?h` · <a href="#renewal-review">Review automatic renewal</a>`:''}${canRead(actor,'invoices')?h` · <a href="/app/prepaid/${s.id}">Prepaid credits</a>`:''}</p>
     <section class="card summary"><dl class="figures"><div><dt>Status</dt><dd>${tag(s.billing_mode === 'shadow' ? 'Shadow' : (s.state??subscriptionState(s,today)).replaceAll('_',' '))}</dd></div><div><dt>Started</dt><dd>${formatDate(s.start_date)}</dd></div>
       <div><dt>Billing day</dt><dd>${s.anchor_day}</dd></div><div><dt>Trial ends</dt><dd>${formatDate(s.trial_end)}</dd></div><div><dt>Ends</dt><dd>${formatDate(s.end_date)}</dd></div><div><dt>Contract term</dt><dd>${s.contract_term_months?`${s.contract_term_months} months`:'Evergreen'}</dd></div><div><dt>Anniversary anchor</dt><dd>${formatDate(s.billing_anchor_date)}</dd></div>
       ${s.cutover_start ? h`<div><dt>Billed by Nectar from</dt><dd>${formatDate(s.cutover_start)}</dd></div>` : ''}</dl>
@@ -174,7 +175,7 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
     ${await upcomingSection(env,actor,s,url)}
     ${addonSection(s, prices, actor)}
     ${lifecycleSection(s, actor)}
-    ${renewalSection(s,actor)}
+    ${renewalSection(s,actor,approver ? await renewalReview(env,actor,id) : null)}
     ${contractSection(s,actor,await all(env,"SELECT p.*,pr.name AS product_name FROM nc_prices p JOIN nc_products pr ON pr.id=p.product_id WHERE p.status='active' ORDER BY pr.name,p.version"))}
     <section class="card" aria-labelledby="exceptions"><h2 id="exceptions">Contract exceptions</h2>
       ${table(['Exception', 'From', 'Until', 'Status', ''], s.amendments.map((a: any) => [h`${a.kind === 'discount_percent' ? `${a.value}% discount` : a.kind === 'fixed_credit' ? `$${a.value} one-time credit` : `Contract price $${a.value}`}${a.note ? ` — ${a.note}` : ''}${a.clause ? details({ Clause: a.clause }, 'Clause') : ''}`, formatDate(a.effective_from), formatDate(a.effective_to), tag(a.status === 'proposed' ? 'Proposed' : a.status === 'approved' ? 'Approved' : 'Rejected'),

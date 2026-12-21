@@ -18,7 +18,7 @@ import { h } from './ui/html'
 async function renewalBasis(env: Bindings, session: CustomerSession, subscription: string) {
   const sub=await one(env,`SELECT s.* FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=? AND s.customer_id=? AND s.billing_mode='live' AND c.erased_at IS NULL`,subscription,session.customer)
   insist(sub,'not_found',404)
-  const term=await one(env,"SELECT * FROM nc_renewal_terms WHERE subscription_id=? AND status='active'",sub.id)
+  const term=await one(env,"SELECT t.*,EXISTS(SELECT 1 FROM nc_renewal_holds h WHERE h.term_id=t.id AND h.cycle=t.cycle AND h.status='held') AS under_review FROM nc_renewal_terms t WHERE t.subscription_id=? AND t.status='active'",sub.id)
   const day=localDate(clockInstant(env),(await requireBusiness(env)).timezone)
   insist(term&&term.start_date<=day&&term.end_date>day,'renewal_unavailable',409)
   const policy=await portalChangePolicy(env)
@@ -68,7 +68,7 @@ export async function portalRenewalData(env: Bindings, session: CustomerSession,
 export async function portalRenewalPage(env: Bindings, session: CustomerSession, subscription: string, link:(path:string)=>string) {
   const data=await renewalBasis(env,session,subscription),L=customerText(session.language,session.currency)
   const back=h`<p><a href="${link('/portal/changes')}">${L.t('portal.change.heading')}</a></p>`
-  if(data.term.cancelled_at||!data.term.auto_renew)return h`${back}<h1>${L.t('renewal.cancelled.title')}</h1><p>${L.t('renewal.cancelled.body',{date:L.day(data.term.end_date)})}</p>`
+  if(data.term.cancelled_at||(!data.term.auto_renew&&!data.term.under_review))return h`${back}<h1>${L.t('renewal.cancelled.title')}</h1><p>${L.t('renewal.cancelled.body',{date:L.day(data.term.end_date)})}</p>`
   const save=await optionalSave(env,data)
   return h`${back}${await renewalManagement(env,data.term,link(`/portal/renewal/${subscription}`),L,h`<input type="hidden" name="basis" value="${data.basis}">`,save?.offer??null)}`
 }
@@ -78,7 +78,7 @@ export async function operatePortalRenewal(env: Bindings, request: Request, sess
   input.only(['basis','confirm','reason','offer'])
   const data=await renewalBasis(env,session,subscription)
   insist(input.text('basis',{max:64})===data.basis,'portal_change_stale',409)
-  insist(data.term.auto_renew&&!data.term.cancelled_at,'already_decided',409)
+  insist((data.term.auto_renew||data.term.under_review)&&!data.term.cancelled_at,'already_decided',409)
   const reason=input.text('reason',{max:500,optional:true}).trim()||'not supplied'
   const guards=[customerSessionGuard(env,session),
     guard(env,'portal_change_stale',"EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND customer_id=? AND revision=? AND billing_mode='live') AND COALESCE((SELECT revision FROM nc_portal_change_policy WHERE singleton=1),0)=?",subscription,session.customer,data.sub.revision,data.policy.revision)]

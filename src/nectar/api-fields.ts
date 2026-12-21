@@ -1445,6 +1445,21 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "decision": "text",
     "term": "text"
   },
+  "term.hold": {
+    "confirm": "flag",
+    "customer": "text",
+    "customer_revision": "text",
+    "cycle": "integer",
+    "instruction": "text",
+    "invoice": "text",
+    "receipt": "text",
+    "receipt_number": "text",
+    "renewal_date": "text",
+    "revision": "text",
+    "subscription": "text",
+    "term": "text",
+    "term_revision": "text"
+  },
   "term.link": {
     "term": "text"
   },
@@ -1457,6 +1472,24 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "subscription": "text",
     "term_start": "text",
     "uplift_percent": "text"
+  },
+  "term.resolve": {
+    "confirm": "flag",
+    "customer": "text",
+    "customer_reaffirmed": "flag",
+    "customer_revision": "text",
+    "cycle": "integer",
+    "decision": "text",
+    "evidence": "text",
+    "hold": "text",
+    "invoice": "text",
+    "receipt": "text",
+    "receipt_number": "text",
+    "renewal_date": "text",
+    "revision": "text",
+    "subscription": "text",
+    "term": "text",
+    "term_revision": "text"
   },
   "transfer.instructions.confirm": {
     "account_ref": "text",

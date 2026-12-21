@@ -80,3 +80,27 @@ before replacing a working installation.
 
 Use the same procedure on another computer, with your adapted source and
 private configuration available there.
+
+## Preserve renewal holds during recovery
+
+1. Freeze business writes. Keep schedules, queue consumers, retries, mail,
+   webhooks and payment connections off. Account for any work already in
+   flight. Escalate an uncertain issue or debit for reconciliation.
+2. Preserve the complete **post-hold** store and a private archive, including
+   migration history, `0183_renewal_holds.sql`, the hold records, cancellation
+   state and financial originals. Restoring a snapshot from before the hold
+   loses the customer's protection. Never drop the migration, clear a review
+   or switch on automatic renewal as an undo step.
+3. Rehearse on an isolated copy without credentials or outbound connections.
+   For code undo, stop the new Worker and run the previous build against the
+   retained migrated copy for inspection only. Compare each held subscription,
+   term ID, cycle, original paid end, `auto_renew=0`, cancellation state,
+   receipt, allocations and renewal events. Verify no job ran. Older code
+   cannot interpret or resolve the private review. Keep it out of service.
+4. Stop the older Worker. Return to compatible code on that same store, or
+   import the post-hold archive into a separate empty compatible installation.
+   With a fresh local session, check **Review automatic renewal** for each
+   subscription. Match the exact hold ID, instruction, history and receipt
+   to the preserved store. Check for unexpected issuance, debit or retry
+   before any separate decision to resume operations. Leave jobs off
+   throughout the rehearsal. A code change never resolves a hold.
