@@ -10,6 +10,14 @@ const jan = '2026-01', feb = '2026-02', mar = '2026-03', apr = '2026-04', may = 
 const base = process.env.NECTAR_BASE_SERVER
 const refused = { error: 'revenue_close_evidence_unavailable' }
 
+const hash = text => createHash('sha256').update(text).digest('hex')
+function witness(closeId, issues, version = 2) {
+  if (version === 1) return { version, closeId, issues: issues.sort() }
+  const credits = issues.filter(key => key.startsWith('credit:')).length
+  // One schedule per invoice in this fixture.
+  return { version: 2, closeId, schedules: issues.length - credits, credits, issuesHash: hash(JSON.stringify(issues.sort())) }
+}
+
 async function moveClose(h, position) {
   const [audit, ...financial] = await retainedRows(h)
   assert.deepEqual(audit.map(e => e.seq), [1, 2, 3, 4])
@@ -51,15 +59,15 @@ async function figures(h, finance, amounts) {
   return report
 }
 
-async function reordered(h, position, { api, finance, reader, approved, prior, affected }) {
+async function reordered(h, position, { api, finance, reader, approved, prior, affected }, version = 2) {
   assert.ok(base)
   const packet = await api('period-closes')
   const [{ id, packetHash, packet: { issueWitness, contributions } }] = packet.closes
   const [audit] = await retainedRows(h)
   assert.equal(contributions, 0)
-  assert.deepEqual(issueWitness, { version: 1, closeId: id, issues: [
+  assert.deepEqual(issueWitness, witness(id, [
     'invoice:' + audit[0].subject, 'invoice:' + audit[1].subject, 'credit:' + audit[2].subject,
-  ].sort() })
+  ], version))
   assert.equal(JSON.parse(audit[3].detail).packetHash, packetHash)
   await figures(h, finance, [100, 0, 290, 0, 0])
   assert.equal((await reader.read(affected[0], prior)).recognizedCents, position === 3 ? 290 : 100)
@@ -85,17 +93,38 @@ export const firstSlotFlow = (h, owner) => gap(h, owner, apr, 1, [jan, feb, mar,
 const lateMonths = [...original.slice(0, 2), [mar, 0, 300, 0, 300, 0], original[3]]
 const lateAmounts = [100, 0, 300, 0, -10]
 
-export async function lateCreditFlow(h, owner) {
+// Keep the original list assertions on real packets from the previous Worker.
+async function startV1(h) {
+  assert.ok(process.env.NECTAR_V1_SERVER)
+  await h.restart(undefined, process.env.NECTAR_V1_SERVER)
+}
+
+export async function listSwapFlow(h, owner) {
+  await startV1(h)
+  await gap(h, owner, apr, 3, [mar, may], (h, position, state) => reordered(h, position, state, 1))
+}
+
+export async function listLateFlow(h, owner) {
+  await startV1(h)
+  await lateCreditFlow(h, owner, 1)
+}
+
+export async function lateCreditFlow(h, owner, version = 2) {
   // The exact same four actions as the swap, but issue the credit only
   // after the real close. The clock and credit reason are identical.
   const { api, finance, ledger, reader } = await retained(h, owner, apr, undefined, lateMonths, undefined, true)
   const [audit] = await retainedRows(h)
   const packet = (await api('period-closes')).closes[0]
   const credit = 'credit:' + audit[3].subject
-  assert.deepEqual(packet.packet.issueWitness.issues, audit.slice(0, 2).map(e => 'invoice:' + e.subject).sort())
+  const invoices = audit.slice(0, 2).map(e => 'invoice:' + e.subject)
+  assert.deepEqual(packet.packet.issueWitness, witness(packet.id, invoices, version))
   await reader.agent.adopt(heldPolicy())
   const approved = await reader.approve(may)
   assert.equal((await reader.read(may, approved)).recognizedCents, -10)
+  const saved = await retainedRows(h)
+  await h.restart(undefined, 'dist/server')
+  assert.equal((await reader.read(may, approved)).recognizedCents, -10)
+  assert.deepEqual(await retainedRows(h), saved)
   const report = await figures(h, finance, lateAmounts)
   assert.deepEqual(report.contributions.filter(c => c.creditId).map(c => [c.period, c.adjustedFrom]), [[may, mar], [may, mar]])
 
@@ -126,7 +155,7 @@ export async function lateCreditFlow(h, owner) {
   assert.equal(closes.length, 2)
   assert.deepEqual(closes[0], packet)
   assert.equal(closes[1].packet.rollforward.recognizedCents, -10)
-  assert.deepEqual(closes[1].packet.issueWitness.issues, [credit, ...packet.packet.issueWitness.issues])
+  assert.deepEqual(closes[1].packet.issueWitness, witness(closes[1].id, [credit, ...invoices]))
   const [after] = await retainedRows(h)
   const events = after.filter(e => e.action === 'revenue.close' && e.subject === closes[1].id)
   assert.equal(events.length, 1)
@@ -172,12 +201,17 @@ export async function damagedWitnessFlow(h, owner) {
   const saved = await retainedRows(h), calls = ledger.calls.length
   const [[,,, event], [packet]] = saved
   const originalPacket = JSON.parse(packet.packet_json)
-  const hash = text => createHash('sha256').update(text).digest('hex')
   assert.equal(hash(packet.packet_json), packet.packet_hash)
   const without = { ...originalPacket }
   delete without.issueWitness
   const changed = JSON.parse(packet.packet_json)
-  changed.issueWitness.issues.shift()
+  changed.issueWitness.credits = 0
+  const wrongSet = JSON.parse(packet.packet_json)
+  wrongSet.issueWitness.issuesHash = hash('[]')
+  const resealed = body => {
+    const text = JSON.stringify(body), digest = hash(text)
+    return [text, digest, JSON.stringify({ ...JSON.parse(event.detail), packetHash: digest })]
+  }
   const detail = JSON.parse(event.detail)
   delete detail.packetHash
   await reader.agent.adopt(heldPolicy())
@@ -192,6 +226,8 @@ export async function damagedWitnessFlow(h, owner) {
     await h.restart()
   }
   for (const [body, digest, audit] of [
+    // Even matching outer hashes cannot validate the wrong snapshot prefix.
+    resealed(changed), resealed(wrongSet),
     [JSON.stringify(changed), packet.packet_hash, event.detail],
     [JSON.stringify(changed), hash(JSON.stringify(changed)), event.detail],
     [JSON.stringify(without), hash(JSON.stringify(without)), event.detail],
@@ -216,4 +252,32 @@ export async function damagedWitnessFlow(h, owner) {
   assert.deepEqual(await retainedRows(h), saved)
   assert.equal((await reader.read(mar, approved)).recognizedCents, 290)
   assert.equal(ledger.calls.length, calls)
+}
+
+// Row order can change on restore. A later credit must never silently
+// replace an earlier credit in the prefix, even with intact packet hashes.
+export async function prefixFlow(h, owner) {
+  const { api, invoice, reader, close, ledger } = await retained(h, owner, apr)
+  await reader.agent.adopt(heldPolicy())
+  const approved = await reader.approve(mar)
+  await api('credit.issue', { invoice, amount: '0.07', reason: 'Later adjustment' })
+  const saved = await retainedRows(h), calls = ledger.calls.length
+  assert.equal(saved[5].length, 2)
+  assert.equal((await reader.read(mar, approved)).recognizedCents, 290)
+  await startV1(h)
+  await withheld(reader, mar, approved)
+  assert.deepEqual(await retainedRows(h), saved)
+  await h.restart(undefined, 'dist/server')
+  assert.equal((await reader.read(mar, approved)).recognizedCents, 290)
+  const db = h.database
+  await fixture(db, ['nc_revenue_credit_immutable'], [db.prepare('UPDATE nc_revenue_credits SET rowid=-1 WHERE rowid=2')])
+  const moved = await retainedRows(h)
+  assert.deepEqual(moved[5], saved[5].slice().reverse())
+  await withheld(reader, mar, approved)
+  assert.deepEqual(await close(may, 409), refused)
+  assert.deepEqual(await retainedRows(h), moved)
+  assert.equal(ledger.calls.length, calls)
+  await fixture(db, ['nc_revenue_credit_immutable'], [db.prepare('UPDATE nc_revenue_credits SET rowid=2 WHERE rowid=-1')])
+  assert.deepEqual(await retainedRows(h), saved)
+  assert.equal((await reader.read(mar, approved)).recognizedCents, 290)
 }

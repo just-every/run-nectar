@@ -103,6 +103,29 @@ async function issueSequences(env: Bindings, packet: string, subjects: Set<strin
   return new Map(evidence.map(row => [row.event, BigInt(row.seq)]))
 }
 
+// Snapshot tables are append-only. Row order locates a candidate prefix,
+// never proof of membership: check its sorted IDs against the packet digest.
+// A restore that interleaves later issues must fail closed on a mismatch.
+async function snapshotIssues(env: Bindings, schedules = -1, credits = -1) {
+  const rows = await all<{ issue: string }>(env, `SELECT 'invoice:' || invoice_id AS issue
+    FROM (SELECT invoice_id FROM nc_revenue_schedules ORDER BY rowid LIMIT ?)
+    UNION ALL SELECT 'credit:' || credit_id FROM (SELECT credit_id FROM nc_revenue_credits ORDER BY rowid LIMIT ?)`,
+    schedules, credits)
+  // One invoice may have several schedule rows. Count all, hash each issue once.
+  const issues = new Set<string>()
+  let creditCount = 0
+  for (const { issue } of rows) {
+    issues.add(issue)
+    if (issue.startsWith('credit:')) creditCount++
+  }
+  return { issues: [...issues].sort(), schedules: rows.length - creditCount, credits: creditCount }
+}
+
+export async function issueWitness(env: Bindings, closeId: string) {
+  const { issues, schedules, credits } = await snapshotIssues(env)
+  return { version: 2, closeId, schedules, credits, issuesHash: await fingerprint(issues) }
+}
+
 // Undefined means a legacy packet. Either surviving marker requires both
 // copies of the digest and the matching, versioned packet. A damaged
 // witness (null) cannot be treated as an empty set of original issues.
@@ -115,10 +138,18 @@ async function originalIssues(env: Bindings, id: string, period: string) {
   if (!packet || !detail || await fingerprint(packet) !== row.packet_hash) return null
   if (!Object.hasOwn(packet, 'issueWitness') && !Object.hasOwn(detail, 'packetHash')) return undefined
   const witness = packet.issueWitness
-  if (witness?.version !== 1 || witness.closeId !== id || packet.period !== period ||
-    !Array.isArray(witness.issues) || !witness.issues.every((key: unknown) => typeof key === 'string') ||
+  if (witness?.closeId !== id || packet.period !== period ||
     detail.period !== period || detail.packetHash !== row.packet_hash) return null
-  return new Set<string>(witness.issues)
+  if (witness.version === 1) {
+    if (!Array.isArray(witness.issues) || !witness.issues.every((key: unknown) => typeof key === 'string')) return null
+    return new Set<string>(witness.issues)
+  }
+  const { schedules, credits, issuesHash } = witness
+  if (witness.version !== 2 || !Number.isSafeInteger(schedules) || schedules < 0 ||
+    !Number.isSafeInteger(credits) || credits < 0) return null
+  const snapshot = await snapshotIssues(env, schedules, credits)
+  if (snapshot.schedules !== schedules || snapshot.credits !== credits || await fingerprint(snapshot.issues) !== issuesHash) return null
+  return new Set(snapshot.issues)
 }
 
 function placement(sequences: Map<string, bigint>, key: string, row: SavedContribution, knownAtClose: Set<string>) {

@@ -1,0 +1,212 @@
+REV-002   Native issue evidence on a growing book
+Base dffd850f64bafa466fcb42e75c5ba704ec31c48c
+
+Keep affected figures, exports, approvals, close and ledger actions on
+hold until Finance checks independent issue order, original packets and
+ledger acknowledgements. These are local synthetic results only.
+
+Capacity
+
+One invoice UUID adds 47 ASCII bytes and one credit UUID adds 46 to
+each nonempty v1 list, including in every later empty month. With 5,000
+one-line invoices and 500 credits added monthly that is 258,000 more
+bytes per packet each month, or 20,124,000 cumulative extra bytes in
+12 months. The packet and contribution keys share ONE SQLite row
+(migrations/core/0069_period_close.sql). Neither JSON column alone
+has to exceed the row limit.
+
+Built Worker, local Miniflare D1, 2026, separate disposable stores.
+Lengths in ASCII bytes. Packet includes witness. List is the full
+period-closes HTTP response in characters. Reads are D1 meta.rows_read
+for the witness SELECT run separately on that month's exact snapshots.
+
+Month   Issues    Keys       Packet v1 / v2   Witness v1 / v2   Reads v1 / v2
+Jan      5,503  1085101      599013  340973    258213  173     11006   5503
+Feb     11,003  1085097      857079  341041    516213  175     22006  11003
+Mar     16,503  1085407     1115005  340967    774213  175     33006  16503
+Apr     16,503        2      774655     617    774213  175     unchanged book
+
+List lengths Jan / Feb / Mar
+  v1    599939   1457896   2573715
+  v2    341899    683818   1025599
+
+March keys plus packet grew to 2,200,412 bytes on base versus
+1,426,374 with v2, before small fixed fields and SQLite overhead.
+February's 1,942,176 still fits. Hosted D1 documents 2 MB per string,
+BLOB or row at https://developers.cloudflare.com/d1/platform/limits/
+The March base row exceeds even 2 MiB. Local closes and list reads
+succeeded on both builds. Even a two-column test insert with two
+1,500,000-byte strings succeeded locally. No hosted execution or
+inference that local D1 enforces hosted size, CPU or memory budgets.
+
+The same held March approval retrieved 290 cents after January and
+February and 1495290 after March on both Workers. Structured result
+lengths were 244, 244 and 257. The approval row's saved/result lengths
+remained 2277/1208. Only the monthly projection crosses that door.
+Approval still rechecks live authority and recomputes the book. It
+neither freezes figures nor authorizes a close. Before March close
+the harness rejected the close audit. HTTP 500 left two packets, two
+posting rows, two close events and ten local ledger edge calls on
+both builds. Removing that fault and closing gave 3/3/3 and 14 calls.
+
+Limits that remain
+
+The digest, two safe-integer counts, version and close UUID have bounded
+size. The close still scans one row per schedule or credit, deduplicates
+invoice IDs and sorts the distinct tagged IDs in memory. Multiple lines
+cost multiple rows. Reading an unowned earlier issue with a v2 first
+packet adds one prefix query and digest per adjustment pass. Normal
+fully owned books skip that comparison. The measured SELECT counts
+exclude the rest of the report and close. closedPeriods still reads
+all key arrays. Listing packets returns all matching packets, and the
+native revenue batch loads invoices, lines, entries and credits across
+the selected book. Journal preparation repeats by entity. The 120-month
+range bound and safe cent checks do not bound this history. A large
+single month can exceed capacity without a witness. In a separate
+one-month base run adding 12,000 invoices and 1,200 credits, keys alone
+were 2,604,407 bytes. No claim of a maximum supported book size.
+
+Reproduction recipe (no scale fixture installed)
+
+Use runIsolated from tests/nectar/isolated.mjs with first-close.mjs
+harnessOptions, overriding serverDirectory with the first argument.
+Call history(h, owner) once. This gives two public invoices and one
+credit. Adopt heldPolicy and retain reader.approve('2026-03') before
+growth. In the disposable D1 only, expand the last manual invoice and
+its one line, schedule and recognition entry plus the original credit
+note and revenue credit. For each month Jan to Mar insert 5,000 more
+manual invoices in batches of 500. Give the first 500 each month one
+credit each. Use fresh UUID-shaped 36-character IDs for each invoice,
+line, schedule, note and revenue credit, updating the foreign keys,
+entry ID (schedule + ':' + month) and unique document numbers. Copy
+the template columns including basis payloads, use the 15th for issue,
+service and recognition, due 30 days later and noon UTC for the note.
+Append matching invoice.issue and credit.issue audit subjects. These
+are size fixtures on one synthetic customer, retaining template JSON
+and run references, not independent ratings or migrated history.
+
+For each month run the corresponding snapshot SELECT in period-close.ts
+(v1) or snapshotIssues in period-close-keys.ts (v2, both LIMITs -1).
+Record results.length and meta.rows_read. For March use h.rejectAudit
+with revenue.close and then clear it around the failed Finance POST.
+Use history's close(period), reader.read('2026-03', approved) and GET
+/api/nectar/period-closes each month. Check length(keys_json),
+length(packet_json), length(json_extract(packet_json,'$.issueWitness'))
+by period and length(saved), length(result) on agent_door_approvals.
+Advance to 2026-05-01T07:00:00Z and close April without adding records.
+The separate single-month run first closed January and February then
+added only March rows. All scale scripts were disposable under HOME.
+
+Correctness and retained-store return
+
+The generation guard, packet hash, audit hash and atomic reservation
+batch stay in place. Counts locate candidate prefixes in append-only
+snapshot tables. Only the matching digest of sorted distinct IDs can
+validate membership. No trust in rowid alone or timestamps. A restore
+that crosses the boundary may cause a refusal. Preserve original order
+and verify before resuming. Missing events and ambiguous gaps still
+block affected projections. Consistent rewriting of all evidence,
+loss of the entire boundary and unwitnessed legacy swaps remain outside
+this proof. No backfill, migration, new authority or ledger behavior.
+
+first-close-witness.mjs now checks v2 counts and an independently
+computed hash instead of a stored list. listSwapFlow and listLateFlow
+retain list assertions with actual v1 packets, including a v2 next
+close. A resealed wrong count or digest still fails. prefixFlow verifies
+a later credit cannot replace the first even with unchanged audit and
+packet bytes. Returning to the base Worker on the intact v2 retained
+store withholds the affected approved read. Returning to current code
+recovers it. No financial rows or postings change on those reads.
+
+Clean swaps and moves to the tail keep the original approval but refuse
+affected reads, journals, CSVs, tie-out and next close. An intact late
+credit gives March 300 and May -10, versus March 290 and May 0 for the
+original order. Reversing that late credit is refused. A competing May
+close gives one 200, one 409 and one posting POST. Packets before v1
+still cannot separate those two histories. Preserve their exact bytes.
+
+For code return isolate the retained store, pause writers, imports,
+jobs, approvals, close and posting attempts and drain requests. Verify
+a backup of data, code and matching bindings. Return code and bindings
+together without changing schema or restoring over live data. Keep
+packets, decisions, audit, erasures and ledger references intact. Never
+rewrite order, replay jobs or reissue documents to make a read succeed.
+Keep the hold through reinstallation of compatible code and independent
+Finance reconciliation, even when an older Worker returns figures.
+
+Commands from the seed root (supplied HOME/reap)
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  corepack pnpm@10.12.4 install --frozen-lockfile
+  mkdir -p ~/tmp
+  export TMPDIR=$HOME/tmp
+  printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+  chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+
+Local builds and journeys used
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  sed -n '/^const root =/,/^JS$/p' docs/evidence/revenue-close-witness.txt | head -n -1 > ~/focused.mjs
+
+On the clean base and in disposable comparison builds only
+  ~/reap corepack pnpm@10.12.4 run build:app
+  cp -r dist/server ~/base-server
+  files="src/nectar/period-close.ts src/nectar/period-close-keys.ts"
+  git restore --source=8c39c4b107fb69c294e5d9a474e9127a0df86654 -- $files
+  ~/reap corepack pnpm@10.12.4 run build:app
+  cp -r dist/server ~/legacy-server
+  git restore --source=HEAD -- $files
+
+For the older tail comparison, after editing the two sources
+  mkdir ~/edited
+  cp $files ~/edited/
+  git restore --source=8be51bcc531b6445c5ee8c271ac8c88643e50500 -- $files
+  ~/reap corepack pnpm@10.12.4 run build:app
+  cp -r dist/server ~/tail-server
+  cp ~/edited/*.ts src/nectar/
+
+On the change
+  node scripts/contract-docs.mjs write
+  ~/reap corepack pnpm@10.12.4 run typecheck
+  ~/reap corepack pnpm@10.12.4 run build
+
+The real build ran with original networking. With local proxies unset
+as above, the disposable measurements described above used
+  ~/reap node ~/probe.mjs
+  ~/reap node ~/scale.mjs 1000 100
+  ~/reap node ~/scale.mjs 6400 640
+  ~/reap node ~/scale.mjs 12000 1200
+  ~/reap node ~/grow.mjs "$HOME/base-server" 5000
+  ~/reap node ~/grow.mjs dist/server 5000
+
+Base scale runs used dist/server before edits. An initial 1000-row
+probe kept a stale D1 handle after advancing the clock and exited 1.
+Reacquiring h.database fixed the probe. All listed final runs exited
+0. An intermediate GROUP BY build read 48008 rows in March. Moving
+deduplication into a Set reduced this to 16503 on the final run.
+
+  export NECTAR_BASE_SERVER=$HOME/legacy-server NECTAR_V1_SERVER=$HOME/base-server
+  NECTAR_BASE_SERVER=$HOME/tail-server ~/reap node ~/focused.mjs first-close-gaps:afterCloseCreditFlow first-close-gaps:afterCloseInvoiceFlow
+  ~/reap node ~/focused.mjs first-close-gaps:adjacentPairFlow first-close-gaps:legacyAdjacentPairFlow first-close-gaps:independentBookFlow first-close-gaps:exactCloseFlow first-close-gaps:missingCreditFlow first-close-gaps:retainedLateFlow
+  ~/reap node ~/focused.mjs first-close:firstCloseFlow first-close:emptyFirstCloseFlow period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow revenue-erasure:revenueErasureFlow
+  ~/reap node ~/focused.mjs first-close-witness:swappedCreditFlow first-close-witness:firstSlotFlow first-close-witness:damagedWitnessFlow first-close-witness:lateCreditFlow first-close-witness:legacySwapFlow first-close-witness:legacyLateFlow first-close-witness:listSwapFlow first-close-witness:listLateFlow
+  ~/reap node ~/focused.mjs first-close-witness:prefixFlow
+
+The first attempt at the tail comparison used legacy-server and
+exited 1 at afterCloseCreditFlow. That control already refuses the
+move (409). Reran with the pre-fix sources identified in
+revenue-close-after.txt. All five final groups passed unchanged
+expectations for those moves. The 500 audit faults are deliberate.
+
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+Frozen install, builds, typecheck, 24 focused journeys, contract,
+source lock and diff checks exited 0. Node v22.20.0, pnpm 10.12.4.
+No full suite, CI, hosted provider, deployment or release.
+Evidence recorded 2026-12-21T10:15:12Z

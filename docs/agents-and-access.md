@@ -248,14 +248,20 @@ a later action, a filled hole or a renumbered history can leave no visible
 gap. Equal timestamps do not resolve order. Reconcile even successful
 reads with independent evidence before resuming Finance work.
 
-For a new close, compare the packet’s `issueWitness` with the actual
-invoice and credit IDs and compare its packet hash with the close audit.
+Check the packet hash against the close audit. Compare the actual
+invoice and credit IDs at close with the packet’s `issueWitness`.
+Version 1 lists them directly. Version 2 records schedule and credit
+row counts and a digest of the distinct IDs. Verify the [packet
+format](../API.md) against independently archived snapshots. A restore
+that mixes later rows into those counts can invalidate the digest.
+Keep affected figures and actions on hold until Finance independently
+verifies issue order, packet contents and ledger references.
 If the credit appears in April’s set but follows April in the audit,
 Nectar withholds March and May even with no gap. The same applies to
 a late credit moved before the close. A genuine late credit absent from
 the set belongs in May when the audit supports that order.
 
-Older packets cannot distinguish that swap from a genuine late credit.
+Packets without a witness cannot distinguish that swap from a genuine late credit.
 No later close supplies the missing history. If both markers were removed
 and the hash replaced, or all local evidence was rewritten consistently,
 only independent records can expose the change. Use the verified archive

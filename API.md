@@ -684,10 +684,19 @@ A packet owns its recorded contributions even if it is a later adjustment.
 For an unclaimed native issue snapshot in a skipped month, Nectar compares
 the unique invoice issue (or prepaid top-up purchase issue) or credit issue
 with the first packet's own `revenue.close` in audit sequence order.
-New packets also record `issueWitness` with version 1, the close ID and
-a sorted set of `invoice:ID` and `credit:ID` strings in `issues`. These
-identify native revenue snapshots present at close, even for a zero-key
-month. The close audit detail carries the same `packetHash` as the close.
+New packets record `issueWitness` version 2 with `closeId`, row counts
+`schedules` and `credits`, and `issuesHash`. The hash is SHA-256 in
+lowercase hex over canonical JSON of the sorted distinct `invoice:ID`
+and `credit:ID` strings from native snapshots present at close, even
+in a zero-key month. Each invoice may have several schedule rows.
+Read the first recorded number of rows from each append-only table
+(`nc_revenue_schedules` and `nc_revenue_credits`, ascending SQLite
+rowid). Require both counts and the digest to match before using that
+set. Reordering across the boundary on restore can prevent verification.
+Version 1 packets retain the explicit sorted set in `issues`. Neither
+format requires rewriting older packets.
+
+The close audit detail carries the same `packetHash` as the close.
 The packet, audit and posting reservations commit together. Presence in
 this set establishes which side of that close the snapshot belongs on.
 It grants no contribution ownership and cannot resolve an ambiguous

@@ -13,7 +13,7 @@ import type { Input } from './input'
 import { ledgerPostingView, postingStatement, postLedgerEntry, type PostingSeed } from './ledger-postings'
 import { defaultCompany, type JournalLine } from './ledger/quickbooks'
 import { requireFreshFactor } from './mfa'
-import { closedPeriods, contributionKey } from './period-close-keys'
+import { closedPeriods, contributionKey, issueWitness } from './period-close-keys'
 import { report } from './reports'
 import { revenueJournal } from './revenue-journal'
 import { revenueReport } from './revenue-reports'
@@ -60,13 +60,8 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
     reports[metric] = { totalCents: view.totalCents, entries: view.entries.map(entry => ({ source: entry.invoiceId, amountCents: entry.amountCents })) }
   }
   const id = newId(), at = clockInstant(env)
-  // Presence in native snapshot storage is independent of audit order and
-  // packet ownership. Include prior months even when this month is empty.
-  // Inserts in either table advance the generation guarded in this batch.
-  const issues = await all<{ issue: string }>(env, `SELECT 'invoice:' || invoice_id AS issue FROM nc_revenue_schedules
-    UNION SELECT 'credit:' || credit_id FROM nc_revenue_credits ORDER BY issue`)
-  const issueWitness = { version: 1, closeId: id, issues: issues.map(row => row.issue) }
-  const packet = { issueWitness, period, closedAt: at, closedBy: actorLabel(actor), policyVersion: overall.policyVersion, rollforward: { openingCents: month.openingCents, billingsCents: month.billingsCents, creditsCents: month.creditsCents, netBillingsCents: month.netBillingsCents, recognizedCents: month.recognizedCents, closingCents: month.closingCents, accruedContractAssetCents: month.accruedContractAssetCents, deferredLiabilityCents: month.deferredLiabilityCents },
+  // Both snapshot tables advance the generation guarded in the close batch.
+  const packet = { issueWitness: await issueWitness(env, id), period, closedAt: at, closedBy: actorLabel(actor), policyVersion: overall.policyVersion, rollforward: { openingCents: month.openingCents, billingsCents: month.billingsCents, creditsCents: month.creditsCents, netBillingsCents: month.netBillingsCents, recognizedCents: month.recognizedCents, closingCents: month.closingCents, accruedContractAssetCents: month.accruedContractAssetCents, deferredLiabilityCents: month.deferredLiabilityCents },
     journals: books.map(({ key, name, entries, debitCents, creditCents }) => ({ book: key, name, entries, debitCents, creditCents })), reports, contributions: keys.length }
   insist(BigInt(month.openingCents) + BigInt(month.netBillingsCents) - BigInt(month.recognizedCents) === BigInt(month.closingCents), 'revenue_rollforward_mismatch', 409)
   const date = addDays(addMonths(`${period}-01`, 1), -1)
