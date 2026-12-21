@@ -801,7 +801,7 @@ This map names the current doors, their parameter differences and the missing re
 
 | Stripe call | Nectar door and parameters | Current boundary |
 | --- | --- | --- |
-| `checkout.sessions.create` (`mode=subscription`) | Unbuilt | No hosted subscription checkout or compatible session response; native `subscription.create` is catalog/record setup and does not create a checkout purchase. |
+| `checkout.sessions.create` (`mode=subscription`) | Unbuilt | No compatible Stripe subscription session response. [Monthly payment links](#monthly-payment-link-signup) use Stripe setup mode. Native `subscription.create` creates records without checkout. |
 | `customers.create` | `customer.create`: `external_id`, `name`, `billing_email` (Stripe `email`), optional billing/tax fields | Native records only; shadow customer creation pass-through is unbuilt. |
 | `customers.update` | `customer.update`: local `customer`, current `revision`, `name`, `billing_email`, address/tax fields | Edits Nectar's record; source customer update pass-through is unbuilt. |
 | `subscriptions.create` | `subscription.create`: local `customer`, `start_date`, `price` and parallel `quantity` lists | Native setup; collection/checkout is separate. Shadow subscription creation pass-through is unbuilt. |
@@ -1049,6 +1049,74 @@ owner credential in browser code. A subscription payment link collects a card
 in provider setup mode; a one-time payment link uses the existing test-payment
 flow. Portal issuance requires the existing fresh owner session and approved
 host, and returns a short-lived private capability that must not be logged.
+
+### Monthly payment-link signup
+
+**Nectar checks the offer and card setup. It cannot identify who ticked the
+box.** A merchant can submit the same public confirmation as a buyer. This
+opens hosted setup. Even after successful signup the amount collected is zero
+and the saved card carries no debit authority.
+
+1. **The owner offers terms.** With a fresh factor, `POST /api/nectar/payment_link.create`
+   selects monthly USD flat or seat price versions, quantities and term settings.
+   With no other eligible approver the owner explicitly supplies `confirm_single`
+   alongside `confirm`. Otherwise a different owner or finance approver posts
+   `payment_link.approve` with `basis_hash`, then the owner posts `payment_link.activate`
+   with `revision` under the same API prefix. These decisions activate the link.
+   `GET /api/nectar/payment-links` shows its terms, basis, revision, reservations and uses.
+2. **The visitor submits a choice.** `GET /pay-links/LINK` shows the terms.
+   JSON includes `offerHash` and a private `attemptToken`. The same-origin
+   `POST /pay-links/LINK/start` receives `name`, `billing_email`, `address`,
+   `language`, `offer_hash`, `attempt_token` and `confirm`. The optional
+   `make_default` choice is separate. Campaign labels grant nothing.
+   Nectar recomputes the hash over the link, approved terms, price IDs and
+   amounts, quantity, tax, promotion, dates, recurrence, language and wording.
+   The hash excludes the management revision. The claim records the accepted
+   terms, time and default choice. Its audit actor is `customer:payment-link`
+   even when the caller has an owner session.
+3. **Nectar verifies hosted setup.** Nectar sends name, email, link ID and
+   attempt ID to the test customer endpoint. Checkout receives a
+   `mode=setup` card request with customer, currency, locale, return URLs and
+   setup reference. It receives no price, recurrence or order to collect.
+   Returning by GET changes nothing. A same-origin
+   `POST /pay-links/attempts/ATTEMPT/finish` with the one-day attempt cookie
+   and `{"confirm":true}` checks the original test session, successful SetupIntent,
+   card, customer and current terms. The caller can also reconcile the original
+   attempt with `POST /pay-links/attempts/ATTEMPT/reconcile`. Neither return
+   call takes a price or recurrence. The same caller can hold the cookie throughout.
+
+**Mapping the synthetic lab to PAY-006.** The lab's affirmative control maps
+to `confirm`. Nectar accepts JSON true or the strings `true`, `on` and `yes`.
+There is no buyer conversation field or independent check of the submitter's
+interpretation. Keep the choice with the buyer on the hosted page. A consent
+digest links the claim to completion and the saved term, but cannot prove a
+particular person agreed. Separate invoice authority is required for automatic
+collection.
+
+| Built Worker observation | Result |
+| --- | --- |
+| Unchecked form or JSON false | 400, no claim or processor write. Adding `buyer_words`, price, amount or recurrence overrides also returned 400. |
+| Wrong offer, retired price or a different start date | Using the USD 34 offer hash or the nonrenewing USD 24 offer hash on the recurring USD 24 link returned 409. So did a stale date. Retiring the price after setup blocked completion and left the reservation held. |
+| Management revision changed | An inactive link returned 404. Reactivation with identical dated terms preserved the offer hash despite a new management revision. |
+| Owner asserted true after refusal | 201 and one setup session. An owner cookie alone returned 401 on finish. Pending setup returned 409 across restart. After matching setup, false still returned 400. The same caller with the attempt cookie and true could finish and set the chosen default. |
+| Abandoned or mismatched setup | Confirmed expiry released the reservation. A different processor customer returned 409. Neither granted access. |
+| Concurrent signed-out starts and finishes | Two 201 responses named one attempt. Finishes returned 200 and 409. Replay after restart returned the same subscription and consumed one use in total. |
+
+On 2026-12-21T06:11:51Z the synthetic journey on 0.1.27 (`e8543f951d3a02933f3b956c4b4298c1fc741afe`)
+opened four hosted card setup sessions. Two USD 24 monthly signups completed.
+Both granted the configured feature, verified with
+`GET /api/nectar/entitlements/CUSTOMER?feature=studio_access`.
+There were zero debit attempts, invoices, payments or checkout messages.
+Only the network edges were faked. This establishes no real payment or payer identity.
+
+Run `node tests/nectar/sanity.mjs --clause initial-checkout initialCheckoutFlow`
+after `build:app`. For the retained-store check, set `NECTAR_BASE_SERVER` to
+the saved seed build's `dist/server` directory. The journey reopens the same
+test D1 there and checks both completions, access, balances and outstanding
+reservations. To undo this evidence change, revert the documentation, journey
+and source lock together. The Worker and schema are unchanged. Keep the store
+and its audit history intact. Reverting code cannot undo a signup or cancel
+a provider attempt.
 
 ### One-time checkout attribution
 

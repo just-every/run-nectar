@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "67452c0e2686520a03b8182d5cf8b7db89916040932553b54bea097563f9f402",
+      "sha256": "12a626202f87246f8c34c3b411baf8b9bfc82e4eb4933c695ab8d0149ae271ce",
       "executable": false
     },
     "base-copies.json": {
@@ -7431,6 +7431,10 @@
     },
     "tests/nectar/import-originals.mjs": {
       "sha256": "3bc27f27fe4ca361220fefc477f716128b70aecf624cb401453a06b39b8499a5",
+      "executable": false
+    },
+    "tests/nectar/initial-checkout.mjs": {
+      "sha256": "43efccb9000a5b0da20a044f03158ffff82cfb351aee75d0595516961386e0e0",
       "executable": false
     },
     "tests/nectar/interval-cancel.mjs": {
