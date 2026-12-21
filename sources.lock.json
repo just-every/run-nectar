@@ -182,7 +182,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "a595bc1d0ce58fa4259e6b5e13eb1d59c02a5b472c2dc5dcafeca67593bb1851",
+      "sha256": "40c0547e986efe24e1cc6c12d8a8672fd808ab3425e0ba3a53fcebc28f7ba0df",
       "executable": false
     },
     "ADAPTING.md": {
@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "d3db0865b4ec44f7ce48e13e834dd7e7d13df23f14f1615ef6d33b4a1632060f",
+      "sha256": "67452c0e2686520a03b8182d5cf8b7db89916040932553b54bea097563f9f402",
       "executable": false
     },
     "base-copies.json": {
@@ -214,7 +214,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "204ccd28a08bbce0669bef52bc87606fce0312c700f96cf9e06cdb25591ecb8c",
+      "sha256": "4dc134e16da908aab60dfac05675bf9b030bb3445ae5f912815d79043d8f0100",
       "executable": false
     },
     "DEMO.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "ee96f9958cf41b840bbfb6fe08c40b66e91da3aabb64bc2809ab0385a3567e17",
+      "sha256": "5754d330b615fc5907ab2ab5623ce6663aa597029384b0bb09bb28b463705d70",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -250,7 +250,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "64a792cbba800a108da0609810e7d38e7c565264a6af1b871946ee08f6c91b74",
+      "sha256": "a84d9990f074f00786113c2f66fca6ea1cfdaa4d705de0bb5105b2757b2d94ab",
       "executable": false
     },
     "docs/composition-baseline.json": {
@@ -271,6 +271,10 @@
     },
     "docs/evidence/processor-events-sandbox.json": {
       "sha256": "dab2557e35a8137ede3b65aa30f9d63069e4ea24c140b8c8c20d0a50d4e3b1f5",
+      "executable": false
+    },
+    "docs/evidence/revenue-close-gaps.txt": {
+      "sha256": "c10e97cec0e6e6bf7e269fa26a79eb6a3a401c4affe751a2f4239c6b991ca798",
       "executable": false
     },
     "docs/evidence/stripe-history-sandbox.json": {
@@ -5750,7 +5754,7 @@
       "executable": false
     },
     "src/nectar/period-close-keys.ts": {
-      "sha256": "4cbc8505a96acf1c4f51b7f5307c7a070efdd71b447f67ea85cd57d434547b4d",
+      "sha256": "1468678b7a6daa07313f05d260d5d5f916ffc07e4708b29ff0d422b7b151cf29",
       "executable": false
     },
     "src/nectar/period-close.ts": {
@@ -6266,7 +6270,7 @@
       "executable": false
     },
     "src/nectar/revenue-reports.ts": {
-      "sha256": "5d48f86bc8bb01de955bd1f53065668469df22ffd63b3a78121cdecb2505986d",
+      "sha256": "1db69c92cbbd82cf80c260f0c786839ed6bd8930d08bef7c3dc081331f1f9928",
       "executable": false
     },
     "src/nectar/revenue-usage.ts": {
@@ -7383,6 +7387,10 @@
     },
     "tests/nectar/financial-reports.mjs": {
       "sha256": "dd14b041080eb321b02b4c78f7ce910f77ba5756a24f49e8578af0173ff95204",
+      "executable": false
+    },
+    "tests/nectar/first-close-gaps.mjs": {
+      "sha256": "5c3e7cfb5ca85477e3f8cef343d3efc998e7e6532c3121052cbe4686bf7db2a1",
       "executable": false
     },
     "tests/nectar/first-close-legacy.mjs": {

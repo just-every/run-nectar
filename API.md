@@ -678,6 +678,35 @@ with `adjustedFrom` naming its original month; closed months, their journals and
 CSVs never change. AGENT-002 previews of corrections that touch a closed month show
 `postsIn`, the open month, and refuse approval if a close changed it.
 
+#### Retained months before the first packet
+
+A packet owns its recorded contributions even if it is a later adjustment.
+For an unclaimed native issue snapshot in a skipped month, Nectar compares
+the unique invoice issue (or prepaid top-up purchase issue) or credit issue
+with the first packet's own `revenue.close` in audit sequence order.
+An earlier issue stays in its original months. A later issue goes to the
+open month. Service dates, invoice dates and matching timestamps cannot
+settle this question.
+
+Missing or duplicate evidence gives HTTP 409
+`revenue_close_evidence_unavailable` for a range containing either possible
+placement or depending on an uncertain opening. This covers revenue and
+journal reports and CSVs. Source drill-down and native close preparation
+expose full contribution lists and require the order for every included
+source. The scan and next close refuse before recording cases or posting.
+The signed read returns `book_read_unavailable` even on approved retrieval.
+A packet remains available at `GET /api/nectar/period-closes/YYYY-MM`.
+A separate `revenue_close_balance_mismatch` indicates a projection that
+disagrees with a frozen consolidated balance.
+
+Use the [Finance recovery steps](docs/agents-and-access.md#when-a-monthly-revenue-read-fails).
+Compare the exact action and subject IDs, packet and key hashes, source
+amounts and ledger posting references with a verified archive. Keep the
+originals intact. A unique surviving event cannot prove an archive is
+complete or detect a silently replaced sequence. This check does not
+reconstruct missing sources, date independent prepaid consumption, or
+certify imported history or external settlement.
+
 ### Collecting a retained open Stripe invoice
 
 The owner configures the optional installation secret `STRIPE_BILLING_SECRET` through the private setup answers or the declared optional deployment secret. For an existing deployment, use `rer deploy --set-secret STRIPE_BILLING_SECRET --env-file /private/mode-0600.env`; the secret stays out of arguments, archives, audit and responses. This connection does not adopt subscriptions or authorize automatic charges.

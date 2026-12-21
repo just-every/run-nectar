@@ -1,0 +1,102 @@
+REV-002 retained revenue evidence
+Base 6700cf68d63612057765c7b6b8308f769d6afb35
+
+All activity was synthetic on the local built Worker and persistent Miniflare
+D1. Only network edges used fakes. No provider, migration or production run.
+
+Reproduction and changed assertions
+
+The current first-close guard prevents creating this legacy order through
+new writes. first-close-gaps.mjs uses first-close.mjs to issue the invoices,
+credit and real Finance closes. A disposable D1 batch retains only the target
+packet and posting and the four relevant audit events in order. It restores
+the fixture guards in the same batch. The Worker restarts before the intact
+comparison. Only then is one event removed or duplicated in the fixture.
+No existing assertion changed.
+
+America/Los_Angeles, USD cents. With the January invoice issue at sequence
+1 and March close at 4, January earns 100 and closes at -100, February bills
+100 and closes at zero, March earns 300 less 10 and April earns zero.
+Removing only sequence 1 left the snapshot intact. The base Worker showed
+zero for January and February and 100 billed and earned in April. With an
+empty April packet alone and credit issue 3 removed, the base showed March
+300 and May -10. In both probes the signed result was available and journal
+debits equaled credits. Approved April retrieval failed the new refusal
+assertion on the base build.
+
+The new journeys require native 409s without figures, book_read_unavailable
+without a result, receipt or class facts, and the same refusal after approval.
+They compare the retained rows, packet, postings and ledger calls around
+reports, CSVs, source drill-down, tie-out, scan and refused close. Duplicate
+events, absent close, a February opening with no activity, a separate 77-cent
+book, true empty months, an owned adjustment and a post-close January 40
+plus April credit -5 yielding 35 are covered.
+
+Reproduction commands
+
+Use the supplied reaper at $HOME/reap. From the seed root on the base,
+with the project pins read from package.json and .node-version, run
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+  mkdir -p "$HOME/tmp"
+  export TMPDIR="$HOME/tmp"
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  cp -r dist/server "$HOME/base-server"
+
+Keep the original server directory for the code return. With the changes
+applied, use a file runner so Miniflare worker threads inherit no input-type
+flag. The file only selects the repository's isolated journeys.
+
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  "$HOME/reap" corepack pnpm@10.12.4 run build:app
+  "$HOME/reap" corepack pnpm@10.12.4 run typecheck
+
+cat > "$HOME/focused.mjs" <<'JS'
+const root = process.cwd() + '/tests/nectar/'
+const { runIsolated } = await import(root + 'isolated.mjs')
+for (const spec of process.argv.slice(2)) {
+  const [file, name] = spec.split(':')
+  await runIsolated(file, name, () => import(root + file + '.mjs'))
+}
+JS
+
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:missingIssueFlow first-close-gaps:missingCreditFlow first-close-gaps:missingCloseFlow first-close-gaps:ambiguousFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close-gaps:retainedLateFlow first-close-gaps:independentBookFlow first-close-gaps:missingOpeningFlow first-close-gaps:retainedReturnFlow
+  NECTAR_BASE_SERVER="$HOME/base-server" "$HOME/reap" node "$HOME/focused.mjs" first-close:firstCloseFlow first-close:emptyFirstCloseFlow period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow
+  node scripts/contract-docs.mjs write
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+Retained-store undo and limits
+
+The code return journey restarts the base Worker against the same synthetic
+store for packet inspection only, then restores the fixed Worker and confirms
+the refusals and identical financial and audit rows. For an isolated undo,
+block affected traffic, decisions, retries and posting outside the Worker.
+Pause jobs, imports and writers, drain requests and preserve a verified
+backup of the build, bindings and stores. Return code and matching bindings
+together on the retained schema. Keep authority, erasures, audit, packets,
+ledger and queues intact. Do not replay writes or rewind the database.
+The base can silently displace money. Keep affected reporting and closes
+blocked until corrected code and Finance reconciliation are complete.
+
+This proves local behavior for surviving native issue snapshots before the
+first packet. It cannot recover a lost order, certify a unique surviving
+event, detect a source erased without a trace, prove external settlement or
+correct an amount already frozen by another packet. See API.md and the
+manager and Finance guidance in docs/agents-and-access.md.
+
+Verification completed 2026-12-21T03:51:55Z
+
+Node 22.20.0 and pnpm 10.12.4 matched. Frozen install, build:app,
+typecheck, each of the three focused commands (4 + 4 + 6 journeys),
+contract generation and check, source lock and check, and both diff
+checks exited 0. The close tie-out test deliberately injects a failed
+audit write. Its rollback assertions passed. No full suite or live test.

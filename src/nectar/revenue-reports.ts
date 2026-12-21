@@ -153,7 +153,7 @@ export async function revenueReport(env: Bindings, actor: Actor, url: URL, optio
     const active = new Set((await all(env, 'SELECT id FROM nc_customers WHERE erased_at IS NULL')).map(row => row.id))
     records = records.filter(record => !record.source && active.has(record.invoice.customer_id))
   }
-  const rows = await adjustForClosed(env, records.flatMap(record => sourceContributions(record, search)), closed)
+  const rows = await adjustForClosed(env, records.flatMap(record => sourceContributions(record, search)), closed, { from, to })
   if (options.firstClose) {
     // Check the whole consolidated history before trimming it to the requested
     // month. Earlier billing and recognition can cancel to a zero opening.
