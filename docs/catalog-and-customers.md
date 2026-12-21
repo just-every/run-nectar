@@ -111,7 +111,21 @@ the end. Only a new, verified request from the customer for this exact
 renewal can support **Restore automatic renewal**. That option closes at the
 start of the notice window, or sooner if the records change. Silence, a
 payment method on file or a resolved complaint provide no such instruction.
+
+Nectar records which staff member confirmed the request and the evidence
+they entered. It cannot verify the sender, their authority to bind the
+customer or what they agreed to. Check those facts independently and record
+how you verified them. The portal allows cancellation during a hold and has
+no way to approve restoration. If in doubt, keep the hold. Restoring can
+restart scheduled invoicing without another staff decision.
 There is no catch-up billing. Later new service requires a separate agreement.
+
+An unissued recurring invoice extending past the paid end blocks restoration,
+even if someone already approved it. Leave the hold in place and reconcile
+that bill run and any separate collection instructions. Repreparing a run can
+replace other customers' drafts too. Review its full scope first. Read the
+renewal again after reconciliation. Never use an old approval as evidence
+that the customer wants to renew.
 
 A hold leaves other subscriptions, collection of existing debts, payment
 authority, disputes and contact permissions alone. It sends no message or

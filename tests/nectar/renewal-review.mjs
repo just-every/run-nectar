@@ -312,6 +312,9 @@ export async function renewalDebitFlow(h, owner) {
       stripe_customer_ref: 'synthetic-nectar-native-customer-' + n })
   }
   const heldRequest = await held.request(), controlRequest = await control.request(), issuedRequest = await issued.request()
+  const receipts = async () => (await api('customers/' + held.customer)).billingRecord.receipts
+  const original = await receipts()
+  assert.deepEqual(original.map(r => r.payment), [heldRequest.receipt])
   const move = async date => { edge.setTime(Date.parse(date)); await h.advanceClock(date) }
   await move(expiry)
   const future = await runs('2027-01')
@@ -331,6 +334,10 @@ export async function renewalDebitFlow(h, owner) {
     return invoice
   }
   const stopped = await queue(held), allowed = await queue(control), tooLate = await queue(issued)
+  const queued = async () => (await api('automatic-collections')).find(r => r.invoice === stopped)
+  const authorized = await queued()
+  assert.equal(authorized.status, 'active')
+  assert.ok(authorized.acceptedAt && authorized.approvedAt && authorized.quote.retryPolicy)
   const issue = (invoice, status) => api('invoice.finalise', { invoice, issue_date: '2027-01-01' }, status)
   assert.equal(edge.writes.length, 0)
   const started = Promise.withResolvers(), release = Promise.withResolvers()
@@ -352,11 +359,35 @@ export async function renewalDebitFlow(h, owner) {
   assert.equal((await issued.review()).reviews.length, 0)
   await api('term.hold', { ...controlRequest, receipt: issuedRequest.receipt, receipt_number: issuedRequest.receipt_number }, 409)
   assert.equal((await api('term.hold', heldRequest)).status, 'held')
+  const stoppedReview = await held.review()
+  // A restore must not let a delayed finalisation consume the old
+  // invoice approval and charge its previously authorized payment method.
+  const restore = resolve(stoppedReview, 'restore')
+  const attempted = await h.raw('/api/nectar/term.resolve', { cookie: owner,
+    body: { ...restore, evidence: 'Staff assumption only. No new customer instruction.' } })
+  const disposition = await attempted.json()
+  await api('term.resolve', restore, 409)
+  const after = await held.review()
+  assert.deepEqual(await queued(), authorized)
   assert.equal(edge.writes.length, 1)
   await h.restart(expiry)
   edge.setTime(Date.parse(expiry))
+  const beforeIssue = edge.writes.length
+  const lateIssue = await h.raw('/api/nectar/invoice.finalise', { cookie: owner,
+    body: { invoice: stopped, issue_date: '2027-01-01' } })
+  await lateIssue.arrayBuffer()
+  const observed = await api('invoices/' + stopped)
+  assert.deepEqual({
+    canRestore: stoppedReview.canRestore, resolve: attempted.status, issue: lateIssue.status,
+    invoice: observed.status, paidCents: observed.paidCents, processorWrites: edge.writes.length - beforeIssue,
+  }, { canRestore: false, resolve: 409, issue: 409, invoice: 'approved', paidCents: 0, processorWrites: 0 })
+  assert.equal(disposition.error, 'renewal_review_changed')
+  assert.deepEqual(after, stoppedReview)
+  assert.equal((await held.detail()).renewal.terms[0].auto_renew, 0)
   edge.rules.set('synthetic-nectar-native-card-4', { code: 'processing_error', recoverAt: 2 })
   await Promise.all([issue(stopped, 409), issue(allowed)])
+  assert.equal((await api('collection.prepare', { invoice: stopped }, 409)).error, 'native_issued_invoice_required')
+  assert.equal((await api('automatic.collection.reconcile', { request: authorized.id }, 409)).error, 'automatic_collection_not_claimed')
   const retry = (await api('invoices/' + allowed)).next_payment_attempt
   assert.equal(retry, Date.parse(expiry) + 4 * 3600000)
   assert.equal(edge.writes.length, 2)
@@ -381,6 +412,17 @@ export async function renewalDebitFlow(h, owner) {
   assert.equal((await held.review()).reviews[0].status, 'held')
   assert.equal(await held.access('2026-12-31'), true)
   assert.equal(await held.access('2027-01-01'), false)
+  // Deliver a delayed tick and the original issue command again after the
+  // retry window. Existing authority remains separate and still unclaimed.
+  const late = '2027-02-01T14:00:00Z'
+  await h.restart(late)
+  edge.setTime(Date.parse(late))
+  await schedule(late)
+  await issue(stopped, 409)
+  assert.deepEqual(await queued(), authorized)
+  assert.deepEqual(await receipts(), original)
+  assert.equal(edge.writes.length, 3)
+  assert.equal((await held.detail()).invoices.filter(i => i.status === 'issued').length, 1)
   console.log('SUB-004 preauthorized draft stopped, actual in-flight refusal, unrelated debit and retry through built Worker passed')
 }
 

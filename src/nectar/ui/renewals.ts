@@ -29,6 +29,7 @@ function reviewSection(review: Review, back: string) {
       Customers can still cancel. Existing balances, disputes and contact preferences stay separate.</p>
     ${reviews.map(row => h`<div>
       <h4>${row.status === 'held' ? 'Renewal on hold' : row.status === 'nonrenewal' ? 'Nonrenewal confirmed' : 'Automatic renewal restored'} · ${row.renewal_date}</h4>
+      ${row.status === 'restored' ? h`<p>Restored on staff attestation. This record does not authenticate a customer response.</p>` : ''}
       <p>Cycle ${row.cycle} · <a href="/app/payments/${row.receipt_id}/receipt">${row.receipt_number}</a>
         · Held by ${row.reviewer} on ${new Date(row.held_at).toISOString()}</p>
       <details><summary>Private instruction and review history</summary>
@@ -48,12 +49,16 @@ function reviewSection(review: Review, back: string) {
           ${form('term.resolve', destination, h`${fields}${hidden('hold', hold)}${hidden('decision', 'nonrenewal')}
             ${area('Evidence supporting nonrenewal (private)', 'evidence')}
             ${check('Confirm this subscription ends at the paid boundary', 'confirm')}`, 'Confirm nonrenewal')}
-          ${review.canRestore ? h`<details><summary>Customer explicitly requested renewal again</summary>
-            <p>Restore the original term only with a new, verified customer instruction before the notice window. This grants no payment authority.</p>
+          ${review.canRestore ? h`<details><summary>Restore after verifying a new customer request</summary>
+            <p>This form records your attestation. It cannot verify who sent the request or whether they can agree for the customer.
+              Check both independently and record the new instruction for this exact renewal. If unsure, leave the hold in place.</p>
+            <p>Restoring the original term before the notice window allows scheduled billing to resume. This grants no payment authority.</p>
             ${form('term.resolve', destination, h`${fields}${hidden('hold', hold)}${hidden('decision', 'restore')}
               ${area('New customer instruction and verification evidence (private)', 'evidence')}
               ${check('I verified fresh customer agreement to this exact renewal', 'customer_reaffirmed')}
               ${check('Restore the original automatic renewal', 'confirm')}`, 'Restore automatic renewal', { secondary: true })}
-          </details>` : h`<p>Restoration is unavailable. The hold never releases on a timer.</p>`}`}`}
+          </details>` : h`<p>Restoration is unavailable. The hold never releases on a timer.</p>
+            ${!review.cancelledAt ? h`<p>Check the notice window, changes to the records and any unissued invoices for the next term.
+              Reconcile queued billing before considering restoration.</p>` : ''}`}`}`}
   </article>`
 }

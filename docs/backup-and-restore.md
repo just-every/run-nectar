@@ -95,12 +95,16 @@ private configuration available there.
    For code undo, stop the new Worker and run the previous build against the
    retained migrated copy for inspection only. Compare each held subscription,
    term ID, cycle, original paid end, `auto_renew=0`, cancellation state,
-   receipt, allocations and renewal events. Verify no job ran. Older code
-   cannot interpret or resolve the private review. Keep it out of service.
+   receipt, allocations and renewal events. Verify no job ran. Builds before
+   0183 cannot read the private review. The first build with 0183 can offer
+   restoration despite a queued renewal invoice. Keep both out of service.
 4. Stop the older Worker. Return to compatible code on that same store, or
    import the post-hold archive into a separate empty compatible installation.
    With a fresh local session, check **Review automatic renewal** for each
    subscription. Match the exact hold ID, instruction, history and receipt
-   to the preserved store. Check for unexpected issuance, debit or retry
+   to the preserved store. For a draft or approved recurring invoice past
+   the held end, verify restoration is unavailable. Compare any collection
+   approval, claim and payment against the preserved records before acting.
+   Check for unexpected issuance, debit or retry
    before any separate decision to resume operations. Leave jobs off
    throughout the rehearsal. A code change never resolves a hold.

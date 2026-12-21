@@ -506,6 +506,15 @@ the instruction or make these decisions.
    business day strictly before the notice window. It restores the previously
    approved automatic term and grants no payment authority.
 
+`canRestore` reports record and timing eligibility only. The staff session
+supplies both `customer_reaffirmed` and the free-text `evidence`. Nectar checks
+the flag and requires nonblank text, but cannot tell a staff assertion from
+a genuine new agreement. A `restored` response records the staff decision.
+Neither the receipt nor the portal supplies proof of fresh buyer agreement.
+Verify the sender, their authority and the exact terms independently before
+restoring. Keep the hold if any of those checks is uncertain. Normal invoice
+automation can issue a new bill after restoration.
+
 Successful writes return `id` (subscription), `hold`, `status` (`held`,
 `nonrenewal` or `restored`), `revision`, `termRevision`, `customerRevision`,
 `renewalDate` and `paymentAuthority: false`. Read back after each write and
@@ -521,7 +530,12 @@ hierarchy billing, imports, credits, reversals, conflicting claims and
 unsettled work cannot establish that match. Already issued future service
 or an active debit for it is too late. Reconcile it separately. An unissued
 future draft may remain visible, even with earlier approval, but cannot
-issue or enter collection across the held boundary.
+issue or enter collection across the held boundary. While a recurring
+invoice for this subscription extends past the boundary in `draft` or
+`approved` status, `canRestore` is false and a restore returns 409. The
+resolution transaction checks again even if the earlier read was clear.
+Nonrenewal and customer cancellation remain available. A hold leaves
+existing payment authorizations alone.
 
 The review persists past expiry until staff resolve it. It prevents renewal
 notices, optional saves, win-backs and term replacement for that boundary.

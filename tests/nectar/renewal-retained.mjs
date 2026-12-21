@@ -48,6 +48,10 @@ async function holdFromPage(h, owner, sub) {
     await panel.getByText('Private instruction and review history').click()
     assert.ok((await panel.innerText()).includes(instruction))
     assert.equal(await panel.getByRole('button', { name: 'Confirm nonrenewal' }).count(), 1)
+    await panel.getByText('Restore after verifying a new customer request').click()
+    assert.match(await panel.innerText(), /This form records your attestation/)
+    assert.match(await panel.innerText(), /allows scheduled billing to resume/)
+    assert.equal(await panel.getByLabel(/I verified fresh customer agreement/).isChecked(), false)
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 })
       assert.ok(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1), 'Review fits the subscription page')
@@ -80,6 +84,7 @@ try {
   const { create, runs, pay } = await workspace(h, owner)
   const sub = await create('retained')
   await pay(sub, await runs('2026-01'))
+  const cancellation = new URL((await api('term.link', { term: sub.term })).cancelUrl).pathname
   const before = await sub.detail()
   const receipt = (await api('customers/' + sub.customer)).billingRecord.receipts[0]
   await api(sub.reviewPath, undefined, 404)
@@ -115,6 +120,29 @@ try {
   await h.restart(localTime, 'dist/server')
   assert.deepEqual(await sub.review(), review)
   assert.deepEqual(await sub.detail(), held)
+  assert.equal((await api('job-runs')).runs.length, 0)
+  // Exercise the original customer link on compatible code. Inspect only
+  // when running the pre-hold build, including across local midnight.
+  assert.equal((await h.raw(cancellation, { form: new URLSearchParams({ confirm: 'cancel' }) })).status, 200)
+  const cancelled = await sub.detail(), after = await sub.review()
+  assert.ok(after.cancelledAt)
+  assert.equal(after.canRestore, false)
+  assert.equal(cancelled.renewal.terms[0].auto_renew, 0)
+  assert.equal(cancelled.renewal.terms[0].cancelled_at, after.cancelledAt)
+  assert.equal(cancelled.end_date, before.end_date)
+  await h.restart('2027-01-01T07:59:59Z', base)
+  assert.equal(await sub.access('2026-12-31'), true)
+  await h.advanceClock('2027-01-01T08:00:00Z')
+  assert.equal(await sub.access('2027-01-01'), false)
+  assert.deepEqual((await sub.detail()).renewal, cancelled.renewal)
+  assert.deepEqual(await api('payments/' + receipt.payment + '/receipt'), receipt)
+  assert.equal((await api('job-runs')).runs.length, 0)
+  await h.restart('2027-01-01T08:00:00Z', 'dist/server')
+  const retained = await sub.review()
+  assert.deepEqual(retained.reviews, after.reviews)
+  assert.equal(retained.cancelledAt, after.cancelledAt)
+  assert.equal(retained.canRestore, false)
+  assert.deepEqual((await sub.detail()).renewal, cancelled.renewal)
   assert.equal((await api('job-runs')).runs.length, 0)
   console.log('SUB-004 retained upgrade, browser hold, isolated archive restore and code undo with jobs off passed')
 } finally {

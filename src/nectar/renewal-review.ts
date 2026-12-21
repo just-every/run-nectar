@@ -73,9 +73,15 @@ const source = `FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_i
 const upcoming = `h.id IS NULL AND t.auto_renew=1 AND t.cancelled_at IS NULL AND d.day<t.end_date AND (${paidService})`
 const held = `h.term_id=t.id AND h.cycle=t.cycle AND h.renewal_date=t.end_date AND t.auto_renew=0
   AND h.customer_id=c.id AND h.invoice_id=i.id AND h.receipt_id=r.id`
-// Never make up a missed notice or renew a lapsed, changed or cancelled term.
+// Restoring the same term can reproduce a pre-hold invoice fingerprint.
+// Never revive a queued approval or its invoice-specific collection. Check
+// both at readback and inside the resolution batch, leaving the hold and
+// all existing financial records intact until staff reconcile the work.
 const restorable = `t.cancelled_at IS NULL AND h.held_subscription_revision=s.revision
   AND h.held_term_revision=t.revision AND h.customer_revision=c.revision
+  AND NOT EXISTS(SELECT 1 FROM nc_invoices queued WHERE queued.subscription_id=s.id
+    AND queued.invoice_kind='recurring' AND queued.status IN ('draft','approved')
+    AND queued.period_end>h.renewal_date)
   AND d.day<date(t.end_date,'-'||t.notice_days||' days') AND (${paidService})`
 
 const targetFields = ['customer','customer_revision','subscription','revision','term','term_revision','cycle','renewal_date','invoice','receipt','receipt_number']
