@@ -167,6 +167,17 @@
         "RPT-001",
         "NEC-11"
       ]
+    },
+    {
+      "name": "nectar.renewal.dispute",
+      "scope": "read.renewal_dispute",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "SUB-004"
+      ]
     }
   ],
   "notTools": [
@@ -409,6 +420,23 @@
           "class": "sensitive",
           "facts": {
             "kind": "trial_outcomes",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "renewal-dispute",
+      "tool": "nectar.renewal.dispute",
+      "args": {
+        "subscription": "00000000-0000-4000-8000-000000000001",
+        "hold": "00000000-0000-4000-8000-000000000002"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "renewal_dispute",
             "measure": 1
           }
         }

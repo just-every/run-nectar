@@ -1,0 +1,116 @@
+Mon Dec 21 08:16:17 UTC 2026
+SUB-004   Signed read after Finance handoff
+Branch cloud/sl-nectar-termread-1
+Base 20b187906604c63cdf980f4a6ed2b85bf3a01be9
+Stamp from date -u. Local synthetic installations with jobs off except for
+the existing scheduling and debit journeys. Network substitutes only at
+the edges. No hosted issuer, live provider, customer, deployment or full suite.
+
+Read contract and changed assertions
+
+See docs/agents-and-access.md, Verify one disputed renewal after handoff.
+The grant names one projection. It does not identify a case. Finance must
+supply both UUIDs from the original restricted record. Like the native
+reviewer rule, the active owner and Finance have full read and approve.
+An accountant or a custom reader with all source families cannot sponsor.
+The signed issuer must separately support the exact new scope. The staff
+path requires signed team identity, explicit native linkage and withdrawal
+delivery. This local proof cannot establish hosted availability.
+
+The agent-surface journey adds a sensitive read of an absent pair. The
+delegatedReadsFlow discovery assertion adds the tool only to Finance's
+synthetic all-scopes token, which names every advertised scope explicitly.
+The old grant matrix and denial assertions remain in place. No pin,
+migration, native Finance action, policy catalogue or shared module changed.
+
+renewalDisputeFlow uses the existing HTTP Worker harness, renewal workspace,
+trial staff lab, signed grants, real approval sessions and persisted D1.
+It asserts the closed result for the original held, restored and later
+nonrenewal decisions on RCT-00000001. Two invoice questions and notes
+intervene. Cycle zero and [2026-01-01, 2027-01-01) stay tied to each exact
+pair across restarts. The restored answer survives another hold with
+automatic renewal off. A sibling subscription on the same customer,
+crossed pairs, random IDs and erased sources disclose no record.
+Malformed targets fail and oversized calls return 413. It checks blocked
+policy, old scopes, changed consent, loss of role, unlink and reassignment,
+Stop with live evidence, pending poll, native approval and completed
+retrieval after a decision change or erasure. The audit has a hashed
+resource, constant facts and distinct refusal and execution outcomes.
+Snapshots compare the Finance reviews, notes, subscription, invoice,
+receipt, runs, notices, job history, business audit and mail. No new
+billing action or agent write authority results.
+
+The current automatic setting describes the active term only. Paid dates
+are the issued invoice interval at the hold, with an exclusive end.
+A staff decision cannot prove assent, current payment, entitlement or
+future collection. Billing generation changes can invalidate approvals
+even for unrelated writes. Native erasure stops disclosure but does not
+erase Base approval arguments or saved results. The test confirms retained
+receipt data and absence of private words there. Protect that store,
+audit attribution, backups and already returned copies independently.
+
+Commands from the seed root
+
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+node -v
+corepack pnpm@10.12.4 --version
+"$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+base=$(mktemp -d "$HOME/termread-base.XXXXXX")
+echo "$base" > ~/termread-base-path
+git archive 20b187906604c63cdf980f4a6ed2b85bf3a01be9 | tar -x -C "$base"
+(cd "$base" && "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile && "$HOME/reap" corepack pnpm@10.12.4 run build)
+"$HOME/reap" corepack pnpm@10.12.4 run typecheck
+"$HOME/reap" corepack pnpm@10.12.4 run build
+"$HOME/reap" corepack pnpm@10.12.4 run check
+"$HOME/reap" node node_modules/@runeditrun/rer/cli/agent-door.mjs
+NECTAR_TERMREAD_BASE="$(cat ~/termread-base-path)/dist/server" "$HOME/reap" node tests/nectar/clause-runner.mjs renewal-dispute renewalDisputeFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs trial-staff trialStaffFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalHandoffFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalReviewFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+"$HOME/reap" node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+node scripts/contract-docs.mjs check
+node scripts/api-fields.mjs --check
+node scripts/check-locales.mjs
+git diff --exit-code 20b187906604c63cdf980f4a6ed2b85bf3a01be9 -- migrations src/modules package.json pnpm-lock.yaml
+git diff --check
+
+Retained-store undo
+
+Suspend agent access, revoke the scope and outstanding consents, withdraw
+staff links and freeze jobs, writes and external connections. Preserve the
+post-decision store and audit. On an isolated copy, switch to the base
+Worker with 0183 intact. The signed call returns tool_not_found. Check
+both decisions and the paid boundary in the native review before returning
+to compatible code. The test switches back and verifies the signed original
+and unchanged snapshot on that same store. This code check uses synthetic
+authority kept for comparison. It is not a live rollback or archive restore.
+Never reverse a staff decision, drop 0183 or reload pre-hold records to undo
+a read. Revoke access separately because switching code retains grants.
+
+During development this invocation stalled and was stopped (exit 247).
+"$HOME/reap" node --input-type=module -e "import { checkAgentDoor } from './node_modules/@runeditrun/rer/cli/agent-door.mjs'; await checkAgentDoor(process.cwd())"
+A broad request clone could leave an unread stream on cancellation.
+The seed now observes only bytes pulled by the door for possible approval
+calls. The final CLI conformance check passed all 1858 points including
+oversize rejection. The direct oversized renewal call passed too.
+
+Final source checks
+
+git add -- agent-surface.json docs/agents-and-access.md docs/evidence/renewal-dispute.txt src/nectar/agent-door/{billing-access,index,renewal-dispute,trial-approvals}.ts tests/nectar/{delegated-reads,renewal-dispute}.mjs
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+"$HOME/reap" node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Final results
+
+Node v22.20.0 and pnpm 10.12.4 matched engines.node, .node-version and
+packageManager. No .nvmrc or .tool-versions. Both frozen installs and builds,
+typecheck, structural check, Agent Door, all seven focused journeys, contract,
+API fields, locales, unchanged migration and module check, source lock,
+source check and both whitespace checks exited 0. Contract totals remained
+132 clauses, 62 done, 56 partial and 14 missing. The native review journey
+intentionally forces an audit failure to prove rollback.

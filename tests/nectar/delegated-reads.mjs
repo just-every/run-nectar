@@ -152,7 +152,8 @@ export async function delegatedReadsFlow(h, owner) {
   if (process.env.NECTAR_DELEGATION_BASE) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
-  await check(finance, tools)
+  // The synthetic all-scopes token explicitly includes the new Finance read.
+  await check(finance, [...tools, 'nectar.renewal.dispute'])
   await check(collections, [due, plan, delivery, refunds])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
