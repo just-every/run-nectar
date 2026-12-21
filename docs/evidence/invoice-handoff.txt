@@ -1,0 +1,103 @@
+Mon Dec 21 09:50:13 UTC 2026
+Private invoice handoff   sl-nectar-invoice-1
+Base e2b4ec1400e8a3d812d3aa9aa16866bcaa3d809d
+
+Use "Hand off a disputed invoice privately" in docs/agents-and-access.md.
+No new grant or read is needed. The incoming reviewer uses their own
+Finance session for exact IDs. Signed due and renewal reads each work
+under their own grant. The owner comparison is a counterexample only.
+Collections reads the invoice, active hold, portal dispute history, card
+attempts and receipt but gets 403 on portal resolution and renewal review.
+The custom reporting reader lacks cadence access.
+
+Synthetic chronology and new assertions
+
+* Two issued USD 120 bills A and B have different invoice and line IDs
+  on one customer. B has a stale resolved portal request closed directly
+  from pending. A wrong line or a different portal subject gets 404.
+  The portal submission establishes a customer session, not the identity
+  of a human or authority over any other bill.
+* On Nov 2 Finance holds A. Both rows in nectar.reminder.due say
+  account_disputed. Only A has 12000 disputed cents. Two service questions
+  are staff notes. After restart the second reviewer checks authorship,
+  both IDs and the original independent renewal hold.
+* Restricted case prompts for the reviewer, outside the application
+    Nov 3   I withdraw my dispute on training invoice A.
+    Nov 4   I authorize USD 120 for A only. Do not renew.
+  Verify the sender and exact references independently. The test advances
+  the business clock at each checkpoint and rereads the built Worker.
+  It does not submit these words or simulate authentication. No native
+  evidence distinguishes these replies from silence on control C.
+  The hold persists. Unknown and stale closures fail with 404 and 409.
+  A separate Finance close restores collectible cents without cash.
+  C can reach the same closed state with no buyer follow-up. On C a
+  staff reaffirmation also restores renewal while the bill is still held.
+  These adverse controls demonstrate why staff fields cannot prove assent.
+* Separate fixture events use the existing synthetic processor edge.
+  B is captured. A declines. A's balance remains 12000 and its payment
+  ID is null. The owner sees the same lastCharge even with an extra
+  invoice argument, which the door ignores. Invoice alone is invalid.
+  Staff cannot use that projection. On Nov 5 a recorded bank transfer
+  remains unallocated until explicitly applied to A. Its receipt has no
+  processor provenance. B's receipt points to B and its captured attempt.
+  Neither pays the annual subscription. Its own USD 100 receipt covers
+  [2026-01-01, 2027-01-01). Automatic renewal stays off and paid access
+  still works Dec 31.
+* Fresh snapshots compare invoices, cadences, renewal review, payments,
+  subscription, notices, jobs, mail count and processor calls across reads.
+  Job history requires the fixture owner. The test checks Finance denial,
+  separate signed grants, a wrong renewal hold and private text boundaries.
+  It exercises existing reads and independent fixture writes only. No
+  changed runtime, old test, schema, migration, grant, wait or job.
+
+Limits and undo
+
+No live identity, consent, settlement, contact, delivery, provider or
+production timing proof. Separate GETs do not give an atomic snapshot.
+Stop on contradictions, erasure, missing provenance or lost authority.
+Do not treat the synthetic outcomes as instructions to act. No full suite,
+CI, production data, deployment or change to revenue work.
+
+For undo revert this documentation, test and source lock together. Keep
+the current store including 0183 and all prior bodies. Freeze writers,
+schedulers and external connections and take a private backup before
+any recovery rehearsal. Compare on an isolated copy. The journey reopens
+the same persisted synthetic D1 with the saved base Worker then the
+current Worker and compares the snapshot. Runtime bytes are unchanged.
+No downgrade migration or backup restore was tested. Preserve decisions,
+holds, allocations and job state. Never replay a charge, contact or
+agreement decision or replace the store with a pre-dispute snapshot.
+
+Commands from seed root
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack"
+npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+node -v
+corepack pnpm@10.12.4 --version
+npm_config_ignore_scripts=false ~/reap corepack pnpm@10.12.4 install --frozen-lockfile
+~/reap corepack pnpm@10.12.4 run build
+cp -r dist/server ~/base-server
+corepack enable --install-directory "$HOME/.toolchain/node_modules/.bin" pnpm
+~/reap corepack pnpm@10.12.4 run typecheck
+~/reap node tests/nectar/clause-runner.mjs renewal-dispute renewalDisputeFlow
+~/reap node tests/nectar/clause-runner.mjs reminder-due reminderDueFlow
+~/reap node tests/nectar/clause-runner.mjs customer-billing customerBillingFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalHandoffFlow
+~/reap node tests/nectar/clause-runner.mjs portal-disputes portalDisputesFlow
+~/reap node tests/nectar/clause-runner.mjs invoice-handoff invoiceHandoffFlow
+NECTAR_INVOICE_BASE="$HOME/base-server" ~/reap node tests/nectar/clause-runner.mjs invoice-handoff invoiceHandoffFlow
+~/reap node scripts/contract-docs.mjs check
+~/reap node scripts/api-fields.mjs --check
+~/reap corepack pnpm@10.12.4 run check
+git diff --exit-code e2b4ec1400e8a3d812d3aa9aa16866bcaa3d809d -- migrations src agent-surface.json package.json pnpm-lock.yaml
+git diff --check
+git add -- docs/agents-and-access.md docs/evidence/invoice-handoff.txt tests/nectar/invoice-handoff.mjs
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Results
+Node v22.20.0 and pnpm 10.12.4. Initial invoice journey drafts exited 1
+on the Finance billing denial, an ignored extra selector, a changed
+business day and owner-only job history. The final assertions distinguish
+these cases. All final commands above exited 0.

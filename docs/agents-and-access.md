@@ -157,6 +157,73 @@ current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
 
+### Hand off a disputed invoice privately
+
+Use a current native Finance session for a combined invoice and renewal
+review. For invoice facts alone, an existing Collections member has the
+customer, invoice and payment reads plus receivables for cadences. Keep
+the restricted renewal review with Finance. Neither task requires adding
+a manager grant. If a manager already has a signed Business read, use
+only the relevant projection below. Never put correspondence, staff notes
+or approval evidence in tool arguments. Keep the handoff within the
+authorized team. Do not send a reminder, initiate or repeat a payment,
+change a term or lift a hold from these observations.
+
+1. Match the installation, customer, issued invoice, line and original
+   dispute UUIDs against the restricted case. In the native session use
+   GET under `/api/nectar/`. Check `invoices/{invoice}` for customer, line,
+   currency, total and balance. In `customers/{customer}` match
+   `billingRecord.invoiceDisputes[]` on all three of `invoice_id`, `line_id`
+   and `id`. This records the portal session's request. An internal note
+   or staff-created dispute has different provenance. Open
+   `/app/invoices/{invoice}#dispute-{dispute}` to review it privately.
+2. In `cadences` find that invoice in `invoices[]` and the exact open
+   dispute in its `disputes[]`. Compare `balanceCents`, `disputedCents`
+   and `collectibleCents`. For the full USD 120 example they move from
+   12000 / 0 / 12000 pending to 12000 / 12000 / 0 held. Check the top-level
+   `disputes[]` for who recorded and resolved it and when. A portal request
+   can close directly from pending. A resolved row alone cannot prove an
+   earlier hold. Recheck other holds and the current balance separately.
+3. With `read.reminder_due`, `nectar.reminder.due` can show
+   `account_disputed` on **both** overdue bills even when the second has
+   zero disputed cents. It covers an account contact restriction. It
+   identifies neither the contested line nor permission to debit.
+   Absence from the queue cannot prove settlement or release.
+4. At shift change, the incoming Finance reviewer signs in independently
+   and repeats the joins. Verify identity, authority, sequence and exact
+   scope from the original restricted correspondence. A question about
+   service leaves the dispute open. “I withdraw that objection” and a
+   later “I authorize USD 120 on invoice A only” are separate statements.
+   Neither proves a Finance decision. Neither resumes renewal. Nectar
+   does not authenticate these later statements through the dispute read.
+   A staff outcome can exist even without withdrawal and is visible in
+   the portal. Keep private evidence out of it. On missing or conflicting
+   evidence, changed IDs, a new dispute or changed access, stop and refer
+   privately. Never reuse an old resolution.
+5. After a separate Finance resolution the example returns to
+   12000 / 0 / 12000. Check `billingRecord.processorPayments[]` by customer
+   and invoice for native card attempts, status, capture and payment ID.
+   Check `billingRecord.receipts[]` for actual allocations. Open
+   `payments/{payment}/receipt`, match customer and currency, then match
+   `allocations[].invoice` and cents, allocation ID and source provenance.
+   Compare paid and outstanding amounts on the invoice. A decline has
+   no payment here. An unallocated transfer does not pay the bill.
+   A recorded allocation establishes local application only. Reconcile
+   partial payments, credits, returns, refunds and uncertain outcomes
+   before relying on a net figure.
+6. Skip the owner-only `nectar.customer.billing` lookup for this task.
+   Its four scopes still yield a customer-level `lastCharge`. Adding an
+   undeclared invoice argument does not filter the result. A USD 120
+   capture on B can remain the last charge after a decline on A and
+   even after a USD 120 bank transfer is allocated to A.
+7. Follow the separate renewal check below only for a renewal question.
+   Keep the subscription, term, cycle, renewal hold, paid service invoice
+   and receipt separate from A and B. Report the paid interval with an
+   exclusive end, the current automatic setting and the original review
+   independently. Even a recorded restoration is a staff decision.
+   Recheck entitlement for the service date. These reads give no new
+   deadline, guarantee of access or assurance that a queued job will stop.
+
 ### Verify one disputed renewal after handoff
 
 Finance first signs in as the active installation owner or a Finance member.
