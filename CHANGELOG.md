@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.31 — 2026-12-21
+
+Agents reading monthly revenue now get a refusal when the order of issues around the first close was swapped without leaving a gap, or when a counted invoice or credit was changed. Version 0.1.30 could return wrong figures in both cases. Each new close records how many invoices and credits it counted, with digests of their IDs, amounts, dates and links. Reports, journals, both CSVs and signed monthly reads check them, including reads collected on an earlier approval.
+
+Approving one customer's erasure no longer blocks other customers' months or the next close.
+
+**What can still be wrong.** Closes made on 0.1.30 or earlier have no such record, and upgrading does not add one. A swap around them can still return wrong figures. Changes to invoices or credits issued after the latest close are not detected. An erasure approved on an earlier version may already have damaged a saved close, and the affected months stay refused. When retention ends and an erased customer's records are removed, months that relied on them refuse. Other months return only the remaining customers' amounts.
+
+Agents must check the tool result even on HTTP 200. `book_read_unavailable` means there are no figures. Keep imports paused and keep the Finance hold until the full history, packets and ledger are reconciled independently.
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0182. This update needs no migration or new permission. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy.
+
+For isolated rollback, restore only signed v0.1.30 with its original bindings on the same stores. It ignores the new close records, so swapped or edited books return wrong figures again, and an erasure approved there can damage a saved close. Keep revenue reads, exports, erasure approvals, posting and close shut until corrected code returns. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## 0.1.30 — 2026-12-21
 
 Nectar now checks for a gap between the first revenue close and a later invoice or credit. The issue could have occupied the close’s current position and the close could have occupied the gap. When that uncertainty changes a month or its opening balance, Nectar withholds the affected reports, journals, both CSVs and signed monthly reads, including retrieval after approval. It also blocks the next close. Independent months and supported late adjustments remain available.

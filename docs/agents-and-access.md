@@ -286,6 +286,15 @@ The uncounted tail remains unresolved. A late credit after the latest
 close can change or disappear without changing that close’s digest.
 Successful reads cannot certify a restore, settlement or the entire book.
 
+**Check when each month was closed.** Closes made on 0.1.30 or earlier
+have neither `issueWitness` nor `packetHash`. Upgrading does not add them.
+If the first closed month is one of these, a clean swap of issue order can
+still put revenue in the wrong month and return it as a normal answer.
+
+**Read the tool result every time.** A refusal arrives as HTTP 200 with
+`isError` and `book_read_unavailable`, and no figures. Never treat the
+status code, or an earlier receipt, as proof of the amount.
+
 The set identifies native snapshots present at close. It does not assign amounts
 to a packet or resolve gaps in audit order. If only one of `issueWitness`
 and `packetHash` survives, treat the evidence as damaged. Keep affected
@@ -307,6 +316,31 @@ and ledger references before relying on the affected figures.
 Never insert a guessed event, reissue a bill or close over the gap. If two
 orders still fit, keep the affected figures unavailable. An independent
 book or an intact packet can still be reviewed within its own scope.
+
+### After a customer is erased
+
+Approving an erasure clears that customer's personal details. Amounts,
+dates and record links stay until the legal retention date, so other
+customers' months and the next close keep working. An edit to a counted
+amount, or a swap across the first close, is still refused.
+
+- An erasure approved on 0.1.30 or earlier may already have changed a
+  saved close. Its recomputed hash no longer matches, and months that
+  depend on it stay refused. The upgrade does not repair it. Keep the
+  packet as it is and give Finance the period and the error.
+- If the erased customer's name, email or other private text exactly
+  equals text in the close, such as the closer's email or an issuer's
+  name, that text is withdrawn too, with the same result.
+- When retention ends, removal deletes the counted records. Months that
+  needed them to settle issue order then refuse, and so does closing the
+  next month when it is affected. **Other months still answer, with only
+  the remaining customers' amounts**, even for a closed month and even
+  under an approval given before removal. The amount check no longer
+  applies to closes that counted the removed records. Use the saved
+  close packet for the original total.
+- The close tie-out leaves out an erased customer as soon as the erasure is
+  approved, before the revenue report does. Do not read that difference as
+  a missing entry.
 
 ### Decide a staff-sponsored trial report
 

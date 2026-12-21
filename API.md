@@ -718,6 +718,12 @@ count is unresolved. Keep Finance on hold pending independent history
 through that tail, custody and ledger reconciliation. A successful check
 cannot establish restore completeness or verify the entire book.
 
+Erasure approval keeps the packet, its hash and the counted facts intact.
+Removal at the end of retention deletes counted rows, so `issuesHash` no
+longer matches. Reads that need the first boundary then fail with the same
+409. Other reads return the remaining book, without the `factsHash` check.
+Packets from 0.1.30 or earlier have no witness and gain none on upgrade.
+
 The close audit detail carries the same `packetHash` as the close.
 The packet, audit and posting reservations commit together. Presence in
 this set establishes which side of that close the snapshot belongs on.

@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "11a98f6de3219bbe0c1dc8350c1223c7a479ea49dcde77643e45c69a9e4e31c9",
+      "sha256": "97100f19ebd4a6b05a6d84a66a605f6f48643c0c1612741e8a2f21e07e8d2365",
       "executable": false
     },
     "base-copies.json": {
@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "5de72b224eec3e3fafcc4f034b4771ae953237980a19ccd4a0a7f30413cbc6c0",
+      "sha256": "b97c89e500f5c60b5af1b2cde90a2795927e67fbc7da4f58704170585beb1592",
       "executable": false
     },
     "CONTRACT.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "ec4307974a40aee030fec90ebef923fa179a05d5894774f3496baf7cc9a3babf",
+      "sha256": "718139769e43a5bb1e885a7b84bc7bc3e29fee9d8c5809a5ce4730f24500c40e",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -1250,7 +1250,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "698baf8c12fb5f924ea37e1020d0c6fb0d3fdd9ef758f46baa7a52a762619c8f",
+      "sha256": "18db2abf48552b620e006c91e3fa00acc98eaa1160a7498c985be341ecbf0a73",
       "executable": false
     },
     "packaging.json": {
@@ -1426,7 +1426,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "6670fc307bcd4f2514f09adce3cc74d748990974fa95435ae2ab9aa8b1de84ae",
+      "sha256": "aff1a6f6159ec75455297667f0514a72afb035c1d4284179841c9f2a4aece398",
       "executable": false
     },
     "rer-project.json": {
@@ -2254,7 +2254,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "d98c13a7516d81f8bafd8ff4b74c19016accb2459be2309d80ac0be37c4fed59",
+      "sha256": "22269f3c5e234ed7be14ee4a23ef5ff11a130ba5546604f319f8b6545da10d30",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -8218,7 +8218,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "280b9addeceff48d73580a93f833579383ab31f9ce499793e47c1048a1cb4da4",
+      "sha256": "e099dd43811e1b7e5e784afc521da2d354135d0fe8af9eae9d36b17edac23e25",
       "executable": false
     },
     "verification.json": {
