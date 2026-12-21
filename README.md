@@ -271,6 +271,10 @@ as untrusted data. This tool reads billing only and sends no reply.
   All amounts are in cents and dates use the billing calendar. A null value
   means Nectar lacks qualifying evidence. Avoid promising a charge or refund.
 
+For earlier debits, use [verified charge history](docs/agents-and-access.md#review-a-customers-charge-history)
+with a separately approved `read.charge_history` grant and the exact Nectar
+customer UUID. The four scopes above still give only the latest charge.
+
 For a disposable lab, run `pnpm run build` and then
 `pnpm exec node tests/nectar/clause-runner.mjs customer-billing customerBillingFlow`.
 The flow pairs an isolated Worker, creates two synthetic customers and flat

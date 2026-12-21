@@ -21,7 +21,7 @@ const summary = 'nectar.billing.summary', detail = 'nectar.collections.detail'
 const preview = 'nectar.invoice.preview', revenue = 'nectar.revenue.month'
 const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
-const trials = 'nectar.trials.outcomes'
+const trials = 'nectar.trials.outcomes', history = 'nectar.customer.charges'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
 
@@ -40,7 +40,7 @@ export async function delegatedReadsFlow(h, owner) {
   const { id: trial } = await api('subscription.create', { customer, start_date: '2026-10-01', price: [price],
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
-  const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
+  const args = { [history]: { customer }, [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
     [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
@@ -108,6 +108,7 @@ export async function delegatedReadsFlow(h, owner) {
   }
   const expected = {}
   for (const tool of tools) expected[tool] = await ownerRead(tool)
+  assert.deepEqual(expected[history], { available: true, charges: [], accountTotals: [], coverage: 'complete', reasons: [], nextCursor: null })
   assert.equal(expected[trials].totals.endedUnpaid, 1)
   assert.equal(expected[revenue].recognizedCents, 3000)
   assert.equal(expected[retention].newMrrCents, 3000)
@@ -153,7 +154,7 @@ export async function delegatedReadsFlow(h, owner) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
   await check(finance, tools)
-  await check(collections, [due, plan, delivery, refunds])
+  await check(collections, [due, plan, delivery, refunds, history])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -227,11 +228,11 @@ export async function delegatedReadsFlow(h, owner) {
   let revision = 4
   for (const [capabilities, permitted] of [
     [records, []], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
-    [[...records, 'receivables'], [delivery]], [[...records, 'read.payments'], [plan, refunds]],
+    [[...records, 'receivables'], [delivery]], [[...records, 'read.payments'], [plan, refunds, history]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, history]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, history]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, history]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })
@@ -239,6 +240,22 @@ export async function delegatedReadsFlow(h, owner) {
     await h.api(normalized, ledger.cookie, undefined, permitted.includes(retention) ? 200 : 403)
   }
   const families = [...records, 'read.subscriptions', 'read.payments', 'read.reports']
+  const manager = await grant(ledger, 'read.charge_history')
+  const reads = [...records, 'read.payments']
+  for (const missing of reads) {
+    await api('role.update', { role: custom.id, revision: revision++, capabilities: reads })
+    await check(manager, [history])
+    await agent.adopt(holdPolicy)
+    const approved = await call(manager, history), pending = await call(manager, history)
+    assert.equal((await agent.decideApproval(approved)).body.approval.state, 'executed')
+    const retry = () => call(manager, history, { requestState: approved.result.requestState })
+    assert.deepEqual((await retry()).result.structuredContent, expected[history])
+    await api('role.update', { role: custom.id, revision: revision++, capabilities: reads.filter(f => f !== missing) })
+    assert.equal((await agent.decideApproval(pending)).body.approval.code, 'insufficient_scope', missing)
+    assert.equal((await retry()).status, 403, missing)
+    await check(manager, [])
+    await agent.adopt(autonomousPolicy())
+  }
   const limited = await grant(ledger, 'read.trial_outcomes')
   for (const missing of families) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities: families })
@@ -267,14 +284,22 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await agent.decideApproval(granted)).body.approval.state, 'executed')
   const repeat = () => call(delegated, retention, { requestState: granted.result.requestState })
   assert.deepEqual((await repeat()).result.structuredContent, expected[retention])
+  const historyGrant = await grant(accountant, 'read.charge_history')
+  const authorized = await call(historyGrant, history), withdrawn = await call(historyGrant, history)
+  assert.equal((await agent.decideApproval(authorized)).body.approval.state, 'executed')
+  const resumeHistory = () => call(historyGrant, history, { requestState: authorized.result.requestState })
+  assert.deepEqual((await resumeHistory()).result.structuredContent, expected[history])
   await admin.unlink(accountant)
   await h.restart()
   for (const tool of tools) assert.equal((await call(accountant, tool)).status, 401)
   assert.equal((await agent.mcp('tools/list', {}, { token: accountant.token })).status, 401)
   assert.equal((await repeat()).status, 401)
+  assert.equal((await resumeHistory()).status, 401)
+  assert.equal((await agent.decideApproval(withdrawn)).body.approval.code, 'sponsor_unavailable')
   assert.equal((await agent.decideApproval(unlinked)).body.approval.code, 'sponsor_unavailable')
   await admin.link(accountant)
   assert.equal(errorCode(await repeat()), 'sponsor_unavailable')
+  assert.equal(errorCode(await resumeHistory()), 'sponsor_unavailable')
   await agent.adopt(autonomousPolicy())
   await check(accountant, tools)
 
@@ -362,11 +387,13 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await call(finance, due)).status, 401)
   assert.equal((await agent.tool(retention, args[retention])).status, 401)
   assert.equal((await call(finance, retention)).status, 401)
+  assert.equal((await agent.tool(history, args[history])).status, 401)
+  assert.equal((await call(finance, history)).status, 401)
   assert.equal((await agent.tool(trials, args[trials])).status, 401)
   assert.equal((await call(finance, trials)).status, 401)
   assert.equal((await call(finance, delivery)).status, 401)
   assert.equal((await call(finance, revenue)).status, 401)
   await agent.adopt({ ...policy, reviewers: ['person:' + finance.claims.sub] }, { paused: true })
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
-  console.log('Native owner binding, all eleven scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
+  console.log('Native owner binding, all twelve scope checks, reassignment, held reads, withdrawal, replay, Stop and restart passed.')
 }

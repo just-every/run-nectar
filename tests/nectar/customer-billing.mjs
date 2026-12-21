@@ -32,6 +32,16 @@ export async function customerBillingFlow(h, owner) {
   const agent = await pairedAgent(h, owner)
   const auth = async scope => ({ token: await accessToken(agent, { scope }) })
   const full = await auth(scopes.join(' '))
+  const historyGrant = await auth('read.charge_history')
+  const verified = async (customer, expected) => {
+    const response = await agent.tool('nectar.customer.charges', { customer }, historyGrant)
+    assert.equal(errorCode(response), null)
+    const result = response.result.structuredContent
+    assert.equal(result.coverage, 'complete')
+    assert.deepEqual(result.charges.map(({ date, currency, grossCents, adjustments }) =>
+      ({ date, currency, amountCents: grossCents, adjustments })), expected)
+    assert.doesNotMatch(JSON.stringify(result), /@|synthetic|4242|stripe|card|secret|reference|customer/i)
+  }
   const discover = async options => (await agent.mcp('tools/list', {}, options)).result.tools.find(t => t.name === name)
   const tool = await discover(full)
   assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['customer', 'external_id'])
@@ -101,6 +111,8 @@ export async function customerBillingFlow(h, owner) {
   const charge = { date: '2026-10-22', amountCents: 4500, currency: 'USD', adjustments: [] }
   assert.deepEqual(await read(a), { available: true, lastCharge: charge,
     subscriptions: [{ plans: ['basic'], status: 'active', nextInvoice: estimate(4500) }] })
+  await verified(a, [charge])
+  await verified(b, [])
   assert.deepEqual(await read(b), { available: true, lastCharge: null,
     subscriptions: [{ plans: ['plus'], status: 'past_due', nextInvoice: estimate(9000) }] })
   assert.deepEqual(await external('lab-a'), await read(a))
@@ -173,7 +185,9 @@ export async function customerBillingFlow(h, owner) {
   const annualCharge = { ...charge, amountCents: 13800, adjustments: [{ kind: 'refund', date: '2026-10-22', amountCents: 1100 }] }
   assert.deepEqual((await read(a)).lastCharge, annualCharge)
   assert.deepEqual((await external('lab-a')).lastCharge, annualCharge)
+  await verified(a, [annualCharge, charge])
   await consume('refund.created', returned)
+  await verified(a, [annualCharge, charge])
   assert.deepEqual((await external('lab-a')).lastCharge, annualCharge)
   assert.deepEqual((await read(a)).lastCharge, annualCharge)
 
@@ -184,10 +198,12 @@ export async function customerBillingFlow(h, owner) {
   await consume('charge.succeeded', source.charge)
   const paid = { date: '2026-10-22', amountCents: 9000, currency: 'USD', adjustments: [] }
   assert.deepEqual((await read(b)).lastCharge, paid)
+  await verified(b, [paid])
   Object.assign(source.charge, { status: 'failed', paid: false, captured: false, amount_captured: 0 })
   await consume('charge.failed', source.charge)
   paid.adjustments.push({ kind: 'reversal', date: '2026-10-22', amountCents: 9000 })
   assert.deepEqual((await read(b)).lastCharge, paid)
+  await verified(b, [paid])
   const request = (await api('erasure.request', { customer: b })).id
   await api('erasure.verify', { request, reason: 'Synthetic verification', evidence: file('proof.txt', 'Synthetic proof', 'text/plain') })
   await api('erasure.approve', { request, confirm: true })

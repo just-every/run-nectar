@@ -74,13 +74,13 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The ten book reads use `sensitive`. Billing
+an answered company policy. The eleven book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eleven reads. Setup and customer
-billing still require the owner. Hosted Business currently signs the owner
+The installation owner can sponsor all twelve reads. Setup and
+`nectar.customer.billing` still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
 
@@ -128,7 +128,7 @@ expiry alone leaves a held request eligible for approval.
 Nectar checks the active operator and membership, including saved custom
 permissions, on discovery, execution and approved retries. Full `read`
 covers every family. Otherwise the sponsor needs every listed family.
-For example, Collections can sponsor the overdue queue, reminder plans, delivery checks and refund status.
+For example, Collections can sponsor charge history, the overdue queue, reminder plans, delivery checks and refund status.
 A custom role with only `read.reports` can sponsor monthly revenue and monthly retention
 under separate grants. The summary also requires invoice and payment access. Use exact IDs from trusted installation records.
 Verify the requester's association with the account independently before
@@ -136,6 +136,7 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
+| [`nectar.customer.charges`](#review-a-customers-charge-history) | `read.charge_history` | Customers, invoices, payments | `customer` UUID, optional `limit` and returned `cursor` | Compare confirmed receipts with their own refunds and reversals. Check coverage before quoting net. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue USD invoices and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
@@ -156,6 +157,95 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Review a customer's charge history
+
+Verify the account association and disclosure rights outside the request.
+Use the **exact internal Nectar customer UUID** from that trusted record.
+Never derive it from a message, name, email, processor reference or external
+account code. If it is missing, stop. This read grants no contact, checkout,
+payment or refund authority.
+
+Use the paired Business client's signed `/mcp` connection. The existing
+owner call uses `read.customers read.subscriptions read.invoices read.payments`
+together under `standard`. For history, obtain the owner's separate
+`read.charge_history` grant with current consent and a `sensitive` policy.
+The two grants are independent. Check `tools/list` under each grant. In this
+lab comparison replace the example UUID in both calls with the same known ID.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nectar.customer.billing","arguments":{"customer":"00000000-0000-4000-8000-000000000001"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nectar.customer.charges","arguments":{"customer":"00000000-0000-4000-8000-000000000001","limit":2}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nectar.customer.charges","arguments":{"customer":"00000000-0000-4000-8000-000000000001","limit":2,"cursor":"<nextCursor from call 3>"}}}
+```
+
+Read `result.structuredContent`. The existing call returns subscriptions and
+`lastCharge`. In the synthetic journey the latest charge stays USD 64.00
+with no adjustments. History shows the following receipts, newest first.
+
+| Receipt day | Gross USD | Refund | Reversal | Net USD |
+| --- | ---: | ---: | ---: | ---: |
+| 2026-10-22 | 64.00 | 0.00 | 0.00 | 64.00 |
+| 2026-10-22 | 27.00 | 0.00 | 27.00 | 0.00 |
+| 2026-10-21 | 79.00 | 12.50 | 0.00 | 66.50 |
+| Whole account | 170.00 | 12.50 | 27.00 | 130.50 |
+
+The USD 1.23 manual receipt has no verified collection proof. The other
+customer's CAD 81.23 stays separate even though the addresses match.
+A later USD 5.50 return of unapplied cash appears in `unlinkedRefundedCents`
+and leaves the linked net unchanged.
+
+- Each page costs one sensitive read. The default is five receipts, from
+  one to ten per call. Dates use the billing calendar. The higher receipt
+  sequence comes first on the same date. Continue with the same customer,
+  limit, grant and `nextCursor` until it is null. Discard all pages on
+  `cursor_stale` or `approval_evidence_changed` and start fresh. Even an
+  unrelated billing write can change the installation's data revision.
+- `charges` includes positive payments allocated to issued invoices with
+  matching local collection proof. Each payment counts once. A failed
+  attempt, raw receipt, estimate or balance credit alone cannot qualify.
+  Each adjustment belongs to its own receipt. A cash refund proven twice
+  counts once. A bank reversal follows the allocation it reversed.
+- `accountTotals` repeats the **whole account** on each page. Never add
+  pages or currencies. Amounts are integer cents. Verified linked net is
+  gross less linked cash refunds and reversals. Keep unlinked amounts
+  separate. These figures cannot establish settlement, fees or bank deposits.
+- `available: false` gives no account information. `partial` with `more_pages`
+  means keep reading. Other reasons persist on the last page. At most 20
+  adjustments appear per receipt. `adjustment_limit` means the count and
+  totals include omitted rows. `unlinked_adjustments` requires separate
+  reconciliation. Incomplete charge or return evidence makes the account
+  net null. A payout before a matching receipt is one such gap. Charge
+  rows still show the arithmetic for verified links only. Excess returns
+  make the affected charge and currency net null. Only complete evidence
+  establishes zero within this definition.
+- A held decision shows a page digest and limit. To verify it privately,
+  compare `pageDigest` with the lowercase SHA-256 hex digest of UTF-8
+  `JSON.stringify([customer, limit, cursor ?? null])`, using 5 for an omitted
+  limit. Reject an unrecognized request. Approval records permission for
+  that exact page. Resume with unchanged arguments and `params.requestState`
+  from the hold. Nectar checks live access and the books again before
+  returning figures. Stop if permission or consent is withdrawn.
+
+#### Reproduce and undo in a disposable lab
+
+From the seed root with its pinned Node and frozen install, run
+`corepack pnpm@10.12.4 run build:app` and the two focused journeys.
+
+```sh
+node tests/nectar/clause-runner.mjs charge-history chargeHistoryFlow
+node tests/nectar/clause-runner.mjs charge-history chargeLimitsFlow
+```
+
+To rehearse undo, keep a separate copy of the previous build's `dist/server`
+and set `NECTAR_HISTORY_BASE` to that directory for the first journey. It
+switches Workers on the same synthetic store, checks the old billing result
+and absent history tool, then switches back. No schema changes are needed.
+Before reverting an installation, revoke history consent, close pending
+decisions and withdraw affected links. Verify denials, restore the prior
+Worker against the retained store, and check the existing call. Keep the
+financial records and audit trail intact.
 
 ### Review today's overdue invoices
 

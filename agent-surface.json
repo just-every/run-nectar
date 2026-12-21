@@ -48,6 +48,19 @@
       ]
     },
     {
+      "name": "nectar.customer.charges",
+      "scope": "read.charge_history",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "CUS-001",
+        "NEC-11",
+        "PAY-004"
+      ]
+    },
+    {
       "name": "nectar.invoice.preview",
       "scope": "read.invoice_preview",
       "readOnly": true,
@@ -242,6 +255,23 @@
         {
           "class": "standard",
           "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "charge-history",
+      "tool": "nectar.customer.charges",
+      "args": {
+        "customer": "00000000-0000-4000-8000-000000000001",
+        "limit": 1
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "charge_history",
             "measure": 1
           }
         }

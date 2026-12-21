@@ -4,6 +4,7 @@ import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type Trust } fr
 import { currentActor } from '../actor'
 import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
+import { chargeHistory, historyScope } from './charge-history.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
 import { trialOutcomes, trialScope } from './trial-outcomes.ts'
@@ -30,7 +31,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
 
   const native = operatorAuthPeople({ db: env.DB, session: request => operatorAuth(env).getSession(request) })
   const billing = customerBilling(env)
-  const tools = [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env), trialOutcomes(env)]
+  const tools = [setupStatus, billingSummary(env), billing, chargeHistory(env), ...bookReads(env), retentionMonth(env), trialOutcomes(env)]
   const response = await createAgentDoor({
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
     instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
@@ -39,7 +40,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
       return scopes.filter(scope => {
-        if (scope === retentionScope || scope === trialScope) return source === 'business' && !!consent && permitsBillingRead(held, scope, scopes)
+        if (scope === historyScope || scope === retentionScope || scope === trialScope) return source === 'business' && !!consent && permitsBillingRead(held, scope, scopes)
         if (person.role !== 'owner' || scope === recoveryScopes[0]) return permitsBillingRead(held, scope, scopes)
         return scope !== billing.scope || billingReader(person, scopes) !== null
       })
