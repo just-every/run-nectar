@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "67452c0e2686520a03b8182d5cf8b7db89916040932553b54bea097563f9f402",
+      "sha256": "5181c1d9ba9f3bf1a875098ec7a7a5126f4b21373fb6ef6cfd9b1bd66b21a5de",
       "executable": false
     },
     "base-copies.json": {
@@ -267,6 +267,10 @@
     },
     "docs/enterprise-sign-in.md": {
       "sha256": "7e9ef8d6f948640f959de48beef8b29262c4a2556f674ada996d00b6f85062b1",
+      "executable": false
+    },
+    "docs/evidence/checkout-receiver.txt": {
+      "sha256": "1401331445f1473c2af57a92a37b60ad74ae4b6a3101c6b533ca940a3be7df0d",
       "executable": false
     },
     "docs/evidence/processor-events-sandbox.json": {
@@ -7187,6 +7191,10 @@
     },
     "tests/nectar/checkout-orders.mjs": {
       "sha256": "3900fb82b4a2e782a60d9c117cd8a4c383ac984a1718d23763f42bc283cb4b4d",
+      "executable": false
+    },
+    "tests/nectar/checkout-receiver.mjs": {
+      "sha256": "4e292ad8b800a1284640649e01b193627ce788c38a5c40de7618f8495372b915",
       "executable": false
     },
     "tests/nectar/clause-browser.mjs": {

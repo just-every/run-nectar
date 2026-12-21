@@ -1,0 +1,201 @@
+One-time payment link signup receiver | PAY-006 | Nectar 0.1.27
+Base e8543f951d3a02933f3b956c4b4298c1fc741afe
+
+Can a manager or receiver assertion alone collect? No. It can open a hosted
+card session, send signup details to the processor and reserve capacity.
+Treat those as consequential actions. Stop on refusal or ambiguity. Obtain a
+fresh decision from the buyer for the exact displayed offer before starting.
+Keep that decision separate from permission to attribute the purchase.
+
+Reproduce with tests/nectar/checkout-receiver.mjs, checkoutReceiverFlow.
+The isolated journey uses HTTP to the built Worker on loopback with persistent
+Miniflare D1. It signs in the synthetic owner through the harness mail sink.
+paymentLinksEdge and the additional event objects answer processor network
+requests only. No browser visits the hosted URL. All times below use the
+synthetic clock on 22 October 2026 UTC unless marked otherwise.
+
+Who can assert what
+
+* With a fresh factor the owner calls POST /api/nectar/credential.issue with
+  scopes ["checkout"] and POST /api/nectar/payment_link.create with kind
+  one_time, amount "50.25", taxable true and confirm true. Owner approval
+  sets the offer. There is no special manager identity in this flow.
+* GET /pay-links/LINK in English showed the merchant, Workshop seat,
+  USD 50.25 + 2.51 reviewed tax (5%) = 52.76 total and charge today.
+  The required checkbox says "I accept these terms and authorize this exact
+  one-time total through Stripe." There is no default choice. The page rules
+  out a subscription or future automatic charge. The receiver fetching JSON
+  gets terms, language, offerHash and attemptToken. It must show the buyer
+  the offer itself. A successful fetch supplies no evidence of that display.
+* POST /pay-links/LINK/start uses the installation Origin. signup and start
+  in the journey map name, billing_email, address, language, offer_hash and
+  attempt_token. The server adds confirm and optionally attribution with its
+  checkout bearer, consent true, releaseId and optional clickId. Nectar must
+  rely on the receiver for the source, consent and connection to this buyer.
+  No real handoff verification, identity service or analytics delivery ran.
+* A missing or false confirm returned 400 payment_link_confirmation_required
+  even with consent true. An extra buyer_words or amountMinor gave 400
+  unexpected_input. The owner cookie alone could not attest (403). False
+  attribution consent gave 400. Reusing the quote on the USD 52.77 link
+  gave 409 payment_link_terms_changed. No processor writes or reservations.
+* The same refused attempt with confirm true and "I do not agree to pay
+  USD 52.76." still in its address returned 201 open. No language decision
+  occurs. Repeating the start returned the same ID. A later false flag gave
+  400 and left the original open. The audit label customer:payment-link,
+  consentHash and attestedBy record the claim and credential used. They do
+  not prove buyer identity, a witnessed click or authority over a card.
+
+What actually completes a payment
+
+* checkHostedRequest verifies the outgoing one-time card request, two USD
+  items (5025 and 251 cents), no adaptive pricing or future-use instruction
+  and the same success and cancel destination. Start returned the hosted
+  URL, an attempt cookie and an invoice ID reserved before issue. This
+  produced only processor customer and Checkout session POSTs. The payer
+  must separately complete hosted payment. The test controls simulate the
+  result. They cannot prove the provider's screen, cardholder or settlement.
+* GET /pay-links/attempts/ATTEMPT showed a pending message, Continue to
+  Stripe and Verify checkout and finish, without the amount on that pending
+  page. POST /continue on that path returned the same URL. POST /finish
+  uses a hidden true field (JSON confirm true in the test) and the attempt
+  cookie to verify existing evidence. The initiating server also receives
+  that cookie. Possession proves no independent payer action. Wrong cookie,
+  owner cookie or bearer alone gave 401, wrong origin 403, false confirm or
+  an extra paid flag 400.
+* On the refused example, finish gave 409 payment_link_payment_pending.
+  POST /cancellation gave 401. Even an expired session with an unresolved
+  intent kept the reservation. A canceled intent with zero received and no
+  charge on that expired unpaid session yielded 200 expired twice, releasing
+  capacity once. A separate public start with the owner cookie and no
+  attribution on the 52.77 link stayed open and blocked its only use (409).
+  Neither case created native customers, issued invoices or payments.
+* processor.pay controls the hosted outcome. A paid session alone left the
+  return GET open. A one-cent higher session, missing capture and one-cent
+  short charge each stopped finish with 409 and no native cash. With the
+  correct evidence, the test synchronizes two finishes at the processor
+  payment-method read. One returned 200 complete, the other 409
+  precondition_failed. Later finish and GET returned the same result.
+* checkCash compares GET /api/nectar/audit, customers/ID and invoices/ID.
+  The consent hash matches the intent metadata. Capture, one card_external
+  payment, one numbered issue, one allocation and completion occurred in
+  that order. The paid invoice had zero due. GET payments/ID/receipt showed
+  recorded_cash, payment_link_checkout and one 5276-cent allocation. The
+  private page showed the receipt number, amount and data-order-id.
+* A new start with a case variant of an existing billing email returned 409
+  payment_link_existing_customer. Two distinct starts before either native
+  customer existed both opened. Each needed its own paid session. They made
+  two customers at the same email, two payments, two invoices, two orders
+  and two paid starts. Never associate a buyer or deduplicate by email.
+
+What the receiver knows
+
+* GET /api/nectar/checkout-orders/LINK/ATTEMPT returned 404 before completion.
+  For the first completed attempt it returned exactly orderId, amountMinor
+  5276, currency USD, purchasedAt 12:00, paidStart with eventId and occurredAt
+  12:01 (first allocation), refundedMinor 0 and attribution null. For the
+  second, both times were 12:01 and the attributed IDs were present. Preserve
+  the different capture and allocation times. The order read excludes contact
+  details, invoice, customer, method and provider references.
+* The receiver cannot list orders or substitute orderId for ATTEMPT (404).
+  Payment link management, customer, invoice, receipt, audit and entitlement
+  reads, payment.record and processor.event.consume returned 403. The owner
+  cannot use the receiver read or withdraw door with a staff session (403).
+  The one-day return cookie exposes a separate private view including native
+  IDs and method details, without attributed IDs or refund totals. It grants
+  neither portal nor staff API access (401). The buyer acquired no subscription,
+  default, debit authority or feature entitlement.
+* POST /api/nectar/invoice.refund.preview, .prepare and .execute on the paid
+  link invoice, asking for USD 10 back to the original card, gave 403 for
+  the receiver and 409 verified_test_card_capture_required for the fresh
+  owner. That native refund path requires a qualifying native collection.
+  The private return cookie gave 401 on execute. No refund POST was sent.
+* processorEvents sends synthetic signed POST /api/nectar/stripe/payment-events
+  after completion. A payment_intent.succeeded replay did not duplicate cash.
+  A bad refund signature gave 401. A succeeded refund.updated without its
+  balance debit made the receiver read return 409 checkout_refund_incomplete.
+  Hold delivery. After the matching debit, racing copies gave one application
+  and one replay. Another replay left gross 5276, cumulative refundedMinor
+  1000, the same paid start and the same attribution. These facts describe
+  recorded evidence, without proving bank settlement, fulfillment or access.
+
+When to hold and when to withdraw
+
+* Hold on unclear instructions, uncertain consent, a missing order or
+  conflicting evidence. Stop use of the data while checking. A hold is a
+  receiver decision. Neither an error nor an attribution consent flag set
+  false on a new submission removes previously accepted IDs. Revoking the
+  issuing credential denied that caller (401). A different current checkout
+  credential could still read the same pair with both IDs.
+* On actual withdrawal stop attributed delivery, purge receiver copies and
+  POST /api/nectar/checkout.withdraw with link and attempt. A mismatched pair
+  gave 409. The first attempt returned withdrawn true while still open, kept
+  its reservation and later completed with null attribution. The second was
+  withdrawn after payment and refund by the other credential. Only attribution
+  changed. Replaying the old attributed start gave 409 on each. Null also
+  occurs when attribution was omitted. Preserve the withdrawal decision
+  separately without retaining the withdrawn IDs.
+* A third paid session exposed a different hold. After capture the owner
+  changed reviewed tax from 5% to 6%. A stale start and the original finish
+  both gave 409 payment_link_terms_changed. The private GET now showed
+  recording_invoice and "Do not pay again." The receiver saw 404 before
+  and after successful withdrawal. The owner saw a recorded 5276-cent
+  receipt, fully unallocated, with no issued invoice for that purchase.
+  Never infer zero cash, cancellation or permission to collect again from
+  a missing order. Isolate it for human reconciliation.
+* Across five starts only five processor customer and five session creations
+  occurred. No additional mail reached the test sink. After restarting on
+  the same D1 past 24 hours the tested private views returned 401. The
+  completed withdrawn order remained readable, the two held reservations
+  remained and there were three payments and two issued invoices. No
+  scheduled cleanup or automatic resolution was assumed.
+
+Retained-store undo
+
+This change adds proof and documentation only. Revert the change with its
+source lock to return to the base. The Worker, bindings and schema are
+unchanged. The isolated harness closes the Worker and removes its own store.
+For an integration undo, pause new starts, callbacks and downstream delivery,
+drain in-flight requests and preserve a verified private backup. Keep the same
+financial store, audit, original attempts, withdrawals and reconciliation
+state. Resolve open sessions and captured cash individually against trusted
+evidence. With current authority withdraw any revoked attribution before
+retiring receiver access. Never rewind the database, restore withdrawn IDs,
+resubmit a charge or infer a refund from rollback. This study performed no
+production switch, data restore, real refund or external delivery.
+
+Commands and results
+
+From the seed root with the supplied $HOME/reap process reaper, run
+
+  T="$HOME/.toolchain"
+  npm install --prefix "$T" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$T/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack"
+  node -v
+  corepack pnpm@10.12.4 --version
+  npm_config_ignore_scripts=false corepack pnpm@10.12.4 install --frozen-lockfile
+  export npm_config_ignore_scripts=false TMPDIR="$HOME/.nectar-tmp"
+  mkdir -p "$TMPDIR"
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  "$HOME/reap" corepack pnpm@10.12.4 run build
+  "$HOME/reap" corepack pnpm@10.12.4 run typecheck
+  "$HOME/reap" node tests/nectar/sanity.mjs --clause checkout-receiver checkoutReceiverFlow
+  "$HOME/reap" node tests/nectar/sanity.mjs --clause checkout-orders checkoutOrdersFlow
+  "$HOME/reap" node tests/nectar/sanity.mjs paymentLinksFlow
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+  date -u +%Y-%m-%dT%H:%M:%SZ
+
+Verification run completed 2026-12-21T06:41:29Z. Node v22.20.0 and pnpm
+10.12.4 matched. Frozen install including esbuild and workerd scripts, build,
+typecheck, the three focused commands, contract check (132 clauses), source
+lock generation and check and diff checks exited 0. The final evidence edit
+is included in the regenerated source lock. No full suite, CI or provider run.
+
+Only the new journey adds assertions. Its first run exited 1 because the
+losing finish returned 409 precondition_failed from the atomic guard. The
+new test had expected payment_link_state_changed, which the changed start
+replay returns. It now requires each exact result and a single allocation.
+Existing assertions and all application behavior remain unchanged.

@@ -1059,6 +1059,19 @@ same-origin proxy. The owner issues a dedicated application credential with
 check. Keep it server-side. This scope can attest to or withdraw attribution
 and read a known link and attempt pair in this installation. It cannot list
 orders, record payments, ingest processor events or execute refunds.
+Any current checkout credential in this installation can read or withdraw
+the known pair, even if another receiver started it. Protect the pair too.
+
+**Who confirms the price?** On the native form the buyer checks the exact
+one-time total. On a server signup the receiver supplies `confirm: true`.
+Nectar checks the submitted flag and the current offer hash. A refusal
+blocks that request. A later true flag can open Checkout on the same offer,
+even with contrary words in a text field. The claim audit records the terms
+hash and, for attribution, the credential ID. It cannot identify who agreed.
+Stop on a refusal, conflicting instructions or a changed offer. Show the
+merchant, item, currency, subtotal, tax and total due today again and obtain
+fresh, explicit buyer confirmation before starting. A manager's instruction
+and consent to attribution supply no payment authority.
 
 1. On the original CTA request, before rewriting its URL, the receiver verifies
    the handoff (for example with Trowel `readHandoff` v1 or v2) against the
@@ -1069,9 +1082,10 @@ orders, record payments, ingest processor events or execute refunds.
    missing or uncertain, omit `attribution`. Never put contact data in these IDs.
 2. Fetch `GET /pay-links/LINK` with `Accept: application/json` on the server.
    Keep the returned `attemptToken` private and present the offer to the buyer.
-   After confirmation send `POST /pay-links/LINK/start` with JSON, the Nectar
-   origin in `Origin` and the checkout bearer in `Authorization`. Construct the
-   body from an allowlist. Only the receiver supplies the last field.
+   After the buyer confirms this exact offer, send JSON to
+   `POST /pay-links/LINK/start` with the Nectar origin in `Origin` and the
+   checkout bearer in `Authorization`. Construct the body from an allowlist.
+   Only the receiver supplies the last field.
 
    ```js
    const body = {
@@ -1088,14 +1102,27 @@ orders, record payments, ingest processor events or execute refunds.
    is valid. Invalid attribution is rejected before checkout. For retries use
    the same token and body. A changed handoff cannot replace a claimed one.
    Persist the returned `id` as ATTEMPT with LINK in the server's checkout job.
+   A new start for an existing billing email is refused. Two attempts opened
+   before customer creation can each complete as different customers with
+   separate payments. Never use email as the purchase or deduplication ID.
    Forward the attempt-scoped `Set-Cookie` to that browser unchanged and send
    it to the returned `url`. Never expose the bearer. If the provider response
    was lost, use the existing reconciliation form on `returnPath`.
-3. On return, the browser posts `{"confirm":true}` to
-   `/pay-links/attempts/ATTEMPT/finish` with its cookie. A successful JSON
-   response and `GET /pay-links/attempts/ATTEMPT` with JSON accept both give
-   `status: "complete"` and `orderId`. HTML exposes `[data-order-id]`. Use only
-   this opaque ID for browser purchase correlation. It grants no access.
+3. The payer must separately complete the card payment at hosted Checkout.
+   Start reserves a use. The success and cancel URLs lead to the same
+   private page. Returning or leaving it open proves neither outcome.
+   **Verify checkout and finish** submits a hidden `confirm=true` field to
+   `POST /pay-links/attempts/ATTEMPT/finish`. The JSON equivalent is
+   `{"confirm":true}`. Both require the attempt cookie and same origin.
+   This asks Nectar to verify the processor records. An unpaid open session
+   stays pending. Definitive unpaid expiry releases the reservation.
+   If tax terms changed after capture, the payer can see **Do not pay again**
+   while the order still returns 404. Have the owner reconcile the original
+   payment and unallocated receipt before taking any further action.
+   After verified capture, issue and allocation, the response and a JSON
+   `GET /pay-links/attempts/ATTEMPT` give `status: "complete"` and `orderId`.
+   HTML exposes `[data-order-id]`. Use only this opaque ID for browser
+   purchase correlation. It grants no access.
 4. The server reads the saved pair with its checkout bearer. Re-read after
    verified refund intake through `POST /api/nectar/stripe/payment-events`.
    The following example produces inputs for the site's signing adapter.
@@ -1143,7 +1170,15 @@ local day than capture. Use only the current non-null `attribution`
 (`releaseId` and optional `clickId`) while consent still holds. Stop attributed
 delivery immediately on withdrawal and call `POST /api/nectar/checkout.withdraw`
 with the checkout bearer and `{"link":"LINK","attempt":"ATTEMPT"}`. Purge
-receiver copies too. Withdrawal clears the IDs without changing cash.
+receiver copies too. Withdrawal works before and after payment. It clears the
+IDs while leaving Checkout and any recorded cash intact. An unavailable read
+means hold delivery. It does not establish withdrawal. Revoking the credential
+only ends that credential's access. A successful read with `attribution: null`
+gives no usable attribution and cannot distinguish omission from withdrawal.
+
+See the [executable receiver journey](tests/nectar/checkout-receiver.mjs)
+and [lab observations and commands](docs/evidence/checkout-receiver.txt)
+for the test-mode evidence, including concurrent returns and refund limits.
 
 Migration 0175 stores the order ID at completion and keeps attribution on the
 exact D1 attempt. Server reads survive restarts and browser cookie expiry.
