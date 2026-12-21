@@ -1,0 +1,139 @@
+REV-002  Displacement of the first close
+Base 702f7c1d30ec13f207d20c6bc20125f9207a028e
+
+Built Workers on persistent synthetic Miniflare D1 in America/Los_Angeles.
+Only the QuickBooks network edge is simulated in the close journeys.
+The current public close door prevents this late start. The disposable
+fixture keeps the real empty April packet after removing earlier packets
+and postings. It compacts the audit with guards restored in each batch.
+
+At 1 an invoice earns 100 cents in January and bills in February. At 2
+another earns 300 in March. A March credit of −10 on the first is at 3.
+April closes at 4. A genuine late March credit of −7 at 5 posts in May.
+Only the close moves to 6. On the assigned base, Finance showed March 283
+and May 0, including March 283 on original approved retrieval. The packet
+was identical and journals balanced. In the invoice variant a late 40
+replaces the late credit, with equal audit times. The base showed 330
+and 0. Both comparisons use the same store across Worker replacements.
+
+New assertions require unavailable approved collection, pending refusal
+and fresh signed refusal without figures or receipts, 409 for individual
+months, ranges, revenue and journal reports and CSVs, detail, tie-out and
+May close. The unaffected months and packet remain readable. Audit and
+financial rows and ledger call counts stay unchanged. Restoring 4 alone
+recovers approved March 290 under the same policy. May again shows −7
+or 40. Separate cases cover an earlier move with an uncertain February
+opening and an adjacent visible hole beyond the safe integer limit.
+
+Two existing fixtures also admitted an independent close move. With a
+leading hole in creditWindowFlow, the late credit cannot precede its
+parent but the empty close could precede both. Check refusals there and
+retain the original successful assertions with a contiguous prefix.
+witnessedWindowFlow repeats the gap before and after the parent with a
+March packet witnessing both invoices. In adjacentPairFlow moving the
+approval and parent vacated slots before the other invoice. Assert the
+additional March refusal, compact those earlier slots and repeat both
+sides of the original two-slot test above 2^53, including March 300 when
+only one issue fits. The original paired journeys still require their
+own historical comparison Worker from before the paired correction.
+
+Limits and retained-store undo
+
+Every action occupies its sequence. A hole ends just before a surviving
+action. The first and last such ends tell whether the close could cross
+an occupied issue, bounded above by a subsequent unique packet close.
+A genuine unrelated gap can look identical. No date, balanced journal,
+or sequence proves an archive authentic. Filled holes, renumbering and
+a lost tail without a later witness can hide displacement. This check
+does not reconstruct simultaneous changes to packets or prerequisites.
+
+Isolate affected reporting, exports, approvals and collection. Suspend
+writers, jobs, closes, ledger posting and retries and drain requests.
+Verify backups of retained stores, code and bindings. Return only code
+and matching bindings on the unchanged schema. Preserve packets, audit,
+decisions, erasures, queues and ledger references. Never rewind the store,
+fill gaps, replay or reissue. Keep affected paths blocked on old code.
+Before resuming, restore the correction and have Finance reconcile sources,
+sequence and packet evidence with an independent archive, each monthly
+opening, activity and closing, both sides of journals, ledger references,
+CSVs and authorized reads. Review posted differences with the accountant.
+
+Commands from the seed root with the supplied reaper
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  mkdir -p ~/tmp
+  export TMPDIR="$HOME/tmp"
+  printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+  chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+  ~/reap corepack pnpm@10.12.4 install --frozen-lockfile
+  ~/reap corepack pnpm@10.12.4 run build:app
+  cp -r dist/server ~/base-server
+
+Use the focused runner from docs/evidence/revenue-close-paired.txt
+
+  sed -n '/^const root =/,/^JS$/{ /^JS$/!p; }' docs/evidence/revenue-close-paired.txt > ~/focused.mjs
+  export NECTAR_BASE_SERVER="$HOME/base-server"
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+
+With new assertions on the assigned base, both exited 1 as expected.
+The approved read returned figures instead of book_read_unavailable.
+
+  ~/reap node ~/focused.mjs first-close-gaps:displacedCreditCloseFlow
+  ~/reap node ~/focused.mjs first-close-gaps:displacedInvoiceCloseFlow
+
+With corrected source
+
+  ~/reap corepack pnpm@10.12.4 run build:app
+  ~/reap corepack pnpm@10.12.4 run typecheck
+  ~/reap node ~/focused.mjs first-close-gaps:displacedCreditCloseFlow first-close-gaps:displacedInvoiceCloseFlow first-close-gaps:earlierCloseFlow first-close-gaps:creditWindowFlow first-close-gaps:adjacentPairFlow
+  ~/reap node ~/focused.mjs first-close-gaps:witnessedWindowFlow
+  ~/reap node ~/focused.mjs first-close-gaps:exactCloseFlow
+  ~/reap node ~/focused.mjs first-close-gaps:replacedInvoiceFlow first-close-gaps:replacedCreditFlow first-close-gaps:unownedInvoiceFlow first-close-gaps:missingIssueFlow first-close-gaps:missingCreditFlow first-close-gaps:missingCloseFlow first-close-gaps:ambiguousFlow first-close-gaps:retainedReturnFlow
+  ~/reap node ~/focused.mjs first-close-gaps:packetConflictFlow first-close-gaps:sparseLateFlow first-close-gaps:retainedLateFlow first-close-gaps:independentBookFlow first-close-gaps:missingOpeningFlow
+  ~/reap node ~/focused.mjs first-close:firstCloseFlow first-close:emptyFirstCloseFlow delegated-reads:delegatedReadsFlow door-sponsor:sponsorApprovalFlow retention-month:retentionMonthFlow retention-month:retentionRefusalsFlow
+  ~/reap node ~/focused.mjs period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow
+
+Historical paired control from the same local Git history
+
+  mkdir ~/paired-control
+  git archive 04fb010b40d289f98ab203a9f98af90a4b7adb22 | tar -x -C ~/paired-control
+  cd ~/paired-control
+  ~/reap corepack pnpm@10.12.4 install --offline --frozen-lockfile
+  ~/reap corepack pnpm@10.12.4 run build:app
+  cd ~/run-nectar
+  NECTAR_BASE_SERVER="$HOME/paired-control/dist/server" ~/reap node ~/focused.mjs first-close-gaps:pairedIssueFlow first-close-gaps:nativePairFlow
+
+Final checks in a fresh shell with original network settings
+
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false TMPDIR="$HOME/tmp"
+  ~/reap corepack pnpm@10.12.4 run build
+  node scripts/contract-docs.mjs write
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+Intermediate results
+
+The first implementation exceeded D1's compound SELECT limit. The boundary,
+single and paired commands stopped at their first journey (exit 1). Splitting
+the statement into smaller CTEs fixed this. The signed command exited 1
+when rebuilding replaced an asset used by an active Worker. The second
+boundary run exited 1 when the test reused an approval after changing
+policy. Restoration is now checked before the policy switch, with fresh
+authorized reads after it. The first paired comparison with 702f7c1 exited
+1 because that build already refuses both displaced issues. Using the
+original 04fb010 comparison retained the historical assertions unchanged.
+2026-12-21T07:53:51Z
+Node v22.20.0 and pnpm 10.12.4 matched. Frozen installs, base and final
+build:app, historical control build, final typecheck and rer build exited
+0. All eight final focused commands above exited 0 (32 journeys).
+The period-close, revenue and tie-out group also passed a separate rerun
+entirely on the final build. The synthetic audit error in tie-out is the
+expected rollback exercise. Contract generation and check, edition lock
+and check, and both diff checks exited 0. No full suite, CI, live provider,
+deployment, production store or older migration rehearsal was exercised.

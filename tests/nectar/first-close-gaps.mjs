@@ -351,8 +351,8 @@ export const invoiceReturnFlow = (h, owner) => sequenceReturn(h, owner, mar, 1,
 export const creditReturnFlow = (h, owner) => sequenceReturn(h, owner, apr, 3,
   [original[0], original[1], [mar, 0, 300, 0, 300, 0], original[3], [may, 0, 0, -10, -10, 0]])
 
-// A real late direct credit. A hole before its parent cannot have held
-// this issue. Move only the hole past the parent and both histories fit.
+// A hole before the parent excludes the late credit itself, but could
+// hold the empty close. Check both risks separately.
 export async function creditWindowFlow(h, owner) {
   const { api, close, invoice, reader, reconcile } = await retained(h, owner, apr)
   const db = h.database
@@ -361,14 +361,21 @@ export async function creditWindowFlow(h, owner) {
   await h.advanceClock('2026-04-01T06:59:59Z')
   const { credit } = await api('credit.issue', { invoice, amount: '0.07', reason: 'Late March credit' })
   await h.restart('2026-06-01T07:00:00Z')
+  for (const period of [jan, feb, mar, may]) await withheld(reader, period)
+  assert.deepEqual(await close(may, 409), refused)
+  // Compact the prefix to prove the intact late adjustment, then reopen
+  // just the slot after the parent, where the credit itself could fit.
+  await fixture(h.database, ['nc_audit_no_update'], [2, 3, 4, 5].map(seq =>
+    h.database.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=?').bind(seq)))
   await reconcile(original, [apr])
   const mayReport = await api('revenue?period=' + may)
   assert.deepEqual(mayReport.contributions.map(c => [c.creditId, c.adjustedFrom, c.amountCents]),
     [[credit, mar, -7], [credit, mar, -7]])
   assert.equal((await reader.read(may)).recognizedCents, -7)
 
-  await fixture(h.database, ['nc_audit_no_update'], [2, 3, 4].map(seq =>
-    h.database.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=?').bind(seq)))
+  await fixture(h.database, ['nc_audit_no_update'], [
+    h.database.prepare('UPDATE nc_audit SET seq=5 WHERE seq=4'),
+  ])
   await withheld(reader, mar)
   await withheld(reader, may)
   assert.deepEqual(await close(may, 409), refused)
@@ -482,6 +489,184 @@ export async function adjacentPairFlow(h, owner) {
     db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=9007199254740992'),
   ])
   await withheld(reader, jan)
+  // Moving approval and parent also vacated 12 and 13 before the March
+  // invoice. Either could hold April's close, independently of the pair.
+  await withheld(reader, mar)
+  await fixture(db, ['nc_audit_no_update'], Array.from({ length: 7 }, (_, i) =>
+    db.prepare('UPDATE nc_audit SET seq=seq-2 WHERE seq=?').bind(14 + i)))
+  await withheld(reader, jan)
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=9007199254740993'),
+  ])
+  await withheld(reader, mar)
+  assert.deepEqual(await api('revenue?period=' + mar, undefined, 409), refused)
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=9007199254740992'),
+  ])
+  await withheld(reader, jan)
   const month = await reader.read(mar)
   assert.deepEqual([month.openingCents, month.creditsCents, month.recognizedCents], [0, 0, 300])
+}
+
+// Move only the empty close across a genuine late issue. The retained
+// packet and both balanced journals cannot distinguish these histories.
+async function displacedClose(h, owner, isCredit) {
+  const { api, close, finance, invoice, ledger, manual, reader, reconcile } = await retained(h, owner, apr)
+  await h.advanceClock('2026-04-01T06:59:59Z')
+  const id = isCredit
+    ? (await api('credit.issue', { invoice, amount: '0.07', reason: 'Late March credit' })).credit
+    : await manual('2026-03-20', '0.40')
+  const amount = isCredit ? -7 : 40
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update', 'nc_audit_no_delete'], [
+    db.prepare('DELETE FROM nc_audit WHERE seq>4 AND NOT (subject=? AND action=?)').bind(id, isCredit ? 'credit.issue' : 'invoice.issue'),
+    db.prepare('UPDATE nc_audit SET seq=5 WHERE seq>4'),
+    ...(isCredit ? [] : [db.prepare('UPDATE nc_audit SET at=(SELECT at FROM nc_audit WHERE seq=4)')]),
+  ])
+  await h.restart('2026-06-01T07:00:00Z')
+  const packet = await api('period-closes')
+  const saved = await retainedRows(h), calls = ledger.calls.length
+  const [audit, ...financial] = saved
+  assert.deepEqual(audit.map(e => e.seq), [1, 2, 3, 4, 5])
+  assert.equal(audit[3].action, 'revenue.close')
+  assert.equal(audit[4].subject, id)
+  assert.deepEqual(JSON.parse(financial[0][0].keys_json), [])
+  if (!isCredit) assert.equal(new Set(audit.map(e => e.at)).size, 1)
+  await reader.agent.adopt(heldPolicy())
+  const approved = await reader.approve(mar)
+  const pending = await reader.hold(mar)
+  const check = async (delta, options) => {
+    assert.equal((await reader.read(mar, options)).recognizedCents, 290 + delta)
+    const query = '?from=' + mar + '&to=' + may
+    const report = await h.api('revenue' + query, finance)
+    const journal = await h.api('revenue-journal' + query, finance)
+    assert.deepEqual(report.months.map(m => m.recognizedCents), [290 + delta, 0, amount - delta])
+    assert.deepEqual(journal.sources, report.contributions)
+    for (const month of journal.periods) assert.equal(month.debitCents, month.creditCents)
+    assert.deepEqual(await api('period-closes'), packet)
+  }
+  await check(0, approved)
+  const move = async seq => fixture(h.database, ['nc_audit_no_update'], [
+    h.database.prepare("UPDATE nc_audit SET seq=? WHERE action='revenue.close'").bind(seq),
+  ])
+  await move(6)
+  const moved = await retainedRows(h)
+  assert.deepEqual(moved, [[...audit.slice(0, 3), audit[4], { ...audit[3], seq: 6 }], ...financial])
+  const base = process.env.NECTAR_BASE_SERVER
+  assert.ok(base)
+  await h.restart(undefined, base)
+  await check(amount, approved)
+  await h.restart(undefined, 'dist/server')
+  await withheld(reader, mar, approved)
+  await move(4)
+  await check(0, approved)
+  await move(6)
+  const { approval } = (await reader.agent.decideApproval(pending)).body
+  assert.deepEqual([approval.state, approval.code], ['refused', 'book_read_unavailable'])
+  await withheld(reader, mar, { requestState: pending.result.requestState })
+  await reader.agent.adopt(autonomousPolicy())
+  for (const period of [mar, may]) await withheld(reader, period)
+  for (const query of ['?period=' + mar, '?period=' + may, '?from=' + mar + '&to=' + apr, '?from=' + jan + '&to=' + may]) {
+    for (const report of ['revenue', 'revenue-journal']) {
+      assert.deepEqual(await h.api(report + query, finance, undefined, 409), refused)
+      const csv = await h.raw('/app/exports/' + report + '.csv' + query, { cookie: finance })
+      assert.equal(csv.status, 409)
+      assert.doesNotMatch(await csv.text(), /Cents|rollforward,|pretax-billings-clearing/i)
+    }
+  }
+  for (const path of ['revenue/' + (isCredit ? invoice : id), 'close-tieout?period=' + may]) {
+    assert.deepEqual(await api(path, undefined, 409), refused)
+  }
+  assert.deepEqual(await close(may, 409), refused)
+  assert.equal((await reader.read(jan)).recognizedCents, 100)
+  assert.equal((await reader.read(feb)).openingCents, -100)
+  assert.equal((await reader.read(apr)).closed, true)
+  assert.equal((await reader.read('2026-06')).recognizedCents, 0)
+  assert.deepEqual(await api('period-closes'), packet)
+  assert.deepEqual(await retainedRows(h), moved)
+  await move(4)
+  await h.restart()
+  await reconcile(original, [apr])
+  assert.equal((await reader.read(may)).recognizedCents, amount)
+  await check(0)
+  assert.deepEqual(await retainedRows(h), saved)
+  assert.equal(ledger.calls.length, calls)
+}
+
+export const displacedCreditCloseFlow = (h, owner) => displacedClose(h, owner, true)
+export const displacedInvoiceCloseFlow = (h, owner) => displacedClose(h, owner, false)
+
+// Moving the close earlier leaves a visible hole only when a subsequent
+// action survives. February has no activity but its opening depends on 1.
+export async function earlierCloseFlow(h, owner) {
+  const expected = [original[0], [feb, -100, 0, 0, 0, -100], [mar, -100, 400, -10, 290, 0], original[3]]
+  const { api, reader, close, reconcile } = await retained(h, owner, apr, '2026-03-01', expected)
+  await api('customer.create', { external_id: 'later', name: 'Later', billing_email: 'later@example.test' })
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare('UPDATE nc_audit SET seq=6 WHERE seq>4'),
+    ...[4, 3, 2, 1].map(seq => db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=?').bind(seq)),
+  ])
+  const [audit, ...financial] = await retainedRows(h)
+  assert.deepEqual(audit.map(e => e.seq), [2, 3, 4, 5, 6])
+  assert.equal(audit[3].action, 'revenue.close')
+  await fixture(db, ['nc_audit_no_update'], [db.prepare('UPDATE nc_audit SET seq=1 WHERE seq=5')])
+  await h.restart()
+  for (const period of [jan, feb, mar, may]) {
+    await withheld(reader, period)
+    assert.deepEqual(await api('revenue?period=' + period, undefined, 409), refused)
+    assert.deepEqual(await api('revenue-journal?period=' + period, undefined, 409), refused)
+  }
+  assert.deepEqual(await close(may, 409), refused)
+  assert.equal((await reader.read(apr)).closed, true)
+  assert.deepEqual(await retainedRows(h), [[{ ...audit[3], seq: 1 }, ...audit.slice(0, 3), audit[4]], ...financial])
+  await fixture(h.database, ['nc_audit_no_update'], [
+    h.database.prepare('UPDATE nc_audit SET seq=5 WHERE seq=1'),
+    ...[2, 3, 4, 5, 6].map(seq => h.database.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=?').bind(seq)),
+  ])
+  await reconcile(expected, [apr])
+}
+
+// Repeat the parent prerequisite control with a packet that independently
+// witnesses both invoices. Slot 1 cannot hold the credit or this close.
+export async function witnessedWindowFlow(h, owner) {
+  const { api, invoice, reader, reconcile } = await retained(h, owner, mar)
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [4, 3, 2, 1].map(seq =>
+    db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=?').bind(seq)))
+  await h.advanceClock('2026-02-01T07:59:59Z')
+  const { credit } = await api('credit.issue', { invoice, amount: '0.07', reason: 'Late January credit' })
+  await h.restart('2026-05-01T07:00:00Z')
+  const report = await reconcile([...original.slice(0, 3), [apr, 0, 0, -7, -7, 0]], [mar])
+  assert.deepEqual(report.contributions.filter(c => c.creditId === credit).map(c => [c.period, c.adjustedFrom, c.amountCents]),
+    [[apr, jan, -7], [apr, jan, -7]])
+  await fixture(h.database, ['nc_audit_no_update'], [2, 3, 4].map(seq =>
+    h.database.prepare('UPDATE nc_audit SET seq=seq-1 WHERE seq=?').bind(seq)))
+  await withheld(reader, jan)
+  await withheld(reader, apr)
+  assert.equal((await reader.read(mar)).recognizedCents, 290)
+}
+
+// The hole ends immediately before the credit, then immediately after it.
+// The two sequences 2^53 and 2^53+1 must still compare differently.
+export async function exactCloseFlow(h, owner) {
+  const { api, invoice, reader } = await retained(h, owner, apr)
+  await h.advanceClock('2026-04-01T06:59:59Z')
+  await api('credit.issue', { invoice, amount: '0.07', reason: 'Late March credit' })
+  await h.restart('2026-06-01T07:00:00Z')
+  await api('customer.create', { external_id: 'tail', name: 'Tail', billing_email: 'tail@example.test' })
+  const db = h.database
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare("UPDATE nc_audit SET seq=9007199254740993 WHERE action='customer.create'"),
+    db.prepare("UPDATE nc_audit SET seq=9007199254740992 WHERE seq>4 AND action='credit.issue'"),
+  ])
+  assert.equal((await reader.read(mar)).recognizedCents, 290)
+  assert.equal((await reader.read(may)).recognizedCents, -7)
+  await fixture(db, ['nc_audit_no_update'], [
+    db.prepare('UPDATE nc_audit SET seq=seq+1 WHERE seq=9007199254740993'),
+  ])
+  await withheld(reader, mar)
+  await withheld(reader, may)
+  assert.equal((await reader.read(feb)).openingCents, -100)
+  assert.equal((await reader.read(apr)).closed, true)
 }

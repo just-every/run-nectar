@@ -214,6 +214,19 @@ If someone filled both slots with other actions, the sequence could look
 complete. Compare all actions and subjects with independent archives
 even when the report succeeds.
 
+Check the close itself too. Suppose the first invoice, March invoice and
+credit remain at 1, 2 and 3. The archive shows the empty April close at 4
+and a late March credit of 7 cents at 5. March should show 290 and May
+should show −7. If the only close now appears at 6 and 4 is empty, the
+same packet and balanced journals could accompany 283 in March and zero
+in May. Withhold both months, including previously approved retrievals.
+January, February and April still reconcile independently in this example.
+
+An earlier move can leave a hole after an issue. A missing tail without
+a later action, a filled hole or a renumbered history can leave no visible
+gap. Equal timestamps do not resolve order. Reconcile even successful
+reads with independent evidence before resuming Finance work.
+
 Never insert a guessed event, reissue a bill or close over the gap. If two
 orders still fit, keep the affected figures unavailable. An independent
 book or an intact packet can still be reviewed within its own scope.

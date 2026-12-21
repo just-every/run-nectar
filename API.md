@@ -684,16 +684,24 @@ A packet owns its recorded contributions even if it is a later adjustment.
 For an unclaimed native issue snapshot in a skipped month, Nectar compares
 the unique invoice issue (or prepaid top-up purchase issue) or credit issue
 with the first packet's own `revenue.close` in audit sequence order.
-An earlier issue stays in its original months. A single later event can
-also be a surviving copy. Nectar checks for conflicting first-packet keys,
-including a credit that required the invoice to exist when Finance closed.
+A unique close can itself be a surviving copy. A missing slot before
+an apparently earlier issue could put the close first. A visible hole
+after an apparently later issue could put the close last, up to the next
+uniquely witnessed packet. Check each issue separately. A first-packet
+key can independently establish that an invoice existed at close, even
+when the sequence has holes. An earlier credit alone cannot do that if
+the close could have preceded both issues.
+
+A single later issue can also be a surviving copy. Nectar checks for
+conflicting first-packet keys, including a credit that required the invoice
+to exist when Finance closed.
 Even with an empty first packet, a unique credit issue before that close
 contradicts an invoice first issued after it.
 Service dates, invoice dates and audit timestamps cannot settle the order.
 
 For a later issue, Nectar checks for a missing positive sequence before
 the first close, including sequence 1. Every audit action occupies a slot.
-A gap after the close is irrelevant. So is a gap before a required step
+For this issue check, a gap before a required step is irrelevant
 if a unique record of that step falls after the last pre-close gap and
 before the issue. An invoice needs its approval. A credit requires its
 parent invoice and can also have an issued request linked to its own

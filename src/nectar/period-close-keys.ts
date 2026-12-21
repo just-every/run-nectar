@@ -63,18 +63,29 @@ function unaffected(rows: SavedContribution[], open: string, range?: Range) {
 async function issueSequences(env: Bindings, packet: string, subjects: Set<string>) {
   const evidence = await all<{ event: string; seq: string }>(env, `WITH boundary AS (
     SELECT MIN(seq) AS seq FROM nc_audit WHERE action='revenue.close' AND subject=? HAVING COUNT(*)=1
-  ), gap_ends AS (
+  ), later_closes AS (
+    SELECT MIN(a.seq) AS seq FROM nc_audit a JOIN nc_period_closes p ON p.id=a.subject
+    WHERE a.action='revenue.close' AND p.id<>?
+    GROUP BY p.id HAVING COUNT(*)=1
+  ), holes AS (
     SELECT a.seq - 1 AS seq FROM nc_audit a
-    WHERE a.seq BETWEEN 2 AND (SELECT seq FROM boundary)
+    WHERE a.seq BETWEEN 2 AND COALESCE((SELECT MIN(seq) FROM later_closes
+      WHERE seq > (SELECT seq FROM boundary)),9223372036854775807)
       AND NOT EXISTS (SELECT 1 FROM nc_audit previous WHERE previous.seq=a.seq-1)
-    ORDER BY a.seq DESC LIMIT 2
+  ), gap_ends AS (
+    SELECT seq FROM holes WHERE seq < (SELECT seq FROM boundary)
+    ORDER BY seq DESC LIMIT 2
   ), gaps AS (
     SELECT seq FROM gap_ends
     UNION ALL SELECT g.seq-1 FROM gap_ends g WHERE g.seq>1
       AND NOT EXISTS (SELECT 1 FROM nc_audit a WHERE a.seq=g.seq-1)
     ORDER BY seq DESC LIMIT 2
-  ), events AS (
+  ), boundaries AS (
     SELECT 'close' AS event,seq FROM boundary
+    UNION ALL SELECT 'firstHole',MIN(seq) FROM holes HAVING COUNT(*)>0
+    UNION ALL SELECT 'lastHole',MAX(seq) FROM holes HAVING COUNT(*)>0
+  ), events AS (
+    SELECT event,seq FROM boundaries
     UNION ALL SELECT 'gap',MAX(seq) FROM gaps HAVING COUNT(*)>0
     UNION ALL SELECT 'prior',MIN(seq) FROM gaps HAVING COUNT(*)=2
     UNION ALL SELECT CASE a.action
@@ -87,14 +98,22 @@ async function issueSequences(env: Bindings, packet: string, subjects: Set<strin
     WHERE a.action IN ('invoice.approve','invoice.issue','prepaid.topup.purchase.issue','credit.prepare','credit.issue')
       AND COALESCE(r.credit_id,a.subject) IN (SELECT value FROM json_each(?))
   ) SELECT event,CAST(MIN(seq) AS TEXT) AS seq FROM events GROUP BY event HAVING COUNT(*)=1`,
-    packet, JSON.stringify([...subjects]))
+    packet, packet, JSON.stringify([...subjects]))
   return new Map(evidence.map(row => [row.event, BigInt(row.seq)]))
 }
 
 function placement(sequences: Map<string, bigint>, key: string, row: SavedContribution, knownAtClose: Set<string>) {
   const close = sequences.get('close'), issue = sequences.get(key)
   if (close === undefined || issue === undefined) return 'unknown'
-  if (issue < close) return 'original'
+  // Each hole is represented by its last slot. An occupied issue cannot
+  // split a hole, so the extremes suffice to test either move of the close.
+  // A pre-close credit is not an independent witness if the close moved too.
+  if (issue < close) {
+    const first = sequences.get('firstHole')
+    return first !== undefined && first < issue && !knownAtClose.has(key) ? 'unknown' : 'original'
+  }
+  const last = sequences.get('lastHole')
+  if (last !== undefined && issue < last) return 'unknown'
   // A credit requires an already issued parent invoice.
   if (knownAtClose.has(key)) return 'unknown'
   const gap = sequences.get('gap')
@@ -158,7 +177,10 @@ async function beforeFirstClose(env: Bindings, rows: SavedContribution[], closed
   const close = sequences.get('close')
   for (const [credit, invoice] of credits) {
     const issue = sequences.get('credit:' + credit)
-    if (close !== undefined && issue !== undefined && issue < close) knownAtClose.add('invoice:' + invoice)
+    const parent = 'invoice:' + invoice
+    if (close !== undefined && issue !== undefined && issue < close && (sequences.get(parent) ?? close) > close) {
+      knownAtClose.add(parent)
+    }
   }
   for (const [key, group] of groups) {
     const order = placement(sequences, key, group[0], knownAtClose)
