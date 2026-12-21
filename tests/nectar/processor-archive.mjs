@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { transferInstructionsFlow, harnessOptions as transferOptions } from './transfer-instructions.mjs'
 import { remittanceFile, remittanceFixtures } from './remittance-files.mjs'
 import { file } from './harness.mjs'
@@ -217,7 +219,7 @@ export async function processorArchiveJourney() {
      if(!removed)assert.equal(payments.find(p=>p.id===confirmed.payment).amount_cents,2500)
     }}
    }})
-  if(only==='transfer-instructions'||only==='remittances')await additionalArchivePhase(root,scratch,{label:'transfer-instructions',persistence,databaseId,edge:{fetch:transferOptions().stripeFetch},requiredKinds:['nc_transfer_instructions'],localTime:'2026-10-29T12:00:00Z',
+  if(only==='transfer-instructions')await additionalArchivePhase(root,scratch,{label:'transfer-instructions',persistence,databaseId,edge:{fetch:transferOptions().stripeFetch},requiredKinds:['nc_transfer_instructions'],localTime:'2026-10-29T12:00:00Z',
    async populate(worker,who){
     const result=await transferInstructionsFlow(worker,who)
     return {...result,freshOwnerForRestore:true,async restoreCheck(restored,owner,removed=false){
@@ -284,6 +286,16 @@ if(process.argv[1]===new URL(import.meta.url).pathname){
   await hostedSetupArchiveJourney()
   await command(process.cwd(),['reset','--yes'])
  }
- if(phase!=='hosted')await processorArchiveJourney()
+ if(phase==='remittances'){
+  // These two independent CLI journeys each reset an installation. Give
+  // transfers their own checkout and wait for both to finish before cleanup.
+  const transfers=spawn(process.execPath,[
+   'scripts/verify-checkout.mjs','--archive','node tests/nectar/processor-archive.mjs transfer-instructions',
+  ],{stdio:'inherit'})
+  const results=await Promise.allSettled([processorArchiveJourney(),once(transfers,'exit').then(([code])=>{
+   assert.equal(code,0,'Transfer instruction archive journey passes')
+  })])
+  for(const result of results)if(result.status==='rejected')throw result.reason
+ }else if(phase!=='hosted')await processorArchiveJourney()
  if(!phase||phase==='supplemental')runVerification('NECTAR_TEST_CHECKOUT=1 node tests/nectar/automatic-collection-archive.mjs')
 }

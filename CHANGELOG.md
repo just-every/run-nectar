@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.27 — 2026-12-21
+
+When a first close skipped earlier months, Nectar now checks the audit order of each unassigned invoice or credit against that close. If an event is missing or duplicated, Finance reports, CSVs and signed monthly reads withhold affected figures, including uncertain opening balances. Approved retrieval checks the evidence again. Further close is blocked until the order is clear.
+
+Intact history stays in its original months. Genuine late entries still move to the open month. Existing packets and journals keep their recorded amounts. Independent periods remain available. This update grants no access.
+
+Keep imports paused and rer 0.2.262 paired with the frozen dependencies and migrations through 0182. No new migration. Before switching, isolate affected calls, decisions, events, queues and retries outside the Worker even under Stop. Resolve each native hold separately under restricted controls. Reconcile uncertain outcomes against receipts, audit, packets and ledger before retiring grants. Confirm retirement, revoke affected consents, withdraw links and verify denial. Close policy and decision delivery. Pause jobs, intake, transfers and billing. Drain and freeze writers. Back up the Worker, bindings, D1 and objects.
+
+For isolated undo restore signed v0.1.26 with its bindings on retained stores. Keep migrations, ledger, packets, issue evidence, holds, revocations, authority history, receipts, usage, audit, erasures and keys. Never replay, rewind or guess event order from dates. With missing evidence, 0.1.26 can show a false January zero and move earnings to April. A further close can freeze those amounts. Keep affected paths and writers closed. Withhold affected reports, exports, cached comparisons and derived totals until corrected code is restored and Finance verifies the full history.
+
 ## 0.1.26 — 2026-12-21
 
 Finance and authorized monthly reads now show January service earned before a March-only first close when the issue audit proves it and no packet already owns it. Only months with packets count as closed, including empty closes. Start a new close sequence no later than the earliest contribution, even when the opening balance is zero. Later entries move to the next open month. Frozen packets and postings stay intact.

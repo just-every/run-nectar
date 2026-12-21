@@ -156,6 +156,33 @@ current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
 
+### When a monthly revenue read fails
+
+**Managers** should stop quoting the month if `nectar.revenue.month` returns
+`book_read_unavailable`. An approved retrieval checks the records again.
+A prior receipt cannot establish today's figure. Mark affected comparisons
+and forecasts unknown, including any that used an earlier export. Give
+Finance the installation, business-local month, time and refusal code through
+a private channel. Keep the grant unchanged. Retry after Finance reconciles
+the history, with current authority and any required approval.
+
+**Finance** should check the same month in **Revenue schedules**. If it says
+“revenue close evidence unavailable”, suspend the affected reports, CSVs,
+journal posting and next close. Start with the first saved packet in
+`/api/nectar/period-closes` and check later packets for adjustments.
+Compare the retained schedule and credit records with their own issue
+events and the packet's close event. A credit has its own sequence even
+when the original invoice is known. A balanced journal and a zero opening
+can hide earnings and billing that moved together.
+
+Preserve the current store and ask the owner to [rehearse a verified
+backup](/docs/backup-and-restore) separately. Reconcile the source month,
+intervening balances and open month against the packet, journal and ledger
+with the accountant. Never insert a guessed audit event, reissue the bill
+or close over the gap. If the order cannot be established, keep the affected
+figures unavailable. An independent book or an intact packet can still be
+reviewed within its own scope.
+
 ### Decide a staff-sponsored trial report
 
 For `nectar.trials.outcomes` the signed `sensitive` rule can require
