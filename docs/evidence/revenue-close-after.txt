@@ -1,0 +1,157 @@
+REV-002  One gap after the empty first packet
+Base 8be51bcc531b6445c5ee8c271ac8c88643e50500 (0.1.29)
+
+What the retained store establishes
+
+The isolated built Worker creates a synthetic USD business in Los Angeles.
+Only the QuickBooks network edge is simulated. The retained fixture keeps
+the actual empty April packet and compacts the native history with D1
+guards restored in the same batch. The current close door prevents this
+late start. No application operation rewrites evidence.
+
+Sequence 1 earns 100 cents in January and bills in February. Sequence 2
+earns and bills 300 in March. Credit 3 on the first invoice earns −10 in
+March. April closes at 4. March reads 290 and May zero. With the credit
+at 5 alone, the hole at 3 already blocks approved retrieval. Move the
+close to 3 too. Slot 4 is the sole vacancy.
+
+On this same D1 after restart, the assigned build and original signed
+approvals returned March 300 and May −10. Journal sources agreed, each
+month balanced and the packet was identical. Those checks cannot prove
+whether 3 held the credit and 4 the close or a truly late credit followed
+the close and an unrelated loss. The correction considers the latest
+possible first close among its surviving slot and visible vacancies before
+the next unique packet close. That leaves the most slots for an earlier
+issue and parent. The two latest remaining slots suffice to check their
+prerequisites. All actions count. SQLite integer comparisons and text
+transport to BigInt preserve adjacent sequences beyond 2^53.
+
+The invoice analogue gives the second invoice January service and March
+billing. The retained order becomes first invoice, credit, close, gap,
+second invoice. The original January recognition of 400 becomes 100 on
+the base and May becomes 300. February opens at −400 in the intact book
+and −100 under late placement. Its own February bill cannot resolve that
+difference.
+
+Changed assertions
+
+The two new journeys compare both builds without replacing the store.
+The shared gap checks also collect original approvals for both endpoints
+and refuse both CSVs per affected month. Affected monthly and range
+reports, journal, exports, detail, tie-out, scan and May close return
+409 revenue_close_evidence_unavailable. Approved retrieval, pending
+execution and fresh signed reads withhold figures and receipts. April
+remains closed, both exports match, independent months and book remain
+readable, and financial rows, audit and simulated ledger calls stay fixed.
+
+creditWindowFlow and witnessedWindowFlow now assert the hidden ambiguity
+from SQLite's allocation gap after fixture compaction, then preserve their
+positive controls with the subsequent actions contiguous. exactCloseFlow
+checks refusal with room after credit preparation, then puts preparation
+immediately before the issue to preserve the adjacent integer test.
+displacedCreditCloseFlow and displacedInvoiceCloseFlow now also close May
+on contiguous 1 through 5 and verify −7 or 40 after restart with March
+still 290. A real open-month credit in retainedLateFlow remains readable.
+
+Limits and retained-store undo
+
+This test establishes ambiguity, never a recovered order. A complete
+reorder with no visible contradiction and a lost tail without a surviving
+later action may look intact. The check relies on retained packet keys
+and native prerequisites. It cannot authenticate the archive, reconstruct
+missing sources or establish independent prepaid or imported timing.
+
+Isolate affected reads, exports, approval execution and collection, closes
+and ledger traffic. Pause jobs and writers, drain requests and verify
+backups of stores, code and bindings. Return only code and matching
+bindings on the same schema. Preserve decisions, audit, packets, queues,
+erasures and ledger references. Never rewind D1, fill gaps, replay writes
+or reissue invoices. The base comparison exposes displaced values. Keep
+affected paths blocked until corrected code is back and Finance has
+reconciled independent evidence, monthly balances, journal, exports and
+posted references. Refer any posted discrepancy to the accountant.
+
+Commands from the seed root with the supplied reaper
+
+  npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+  export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+  node -v
+  corepack pnpm@10.12.4 --version
+  "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+  mkdir -p "$HOME/.tmp"
+  export TMPDIR="$HOME/.tmp"
+  sed -n '/^cat > .*focused.mjs/,/^JS$/p' docs/evidence/revenue-close-sequence.txt | bash
+
+For build:app and focused commands use a shell with local proxying disabled.
+
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+  ~/reap corepack pnpm@10.12.4 run build:app
+  cp -r dist/server "$HOME/base-server"
+  export NECTAR_BASE_SERVER="$HOME/base-server"
+  ~/reap node ~/focused.mjs first-close-gaps:afterCloseCreditFlow
+  ~/reap node ~/focused.mjs first-close-gaps:afterCloseInvoiceFlow
+
+Both new tests exited 1 as expected on the base. Approved retrieval
+returned figures. With corrected source and the same pinned environment
+
+  printf '%s\n' '#!/bin/sh' 'exec corepack pnpm@10.12.4 "$@"' > "$HOME/.toolchain/node_modules/.bin/pnpm"
+  chmod +x "$HOME/.toolchain/node_modules/.bin/pnpm"
+  ~/reap corepack pnpm@10.12.4 run build:app
+  ~/reap corepack pnpm@10.12.4 run typecheck
+  ~/reap node ~/focused.mjs first-close-gaps:afterCloseCreditFlow first-close-gaps:afterCloseInvoiceFlow
+  ~/reap node ~/focused.mjs first-close-gaps:replacedInvoiceFlow first-close-gaps:replacedCreditFlow first-close-gaps:unownedInvoiceFlow first-close-gaps:missingIssueFlow first-close-gaps:missingCreditFlow first-close-gaps:missingCloseFlow first-close-gaps:ambiguousFlow first-close-gaps:retainedReturnFlow
+  ~/reap node ~/focused.mjs first-close-gaps:earlierCloseFlow first-close-gaps:adjacentPairFlow first-close-gaps:packetConflictFlow first-close-gaps:sparseLateFlow first-close-gaps:independentBookFlow first-close-gaps:missingOpeningFlow
+  ~/reap node ~/focused.mjs first-close-gaps:exactCloseFlow first-close-gaps:retainedLateFlow first-close-gaps:creditWindowFlow first-close-gaps:witnessedWindowFlow
+
+Existing historical comparison builds from this repository's history in
+a fresh shell with the pinned environment and original Git networking
+
+  for rev in 702f7c1 04fb010; do
+    mkdir -p "$HOME/control-$rev"
+    git archive "$rev" | tar -x -C "$HOME/control-$rev"
+    (cd "$HOME/control-$rev" && ~/reap corepack pnpm@10.12.4 install --offline --frozen-lockfile && ~/reap corepack pnpm@10.12.4 run build:app)
+  done
+
+With local proxying disabled
+
+  NECTAR_BASE_SERVER="$HOME/control-702f7c1/dist/server" ~/reap node ~/focused.mjs first-close-gaps:displacedCreditCloseFlow first-close-gaps:displacedInvoiceCloseFlow
+  NECTAR_BASE_SERVER="$HOME/control-04fb010/dist/server" ~/reap node ~/focused.mjs first-close-gaps:pairedIssueFlow first-close-gaps:nativePairFlow
+
+Final project build with original networking
+
+  ~/reap corepack pnpm@10.12.4 run build
+
+With local proxying disabled and NECTAR_BASE_SERVER="$HOME/base-server"
+
+  ~/reap node ~/focused.mjs first-close-gaps:afterCloseCreditFlow first-close-gaps:afterCloseInvoiceFlow
+  ~/reap node ~/focused.mjs period-close:periodCloseFlow period-close:periodCloseDeferredFlow revenue:revenueFlow close-tieout:closeTieoutFlow
+  ~/reap node ~/focused.mjs first-close:firstCloseFlow first-close:emptyFirstCloseFlow delegated-reads:delegatedReadsFlow door-sponsor:sponsorApprovalFlow retention-month:retentionMonthFlow retention-month:retentionRefusalsFlow
+
+Documentation and provenance
+
+  node scripts/contract-docs.mjs write
+  node scripts/contract-docs.mjs check
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+  node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+  git diff --check
+  git diff --cached --check
+
+Intermediate results
+
+The first displacedCreditCloseFlow comparison exited 1 because the assigned
+base already protects a close moved by itself. The existing regression
+requires the earlier 702f7c1 comparison build. The first git archive
+pipeline exited 2 with proxies unset during partial-clone object retrieval.
+Original Git networking worked. An exploratory retainedLateFlow assertion
+expected a refusal for an April credit on an open April book and exited 1.
+That expectation was incorrect. The original positive test remains intact.
+
+Final results
+2026-12-21T08:40:21Z
+Node v22.20.0 and pnpm 10.12.4 matched. Frozen installs, builds, typecheck
+and 34 distinct focused journeys exited 0. The new pair passed again
+after explicit assertions for original approval amounts, the displaced
+February opening and retained rows on return. The tie-out audit failure
+is its intentional rollback exercise. Contract generation and check,
+edition lock generation and check and both diff checks exited 0.
+No full suite, CI, real provider, deployment or production data was used.

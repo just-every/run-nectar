@@ -56,9 +56,10 @@ function unaffected(rows: SavedContribution[], open: string, range?: Range) {
   return opening === 0n
 }
 
-// A surviving issue after the close could be a copy if an earlier slot
-// is empty. Find the last two free slots, counting ALL audit actions. They
-// may be consecutive, so include the preceding slot of each gap if free.
+// The issue and close can BOTH be surviving copies. Consider the free
+// slots plus the observed close slot. Reserve the latest for the close:
+// that leaves the widest possible window for the issue and its parent.
+// Only the next two slots matter, even in one long run of missing actions.
 // Keep SQLite integers exact across D1, including sequences above 2^53.
 async function issueSequences(env: Bindings, packet: string, subjects: Set<string>) {
   const evidence = await all<{ event: string; seq: string }>(env, `WITH boundary AS (
@@ -73,13 +74,13 @@ async function issueSequences(env: Bindings, packet: string, subjects: Set<strin
       WHERE seq > (SELECT seq FROM boundary)),9223372036854775807)
       AND NOT EXISTS (SELECT 1 FROM nc_audit previous WHERE previous.seq=a.seq-1)
   ), gap_ends AS (
-    SELECT seq FROM holes WHERE seq < (SELECT seq FROM boundary)
-    ORDER BY seq DESC LIMIT 2
-  ), gaps AS (
-    SELECT seq FROM gap_ends
-    UNION ALL SELECT g.seq-1 FROM gap_ends g WHERE g.seq>1
-      AND NOT EXISTS (SELECT 1 FROM nc_audit a WHERE a.seq=g.seq-1)
-    ORDER BY seq DESC LIMIT 2
+    SELECT seq FROM holes
+    UNION ALL SELECT seq FROM boundary
+    ORDER BY seq DESC LIMIT 3
+  ), offsets(n) AS (VALUES (0),(1),(2)), gaps AS (
+    SELECT DISTINCT g.seq-o.n AS seq FROM gap_ends g CROSS JOIN offsets o
+    WHERE g.seq>o.n AND (o.n=0 OR NOT EXISTS (SELECT 1 FROM nc_audit a WHERE a.seq=g.seq-o.n))
+    ORDER BY seq DESC LIMIT 2 OFFSET 1
   ), boundaries AS (
     SELECT 'close' AS event,seq FROM boundary
     UNION ALL SELECT 'firstHole',MIN(seq) FROM holes HAVING COUNT(*)>0

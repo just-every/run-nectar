@@ -233,6 +233,16 @@ same packet and balanced journals could accompany 283 in March and zero
 in May. Withhold both months, including previously approved retrievals.
 January, February and April still reconcile independently in this example.
 
+Even a gap entirely between the two events can hide a different order.
+Suppose the invoices remain at 1 and 2, April closes at 3, slot 4 is
+empty and the March credit of 10 cents appears at 5. The same evidence
+fits a credit originally at 3 and close at 4. March could show 290 or
+300 and May could show zero or −10. Withhold both, including downloads
+and collection of earlier approvals. An invoice earning in January and
+billed in March can also change February’s opening without any February
+activity. A contiguous history with an uncontradicted late issue still
+puts the adjustment in May.
+
 An earlier move can leave a hole after an issue. A missing tail without
 a later action, a filled hole or a renumbered history can leave no visible
 gap. Equal timestamps do not resolve order. Reconcile even successful

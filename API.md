@@ -699,17 +699,21 @@ Even with an empty first packet, a unique credit issue before that close
 contradicts an invoice first issued after it.
 Service dates, invoice dates and audit timestamps cannot settle the order.
 
-For a later issue, Nectar checks for a missing positive sequence before
-the first close, including sequence 1. Every audit action occupies a slot.
-For this issue check, a gap before a required step is irrelevant
-if a unique record of that step falls after the last pre-close gap and
-before the issue. An invoice needs its approval. A credit requires its
-parent invoice and can also have an issued request linked to its own
-preparation. A later parent issue can itself be a copy. Nectar checks
-whether two distinct slots could hold the invoice after approval and then
+A gap between the close and the later issue also matters. Both events
+could have moved. For example, with a close at 3, a hole at 4 and an issue
+at 5, the issue could originally have occupied 3 and the close 4.
+Every audit action occupies a slot. Among the observed first close and
+the visible gaps from sequence 1 up to the next unique packet close,
+consider the latest slot for the close. This leaves the most room for
+an earlier issue. It tests a possibility without assigning a new order.
+A unique prerequisite after the last available issue slot and before
+the surviving issue rules out that placement. An invoice needs its approval.
+A credit requires its parent invoice and can also have an issued request
+linked to its own preparation. A later parent issue can itself be a copy.
+Nectar checks whether two slots could hold the approved invoice and then
 the credit before close. The slots may be consecutive. If just one slot
 remains after approval and before the surviving parent, it cannot hold
-both issues. If the packet is consistent and no gap could hold the issue,
+both issues. If the packet is consistent and no earlier placement fits,
 the later event places the adjustment in the open month.
 
 Missing, duplicate, conflicting or ambiguous evidence gives HTTP 409
