@@ -64,5 +64,9 @@ Home lists the steps that remain:
 5. Start a subscription.
 6. Prepare, approve and finalize a bill run ([Bill runs and invoices](/docs/bill-runs)).
 
+To sell to a new customer through a link instead, with an agent preparing the
+offer, follow
+[From a new installation to the first paying customer](/docs/agents-and-access#from-a-new-installation-to-the-first-paying-customer).
+
 Once they are done, Home shows **Your work**: draft bill runs to review,
 proposals waiting for a decision and overdue invoices.

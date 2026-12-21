@@ -63,7 +63,7 @@ export function openApiDocument(origin: string) {
     security: [{ credential: [] }, { session: [] }],
     components: {
       securitySchemes: { credential: { type: 'http', scheme: 'bearer', description: 'An application credential issued on Access.' }, session: { type: 'apiKey', in: 'cookie', name: 'session', description: 'A signed-in member\'s session; writes need this origin\'s Origin header.' } },
-      schemas: { Error: { type: 'object', properties: { error: { type: 'string' }, detail: {} }, required: ['error'] } },
+      schemas: { Error: { type: 'object', properties: { error: { type: 'string' }, detail: {}, next: { type: 'string', description: 'What the caller, or which person, can do about this refusal.' } }, required: ['error'] } },
     },
     paths,
   }

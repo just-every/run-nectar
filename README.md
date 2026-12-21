@@ -155,7 +155,10 @@ still reviews the terms and approves the subscription in Nectar.
 
 Pair Nectar through your Business using the installation owner. Connect the agent to
 `/mcp` at the installation origin with a Business-issued credential carrying
-`setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
+`setup:read`. Call `nectar.setup.status` to see which setup steps are complete, and
+what remains before the first paid invoice, who takes each step and where.
+[From a new installation to the first paying customer](docs/agents-and-access.md#from-a-new-installation-to-the-first-paying-customer)
+walks through it.
 Review the policy and audit trail at `/agents` in an owner session.
 
 [Delegate billing reads](docs/agents-and-access.md#delegate-billing-reads)

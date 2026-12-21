@@ -1,9 +1,13 @@
+import type { Bindings } from '../../auth.server'
 import { defineTool } from '../../modules/agent-door/index.ts'
+import { firstPayment } from '../first-payment'
 
-export const setupStatus = defineTool({
+const text = { type: 'string' }
+
+export const setupStatus = (env: Bindings) => defineTool({
   name: 'nectar.setup.status',
   title: 'Nectar setup status',
-  description: 'Read which native setup steps are complete.',
+  description: 'Read which setup steps are complete and what remains before the first paid invoice. next lists the remaining steps in order: who takes each one, where, and how. paymentLinkUrl is a link a buyer can open now. paymentProviderKey reports only whether a Stripe key is saved and its mode. firstPaymentRecorded means a payment is applied to an issued invoice.',
   scope: 'setup:read',
   readOnly: true,
   classes: ['standard'],
@@ -15,21 +19,16 @@ export const setupStatus = defineTool({
       ownerConfirmed: { type: 'boolean' },
       billingIdentityConfigured: { type: 'boolean' },
       taxPolicyReviewed: { type: 'boolean' },
+      paymentProviderKey: { enum: ['missing', 'test_mode', 'live_mode', 'unrecognized'] },
+      offerAwaitingApproval: { type: 'boolean' },
+      paymentLinkUrl: { anyOf: [text, { type: 'null' }] },
+      firstPaymentRecorded: { type: 'boolean' },
+      next: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['step', 'who', 'where', 'how'],
+        properties: { step: text, who: { enum: ['owner', 'approver', 'agent', 'buyer'] }, where: text, how: text } } },
     },
-    required: ['ownerConfirmed', 'billingIdentityConfigured', 'taxPolicyReviewed'],
+    required: ['ownerConfirmed', 'billingIdentityConfigured', 'taxPolicyReviewed', 'paymentProviderKey', 'offerAwaitingApproval', 'paymentLinkUrl', 'firstPaymentRecorded', 'next'],
     additionalProperties: false,
   },
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],
-  async run(_args, { db }) {
-    const state = await db.prepare(`SELECT
-      EXISTS(SELECT 1 FROM oa_first_run WHERE singleton=1) AS ownerConfirmed,
-      EXISTS(SELECT 1 FROM nc_business WHERE singleton=1) AS billingIdentityConfigured,
-      EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND tax_mode<>'undeclared' AND tax_reviewed_at IS NOT NULL) AS taxPolicyReviewed
-    `).first<Record<string, number>>()
-    return { result: {
-      ownerConfirmed: state?.ownerConfirmed === 1,
-      billingIdentityConfigured: state?.billingIdentityConfigured === 1,
-      taxPolicyReviewed: state?.taxPolicyReviewed === 1,
-    } }
-  },
+  run: async () => ({ result: await firstPayment(env) }),
 })

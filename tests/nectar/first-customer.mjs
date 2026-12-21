@@ -1,0 +1,236 @@
+// NEC-14 and PAY-006: an agent takes a new installation to its first paying
+// customer through the public doors. Only the Stripe network edge is faked.
+import assert from 'node:assert/strict'
+import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
+import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { pairedAgent } from './billing-summary.mjs'
+import { totp } from './mfa.mjs'
+import { paymentLinksEdge } from './payment-links.mjs'
+
+const localTime = '2026-10-26T10:00:00Z', instant = Date.parse(localTime), created = instant / 1000
+let edge
+
+/** Off-session charges and refunds beside the hosted checkout edge. */
+function firstCustomerEdge() {
+  const links = paymentLinksEdge(), intents = new Map(), charges = new Map(), refunds = new Map(), writes = []
+  let decline = false
+  const charge = id => charges.get(id) ?? [...links.sessions.values()].find(row => row.charge?.id === id)?.charge
+  const fetch = async request => {
+    const url = new URL(request.url), path = url.pathname.slice(3), post = request.method === 'POST', id = path.split('/').at(-1)
+    if (url.hostname !== 'api.stripe.com') return links.fetch(request)
+    if (post && path === '/payment_intents') {
+      const form = new URLSearchParams(await request.text()), n = intents.size + 1, amount = Number(form.get('amount'))
+      const metadata = Object.fromEntries([...form].filter(([name]) => name.startsWith('metadata[')).map(([name, value]) => [name.slice(9, -1), value]))
+      const intent = { object: 'payment_intent', id: `pi_direct_${n}`, created, livemode: false, currency: 'usd', customer: form.get('customer'), payment_method: form.get('payment_method'),
+        status: 'succeeded', amount, amount_received: amount, latest_charge: `ch_direct_${n}`, metadata }
+      intents.set(intent.id, intent); writes.push(['charge', amount])
+      if (decline) {
+        decline = false
+        Object.assign(intent, { status: 'requires_payment_method', payment_method: null, amount_received: 0, latest_charge: null,
+          last_payment_error: { code: 'card_declined', decline_code: 'insufficient_funds', payment_method: { id: form.get('payment_method') } } })
+        return Response.json({ error: { type: 'card_error', payment_intent: intent } }, { status: 402 })
+      }
+      charges.set(intent.latest_charge, { object: 'charge', id: intent.latest_charge, payment_intent: intent.id, customer: intent.customer, payment_method: intent.payment_method, livemode: false,
+        currency: 'usd', status: 'succeeded', paid: true, captured: true, amount, amount_captured: amount, amount_refunded: 0, refunded: false, disputed: false, created })
+      return Response.json(intent)
+    }
+    if (post && path === '/refunds') {
+      const form = new URLSearchParams(await request.text()), n = refunds.size + 1, amount = Number(form.get('amount')), paid = charge(form.get('charge'))
+      paid.amount_refunded += amount; writes.push(['refund', amount])
+      const refund = { object: 'refund', id: `re_${n}`, charge: paid.id, payment_intent: paid.payment_intent, amount, currency: 'usd', status: 'succeeded', created, balance_transaction: `txn_${n}`,
+        metadata: Object.fromEntries([...form].filter(([name]) => name.startsWith('metadata[')).map(([name, value]) => [name.slice(9, -1), value])) }
+      refunds.set(refund.balance_transaction, refund)
+      return Response.json(refund)
+    }
+    if (path === '/payment_intents/search') return Response.json({ object: 'search_result', has_more: false, data: [...intents.values()] })
+    if (path === '/payment_intents') return Response.json({ object: 'list', has_more: false, data: [...intents.values()] })
+    if (intents.has(id)) return Response.json(intents.get(id))
+    if (path === '/charges' && intents.has(url.searchParams.get('payment_intent')))
+      return Response.json({ object: 'list', has_more: false, data: [...charges.values()].filter(row => row.payment_intent === url.searchParams.get('payment_intent')) })
+    if (path.startsWith('/charges/')) return Response.json(charge(id))
+    if (refunds.has(id)) return Response.json({ object: 'balance_transaction', id, type: 'refund', amount: -refunds.get(id).amount, currency: 'usd', source: refunds.get(id).id, status: 'available' })
+    return links.fetch(request)
+  }
+  return { ...links, fetch, writes, declineNext: () => { decline = true } }
+}
+
+export const harnessOptions = () => {
+  edge = firstCustomerEdge()
+  return { stripeFetch: edge.fetch, stripeSecret: 'synthetic-nectar-1', localTime }
+}
+
+export async function firstCustomerFlow(h, owner) {
+  const own = (path, body, status) => h.api(path, owner, body, status)
+  await h.advanceClock(localTime)
+  const agent = await pairedAgent(h, owner), token = await accessToken(agent, { scope: agent.resourceScopes.join(' ') })
+  const tools = new Map((await agent.mcp('tools/list', {}, { token })).result.tools.map(tool => [tool.name, tool]))
+  const read = async (name, args = {}) => {
+    const response = await agent.tool(name, args, { token })
+    assert.equal(errorCode(response), null, name)
+    assert.deepEqual(schemaErrors(tools.get(name).outputSchema, response.result.structuredContent), [])
+    return response.result.structuredContent
+  }
+  const status = () => read('nectar.setup.status')
+  const steps = async () => (await status()).next.map(({ step, who }) => [step, who])
+
+  // The status names each remaining step, its owner and its door.
+  assert.deepEqual(await steps(), [['issue_prepare_credential', 'owner'], ['prepare_offer', 'agent']])
+  assert.doesNotMatch(JSON.stringify(await status()), /synthetic-nectar-1/, 'The status never shows the processor key')
+  await h.setBindings({ STRIPE_BILLING_SECRET: '' })
+  const missing = await status()
+  assert.equal(missing.paymentProviderKey, 'missing')
+  assert.match(missing.next.find(step => step.step === 'connect_stripe').how, /STRIPE_BILLING_SECRET.*sk_test_/)
+  await h.setBindings({ STRIPE_BILLING_SECRET: 'sk_live_synthetic' })
+  assert.deepEqual([(await status()).paymentProviderKey, (await steps())[0]], ['live_mode', ['connect_stripe', 'owner']])
+  await h.setBindings({ STRIPE_BILLING_SECRET: 'synthetic-nectar-1' })
+
+  const issued = await own('credential.issue', { name: 'First customer agent', scopes: ['prepare'] })
+  const bearer = { bearer: issued.key }, api = (path, body, code) => h.api(path, bearer, body, code)
+  assert.deepEqual(await steps(), [['prepare_offer', 'agent']])
+  // A refused write names the door that carries it.
+  for (const action of ['product.create', 'price.create', 'payment_link.create']) assert.match((await api(action, {}, 403)).next, /proposal\.create.*payment_link/)
+  assert.deepEqual((await api('proposal.create', { kind: 'offer', title: 'Pro', payload: {} }, 400)).detail.kinds.includes('amendment'), true)
+
+  const propose = (payload, code) => api('proposal.create', { kind: 'amendment', title: 'Offer', payload: { payment_link: true, ...payload } }, code)
+  const plan = { name: 'Pro signup', months: 1, auto_renew: true, notice_days: 7, uplift_percent: '0',
+    new_product: { code: 'pro', name: 'Pro', kind: 'flat', unit_amount: '49.00', taxable: false, features: ['reports'], billing_timing: 'advance' } }
+  for (const [payload, error] of [
+    [{ ...plan, new_product: { ...plan.new_product, taxable: undefined } }, 'missing_taxable'],
+    [{ ...plan, auto_renew: undefined }, 'missing_auto_renew'],
+    [{ ...plan, new_product: { ...plan.new_product, price: 'chosen-id' } }, 'unexpected_input'],
+    [{ ...plan, totalCents: 1 }, 'unexpected_input'],
+    [{ name: 'Nothing', months: 1, auto_renew: true, notice_days: 7, uplift_percent: '0' }, 'new_product_or_prices_required'],
+    [{ name: 'Mixed', kind: 'one_time', amount: '50', description: 'Seat', taxable: false, months: 1 }, 'unexpected_input'],
+    [{ name: 'Tiny', kind: 'one_time', amount: '0.10', description: 'Seat', taxable: false }, 'payment_link_one_time_terms_invalid'],
+  ]) assert.equal((await propose(payload, 400)).error, error)
+
+  const offer = await propose(plan)
+  assert.deepEqual([offer.impact.offer.terms.totalCents, offer.impact.offer.creates.product], [4900, 'pro'])
+  assert.equal(offer.impact.offer.terms.items[0].description, 'Pro · Monthly')
+  assert.deepEqual([(await api('catalog')).products, await own('payment-links')], [[], []], 'Preparation writes no product and no link')
+  assert.deepEqual(await status().then(value => [value.offerAwaitingApproval, value.next[0].where]), [true, `/app/proposals/${offer.id}`])
+
+  // Only the owner approves, with a fresh factor and an explicit sole approval.
+  const decide = (proposal, extra = {}, code) => own('proposal.decide', { proposal, decision: 'approved', ...extra }, code)
+  assert.equal((await api('proposal.decide', { proposal: offer.id, decision: 'approved' }, 403)).error, 'forbidden')
+  assert.match((await decide(offer.id, {}, 403)).next, /\/app\/security/)
+  const factor = await own('mfa.totp.start', {})
+  await own('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, instant) })
+  await h.setBindings({ STRIPE_BILLING_SECRET: '' })
+  const keyless = await decide(offer.id, { confirm_single: true }, 409)
+  assert.equal(keyless.error, 'stripe_secret_required'); assert.match(keyless.next, /STRIPE_BILLING_SECRET/)
+  await h.setBindings({ STRIPE_BILLING_SECRET: 'synthetic-nectar-1' })
+  edge.setLive(true)
+  assert.equal((await decide(offer.id, { confirm_single: true }, 409)).error, 'payment_link_test_mode_required')
+  edge.setLive(false)
+  assert.equal((await decide(offer.id, {}, 409)).error, 'single_confirmation_required')
+  assert.deepEqual((await api('catalog')).products, [], 'A refused approval leaves no product behind')
+  const page = await (await h.raw(`/app/proposals/${offer.id}`, { cookie: owner })).text()
+  assert.match(page, /name="confirm_single"/); assert.match(page, /\$49\.00/)
+  const approved = await decide(offer.id, { confirm_single: true })
+  assert.equal(approved.linkStatus, 'active')
+  assert.equal((await decide(offer.id, { confirm_single: true }, 409)).error, 'already_decided')
+  assert.equal((await propose(plan, 409)).error, 'code_in_use')
+  const prices = (await api('catalog')).prices
+  assert.deepEqual(prices.map(row => [row.id, row.version, row.unit_amount, row.billing_timing]), [[approved.price, 1, '49.00', 'advance']])
+
+  // The agent reads the link it can hand to a buyer.
+  const link = async id => (await api(`proposals/${id}`)).paymentLink
+  const open = await link(offer.id)
+  assert.deepEqual([open.status, open.url, open.uses], ['active', `${h.origin}/pay-links/${approved.link}`, 0])
+  assert.equal((await status()).paymentLinkUrl, open.url)
+  assert.deepEqual(await steps(), [['share_link', 'buyer']])
+
+  const visit = async (id, email) => {
+    const shown = await (await h.raw(`/pay-links/${id}`, { headers: { accept: 'application/json' } })).json()
+    const response = await h.raw(`/pay-links/${id}/start`, { body: { name: 'Buyer', billing_email: email, address: '10 Synthetic Lane', language: 'en',
+      offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: shown.terms.kind === 'subscription' } })
+    assert.equal(response.status, 201)
+    const { id: attempt } = await response.json(), cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    return { attempt, finish: async (code = 200) => {
+      const done = await h.raw(`/pay-links/attempts/${attempt}/finish`, { cookie, body: { confirm: true } })
+      assert.equal(done.status, code); return done.json()
+    } }
+  }
+  const joiner = await visit(approved.link, 'joiner@example.test')
+  edge.complete(joiner.attempt)
+  const joined = await joiner.finish()
+  const signup = (await link(offer.id)).signups[0]
+  assert.deepEqual([signup.customer, signup.subscription, signup.payment], [joined.customer, joined.subscription, null])
+  assert.deepEqual((await api(`entitlements/${joined.customer}`)).map(row => row.feature), ['reports'], 'The buyer holds the access that the plan grants')
+  assert.deepEqual([(await status()).firstPaymentRecorded, await steps()], [false, [['collect_first_invoice', 'approver']]], 'A join is not a payment')
+
+  // A declined card stays unpaid and visible; it is never charged again by itself.
+  const run = await own('billrun.prepare', { period: '2026-10' }), invoice = (await own(`runs/${run.id}`)).invoices[0].id
+  await own('invoice.approve', { invoice, acknowledge: true })
+  await own('invoice.finalise', { invoice, issue_date: '2026-10-26' })
+  const review = await own('collection.prepare', { invoice })
+  edge.declineNext()
+  assert.equal((await own('collection.confirm', review.instructions.confirm)).status, 'declined')
+  const owed = await read('nectar.customer.billing', { external_id: signup.externalId })
+  assert.deepEqual([owed.lastCharge, owed.subscriptions[0].plans], [null, ['Pro']])
+  assert.equal((await api(`invoices/${invoice}`)).balanceCents, 4900)
+  assert.deepEqual([edge.writes, (await status()).firstPaymentRecorded], [[['charge', 4900]], false])
+
+  // A one-time offer takes the first payment on the buyer's own page.
+  const workshop = await propose({ name: 'Workshop', kind: 'one_time', amount: '50.00', description: 'Workshop seat', taxable: false, max_uses: 1 })
+  const sale = await decide(workshop.id)
+  const buyer = await visit(sale.link, 'buyer@example.test')
+  const early = await buyer.finish(409)
+  assert.equal(early.error, 'payment_link_payment_pending', 'An unfinished or declined checkout records no payment')
+  assert.equal((await link(workshop.id)).signups[0].payment, null)
+  edge.complete(buyer.attempt)
+  const paid = await buyer.finish(), bought = await link(workshop.id)
+  assert.deepEqual([bought.status, bought.signups[0].payment], ['full', paid.payment])
+  assert.deepEqual([(await status()).firstPaymentRecorded, (await status()).next], [true, []])
+  const day = { from: '2026-10-26T00:00:00Z', to: '2026-10-27T00:00:00Z', asOf: '2026-10-27T00:00:00Z' }
+  assert.deepEqual((await read('nectar.customer.billing', { customer: paid.customer })).lastCharge, { date: '2026-10-26', amountCents: 5000, currency: 'USD', adjustments: [] })
+
+  // The agent prepares the refund; a person authorizes the money.
+  const line = (await api(`invoices/${paid.invoice}`)).lines[0]
+  const quote = await api('invoice.refund.preview', { invoice: paid.invoice, amount: '20.00', destination: 'original' })
+  assert.deepEqual([quote.amountCents, quote.executionAvailable, quote.effects.cashCents], [2000, true, -2000])
+  const refund = await api('proposal.create', { kind: 'amendment', title: 'Partial refund', payload: { invoice_refund: true, invoice: paid.invoice, amount: '20.00', destination: 'original',
+    reason: 'Shorter workshop', explanation: 'The workshop ran short.', subject: 'Your refund', body: 'We refunded USD 20.00.',
+    citations: [{ line_id: line.id, source: `/app/invoices/${paid.invoice}/lines/${line.id}`, quote: line.description }] } })
+  assert.match((await api('invoice.refund.prepare', { proposal: refund.id }, 403)).next, /proposal\.create/)
+  assert.equal((await decide(refund.id, {}, 409)).error, 'invoice_refund_needs_preparation')
+  assert.equal(edge.writes.filter(([kind]) => kind === 'refund').length, 0, 'Quoting and proposing move no money')
+  await own('invoice.refund.prepare', { proposal: refund.id })
+  const settled = await decide(refund.id)
+  assert.equal(settled.status, 'approved')
+  assert.deepEqual(edge.writes, [['charge', 4900], ['refund', 2000]])
+  assert.equal((await api('invoice.refund.preview', { invoice: paid.invoice, amount: '30.01', destination: 'original' }, 409)).error, 'exceeds_refundable_amount')
+
+  // The company's numbers agree with both events.
+  await h.advanceClock('2026-10-27T00:00:00Z')
+  const requests = await read('nectar.refund.status', { invoice: paid.invoice })
+  assert.match(JSON.stringify(requests), /completed/)
+  assert.deepEqual((await read('nectar.customer.billing', { customer: paid.customer })).lastCharge.adjustments, [{ kind: 'refund', date: '2026-10-26', amountCents: 2000 }])
+  const cash = await read('nectar.billing.summary', { metric: 'confirmed_collections', ...day })
+  assert.equal(cash.coverage, 'complete', JSON.stringify(cash))
+  assert.match(JSON.stringify(cash), /"grossCents":5000/); assert.match(JSON.stringify(cash), /"netCents":3000/)
+  const starts = await read('nectar.billing.summary', { metric: 'paid_starts', ...day })
+  assert.equal(starts.coverage, 'complete', JSON.stringify(starts))
+
+  // Company controls still hold: a second approver, changed records, withdrawal.
+  await own('access.give', { email: 'finance@example.test', name: 'Finance', role: 'finance' })
+  const finance = await h.signIn('finance@example.test', { requested: true })
+  const second = totp(factor.secret, Date.parse('2026-10-27T00:00:00Z'))
+  await own('mfa.verify', { code: second })
+  const team = await propose({ ...plan, name: 'Team', new_product: undefined, prices: [{ price: approved.price }] })
+  assert.equal((await h.api('proposal.decide', finance, { proposal: team.id, decision: 'approved' }, 403)).error, 'owner_required')
+  const waiting = await decide(team.id, { confirm_single: true })
+  assert.equal(waiting.linkStatus, 'pending_second_approval')
+  assert.equal((await link(team.id)).status, 'pending_second_approval')
+  assert.equal((await h.raw(`/pay-links/${waiting.link}`, { headers: { accept: 'application/json' } })).status, 404)
+  const stale = await propose({ ...plan, name: 'Stale', new_product: undefined, prices: [{ price: approved.price }] })
+  await own('price.retire', { price: approved.price })
+  assert.equal((await decide(stale.id, {}, 409)).error, 'proposal_stale')
+  assert.equal((await link(offer.id)).status, 'terms_changed', 'A link that buyers cannot use is not reported as open')
+  await own('credential.revoke', { key: issued.id ?? (await own('credentials')).find(row => row.name === 'First customer agent').id })
+  assert.equal((await propose(plan, 401)).error, 'invalid_credential')
+  assert.equal(edge.writes.length, 2)
+  console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
+}

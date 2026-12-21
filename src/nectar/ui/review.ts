@@ -1,5 +1,7 @@
 import { creditCorrectionBody, refundCorrectionBody, correctionImpactRows, draftCorrectionMessages } from './credit-correction'
 import { contractSetupBody } from './contract-setup'
+import { offerBody } from './offer'
+import { otherLinkApprover } from '../payment-links-approval'
 import { pricingSimulationBody } from './pricing-simulation'
 // Proposals (agent-prepared work awaiting a person), the Stripe move-in kit
 // (preview, apply, undo, shadow comparison and cutover) and exports.
@@ -8,7 +10,7 @@ import { requireCapability, canRead, can, type Actor } from '../actor'
 import { rampCatchUpCases } from '../assurance'
 import { runs } from '../billruns'
 import { business } from '../business'
-import type { Row } from '../core'
+import { one, type Row } from '../core'
 import { formatDate, formatPeriod } from '../dates'
 import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, shadowSubscriptions, type Preview } from '../movein/import'
@@ -21,8 +23,8 @@ import { area, cents, check, details, field, fileField, form, h, hidden, page, t
 import { personName } from './shell'
 
 const KIND_LABELS: Record<string, string> = { amendment: 'Contract terms', price_change: 'Price change', usage_correction: 'Usage correction', collection: 'Collections reminder' }
-const proposalKind = (kind: string, payload: { invoice_refund?: unknown; invoice_credit?: unknown; ramp_catchup?: unknown }) =>
-  payload.ramp_catchup ? 'Missed-ramp catch-up' : payload.invoice_refund ? 'Invoice refund correction' : payload.invoice_credit ? 'Invoice credit correction' : KIND_LABELS[kind]
+const proposalKind = (kind: string, payload: { invoice_refund?: unknown; invoice_credit?: unknown; ramp_catchup?: unknown; payment_link?: unknown }) =>
+  payload.ramp_catchup ? 'Missed-ramp catch-up' : payload.invoice_refund ? 'Invoice refund correction' : payload.invoice_credit ? 'Invoice credit correction' : payload.payment_link ? 'New offer and payment link' : KIND_LABELS[kind]
 
 export async function proposalsPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await proposals(env, actor)
@@ -54,7 +56,7 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
   const zone = (await business(env))!.timezone
   const decider = p.status === 'pending' && actor.kind === 'member' && can(actor, 'approve')
   const evidence = p.evidence as any, impact = p.impact as any, payload = p.payload as any
-  const body = payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `$${payload.value} one-time credit` : `contract price $${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
+  const body = payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.payment_link ? offerBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `$${payload.value} one-time credit` : `contract price $${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
       <h3>Quoted clauses</h3><ul class="quotes">${(evidence.clauses ?? []).map((c: any) => h`<li><blockquote>${c.quote}</blockquote>${c.reference ? h`<span class="sub">${c.reference}</span>` : ''}</li>`)}</ul>
       ${evidence.ambiguities?.length ? h`<h3>Flagged ambiguities</h3><ul class="flags">${evidence.ambiguities.map((a: string) => h`<li>${a}</li>`)}</ul>` : ''}
       <h3>Effect on invoices (computed by Nectar)</h3>${correctionImpactRows(impact)}`
@@ -67,8 +69,10 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
     : h`<p>Overdue: ${cents(impact.balanceCents)} across ${impact.overdue.length} invoice(s).</p>
       <h3>Payment cause review</h3>${(impact.diagnoses ?? []).map(collectionCause)}
       <h3>${payload.invoice ? 'Purchase order request for review' : 'Exact reminder for review'}</h3><p>To: ${payload.recipient}</p><p><strong>${payload.subject}</strong></p><pre class="message">${payload.body}</pre><p>Approval creates a downloadable reminder for a person to send. No customer message or payment is sent automatically.</p>${p.status === 'approved' && p.result?.notice ? p.stale ? h`<p>The approved request is unavailable because its source records changed.</p>` : h`<p><a class="download" href="/app/notices/${p.result.notice}.txt">Download approved reminder</a></p>` : ''}`
+  const offerPending = !!payload.payment_link && p.status === 'pending'
+  const secondLinkApprover = offerPending && impact.offer.terms.kind === 'subscription' ? !!await one(env, otherLinkApprover, actor.id) : null
   const decide = !decider ? '' : (p.stale || payload.setup && impact.unresolvedAmbiguities?.length) ? h`<p class="flash error" role="alert">${p.stale?'The records changed after this was prepared. Reject it and ask for a new proposal.':'Resolve the setup ambiguities in a new proposal before approval.'}</p>${form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'rejected')}`, 'Reject', { secondary: true })}`
-    : h`${p.needsRefundPreparation ? h`<p>A person must prepare this exact refund and customer explanation before approval.</p>${form('invoice.refund.prepare',`/app/proposals/${p.id}`,h`${hidden('proposal',p.id)}`,'Prepare governed refund request')}` : p.needsCreditPreparation ? h`<p>A human must prepare this exact above-limit credit before a different approver decides it.</p>${form('proposal.credit.prepare',`/app/proposals/${p.id}`,h`${hidden('proposal',p.id)}`,'Prepare governed credit request')}` : p.needsPreparation ? h`<p class="hint">This older price proposal has no saved preparer identity. Reject it and prepare a new proposal.</p>` : p.needsOtherApprover ? h`<p class="hint">Another approver must approve this ${payload.invoice_refund?'refund':payload.invoice_credit?'credit':payload.setup?'setup':'price change'}. You prepared it.</p>` : form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'approved')}${p.kind === 'collection' ? h`${hidden('recipient', payload.recipient)}${hidden('subject', payload.subject)}${hidden('body', payload.body)}` : ''}${field('Note (optional)', 'note', { required: false })}`, payload.ramp_catchup === true ? 'Approve catch-up and queue email' : p.kind === 'collection' ? 'Approve recipient and wording' : 'Approve', { primary: true })}
+    : h`${p.needsRefundPreparation ? h`<p>A person must prepare this exact refund and customer explanation before approval.</p>${form('invoice.refund.prepare',`/app/proposals/${p.id}`,h`${hidden('proposal',p.id)}`,'Prepare governed refund request')}` : p.needsCreditPreparation ? h`<p>A human must prepare this exact above-limit credit before a different approver decides it.</p>${form('proposal.credit.prepare',`/app/proposals/${p.id}`,h`${hidden('proposal',p.id)}`,'Prepare governed credit request')}` : p.needsPreparation ? h`<p class="hint">This older price proposal has no saved preparer identity. Reject it and prepare a new proposal.</p>` : offerPending && actor.role !== 'owner' ? h`<p class="hint">The owner approves a new offer.</p>` : p.needsOtherApprover ? h`<p class="hint">Another approver must approve this ${payload.invoice_refund?'refund':payload.invoice_credit?'credit':payload.setup?'setup':'price change'}. You prepared it.</p>` : form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'approved')}${p.kind === 'collection' ? h`${hidden('recipient', payload.recipient)}${hidden('subject', payload.subject)}${hidden('body', payload.body)}` : ''}${offerPending ? h`<p class="hint">Approval needs a second factor <a href="/app/security?returnTo=/app/proposals/${p.id}">confirmed within 15 minutes</a> and charges nobody.</p>${secondLinkApprover ? h`<p class="hint">Another owner or finance approver then approves the link on Payment links, and the owner activates it.</p>` : secondLinkApprover === false ? check('I am the only owner or finance approver, and I approve these exact terms.', 'confirm_single') : ''}` : ''}${field('Note (optional)', 'note', { required: false })}`, payload.ramp_catchup === true ? 'Approve catch-up and queue email' : p.kind === 'collection' ? 'Approve recipient and wording' : 'Approve', { primary: true })}
        ${form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'rejected')}${field('Why not (optional)', 'note', { required: false })}`, 'Reject', { secondary: true })}`
   return page(p.title, actor, h`<p class="crumbs"><a href="/app/proposals">Proposals</a></p><div class="title-row"><h1>${p.title}</h1>${tag(p.status === 'pending' ? (p.stale ? 'Stale' : 'Pending') : p.status === 'approved' ? 'Approved' : 'Rejected')}</div>
     <p class="sub">${proposalKind(p.kind,payload)} · prepared by ${who(actor, p.created_by)} · ${when(p.created_at, zone)}${p.decided_by ? h` · decided by ${who(actor, p.decided_by)}` : ''}</p>

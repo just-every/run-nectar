@@ -13,6 +13,12 @@ export async function previewInvoiceRefund(env: Bindings, actor: Actor, input: I
   return invoiceRefundQuote(env, input)
 }
 
+/** The saved evidence of the one card capture behind a payment: a native
+ * collection, or a one-time payment link the buyer completed. Both save the
+ * same proof, and a refund re-reads the charge before it moves money. */
+export const cardCapture = (env: Bindings, payment: string, invoice: string) => one(env, `SELECT id,proof_json FROM nc_native_collections WHERE payment_id=? AND invoice_id=? AND status='collected'
+  UNION ALL SELECT id,proof_json FROM nc_payment_link_attempts WHERE payment_id=? AND invoice_id=? AND status='complete'`, payment, invoice, payment, invoice)
+
 /** Internal calculation; public callers enforce record authority first. */
 export async function invoiceRefundQuote(env: Bindings, input: Input) {
   const invoice = await one(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=? AND c.erased_at IS NULL`, input.text('invoice', { max: 100 }))
@@ -23,7 +29,7 @@ export async function invoiceRefundQuote(env: Bindings, input: Input) {
   insist(destination === 'original' || destination === 'balance', 'invalid_refund_destination')
   const allocations = await all(env, 'SELECT a.id,a.payment_id,a.amount_cents,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? ORDER BY a.id', invoice.id)
   insist(allocations.length === 1 && allocations[0].method === 'card_external' && allocations[0].amount_cents === invoice.total_cents, 'original_card_capture_required', 409)
-  const receipt = await one(env, "SELECT id,proof_json FROM nc_native_collections WHERE payment_id=? AND invoice_id=? AND status='collected'", allocations[0].payment_id, invoice.id)
+  const receipt = await cardCapture(env, allocations[0].payment_id, invoice.id)
   const proof = parseJson<Row>(receipt?.proof_json, {})
   insist(proof.proof === 'succeeded-payment-intent-and-captured-charge' && proof.amountCents === invoice.total_cents && proof.currency === 'usd' && proof.livemode === false, 'verified_test_card_capture_required', 409)
   const credits = await all(env, 'SELECT id,amount_cents,subtotal_cents,tax_cents,issued_at FROM nc_credit_notes WHERE invoice_id=? ORDER BY issued_at,id', invoice.id)
