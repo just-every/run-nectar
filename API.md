@@ -684,11 +684,21 @@ A packet owns its recorded contributions even if it is a later adjustment.
 For an unclaimed native issue snapshot in a skipped month, Nectar compares
 the unique invoice issue (or prepaid top-up purchase issue) or credit issue
 with the first packet's own `revenue.close` in audit sequence order.
-An earlier issue stays in its original months. A later issue goes to the
-open month. Service dates, invoice dates and matching timestamps cannot
-settle this question.
+An earlier issue stays in its original months. A single later event can
+also be a surviving copy. Nectar checks for conflicting first-packet keys,
+including a credit that required the invoice to exist when Finance closed.
+Service dates, invoice dates and audit timestamps cannot settle the order.
 
-Missing or duplicate evidence gives HTTP 409
+For a later issue, Nectar checks for a missing positive sequence before
+the first close, including sequence 1. Every audit action occupies a slot.
+A gap after the close is irrelevant. So is a gap before a required step
+if a unique record of that step falls after the last pre-close gap and
+before the issue. An invoice needs its approval. A credit requires its
+parent invoice and can also have an issued request linked to its own
+preparation. If the packet is consistent and no gap could hold the issue,
+the later event places the adjustment in the open month.
+
+Missing, duplicate, conflicting or ambiguous evidence gives HTTP 409
 `revenue_close_evidence_unavailable` for a range containing either possible
 placement or depending on an uncertain opening. This covers revenue and
 journal reports and CSVs. Source drill-down and native close preparation
@@ -702,10 +712,12 @@ disagrees with a frozen consolidated balance.
 Use the [Finance recovery steps](docs/agents-and-access.md#when-a-monthly-revenue-read-fails).
 Compare the exact action and subject IDs, packet and key hashes, source
 amounts and ledger posting references with a verified archive. Keep the
-originals intact. A unique surviving event cannot prove an archive is
-complete or detect a silently replaced sequence. This check does not
-reconstruct missing sources, date independent prepaid consumption, or
-certify imported history or external settlement.
+originals intact. A genuine late direct credit and a copy of an earlier
+credit can leave the same records when a slot is missing after the parent
+issue. Both are withheld. A fully renumbered history or a filled gap with
+no independent contradiction can pass this check. It cannot reconstruct
+missing sources, date independent prepaid consumption, certify imported
+history or prove external settlement.
 
 ### Collecting a retained open Stripe invoice
 

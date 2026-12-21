@@ -56,6 +56,56 @@ function unaffected(rows: SavedContribution[], open: string, range?: Range) {
   return opening === 0n
 }
 
+// A surviving issue after the close could be a copy if an earlier slot
+// is empty. Find the last such slot (including a missing 1), counting ALL
+// audit actions. A prerequisite after that slot rules out every earlier gap.
+// Keep SQLite integers exact across D1, including sequences above 2^53.
+async function issueSequences(env: Bindings, packet: string, subjects: Set<string>) {
+  const evidence = await all<{ event: string; seq: string }>(env, `WITH boundary AS (
+    SELECT MIN(seq) AS seq FROM nc_audit WHERE action='revenue.close' AND subject=? HAVING COUNT(*)=1
+  ), last_gap AS (
+    SELECT a.seq - 1 AS seq FROM nc_audit a
+    WHERE a.seq BETWEEN 2 AND (SELECT seq FROM boundary)
+      AND NOT EXISTS (SELECT 1 FROM nc_audit previous WHERE previous.seq=a.seq-1)
+    ORDER BY a.seq DESC LIMIT 1
+  ), events AS (
+    SELECT 'close' AS event,seq FROM boundary
+    UNION ALL SELECT 'gap',seq FROM last_gap
+    UNION ALL SELECT CASE a.action
+      WHEN 'invoice.approve' THEN 'approval:' || a.subject
+      WHEN 'credit.prepare' THEN 'request:' || r.credit_id
+      WHEN 'credit.issue' THEN 'credit:' || a.subject
+      ELSE 'invoice:' || a.subject END, a.seq
+    FROM nc_audit a LEFT JOIN nc_credit_requests r
+      ON a.action='credit.prepare' AND r.id=a.subject AND r.status='issued'
+    WHERE a.action IN ('invoice.approve','invoice.issue','prepaid.topup.purchase.issue','credit.prepare','credit.issue')
+      AND COALESCE(r.credit_id,a.subject) IN (SELECT value FROM json_each(?))
+  ) SELECT event,CAST(MIN(seq) AS TEXT) AS seq FROM events GROUP BY event HAVING COUNT(*)=1`,
+    packet, JSON.stringify([...subjects]))
+  return new Map(evidence.map(row => [row.event, BigInt(row.seq)]))
+}
+
+function placement(sequences: Map<string, bigint>, key: string, row: SavedContribution, knownAtClose: Set<string>) {
+  const close = sequences.get('close'), issue = sequences.get(key)
+  if (close === undefined || issue === undefined) return 'unknown'
+  if (issue < close) return 'original'
+  // A first-packet credit requires an already issued parent invoice.
+  if (knownAtClose.has(key)) return 'unknown'
+  const gap = sequences.get('gap')
+  if (gap === undefined) return 'late'
+
+  // An invoice must follow its approval. A credit must follow its invoice
+  // and, for a governed request, its own preparation. Only a unique event
+  // strictly between the last gap and the issue proves the gap irrelevant.
+  const prerequisites = ['approval:' + row.invoiceId]
+  if (row.creditId) prerequisites.push('invoice:' + row.invoiceId, 'request:' + row.creditId)
+  for (const prerequisite of prerequisites) {
+    const seq = sequences.get(prerequisite)
+    if (seq !== undefined && gap < seq && seq < issue) return 'late'
+  }
+  return 'unknown'
+}
+
 /** Older installations could start after recorded history. Only the issue
  * transaction proves when a native snapshot existed. Dates can be backdated,
  * credits have their own issue, and prepaid earnings arrive independently. */
@@ -65,32 +115,29 @@ async function beforeFirstClose(env: Bindings, rows: SavedContribution[], closed
   if (!first) return earlier
   const [period, packet] = first
   const groups = new Map<string, SavedContribution[]>()
-  const subjects = new Set<string>()
+  const subjects = new Set<string>(), knownAtClose = new Set<string>()
   for (const row of rows) {
-    if (row.period >= period || row.custody !== 'issue-snapshot' || row.recognitionKind || closed.owner.has(contributionKey(row))) continue
-    const subject = row.creditId ?? row.invoiceId
-    subjects.add(subject)
-    const key = row.creditId ? 'credit:' + subject : 'invoice:' + subject
+    if (row.custody !== 'issue-snapshot') continue
+    const owner = closed.owner.get(contributionKey(row))
+    const key = row.creditId ? 'credit:' + row.creditId : 'invoice:' + row.invoiceId
+    if (owner === period) {
+      knownAtClose.add(key)
+      knownAtClose.add('invoice:' + row.invoiceId)
+    }
+    if (row.period >= period || row.recognitionKind || owner) continue
+    subjects.add(row.invoiceId)
+    if (row.creditId) subjects.add(row.creditId)
     const group = groups.get(key) ?? []
     group.push(row)
     groups.set(key, group)
   }
   if (!groups.size) return earlier
 
-  // Compare sequences in SQLite. Count on both sides of the boundary so
-  // a duplicate after the packet cannot make an earlier event look unique.
-  const events = await all<{ event: string; prior: number | null }>(env, `SELECT
-    CASE action WHEN 'credit.issue' THEN 'credit:' ELSE 'invoice:' END || subject AS event,
-    MIN(seq) < (SELECT MIN(seq) FROM nc_audit
-      WHERE action='revenue.close' AND subject=? HAVING COUNT(*)=1) AS prior
-    FROM nc_audit WHERE action IN ('invoice.issue','prepaid.topup.purchase.issue','credit.issue')
-      AND subject IN (SELECT value FROM json_each(?))
-    GROUP BY event HAVING COUNT(*)=1`, packet.id, JSON.stringify([...subjects]))
-  const prior = new Map(events.map(row => [row.event, row.prior]))
+  const sequences = await issueSequences(env, packet.id, subjects)
   for (const [key, group] of groups) {
-    const placement = prior.get(key)
-    if (placement === 0) continue // Proven late.
-    if (placement !== 1) {
+    const order = placement(sequences, key, group[0], knownAtClose)
+    if (order === 'late') continue
+    if (order === 'unknown') {
       // Only retain the original rows for a projection that cannot expose
       // their dates or distinguish the two possible opening balances.
       insist(unaffected(group, closed.open!, range), 'revenue_close_evidence_unavailable', 409)
