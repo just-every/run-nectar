@@ -254,8 +254,7 @@ ID and check the packet period against the close and its audit entry.
 Compare the recomputed packet hash with both the saved hash and the
 close audit’s `packetHash`.
 
-- **Version 2** bounds the size of the witness by storing two row counts
-  and a digest. In ascending SQLite `rowid` order, take the first
+- **Versions 2 and 3** record two row counts and an issue digest. In ascending SQLite `rowid` order, take the first
   `schedules` rows of `nc_revenue_schedules` and the first `credits` rows
   of `nc_revenue_credits`. Count every row, including multiple schedules
   for one invoice. Form a sorted list of distinct `invoice:ID` and
@@ -263,8 +262,29 @@ close audit’s `packetHash`.
   lowercase SHA-256 hex digest of the list’s canonical JSON must equal
   `issuesHash`. A restore that moves later rows across either boundary
   can invalidate this check.
+- **Version 3** also records `factsHash`. Check the latest counted book
+  as well as the first boundary. Match signed cents, dates, customer
+  and issuer IDs, and the links from invoices and lines to schedules
+  and recognition entries, and from credit notes to credit snapshots
+  and their invoices. The digest covers the counted rows as a group.
+  A mismatch on the same IDs can withhold the whole live report, even
+  for a single customer. You can still inspect the saved packet.
+  For example, editing a counted March credit from −10 to −20 cents
+  in both records must withhold March, even under the original approval.
+  Version 2 checks membership alone and can return 280 instead of 290.
 - **Version 1** lists the sorted IDs directly in `issues`. Compare that
   list with the archived snapshots at close. Preserve the original packet.
+
+Only the evidence added per close has bounded size. Reading it still
+requires the counted records. Versions 1 and 2 cannot check amounts or
+parent links. Preserve older packets as written.
+
+**Keep the Finance hold.** Independently reconcile the complete action
+history through a known final boundary, including approvals, issue order,
+customer and issuer custody, signed amounts, journals and ledger references.
+The uncounted tail remains unresolved. A late credit after the latest
+close can change or disappear without changing that close’s digest.
+Successful reads cannot certify a restore, settlement or the entire book.
 
 The set identifies native snapshots present at close. It does not assign amounts
 to a packet or resolve gaps in audit order. If only one of `issueWitness`

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { heldPolicy } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { fixture, gap, retained, retainedRows, withheld } from './first-close-gaps.mjs'
+import { factsHash } from './close-facts.mjs'
 import { original } from './first-close.mjs'
 export { businessTimezone, harnessOptions } from './first-close.mjs'
 
@@ -11,11 +12,13 @@ const base = process.env.NECTAR_BASE_SERVER
 const refused = { error: 'revenue_close_evidence_unavailable' }
 
 const hash = text => createHash('sha256').update(text).digest('hex')
-function witness(closeId, issues, version = 2) {
+async function witness(h, closeId, issues, version = 3) {
   if (version === 1) return { version, closeId, issues: issues.sort() }
   const credits = issues.filter(key => key.startsWith('credit:')).length
   // One schedule per invoice in this fixture.
-  return { version: 2, closeId, schedules: issues.length - credits, credits, issuesHash: hash(JSON.stringify(issues.sort())) }
+  const schedules = issues.length - credits
+  return { version, closeId, schedules, credits, issuesHash: hash(JSON.stringify(issues.sort())),
+    factsHash: await factsHash(h.database, schedules, credits) }
 }
 
 async function moveClose(h, position) {
@@ -59,13 +62,13 @@ async function figures(h, finance, amounts) {
   return report
 }
 
-async function reordered(h, position, { api, finance, reader, approved, prior, affected }, version = 2) {
+async function reordered(h, position, { api, finance, reader, approved, prior, affected }, version = 3) {
   assert.ok(base)
   const packet = await api('period-closes')
   const [{ id, packetHash, packet: { issueWitness, contributions } }] = packet.closes
   const [audit] = await retainedRows(h)
   assert.equal(contributions, 0)
-  assert.deepEqual(issueWitness, witness(id, [
+  assert.deepEqual(issueWitness, await witness(h, id, [
     'invoice:' + audit[0].subject, 'invoice:' + audit[1].subject, 'credit:' + audit[2].subject,
   ], version))
   assert.equal(JSON.parse(audit[3].detail).packetHash, packetHash)
@@ -109,7 +112,7 @@ export async function listLateFlow(h, owner) {
   await lateCreditFlow(h, owner, 1)
 }
 
-export async function lateCreditFlow(h, owner, version = 2) {
+export async function lateCreditFlow(h, owner, version = 3) {
   // The exact same four actions as the swap, but issue the credit only
   // after the real close. The clock and credit reason are identical.
   const { api, finance, ledger, reader } = await retained(h, owner, apr, undefined, lateMonths, undefined, true)
@@ -117,7 +120,7 @@ export async function lateCreditFlow(h, owner, version = 2) {
   const packet = (await api('period-closes')).closes[0]
   const credit = 'credit:' + audit[3].subject
   const invoices = audit.slice(0, 2).map(e => 'invoice:' + e.subject)
-  assert.deepEqual(packet.packet.issueWitness, witness(packet.id, invoices, version))
+  assert.deepEqual(packet.packet.issueWitness, await witness(h, packet.id, invoices, version))
   await reader.agent.adopt(heldPolicy())
   const approved = await reader.approve(may)
   assert.equal((await reader.read(may, approved)).recognizedCents, -10)
@@ -155,7 +158,7 @@ export async function lateCreditFlow(h, owner, version = 2) {
   assert.equal(closes.length, 2)
   assert.deepEqual(closes[0], packet)
   assert.equal(closes[1].packet.rollforward.recognizedCents, -10)
-  assert.deepEqual(closes[1].packet.issueWitness, witness(closes[1].id, [credit, ...invoices]))
+  assert.deepEqual(closes[1].packet.issueWitness, await witness(h, closes[1].id, [credit, ...invoices]))
   const [after] = await retainedRows(h)
   const events = after.filter(e => e.action === 'revenue.close' && e.subject === closes[1].id)
   assert.equal(events.length, 1)
@@ -164,6 +167,25 @@ export async function lateCreditFlow(h, owner, version = 2) {
   assert.equal(ledger.calls.slice(calls).filter(c => c.method === 'POST').length, 1)
   assert.equal((await reader.read(may, approved)).closed, true)
   await figures(h, finance, lateAmounts)
+
+  // Only the second close counted this credit. An original approval
+  // must not quote a changed issue, even with both amounts in agreement.
+  const edit = async cents => {
+    const db = h.database
+    await fixture(db, ['nc_credit_notes_immutable', 'nc_partial_fence_nc_credit_notes_update', 'nc_revenue_credit_immutable'], [
+      db.prepare('UPDATE nc_credit_notes SET amount_cents=? WHERE id=?').bind(cents, audit[3].subject),
+      db.prepare('UPDATE nc_revenue_credits SET amount_cents=? WHERE credit_id=?').bind(-cents, audit[3].subject),
+    ])
+  }
+  const beforeEdit = await retainedRows(h)
+  await edit(20)
+  const edited = await retainedRows(h)
+  await withheld(reader, may, approved)
+  assert.deepEqual(await api('revenue?period=' + may, undefined, 409), refused)
+  assert.deepEqual(await retainedRows(h), edited)
+  await edit(10)
+  assert.deepEqual(await retainedRows(h), beforeEdit)
+  assert.equal((await reader.read(may, approved)).recognizedCents, -10)
 }
 
 async function legacy(h, owner, genuine) {

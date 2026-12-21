@@ -684,8 +684,9 @@ A packet owns its recorded contributions even if it is a later adjustment.
 For an unclaimed native issue snapshot in a skipped month, Nectar compares
 the unique invoice issue (or prepaid top-up purchase issue) or credit issue
 with the first packet's own `revenue.close` in audit sequence order.
-New packets record `issueWitness` version 2 with `closeId`, row counts
-`schedules` and `credits`, and `issuesHash`. The hash is SHA-256 in
+New packets record `issueWitness` version 3 with `closeId`, row counts
+`schedules` and `credits`, `issuesHash` and `factsHash`. As in version 2,
+`issuesHash` is SHA-256 in
 lowercase hex over canonical JSON of the sorted distinct `invoice:ID`
 and `credit:ID` strings from native snapshots present at close, even
 in a zero-key month. Each invoice may have several schedule rows.
@@ -694,7 +695,28 @@ Read the first recorded number of rows from each append-only table
 rowid). Require both counts and the digest to match before using that
 set. Reordering across the boundary on restore can prevent verification.
 Version 1 packets retain the explicit sorted set in `issues`. Neither
-format requires rewriting older packets.
+older version binds amounts or parent links. Never rewrite old packets.
+
+Version 3 also checks the latest cumulative counted set on live revenue
+reads, including on-time closes. For the exact tuple order see
+`src/nectar/period-close-facts.ts`. Use SQLite `json_array` for each
+invoice, schedule with line, linked entry and credit with note. Include
+each parent invoice once. Keep signed cents and dates, opaque links to
+customers and billing entities, and the presence of a credit custody or
+entry recognition override. Exclude labels, free text, settlement and
+subsequent prepaid consumption. Sort the tuple strings in SQLite binary
+order, retaining duplicates. The lowercase SHA-256 hex of canonical JSON
+of that **array of strings** must equal `factsHash`. Only the additional
+witness size is bounded. Reads scale with the counted history.
+
+When IDs match but facts disagree, the digest cannot identify which
+rows changed. Live projections, including filtered reads and tie-out,
+fail with HTTP 409 `revenue_close_evidence_unavailable`. The monthly tool
+withholds figures with `book_read_unavailable` even on an approved request.
+The original close packet remains inspectable. The tail after the last
+count is unresolved. Keep Finance on hold pending independent history
+through that tail, custody and ledger reconciliation. A successful check
+cannot establish restore completeness or verify the entire book.
 
 The close audit detail carries the same `packetHash` as the close.
 The packet, audit and posting reservations commit together. Presence in

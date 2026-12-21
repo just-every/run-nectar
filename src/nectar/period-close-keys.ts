@@ -1,10 +1,12 @@
 // REV-002: which month each revenue contribution belongs to once months are
 // closed. Each packet owns its exact contribution keys. Later activity posts
 // in the earliest open month. A date alone cannot prove packet ownership.
+import { issueFacts } from './period-close-facts'
 import type { Bindings } from '../auth.server'
 import { all, fingerprint, insist, one, parseJson, type Row } from './core'
 
 export interface ClosedPeriods {
+  latestFacts?: { id: string; period: string }
   through: string | null
   open: string | null
   /** Only these months have a packet, including closes with no contribution keys. */
@@ -22,16 +24,19 @@ export const contributionKey = (row: KeyedContribution) => `${row.invoiceId}|${r
 export async function closedPeriods(env: Bindings): Promise<ClosedPeriods> {
   const packets: ClosedPeriods['packets'] = new Map()
   const owner = new Map<string, string>()
+  let latestFacts: ClosedPeriods['latestFacts']
   let through: string | null = null
   for (const row of await all(env, `SELECT id,period,keys_json,
+    json_extract(packet_json,'$.issueWitness.version') AS version,
     json_extract(packet_json,'$.rollforward.openingCents') AS openingCents,
     json_extract(packet_json,'$.rollforward.closingCents') AS closingCents
     FROM nc_period_closes ORDER BY period`)) {
+    if (row.version === 3) latestFacts = { id: row.id, period: row.period }
     packets.set(row.period, { id: row.id, openingCents: row.openingCents, closingCents: row.closingCents })
     for (const key of parseJson<string[]>(row.keys_json, [])) owner.set(key, row.period)
     through = row.period
   }
-  return { through, open: through ? nextMonth(through) : null, packets, owner }
+  return { latestFacts, through, open: through ? nextMonth(through) : null, packets, owner }
 }
 
 type SavedContribution = KeyedContribution & { custody: string; recognitionKind?: string }
@@ -123,7 +128,8 @@ async function snapshotIssues(env: Bindings, schedules = -1, credits = -1) {
 
 export async function issueWitness(env: Bindings, closeId: string) {
   const { issues, schedules, credits } = await snapshotIssues(env)
-  return { version: 2, closeId, schedules, credits, issuesHash: await fingerprint(issues) }
+  return { version: 3, closeId, schedules, credits, issuesHash: await fingerprint(issues),
+    factsHash: await issueFacts(env, schedules, credits) }
 }
 
 // Undefined means a legacy packet. Either surviving marker requires both
@@ -145,10 +151,16 @@ async function originalIssues(env: Bindings, id: string, period: string) {
     return new Set<string>(witness.issues)
   }
   const { schedules, credits, issuesHash } = witness
-  if (witness.version !== 2 || !Number.isSafeInteger(schedules) || schedules < 0 ||
+  if ((witness.version !== 2 && witness.version !== 3) || !Number.isSafeInteger(schedules) || schedules < 0 ||
     !Number.isSafeInteger(credits) || credits < 0) return null
   const snapshot = await snapshotIssues(env, schedules, credits)
   if (snapshot.schedules !== schedules || snapshot.credits !== credits || await fingerprint(snapshot.issues) !== issuesHash) return null
+  // A matching membership digest proves neither the figures nor their
+  // attribution. A disagreement cannot be localized by this one digest,
+  // even if a filter or custody change hides every affected contribution.
+  if (witness.version === 3) {
+    insist(await issueFacts(env, schedules, credits) === witness.factsHash, 'revenue_close_evidence_unavailable', 409)
+  }
   return new Set(snapshot.issues)
 }
 
@@ -195,6 +207,10 @@ async function beforeFirstClose(env: Bindings, rows: SavedContribution[], closed
   const first = closed.packets.entries().next().value
   if (!first) return earlier
   const [period, packet] = first
+  // Check the latest counted book even for ordinary, on-time closes.
+  // Only the FIRST witness can speak to order at the first boundary.
+  const latest = closed.latestFacts
+  const counted = latest && await originalIssues(env, latest.id, latest.period)
   const groups = new Map<string, SavedContribution[]>()
   const subjects = new Set<string>(), knownAtClose = new Set<string>()
   for (const row of rows) {
@@ -225,7 +241,7 @@ async function beforeFirstClose(env: Bindings, rows: SavedContribution[], closed
   }
   const sequences = await issueSequences(env, packet.id, subjects)
   const close = sequences.get('close')
-  const originals = await originalIssues(env, packet.id, period)
+  const originals = latest?.id === packet.id ? counted : await originalIssues(env, packet.id, period)
   for (const [credit, invoice] of credits) {
     const issue = sequences.get('credit:' + credit)
     const parent = 'invoice:' + invoice

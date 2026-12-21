@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "e6a2bd87cd589c2201afcf18a10043cb9792787555679306e21396769595e0c8",
+      "sha256": "11a98f6de3219bbe0c1dc8350c1223c7a479ea49dcde77643e45c69a9e4e31c9",
       "executable": false
     },
     "base-copies.json": {
@@ -214,7 +214,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "82f5b60aceb4e482b0a92f203fda2aaa98283fe22bf8c8b59506d495464e45a9",
+      "sha256": "0adffe1af79ce67b8b12de19eeb65f87c72cd12054365ea41497a7a2907be1d6",
       "executable": false
     },
     "DEMO.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "5738025ff199e8195effd2af57c6e819f5db672b5f234d860da67bd540db7fbe",
+      "sha256": "ec4307974a40aee030fec90ebef923fa179a05d5894774f3496baf7cc9a3babf",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -5781,8 +5781,12 @@
       "sha256": "6b5248abea20f04f0810e542958bb39850de00114f4b67c6a59e87c75e7317c1",
       "executable": false
     },
+    "src/nectar/period-close-facts.ts": {
+      "sha256": "8ec000f33b998a3c5ab0b3dd5eb0dedc6d6f34b15d91575e25b504c5302ab5ed",
+      "executable": false
+    },
     "src/nectar/period-close-keys.ts": {
-      "sha256": "224c9ba695e09c196f4f3a563526bba38345e374540214399a9c8d15f680aa5d",
+      "sha256": "20f6697e2c32b0b37e6a9ce02783b6676096df87f101cbe15f590d3791507cc5",
       "executable": false
     },
     "src/nectar/period-close.ts": {
@@ -7229,6 +7233,10 @@
       "sha256": "63af63a4c95b1b0b550c6f87fd4b8ca8af03e370d6ae51fdbd1be1759a03f766",
       "executable": false
     },
+    "tests/nectar/close-facts.mjs": {
+      "sha256": "638a84b967645c1d76710fde541ee6680ee88c5702d7f1f4db2b48577a5c40c1",
+      "executable": false
+    },
     "tests/nectar/close-tieout-browser.mjs": {
       "sha256": "808abc66b858bc96c85e8e9cafe6de14a22d4bc87ec9c7ac9080451db275cbb4",
       "executable": false
@@ -7430,7 +7438,7 @@
       "executable": false
     },
     "tests/nectar/first-close-witness.mjs": {
-      "sha256": "0a463d5553cd9b958c7c1ebb0b87c13593ff4c43ad3fefd09af8a3a8b578f31f",
+      "sha256": "d29725e41ba3a36d4f0fb0ec7539df08ab7117c15a5870ab442ea8a9b8f3caf0",
       "executable": false
     },
     "tests/nectar/first-close.mjs": {
