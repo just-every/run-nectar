@@ -1116,9 +1116,9 @@ and consent to attribution supply no payment authority.
    `{"confirm":true}`. Both require the attempt cookie and same origin.
    This asks Nectar to verify the processor records. An unpaid open session
    stays pending. Definitive unpaid expiry releases the reservation.
-   If tax terms changed after capture, the payer can see **Do not pay again**
-   while the order still returns 404. Have the owner reconcile the original
-   payment and unallocated receipt before taking any further action.
+   If reviewed tax changes between capture and finish, issue can stop with
+   `payment_link_terms_changed`. The payer can see **Do not pay again**.
+   Check the original pair on the server before making any handoff.
    After verified capture, issue and allocation, the response and a JSON
    `GET /pay-links/attempts/ATTEMPT` give `status: "complete"` and `orderId`.
    HTML exposes `[data-order-id]`. Use only this opaque ID for browser
@@ -1134,6 +1134,9 @@ async function readOrder(origin, authorization, link, attempt) {
   const response = await fetch(new URL(path, origin), {
     headers: { authorization }, redirect: 'error', cache: 'no-store'
   })
+  if (response.status === 409 && (await response.json()).error === 'checkout_reconciliation_required') {
+    throw new Error('Hold for owner reconciliation. Do not charge or fulfill.')
+  }
   if (!response.ok) throw new Error('Checkout unavailable')
   return response.json()
 }
@@ -1152,6 +1155,26 @@ if (next.refundedMinor > lastSignedTotal) {
   const update = await signRefund({ ...original, refundedMinor: next.refundedMinor })
 }
 ```
+
+**Manager handoff.** Read `GET /api/nectar/checkout-orders/LINK/ATTEMPT`
+with the server's current checkout bearer. Stop automation on any error.
+
+- A 409 with exactly `{"error":"checkout_reconciliation_required"}` means
+  Nectar verified capture and has no completed order yet. Finish may still
+  be running. Hold the original job for the owner. Do not charge, start over,
+  retry finish, fulfill, sign a purchase or deliver attribution. Keep the
+  hold through withdrawal, restart and browser expiry.
+- A 404 can also occur after the provider took payment but before Nectar
+  verified it. Never infer unpaid or canceled from absence. Hold on 401,
+  403 and other conflicts too. Never switch identities to bypass refusal.
+- The signed-in owner can match ATTEMPT in `GET /api/nectar/audit` to
+  `payment_link.invoice.claim`, check that customer's ledger with
+  `GET /api/nectar/customers/ID` and inspect `GET /api/nectar/payments/ID/receipt`
+  for recorded cash and allocations. Compare the original terms, provider
+  evidence and any issue and allocation before a human decision. Keep these
+  records private. A reservation or receipt alone never authorizes delivery.
+  Recheck the original pair for a completed order under current authority.
+  Deduplicate by `orderId` and check prior delivery before acting.
 
 Use the destination's documented signing format and a private server signer.
 Persist the original day once, even if site settings change. Serialize updates per
@@ -1182,7 +1205,7 @@ for the test-mode evidence, including concurrent returns and refund limits.
 
 Migration 0175 stores the order ID at completion and keeps attribution on the
 exact D1 attempt. Server reads survive restarts and browser cookie expiry.
-Incomplete checkouts, setup and trials, pre-migration completions and erased
+Unverified attempts, setup and trials, pre-migration completions and erased
 orders return 404. Erasure removes the attempt. Portable archives exclude
 attempts, so restored financial history cannot be used to resume attribution.
 This is the existing USD test-mode checkout. Nectar makes no analytics delivery.

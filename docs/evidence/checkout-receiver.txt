@@ -1,5 +1,5 @@
 One-time payment link signup receiver | PAY-006 | Nectar 0.1.27
-Base e8543f951d3a02933f3b956c4b4298c1fc741afe
+Base f83ff2a45288d3d4aeda2b7e76a4b955d24c6e30
 
 Can a manager or receiver assertion alone collect? No. It can open a hosted
 card session, send signup details to the processor and reserve capacity.
@@ -89,7 +89,7 @@ What actually completes a payment
 
 What the receiver knows
 
-* GET /api/nectar/checkout-orders/LINK/ATTEMPT returned 404 before completion.
+* GET /api/nectar/checkout-orders/LINK/ATTEMPT returned 404 before verification.
   For the first completed attempt it returned exactly orderId, amountMinor
   5276, currency USD, purchasedAt 12:00, paidStart with eventId and occurredAt
   12:01 (first allocation), refundedMinor 0 and attribution null. For the
@@ -134,14 +134,44 @@ When to hold and when to withdraw
   changed. Replaying the old attributed start gave 409 on each. Null also
   occurs when attribution was omitted. Preserve the withdrawal decision
   separately without retaining the withdrawn IDs.
-* A third paid session exposed a different hold. After capture the owner
-  changed reviewed tax from 5% to 6%. A stale start and the original finish
-  both gave 409 payment_link_terms_changed. The private GET now showed
-  recording_invoice and "Do not pay again." The receiver saw 404 before
-  and after successful withdrawal. The owner saw a recorded 5276-cent
-  receipt, fully unallocated, with no issued invoice for that purchase.
-  Never infer zero cash, cancellation or permission to collect again from
-  a missing order. Isolate it for human reconciliation.
+* A third attempt returned 404 checkout_order_unavailable while pending and
+  again after the simulated processor took payment but before local proof.
+  The owner changed reviewed tax from 5% to 6%. A stale start returned 409
+  payment_link_terms_changed. Concurrent finishes on the original attempt
+  gave 409 payment_link_terms_changed and 409 precondition_failed. The private
+  GET showed recording_invoice and "Do not pay again." The audit recorded
+  one capture, one invoice claim and no completion for the attempt.
+* With the original pair and a current checkout credential, GET returned
+  409 and only {"error":"checkout_reconciliation_required"} with no-store.
+  Withdrawal removed the IDs and left the same response. Wrong link and
+  unknown attempt gave the identical unavailable 404. The revoked bearer
+  and private cookie got 401. The owner and a prepare credential got 403.
+  The current receiver can read a known pair under API.md's existing scope.
+  This read checks live authority, one-time test capture and erasure together.
+  It covers captured before native payment and recording_invoice with matching
+  native cash. The latter is the durable stop reproduced here. The brief
+  interval before native payment was not isolated. A finish may still be
+  running. No response asserts settlement or diagnoses the reason for a hold.
+
+Manager calls
+
+1. GET /api/nectar/checkout-orders/LINK/ATTEMPT with the checkout bearer.
+   On the reconciliation error stop charging, fulfillment, signing and
+   attribution delivery. Keep the original job for human review. Never retry
+   finish or start over. A 404 also requires a hold and cannot prove unpaid.
+   On withdrawal purge receiver copies and POST /api/nectar/checkout.withdraw
+   with {"link":"LINK","attempt":"ATTEMPT"} under current checkout authority.
+2. The native owner followed GET /api/nectar/audit by attempt subject to
+   payment_link.invoice.claim and its customer. GET /api/nectar/customers/ID
+   matched billingRecord.paymentLinks by attempt and link, status captured,
+   no invoice and no ledger invoices. GET /api/nectar/payments/ID/receipt
+   using that entry's payment showed USD 52.76 recorded, all unallocated.
+   Keep these details with staff. Compare original terms and trusted capture,
+   issue and allocation evidence. Missing evidence leaves the hold in place.
+   Never change tax or assume a payment, refund or fulfillment right.
+3. Only a completed order supplies an orderId. Check prior delivery by that
+   ID and apply the existing refund and withdrawal rules before any handoff.
+
 * Across five starts only five processor customer and five session creations
   occurred. No additional mail reached the test sink. After restarting on
   the same D1 past 24 hours the tested private views returned 401. The
@@ -151,9 +181,13 @@ When to hold and when to withdraw
 
 Retained-store undo
 
-This change adds proof and documentation only. Revert the change with its
-source lock to return to the base. The Worker, bindings and schema are
-unchanged. The isolated harness closes the Worker and removes its own store.
+The isolated journey restarted the candidate, then opened the same D1 with
+the built base Worker and switched back. The held read went 409, 404, 409.
+Each build retained the unallocated receipt, counts, completed withdrawn
+order, revoked access and absence of withdrawn IDs. No database rewind or
+migration ran on switch. The harness closes the Worker and removes its store.
+Revert the Worker change, guidance, test and source lock together. Keep the
+receiver hold even when the older read goes back to an ambiguous 404.
 For an integration undo, pause new starts, callbacks and downstream delivery,
 drain in-flight requests and preserve a verified private backup. Keep the same
 financial store, audit, original attempts, withdrawals and reconciliation
@@ -172,15 +206,21 @@ From the seed root with the supplied $HOME/reap process reaper, run
   export PATH="$T/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack"
   node -v
   corepack pnpm@10.12.4 --version
-  npm_config_ignore_scripts=false corepack pnpm@10.12.4 install --frozen-lockfile
-  export npm_config_ignore_scripts=false TMPDIR="$HOME/.nectar-tmp"
+  export npm_config_ignore_scripts=false
+  "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile
+  export TMPDIR="$HOME/.nectar-tmp"
   mkdir -p "$TMPDIR"
-  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
   "$HOME/reap" corepack pnpm@10.12.4 run build
+  BASE_DIR="$HOME/nectar-receipt-base"
+  mkdir "$BASE_DIR"
+  git archive f83ff2a45288d3d4aeda2b7e76a4b955d24c6e30 | tar -x -C "$BASE_DIR"
+  (cd "$BASE_DIR" && "$HOME/reap" corepack pnpm@10.12.4 install --frozen-lockfile && "$HOME/reap" corepack pnpm@10.12.4 run build)
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
   "$HOME/reap" corepack pnpm@10.12.4 run typecheck
   "$HOME/reap" node tests/nectar/sanity.mjs --clause checkout-receiver checkoutReceiverFlow
   "$HOME/reap" node tests/nectar/sanity.mjs --clause checkout-orders checkoutOrdersFlow
   "$HOME/reap" node tests/nectar/sanity.mjs paymentLinksFlow
+  NECTAR_RECEIVER_BASE_SERVER="$HOME/nectar-receipt-base/dist/server" "$HOME/reap" node tests/nectar/sanity.mjs --clause checkout-receiver checkoutReceiverFlow
   node scripts/contract-docs.mjs check
   node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
   node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
@@ -188,14 +228,19 @@ From the seed root with the supplied $HOME/reap process reaper, run
   git diff --cached --check
   date -u +%Y-%m-%dT%H:%M:%SZ
 
-Verification run completed 2026-12-21T06:41:29Z. Node v22.20.0 and pnpm
-10.12.4 matched. Frozen install including esbuild and workerd scripts, build,
-typecheck, the three focused commands, contract check (132 clauses), source
-lock generation and check and diff checks exited 0. The final evidence edit
-is included in the regenerated source lock. No full suite, CI or provider run.
+Verification stamp 2026-12-21T06:55:11Z. Node v22.20.0 and pnpm 10.12.4
+matched. Both frozen installs and builds, typecheck, three focused journeys,
+retained-store run, contract check (132 clauses), source lock and check
+(2012 files) and diff checks exited 0. Regenerated the lock after this edit.
+No full suite, CI, real provider, live delivery or production rollback ran.
 
-Only the new journey adds assertions. Its first run exited 1 because the
-losing finish returned 409 precondition_failed from the atomic guard. The
-new test had expected payment_link_state_changed, which the changed start
-replay returns. It now requires each exact result and a single allocation.
-Existing assertions and all application behavior remain unchanged.
+Earlier attempts
+* The first build with the proxies unset exited 3 fetching rer's own pnpm.
+  The configured proxy allowed the pinned fetch and build.
+* The first receiver run exited 1 on the new storage exclusion. The expired
+  attempt shared the withdrawn IDs and retained its own attribution. It now
+  uses distinct synthetic IDs, also excluded from hosted requests. The test
+  still checks all withdrawn IDs. The two previous 404 assertions for the
+  verified hold now require the exact 409 body before and after withdrawal.
+  The prior single finish conflict is required alongside the losing race
+  conflict. Existing successful order and refund expectations are unchanged.

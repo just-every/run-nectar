@@ -93,7 +93,7 @@ function checkHostedRequest(h, attempt, subtotal = 5025) {
   for (const field of ['success_url', 'cancel_url']) assert.equal(form.get(field), h.origin + attempt.returnPath)
   assert.equal(new URL(attempt.url).origin, 'https://checkout.stripe.com')
   assert.equal(form.has('payment_intent_data[setup_future_usage]'), false)
-  assert.ok(!/synthetic_click|synthetic_release|later_click/.test(form.toString()))
+  assert.ok(!/synthetic_click|synthetic_release|later_click|expired_release|expired_click/.test(form.toString()))
 }
 
 async function checkCash(api, receipt) {
@@ -136,6 +136,7 @@ export async function checkoutReceiverFlow(h, owner) {
   const issue = name => api('credential.issue', { name, scopes: ['checkout'] })
   const credential = await issue('Synthetic signup'), server = { bearer: credential.key }
   const second = { bearer: (await issue('Synthetic second receiver')).key }
+  const unrelated = { bearer: (await api('credential.issue', { name: 'Synthetic preparer', scopes: ['prepare'] })).key }
   const create = (amount, max_uses) => api('payment_link.create', { kind: 'one_time', name: 'Workshop', description: 'Workshop seat',
     amount, taxable: true, max_uses, confirm: true })
   const link = await create('50.25', 3), changed = await create('50.26', 1)
@@ -185,7 +186,8 @@ export async function checkoutReceiverFlow(h, owner) {
 
   // The receiver can contradict a refusal on the same offer. No separate buyer
   // transcript field exists. Even explicit words inside a text field are data.
-  const refusal = { ...await signup('refusal'), address: '17 Example Lane. I do not agree to pay USD 52.76.', attribution }
+  const refusal = { ...await signup('refusal'), address: '17 Example Lane. I do not agree to pay USD 52.76.',
+    attribution: { consent: true, releaseId: 'expired_release', clickId: 'expired_click' } }
   const assertion = { ...refusal, confirm: true }
   for (const body of [refusal, { ...refusal, confirm: false }])
     await result(await start(body), 400, 'payment_link_confirmation_required')
@@ -364,35 +366,82 @@ export async function checkoutReceiverFlow(h, owner) {
   const oldQuote = await signup('old-quote')
   const held = await claim({ ...await signup('held'), attribution, confirm: true }, second)
   checkHostedRequest(h, held)
+  const unavailable = { error: 'checkout_order_unavailable' }
+  const hold = { error: 'checkout_reconciliation_required' }
+  await result(await post(held), 409, 'payment_link_payment_pending')
+  assert.deepEqual(await read(held, 404, second), unavailable)
   processor.pay(held.id, applied)
+  assert.deepEqual(await read(held, 404, second), unavailable)
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '6', tax_note: 'Synthetic change' })
   await api('tax.review', { revision: (await api('business')).revision })
   await result(await start({ ...oldQuote, attribution, confirm: true }, second), 409, 'payment_link_terms_changed')
-  await result(await post(held), 409, 'payment_link_terms_changed')
+  const finishes = await processor.race(held.id, () => post(held))
+  assert.deepEqual(finishes.map(r => r.status), [409, 409])
+  const errors = await Promise.all(finishes.map(async r => (await r.json()).error))
+  assert.deepEqual(errors.sort(), ['payment_link_terms_changed', 'precondition_failed'])
   const recording = await result(await view(held), 200)
   assert.equal(recording.status, 'recording_invoice')
   assert.equal(recording.orderId, undefined)
   assert.ok((await h.page(held.returnPath, held.cookie)).includes('the invoice is being prepared. Do not pay again.'))
-  await read(held, 404, second)
-  const cash = await api('payments/' + recording.payment + '/receipt')
+  const response = await h.raw('/api/nectar/' + path(held), second)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await result(response, 409, hold.error), hold)
+  assert.deepEqual(await h.api(path(held, changed), second, undefined, 404), unavailable)
+  assert.deepEqual(await read({ id: 'unknown' }, 404, second), unavailable)
+  await read(held, 401, server)
+  await read(held, 401, held.cookie)
+  await read(held, 403, owner)
+  await read(held, 403, unrelated)
+  // The owner can trace the attempt without obtaining the buyer's cookie.
+  const invoiceClaim = (await api('audit')).find(e => e.subject === held.id && e.action === 'payment_link.invoice.claim')
+  const { customer } = JSON.parse(invoiceClaim.detail)
+  const account = await api('customers/' + customer)
+  const entry = account.billingRecord.paymentLinks.find(a => a.id === held.id)
+  assert.deepEqual([entry.link, entry.status, entry.invoice, entry.payment], [link.id, 'captured', null, recording.payment])
+  assert.deepEqual(account.ledger.invoices, [])
+  const cash = await api('payments/' + entry.payment + '/receipt')
   assert.deepEqual([cash.custody, cash.amountCents, cash.unallocatedCents, cash.allocations], ['recorded_cash', 5276, 5276, []])
   assert.deepEqual(await withdraw(held, second), { withdrawn: true })
-  await read(held, 404, second)
+  assert.deepEqual(await read(held, 409, second), hold)
+  await h.assertStorageExcludes([ids.releaseId, ids.clickId, 'later_click'])
   await counts(link, 1, 2)
   assert.equal(h.mails.length, initialMail)
   assert.deepEqual(writes, Array.from({ length: 5 }, () => ['/v1/customers', '/v1/checkout/sessions']).flat())
   await h.restart('2026-10-23T12:01:00.000Z')
-  await result(await view(next), 401, 'payment_link_return_required')
-  await result(await view(abandoned), 401, 'payment_link_return_required')
-  assert.deepEqual(await read(next, 200, second), withdrawn)
-  await h.api(path(abandoned, changed), second, undefined, 404)
-  await counts(changed, 1, 0)
-  await counts(link, 1, 2)
-  assert.deepEqual(await api('payments/' + recording.payment + '/receipt'), cash)
-  assert.equal((await api('payments')).length, 3)
-  assert.equal((await api('invoices')).data.length, 2)
+  await result(await view(held), 401, 'payment_link_return_required')
+  assert.deepEqual(await read(held, 409, second), hold)
+  async function retained() {
+    await read(held, 401, server)
+    await result(await view(next), 401, 'payment_link_return_required')
+    await result(await view(abandoned), 401, 'payment_link_return_required')
+    assert.deepEqual(await read(next, 200, second), withdrawn)
+    await h.api(path(abandoned, changed), second, undefined, 404)
+    await counts(changed, 1, 0)
+    await counts(link, 1, 2)
+    assert.deepEqual(await api('payments/' + recording.payment + '/receipt'), cash)
+    assert.equal((await api('payments')).length, 3)
+    assert.equal((await api('invoices')).data.length, 2)
+    await h.assertStorageExcludes([ids.releaseId, ids.clickId, 'later_click'])
+  }
+  await retained()
+  const base = process.env.NECTAR_RECEIVER_BASE_SERVER
+  if (base) {
+    // Change only the Worker, keeping the same D1, sessions and test clock.
+    await h.restart(undefined, base)
+    assert.deepEqual(await read(held, 404, second), unavailable)
+    await retained()
+    await h.restart(undefined, 'dist/server')
+    assert.deepEqual(await read(held, 409, second), hold)
+    await retained()
+    console.log('Retained store across undo and reapply. Only the held read changed from 409 to 404 and back.')
+  }
   await checkCash(api, other)
-  console.log('USD 10.00 refund reconciled. After a tax change a separate order read returned 404 with USD 52.76 cash unallocated.')
+  const audit = (await api('audit')).filter(e => e.subject === held.id)
+  assert.deepEqual(audit.filter(e => ['payment_link.payment.captured', 'payment_link.invoice.claim', 'payment_link.complete']
+    .includes(e.action)).reverse().map(e => e.action), ['payment_link.payment.captured', 'payment_link.invoice.claim'])
+  assert.equal(writes.length, 10)
+  assert.equal(h.mails.length, initialMail)
+  console.log('USD 10.00 refund reconciled. Tax change held USD 52.76 unallocated. Receiver got only a reconciliation error.')
 }
 
 // The receiver never initiates a refund. Deliver signed test events, backed by
