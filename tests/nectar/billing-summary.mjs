@@ -227,6 +227,12 @@ async function sourcedJoins(h, owner, read, price) {
   const october = await read('paid_starts', window('2026-10-01', '2026-10-15'))
   assert.deepEqual([october.coverage, october.numerator, october.bySource], ['complete', 1, [{ ...searched, numerator: 1, denominator: null }]],
     'a September join that first paid in October counts in October under its join source')
+  // The same accounts' money, beside the account that joined no link and paid 100.00 on 1 September.
+  const money = await read('confirmed_collections', window('2026-09-01', '2026-10-15'))
+  const earned = (label, grossCents) => ({ ...label, currency: 'USD', grossCents, refundedCents: 0, netCents: grossCents })
+  assert.deepEqual(money.bySource, [earned({ ...unsourced, via: 'other' }, 10000), earned(searched, invoice.total_cents), earned(newsletter, 4000)])
+  assert.deepEqual([money.coverage, money.bySourceComplete, money.bySourceRest], ['complete', true, []])
+  assert.equal(money.amounts[0].netCents, money.bySource.reduce((sum, row) => sum + row.netCents, 0))
   const joins = await read('paid_conversion')
   assert.deepEqual([joins.coverage, joins.numerator, joins.denominator, codes(joins)], ['partial', 2, 3, ['join_links_started']])
   assert.deepEqual(joins.bySource, [{ ...searched, numerator: 1, denominator: 1 }, { ...newsletter, numerator: 1, denominator: 1 }, { ...unsourced, numerator: 0, denominator: 1 }])
@@ -241,6 +247,8 @@ async function sourcedJoins(h, owner, read, price) {
   try {
     const failed = await read('paid_conversion')
     assert.deepEqual([failed.coverage, failed.numerator, failed.bySource], ['read_failure', null, null])
+    const cash = await read('confirmed_collections')
+    assert.deepEqual([cash.coverage, cash.amounts, cash.bySource], ['read_failure', null, null])
   } finally {
     await h.database.prepare('ALTER TABLE unavailable_attempts RENAME TO nc_payment_link_attempts').run()
   }

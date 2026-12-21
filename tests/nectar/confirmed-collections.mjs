@@ -201,6 +201,9 @@ async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
     { currency: 'CAD', paymentCount: 1, grossCents: 4000, refundCount: 0, refundedCents: 0, netCents: 4000 },
     { currency: 'USD', paymentCount: 4, grossCents: 7000, refundCount: 1, refundedCents: 3000, netCents: 4000 },
   ])
+  // Nobody here joined through a link, so each currency's cash and refund sit in one unattributed row.
+  assert.deepEqual(first.bySource, first.amounts.map(({ currency, grossCents, refundedCents, netCents }) =>
+    ({ source: null, medium: null, campaign: null, via: 'other', currency, grossCents, refundedCents, netCents })))
   await h.restart()
   assert.equal((await api('invoice.refund.reconcile', { refund: claim.id })).status, 'completed')
   const after = await report()
