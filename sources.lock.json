@@ -5750,11 +5750,11 @@
       "executable": false
     },
     "src/nectar/period-close-keys.ts": {
-      "sha256": "680c4e5f9d9d1cc6d65ebf206751d56b5d7a7ca02220b53643ff0016c8ca0c0a",
+      "sha256": "4cbc8505a96acf1c4f51b7f5307c7a070efdd71b447f67ea85cd57d434547b4d",
       "executable": false
     },
     "src/nectar/period-close.ts": {
-      "sha256": "ea8daa965ad835e6645206af9966e0a3cd56ed05943c12e74a721c3a9c16f5a0",
+      "sha256": "ec92f9287c3bf770434ddc1c494f43d412108ead18dff4c88881e1119248e3fc",
       "executable": false
     },
     "src/nectar/plan-change-history.ts": {
@@ -6266,7 +6266,7 @@
       "executable": false
     },
     "src/nectar/revenue-reports.ts": {
-      "sha256": "ad9882b5409bc97f10eaf43a3296ac52fa4d58af1a4786da2f3b50cfb6949ded",
+      "sha256": "5d48f86bc8bb01de955bd1f53065668469df22ffd63b3a78121cdecb2505986d",
       "executable": false
     },
     "src/nectar/revenue-usage.ts": {
@@ -6622,7 +6622,7 @@
       "executable": false
     },
     "src/nectar/ui/period-close.ts": {
-      "sha256": "4217bee2428825c05255ff4c881e298b4a1c24feb778a30c6e9a2ae5f3a940f6",
+      "sha256": "f9ed057b494ac87664637ca36995265b8803adea14ac3435aaf654cb7f1eccfb",
       "executable": false
     },
     "src/nectar/ui/plan-changes.ts": {
@@ -7385,6 +7385,18 @@
       "sha256": "dd14b041080eb321b02b4c78f7ce910f77ba5756a24f49e8578af0173ff95204",
       "executable": false
     },
+    "tests/nectar/first-close-legacy.mjs": {
+      "sha256": "95e072065535536b8fa88814d50c1de5058dde152fb141f9413900538d927e29",
+      "executable": false
+    },
+    "tests/nectar/first-close-reads.mjs": {
+      "sha256": "f3d96254ddc3a7ba716e7cb7f161562fbf1044d6f8530f5a6242c3f49616d570",
+      "executable": false
+    },
+    "tests/nectar/first-close.mjs": {
+      "sha256": "3ece9b3b221e6332a2e408cf21f95c2862d41eeb3809267e249cb8fa429578b0",
+      "executable": false
+    },
     "tests/nectar/flows.mjs": {
       "sha256": "1e964a8ee96884f223c9978451dd38ea491068320f1755ab5590783cfdd2ea3a",
       "executable": false
@@ -7646,7 +7658,7 @@
       "executable": false
     },
     "tests/nectar/period-close.mjs": {
-      "sha256": "ae20120c6b0d30a48bc9fca1415d911a913a2124a1f8a88a809bb5c015dbae3b",
+      "sha256": "8e20e3e4bd54c73555da2f7c13b5aca69975036031ffe3876f319217fa187975",
       "executable": false
     },
     "tests/nectar/plan-changes-browser.mjs": {

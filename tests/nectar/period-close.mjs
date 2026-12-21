@@ -49,6 +49,8 @@ export async function periodCloseFlow(h, owner) {
   await api('revenue.close', { period: '2026-10' }, 409)
   await api('revenue.close', { period: '2027-01' }, 409)
   await api('revenue.close', { period: 'September' }, 400)
+  assert.deepEqual(await h.api('revenue.close', finance, { period: '2026-09' }, 409),
+    { error: 'period_out_of_order', detail: { firstPeriod: '2026-08' } }, 'the first invoice date cannot skip August service')
   assert.deepEqual((await api('period-closes')).closes, [])
   assert.deepEqual(edge.summary(), [])
 
@@ -67,6 +69,7 @@ export async function periodCloseFlow(h, owner) {
   assert.deepEqual((await api('period-closes')).closes.map(c => c.period), ['2026-08', '2026-09'])
   assert.deepEqual([(await api('period-closes')).through, (await api('period-closes')).open], ['2026-09', '2026-10'])
   assert.equal((await months()).filter(m => m.closed).length, 2)
+  assert.equal((await months('period=2026-07'))[0].closed, false, 'a date before the first packet has no frozen report')
   assert.equal(await text('/app/exports/revenue-journal.csv?period=2026-09'), septJournalBefore, 'closing changes no journal')
 
   // Later changes post to the open month: a credit on a closed month's invoice, and an invoice dated inside it.
