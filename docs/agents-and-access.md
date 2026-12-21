@@ -166,6 +166,11 @@ Finance the installation, business-local month, time and refusal code through
 a private channel. Keep the grant unchanged. Retry after Finance reconciles
 the history, with current authority and any required approval.
 
+Keep imports paused. If the order is in doubt, withhold affected figures
+even after a successful read. Include opening balances, cached results,
+exports, comparisons and forecasts. Suspend posting, retries and close
+until Finance reconciles the entire range against independent records.
+
 **Finance** should check the same month in **Revenue schedules**. If it says
 “revenue close evidence unavailable”, suspend the affected reports, CSVs,
 journal posting and next close. Start with the first saved packet in
@@ -213,6 +218,12 @@ cannot settle the credit date. Withhold March and May in either case.
 If someone filled both slots with other actions, the sequence could look
 complete. Compare all actions and subjects with independent archives
 even when the report succeeds.
+
+In a longer history, approval at 12 and the empty April close at 22
+can both be intact. If issues at 13 and 21 now appear at 29 and 30,
+the original invoice and credit still fit after approval and before
+close. March alone could incorrectly show 300 instead of 290. Withhold
+January, February, March and May. The empty April packet stays at zero.
 
 Check the close itself too. Suppose the first invoice, March invoice and
 credit remain at 1, 2 and 3. The archive shows the empty April close at 4

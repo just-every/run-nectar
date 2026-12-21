@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.29 — 2026-12-21
+
+Nectar checks whether missing audit entries could have held both an invoice and its credit, or the first revenue close itself. When the order could change a figure, Finance reports, journals, both CSVs and signed monthly reads withhold it. This includes a single month requested again after approval. Nectar also blocks the next close. Independent months and supported late adjustments remain readable.
+
+A filled gap or a missing end of the audit history can still hide a change. Keep imports paused. Withhold affected figures, opening balances, comparisons, exports, cached results and forecasts. Suspend posting and close until Finance reconciles the full sequence, source records, packets, journals and ledger against an independent archive.
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0182. No migration or new access is required. Even under Stop, isolate calls, decisions, events, retries, queues and jobs outside the Worker. Pause intake, billing and transfers. Resolve native holds individually. Reconcile uncertain effects with original requests, receipts, audit, packets and ledger. Retire affected grants individually while linked, including separate owner grants. Confirm retirement at the receiver, revoke affected consents, withdraw links and verify denial. Close remaining decision and policy delivery. Drain, freeze writers and back up the Worker, original bindings, D1 and objects.
+
+For isolated undo, restore only signed v0.1.28 and its original bindings on the same stores. Preserve migrations, ledger, packets, issue evidence, grants, holds, approvals, keys, receipts, usage, erasures, audit and revocations. Never rewind, backfill or replay. Version 0.1.28 can silently overstate or understate March revenue. Keep all affected paths closed until corrected code is back and Finance completes independent reconciliation.
+
 ## 0.1.28 — 2026-12-21
 
 A single invoice or credit event after the first revenue close can be a copy of an earlier event. Nectar now checks the first packet and gaps in the audit sequence before treating the issue as late. If the order is uncertain, Finance reports, comparisons, CSVs and signed monthly reads withhold affected amounts. Approved retrieval checks again. Nectar also blocks the next close.

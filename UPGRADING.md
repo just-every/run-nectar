@@ -6,6 +6,22 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.28 to 0.1.29
+
+Nectar checks whether missing audit entries could have held both an invoice and its credit, or the first revenue close itself. When the order could change a figure, Finance reports, journals, both CSVs and signed monthly reads withhold it. This includes a single month requested again after approval. Nectar also blocks the next close. Independent months and supported late adjustments remain readable.
+
+A filled gap or a missing end of the audit history can still hide a change. Keep imports paused. Withhold affected figures, opening balances, comparisons, exports, cached results and forecasts. Suspend posting and close until Finance reconciles the full sequence, source records, packets, journals and ledger against an independent archive.
+
+On a private restored copy, compare the original approvals, issue events,
+credits and first close in sequence order. A balanced journal can put
+earnings in the wrong month. Follow the [Finance reconciliation steps](docs/agents-and-access.md#when-a-monthly-revenue-read-fails)
+and recheck both exports and current authorized reads across the full range.
+Escalate posted differences to the accountant.
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0182. No migration or new access is required. Even under Stop, isolate calls, decisions, events, retries, queues and jobs outside the Worker. Pause intake, billing and transfers. Resolve native holds individually. Reconcile uncertain effects with original requests, receipts, audit, packets and ledger. Retire affected grants individually while linked, including separate owner grants. Confirm retirement at the receiver, revoke affected consents, withdraw links and verify denial. Close remaining decision and policy delivery. Drain, freeze writers and back up the Worker, original bindings, D1 and objects.
+
+For isolated undo, restore only signed v0.1.28 and its original bindings on the same stores. Preserve migrations, ledger, packets, issue evidence, grants, holds, approvals, keys, receipts, usage, erasures, audit and revocations. Never rewind, backfill or replay. Version 0.1.28 can silently overstate or understate March revenue. Keep all affected paths closed until corrected code is back and Finance completes independent reconciliation.
+
 ## Moving from 0.1.27 to 0.1.28
 
 Keep imports paused. Retain rer 0.2.262, frozen dependencies and migrations through 0182. No new migration. Even under Stop, isolate calls, decisions, events, retries, queues and jobs outside the Worker. Pause intake, billing and transfers. Resolve each native hold separately through restricted controls. Reconcile uncertain effects against original requests, receipts, audit, packets and ledger before retiring affected grants. Confirm retirement, revoke affected consents, withdraw links and verify denial. Close decision and policy delivery. Drain work, freeze writers and back up the Worker, bindings, D1 and objects.
