@@ -1,0 +1,100 @@
+Mon Dec 21 09:25:23 UTC 2026
+SUB-004   LAB renewal referral on private 0.1.29
+cloud/sl-nectar-cycle-1   Base 20f80c2d82e9388a066d53954da3f242ecde24c1
+
+Finance shift handoff
+
+Refer now to a current native owner or Finance reviewer. Keep the original
+words in restricted custody. A service question, note, read approval or
+referral stops nothing. Verify the actual hold in the native record. Do
+not infer assent, contact anyone or initiate collection.
+
+1. Use nectar.renewal.dispute with read.renewal_dispute and Finance's exact
+   subscription and hold UUIDs. Its cycle belongs to that hold. LAB got
+   identical restored / none / on answers across a price amendment,
+   replacement agreement and rollover. Stop on refusal, stale approval,
+   missing evidence or changed authority. An approved read grants no action.
+
+2. In a separate native session GET /api/nectar/subscriptions/{id}/renewal-review.
+   Match reviews[].id to the original hold and preserve instruction and
+   evidence separately. Under /api/nectar/ check invoices/{invoice_id} and
+   payments/{receipt_id}/receipt against that row, customer, subscription
+   and direct allocation. LAB paid USD 19999 cents for [2026-01-01, 2027-01-01).
+   The refusal belongs to the original term, cycle 0. The later service
+   question supplies no renewal instruction. Staff can check reaffirmation
+   despite contradictory evidence and resume billing. Verify fresh authority
+   and exact terms independently. Leave an uncertain hold in place.
+
+3. GET subscriptions/{id}. Match renewal.terms status active, ID, cycle,
+   end, cancellation, automatic setting and revision to a fresh target.
+   Check approved amendments by price ID and effective interval, then
+   renewal.events and invoices. Refer the replacement ID, cycle 0, Jan 1
+   2027 and USD 18999 cents separately, even with the same paid receipt.
+   Include revisions and amendment ID. Re-read before any decision. Only
+   a matching held row confirms a stop. Never reuse the old disposition.
+
+   In Los Angeles the target remained available Dec 31 at 23:59:59 and
+   was absent Jan 1 at 09:00 before the job. Earlier issue can close it sooner.
+   Dec 2 starts the 30-day notice window and already excludes restoration.
+   No guaranteed last charge time follows from these dates.
+
+4. On Feb 15 the replacement's cycle 0 already rolled. Its issued invoice
+   was due Jan 31, USD 18999 cents outstanding, attempt_count 1 and
+   next_payment_attempt null. Route that invoice ID for separate review.
+   The still-automatic cycle 1 ends Jan 1 2028. Refer that boundary now.
+   target is null with no current paid proof. No hold or reliable charge
+   cutoff can be claimed. A future hold cannot recall an existing attempt.
+
+Proof and limits
+
+renewalCycleFlow adds public Worker assertions for both orderings. With the
+hold still open, amendment blocks even a refreshed restore, paid access
+survives and repeated due jobs produce no renewal. In the adverse staff
+control, the old decision survives two handoffs, stale targets fail, the
+pending signed read becomes refused and the new invoice issues once. Only
+the independent synthetic collection fixture attempts a debit at the fake
+network edge. Repeated reads leave the bill, jobs, subscription, review,
+mail count and single attempt unchanged. Private markers stay out of portal
+HTML and JSON, ordinary detail, invoice, audit and mail. No existing tests,
+runtime, permissions or migrations changed. No proof of buyer identity,
+hosted grants, external delivery, real settlement or future scheduling.
+No full suite, CI, deployment or live data.
+
+Retained-store undo
+
+Revert the journey, evidence and source lock together. Keep the current
+store and 0183 intact. For a code rehearsal freeze writers, jobs, queues,
+agents and external connections, back up privately and compare on an isolated
+copy. Reconcile holds, decisions, paid dates, amendments, events, open bills,
+attempts and pending approvals before resuming. Never replay a decision,
+toggle renewal or restore a pre-hold snapshot as undo.
+
+Commands from the root
+export PATH="$HOME/.toolchain/node_modules/.bin:$PATH" COREPACK_HOME="$HOME/.corepack" npm_config_ignore_scripts=false
+npm install --prefix "$HOME/.toolchain" --registry=https://registry.npmjs.org --no-audit --no-fund node@22.20.0
+node -v
+corepack pnpm@10.12.4 --version
+~/reap corepack pnpm@10.12.4 install --frozen-lockfile
+corepack enable --install-directory "$HOME/.toolchain/node_modules/.bin" pnpm
+~/reap corepack pnpm@10.12.4 run build
+~/reap node tests/nectar/clause-runner.mjs renewal-dispute renewalDisputeFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalHandoffFlow
+~/reap corepack pnpm@10.12.4 run typecheck
+~/reap node tests/nectar/clause-runner.mjs renewal-cycle renewalCycleFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalTimerFlow
+~/reap node tests/nectar/clause-runner.mjs renewal-review renewalDebitFlow
+~/reap node scripts/contract-docs.mjs check
+~/reap node scripts/api-fields.mjs --check
+~/reap corepack pnpm@10.12.4 run check
+git diff --exit-code 20f80c2d82e9388a066d53954da3f242ecde24c1 -- migrations src package.json pnpm-lock.yaml
+git diff --check
+git add -- docs/evidence/renewal-cycle.txt tests/nectar/renewal-cycle.mjs
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs lock
+git add -- sources.lock.json
+~/reap node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+git diff --cached --check
+
+Results
+Node v22.20.0 and pnpm 10.12.4. The initial cycle fixture exited 1 when
+automatic.collection.decide required Finance MFA (403). Added the second
+reviewer's own synthetic step-up. All final commands above exited 0.

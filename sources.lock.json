@@ -281,6 +281,10 @@
       "sha256": "6b40cc0a0762b95332dc20a11f097e2e168a462d91e1b841e9f6e4f25da823ed",
       "executable": false
     },
+    "docs/evidence/renewal-cycle.txt": {
+      "sha256": "877ca137ddcf0b4622a79c2f6d6024914d0bc8992ba4c2cc524cbc2221629564",
+      "executable": false
+    },
     "docs/evidence/renewal-dispute.txt": {
       "sha256": "0643deb11e7d476c4fded1f77af6e157412dcaaca091f49366b495d7bf5b1cb2",
       "executable": false
@@ -8011,6 +8015,10 @@
     },
     "tests/nectar/renewal-authority.mjs": {
       "sha256": "51c3b8d28f758de637a621d7f65ad27da69d13d88b38fc913a70c903bdaa14ca",
+      "executable": false
+    },
+    "tests/nectar/renewal-cycle.mjs": {
+      "sha256": "d1dbf3f17222fe86dce30ca5f7b63e76cc354ada62b0b9e6431f19270d6f3cc0",
       "executable": false
     },
     "tests/nectar/renewal-dispute.mjs": {
