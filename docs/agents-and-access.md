@@ -78,7 +78,9 @@ an answered company policy. Setup status, customer billing and billing summary
 use `standard`.
 The other reads use `sensitive`. The tools that write are
 [`nectar.bills.propose`](#bill-a-signed-offer), which prepares a bill for a
-person to approve, [`nectar.books.send`](#keep-the-books-in-pantry-right) and
+person to approve, [`nectar.invoice.send` and
+`nectar.reminder.send`](#mail-a-bill-or-a-reminder), which mail the customer and
+use `external`, [`nectar.books.send`](#keep-the-books-in-pantry-right) and
 the two that [record a bank statement](#record-a-bank-statement).
 
 `tools/list` shows only the tools the grant opens. If it opens none, the list
@@ -266,6 +268,66 @@ for it. Read `nectar.bills.planned` (grant `read.planned_bills`) to see what
 went out and what is held. The rules of a plan are in
 [Plan the later bills of a sale](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
 
+### Mail a bill or a reminder
+
+An agent mails the customer from Nectar itself, so Nectar knows what was sent,
+to whom and what came of it. Do not mail the same bill another way as well.
+
+| Tool | Grant | The person behind the agent | Arguments |
+| --- | --- | --- | --- |
+| `nectar.invoice.send` | `send.bills` | Reads customers and invoices, and may approve | `invoice` UUID, optional `copy` |
+| `nectar.reminder.send` | `send.reminders` | Reads customers, invoices and payments, and handles receivables | `invoice` UUID, optional `has_bill` |
+
+No earlier grant includes either one.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.invoice.send","arguments":{"idempotency_key":"REPLACE_WITH_A_NEW_UUID","invoice":"00000000-0000-4000-8000-000000000001"}}}
+```
+
+**The owner says yes once.** Bills and reminders are two kinds of mail. Under a
+policy that lets agents act without naming customer mail, the first of each kind
+waits for the owner, who reads the exact words and addresses. The owner allows
+that one, or also later ones of the kind, and can take a lasting yes back on
+**Agents** at `/agents`. A policy rule that names `external` decides instead: it
+can let mail go, ask each time, limit it or block it.
+
+**On the owner's Today.** In an installation paired with Business, every held call
+that only the owner can answer carries `business_request`, not only mail to
+customers. Pass it on to Business unchanged. A call that already waited when
+the installation moved to this version carries none. The owner answers it on
+**Agents** in Nectar.
+
+**What goes out.** Nectar's own words in the customer's language, with the invoice
+and how to pay. A bill paid in part says what is paid and what is still owed. A
+bill goes once to each billing address. If one address refused it or was
+corrected, the next call goes to that address only. `copy: true` sends the bill
+again on purpose, and the mail says that it is a copy.
+
+**One reminder at each stage**: 1, 7 and 15 days after the due date. None goes when
+the bill is paid, void, written off, disputed, promised or being collected, or
+when a reminder schedule the owner set up sends it. None goes for a bill
+Nectar never mailed, unless you know the customer got it another way and say so
+with `has_bill: true`. A payment that arrives between the yes and the sending
+stops the reminder.
+
+**Read the answer.**
+
+- `accepted` means the mail service took the message, never that it arrived, was
+  read or was paid.
+- `refused` and `not_sent` mean nothing went. `next` says who settles it. When the
+  service refuses for a while, such as a daily limit, a lasting yes stays: call
+  again later with a new `idempotency_key`. A yes for that one mail is used up.
+- `unknown` may have gone, so Nectar does not send it again. Ask the customer.
+- A refusal names its reason, such as `invoice_already_mailed`,
+  `reminder_already_sent`, `invoice_never_mailed` or `cadence_sends_it`. With
+  `mail_off` or `invoice_mail_turned_off`, only the owner can change it.
+
+**Invoice email delivery** on the Billing page is a separate choice: Nectar then
+mails each bill itself when it is issued, and `nectar.invoice.send` says so instead
+of mailing it twice. If the owner turned it off, the agent cannot mail bills
+either. An installation where nobody ever set it lets the agent mail bills under
+the owner's yes.
+
 ### Keep the books in Pantry right
 
 An agent keeps Nectar and [Pantry](https://run-pantry.com) equal with one send
@@ -387,7 +449,8 @@ A payment already sent to the company's books cannot be moved
 (`payment_in_company_books`). Correct wrong invoices first, then send.
 
 Statements and bills name customers. Erasing any customer deletes every saved
-call, approval and review of these three tools and of `nectar.bills.propose`.
+call, approval and review of these three tools, of `nectar.bills.propose` and of
+the two that mail customers. The owner's lasting yes names no customer and stays.
 
 ### When a monthly revenue read fails
 
@@ -896,11 +959,14 @@ Read `structuredContent` as local evidence only.
 
 Delivery does not establish that anyone read the reminder or paid the invoice.
 Never retry, contact the customer or create a task based on this read.
+[`nectar.reminder.send`](#mail-a-bill-or-a-reminder) sends one under its own grant,
+and refuses when it must not go.
 
 ### Check an invoice email
 
 Use a signed Business bearer with `read.invoice_delivery` at `POST /mcp`. This is
 its own grant: no earlier grant includes it, and it cannot send or resend.
+[`nectar.invoice.send`](#mail-a-bill-or-a-reminder) does, under another grant.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.invoice.delivery","arguments":{"invoice":"00000000-0000-4000-8000-000000000001"}}}
@@ -919,7 +985,7 @@ its own grant: no earlier grant includes it, and it cannot send or resend.
   customers; it can be sent once they do.
   `not_emailed` means there is no invoice email on record.
 - `sends` gives each outcome by role, without addresses. A person sees the
-  addresses on the invoice and approves any resend there. An agent with `prepare`
+  addresses on the invoice and can approve a resend there. An agent with `prepare`
   can propose a copy of a paid invoice.
 
 An agent with a Nectar key reads the same answer as `delivery` in

@@ -13,7 +13,8 @@ export default async function prepare({ request, origin, cookie, now, fixtures }
     if (!response.ok) throw new Error(`${action}: ${response.status}`)
     return response.json()
   }
-  const day = new Date(now - 86_400_000).toISOString().slice(0, 10)
+  // Issued 20 days ago with 14 days to pay, so the same invoice can be mailed and is due a reminder.
+  const day = new Date(now - 20 * 86_400_000).toISOString().slice(0, 10)
   if (!customer) {
     await request(`${origin}/setup`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes', redirect: 'manual' })
     customer = (await api('customer.create', { external_id: randomUUID(), name: 'Synthetic customer', billing_email: 'customer@example.test' })).id
@@ -23,5 +24,5 @@ export default async function prepare({ request, origin, cookie, now, fixtures }
   await api('invoice.approve', { invoice, acknowledge: true })
   await api('invoice.finalise', { invoice, issue_date: day })
   await fixtures.set('https://pantry.example.test', { missing: `invoice:${invoice}` })
-  return { values: { books: { key: randomUUID() } } }
+  return { values: { books: { key: randomUUID(), invoice } } }
 }

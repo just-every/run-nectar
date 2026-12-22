@@ -62,7 +62,7 @@ function billsOf({ later: rest, ...first }: Row): Row[] {
 
 /** The proposals are one native transaction, fenced by this call's admission. Telling the approvers about it follows,
  * in transactions of its own that a lost admission must not undo. */
-function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
+export function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
   const admitted = fenced(env, ctx)
   let proposed = false
   const DB = new Proxy(env.DB, { get(db, name) {
@@ -81,12 +81,12 @@ function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
 const AGAIN = 'To see what became of it, call again with the same bill and a new idempotency_key: nothing is made twice.'
 const NEXT: Record<string, string> = {
   pending: `A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. ${AGAIN}`,
-  approved: 'It is approved; invoice says whether it was issued and what is still owed. Issued is not paid.',
+  approved: 'It is approved; invoice says whether it was issued and what is still owed. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it.',
   rejected: 'A person rejected this bill. Ask why. To prepare it again, send replaces with this proposal’s ID.',
 }
 const PLAN_NEXT: Record<string, string> = {
   pending: `A person with approval reads every bill of the plan at approve_at and approves or rejects them once. Nothing is issued, emailed or charged before that. Give them the link. After approval Nectar issues each bill on its issue_on by itself. ${AGAIN}`,
-  approved: 'It is approved. planned says whether each bill is planned, held, issued or cancelled. A planned bill goes out on its issue_on by itself and is not owed before then: do not bill it again. A held bill says why and who acts. Issued is not paid.',
+  approved: 'It is approved. planned says whether each bill is planned, held, issued or cancelled. A planned bill goes out on its issue_on by itself and is not owed before then: do not bill it again. A held bill says why and who acts. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it.',
   rejected: 'A person rejected this plan. Ask why. To prepare it again, send replaces with each rejected proposal’s ID.',
   cancelled: 'A person cancelled this. Ask why. To prepare a bill again, send replaces with its proposal’s ID.',
 }

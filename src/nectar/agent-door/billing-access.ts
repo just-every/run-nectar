@@ -24,6 +24,8 @@ const families = {
   'read.bank_matches': ['customers', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],
   'prepare.bills': ['customers', 'invoices'],
+  'send.bills': ['customers', 'invoices'],
+  'send.reminders': ['customers', 'invoices', 'payments'],
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
 
@@ -87,6 +89,8 @@ export function permitsBillingRead(held: Set<Capability>, scope: string, scopes:
   if (scope === 'record.payments' && !held.has('receivables')) return false
   // Preparing a bill is native record keeping, as it is for a signed-in person. Approving it stays a person's act.
   if (scope === 'prepare.bills' && !held.has('records')) return false
+  // Mailing a customer takes the person who may do it in Nectar: approval for a bill, receivables for a reminder.
+  if (scope === 'send.bills' && !held.has('approve') || scope === 'send.reminders' && !held.has('receivables')) return false
   if (held.has('read')) return true
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false

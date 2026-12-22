@@ -2,7 +2,7 @@ import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
 import { runningPair } from '../modules/agent-door/pairing.ts'
 import { actorLabel, requireMember, type Actor } from './actor'
-import { PAID_SQL } from './balance-sql'
+import { PAID_SQL, PROCESSOR_REVERSED_SQL } from './balance-sql'
 import { collectibleInvoice } from './cadence-holds'
 import { activeFinanceGuard, cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
@@ -46,27 +46,42 @@ export function invoiceDeliveryTransportAvailable(env: Bindings) {
 }
 
 /** Stopped, or paired settings and policy that name different installations: the agent door counts both as stopped. */
-const businessStopped = (env: Bindings) => one(env, `SELECT 1 FROM bs_settings WHERE singleton=1 AND (stopped=1
+export const businessStopped = (env: Bindings) => one(env, `SELECT 1 FROM bs_settings WHERE singleton=1 AND (stopped=1
   OR (document IS NOT NULL AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1) AND NOT ${runningPair}))`)
 
-/** `paid` is present only once the invoice is paid, and then the words ask for nothing. */
-async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string, archived = false, paid?: { refundedCents: number }) {
-  const relay = relaysInvoices(env)
-  const contacts = corrected ? [] : await all(env,
+/** The addresses an invoice goes to: the billing email with its billing contacts, and those that get a copy. */
+async function invoiceRecipients(env: Bindings, customer: Row) {
+  const contacts = await all(env,
     "SELECT email,role FROM nc_contacts WHERE customer_id=? AND role IN ('billing','billing_cc') ORDER BY email", customer.id)
-  const primary = corrected ? [corrected] : [customer.billing_email, ...contacts.filter(c => c.role === 'billing').map(c => c.email)]
-  const to = [...new Set(primary.map(email => email.toLowerCase()))]
-  const cc = [...new Set(contacts.filter(c => c.role === 'billing_cc').map(c => c.email.toLowerCase()))].filter(email => !to.includes(email))
+  const to: string[] = [...new Set<string>([customer.billing_email, ...contacts.filter(c => c.role === 'billing').map(c => c.email)].map(email => email.toLowerCase()))]
+  return { to, cc: [...new Set<string>(contacts.filter(c => c.role === 'billing_cc').map(c => c.email.toLowerCase()))].filter(email => !to.includes(email)) }
+}
+
+/** What is already settled and what is still owed, once part of an invoice is. A credit is never called a payment. */
+export async function partPaid(env: Bindings, invoice: Row, L: ReturnType<typeof customerText>) {
+  const settled = invoice.total_cents - invoice.balance_cents
+  if (invoice.balance_cents <= 0 || settled <= 0) return null
+  const paid = await one(env, `SELECT COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)-${PROCESSOR_REVERSED_SQL} AS cents FROM nc_invoices i WHERE i.id=?`, invoice.id)
+  return L.t(paid!.cents === settled ? 'billing_notice.part_paid' : 'billing_notice.part_settled', { paid: L.money(settled), owed: L.money(invoice.balance_cents) })
+}
+
+/** `paid` is present only once the invoice is paid, and then the words ask for nothing. `part` says what is still owed
+ * on one that is paid in part, and `copy` that the customer already has this invoice. */
+async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string[], archived = false, paid?: { refundedCents: number }, part?: string | null, copy = false) {
+  const relay = relaysInvoices(env)
+  const { to, cc } = corrected ? { to: corrected, cc: [] as string[] } : await invoiceRecipients(env, customer)
   const archive = archived ? '' : settings.archive_email
   const bcc = archive && ![...to, ...cc].includes(archive) ? [archive] : []
   const L = customerText(customer.language, invoice.currency)
   const values = { invoice: invoice.number, merchant, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), days: INVOICE_LINK_LIFETIME / 86400_000 }
   const words = `billing_notice.invoice_issued.${paid ? 'paid_' : ''}` as const, body = L.t(`${words}${relay ? 'body_link' : 'body'}`, values)
+  const said = [...(copy ? [L.t('billing_notice.invoice_issued.copy')] : []), body, ...(part ? [part] : []),
+    ...(paid?.refundedCents ? [L.t('billing_notice.invoice_issued.paid_refunded', { merchant, refunded: L.money(paid.refundedCents) })] : [])]
   return {
     customerRevision: customer.revision, settingsRevision: settings.revision, origin: env.AUTH_ORIGIN,
-    to, cc, bcc, language: L.tag, subject: L.t(`${words}subject`, values),
-    body: paid?.refundedCents ? `${body} ${L.t('billing_notice.invoice_issued.paid_refunded', { merchant, refunded: L.money(paid.refundedCents) })}` : body,
-    linkLabel: L.t('billing_notice.invoice_issued.link'), ...(paid ? { paid: true } : {}),
+    to, cc, bcc, language: L.tag, subject: L.t(copy && !paid ? 'billing_notice.invoice_issued.copy_subject' : `${words}subject`, values),
+    body: said.join(' '),
+    linkLabel: L.t('billing_notice.invoice_issued.link'), ...(paid ? { paid: true } : {}), ...(copy ? { copy: true } : {}),
     mailBinding: await fingerprint([env.MAIL_PROVIDER, env.MAIL_FROM, env.MAIL_API_KEY, env.MAIL_ACCOUNT_ID, env.RER_DEMO, ...(relay ? [env.MAIL_RELAY_URL] : [])]),
   }
 }
@@ -75,8 +90,8 @@ type Review = { message: Envelope; hold: string; pdfHash: string }
 
 async function reserve(env: Bindings, invoice: Row, message: Envelope, kind: string, event: string, status: string, at: number, expires: number, review?: Review, actor?: Actor, existing?: Row) {
   const id = existing?.id ?? newId(), basis = canonical(review ? { ...review, nonce: newId() } : message), hash = await sha256Hex(basis)
-  const { to, cc, bcc, subject, body, paid } = message
-  const snapshot = canonical({ to, cc, bcc, subject, body, ...(paid ? { paid } : {}) })
+  const { to, cc, bcc, subject, body, paid, copy } = message
+  const snapshot = canonical({ to, cc, bcc, subject, body, ...(paid ? { paid } : {}), ...(copy ? { copy } : {}) })
   const statements = existing ? [
     guard(env, 'invoice_delivery_already_claimed', "EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status='prepared' AND claimed_at IS NULL AND basis_hash=?)", id, existing.basis_hash),
     stmt(env, `UPDATE nc_billing_notices SET recipient=?,language=?,basis_hash=?,prepared_at=?,expires_at=?,invoice_message_json=? WHERE id=?`,
@@ -104,11 +119,22 @@ export async function reserveIssuedInvoice(env: Bindings, invoice: Row, customer
 export const invoicePaid = async (env: Bindings, invoice: string) =>
   !!await one(env, `SELECT 1 FROM nc_invoices i WHERE i.id=? AND i.status='issued' AND ${PAID_SQL}`, invoice)
 
-async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: string) {
+/** How the customer pays one invoice: the same details its PDF prints, never details of Nectar's own. */
+export function paymentDetails(data: Awaited<ReturnType<typeof portalData>>, L: ReturnType<typeof customerText>): string[] {
+  const { memo, branding } = data.content!, transfer = data.invoices[0].transferInstructions
+  return [memo, branding.remitTo, ...(transfer ? [[L.t('transfer.heading'), L.t('transfer.testMode'),
+    ...transferInstructionFacts(transfer, L).map(([label, value]) => `${label}: ${value}`)].join('\n')] : [])].filter(Boolean)
+}
+
+/** Never set up, "Off" only means that Nectar mails no invoice by itself. An owner who then turned it off wants no invoice mail. */
+const invoiceMailTurnedOff = (settings: Row) => settings.sender !== 'nectar' && settings.revision > 0
+
+/** `asked` is a call for this one invoice, which the owner allows apart from the setting for mail at issue. */
+async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: string[], asked?: { copy: boolean }) {
   const invoice = await collectibleInvoice(env, invoiceId)
   const customer = await one(env, "SELECT * FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL", invoice.customer_id)
   const settings = await invoiceDeliverySettings(env)
-  insist(customer && settings.sender === 'nectar' &&
+  insist(customer && (asked ? !invoiceMailTurnedOff(settings) : settings.sender === 'nectar') &&
     !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)', invoiceId, customer.id), 'invoice_delivery_unavailable', 409)
   const retryAfter = invoice.balance_cents > 0 && (invoice.paused
     ? zonedStart(addDays(invoice.promise!.pay_date, 1), invoice.business.timezone)
@@ -118,23 +144,22 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
   const data = await portalData(env, { customer: customer.id }, invoiceId)
   // Trying a refused address again must not mail the archive a second copy.
   const earlier = corrected ? (await deliveryRows(env, invoiceId)).filter(row => row.claimed_at !== null || row.status === 'blocked').flatMap(deliveryOutcomes) : []
-  const archived = earlier.some(item => item.email === corrected) &&
+  const archived = !!corrected && earlier.some(item => corrected.includes(item.email)) &&
     earlier.some(item => item.email === settings.archive_email && !NOT_TAKEN.includes(deliveryState(item.status)))
   const asIssued = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived)
-  const message = paid ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived, { refundedCents: data.invoices[0].refunded_cents }) : asIssued
+  const L = customerText(customer.language, invoice.currency), part = await partPaid(env, invoice, L)
+  const message = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived,
+    paid ? { refundedCents: data.invoices[0].refunded_cents } : undefined, part, asked?.copy) : asIssued
   insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const pdf = invoicePdf(data)
-  const L = customerText(customer.language, invoice.currency), { memo, branding } = data.content!, transfer = data.invoices[0].transferInstructions
-  // The same payment details the PDF prints, never details of Nectar's own.
-  const payment = relaysInvoices(env) && !paid ? [memo, branding.remitTo, ...(transfer ? [[L.t('transfer.heading'), L.t('transfer.testMode'),
-    ...transferInstructionFacts(transfer, L).map(([label, value]) => `${label}: ${value}`)].join('\n')] : [])].filter(Boolean) : []
+  const payment = relaysInvoices(env) && !paid ? paymentDetails(data, L) : []
   return { invoice, message, asIssued, pdf, payment, payHeading: L.t('billing_notice.invoice_issued.pay'), pdfLabel: L.t('invoice.pdf'), review: { message, hold: invoice.basis, pdfHash: await sha256Hex(pdf) } }
 }
 
 const noticeSql = `SELECT n.*,a.basis_json,a.subject,a.body FROM nc_billing_notices n
   JOIN nc_billing_notice_authority a ON a.id=n.id`
 
-const deliverySnapshot = (row: Row) => parseJson<Pick<Envelope, 'to' | 'cc' | 'bcc' | 'subject' | 'body' | 'paid'> | null>(row.invoice_message_json, null)
+const deliverySnapshot = (row: Row) => parseJson<Pick<Envelope, 'to' | 'cc' | 'bcc' | 'subject' | 'body' | 'paid' | 'copy'> | null>(row.invoice_message_json, null)
 
 const deliveryRows = (env: Bindings, invoice: string) => all(env, `SELECT n.*,a.id IS NOT NULL AS local_authority FROM nc_billing_notices n
   LEFT JOIN nc_billing_notice_authority a ON a.id=n.id
@@ -145,7 +170,7 @@ export async function invoiceEmailHistory(env: Bindings, invoice: string): Promi
   return (await deliveryRows(env, invoice)).map(row => {
     const { invoice_message_json, local_authority, ...rest } = row, message = deliverySnapshot(row)
     const { to, cc, bcc, subject, body } = message ?? { to: [row.recipient], cc: [], bcc: [], subject: null, body: null }
-    return { ...rest, to, cc, bcc, subject, body, outcomes: deliveryOutcomes(row), messageAvailable: !!message, localAuthority: !!local_authority, ...(message?.paid ? { paid: true } : {}) }
+    return { ...rest, to, cc, bcc, subject, body, outcomes: deliveryOutcomes(row), messageAvailable: !!message, localAuthority: !!local_authority, ...(message?.paid ? { paid: true } : {}), ...(message?.copy ? { copy: true } : {}) }
   })
 }
 
@@ -153,10 +178,13 @@ export async function invoiceEmailHistory(env: Bindings, invoice: string): Promi
 export const invoiceDeliveryStatus = async (env: Bindings, invoice: string, notice?: string) =>
   deliverySummary((await deliveryRows(env, invoice)).filter(row => !notice || row.id === notice))
 
-/** Recipients who told the relay to stop, on any invoice, with the code it gave. */
-const closedRecipients = async (env: Bindings, emails: string[]) => new Map((await all(env, `SELECT json_extract(o.value,'$.email') AS email,MAX(json_extract(o.value,'$.code')) AS code
-  FROM nc_billing_notices n,json_each(n.invoice_message_json,'$.outcomes') o WHERE n.kind IN ('invoice_issued','invoice_resend')
-  AND json_extract(o.value,'$.code') IN (SELECT value FROM json_each(?)) AND json_extract(o.value,'$.email') IN (SELECT value FROM json_each(?)) GROUP BY 1`,
+/** Recipients who told the relay to stop, on any invoice or reminder, with the code it gave. */
+export const closedRecipients = async (env: Bindings, emails: string[]) => new Map((await all(env, `SELECT email,MAX(code) AS code FROM (
+    SELECT json_extract(o.value,'$.email') AS email,json_extract(o.value,'$.code') AS code
+      FROM nc_billing_notices n,json_each(n.invoice_message_json,'$.outcomes') o WHERE n.kind IN ('invoice_issued','invoice_resend')
+    UNION ALL SELECT d.recipient,json_extract(a.detail,'$.code') FROM nc_audit a JOIN nc_cadence_deliveries d ON d.id=a.subject
+      WHERE a.action='cadence.mail.outcome' AND d.status='rejected' AND d.recipient IN (SELECT value FROM json_each(?2)))
+  WHERE code IN (SELECT value FROM json_each(?1)) AND email IN (SELECT value FROM json_each(?2)) GROUP BY 1`,
   JSON.stringify(CLOSED_CODES), JSON.stringify(emails))).map(row => [row.email as string, row.code as string]))
 
 /** Which send a new resend follows, and which addresses it may go to. A
@@ -185,7 +213,7 @@ export async function resendTarget(env: Bindings, invoiceId: string, recipient: 
   const { prepared, prior, refused, corrected, known } = invoiceResendOptions(await invoiceEmailHistory(env, invoiceId), paid)
   insist((prior || paid) && (corrected || refused.includes(recipient)), 'invoice_delivery_resend_unavailable', 409)
   insist((refused.includes(recipient) || !known.includes(recipient)) && !(await closedRecipients(env, [recipient])).size, 'invoice_delivery_recipient_unchanged', 409)
-  return { existing: prepared, follows: prior?.id as string ?? invoiceId, current: await currentInvoiceMail(env, invoiceId, recipient) }
+  return { existing: prepared, follows: prior?.id as string ?? invoiceId, current: await currentInvoiceMail(env, invoiceId, [recipient]) }
 }
 
 export async function prepareInvoiceResend(env: Bindings, actor: Actor, input: Input) {
@@ -202,10 +230,15 @@ export async function prepareInvoiceResend(env: Bindings, actor: Actor, input: I
   return { id, basis: hash, recipient, subject: message.subject, body: message.body, payment, bcc: message.bcc }
 }
 
+type InvoiceMail = Awaited<ReturnType<typeof currentInvoiceMail>>
+/** The words of an invoice email, without the private links that are made as it goes out. */
+const invoiceMailText = ({ message, payment, payHeading }: InvoiceMail) =>
+  [message.body, ...(payment.length ? [`${payHeading}\n${payment.join('\n\n')}`] : [])].join('\n\n')
+
 /** Closes the proposal a person approved in the same transaction that claims the send. */
 export type DeliveryApproval = { statements: D1PreparedStatement[]; audit: Audit }
 
-async function submitInvoiceMail(env: Bindings, row: Row, current: Awaited<ReturnType<typeof currentInvoiceMail>>, seq: number, actor?: Actor, approval?: DeliveryApproval) {
+async function submitInvoiceMail(env: Bindings, row: Row, current: InvoiceMail, seq: number, actor?: Actor, approval?: DeliveryApproval) {
   const { message, pdf, payment } = current, relay = relaysInvoices(env)
   const at = clockInstant(env), key = b64url(crypto.getRandomValues(new Uint8Array(32)))
   const url = new URL(`/invoice-delivery/${row.id}`, message.origin)
@@ -217,15 +250,15 @@ async function submitInvoiceMail(env: Bindings, row: Row, current: Awaited<Retur
   const closed = await closedRecipients(env, [...message.to, ...message.cc, ...message.bcc]), open = (emails: string[]) => emails.filter(email => !closed.has(email))
   const outcomes: DeliveryOutcome[] = envelopeRecipients(message).map(recipient => ({ ...recipient,
     ...(closed.has(recipient.email) ? { status: 'rejected', code: closed.get(recipient.email) } : { status: 'sending' }) }))
-  await commit(env, [cadenceSourceGuard(env, seq), ...(actor ? [activeFinanceGuard(env, actor)] : []), ...(approval?.statements ?? []),
+  await commit(env, [cadenceSourceGuard(env, seq), ...(actor?.kind === 'member' ? [activeFinanceGuard(env, actor)] : []), ...(approval?.statements ?? []),
     guard(env, 'invoice_delivery_already_claimed', `EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status=? AND basis_hash=? AND claimed_at IS NULL AND expires_at>?)`,
-      row.id, actor ? 'prepared' : 'pending', row.basis_hash, at),
+      row.id, row.status, row.basis_hash, at),
     stmt(env, "UPDATE nc_billing_notices SET status='sending',claimed_at=?,mail_provider=?,next_attempt_at=NULL,invoice_message_json=json_set(invoice_message_json,'$.outcomes',json(?)) WHERE id=?",
       at, env.RER_DEMO === '1' ? 'development' : env.MAIL_PROVIDER, JSON.stringify(outcomes), row.id),
     stmt(env, 'UPDATE nc_billing_notice_authority SET delivery_key_hash=? WHERE id=?', await sha256Hex(key), row.id),
-    // Paid between issue and send: the record keeps the words that went out.
-    ...(message.subject === row.subject ? [] : [
-      stmt(env, "UPDATE nc_billing_notices SET invoice_message_json=json_set(invoice_message_json,'$.subject',?,'$.body',?,'$.paid',json('true')) WHERE id=?", message.subject, message.body, row.id),
+    // Paid, in full or in part, between issue and send: the record keeps the words that went out.
+    ...(message.subject === row.subject && message.body === row.body ? [] : [
+      stmt(env, `UPDATE nc_billing_notices SET invoice_message_json=json_set(invoice_message_json,'$.subject',?,'$.body',?${message.paid ? ",'$.paid',json('true')" : ''}) WHERE id=?`, message.subject, message.body, row.id),
       stmt(env, 'UPDATE nc_billing_notice_authority SET subject=?,body=? WHERE id=?', message.subject, message.body, row.id)]),
   ], [...(approval ? [approval.audit] : []), { actor: actor ? actorLabel(actor) : SYSTEM, action: 'invoice.delivery.claim', subject: row.id, detail: { invoice: row.invoice_id, basisHash: row.basis_hash, ...(message.paid ? { paid: true } : {}) } }])
   const button = (href: string, label: string) => h`<p><a href="${href}" style="display:inline-block;padding:12px 0">${label}</a></p>`
@@ -234,7 +267,7 @@ async function submitInvoiceMail(env: Bindings, row: Row, current: Awaited<Retur
   const links = [[message.linkLabel, url.href], ...(relay ? [[current.pdfLabel, pdfUrl.href]] : [])]
   const content = {
     subject: message.subject,
-    text: [message.body, ...(payment.length ? [`${current.payHeading}\n${payment.join('\n\n')}`] : []), links.map(([label, href]) => `${label}: ${href}`).join('\n')].join('\n\n'),
+    text: [invoiceMailText(current), links.map(([label, href]) => `${label}: ${href}`).join('\n')].join('\n\n'),
     html: h`<!doctype html><html lang="${message.language}"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:16px/1.5 sans-serif;margin:24px;overflow-wrap:anywhere"><p>${message.body}</p>${payment.length
       ? h`<h2 style="font-size:18px">${current.payHeading}</h2>${payment.map(text => h`<p style="white-space:pre-line">${text}</p>`)}` : ''}${links.map(([label, href]) => button(href, label))}</body></html>`.html,
     headers: { 'Auto-Submitted': 'auto-generated' },
@@ -280,10 +313,74 @@ export async function resendApproved(env: Bindings, actor: Actor, input: Input, 
   const row = await one(env, `${noticeSql} WHERE n.id=? AND n.kind='invoice_resend'`, input.text('notice', { max: 100 }))
   insist(row?.status === 'prepared' && row.expires_at > clockInstant(env) && input.flag('confirm') &&
     input.text('basis_hash', { max: 100 }) === row.basis_hash, 'invoice_delivery_review_required', 409)
-  const current = await currentInvoiceMail(env, row.invoice_id, row.recipient)
+  const current = await currentInvoiceMail(env, row.invoice_id, [row.recipient])
   const { message, hold, pdfHash } = JSON.parse(row.basis_json) as Review
   insist(canonical(current.review) === canonical({ message, hold, pdfHash }), 'invoice_delivery_source_changed', 409)
   return submitInvoiceMail(env, row, current, seq, actor, approval)
+}
+
+/** Why a call sends nothing. `refused` names the reason; the words for the agent belong to its door. */
+export type NoSend = { refused: string; detail?: Row }
+export const noSend = (refused: string, detail?: Row): NoSend => ({ refused, ...(detail ? { detail } : {}) })
+const when = (at: number) => new Date(at).toISOString()
+
+/** What a call to mail this one issued invoice would send now, and to whom, or why it sends nothing. An invoice goes once
+ * to each address; `copy` sends it again on purpose and says so. Reads only. */
+export async function planInvoiceMail(env: Bindings, invoiceId: string, copy: boolean) {
+  const seq = await cadenceSourceSequence(env)
+  const found = await one(env, `SELECT i.status,c.id AS customer,c.name,c.billing_email,c.status AS customer_status
+    FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
+    WHERE i.id=? AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoiceId)
+  if (!found) return noSend('invoice_not_found')
+  if (found.status !== 'issued') return noSend('invoice_not_issued')
+  if (found.customer_status !== 'active') return noSend('customer_not_active')
+  const history = await invoiceEmailHistory(env, invoiceId), at = clockInstant(env)
+  if (history.some(row => row.status === 'pending' && row.localAuthority)) return noSend('invoice_mail_queued')
+  if (invoiceMailTurnedOff(await invoiceDeliverySettings(env))) return noSend('invoice_mail_turned_off')
+  if (!invoiceDeliveryTransportAvailable(env)) return noSend('mail_off')
+  if (relaysInvoices(env) && await businessStopped(env)) return noSend('business_stopped')
+  const prepared = history.find(row => row.status === 'prepared')
+  if (prepared?.localAuthority && prepared.expires_at > at) return noSend('invoice_resend_with_person')
+  const sent = history.filter(row => row !== prepared), last = sent.at(-1)
+  const outcomes = sent.flatMap(row => row.outcomes as DeliveryOutcome[]), taken = new Set(outcomes.filter(item => !NOT_TAKEN.includes(deliveryState(item.status))).map(item => item.email))
+  // No clear answer: it may have gone. Only a copy, which says that it is one, may follow.
+  if (!copy && outcomes.some(item => ['unknown', 'waiting'].includes(deliveryState(item.status)))) return noSend('invoice_mail_unclear')
+  const { to } = await invoiceRecipients(env, { id: found.customer, billing_email: found.billing_email })
+  const closed = await closedRecipients(env, to), open = to.filter(email => !closed.has(email))
+  if (!open.length) return noSend('customer_said_stop')
+  // A repeated request after a lost answer is not a second copy.
+  const copied = sent.findLast(row => row.copy && row.claimed_at > at - 86400_000 && (row.outcomes as DeliveryOutcome[]).some(item => !NOT_TAKEN.includes(deliveryState(item.status))))
+  if (copy && copied) return noSend('invoice_copy_just_sent', { sent_at: when(copied.claimed_at) })
+  const bounced = sent.filter(row => row.bounced_at !== null).flatMap(row => row.outcomes as DeliveryOutcome[]).map(item => item.email)
+  const due = copy ? open : open.filter(email => !taken.has(email))
+  if (open.every(email => bounced.includes(email))) return noSend('invoice_bounced')
+  if (!due.length) return noSend('invoice_already_mailed', { sent_at: when(sent.findLast(row => row.claimed_at !== null)?.claimed_at ?? last!.prepared_at), paid: await invoicePaid(env, invoiceId) })
+  try {
+    const first = !last && !prepared, current = await currentInvoiceMail(env, invoiceId, first ? undefined : due, { copy }), { message, invoice } = current
+    const all = [...message.to, ...message.cc, ...message.bcc], shut = await closedRecipients(env, all)
+    return { seq, first, current, follows: last?.id as string ?? invoiceId, prepared,
+      invoice: { id: invoiceId, number: invoice.number as string, customer: found.name as string, currency: invoice.currency as string, owedCents: invoice.balance_cents as number },
+      recipients: all.filter(email => !shut.has(email)), subject: message.subject, text: invoiceMailText(current) }
+  } catch (error) {
+    if (!(error instanceof NectarError)) throw error
+    if (error.code !== 'invoice_delivery_held') return noSend(error.code)
+    const held = await collectibleInvoice(env, invoiceId)
+    return held.disputedCents ? noSend('invoice_disputed') : held.hold === 'promise' ? noSend('payment_promised', { promised_through: held.promise!.pay_date }) : noSend('nothing_owed')
+  }
+}
+export type InvoiceMailPlan = Exclude<Awaited<ReturnType<typeof planInvoiceMail>>, NoSend>
+
+/** Sends exactly what was planned. The record, the claim and `guards` are one transaction, so a changed invoice, a yes that
+ * was taken back or a second call sends nothing. */
+export async function sendPlannedInvoice(env: Bindings, actor: Actor, plan: InvoiceMailPlan, guards: D1PreparedStatement[]) {
+  const { current, seq, first, follows, prepared, invoice: { id: invoiceId } } = plan, { message } = current, at = clockInstant(env)
+  const status = first ? 'pending' : 'prepared'
+  const { id, hash, statements } = await reserve(env, current.invoice, message, first ? 'invoice_issued' : 'invoice_resend', follows, status, at, at + RESEND_REVIEW_LIFETIME, first ? undefined : current.review, undefined, prepared)
+  await submitInvoiceMail(env, { id, invoice_id: invoiceId, basis_hash: hash, status, subject: message.subject, body: message.body }, current, seq, actor, {
+    statements: [...guards, ...statements],
+    audit: { actor: actorLabel(actor), action: 'invoice.delivery.ask', subject: id, detail: { invoice: invoiceId, basisHash: hash, ...(first ? {} : { original: follows }), ...(message.copy ? { copy: true } : {}) } },
+  })
+  return invoiceDeliveryStatus(env, invoiceId, id)
 }
 
 export async function runInvoiceDelivery(env: Bindings) {

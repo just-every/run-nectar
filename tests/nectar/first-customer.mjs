@@ -6,6 +6,7 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { existingCustomerFlow } from './existing-customer.mjs'
+import { agentMailFlow } from './agent-mail.mjs'
 import { brisbaneFirstBill } from './first-bill.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
@@ -313,5 +314,6 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal(edge.writes.length, 4 + moved.length)
   await brisbaneFirstBill()
   await plannedBillsFlow()
+  await agentMailFlow()
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

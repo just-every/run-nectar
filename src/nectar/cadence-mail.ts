@@ -23,19 +23,29 @@ export async function sendCadenceDelivery(env: Bindings, id: string, instant=clo
     if(error instanceof NectarError&&['cadence_source_changed','cadence_already_claimed','precondition_failed'].includes(error.code))return
     throw error
   }
-  let status='failed',provider:string|null=null
+  return submitReminder(env,row as ClaimedReminder,'system:cadences',`cadence-${id}`)
+}
+
+export type ClaimedReminder = { id: string; invoice_id: string; stage: number; recipient: string; subject: string; body: string }
+
+/** One provider call for a reminder already claimed as sending, and the record of what came of it. */
+export async function submitReminder(env: Bindings, row: ClaimedReminder, actor: string, deliveryId: string) {
+  const {id}=row
+  let status='failed',provider:string|null=null,code: string|undefined,off=false
   try {
     const mail=operatorMail(env)
     if(mail&&env.MAIL_FROM) {
       status='uncertain'
-      const result=await mail.send({deliveryId:`cadence-${id}`,from:env.MAIL_FROM,to:[row.recipient],subject:row.subject,
+      const result: Awaited<ReturnType<typeof mail.send>>=await mail.send({deliveryId,from:env.MAIL_FROM,to:[row.recipient],subject:row.subject,
         text:row.body,html:`<pre style="white-space:pre-wrap;font:16px/1.5 sans-serif">${esc(row.body)}</pre>`,headers:{'Auto-Submitted':'auto-generated'}})
       status=result.status==='development'?'suppressed':result.status
       provider=result.providerMessageId??null
+      code=result.code??undefined
+      off=result.reason==='outside_mail_off'
     }
   }catch { /* A send may have reached the provider. Preserve the uncertainty. */ }
   await commit(env,[guard(env,'cadence_outcome_changed',"EXISTS(SELECT 1 FROM nc_cadence_deliveries WHERE id=? AND status='sending')",id),
     stmt(env,'UPDATE nc_cadence_deliveries SET status=?,provider_ref=?,finished_at=? WHERE id=?',status,provider,clockInstant(env),id)],
-    {actor:'system:cadences',action:'cadence.mail.outcome',subject:id,detail:{invoice:row.invoice_id,stage:row.stage,status,provider,deliveryId:`cadence-${id}`}})
-  return {delivery:id,status,provider}
+    {actor,action:'cadence.mail.outcome',subject:id,detail:{invoice:row.invoice_id,stage:row.stage,status,provider,deliveryId,...(code?{code}:{})}})
+  return {delivery:id,status,provider,code,off}
 }

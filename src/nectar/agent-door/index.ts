@@ -1,6 +1,6 @@
 import { operatorAuth, runtimeBindings, type Bindings } from '../../auth.server.ts'
 import { createBusinessSettings } from '../../modules/business-settings/index.ts'
-import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type AgentDoorOptions, type Trust } from '../../modules/agent-door/index.ts'
+import { CORE_CAPABILITIES, createAgentDoor, isAgentDoorPath, operatorAuthPeople, type AgentDoorOptions, type Trust } from '../../modules/agent-door/index.ts'
 import { currentActor } from '../actor'
 import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
@@ -15,6 +15,7 @@ import { billingSummary } from './billing-summary.ts'
 import { booksTools, permitsBooks } from './books.ts'
 import { bankTools } from './bank-tools.ts'
 import { billTool } from './bill-tools.ts'
+import { sendTools } from './send-tools.ts'
 
 /** A grant that opens no tool lists none. Say so, with the published scopes, instead of an empty answer that looks like an empty Nectar. */
 async function explainEmptyList(response: Response, tools: AgentDoorOptions['tools']): Promise<Response> {
@@ -30,7 +31,7 @@ async function explainEmptyList(response: Response, tools: AgentDoorOptions['too
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
   const { pathname } = new URL(request.url)
-  if (!/^\/(?:mcp$|agents(?:\/|$)|api\/rer\/|\.well-known\/oauth-protected-resource(?:\/|$)|rer-business(?:-logo|\.css)$)/.test(pathname)) return null
+  if (!isAgentDoorPath(pathname) && !/^\/(?:api\/rer\/|rer-business(?:-logo|\.css)$)/.test(pathname)) return null
   const env = runtimeBindings(bindings)
   const origin = env.AUTH_ORIGIN
   const ownerEmail = env.OWNER_EMAIL
@@ -52,8 +53,8 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   let open: string[] | undefined
   const options: AgentDoorOptions = {
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. An empty tool list means the grant names no Nectar scope: ask the owner for setup:read first. Use only granted billing reads. To bill what a customer signed, call nectar.bills.propose once with every amount of the sale: what is due now as the bill, later amounts in later, each with the service_date it goes out on. A person approves once in Nectar; only that issues a bill due now, and Nectar issues each later bill on its day. Do not propose them again on the day. nectar.bills.planned says what went out and what is held. To mark bills paid from a bank statement, give nectar.statement.record the bank’s own export: it records the clear lines and returns the rest as questions for a person. nectar.statement.match shows the same without recording. nectar.payment.move corrects a payment on the wrong bill. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names. Verify account association independently before answering customers. Before you promise a card charge, call nectar.customer.card. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, customerCard(env), ...bookReads(env), retentionMonth(env), ...booksTools(env), ...bankTools(env), billTool(env)],
+    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. An empty tool list means the grant names no Nectar scope: ask the owner for setup:read first. Use only granted billing reads. To bill what a customer signed, call nectar.bills.propose once with every amount of the sale: what is due now as the bill, later amounts in later, each with the service_date it goes out on. A person approves once in Nectar; only that issues a bill due now, and Nectar issues each later bill on its day. Do not propose them again on the day. nectar.bills.planned says what went out and what is held. To mail the customer an issued bill, call nectar.invoice.send; for a reminder of an overdue one, nectar.reminder.send. Nectar then knows what was sent, so never mail either another way as well. The first of each kind waits for the owner’s yes. To mark bills paid from a bank statement, give nectar.statement.record the bank’s own export: it records the clear lines and returns the rest as questions for a person. nectar.statement.match shows the same without recording. nectar.payment.move corrects a payment on the wrong bill. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names. Verify account association independently before answering customers. Before you promise a card charge, call nectar.customer.card. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, customerCard(env), ...bookReads(env), retentionMonth(env), ...booksTools(env), ...bankTools(env), billTool(env), ...sendTools(env)],
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return open = []

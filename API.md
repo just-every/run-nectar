@@ -1986,6 +1986,15 @@ paid copy, by `invoice.delivery.prepare` or an `invoice_copy` proposal. Void,
 disputed, written-off and fully credited invoices are never sent, and an address
 that said stop, bounced or gave no clear answer stays closed.
 
+An invoice paid in part says so in the message: what is paid, or paid and
+credited, and what is still owed.
+
+At the agent door, [`nectar.invoice.send`](docs/agents-and-access.md#mail-a-bill-or-a-reminder)
+mails one issued invoice under the owner's yes, also where `sender` was never
+set. It uses the same records, words and recipients, and sends no second one to
+an address that has it. On purpose it can send a copy that says it is one, also
+to an address that gave no clear answer.
+
 Anyone who can read an issued invoice also gets `delivery`, and `proposals/ID`
 returns it in `invoiceState` for a one-off invoice. It names no addresses:
 

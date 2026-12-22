@@ -180,6 +180,29 @@
       ]
     },
     {
+      "name": "nectar.invoice.send",
+      "scope": "send.bills",
+      "readOnly": false,
+      "classes": [
+        "external"
+      ],
+      "clauses": [
+        "INV-002"
+      ]
+    },
+    {
+      "name": "nectar.reminder.send",
+      "scope": "send.reminders",
+      "readOnly": false,
+      "classes": [
+        "external"
+      ],
+      "clauses": [
+        "AR-001",
+        "AGENT-003"
+      ]
+    },
+    {
       "name": "nectar.bills.planned",
       "scope": "read.planned_bills",
       "readOnly": true,
@@ -408,7 +431,7 @@
           "class": "sensitive",
           "facts": {
             "kind": "reminder_due",
-            "measure": 0
+            "measure": 1
           }
         }
       ]
@@ -689,6 +712,45 @@
           "facts": {
             "kind": "trial_outcomes",
             "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "invoice-send",
+      "tool": "nectar.invoice.send",
+      "args": {
+        "invoice": {
+          "$fixture": "books",
+          "pointer": "/invoice"
+        }
+      },
+      "expect": [
+        {
+          "class": "external",
+          "facts": {
+            "measure": 1,
+            "counterparty": "known"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reminder-send",
+      "tool": "nectar.reminder.send",
+      "args": {
+        "invoice": {
+          "$fixture": "books",
+          "pointer": "/invoice"
+        },
+        "has_bill": true
+      },
+      "expect": [
+        {
+          "class": "external",
+          "facts": {
+            "measure": 1,
+            "counterparty": "known"
           }
         }
       ]

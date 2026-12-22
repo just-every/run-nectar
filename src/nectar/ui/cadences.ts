@@ -54,7 +54,7 @@ export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {
     ${delivery.status === 'accepted' && delivery.delivered_at === null && delivery.bounced_at === null ? h`<p>No delivery or bounce reported.</p>` : ''}
     ${delivery.delivered_at !== null ? h`<p>Delivered ${eventTime(delivery.delivered_at)}</p>` : ''}
     ${delivery.bounced_at !== null ? h`<p><strong>Bounced</strong> ${eventTime(delivery.bounced_at)} · <a href="/app/receivables#tasks">Review follow-up task (${delivery.bounce_task_status})</a></p>` : ''}
-    ${details({ Recipient: delivery.recipient, 'Approved by': delivery.approved_by ?? 'Not approved', 'Approval basis': delivery.approval_mode === 'policy' ? 'Owner-approved policy' : delivery.approval_mode === 'human' ? 'Human approval' : 'Awaiting approval',
+    ${details({ Recipient: delivery.recipient, 'Approved by': delivery.approved_by ?? 'Not approved', 'Approval basis': delivery.approval_mode === 'policy' ? 'Owner-approved policy' : delivery.approval_mode === 'human' ? 'Human approval' : delivery.approval_mode === 'agent' ? 'Agent, under the owner’s rules for customer mail' : 'Awaiting approval',
       Provider: delivery.mail_provider ?? 'Not recorded', 'Provider reference': delivery.provider_ref ?? 'None' })}
     <details><summary>Exact reminder</summary><h4>${delivery.subject}</h4><p class="message">${delivery.body}</p></details>
     ${worker && delivery.status === 'awaiting_approval' ? form('cadence.approve', `/app/cadences?invoice=${delivery.invoice_id}`, h`${hidden('delivery', delivery.id)}${hidden('recipient', delivery.recipient)}${hidden('subject', delivery.subject)}${hidden('body', delivery.body)}`, 'Approve exact reminder') : ''}

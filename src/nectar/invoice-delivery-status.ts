@@ -38,16 +38,16 @@ const UNSENT: Record<string, string> = {
   invoice_delivery_expired: 'The send was not made within 30 days of issue.',
   invoice_pdf_character_unsupported: 'The invoice has a character its PDF cannot show.',
 }
-const RESEND = 'Then a person with approval can review a resend on the invoice in Nectar.'
+const RESEND_INVOICE = 'Then a person with approval can review a resend on the invoice in Nectar, or an agent with send.bills calls nectar.invoice.send again with a new idempotency_key.'
 
 /** The relay's codes for a person who must never be written to again. */
 export const CLOSED_CODES = ['business_mail_recipient_opted_out', 'business_mail_recipient_did_not_ask']
 /** Such an address stays closed here, whichever mail service the company uses next. */
 export const optedOut = (code?: string) => /did_not_ask|opt(ed)?_?out|unsubscri|suppress|withdrawn|do_not_(mail|contact)|complain/.test(code ?? '')
 
-/** The next step in words. Unrecognised service codes keep the general advice. */
-export function deliveryNext(state: DeliveryState, code?: string): string {
-  if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. It emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. A person can share the PDF another way.'
+/** The next step in words. Unrecognised service codes keep the general advice. `RESEND` says how this kind of message is tried again. */
+export function deliveryNext(state: DeliveryState, code?: string, RESEND = RESEND_INVOICE): string {
+  if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. By itself it emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. An agent with send.bills sends this one with nectar.invoice.send, or a person shares the PDF another way.'
   if (state === 'waiting') return 'Nothing has been sent yet. Nectar sends queued invoices each minute; a payment promise or a dispute holds one back, and so does a Business Stop when mail goes through the Business relay. A prepared resend waits for a person to approve it.'
   if (state === 'accepted') return 'The mail service took the message. That does not show it arrived or was read, and says nothing about payment. Check the invoice balance for payment.'
   if (state === 'suppressed') return 'This installation is in demo or development mode, so nothing was sent.'
@@ -58,6 +58,7 @@ export function deliveryNext(state: DeliveryState, code?: string): string {
     return `${reason === 'business_mail_recipient_did_not_ask' ? 'This person said they did not ask for this company’s mail.' : 'This person opted out and said stop.'} Never write to them again, by any route. Nectar offers no resend to them. Ask the company who else should receive its invoices.`
   }
   if (/invalid_(to|recipient|address)|recipient_invalid/.test(reason)) return `The mail service says the address is not valid. Correct it on the customer. ${RESEND}`
+  if (/hours/.test(reason)) return `It is outside the hours this company mails customers. It can go when they open again. ${RESEND}`
   if (/limit|http_429|quota/.test(reason)) return `The mail service is limiting how much this company sends. Wait for the limit to pass. ${RESEND}`
   if (/recipient|not_(yet_)?allowed|allow_?list|consent/.test(reason)) {
     return `The mail service does not let this company mail this address yet. The owner settles that with the mail service. ${RESEND}`
@@ -76,13 +77,16 @@ export function deliverySummary(rows: Row[]) {
   const latest = new Map<string, DeliveryOutcome & { deliveredAt: number | null; bouncedAt: number | null }>()
   // Provider events name the message, not one of its recipients.
   for (const row of sent.slice(Math.max(0, corrected))) for (const outcome of deliveryOutcomes(row)) {
+    // A copy that was refused does not undo the invoice that address already has.
+    const had = latest.get(outcome.email)
+    if (had && !NOT_TAKEN.includes(deliveryState(had.status)) && NOT_TAKEN.includes(deliveryState(outcome.status)) && parseJson<Row | null>(row.invoice_message_json, null)?.copy) continue
     latest.set(outcome.email, { ...outcome, deliveredAt: row.delivered_at, bouncedAt: row.bounced_at })
   }
   const sends = [...latest.values()].map(({ role, status, code, deliveredAt, bouncedAt }) => {
     const state = deliveryState(status)
     return { role, status: state, reason: NOT_TAKEN.includes(state) ? code ?? null : null,
       delivered: deliveredAt !== null, bounced: bouncedAt !== null,
-      next: bouncedAt !== null ? `A receiving mail server returned this message. Ask the customer for a working billing address. ${RESEND}` : deliveryNext(state, code) }
+      next: bouncedAt !== null ? `A receiving mail server returned this message. Ask the customer for a working billing address. ${RESEND_INVOICE}` : deliveryNext(state, code) }
   })
   const billing = sends.filter(item => item.role === 'billing')
   const worst = (['refused', 'not_sent', 'unknown', 'waiting', 'suppressed', 'accepted'] as const)

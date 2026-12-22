@@ -90,7 +90,7 @@ export function bookReads(env: Bindings) {
     defineTool({
       ...reminderDue(env),
       name: 'nectar.reminder.due', title: 'Find overdue invoices for review', clauses: ['NEC-12', 'AR-001', 'AGENT-003'],
-      description: 'Page through active accounts by overdue invoice, oldest first, each in its own currency. Never add rows in different currencies; the page currency is null when it holds several, or no row. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
+      description: 'Page through active accounts by overdue invoice, oldest first, each in its own currency. Never add rows in different currencies; the page currency is null when it holds several, or no row. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. nectar.reminder.send, under its own grant, sends one. This read gives no permission to contact or retry.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {
         limit: { ...integer, minimum: 1, maximum: MAX_PAGE, default: pageSize({}) },
         cursor: { ...text, pattern: '^v1[.][0-9a-f-]{36}[.][0-9a-f]{64}$', maxLength: 104 },
@@ -111,7 +111,7 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],
-      description: 'Check an active customer for overdue balances, in the customer’s own currency, after promises and account disputes. When there is nothing to plan, reason and next say why. Internal planning only. No recipient, message, approval, contact permission or send.',
+      description: 'Check an active customer for overdue balances, in the customer’s own currency, after promises and account disputes. When there is nothing to plan, reason and next say why. Internal planning only. No recipient, message, approval, contact permission or send: nectar.reminder.send does that, under its own grant.',
       inputSchema: closed({ customer: uuid }),
       outputSchema: projection({ currency, balanceCents: integer, overdue: list(closed({
         dueDate: date, daysOverdue: integer, balanceCents: integer, cause: { enum: ['expired_card', 'missing_po', 'unknown'] },
@@ -136,8 +136,8 @@ export function bookReads(env: Bindings) {
     }),
 
     bookRead<{ invoice: string; stage: number }>(env, 'read.reminder_delivery', {
-      name: 'nectar.reminder.delivery', title: 'Check a cadence reminder', clauses: ['AR-001', 'AGENT-003'],
-      description: 'Local evidence for one issued invoice and stage (days from due date). Acceptance leaves delivery uncertain. Both events can coexist. No proof of payment or permission to contact or retry.',
+      name: 'nectar.reminder.delivery', title: 'Check a reminder', clauses: ['AR-001', 'AGENT-003'],
+      description: 'Local evidence for one issued invoice and stage (days from due date), sent by a cadence or by nectar.reminder.send. Acceptance leaves delivery uncertain. Both events can coexist. No proof of payment or permission to contact or retry.',
       inputSchema: closed({ invoice: uuid, stage: { type: 'integer', enum: [...CADENCE_STAGES] } }),
       outputSchema: projection({
         status: { enum: ['no_record', 'not_attempted', 'uncertain', 'accepted', 'rejected', 'rate_limited',
@@ -169,7 +169,7 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.invoice_delivery', {
       name: 'nectar.invoice.delivery', title: 'Check an invoice email', clauses: ['INV-002'],
-      description: 'Did one issued invoice go by email? status covers the billing recipients, worst first; sends lists each address by role, never the address itself. accepted means the mail service took it, never that it was received, read or paid. not_sent means nothing went out; next says who settles it. refused carries the service’s reason. If the person opted out or did not ask, never write to them again. unknown may have gone. delivered and bounced are provider events for the whole message. next is the next step. No permission to send, resend or contact anyone.',
+      description: 'Did one issued invoice go by email? status covers the billing recipients, worst first; sends lists each address by role, never the address itself. accepted means the mail service took it, never that it was received, read or paid. not_sent means nothing went out; next says who settles it. refused carries the service’s reason. If the person opted out or did not ask, never write to them again. unknown may have gone. delivered and bounced are provider events for the whole message. next is the next step. This read gives no permission to send, resend or contact anyone: nectar.invoice.send does that, under its own grant.',
       inputSchema: closed({ invoice: uuid }),
       outputSchema: projection({ status: { enum: [...DELIVERY_STATES] }, next: text, sends: list(closed({
         role: { enum: ['billing', 'copy', 'archive'] }, status: { enum: [...DELIVERY_STATES] }, reason: { type: ['string', 'null'] },
