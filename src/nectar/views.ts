@@ -43,6 +43,7 @@ import { collectionView } from './movein/collection-state'
 import { customerHistory } from './movein/history-reports'
 import { usageCorrections } from './usage-dispositions'
 import { customerUpcoming } from './customer-upcoming'
+import { customerSavedCard } from './saved-card'
 import { revenueJournal } from './revenue-journal'
 import { numberRegister } from './number-register'
 import { erasureRequests } from './erasure-requests'
@@ -185,6 +186,7 @@ export const views: Record<string, View> = {
   invoice: (env, actor, _request, id, url) => invoiceView(env, actor, id, url),
   ageing: (env, actor) => ageing(env, actor),
   periodCloses: (env, actor, _r, id) => periodCloses(env, actor, id || undefined),
+  savedCard: (env, actor, _r, id) => customerSavedCard(env, actor, id),
   customerBalance: (env, actor, _r, id) => balanceView(env, actor, id),
   promotions: (env, actor) => promotionsView(env, actor),
   writeOffs: (env, actor) => writeOffList(env, actor),

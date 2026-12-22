@@ -48,6 +48,18 @@
       ]
     },
     {
+      "name": "nectar.customer.card",
+      "scope": "read.customer_card",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "CUS-001",
+        "PAY-004"
+      ]
+    },
+    {
       "name": "nectar.invoice.preview",
       "scope": "read.invoice_preview",
       "readOnly": true,
@@ -290,6 +302,22 @@
         {
           "class": "standard",
           "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "customer-card",
+      "tool": "nectar.customer.card",
+      "args": {
+        "customer": "00000000-0000-4000-8000-000000000001"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "customer_card",
             "measure": 1
           }
         }

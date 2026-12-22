@@ -5,6 +5,7 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
+import { existingCustomerFlow } from './existing-customer.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
 import { paidAndReturnedFlow } from './paid-and-returned.mjs'
@@ -290,6 +291,7 @@ export async function firstCustomerFlow(h, owner) {
   await paidAndReturnedFlow(h, owner, { agent: api, edge, link: approved.link, visit, factor })
   const moved = [['charge', 4900], ['charge', 4900], ['charge', 4900], ['refund', 4900], ['refund', 2000]]
   assert.deepEqual(edge.writes.slice(4), moved)
+  await existingCustomerFlow(h, owner, { api, decide: id => decide(id), read, edge, plan: approved.link, offer: offer.id, visit, now: '2026-10-27T17:00:00Z' })
   const team = await propose({ ...plan, name: 'Team', new_product: undefined, prices: [{ price: approved.price }] })
   assert.equal((await h.api('proposal.decide', finance, { proposal: team.id, decision: 'approved' }, 403)).error, 'owner_required')
   const waiting = await decide(team.id, { confirm_single: true })

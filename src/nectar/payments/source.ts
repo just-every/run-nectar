@@ -3,10 +3,13 @@ import { fingerprint, guard, insist, one, parseJson, type Row } from '../core'
 import { BALANCE_SQL } from '../receivables'
 import { billingCurrency, assertSameCurrency, MANUAL_ONLY_CURRENCIES } from '../currency'
 
+/** The customer paid this invoice on its own page and the money is not recorded yet, so nothing else may collect it. */
+const PAGE_PAID_SQL = "SELECT 1 FROM nc_payment_link_attempts WHERE invoice_id=? AND payment_intent_ref IS NOT NULL AND status IN ('open','captured')"
 const DISPUTED_SQL = 'SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL'
 
 export async function nativeCollectionSource(env: Bindings, invoiceId: string, partialRequest?: string) {
   insist(!await one(env,'SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=? AND request_id<>?',invoiceId,partialRequest??''),'invoice_partial_reserved',409)
+  insist(!await one(env,PAGE_PAID_SQL,invoiceId),'invoice_payment_in_progress',409)
   const row = await one(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents,c.revision AS customer_revision,c.erased_at,c.status AS customer_status,
     c.currency AS customer_currency,c.origin AS customer_origin,c.billing_entity_id AS customer_entity_id FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=?`, invoiceId)
   insist(row && row.status === 'issued' && row.customer_status === 'active' && !row.erased_at
@@ -41,7 +44,8 @@ export function nativeSourceGuard(env: Bindings, source: Awaited<ReturnType<type
     AND (${DISPUTED_SQL.replace('SELECT ', 'SELECT (').replace(' AS cents', ')')})=?
     AND EXISTS(SELECT 1 FROM nc_customers payer WHERE payer.id=? AND payer.revision=? AND payer.status='active' AND payer.erased_at IS NULL AND payer.billing_entity_id IS ? AND payer.currency=?)
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?))
-    AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=? AND request_id<>?)`, row.id, row.customer_id, row.total_cents,
+    AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=? AND request_id<>?)
+    AND NOT EXISTS(${PAGE_PAID_SQL})`, row.id, row.customer_id, row.total_cents,
     row.source_fingerprint, row.calculation_json, row.billing_route_json, row.billing_entity_id, billingCurrency(row.currency), row.balance_cents,
-    row.customer_revision, row.billing_entity_id,row.id,source.disputedCents,payerId,payerRevision,row.billing_entity_id,billingCurrency(row.currency),row.id,row.customer_id,row.id,source.partialRequest??'')
+    row.customer_revision, row.billing_entity_id,row.id,source.disputedCents,payerId,payerRevision,row.billing_entity_id,billingCurrency(row.currency),row.id,row.customer_id,row.id,source.partialRequest??'',row.id)
 }

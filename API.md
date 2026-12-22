@@ -318,6 +318,48 @@ stop repeating a sale once its customer is erased. Read `proposals/ID` for `invo
 number, status, due date, balance and email [`delivery`](#issued-invoice-email). An issued invoice is not a paid one; see
 [`payments`](#keep-another-tool-in-step).
 
+### Take a one-time payment from an existing customer
+
+A payment link for new buyers always creates a new customer. For a customer you
+already bill, issue an invoice as above, then prepare its pay page:
+
+```sh
+curl -X POST "$ORIGIN/api/nectar/proposal.create" \
+  -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
+  -d '{"kind":"amendment","title":"Pay page","payload":{"payment_link":true,"invoice":"INVOICE_ID"}}'
+```
+
+The invoice sets the amount, tax and customer, so only an optional `name` goes
+with it. The owner approves with a fresh second factor. `proposals/ID` then gives
+`paymentLink.url`. Send that address to the customer yourself; the invoice email
+does not contain it. The page shows the invoice number and the amount, never the
+customer. Anyone with the address can pay it.
+
+The card payment is recorded on that invoice and that customer. The page takes
+one payment and closes when the invoice is paid, credited, voided or otherwise
+changed; `paymentLink.status` is then `paid` or `terms_changed`. While the money
+is being taken, a card charge of the same invoice answers
+`invoice_payment_in_progress`. `invoice_pay_page_unavailable` means the invoice is
+not open for this: it must be issued, unpaid, in US dollars and billed to the
+customer itself, without a dispute, part payment or other collection at work.
+
+#### Whether a saved card may be charged
+
+`GET /api/nectar/customers/{id}/saved-card` asks Stripe now and answers `state`,
+`brand`, `last4` and `next`. Read it before you promise a charge.
+
+| `state` | Meaning |
+| --- | --- |
+| `chosen` | The customer allowed this card for later invoices. A person still confirms each charge, and the bank can decline it. |
+| `saved_not_chosen` | A card is saved, but the customer left the optional box empty. Nectar refuses to charge it. |
+| `none` | No card is saved. |
+| `unusable` | The chosen card expired, or the bank refused it for good. |
+| `unknown` | Stripe did not answer, or the customer has cards in more than one Stripe account. Promise nothing. |
+
+`brand` and `last4` are null unless the customer chose a card. A refused charge answers
+`stripe_saved_card_required` with `detail.card`, either `saved_not_chosen` or
+`none`. Agents on `/mcp` read the same through `nectar.customer.card`.
+
 ### Prepare an offer and its payment link
 
 `proposal.create` with `kind: "amendment"` and `payload.payment_link: true`
@@ -365,9 +407,11 @@ takes no real money, `live` charges real cards. See
 Afterwards `proposals/ID` adds `paymentLink`: `url`, `mode`, `status`, `uses` and up to
 20 recent `signups` with `customer`, `externalId`, `subscription`, `invoice`
 and `payment`. `status` is `active`, `pending_second_approval`, `rejected`,
-`inactive`, `full`, `terms_changed`, `live_off` (live links are off) or
+`inactive`, `full`, `paid`, `terms_changed`, `live_off` (live links are off) or
 `other_mode` (made for the other Stripe mode; prepare it again). Only `active` opens for a buyer. A null
-`payment` means that signup has no confirmed payment.
+`payment` means that signup has no confirmed payment. When the buyer's address
+already belonged to a customer, the finished or refused signup also carries
+`existingCustomer` with that customer's ID, `refused` and `next`.
 
 #### Live payment links
 
@@ -391,7 +435,8 @@ that real cards will be charged. The same two owner-session actions exist as
   whichever is first. It takes one payment for each link and email address within
   a day, and releases the hold of any other one. A payment made after the link or
   the live switch was turned off is released too. A released attempt has status
-  `expired` and `notCharged`: `already_paid`, `link_off` or `released_at_stripe`.
+  `expired` and `notCharged`: `already_paid`, `link_off`,
+  `invoice_changed` or `released_at_stripe`.
   A refused second subscription signup has `existing_customer`.
   A hold that Nectar cannot reach for about seven days lapses and takes nothing.
 - A buyer who wants the same thing twice in a day sends `repeat` with
@@ -416,7 +461,8 @@ that real cards will be charged. The same two owner-session actions exist as
   company numbers leave test payments out, and `testPayments` says so.
 - Starting a link answers the same for every email address, so it does not tell
   who is a customer. A one-time purchase by an existing address becomes its own
-  customer record, and the first customer keeps the portal sign-in. A second
+  customer record, and the first customer keeps the portal sign-in. To avoid that,
+  use [the invoice's pay page](#take-a-one-time-payment-from-an-existing-customer). A second
   subscription signup with an existing address is refused with
   `payment_link_existing_customer`, only after the buyer has saved a card.
   Within a minute Nectar closes another page the same buyer left open for a link

@@ -144,7 +144,10 @@ const ERRORS: Record<string, string> = {
   invoice_delivery_transport_unavailable: 'configure Resend, SendGrid, Cloudflare or the Business relay, with its sender.',
 
   stripe_secret_required: 'no Stripe key is saved. The owner sets the installation secret STRIPE_BILLING_SECRET to a test-mode key (sk_test_) from the company’s own Stripe account.',
-  stripe_saved_card_required: 'this customer has chosen no default card. A card saved at signup is not charged without that choice. Ask them to choose one, or record money received another way. Nothing was charged.',
+  stripe_saved_card_required: 'this customer has chosen no default card. A card saved at signup is not charged without that choice. Send them a page that pays this invoice, which an agent can prepare as a proposal, or record money received another way. Nothing was charged.',
+  invoice_payment_in_progress: 'the customer is paying this invoice on its pay page now. Look again in a few minutes. Nothing was charged.',
+  invoice_pay_page_unavailable: 'this invoice cannot be paid on a pay page: it must be issued, unpaid and in US dollars, with no dispute or other collection at work.',
+  payment_link_invoice_not_public: 'this link pays one customer’s invoice, so it cannot be shown in the public pricing table.',
   payment_link_test_mode_required: 'live payment links are off. The owner turns them on under Payment links, Live payments. To rehearse instead, save an sk_test_ key in STRIPE_BILLING_SECRET.',
   payment_link_mode_changed: 'this offer or link was prepared for the other Stripe mode or another account. Prepare it again.',
   payment_link_live_key_required: 'the saved Stripe key is not a live key. Save the live key (sk_live_) as the installation secret STRIPE_BILLING_SECRET first.',

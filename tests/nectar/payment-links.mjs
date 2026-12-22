@@ -56,6 +56,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
       sessions.set(attempt,row);calls.push({operation:'checkout',attempt,locale:body.get('locale')});lose('checkout');return Response.json(row.session)
     }
     if(path==='/checkout/sessions'&&!post)return Response.json({object:'list',has_more:false,data:[...sessions.values()].map(row=>row.session).filter(row=>row.customer===url.searchParams.get('customer'))})
+    if(path==='/payment_methods'&&!post)return Response.json({object:'list',has_more:false,data:[...sessions.values()].map(row=>row.method).filter(row=>row.customer===url.searchParams.get('customer')&&row.type===url.searchParams.get('type'))})
     if(path==='/charges')return Response.json({object:'list',has_more:false,data:[...sessions.values()].filter(row=>row.intent?.id===url.searchParams.get('payment_intent')).map(row=>row.charge)})
     const record=[...sessions.values()].find(row=>[row.session.id,row.setup.id,row.method.id,row.intent?.id].filter(Boolean).some(id=>path.endsWith(`/${id}`)))
     if(record&&!post) {

@@ -27,6 +27,7 @@ export const API_DOORS: [string, string][] = [
   ['^period-closes(?:/(\\d{4}-\\d{2}))?$','periodCloses'],
   ['^customers/([\\w-]+)/balance$','customerBalance'],
   ['^customers/([\\w-]+)/collection-diagnosis$','collectionDiagnosis'],
+  ['^customers/([\\w-]+)/saved-card$','savedCard'],
   ['^promotions$','promotions'],
   ['^write-offs$','writeOffs'],
   ['^pantry-sync$', 'pantrySync'],

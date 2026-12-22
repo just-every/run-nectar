@@ -6,17 +6,18 @@ import { all, one, type Row } from './core'
 import { currentLinkMode, LIVE_LINKS_PATH, liveLinksState, providerKey } from './live-payment-links'
 import { linkStatus } from './offer-proposals'
 import { testPayments } from './payment-mode'
+import { BILL_EXISTING_HOW, INVOICE_PAGE_HOW } from './saved-card'
 
 export interface NextStep { step: string; who: 'owner' | 'approver' | 'agent' | 'buyer'; where: string; how: string }
 
-export const OFFER_HOW = 'POST /api/nectar/proposal.create with the prepare credential. A monthly plan: {"kind":"amendment","title":"Pro plan","payload":{"payment_link":true,"name":"Pro signup","new_product":{"code":"pro","name":"Pro","kind":"flat","unit_amount":"49.00","taxable":false},"months":1,"auto_renew":true,"notice_days":7,"uplift_percent":"0"}}. A single payment: payload {"payment_link":true,"name":"Workshop","kind":"one_time","amount":"50.00","description":"Workshop seat","taxable":false}. These values are examples; ask the company for any it has not decided.'
+export const OFFER_HOW = 'POST /api/nectar/proposal.create with the prepare credential. A monthly plan: {"kind":"amendment","title":"Pro plan","payload":{"payment_link":true,"name":"Pro signup","new_product":{"code":"pro","name":"Pro","kind":"flat","unit_amount":"49.00","taxable":false},"months":1,"auto_renew":true,"notice_days":7,"uplift_percent":"0"}}. A single payment: payload {"payment_link":true,"name":"Workshop","kind":"one_time","amount":"50.00","description":"Workshop seat","taxable":false}. These values are examples; ask the company for any it has not decided. A payment link always creates a new customer. ' + BILL_EXISTING_HOW
 const STRIPE_HOW = 'Set the installation secret STRIPE_BILLING_SECRET to a secret key from the company’s own Stripe account, through the private setup answers or rer deploy --set-secret STRIPE_BILLING_SECRET. Never send the key to an agent. A test-mode key (sk_test_) rehearses with test cards and takes no real money. A live key (sk_live_) takes real money through payment links only after the owner turns live links on at /app/payment-links/live. Offers and links keep the mode they were prepared in.'
 
 export async function firstPayment(env: Bindings) {
   // On a live key a rehearsal does not count: test offers, signups and payments are left out.
   const { mode, on } = await currentLinkMode(env), live = Number(mode === 'live')
   const sameMode = (terms: string) => `COALESCE(json_extract(${terms},'$.livemode'),0)=?1`
-  const testCustomer = (id: string) => `(?1=1 AND EXISTS(SELECT 1 FROM nc_payment_link_attributions t JOIN nc_payment_links tl ON tl.id=t.link_id WHERE t.customer_id=${id} AND json_extract(tl.terms_json,'$.livemode') IS NOT 1))`
+  const testCustomer = (id: string) => `(?1=1 AND EXISTS(SELECT 1 FROM nc_payment_link_attributions t JOIN nc_payment_links tl ON tl.id=t.link_id WHERE t.customer_id=${id} AND json_extract(tl.terms_json,'$.livemode') IS NOT 1 AND json_extract(tl.terms_json,'$.invoice.id') IS NULL))`
   const facts = (await one(env, `SELECT
     EXISTS(SELECT 1 FROM oa_first_run WHERE singleton=1) AS owner,
     EXISTS(SELECT 1 FROM nc_business WHERE singleton=1) AS identity,
@@ -49,7 +50,7 @@ export async function firstPayment(env: Bindings) {
       step(facts.unopened, { step: 'activate_link', who: 'owner', where: '/app/payment-links', how: 'The link is approved but closed. Activate it with a second factor confirmed within the last 15 minutes. Do not prepare the offer again.' })
     }
     step(link && !facts.customer, { step: 'share_link', who: 'buyer', where: link!, how: 'Send this address to the buyer. A one-time link takes the payment on Stripe’s page. A subscription link saves a card and takes no payment.' })
-    step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: 'Prepare, approve and finalize the bill run for the first billed period, then collect the invoice from its page with the saved card, or record a payment received elsewhere.' })
+    step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: 'Prepare, approve and finalize the bill run for the first billed period, then collect it. A saved card can be charged only if the customer allowed that: nectar.customer.card or customers/ID/saved-card says so. If not, an agent prepares a page that pays this invoice, or a person records a payment received elsewhere. ' + INVOICE_PAGE_HOW })
   }
   return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax,
     paymentProviderKey: provider, livePaymentLinks: await liveLinksState(env), offerAwaitingApproval: !!facts.offer || !!facts.second, paymentLinkUrl: link, firstPaymentRecorded: !!facts.paid, next }

@@ -157,6 +157,7 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
+| `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |

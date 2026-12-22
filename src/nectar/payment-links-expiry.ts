@@ -9,6 +9,7 @@ import { clockInstant } from './clock'
 import { all, commit, guard, NectarError, newId, one, stmt, type Row } from './core'
 import { currentLinkMode, linkModeSql, modeOf, retireLiveLinks } from './live-payment-links'
 import { linkTerms } from './payment-links'
+import { linkInvoiceOwedSql } from './payment-links-invoice'
 import { expiredPaymentLinkPayment, paidTwinSql, RELEASED } from './payment-links-payment'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { expiredHostedSetup } from './payments/hosted-setup'
@@ -23,6 +24,8 @@ async function settle(env:Bindings,row:Row) {
 }
 /** The owner deactivated the link, or no live switch covers it. */
 const closedLink=(link:string)=>`(${link}.status<>'active' OR NOT ${linkModeSql(link)})`
+/** The link pays an invoice that was already issued. */
+const invoiceLink=(link:string)=>`json_extract(${link}.terms_json,'$.invoice.id') IS NOT NULL`
 const unsettled=`status IN ('open','captured','recording_invoice') AND invoice_id IS NOT NULL AND session_ref IS NOT NULL
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_payment_link_attempts.id)`
 async function settleCurrent(env:Bindings,where:string,...values:string[]) {
@@ -64,7 +67,7 @@ export async function liveSavedCards(env:Bindings) {
 /** Closes the open pages of links that are off, and a page left open by a buyer who has paid the same link, before the slower reads that account for them. */
 async function closePages(env:Bindings,at:number) {
   const open=await all(env,`SELECT a.session_ref,l.* FROM nc_payment_link_attempts a JOIN nc_payment_links l ON l.id=a.link_id WHERE a.status='open' AND a.expires_at>? AND a.session_ref IS NOT NULL
-    AND (${closedLink('l')} OR a.invoice_id IS NOT NULL AND ${paidTwinSql('a')})
+    AND (${closedLink('l')} OR a.invoice_id IS NOT NULL AND ${paidTwinSql('a')} OR ${invoiceLink('l')} AND NOT ${linkInvoiceOwedSql('l')})
     ORDER BY random() LIMIT 200`,at)
   const origin=(row:Row)=>`${row.account_ref} ${modeOf(linkTerms(row))}`
   for(const key of new Set(open.map(origin))) {
@@ -115,7 +118,7 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
   }
   const terminal=await all(env,`SELECT a.id FROM nc_payment_link_attempts a WHERE a.status='expired' AND a.expires_at<=?
     AND a.customer_id IS NULL AND a.subscription_id IS NULL AND a.payment_id IS NULL AND ${noMoney('a')}
-    AND NOT EXISTS(SELECT 1 FROM nc_invoices WHERE id=a.invoice_id) ORDER BY a.expires_at,a.id LIMIT 100`,at)
+    AND (NOT EXISTS(SELECT 1 FROM nc_invoices WHERE id=a.invoice_id) OR EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=a.link_id AND ${invoiceLink('l')})) ORDER BY a.expires_at,a.id LIMIT 100`,at)
   for(const row of terminal) {
     await commit(env,[stmt(env,`DELETE FROM nc_payment_link_attempts WHERE id=? AND status='expired' AND customer_id IS NULL AND payment_id IS NULL AND ${noMoney('nc_payment_link_attempts')}`,row.id)],
       {actor:'system:payment-links',action:'payment_link.expired.remove',subject:row.id})

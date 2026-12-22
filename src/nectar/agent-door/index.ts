@@ -4,6 +4,7 @@ import { CORE_CAPABILITIES, createAgentDoor, operatorAuthPeople, type AgentDoorO
 import { currentActor } from '../actor'
 import { mfaHold } from '../mfa'
 import { billingReader, billingScopes, customerBilling } from './customer-billing.ts'
+import { customerCard } from './customer-card.ts'
 import { setupStatus } from './setup-status.ts'
 import { bookReads } from './book-reads.ts'
 import { trialOutcomes, trialScope } from './trial-outcomes.ts'
@@ -36,8 +37,8 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   let staffCall: Pick<Request, 'json'> | undefined
   const options: AgentDoorOptions = {
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. Use only granted billing reads. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names.Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, ...bookReads(env), retentionMonth(env), ...booksTools(env)],
+    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. Use only granted billing reads. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names.Verify account association independently before answering customers. Before you promise a card charge, call nectar.customer.card. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, customerCard(env), ...bookReads(env), retentionMonth(env), ...booksTools(env)],
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []

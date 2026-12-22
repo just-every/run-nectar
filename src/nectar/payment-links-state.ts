@@ -13,7 +13,7 @@ export async function paymentLinkOffer(env: Bindings, link: Row, language: strin
   const terms=await currentLinkTerms(env,link),L=customerText(languageInput(language))
   const {start,trialEnd,termEnd}=paymentLinkCheckoutDates(terms,clockInstant(env))
   const oneTime=terms.kind==='one_time'
-  const wording={merchant:terms.merchant,kind:terms.kind,oneTime:terms.oneTime,terms:L.t(oneTime?'paymentLink.oneTime.terms':'paymentLink.terms'),save:L.t(oneTime?'paymentLink.oneTime.pay':'paymentLink.save'),default:L.t('paymentLink.default'),
+  const wording={merchant:terms.merchant,kind:terms.kind,...(terms.invoice?{invoice:terms.invoice}:{}),oneTime:terms.oneTime,terms:L.t(terms.invoice?'paymentLink.invoice.terms':oneTime?'paymentLink.oneTime.terms':'paymentLink.terms'),save:L.t(oneTime?'paymentLink.oneTime.pay':'paymentLink.save'),default:L.t('paymentLink.default'),
     noDebit:L.t(oneTime?'paymentLink.oneTime.noRecurring':'paymentLink.noDebit'),currency:terms.currency,monthlyTotal:terms.totalCents,start,trialEnd,
     items:terms.items.map(item=>({price:item.price,quantity:item.quantity,unitAmount:item.unitAmount,taxable:item.taxable,timing:item.timing})),tax:terms.tax,promotion:terms.promotion,renewal:terms.renewal,termEnd,language:L.tag,link:link.id,basis:link.basis_hash,...(terms.livemode?{livemode:true}:{})}
   return {terms,start,trialEnd,termEnd,language:L.tag,wording,hash:await fingerprint(wording)}
@@ -52,8 +52,11 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input, a
   insist(input.flag('confirm'),'payment_link_confirmation_required')
   const offer=await paymentLinkOffer(env,link,input.text('language',{max:35,optional:true}))
   insist(input.text('offer_hash',{max:100})===offer.hash,'payment_link_terms_changed',409)
-  const name=input.text('name',{max:160}),email=input.text('billing_email',{max:200}).toLowerCase(),address=input.text('address',{max:400})
-  insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_billing_email')
+  // The invoice already belongs to its customer, so whoever pays it is not asked who they are.
+  const invoice=offer.terms.invoice
+  if(invoice)input.only(['language','offer_hash','attempt_token','confirm'])
+  const name=invoice?offer.terms.oneTime!.description:input.text('name',{max:160}),email=invoice?'':input.text('billing_email',{max:200}).toLowerCase(),address=invoice?'':input.text('address',{max:400})
+  insist(invoice||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_billing_email')
   const token=input.text('attempt_token',{max:64});insist(/^[a-f0-9]{64}$/.test(token),'payment_link_return_required',401)
   const attribution=checkoutAttribution(actor,input,offer.terms.kind==='one_time')
   const tokenHash=await sha256Hex(token),existing=await one(env,'SELECT * FROM nc_payment_link_attempts WHERE token_hash=?',tokenHash)
@@ -73,7 +76,7 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input, a
     guard(env,'payment_link_exhausted','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND (max_uses IS NULL OR used_count+reserved_count<max_uses))',link.id),
     stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count+1 WHERE id=?',link.id),
     stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id,join_source_json,checkout_attribution_json)
-      VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null,source&&canonical(source),attribution)],
+      VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),invoice?.id??(offer.terms.kind==='one_time'?newId():null),source&&canonical(source),attribution)],
     {actor:'customer:payment-link',action:'payment_link.claim',subject:id,detail:{link:link.id,basis:link.basis_hash,consentHash:hash,defaultChoice:choice,noDebit:true,...(attribution?{attestedBy:actor?.id}:{})}})
   return {row:(await one(env,'SELECT * FROM nc_payment_link_attempts WHERE id=?',id))!,token,replayed:false}
 }

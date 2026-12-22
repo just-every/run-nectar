@@ -21,7 +21,7 @@ const unresolvedCollection = `SELECT invoice_id FROM nc_invoice_partial_reservat
   UNION ALL SELECT invoice_id FROM nc_native_collections WHERE invoice_id=? AND status IN ('claimed','uncertain')
   UNION ALL SELECT invoice_id FROM nc_automatic_collections WHERE invoice_id=? AND status IN ('claimed','uncertain','pending_settlement')
   UNION ALL SELECT invoice_id FROM nc_processor_cash_applications WHERE invoice_id=? AND status='uncertain'
-  UNION ALL SELECT invoice_id FROM nc_payment_link_attempts WHERE invoice_id=? AND status IN ('captured','recording_invoice')`
+  UNION ALL SELECT invoice_id FROM nc_payment_link_attempts WHERE invoice_id=? AND (status IN ('captured','recording_invoice') OR status='open' AND payment_intent_ref IS NOT NULL)`
 const collectionArguments = (invoice: string) => [invoice, invoice, invoice, invoice, invoice]
 /** A payment for this invoice may still arrive. */
 export const collectionUnresolved = async (env: Bindings, invoice: string) => !!await one(env, unresolvedCollection, ...collectionArguments(invoice))

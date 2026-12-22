@@ -13,11 +13,12 @@ import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import type { Input } from './input'
 import { currentLinkMode, linkModeSql, modeOf, requireLinkMode } from './live-payment-links'
 import { collectionAuthority } from './movein/collection-state'
+import { linkInvoiceGuard, linkInvoiceOwed } from './payment-links-invoice'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { paymentLinkPromotion, paymentLinkPromotionGuard } from './payment-links-promotions'
 
 export interface LinkItem { price: string; product: string; description: string; quantity: number; unitAmount: string; taxable: boolean; timing: 'advance'|'arrears'; amountCents: number }
-export interface LinkTerms { v: 1; kind:'subscription'|'one_time'; merchant: string; timezone: string; currency: 'USD'; items: LinkItem[]; oneTime:{description:string;amountCents:number;taxable:boolean}|null; trialDays: number; renewal:{months:number;auto_renew:number;notice_days:number;uplift_percent:string}|null; promotionCode: string|null; promotion:Row|null; tax: { mode: string; rate: string; jurisdiction: string; reviewedAt: number }; subtotalCents: number; taxCents: number; totalCents: number; debitAuthority: false; livemode?: true }
+export interface LinkTerms { v: 1; kind:'subscription'|'one_time'; /** Set when the link pays an invoice already issued. */ invoice?:{id:string;number:string}; merchant: string; timezone: string; currency: 'USD'; items: LinkItem[]; oneTime:{description:string;amountCents:number;taxable:boolean}|null; trialDays: number; renewal:{months:number;auto_renew:number;notice_days:number;uplift_percent:string}|null; promotionCode: string|null; promotion:Row|null; tax: { mode: string; rate: string; jurisdiction: string; reviewedAt: number }; subtotalCents: number; taxCents: number; totalCents: number; debitAuthority: false; livemode?: true }
 
 export async function paymentLinkPrices(env: Bindings) {
   return all(env, `SELECT p.*,pr.name AS product_name,b.interval_unit,b.interval_count,b.billing_timing
@@ -62,6 +63,12 @@ export async function currentLinkTerms(env: Bindings, row: Row, requireActivatio
 
 async function checkedLinkTerms(env: Bindings, row: Row, business: Business, prices: Row[]) {
   const saved=linkTerms(row)
+  if(saved.invoice) {
+    // The invoice already carries its reviewed tax, so a later tax policy does not close its page.
+    insist(business.legal_name===saved.merchant&&business.timezone===saved.timezone&&await linkInvoiceOwed(env,saved)
+      &&await fingerprint(saved)===row.basis_hash,'payment_link_terms_changed',409)
+    return saved
+  }
   insist(taxReady(business) && business.legal_name===saved.merchant && business.timezone===saved.timezone
     && business.tax_mode===saved.tax.mode && business.tax_rate===saved.tax.rate && business.tax_jurisdiction===saved.tax.jurisdiction
     && business.tax_reviewed_at===saved.tax.reviewedAt,'payment_link_terms_changed',409)
@@ -109,6 +116,7 @@ export async function pricingTableOffers(env: Bindings) {
   return offers
 }
 export function linkTermsGuards(env: Bindings, terms: LinkTerms) {
+  if(terms.invoice)return [guard(env,'payment_link_terms_changed','EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND legal_name=? AND timezone=?)',terms.merchant,terms.timezone),linkInvoiceGuard(env,terms)]
   return [guard(env,'payment_link_terms_changed',`EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND legal_name=? AND timezone=? AND tax_mode=? AND tax_rate=? AND tax_jurisdiction=? AND tax_reviewed_at=?)`,terms.merchant,terms.timezone,terms.tax.mode,terms.tax.rate,terms.tax.jurisdiction,terms.tax.reviewedAt),
     ...terms.items.map(item=>guard(env,'payment_link_terms_changed',`EXISTS(SELECT 1 FROM nc_prices p LEFT JOIN nc_price_intervals b ON b.price_id=p.id WHERE p.id=? AND p.status='active' AND p.currency='USD' AND p.product_id=? AND p.unit_amount=? AND p.taxable=? AND COALESCE(b.billing_timing,'arrears')=? AND (b.price_id IS NULL OR (b.interval_unit='month' AND b.interval_count=1)))`,item.price,item.product,item.unitAmount,item.taxable?1:0,item.timing)),
     ...(terms.promotion?[paymentLinkPromotionGuard(env,terms.promotion)]:[])]
@@ -212,6 +220,7 @@ export async function setPaymentLinkPricing(env: Bindings, actor: Actor, input: 
     await setupOwner(env, actor)
     const link = await requireActivePaymentLink(env, id)
     insist(paymentLinkHasCapacity(link), 'payment_link_exhausted', 409)
+    insist(!linkTerms(link).invoice, 'payment_link_invoice_not_public', 409)
     const terms = await currentLinkTerms(env, link, false)
     paymentLinkCheckoutDates(terms, clockInstant(env))
     statements.push(...setupOwnerFence(env, actor), linkOwnerGuard(env, link), ...linkTermsGuards(env, terms),

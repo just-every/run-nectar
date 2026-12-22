@@ -42,6 +42,7 @@ export async function verifyPortalUpgradeQuote(env: Bindings, session: CustomerS
 // A shared address is only eligible when it identifies exactly one customer. Anyone can type an address into a
 // payment link, so a one-time purchase never takes the sign-in away from the customer who had the address first.
 const laterPurchase = `EXISTS(SELECT 1 FROM nc_payment_link_attributions n WHERE n.customer_id=c.id AND n.subscription_id IS NULL
+    AND NOT EXISTS(SELECT 1 FROM nc_payment_links paid WHERE paid.id=n.link_id AND json_extract(paid.terms_json,'$.invoice.id') IS NOT NULL)
     AND EXISTS(SELECT 1 FROM nc_customers first WHERE first.id<>c.id AND first.erased_at IS NULL
       AND (first.created_at<c.created_at OR first.created_at=c.created_at AND first.rowid<c.rowid)
       AND (first.billing_email=c.billing_email COLLATE NOCASE OR EXISTS(SELECT 1 FROM nc_contacts k WHERE k.customer_id=first.id AND k.role='billing' AND k.email=c.billing_email COLLATE NOCASE))))`

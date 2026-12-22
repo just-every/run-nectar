@@ -3,6 +3,7 @@
 import type { Actor } from './actor'
 import { OFFER_HOW } from './first-payment'
 import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
+import { INVOICE_PAGE_HOW } from './saved-card'
 
 const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer.'
 
@@ -22,7 +23,10 @@ const NEXT: Record<string, string> = {
   mfa_required: 'Confirm a second factor at /app/security, then repeat this request.',
   mfa_enrollment_required: 'Enroll a second factor at /app/security, then repeat this request.',
   stripe_secret_required: 'The owner sets the installation secret STRIPE_BILLING_SECRET to a key from the company’s own Stripe account: a test-mode key (sk_test_) to rehearse. Nothing was created.',
-  stripe_saved_card_required: 'This Stripe customer has chosen no default card. A card saved at signup with the default box left empty is not charged: the signup page says that saving it authorizes no charge. In test mode the owner prepares a card page with checkout.setup.prepare, where the customer can choose a default. Otherwise the customer pays another way and a person records it with payment.record. Nothing was charged.',
+  stripe_saved_card_required: `This Stripe customer has chosen no default card, so none may be charged. detail.card says saved_not_chosen when a card is saved but the customer did not allow later charges, or none when no card is saved. Send the customer a page that pays this invoice: ${INVOICE_PAGE_HOW} In test mode the owner can also prepare a card page with checkout.setup.prepare, where the customer can choose a default. Money received another way is recorded by a person with payment.record. Read customers/ID/saved-card before you promise a charge. Nothing was charged.`,
+  invoice_pay_page_unavailable: 'No pay page can take this invoice. It must be issued, unpaid and in US dollars, billed to an active customer itself, with no dispute, partial payment or other collection at work. GET /api/nectar/invoices/ID shows its state. Nothing was created.',
+  invoice_payment_in_progress: 'The customer is paying this invoice on its pay page now. Read the invoice again in a few minutes, and do not charge it a second time. Nothing was charged.',
+  payment_link_invoice_not_public: 'This link pays one customer’s invoice. Send its address to that customer; it does not belong in the public pricing table.',
   payment_link_test_mode_required: 'This installation holds a live Stripe key and live payment links are off. Only the owner can turn them on, at /app/payment-links/live after a fresh second factor. To rehearse without real money, the owner replaces STRIPE_BILLING_SECRET with an sk_test_ key. Nothing was created or charged.',
   payment_link_mode_changed: 'This offer or link was prepared for the other Stripe mode or another account, and never changes with the key. Prepare it again with proposal.create. Nothing was created or charged.',
   payment_link_currency_unsupported: 'Payment links are in US dollars. Bill other currencies through subscriptions and invoices.',
