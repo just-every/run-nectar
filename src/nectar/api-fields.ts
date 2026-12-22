@@ -142,6 +142,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "billrun.prepare": {
     "period": "text"
   },
+  "bills.propose": {
+    "bills": "json"
+  },
   "business.configure": {
     "address": "text",
     "address_country": "text",

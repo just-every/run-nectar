@@ -3,6 +3,10 @@ import { micros, percentOf } from './decimal'
 import { US_STATES } from './regions'
 import type { Exception, Line, RatingInput } from './rating'
 
+/** A signed total billed in stages splits its tax so the stages add up. One stage's share then lies at most this far,
+ * in the smallest unit, from the same rate on that bill alone. A larger gap is another tax, never rounding. */
+const STAGE_ROUNDING = 2
+
 export function invoiceTotals(taxInput: RatingInput['tax'], lines: Line[]) {
   const exceptions: Exception[] = []
   const subtotal = lines.reduce((sum, line) => sum + line.amountCents, 0)
@@ -20,6 +24,11 @@ export function invoiceTotals(taxInput: RatingInput['tax'], lines: Line[]) {
   else if (taxInput.mode === 'flat_rate' && taxableBase > 0) {
     taxCents = Number(percentOf(BigInt(taxableBase), micros(taxInput.rate)))
     Object.assign(tax, { rate: taxInput.rate, rule: 'declared rate × taxable total, rounded half away from zero once' })
+    const { signed } = taxInput
+    if (signed && signed.amountCents !== taxCents && micros(signed.rate) === micros(taxInput.rate) && Math.abs(signed.amountCents - taxCents) <= STAGE_ROUNDING) {
+      Object.assign(tax, { ownTaxCents: taxCents, rule: 'the share of the signed tax this bill carries, at the declared rate' })
+      taxCents = signed.amountCents
+    }
   } else Object.assign(tax, { rule: taxInput.mode === 'no_tax' ? `declared: no ${taxInput.label ?? (taxInput.jurisdiction === 'AU' ? 'GST' : US_STATES.includes(taxInput.jurisdiction) ? 'sales tax' : 'tax')} applies` : 'no taxable charges' })
   if (subtotal < 0) exceptions.push({ code: 'negative_total', message: 'Credits exceed the charges for this period; issue a credit note instead of a negative invoice.' })
 

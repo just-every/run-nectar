@@ -5,6 +5,15 @@ import type { DeliveryState } from '../invoice-delivery-status'
 import { h, table } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
 
+/** What the buyer signed beside what this bill asks for, and any other bill for the same agreement. */
+function signedNote(sale: Row, amount: (cents: number) => string) {
+  const { signed } = sale, others = [...(signed.otherRevision ?? []).map((row: Row) => ({ ...row, why: `Revision ${row.revision} of the same agreement` })), ...(signed.original ?? []).map((row: Row) => ({ ...row, why: 'The agreement this one changes' }))]
+  return h`<h3>What was signed</h3>
+    <p>${signed.title || signed.agreement}, revision ${signed.revision}${signed.stage ? h`, ${signed.stage}` : ''}${signed.signedOn ? h`, signed ${formatDate(signed.signedOn)}` : ''}: ${amount(signed.totalCents)}${signed.tax ? h`, of which ${signed.tax.label || 'tax'} at ${signed.tax.rate}% is ${amount(signed.tax.amountCents)}` : ''}. ${signed.note}</p>
+    ${signed.customer ? h`<p>The buyer signed as ${signed.customer.name}, ${signed.customer.billing_email}. This bill goes to the customer record above.</p>` : ''}
+    ${others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting:</p>${table(['Why', 'Reference', 'Status', 'Total$'], others.map(row => [row.why, h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, amount(row.total_cents)]))}` : ''}`
+}
+
 export function invoiceProposalBody(p: Row) {
   const sale = p.impact.invoice, made = p.payload.new_customer as Row | undefined, issued = p.invoiceState as Row | null | undefined
   const amount = (cents: number) => money(cents, sale.currency)
@@ -13,7 +22,8 @@ export function invoiceProposalBody(p: Row) {
       : h`For <a href="/app/customers/${sale.customer.id}">${sale.customer.name}</a> (${sale.customer.external_id}), billed at ${sale.customer.billing_email}.`}</p>
     ${table(['Item', 'Quantity', 'Amount$', 'Taxable'], sale.lines.map((line: Row) => [line.description, line.quantity, amount(line.amountCents), line.taxable ? 'Yes' : 'No']))}
     <p>Subtotal ${amount(sale.subtotalCents)} · tax ${amount(sale.taxCents)} (${sale.tax.jurisdiction}${sale.tax.rate ? `, ${sale.tax.rate}%` : ''}) · total ${amount(sale.totalCents)}.</p>
-    <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
+    ${sale.signed ? signedNote(sale, amount) : ''}
+    <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}${sale.signed ? ', or the day of issue if that is later' : ''}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
     ${issued ? h`<h3>Invoice</h3><p><a href="/app/invoices/${issued.id}">${issued.number ?? 'Not yet numbered'}</a>: ${issued.status === 'issued' ? h`issued ${formatDate(issued.issueDate)}, due ${formatDate(issued.dueDate)}, ${amount(issued.balanceCents)} unpaid` : 'approved but not issued. Open it to issue it.'}</p>${issued.delivery ? h`<p>${DELIVERY_LABELS[issued.delivery.status as DeliveryState]}. ${issued.delivery.next}</p>` : ''}`
       : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}. A customer who already authorised automatic payment is charged under that authorisation.</p>` : ''}`
 }

@@ -281,6 +281,50 @@ export async function invoiceVoidFlow(h, owner, { onState = async () => {} } = {
   return { original: high.id, replacement: replacement.id }
 }
 
+// A tool that holds signed offers has their stages billed for exactly what was
+// signed, once each, and reads back payments, credits and refunds by reference.
+async function signedElsewhere(h, api, agent, read) {
+  const customer = { external_id: 'synthetic-signed-1', name: 'Synthetic signed buyer', billing_email: 'synthetic-signed-1@example.test' }
+  // The company's rate is 20%. The signed tax of a stage can be a cent off this bill's own rounding.
+  const bill = (stage, amount, tax, total, more = {}) => ({ reference: `offer-9/2/USD/${stage}`, source: { agreement: 'offer-9', revision: 2, stage: `Stage ${stage}`, title: 'Synthetic rebrand', signed_on: '2026-06-09' }, customer, currency: 'USD',
+    lines: [{ description: `Rebrand: stage ${stage}`, amount, taxable: true }], tax: { label: 'Sales tax', rate: '20.00', amount: tax }, total, due_date: '2026-06-20', ...more })
+  const deposit = bill(0, '1972.22', '394.45', '2366.67'), stage = bill(1, '1000.00', '200.00', '1200.00'), send = async bills => (await h.api('bills.propose', agent, { bills })).results
+  const { next_since: start } = await read('billed'), made = await send([deposit, stage])
+  assert.deepEqual(made.map(r => [r.total_cents, r.tax_cents, r.signed.ownTaxCents, r.status]), [[236667, 39445, 39444, 'pending'], [120000, 20000, undefined, 'pending']])
+  assert.deepEqual((await send([deposit, { ...stage, due_date: '2026-06-28' }])).map(r => [r.proposal, r.replayed]), made.map(r => [r.proposal, true]), 'A lost answer is asked for again and bills nothing twice')
+
+  const refusals = await send([{ ...stage, lines: [{ ...stage.lines[0], amount: '1100.00' }], tax: { ...stage.tax, amount: '220.00' }, total: '1320.00' }, bill(2, '100.00', '10.00', '110.00', { tax: { label: 'Tax', rate: '10.00', amount: '10.00' } }), bill(3, '100.00', '20.00', '119.00'),
+    { ...bill(0, '50.00', '10.00', '60.00'), reference: 'offer-9/3/USD/0', source: { ...deposit.source, revision: 3 } }, { ...bill(4, '10.00', '2.00', '12.00'), reference: 'offer-10/1/USD/0', source: { ...deposit.source, agreement: 'offer-10' }, customer: { ...customer, external_id: 'synthetic-signed-2', billing_email: 'synthetic-nectar-sold-1@example.test' } }])
+  assert.deepEqual(refusals.map(r => r.refused), ['reference_in_use', 'signed_total_differs', 'bill_does_not_add_up', 'other_revision_billed', 'customer_may_exist'])
+  assert.deepEqual([refusals[1].detail.signed.total_cents, refusals[1].detail.nectar.total_cents], [11000, 12000], 'Another total than the signed one is said plainly')
+  assert.ok(refusals.every(r => r.next))
+
+  await h.api('proposal.decide', agent, { proposal: made[0].proposal, decision: 'approved' }, 403)
+  const [first, second] = [(await api('proposal.decide', { proposal: made[0].proposal, decision: 'approved' })).invoice, (await api('proposal.decide', { proposal: made[1].proposal, decision: 'approved' })).invoice]
+  assert.equal((await api('customers')).filter(c => c.external_id === customer.external_id).length, 1, 'Two bills for one new customer make one customer')
+  const buyer = (await api(`invoices/${first}`)).customer_id, state = b => [b.reference, b.status, b.total_cents, b.tax_cents, b.balance_cents, b.payments.length, b.refunds.length, b.credits.length]
+  const issued = await read(`billed?since=${start}`)
+  assert.deepEqual(issued.billed.map(state), [[deposit.reference, 'issued', 236667, 39445, 236667, 0, 0, 0], [stage.reference, 'issued', 120000, 20000, 120000, 0, 0, 0]])
+  assert.deepEqual((await read(`billed?since=${issued.next_since}`)).billed, [])
+
+  const payment = (await api('payment.record', { customer: buyer, amount: '2366.67', received_on: '2026-06-10', method: 'bank_transfer', reference: 'SYNTHETIC-SIGNED-1' })).payment
+  await api('payment.allocate', { payment, invoice: first, amount: '2366.67' })
+  await api('credit.issue', { invoice: second, amount: '90', reason: 'Synthetic dropped layout' })
+  await api('payment.return', { payment, amount: '60', returned_on: '2026-06-10', reference: 'SYNTHETIC-SIGNED-BACK', reason: 'Synthetic goodwill' })
+  const moved = await read(`billed?since=${issued.next_since}`), one = async bill => (await read(`billed?reference=${encodeURIComponent(bill.reference)}`)).billed[0]
+  assert.deepEqual(moved.billed.map(state).sort(), [[deposit.reference, 'issued', 236667, 39445, 0, 1, 1, 1], [stage.reference, 'issued', 120000, 20000, 111000, 0, 0, 1]])
+  assert.deepEqual(await one(deposit), moved.billed.find(b => b.reference === deposit.reference), 'One reference reads the same as the whole list')
+  assert.deepEqual((await read('billed?reference=unknown')).missing, ['unknown'])
+
+  // A rejected bill can be proposed again under its reference, only by naming what was rejected.
+  const again = { ...bill(5, '10.00', '2.00', '12.00') }, [turned] = await send([again])
+  await api('proposal.decide', { proposal: turned.proposal, decision: 'rejected', reason: 'Synthetic' })
+  assert.equal((await one(again)).status, 'rejected')
+  assert.equal((await send([again]))[0].status, 'rejected')
+  assert.equal((await send([{ ...again, replaces: turned.proposal }]))[0].status, 'pending')
+  assert.equal((await one(again)).status, 'proposed')
+}
+
 // A tool that sold something bills it, finds what changed and matches the
 // payment through its own prepare credential; one person decides.
 async function soldElsewhere(h, owner, finance, agent, api) {
@@ -366,6 +410,7 @@ async function soldElsewhere(h, owner, finance, agent, api) {
     ['synthetic-sub-9', 'synthetic-nectar-sold-1', 'cancellation_scheduled', '2026-07-01', 5])
   assert.equal(listed.mode, null, 'A subscription a person created has no card mode')
   assert.equal(listed.revision, (await api(`subscriptions/${subscription}`)).revision)
+  await signedElsewhere(h, api, agent, read)
   const seen = []
   let page = await read(`changes?since=${since}&limit=2`)
   for (;;) { seen.push(...page.data); if (!page.next_cursor) break; page = await read(`changes?since=${since}&limit=2&cursor=${encodeURIComponent(page.next_cursor)}`) }

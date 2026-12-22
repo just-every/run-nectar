@@ -113,6 +113,7 @@ import { adopt, applyImport, importAction, previewImport } from './movein/import
 import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-accounts'
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decide, propose } from './proposals'
+import { proposeBills } from './bills'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
 import { returnPayment } from './payment-returns'
 import { createSubscription, decideAmendment, decideChange, endSubscription, prepareChange, proposeAmendment } from './subscriptions'
@@ -426,6 +427,7 @@ export const actions: Record<string, Handler> = {
   'task.create': createTask,
   'task.complete': completeTask,
   'proposal.create': propose,
+  'bills.propose': proposeBills,
   'proposal.decide': decide,
   'import.preview': previewMoveIn,
   'import.apply': applyMoveIn,

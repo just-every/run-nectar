@@ -17,6 +17,7 @@ import { contentForSettings, invoiceContent, invoiceSettings } from './invoice-c
 import { invoiceDeliverySettings, invoiceDeliveryStatus } from './invoice-delivery'
 import { chargeCalculation, manualInvoiceStatements } from './manual-invoices'
 import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type ChargeRecord } from './one-time-charges'
+import { billCustomer, comparedTotal, relatedBills, signedBill, type SignedBill } from './signed-bill'
 
 const FIELDS = ['one_off_invoice', 'reference', 'customer', 'new_customer', 'lines', 'due_date', 'service_date', 'currency', 'revises']
 const CUSTOMER = ['external_id', 'name', 'billing_email', 'address', 'language', 'currency', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'tax_destination_state']
@@ -26,9 +27,16 @@ const record = (value: unknown, code: string): Record<string, unknown> => {
   return value as Record<string, unknown>
 }
 
+interface Request { reference: string; customer: string | null; new_customer: Row | null; lines: Row[]; due_date: string; service_date: string | null; currency: string | null; revises: string | null }
+
 /** The caller's own words, before anything is looked up. A repeat is compared on exactly this. */
-async function readRequest(payload: Row) {
+async function readRequest(payload: Row): Promise<{ request: Request; key: string; bill?: SignedBill }> {
   const input = Input.of(payload)
+  if (payload.bill !== undefined) {
+    input.only(['one_off_invoice', 'bill'])
+    const bill = await signedBill(payload.bill)
+    return { request: bill.request, key: bill.key, bill }
+  }
   input.only(FIELDS)
   const reference = input.text('reference', { max: 120 })
   insist(input.has('customer') !== input.has('new_customer'), 'customer_or_new_customer_required')
@@ -63,9 +71,12 @@ export const oneOffReferenceGuard = (env: Bindings, reference: string) =>
 
 /** Resolves the request into the exact records approval will write. Their IDs are fixed here. */
 async function readInvoice(env: Bindings, business: Business, payload: Row): Promise<Row> {
-  const { request, key } = await readRequest(payload)
-  let customer: Row
-  if (request.new_customer) {
+  const { request, key, bill } = await readRequest(payload)
+  let customer: Row, created = !!request.new_customer, related: Awaited<ReturnType<typeof relatedBills>> | undefined
+  if (bill) {
+    related = await relatedBills(env, bill);
+    ({ customer, created } = await billCustomer(env, business, bill))
+  } else if (request.new_customer) {
     const input = Input.of({ currency: business.currency, ...request.new_customer })
     input.only(CUSTOMER)
     customer = await newCustomer(env, input, newId())
@@ -89,45 +100,55 @@ async function readInvoice(env: Bindings, business: Business, payload: Row): Pro
       insist(typeof input.json('taxable') === 'boolean', 'invalid_taxable')
     }
     const terms = await chargeTerms(env, input, currency)
-    charges.push({ ...terms, id: ids[index], evidence: { ...terms.evidence, callerReference: request.reference } })
+    const signedTax = bill?.request.signed.tax
+    charges.push({ ...terms, id: ids[index], evidence: { ...terms.evidence, callerReference: request.reference, ...(signedTax ? { signedTax: { rate: signedTax.rate, amountCents: signedTax.amountCents, lines: request.lines.length } } : {}) } })
   }
   return { one_off_invoice: true, reference: request.reference, request: key, ...(request.revises ? { revises: request.revises } : {}), invoice: newId(), customer: customer.id,
-    ...(request.new_customer ? { new_customer: customer } : {}), currency, service_date: request.service_date ?? today(business.timezone, clockInstant(env)), due_date: request.due_date, charges }
+    ...(created ? { new_customer: customer } : {}), ...(bill ? { signed: bill.request.signed, related } : {}), currency, service_date: request.service_date ?? today(business.timezone, clockInstant(env)), due_date: request.due_date, charges }
 }
 
 async function calculation(env: Bindings, business: Business, payload: Row) {
-  const created = payload.new_customer as Row | undefined
-  const customer = created ?? await one(env, "SELECT * FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL", payload.customer)
+  // Another approved bill for the same signed customer may have created that customer already.
+  const existing = await one(env, "SELECT * FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL", payload.customer)
+  const created = existing && payload.signed ? undefined : payload.new_customer as Row | undefined
+  const customer = created ?? existing
   insist(customer, 'customer_not_found', 404)
   if (created) insist(!await one(env, 'SELECT 1 FROM nc_customers WHERE external_id=?', created.external_id), 'external_id_in_use', 409)
   insist(!await one(env, "SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=? AND billing_mode='consolidated'", customer.id), 'consolidation_required', 409)
   const content = created ? contentForSettings(business, invoiceSettings(parseJson(created.invoice_settings_json, {}))) : await invoiceContent(env, business, customer.id)
   const rows = payload.charges.map((charge: ChargeRecord) => ({ id: charge.id, price_id: charge.priceId, description: charge.description, quantity: charge.quantity, unit_amount: charge.unit,
     amount_cents: charge.amountCents, taxable: charge.taxable ? 1 : 0, currency: payload.currency, effective_date: payload.service_date, pricing_evidence_json: JSON.stringify(charge.evidence) }))
-  return { customer, result: await chargeCalculation(env, business, customer, rows, payload.service_date, content, payload.due_date) }
+  return { customer, created, result: await chargeCalculation(env, business, customer, rows, payload.service_date, content, payload.due_date) }
 }
 
 export async function oneOffInvoicePlan(env: Bindings, business: Business, payload: Row, saved: boolean) {
   insist(taxReady(business), 'tax_review_required', 409)
   const invoice = saved ? payload : await readInvoice(env, business, payload), day = today(business.timezone, clockInstant(env))
   insist(invoice.service_date <= day, 'service_date_in_future')
-  insist(invoice.due_date >= day, 'due_date_in_past', saved ? 409 : 400)
+  // A signed amount due at once is payable on the day it is issued when approval comes later.
+  insist(saved && invoice.signed || invoice.due_date >= day, 'due_date_in_past', saved ? 409 : 400)
   for (const charge of invoice.charges as ChargeRecord[])
     if (charge.priceId) insist(await one(env, "SELECT 1 FROM nc_prices WHERE id=? AND status='active'", charge.priceId), 'price_retired', 409)
   const { customer, result } = await calculation(env, business, invoice), { rating } = result
   insist(!rating.exceptions.length, 'invoice_blocked', 409, rating.exceptions)
   const settings = await invoiceDeliverySettings(env), email = settings.sender === 'nectar' ? customer.billing_email : null
+  const signed = invoice.signed as SignedBill['request']['signed'] | undefined, party = signed?.customer
+  const agreed = signed && { ...signed.source, totalCents: signed.totalCents, tax: signed.tax, ...comparedTotal(signed, rating), ...invoice.related,
+    ...(party!.name !== customer.name || party!.billing_email !== customer.billing_email ? { customer: party } : {}) }
   return { normalized: invoice, impact: { invoice: { reference: invoice.reference,
       customer: { id: customer.id, external_id: customer.external_id, name: customer.name, billing_email: customer.billing_email, new: !!invoice.new_customer },
       currency: invoice.currency, serviceDate: invoice.service_date, dueDate: invoice.due_date,
       lines: rating.lines.map(line => ({ description: line.description, quantity: line.quantity, unitAmount: line.unitAmount, amountCents: line.amountCents, taxable: line.taxable })),
-      subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents, tax: rating.tax, emailTo: email },
+      subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents, tax: rating.tax, emailTo: email, ...(agreed ? { signed: agreed } : {}) },
       approval: 'One person with approval reads this proposal and approves it. Nectar then creates the records and issues the invoice that day. Nothing is created, sent or charged before that.' },
-    basis: { invoice: result.fingerprint, customer: customer.revision ?? null, emailTo: email } }
+    // A waiting new customer that another signed bill has created since is the same customer, unchanged.
+    basis: { invoice: result.fingerprint, customer: signed && invoice.new_customer ? null : customer.revision ?? null, emailTo: email } }
 }
 
-export async function oneOffInvoiceStatements(env: Bindings, actor: Actor, payload: Row) {
-  const { customer, result } = await calculation(env, await requireBusiness(env), payload), created = payload.new_customer as Row | undefined
+export async function oneOffInvoiceStatements(env: Bindings, actor: Actor, saved: Row) {
+  const business = await requireBusiness(env), day = today(business.timezone, clockInstant(env))
+  const payload = saved.signed && saved.due_date < day ? { ...saved, due_date: day } : saved
+  const { customer, created, result } = await calculation(env, business, payload)
   const draft = manualInvoiceStatements(env, actor, result, payload.invoice), by = actorLabel(actor)
   const charges = payload.charges as ChargeRecord[]
   const audits: Audit[] = [...(created ? [customerAudit(actor, created)] : []),

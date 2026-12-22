@@ -8,7 +8,7 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: general billing reads, `answer.read`, `answer.propose` and `proposal.create`.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create` and `bills.propose`.
   - `usage`: `usage.submit` and `usage.control` only.
   - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
   - `orbit` accepts `orbit.deal.receive` only.
@@ -232,6 +232,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount` |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
+| `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool) |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `subscription`, `cutover_start`, `acknowledge_unreconciled` |
@@ -314,6 +315,70 @@ before or after the decision. The same reference with other terms answers
 stop repeating a sale once its customer is erased. Read `proposals/ID` for `invoiceState`: the invoice's
 number, status, due date, balance and email [`delivery`](#issued-invoice-email). An issued invoice is not a paid one; see
 [`payments`](#keep-another-tool-in-step).
+
+### Bill what was signed in another tool
+
+`bills.propose` takes `{"bills":[…]}`, 1 to 20 bills from a tool that holds a
+signed offer or order. Each becomes its own one-off invoice proposal with its
+own approval. Nectar rates it with the company's own tax and compares the
+result with the signed total. If they differ, no bill is made.
+
+| Field | Use |
+| --- | --- |
+| `reference` | Required. The other tool's lasting ID for this amount, such as one stage of one revision. It is billed once. |
+| `source` | Required. `agreement`, `revision` (a whole number); optional `stage`, `title`, `signed_on`, and `changes`, the agreement this one changes. |
+| `customer` | Required. `external_id`, `name`, `billing_email`; optional `address` and the tax fields of `customer.create`. |
+| `currency`, `lines` | Required. 1 to 20 of `{"description","amount","taxable"}`, without tax. |
+| `tax` | `{"label","rate","amount"}` as signed. Leave it out when the offer states none. |
+| `total` | Required. Lines plus tax, as signed. |
+| `due_date`, `service_date` | `due_date` is required, today or later. If approval comes after it, the invoice is due that day. |
+
+```sh
+curl -X POST "$ORIGIN/api/nectar/bills.propose" \
+  -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
+  -d '{"bills":[{"reference":"OFFER-9/2/GBP/0","source":{"agreement":"OFFER-9","revision":2,"stage":"Deposit","title":"Rebrand","signed_on":"2026-06-09"},"customer":{"external_id":"crm-77","name":"Birch","billing_email":"ap@example.test"},"currency":"GBP","lines":[{"description":"Rebrand: deposit","amount":"1972.22","taxable":true}],"tax":{"label":"VAT","rate":"20.00","amount":"394.45"},"total":"2366.67","due_date":"2026-12-31"}]}'
+```
+
+`results` keeps the order you sent. Each has a `proposal` for a person to
+approve, or `refused` with `detail` and `next`. One refused bill does not hold
+back the others. A repeat returns the same proposal with `replayed: true`.
+
+- **Customer.** Nectar uses the customer with that `external_id`, or adds it
+  once however many bills wait for it. If another customer has the same email
+  or name, `customer_may_exist` lists them. Send `customer.id` for the right
+  one, or `customer.create: true` if the buyer is new.
+- **Rounding.** The tax of one stage can be a cent away from this bill's own
+  rounding, because the offer's tax was rounded once for the whole. At the
+  same rate and within 2 cents, Nectar bills the signed tax and `signed.note`
+  says so. Any other difference is `signed_total_differs`, with both figures.
+- **No tax in the offer.** If the company's tax goes on top of an offer that
+  states none, send `tax_on_top: true`. The approver sees that the buyer is
+  asked for more than the signed figure.
+- **Another revision.** If another revision of the agreement is billed,
+  `other_revision_billed` lists it. A person decides whether to credit it. To
+  bill both, name those references in `source.also_billed`.
+- **After a rejection.** Send the bill again with `replaces` set to the
+  rejected proposal's ID.
+
+### Read back what became of a bill
+
+`GET /api/nectar/billed?since=N` returns every bill made under a reference
+that changed since `N`, oldest change first: issue, payment, credit, refund,
+write-off or a void and its replacement. Save `next_since` and send it next
+time. While `more` is true, read again. `since` also takes a date. Without it
+the read starts at the beginning. `?reference=R`, up to 40 times, reads those
+bills instead, and `missing` names any not found. Both need `read.invoices`
+and `read.payments`.
+
+Each record is the bill's whole current state: `reference`, `status`
+(`proposed`, `approved`, `issued`, `rejected`), `as_of`, `proposal`,
+`currency`, `total_cents`, `tax_cents`, `balance_cents`, `invoice` (`id`,
+`number`, `issue_date`, `due_date`, `url`), `payments` (`id`, `payment`,
+`method`, `reference`, `received_on`, and `amount_cents` applied to this
+bill), `refunds` (`id`, `payment`, `reference`, `returned_on`, `amount_cents`)
+and `credits` (`id`, `number`, `on`, `reason`, `amount_cents`, `tax_cents`).
+A larger `as_of` is always newer. Platter's `platter.billing.sync` takes these
+records unchanged.
 
 ### Prepare an offer and its payment link
 
