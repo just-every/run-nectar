@@ -15,7 +15,7 @@ export interface NextStep { step: string; who: 'owner' | 'approver' | 'agent' | 
 
 export const OFFER_HOW = 'POST /api/nectar/proposal.create with the prepare credential. A monthly plan: {"kind":"amendment","title":"Pro plan","payload":{"payment_link":true,"name":"Pro signup","new_product":{"code":"pro","name":"Pro","kind":"flat","unit_amount":"49.00","taxable":false},"months":1,"auto_renew":true,"notice_days":7,"uplift_percent":"0"}}. A single payment: payload {"payment_link":true,"name":"Workshop","kind":"one_time","amount":"50.00","description":"Workshop seat","taxable":false}. These values are examples; ask the company for any it has not decided. A payment link always creates a new customer. ' + BILL_EXISTING_HOW
 const CONFIRM_TAX_HOW = 'Under Policy changes the owner then ticks that they have reviewed it and presses “Confirm single-approver change”. If another owner or finance member exists, that person presses “Approve policy change” instead, and the owner then presses “I have reviewed this tax policy”.'
-const SIGNED_HOW = 'To bill what a customer has already signed, call nectar.bills.propose under the grant prepare.bills, once for each amount that is due now. A person approves it at /app/proposals, and that issues the invoice. No Stripe key, payment link or separate credential is needed. Without that grant, a prepare credential from /app/access does the same with POST /api/nectar/bills.propose. Prepare a later instalment when its day comes: approval issues a bill the same day.'
+const SIGNED_HOW = 'To bill what a customer has already signed, call nectar.bills.propose under the grant prepare.bills, once, with every amount of the sale: what is due now as the bill, and each later amount in later with the service_date it goes out on. A person approves once at /app/proposals. That issues what is due now, and Nectar issues each later bill on its day by itself: do not prepare it again on that day, and keep no follow-up task for it. nectar.bills.planned (grant read.planned_bills) says what went out and what is held. No Stripe key, payment link or separate credential is needed. Without prepare.bills, a prepare credential from /app/access does the same with every bill in one POST /api/nectar/bills.propose.'
 const STRIPE_HOW = 'Set the installation secret STRIPE_BILLING_SECRET to a secret key from the company’s own Stripe account, through the private setup answers or rer deploy --set-secret STRIPE_BILLING_SECRET. Never send the key to an agent. A test-mode key (sk_test_) rehearses with test cards and takes no real money. A live key (sk_live_) takes real money through payment links only after the owner turns live links on at /app/payment-links/live. Offers and links keep the mode they were prepared in.'
 
 export async function firstPayment(env: Bindings) {
@@ -29,7 +29,10 @@ export async function firstPayment(env: Bindings) {
     EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND tax_mode<>'undeclared') AS declared,
     EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND tax_mode<>'undeclared' AND tax_reviewed_at IS NOT NULL) AS tax,
     EXISTS(SELECT 1 FROM nc_policy_changes WHERE kind='tax' AND status='pending') AS taxWaiting,
-    (SELECT id FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.one_off_invoice')=1 ORDER BY created_at,id LIMIT 1) AS bill,
+    (SELECT COALESCE(json_extract(payload_json,'$.bill_plan'),id) FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.one_off_invoice')=1 ORDER BY created_at,id LIMIT 1) AS bill,
+    (SELECT COUNT(*) FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id AND c.erased_at IS NULL WHERE b.status='planned') AS planned,
+    (SELECT MIN(b.issue_on) FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id AND c.erased_at IS NULL WHERE b.status='planned') AS nextDay,
+    (SELECT COUNT(*) FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id AND c.erased_at IS NULL WHERE b.status='held') AS held,
     EXISTS(SELECT 1 FROM nc_proposals WHERE status<>'rejected' AND json_extract(payload_json,'$.one_off_invoice')=1) AS billing,
     EXISTS(SELECT 1 FROM nc_invoices i WHERE i.status='issued' AND ${BALANCE_SQL}>0 AND NOT ${testCustomer('i.customer_id')}) AS owed,
     EXISTS(SELECT 1 FROM nc_invoices i WHERE i.status='issued' AND ${BALANCE_SQL}>0 AND NOT ${testCustomer('i.customer_id')}
@@ -54,15 +57,21 @@ export async function firstPayment(env: Bindings) {
   step(!facts.declared && !facts.taxWaiting, { step: 'declare_tax', who: 'owner', where: '/app/settings', how: `Under Tax policy enter the treatment, the rate and who advised it, and press “Prepare tax policy”. The company decides its tax treatment; an agent never does. ${CONFIRM_TAX_HOW}` })
   step(!facts.tax && facts.taxWaiting, { step: 'confirm_tax', who: 'owner', where: '/app/settings#policy-changes', how: `A prepared tax policy waits. ${CONFIRM_TAX_HOW}` })
   step(facts.declared && !facts.tax && !facts.taxWaiting, { step: 'review_tax', who: 'owner', where: '/app/settings', how: 'Read the declared tax policy and press “I have reviewed this tax policy”. Offers and invoices need a reviewed policy.' })
+  // Approved bills for later days are still to go out, whether or not a first payment has come in.
+  const later = facts.planned + facts.held
+  // A company that sells by payment link is paid there, unless a bill waits. Any other learns this before its first bill, not after.
+  const sellsByLink = provider !== 'missing' && company?.currency === 'USD' && !facts.bill
+  step(facts.identity && !saysHow && (later || !facts.paid && !sellsByLink && !collecting), { step: 'add_payment_details', who: 'owner', where: PAYMENT_DETAILS_PATH, how: `${NO_DETAILS_HOW} ${ADD_DETAILS_HOW} ${later ? 'A planned bill prints what is saved on the day it goes out, so add them before then' : 'Do this before the first bill is approved'}: an issued bill does not change. No bill waits for it, so skip it if every customer pays in cash or already knows how to pay.` })
   if (!facts.paid) {
-    // A company that sells by payment link is paid there, unless a bill waits. Any other learns this before its first bill, not after.
-    const sellsByLink = provider !== 'missing' && company?.currency === 'USD' && !facts.bill
-    step(facts.identity && !saysHow && !sellsByLink && !collecting, { step: 'add_payment_details', who: 'owner', where: PAYMENT_DETAILS_PATH, how: `${NO_DETAILS_HOW} ${ADD_DETAILS_HOW} Do this before the first bill is approved: an issued bill does not change. No bill waits for it, so skip it if every customer pays in cash or already knows how to pay.` })
-    step(facts.bill, { step: 'approve_bill', who: 'approver', where: `/app/proposals/${facts.bill}`, how: 'Read the prepared bill and approve or reject it. Approval issues the invoice that day.' })
+    step(facts.bill, { step: 'approve_bill', who: 'approver', where: `/app/proposals/${facts.bill}`, how: 'Read what is prepared and approve or reject it. Approval issues a bill due now that day. Where it covers a plan, one approval covers every bill, and Nectar issues each later one on its day.' })
+  }
+  step(facts.held, { step: 'clear_held_bill', who: 'approver', where: '/app/planned-bills?status=held', how: `Approved bills that did not go out on their day: ${facts.held}. That page and nectar.bills.planned say why and who acts. Do not prepare them again.` })
+  if (!facts.paid) {
     // A company that bills signed offers can be paid by bank transfer, so nothing here waits for Stripe or a link.
     step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. ${withoutDetails}When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. For a card payment the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
   }
-  if (!facts.paid && !facts.bill && !(facts.billing && facts.owed)) {
+  step(facts.planned && !facts.paid, { step: 'await_planned_bill', who: 'agent', where: 'nectar.bills.planned', how: `Approved bills still planned: ${facts.planned}. The next goes out on ${facts.nextDay}, and Nectar issues each by itself. Nothing is owed on a planned bill, so do not prepare, bill or chase it.` })
+  if (!facts.paid && !facts.bill && !later && !(facts.billing && facts.owed)) {
     step(provider === 'missing', { step: 'connect_stripe', who: 'owner', where: 'installation secrets', how: STRIPE_HOW })
     step(live && !on, { step: 'turn_on_live_links', who: 'owner', where: LIVE_LINKS_PATH, how: 'This installation holds a live Stripe key and live payment links are off, so no link opens. The owner confirms a second factor at /app/security, reads there which Stripe account receives the money, and turns live links on. An agent cannot. An offer prepared on this key is approved after that; an offer or link from test mode stays in test mode and is prepared again. A buyer who already used a test link needs another email address.' })
     if (!link) {

@@ -16,6 +16,8 @@ import { BILLING_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { all, one, parseJson } from '../core'
 import { money } from '../decimal'
+import { plannedAttention } from '../planned-bill-records'
+import { ONE_PER_PLAN } from '../planned-bill-sql'
 import { canScheduleReceivablesExport } from '../receivables-export'
 import { audit } from '../views'
 import { MORE, check, checks, details, emptyState, field, form, h, marker, hidden, page, select, table, tag, when } from './html'
@@ -27,7 +29,7 @@ import { providerKey } from '../live-payment-links'
 import { companyDetails, PAYMENT_DETAILS_PATH } from '../way-to-pay'
 
 // GOV-001: a work item or first-run step shows only to a member who can open it.
-const opens = (actor: Actor, href: string) => href === '/app/customers' ? canRead(actor, 'customers') : href === '/app/receivables' ? canRead(actor, 'customers') && canRead(actor, 'invoices') && canRead(actor, 'payments') : href === '/app/catalog' ? canRead(actor, 'catalog') : can(actor, 'read')
+const opens = (actor: Actor, href: string) => href === '/app/customers' ? canRead(actor, 'customers') : href.startsWith('/app/planned-bills') ? canRead(actor, 'customers') && canRead(actor, 'invoices') : href === '/app/receivables' ? canRead(actor, 'customers') && canRead(actor, 'invoices') && canRead(actor, 'payments') : href === '/app/catalog' ? canRead(actor, 'catalog') : can(actor, 'read')
 
 const count = async (env: Bindings, sql: string, ...params: unknown[]) => (await one<{ n: number }>(env, sql, ...params))!.n
 
@@ -46,7 +48,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     { done: issued, label: 'Prepare, approve and finalize a bill run', href: '/app/billing' },
   ]
   const remaining = can(actor, 'read') ? steps.filter(step => !step.done) : []
-  const pending = await count(env, "SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending'")
+  const pending = await count(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`), planned = await plannedAttention(env)
   const orbitPending = can(actor, 'approve') ? await count(env, `SELECT COUNT(*) AS n FROM nc_orbit_drafts d
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
   const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs WHERE status = 'draft'")
@@ -56,6 +58,8 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = ([
     pending && { icon: 'proposals', label: `${pending} proposal${pending === 1 ? '' : 's'} waiting for a decision`, href: '/app/proposals' },
+    planned.held && { icon: 'alert', label: `${planned.held} approved bill${planned.held === 1 ? '' : 's'} did not go out on ${planned.held === 1 ? 'its' : 'their'} day`, href: '/app/planned-bills' },
+    planned.unsent && { icon: 'alert', label: `${planned.unsent} planned bill${planned.unsent === 1 ? ' was' : 's were'} issued, but the email did not go through`, href: '/app/planned-bills?status=issued' },
     orbitPending && { icon: 'customers', label: `${orbitPending} Orbit subscription draft${orbitPending === 1 ? '' : 's'} awaiting approval`, href: '/app/orbit-drafts' },
     drafts && { icon: 'billing', label: `${drafts} draft bill run${drafts === 1 ? '' : 's'} to review`, href: '/app/billing' },
     changes && { icon: 'clock', label: `${changes} contract exception${changes === 1 ? '' : 's'} or scheduled change${changes === 1 ? '' : 's'} awaiting approval`, href: '/app/customers' },

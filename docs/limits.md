@@ -42,6 +42,10 @@ Nectar is an invoicing engine. These are its limits.
   another currency is not sent: it stays pending for you to enter by hand.
 - A new monthly plan is billed after each period ends, on billing days 1–28.
   Prices with an interval, including those moved in from Stripe, are billed ahead.
+- [Bills approved for a later day](/docs/bill-runs#bills-with-a-later-day) go out
+  for the approved total or not at all. If the company's tax changes first, a
+  person cancels the bill and approves a new one. One plan holds up to 20 bills
+  in one currency.
 
 ## Moving in
 

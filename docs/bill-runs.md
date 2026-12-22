@@ -49,6 +49,25 @@ period is billed once, and each usage event is billed on one invoice only.
 Issued invoices never change. To reduce one, issue a credit note
 ([Credits, payments and reminders](/docs/receivables)).
 
+## Bills with a later day
+
+A signed sale can have several billing dates that are not a subscription, such
+as a deposit now and further amounts on the first of the next three months. An
+agent [prepares every bill at once](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
+You see each day, amount, tax, total and recipient on one page and approve the
+whole plan. Nectar issues each bill on its day in your time zone, from the hour
+set for automatic invoices, and emails it if issued-invoice email is on.
+
+**Billing tools → Planned bills** shows what goes out when, what was issued and
+what is held, with the reason and the next step. **Home** counts bills that did
+not go out. You can move or cancel one bill, or all that remain. Nectar never
+issues a planned bill for another total than you approved. A corrected address
+does not stop it.
+
+A planned bill is not an invoice. It is not in what customers owe, in overdue
+amounts or in revenue until it is issued. **Receivables** and the money reports
+name the planned amounts they leave out.
+
 ## Keep the evidence
 
 **Download bill run (JSON)** saves every invoice in the run with its lines,

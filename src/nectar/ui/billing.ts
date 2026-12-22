@@ -52,7 +52,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
   const now = today(b.timezone).slice(0, 7)
   const [y, m] = now.split('-').map(Number)
   const lastMonth = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`
-  return page('Billing', actor, h`<h1>Billing</h1><p><a href="/app/revenue">Revenue schedules</a> · <a href="/app/reports/mrr">MRR report</a> · <a href="/app/reports/billings">Billings report</a> · <a href="/app/reports/ar">AR report</a></p>
+  return page('Billing', actor, h`<h1>Billing</h1><p><a href="/app/planned-bills">Planned bills</a> · <a href="/app/revenue">Revenue schedules</a> · <a href="/app/reports/mrr">MRR report</a> · <a href="/app/reports/billings">Billings report</a> · <a href="/app/reports/ar">AR report</a></p>
     ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Legacy monthly subscriptions use completed periods starting in the selected month. Interval plans use the service components due in that month, including advance fees and completed usage separately. A person approves and finalizes manual runs; a separately confirmed automatic policy may issue clean drafts. Preparing again replaces the draft.</p>
       ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: lastMonth }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}
     ${policy.enabled ? h`<section class="card" aria-labelledby="evening-preview">

@@ -28,16 +28,19 @@ const STATE: Record<Exclude<SavedCardState, 'chosen_older_words'>, string> = {
   unusable: 'The customer allowed this card, but it has expired or the bank refused it for good. Do not promise a charge.',
   unknown: 'Nectar could not read this customer’s card in Stripe just now, so do not promise a charge. Read it again later.',
 }
+/** A planned bill already asks for its amount, although nothing is owed on it yet. */
+const PLANNED_BILL_HOW = 'This customer has approved bills planned for later days, which Nectar issues by itself: never bill those amounts again. GET /api/nectar/planned-bills?customer=ID lists them. '
 /** Without a card to charge, the money comes from the bill the customer already has, or else from a new one. */
-const otherWay = (open: boolean) => open ? OPEN_BILL_HOW : BILL_EXISTING_HOW
-const answer = (state: keyof typeof STATE, open: boolean, card: { brand: string; last4: string } | null = null): SavedCard =>
-  ({ state, brand: card?.brand ?? null, last4: card?.last4 ?? null, next: state === 'chosen' || state === 'unknown' ? STATE[state] : `${STATE[state]} ${otherWay(open)}` })
+const otherWay = (open: boolean, planned: boolean) => `${planned ? PLANNED_BILL_HOW : ''}${open ? OPEN_BILL_HOW : BILL_EXISTING_HOW}`
+const answer = (state: keyof typeof STATE, other: string, card: { brand: string; last4: string } | null = null): SavedCard =>
+  ({ state, brand: card?.brand ?? null, last4: card?.last4 ?? null, next: state === 'chosen' || state === 'unknown' ? STATE[state] : `${STATE[state]} ${other}` })
 /** Stripe holds the same default either way, so a charge would go through. Only the agent can hold back. */
-const olderChoice = (words: string, open: boolean, card: { brand: string; last4: string }): SavedCard => ({ state: 'chosen_older_words', brand: card.brand, last4: card.last4,
-  next: `The customer chose this card while the box read: “${words}” Nectar would still make a charge that a person confirms. Promise no charge and ask for none until the owner has decided whether that choice covers it. To be paid now, send a pay page. ${otherWay(open)}` })
+const olderChoice = (words: string, other: string, card: { brand: string; last4: string }): SavedCard => ({ state: 'chosen_older_words', brand: card.brand, last4: card.last4,
+  next: `The customer chose this card while the box read: “${words}” Nectar would still make a charge that a person confirms. Promise no charge and ask for none until the owner has decided whether that choice covers it. To be paid now, send a pay page. ${other}` })
 
 const openBill = async (env: Bindings, customer: string) => !!await one(env, `SELECT 1 FROM nc_invoices i WHERE i.customer_id=? AND i.status='issued' AND ${BALANCE_SQL}>0
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id) LIMIT 1`, customer)
+const plannedBill = async (env: Bindings, customer: string) => !!await one(env, "SELECT 1 FROM nc_planned_bills WHERE customer_id=? AND status IN ('planned','held') LIMIT 1", customer)
 
 /** The words beside the box when this card was last chosen through Nectar, if they are not today’s.
  * A default set in Stripe itself has no record here. */
@@ -61,26 +64,27 @@ const payerBindings = `SELECT b.* FROM nc_stripe_customer_bindings b JOIN nc_cus
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (b.id,c.id)) ORDER BY b.created_at,b.id`
 
 export async function savedCardState(env: Bindings, customer: string): Promise<SavedCard> {
-  const [bindings, open] = await Promise.all([all(env, payerBindings, customer), openBill(env, customer)])
-  if (!bindings.length) return answer('none', open)
+  const [bindings, open, planned] = await Promise.all([all(env, payerBindings, customer), openBill(env, customer), plannedBill(env, customer)])
+  const other = otherWay(open, planned)
+  if (!bindings.length) return answer('none', other)
   // More than one Stripe account: which one collects depends on the invoice, so no single answer is true.
-  if (bindings.length > 1) return answer('unknown', open)
+  if (bindings.length > 1) return answer('unknown', other)
   const binding: Row = bindings[0]!
   try {
     const { stripe } = await stripeForAccount(env, binding.account_ref)
     const { card, paymentMethodRef } = await savedCard(stripe, binding.stripe_customer_ref)
     const today = new Date(clockInstant(env)), expired = card.expYear * 12 + card.expMonth < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1
-    if (expired) return answer('unusable', open, card)
+    if (expired) return answer('unusable', other, card)
     try { await assertMethodUsable(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef) } catch (error) {
-      if (error instanceof NectarError && error.code === 'payment_method_unusable') return answer('unusable', open, card)
+      if (error instanceof NectarError && error.code === 'payment_method_unusable') return answer('unusable', other, card)
       throw error
     }
     const words = await olderWords(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef)
-    return words ? olderChoice(words, open, card) : answer('chosen', open, card)
+    return words ? olderChoice(words, other, card) : answer('chosen', other, card)
   } catch (error) {
-    if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card, open)
+    if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card, other)
     // Stripe did not answer, or answered for another account or key.
-    if (error instanceof NativeStripeError || error instanceof NectarError) return answer('unknown', open)
+    if (error instanceof NativeStripeError || error instanceof NectarError) return answer('unknown', other)
     throw error
   }
 }

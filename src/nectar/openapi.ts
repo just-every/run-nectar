@@ -25,6 +25,8 @@ const responses = {
   default: { description: 'A refusal or error.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
 }
 
+const PLANNED_BILL_FILTERS = [['plan', 'The plan bills.propose returned.'], ['customer', 'A customer’s ID or external_id.'], ['status', 'awaiting_approval, planned, held, issued or cancelled.']]
+
 /** `^invoices/([\w-]+/lines/[\w-]+)$` becomes `/api/nectar/invoices/{id1}/lines/{id2}`. */
 function door(pattern: string) {
   const params: string[] = []
@@ -46,7 +48,7 @@ export function openApiDocument(origin: string) {
       ? [{ name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 100 } }, { name: 'cursor', in: 'query', required: false, description: 'The previous page\'s next_cursor; it binds the page size.', schema: { type: 'string' } }]
       : []
     paths[path] = { get: { operationId: operationId(name, 'get'), parameters: [...params.map(p => ({ name: p, in: 'path', required: true, schema: { type: 'string' } })), ...query, ...(name === 'billed' ? [{ name: 'since', in: 'query', required: false, description: 'The previous read\'s next_since, or a date (YYYY-MM-DD, business time zone). Omitted: from the start.', schema: { type: 'string' } },
-      { name: 'reference', in: 'query', required: false, description: 'One reference a bill was made with, instead of since. Repeat it for up to 40.', schema: { type: 'array', items: { type: 'string' } }, style: 'form', explode: true }] : []), ...(name === 'changes' ? [{ name: 'since', in: 'query', required: false, description: 'The previous read\'s next_since, or a date (YYYY-MM-DD, business time zone) or instant to start from. Keep it the same on every page of one read. Omitted: the last 30 days.', schema: { type: 'string' } }] : []), ...(name === 'customer' ? [{ name: 'preview_period', in: 'query', required: false, description: 'YYYY-MM chooses each subscription period starting in that month for the customer upcoming composition; omit or leave empty for current anchor periods.', schema: { type: 'string', pattern: '^$|^[0-9]{4}-(0[1-9]|1[0-2])$' } }] : []), versionHeader], responses } }
+      { name: 'reference', in: 'query', required: false, description: 'One reference a bill was made with, instead of since. Repeat it for up to 40.', schema: { type: 'array', items: { type: 'string' } }, style: 'form', explode: true }] : []), ...(name === 'plannedBills' ? PLANNED_BILL_FILTERS.map(([filter, description]) => ({ name: filter, in: 'query', required: false, description, schema: { type: 'string' } })) : []),...(name === 'changes' ? [{ name: 'since', in: 'query', required: false, description: 'The previous read\'s next_since, or a date (YYYY-MM-DD, business time zone) or instant to start from. Keep it the same on every page of one read. Omitted: the last 30 days.', schema: { type: 'string' } }] : []), ...(name === 'customer' ? [{ name: 'preview_period', in: 'query', required: false, description: 'YYYY-MM chooses each subscription period starting in that month for the customer upcoming composition; omit or leave empty for current anchor periods.', schema: { type: 'string', pattern: '^$|^[0-9]{4}-(0[1-9]|1[0-2])$' } }] : []), versionHeader], responses } }
   }
   for (const name of Object.keys(actions).sort()) {
     const fields = API_FIELDS[name] ?? {}

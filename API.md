@@ -117,7 +117,7 @@ detail again and review it before retrying approval.
 `me`, `business`, `customers`, `customers/ID`, `catalog`, `subscriptions`, `subscriptions/ID`, `changes`,
 `usage/batches`, `usage/inspect?period=YYYY-MM`, `runs`, `runs/ID`,
 `invoices/ID`, `customers/ID/balance`, `ageing`, `promotions`, `write-offs`, `ledger-postings`, `period-closes`, `payments`, `notices`, `tasks`, `proposals`,
-`proposals/ID`, `entitlements/CUSTOMER` (all features held today) and
+[`planned-bills`](#plan-the-later-bills-of-a-sale), `proposals/ID`, `entitlements/CUSTOMER` (all features held today) and
 `entitlements/CUSTOMER?feature=CODE&date=YYYY-MM-DD` (one decision, explained
 step by step; `CUSTOMER` may be the internal id or the external id), `imports`,
 `shadow`, `shadow/check` (what can start here, what is held and why, and the totals that arrived),
@@ -239,7 +239,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `payment.move` | owner, finance | `payment`, `invoice` (the right bill's number), optional `from` (the wrong bill's ID; default the whole payment), `reason`; also moves to another customer's bill. The old bill is owed again and keeps the move. A payment already sent to the company's books answers `409 payment_in_company_books`. An agent reads and records a bank statement with [`nectar.statement.record`](docs/agents-and-access.md#record-a-bank-statement) |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
-| `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool) |
+| `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool), for today or [each on its later day](#plan-the-later-bills-of-a-sale) |
+| `planned_bill.move`, `planned_bill.cancel` | a person with approval | `proposal` or `plan`, with `issue_on` / `reason`; only bills [not issued yet](#plan-the-later-bills-of-a-sale) |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
@@ -306,7 +307,7 @@ numbered invoice and, where Nectar sends invoices, sends it.
 | `new_customer` | In place of `customer`: `external_id`, `name`, `billing_email`; optional `address`, `language`, `currency` and the tax fields of `customer.create`. |
 | `lines` | 1–20 of `{"description","amount","taxable"}`, or `{"price","quantity"}` from `catalog`. |
 | `due_date` | Required, today or later. |
-| `service_date`, `currency` | Optional. Today and the customer's currency by default. |
+| `service_date`, `currency` | Optional. Today and the customer's currency by default. A later `service_date` is the day Nectar issues it: see [Plan the later bills of a sale](#plan-the-later-bills-of-a-sale). |
 | `revises` | After a rejection, the rejected proposal's ID, to propose again under the same reference. |
 
 Nectar works out the subtotal, tax and total, and refuses totals sent by the
@@ -338,9 +339,9 @@ result with the signed total. If they differ, no bill is made.
 | `source` | Required. `agreement`, `revision` (a whole number); optional `stage`, `title`, `signed_on`, and `changes`, the agreement this one changes. |
 | `customer` | Required. `external_id`, `name`, `billing_email`; optional `address` and the tax fields of `customer.create`. |
 | `currency`, `lines` | Required. 1 to 20 of `{"description","amount","taxable"}`, without tax. |
-| `tax` | `{"label","rate","amount"}` as signed. Leave it out when the offer states none. |
+| `tax` | `{"label","rate","amount"}` as signed. Leave it out when the offer states none. If the line amounts already contain the tax, send `{"label","rate","included":true}` and Nectar takes it out of them. |
 | `total` | Required. Lines plus tax, as signed. |
-| `due_date`, `service_date` | `due_date` is required, today or later. If approval comes after it, the invoice is due that day. |
+| `due_date`, `service_date` | `due_date` is required, today or later. If approval comes after it, the invoice is due that day. `service_date` is today unless you send a later day: Nectar then [issues the bill on that day](#plan-the-later-bills-of-a-sale). |
 
 ```sh
 curl -X POST "$ORIGIN/api/nectar/bills.propose" \
@@ -384,6 +385,62 @@ fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bil
 - **After a rejection.** Send the bill again with `replaces` set to the
   rejected proposal's ID.
 
+### Plan the later bills of a sale
+
+A signed offer with several dates, such as a deposit now and further amounts on
+1 January, 1 February and 1 March, is one plan. Send every bill in one
+`bills.propose` call, each with its own `reference`, `service_date` (the day it
+is issued), `due_date` and amount. A person approves the plan once. Nectar then
+issues and emails each bill on its day, and nobody is asked again.
+
+```sh
+curl -X POST "$ORIGIN/api/nectar/bills.propose" \
+  -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
+  -d '{"bills":[{"reference":"OFFER-9/1/AUD/0","source":{"agreement":"OFFER-9","revision":1,"stage":"Deposit"},"customer":{"external_id":"crm-77","name":"Birch","billing_email":"ap@example.test"},"currency":"AUD","lines":[{"description":"Fit-out: deposit","amount":"2469.14","taxable":true}],"tax":{"label":"GST","rate":"10","amount":"246.91"},"total":"2716.05","service_date":"2026-12-10","due_date":"2026-12-10"},{"reference":"OFFER-9/1/AUD/1","source":{"agreement":"OFFER-9","revision":1,"stage":"Stage 1"},"customer":{"external_id":"crm-77","name":"Birch","billing_email":"ap@example.test"},"currency":"AUD","lines":[{"description":"Fit-out: stage 1","amount":"3259.26","taxable":true}],"tax":{"label":"GST","rate":"10","included":true},"total":"3259.26","service_date":"2027-01-01","due_date":"2027-01-15"}]}'
+```
+
+No offer tool? Send each bill as `{"reference","customer","lines","service_date","due_date"}`,
+with the fields of [a one-off invoice](#propose-a-one-off-invoice) and no
+`source` or `total`.
+
+- **What is one plan.** The bills in the call for the same customer and, if they
+  name one, the same `source.agreement`, once any of them has a later day. If
+  today's amount is already billed, send only the later ones. Each result has
+  `plan` and `issue_on`. If one bill is refused, none of that plan is made and
+  the others say `plan_not_prepared`. Correct it and send all again. Repeating
+  the call after a lost answer plans nothing twice.
+- **What approval covers.** Exactly the amounts, tax, total, currency and
+  customer shown. A bill dated today is issued at once. Approval gives no
+  permission to charge a card.
+- **The day.** The company's own calendar, from the hour set for automatic
+  invoices (06:00 unless changed). If the schedule was down, the bill goes out
+  once at the next run with that day's date, and is due no earlier than that.
+- **Held, not dropped.** If the company's tax now gives another total, a
+  purchase order number is missing or the customer is archived, Nectar holds the
+  bill, says why and tries again every minute. Only another amount, currency or
+  customer needs a new approval. A corrected address, email or name does not
+  stop a bill; it goes out with the correction.
+- **Not owed yet.** A planned bill is not an invoice. It is in no balance,
+  ageing or revenue figure until it is issued.
+
+`GET /api/nectar/planned-bills` lists every planned bill. Read it each day.
+Filter with `?status=` (`awaiting_approval`, `planned`, `held`, `issued`,
+`cancelled`), `?plan=` or `?customer=`. `needs_attention` counts bills that need
+someone: held, past their day, or issued with an email that did not go through.
+Each has `issue_on`, `due_on`, `total_cents`, `status`, `held.reason`, `next` and
+the `invoice` once issued. It needs `read.invoices` and `read.customers`. Agents
+connected through Business read the same with `nectar.bills.planned`.
+
+A person with approval can change what is not issued yet, here or under
+**Billing tools → Planned bills**:
+
+- `planned_bill.move` with `issue_on` and either `proposal` (one bill) or `plan`
+  (the rest). Later bills and due dates keep their distance; a move to the same
+  day of another month moves the rest by whole months.
+- `planned_bill.cancel` with `reason` and either `proposal` or `plan`. Issued
+  invoices stay as they are. To bill a cancelled amount after all, send it again
+  with `replaces` set to its proposal.
+
 ### Read back what became of a bill
 
 `GET /api/nectar/billed?since=N` returns every bill made under a reference
@@ -396,7 +453,8 @@ and `read.payments`.
 
 Each record is the bill's whole current state: `reference`, `status`
 (`proposed`, `approved`, `issued`, `rejected`), `as_of`, `proposal`,
-`currency`, `total_cents`, `tax_cents`, `balance_cents`, `invoice` (`id`,
+`currency`, `total_cents`, `tax_cents`, `balance_cents`, `planned_for` (the day
+of a bill that is not issued yet) with `held` (why it did not go), `invoice` (`id`,
 `number`, `issue_date`, `due_date`, `url`), `payments` (`id`, `payment`,
 `method`, `reference`, `received_on`, and `amount_cents` applied to this
 bill), `refunds` (`id`, `payment`, `reference`, `returned_on`, `amount_cents`)

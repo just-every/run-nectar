@@ -14,7 +14,7 @@ const REVISION='COALESCE((SELECT revision FROM nc_invoice_automation WHERE singl
 const OTHER="SELECT 1 FROM nc_members WHERE status='active' AND role IN ('owner','finance') AND id<>?"
 const EVENING_HOUR = 18
 export const invoicePreviewHour = (issueHour: number) => Math.max(EVENING_HOUR, issueHour)
-const localHour = (instant: number, timezone: string) => Number(new Intl.DateTimeFormat('en-US', {
+export const localHour = (instant: number, timezone: string) => Number(new Intl.DateTimeFormat('en-US', {
   timeZone: timezone, hour: 'numeric', hourCycle: 'h23',
 }).format(instant))
 export async function invoiceAutomation(env: Bindings) {

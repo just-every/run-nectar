@@ -12,8 +12,10 @@ import { setupPlan } from './setup-plan'
 import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPlan, subscriptionChangePlan } from './subscription-proposals'
 import { invoiceCopyPlan, sendInvoiceCopy } from './invoice-copy'
 import { invoiceDeliveryStatus } from './invoice-delivery'
+import { ONE_PER_PLAN } from './planned-bill-sql'
 import { setupStatements } from './setup-apply'
 import { billImpactNow, deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice } from './invoice-proposals'
+import { billedLater, decideBillPlan, planBills, proposeBillPlan } from './bill-plans'
 import { offerPlan, offerState, offerStatements } from './offer-proposals'
 import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
@@ -158,6 +160,8 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
   if(assurance)evidence.assurance=assurance
   const repeated = oneOff ? await repeatedOneOffInvoice(env, payload) : null
   if (repeated) return repeated
+  // A later day makes the bill a plan: approved now, issued then.
+  if (oneOff && await billedLater(env, [payload])) return (await proposeBillPlan(env, actor, [{ title, payload, evidence }]))[0]
   const prepared = await plan(env, kind, rampCatchUp ? { ...payload, case: assurance!.case } : payload)
   if(kind==='amendment'&&payload.setup===true&&payload.revises){
     requireMember(actor,'records')
@@ -195,6 +199,7 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
     throw error
   }
   await deliverAlerts(env,'proposals',id,actorLabel(actor))
+  // A bill's impact also says how the customer pays, as things stand now.
   return { id, kind, impact: oneOff ? await billImpactNow(env, 'pending', prepared.normalized, prepared.impact) : prepared.impact }
 }
 
@@ -203,8 +208,8 @@ export async function proposals(env: Bindings, actor: Actor) {
   return await all(env, `SELECT id,kind,json_extract(payload_json,'$.invoice_credit') AS invoice_credit,json_extract(payload_json,'$.invoice_refund') AS invoice_refund,
     json_extract(payload_json,'$.ramp_catchup') AS ramp_catchup,json_extract(payload_json,'$.invoice') AS invoice,json_extract(payload_json,'$.payment_link') AS payment_link,
     json_extract(payload_json,'$.subscription_change') AS subscription_change,json_extract(payload_json,'$.subscription_cancel') AS subscription_cancel,
-    json_extract(payload_json,'$.invoice_copy') AS invoice_copy,json_extract(payload_json,'$.one_off_invoice') AS one_off_invoice,json_extract(payload_json,'$.reference') AS reference,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
-    FROM nc_proposals ORDER BY status='pending' DESC,created_at DESC LIMIT 200`)
+    json_extract(payload_json,'$.invoice_copy') AS invoice_copy,json_extract(payload_json,'$.one_off_invoice') AS one_off_invoice,json_extract(payload_json,'$.reference') AS reference,json_extract(payload_json,'$.bill_plan') AS bill_plan,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
+    FROM nc_proposals WHERE ${ONE_PER_PLAN} ORDER BY status='pending' DESC,created_at DESC LIMIT 200`)
 }
 
 export async function proposalDetail(env: Bindings, actor: Actor, id: string): Promise<Row> {
@@ -222,7 +227,7 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
       if (current?.restated) { payload = current.normalized; impact = current.impact }
     } catch { stale = true }
   }
-  if (payload.one_off_invoice === true) impact = await billImpactNow(env, row.status, payload, impact)
+  if (payload.one_off_invoice === true) impact = await billImpactNow(env, payload.bill_plan && row.status === 'approved' ? 'planned' : row.status, payload, impact)
   const assurance = parseJson<Row>(row.evidence_json, {}).assurance
   if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
     try { await assuranceProposalGuards(env, assurance) } catch { stale = true }
@@ -240,6 +245,7 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   needsOtherApprover=needsOtherApprover || payload.invoice_credit===true && impact.credit?.needsSecondApprover && binding?.prepared_by===actor.id
   const result = parseJson<Row | null>(row.result_json, null)
   const offer = payload.payment_link === true && result?.link ? { paymentLink: await offerState(env, result.link) }
+    : payload.bill_plan ? { bills: await planBills(env, payload.bill_plan), ...(result?.invoice ? await oneOffInvoiceState(env, result.invoice) : {}) }
     : payload.one_off_invoice === true && result?.invoice ? await oneOffInvoiceState(env, result.invoice)
     : payload.invoice_copy === true && result?.notice ? { delivery: await invoiceDeliveryStatus(env, result.invoice, result.notice) } : {}
   return { ...row, ...offer, needsRefundPreparation,refundRequest, needsCreditPreparation,correctionMail,creditRequest:binding?.request_id??null,customerMessages,needsPreparation, needsOtherApprover, payload, evidence: parseJson(row.evidence_json, {}), impact, basis: parseJson(row.basis_json, {}), result, stale, payload_json: undefined, evidence_json: undefined, impact_json: undefined, basis_json: undefined, result_json: undefined }
@@ -259,6 +265,7 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_proposals WHERE id = ? AND status = 'pending')", row.id),
     stmt(env, 'UPDATE nc_proposals SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, result_json = ? WHERE id = ?', decision, by, at, note, JSON.stringify(result ?? null), row.id),
   ]
+  if (parseJson<Row>(row.payload_json, {}).bill_plan) return await decideBillPlan(env, actor, row, decision, note)
   if (decision === 'rejected') {
     await commit(env, close(null), { actor: by, action: 'proposal.reject', subject: row.id, detail: { note } })
     return { id: row.id, status: 'rejected' }

@@ -13,6 +13,7 @@ const families = {
   'read.reminder_plan': ['customers', 'invoices', 'payments'],
   'read.reminder_delivery': ['customers', 'invoices'],
   'read.invoice_delivery': ['customers', 'invoices'],
+  'read.planned_bills': ['customers', 'invoices'],
   'read.reminder_recovery': ['customers', 'invoices', 'payments', 'reports'],
   'read.refund_status': ['invoices', 'payments'],
   'read.collection_detail': ['reports', 'payments', 'invoices'],

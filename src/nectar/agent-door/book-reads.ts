@@ -10,6 +10,7 @@ import { invoiceDeliveryStatus } from '../invoice-delivery'
 import { DELIVERY_STATES } from '../invoice-delivery-status'
 import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
 import { countsRealMoneyOnly } from '../payment-mode'
+import { plannedBills } from '../planned-bill-records'
 import { collectionPlan } from '../proposals'
 import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
@@ -29,6 +30,7 @@ const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
 const currency = { enum: [...BILLING_CURRENCIES] }
 const list = (items: JsonSchema) => ({ type: 'array', items })
 const notFound = noFigure('not_found')
+const PLANNED_PAGE = 100
 const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
   const known = closed({ available: { const: true }, ...fields })
   return { type: 'object', oneOf: [noFigureSchema, { ...known, properties: { ...known.properties, ...optional } }] }
@@ -198,6 +200,22 @@ export function bookReads(env: Bindings) {
         byFirstOutcome: { type: ['array', 'null'], items: closed({ outcome: { enum: [...outcomes] }, ...figures }) },
       }),
     }, async (args, _actor, ctx) => ({ ...args, ...await reminderRecovery(ctx.db, billingWindow(args, ctx.now()), await workspaceCurrency(env)) })),
+
+    bookRead<{ status?: string; customer?: string; plan?: string }>(env, 'read.planned_bills', {
+      name: 'nectar.bills.planned', title: 'Read planned bills', clauses: ['NEC-14'],
+      description: 'The bills of sales with several dates: which day each goes out, what was issued and what is held. Read it every day: needsAttention counts bills that need someone, and next says who does what. One approval covers a plan; Nectar then issues each bill on its day by itself, so never prepare one again on its day. To plan a new sale, send all its bills in one nectar.bills.propose call. paymentNote appears when bills still to go out would not say how to pay. A planned bill is not owed, overdue or revenue until it is issued.',
+      inputSchema: { type: 'object', properties: { status: { enum: ['awaiting_approval', 'planned', 'held', 'issued', 'cancelled'] }, customer: text, plan: text }, required: [], additionalProperties: false },
+      outputSchema: projection({ asOf: date, timezone: text, issueHour: integer, note: text, needsAttention: integer, more: flag, bills: list(closed({
+        proposal: text, plan: text, reference: text, customer: text, status: text, issueOn: date, dueOn: date, currency, taxCents: integer, totalCents: integer, needsAttention: flag,
+        reason: { type: ['string', 'null'] }, next: { type: ['string', 'null'] }, invoice: { type: ['string', 'null'] }, balanceCents: { type: ['integer', 'null'] }, delivery: { type: ['string', 'null'] },
+      })) }, { paymentNote: text }),
+    }, async (args, actor) => {
+      const read = await plannedBills(env, actor, new URL(`https://nectar.invalid/?${new URLSearchParams(args as Record<string, string>)}`))
+      return { available: true, asOf: read.as_of, timezone: read.timezone, issueHour: read.issue_hour, note: read.note, ...(read.payment_note ? { paymentNote: read.payment_note } : {}), needsAttention: read.needs_attention, more: read.more || read.bills.length > PLANNED_PAGE,
+        bills: read.bills.slice(0, PLANNED_PAGE).map(bill => ({ proposal: bill.proposal, plan: bill.plan, reference: bill.reference, customer: bill.customer.id, status: bill.status, issueOn: bill.issue_on, dueOn: bill.due_on,
+          currency: bill.currency, taxCents: bill.tax_cents, totalCents: bill.total_cents, needsAttention: bill.needs_attention, reason: bill.held?.reason ?? null, next: bill.next,
+          invoice: bill.invoice?.number ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
+    }),
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],

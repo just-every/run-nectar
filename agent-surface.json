@@ -180,6 +180,17 @@
       ]
     },
     {
+      "name": "nectar.bills.planned",
+      "scope": "read.planned_bills",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-14"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -580,6 +591,20 @@
         {
           "class": "standard",
           "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "planned-bills",
+      "tool": "nectar.bills.planned",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "planned_bills",
             "measure": 1
           }
         }

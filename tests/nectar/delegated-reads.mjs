@@ -23,7 +23,7 @@ const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
 const trials = 'nectar.trials.outcomes'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
-const emailed = 'nectar.invoice.delivery', card = 'nectar.customer.card'
+const emailed = 'nectar.invoice.delivery', card = 'nectar.customer.card', planned = 'nectar.bills.planned'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
 
 export async function delegatedReadsFlow(h, owner) {
@@ -38,11 +38,12 @@ export async function delegatedReadsFlow(h, owner) {
   const invoice = (await api('runs/' + run.id)).invoices[0].id
   await api('invoice.approve', { invoice, acknowledge: true })
   await api('invoice.finalise', { invoice, issue_date: '2026-10-01' })
+  await api('proposal.create', { kind: 'amendment', title: 'Synthetic later bill', payload: { one_off_invoice: true, reference: 'LATER-1', customer, lines: [{ description: 'Workshop', amount: '30.00', taxable: false }], service_date: '2026-12-01', due_date: '2026-12-15' } })
   const { id: trial } = await api('subscription.create', { customer, start_date: '2026-10-01', price: [price],
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
   const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
-    [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [card]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice } }
+    [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [card]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice }, [planned]: { customer } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
   async function sponsor(role, businessRole = 'member') {
@@ -121,6 +122,7 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal(expected[card].state, 'none')
   assert.deepEqual(expected[refunds].requests, [])
   assert.deepEqual([expected[emailed].status, expected[emailed].sends], ['not_emailed', []])
+  assert.deepEqual(expected[planned].bills.map(bill => [bill.reference, bill.status, bill.issueOn, bill.totalCents]), [['LATER-1', 'awaiting_approval', '2026-12-01', 3000]])
   for (const tool of [summary, detail]) assert.deepEqual(expected[tool].amounts, [])
   const checkBase = async () => {
     await h.restart(undefined, process.env.NECTAR_DELEGATION_BASE)
@@ -163,7 +165,7 @@ export async function delegatedReadsFlow(h, owner) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
   await check(finance, tools, [...fullReads, bookSend, bills, ...recording])
-  await check(collections, [due, plan, delivery, refunds, emailed, card], [match, ...recording])
+  await check(collections, [due, plan, delivery, refunds, emailed, card, planned], [match, ...recording])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -236,12 +238,12 @@ export async function delegatedReadsFlow(h, owner) {
   const records = ['read.customers', 'read.invoices']
   let revision = 4
   for (const [capabilities, permitted, statements = []] of [
-    [records, [emailed]], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
-    [[...records, 'receivables'], [delivery, emailed]], [[...records, 'read.payments'], [plan, refunds, emailed, card], [match]],
+    [records, [emailed, planned]], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
+    [[...records, 'receivables'], [delivery, emailed, planned]], [[...records, 'read.payments'], [plan, refunds, emailed, card, planned], [match]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], [card]],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed, card], [match, ...recording]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed, card], [match]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed, card], [match, ...recording]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed, card, planned], [match, ...recording]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed, card, planned], [match]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed, card, planned], [match, ...recording]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })

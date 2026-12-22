@@ -15,6 +15,8 @@ import { customers } from '../customers'
 import { nativeReportingCurrency } from '../currency'
 import { formatDate, localDate } from '../dates'
 import { money as dollars, namedMoney } from '../decimal'
+import { ONE_PER_PLAN } from '../planned-bill-sql'
+import { plannedNote } from './planned-bills'
 import { payments, receivablesDesk } from '../receivables'
 import { addresses, area, cents, field, form, h, hidden, page, raw, select, table, tag, who, type Html } from './html'
 import { icon, type IconName } from './icons'
@@ -108,7 +110,7 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   const perCurrency = (of: 'owedCents' | 'overdueCents' | 'collectedCents') => desk.totals.map((row, index) => h`${index ? raw('<br>') : ''}${money(row[of], row.currency)}`)
   const transfers=await unmatchedProcessorCash(env,actor)
   const drafts = noticeList.filter((n: any) => n.status === 'draft')
-  const pending = (await all(env, "SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending'"))[0]?.n ?? 0
+  const pending = (await all(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`))[0]?.n ?? 0
   const { panel, focus, shown } = await decision(env, actor, desk, drafts, url.searchParams.get('draft'), money)
   const waiting = [drafts.length && `${drafts.length === 1 ? `${personName(actor, drafts[0].created_by)} drafted a reminder to ${drafts[0].customer_name}` : `${drafts.length} reminder drafts are ready`}`, pending && `${plural(pending, 'proposal')} ${pending === 1 ? 'waits' : 'wait'} for a decision`].filter(Boolean)
   const asks = drafts.length + pending
@@ -120,7 +122,7 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   const toReport = (href: string, content: unknown, opens = !!reported) => opens && canRead(actor, 'reports') ? h`<a href="${href}">${content}</a>` : h`${content}`
   const main = h`<div class="desk-main"><h1>Receivables</h1><p><a href="/app/processor-events">Processor reconciliation</a></p>${handles ? h`<p><a href="/app/cadences">Collections cadences and collection holds</a></p>` : ''}${canRead(actor, 'reports') && reported ? h`<p><a href="/app/reports/ar">Open AR report</a></p>` : ''}<p class="lede">${subline}</p>${strip}
     <dl class="tiles"><div><dt>Owed</dt><dd>${toReport('/app/reports/ar', perCurrency('owedCents'))}</dd></div><div${desk.totals.some(row => row.overdueCents) ? raw(' class="hot"') : ''}><dt>Overdue</dt><dd>${toReport('/app/reports/ar?bucket=overdue', perCurrency('overdueCents'))}</dd></div><div><dt>Collected in ${monthText(desk.month)}</dt><dd>${toReport(`/app/reports/collections?period=${desk.month}`, perCurrency('collectedCents'))}</dd></div></dl>
-    ${ledger(desk, focus, shown ? 'Review the reminder' : operator ? 'Draft a reminder' : 'See what is past due', money)}
+    ${await plannedNote(env, actor)}${ledger(desk, focus, shown ? 'Review the reminder' : operator ? 'Draft a reminder' : 'See what is past due', money)}
     <section class="ask" aria-label="Agents">${icon('sparkle')}<p>Your own agent can draft reminders and proposals here through a <b>prepare</b> credential. A person approves each one.</p>${actor.role === 'owner' ? h`<a href="/app/access#agents">Agent credentials</a>` : ''}</section></div>`
   const rest = h`<div class="desk-rest"><section class="card"><h2>Unapplied bank transfers</h2>${table(['Received','Sender','Reference','Amount',''],transfers.map(row=>[formatDate(localDate(row.occurred_at,timezone)),row.sender||'Not supplied',row.reference||'No reference',cents(row.amount_cents,row.currency),h`<a href="/app/processor-events?customer=${row.customer_id}#${row.id}">Review transfer</a>`]))}</section><section class="card" aria-labelledby="ageing"><h2 id="ageing">Ageing on ${formatDate(age.asOf)}</h2>
       ${table(['Customer', 'Not yet due$', '1–30 days$', '31–60 days$', '61–90 days$', 'Over 90$', 'Owed$', ''], age.customers.map((c: any) => [h`<a href="/app/customers/${c.customer}">${c.name}</a>`, ...BUCKETS.map(b => toReport(`/app/reports/ar?customer=${c.customer}&bucket=${encodeURIComponent(b)}`, money(c[b], c.currency), [desk.currency, 'USD'].includes(c.currency))), toReport(`/app/reports/ar?customer=${c.customer}`, money(c.total, c.currency), [desk.currency, 'USD'].includes(c.currency)),

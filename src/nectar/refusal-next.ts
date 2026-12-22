@@ -5,7 +5,7 @@ import { OFFER_HOW } from './first-payment'
 import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
 import { INVOICE_PAGE_HOW } from './saved-card'
 
-const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer.'
+const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer. For several dates send every bill at once to bills.propose, each with the service_date it goes out on.'
 
 const NEXT: Record<string, string> = {
   refund_not_found: 'Send the processor’s refund reference exactly as GET /api/nectar/revenue-journal lists it in refunds, with the invoice it lists. A refund appears once the processor confirms it.',
@@ -70,8 +70,12 @@ const NEXT: Record<string, string> = {
   signed_total_differs: 'Nectar’s own tax gives another total than the buyer signed; detail shows both. Nothing was made. Do not change the amounts. A person checks the tax rate and the customer’s tax status in both tools. If the signed offer states no tax and the company adds its tax on top, send tax_on_top true.',
   other_revision_billed: 'Another revision of this agreement is already billed; detail.already_billed lists it. A person decides whether to credit that bill first. To bill this one as well, name each listed reference in source.also_billed.',
   bill_does_not_add_up: 'The lines and the tax do not add up to the total. Send the bill exactly as the tool that holds the agreement gave it.',
+  service_date_in_future: 'A draft invoice covers work already done. To bill an agreed amount on a later day, propose it with that service_date in bills.propose; one approval covers it and Nectar issues it then.',
+  nothing_planned: 'Nothing here is still planned. GET /api/nectar/planned-bills shows what became of each bill. Reject a plan that waits for approval with proposal.decide; correct an issued bill with credit.issue.',
+  proposal_or_plan_required: 'Send proposal for one planned bill, or plan for every bill of the plan not issued yet. GET /api/nectar/planned-bills lists both.',
+  issue_on_in_past: 'Send today or a later day in the business time zone.',
+  planned_bill_changed: 'The bill was issued, moved or cancelled meanwhile, or its invoice is already prepared. Read GET /api/nectar/planned-bills again.',
   missing_due_date: 'The agreement has no date for this amount. Ask a person when it is payable and add due_date, today or later.',
-  service_date_in_future: 'Approval issues a bill the same day, so it cannot be dated ahead. Leave service_date out for an amount due now, and prepare a later instalment when its day comes.',
   bills_required: 'Send bills: a list of 1 to 20, each as the tool that holds the agreement gave it. API.md shows one.',
   customer_or_new_customer_required: 'Send either customer (its ID or external_id, from GET /api/nectar/customers) or new_customer {"external_id","name","billing_email"}.',
   missing_taxable: 'State taxable true or false for this amount. Ask the company if it has not decided; do not assume.',
@@ -111,6 +115,7 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
   if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A one-off invoice, a new offer, a refund, a credit, a copy of a paid invoice, a plan or seat change, a cancellation or a contract setup is kind "amendment" with one_off_invoice, payment_link, invoice_refund, invoice_credit, invoice_copy, subscription_change, subscription_cancel or setup set to true in payload.'
   if (path === 'proposal.create' && code === 'external_id_in_use') return 'That customer already exists. Send its external_id as payload.customer instead of new_customer.'
   if (path === 'proposal.create' && code === 'invalid_payload') return `payload is a JSON object. ${INVOICE_HOW}`
-  if (path === 'bills.propose' && code === 'reference_in_use') return 'This amount is already billed or waiting; detail names it. Do not bill it under another reference. If the agreed facts changed, a person credits or rejects the first one. After a rejection, add replaces with that proposal’s ID to the bill.'
+  if (path === 'bills.propose' && code === 'due_date_before_service_date') return 'service_date is the day the bill goes out. Send a due_date on or after it.'
+  if (path === 'bills.propose' && code === 'reference_in_use') return 'This amount is already billed or waiting; detail names it. Do not bill it under another reference. If the agreed facts changed, a person credits or rejects the first one, or cancels it if it is planned. After a rejection or a cancellation, add replaces with that proposal’s ID to the bill.'
   return Object.hasOwn(NEXT, code) ? NEXT[code] : undefined
 }
