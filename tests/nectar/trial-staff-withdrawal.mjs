@@ -40,7 +40,10 @@ async function assignment(h, { finance, agent, admin, hold, api }) {
   assert.equal((await (await decision(h, finance, approved)).decide()).state, 'executed')
   const old = await decision(h, finance, pending), used = await usage(h)
   const different = await accessToken(agent, { ...finance.claims, consent: randomUUID() })
-  assert.equal(errorCode(await pending.resume({ token: different })), 'sponsor_unavailable')
+  // A later key carries a consent of its own and sees the same waiting request, with nothing released.
+  const waiting = await pending.resume({ token: different })
+  assert.equal(waiting.result.resultType, 'input_required')
+  assert.equal(waiting.result.structuredContent, undefined)
   assert.equal((await h.raw('/auth/signout', { cookie: finance.cookie, body: {} })).status, 204)
   await old.closed()
   finance.cookie = await h.signIn(finance.member.email)
@@ -86,8 +89,9 @@ async function retirement(h, { finance, agent, call, hold }, base) {
   const brief = await hold({ token: await accessToken(agent, { ...finance.claims, exp: short }) })
   const expiring = await decision(h, finance, brief)
   await delay(Math.max(0, short * 1000 - Date.now() + 50))
-  await expiring.closed()
-  await refused(brief, 'approval_expired', { token: finance.token })
+  // The request outlives the key that asked: the person answers after it ended and a later key collects.
+  assert.equal((await expiring.decide()).state, 'executed')
+  assert.equal((await brief.resume({ token: finance.token })).result.structuredContent.coverage, 'no_source')
   const iat = seconds(), exp = iat + 300, jti = randomUUID()
   const specific = { token: await accessToken(agent, { ...finance.claims, iat, exp, jti }) }
   const held = await hold(specific), ended = await hold(specific)

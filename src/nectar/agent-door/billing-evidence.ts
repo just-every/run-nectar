@@ -3,13 +3,13 @@ import { ToolRefusal, type ToolContext } from '../../modules/agent-door/index.ts
 import { fingerprint, one } from '../core'
 import { requireBillingRead, type BillingScope } from './billing-access'
 
-type BillingState = { generation: number; timezone: string | null; sequence: number; revision: number }
+type BillingState = { generation: number; timezone: string | null; sequence: number }
 
 // The native privacy generation advances with billing writes, including erasure.
 // Bind changes even when all counts stay equal. Only an opaque target enters the audit.
 export async function billingSnapshot(env: Bindings) {
   const row = await one<BillingState>(env, `SELECT g.value AS generation,b.timezone,
-    json_extract(s.envelope,'$.seq') AS sequence,json_extract(s.envelope,'$.revision') AS revision
+    json_extract(s.envelope,'$.seq') AS sequence
     FROM nc_privacy_generation g LEFT JOIN nc_business b ON b.singleton=1
     JOIN agent_door_state s ON s.id=1 WHERE g.id=1`)
   if (!row || !Number.isSafeInteger(row.generation)) throw new ToolRefusal('book_read_unavailable', 'Cannot verify billing history.')
@@ -17,7 +17,8 @@ export async function billingSnapshot(env: Bindings) {
 }
 
 export function billingTarget(env: Bindings, ctx: ToolContext, row: BillingState, inputs: Record<string, unknown>) {
-  return fingerprint({ ...inputs, generation: row.generation, timezone: row.timezone, revision: row.revision,
+  // The policy is not part of the evidence: the door decides it again at the yes and at collection.
+  return fingerprint({ ...inputs, generation: row.generation, timezone: row.timezone,
     installation: env.RER_OWNER_CLAIM_INSTALLATION_ID, sponsor: ctx.person.id, agent: ctx.agent.id,
     client: ctx.clientId, consent: ctx.consent })
 }

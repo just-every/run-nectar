@@ -84,7 +84,7 @@ export async function bookPlanningFlow(h, owner) {
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'restricted', class: '*', do: 'blocked' }] })
   await h.restart()
   const blocked = await signed(plan, { customer }, { requestState: pending.result.requestState })
-  assert.equal(errorCode(blocked), 'approval_authority_lost')
+  assert.equal(errorCode(blocked), 'policy_blocked', 'the present policy decides a later read')
   const fresh = await signed(plan, { customer })
   assert.equal(errorCode(fresh), 'policy_blocked')
   assert.deepEqual(fresh.decision.classes[0].facts, {})

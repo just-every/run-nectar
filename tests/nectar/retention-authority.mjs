@@ -38,6 +38,11 @@ async function policy(h, { agent, call, args, read, scope }, march) {
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'standard', class: 'standard', do: 'autonomous' }] })
   refused(await call(), 'policy_unset')
   await agent.adopt(heldPolicy())
+  // The policy in force at the yes decides: a newer revision alone keeps the request.
+  const waiting = await call()
+  await agent.adopt(heldPolicy())
+  assert.equal((await agent.decideApproval(waiting)).body.approval.state, 'executed')
+  assert.deepEqual(await read(args.period, resume(waiting)), march)
   const before = await usage(h)
   const rejected = await call()
   assert.equal((await agent.decideApproval(rejected, 'reject')).body.approval.state, 'rejected')
@@ -59,7 +64,8 @@ async function policy(h, { agent, call, args, read, scope }, march) {
   await h.restart()
   assert.deepEqual(await read(args.period, resume(approved)), march)
   refused(await call({ period: '2026-02' }, resume(approved)), 'invalid_arguments')
-  refused(await call(args, { ...resume(approved), token: await accessToken(agent, { scope, consent: randomUUID() }) }), 'approval_authority_lost')
+  // A later key carries a consent of its own and collects the same approved read.
+  assert.deepEqual(await read(args.period, { ...resume(approved), token: await accessToken(agent, { scope, consent: randomUUID() }) }), march)
   assert.deepEqual(await usage(h), charged)
   await agent.adopt(autonomousPolicy(), { paused: true })
   refused(await call(args, resume(approved)), 'agents_paused')

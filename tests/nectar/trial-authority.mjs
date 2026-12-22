@@ -88,7 +88,8 @@ async function approvals(h, lab, current) {
   await h.restart()
   assert.deepEqual(await read(args, resume(held)), current)
   refused(await call({ ...args, to: '2026-09-17' }, resume(held)), 'invalid_arguments')
-  refused(await call(args, { ...resume(held), token: await accessToken(agent, { scope, consent: randomUUID() }) }), 'approval_authority_lost')
+  // A later key carries a consent of its own and collects the same approved read.
+  assert.deepEqual(await read(args, { ...resume(held), token: await accessToken(agent, { scope, consent: randomUUID() }) }), current)
   await agent.adopt(autonomousPolicy(), { paused: true })
   refused(await call(args, resume(held)), 'agents_paused')
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'block', class: '*', do: 'blocked' }] })

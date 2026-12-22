@@ -150,7 +150,8 @@ export async function reminderRecoveryFlow(h, owner) {
   const narrower = { ...resume, token: await accessToken(agent, { scope: scope + ' ' + delivery, consent }) }
   assert.equal((await call(window, narrower)).status, 403)
   const other = { ...resume, token: await accessToken(agent, { scope: joined, consent: randomUUID() }) }
-  assert.equal(errorCode(await call(window, other)), 'approval_authority_lost')
+  // A later key carries a consent of its own and collects the same approved read.
+  assert.deepEqual(await read(window, other), initial)
   assert.deepEqual(await state(), before)
   await rows.evidence()
   assert.equal((await read(window, resume)).totals.laterAppliedCents, 5000)
@@ -184,7 +185,7 @@ async function controls({ h, api, agent, call, read, state, consent, grant, rows
     [['application', 27200, 0], ['processor', 0, 2900]])
 
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'block', class: 'sensitive', do: 'blocked' }] })
-  assert.equal(errorCode(await call(window, resume)), 'approval_authority_lost')
+  assert.equal(errorCode(await call(window, resume)), 'policy_blocked', 'the present policy decides a later read')
   assert.equal(errorCode(await call()), 'policy_blocked')
   await agent.adopt(autonomousPolicy(), { paused: true })
   assert.equal(errorCode(await call(window, resume)), 'agents_paused')

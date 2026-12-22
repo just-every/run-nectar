@@ -32,7 +32,7 @@ Nectar is an invoicing engine. These are its limits.
 - Sending to the books needs a Pantry with the sales ledger. Each set of books
   keeps one currency; a record in another currency is listed as not sent, and so
   are goodwill credit, prepaid purchases and a few other records
-  ([the list](agents-and-access.md#what-the-books-do-not-get)). The older
+  ([the list](/docs/agents-and-access#what-the-books-do-not-get)). The older
   one-invoice Pantry link takes US dollar invoices only.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
   them in its home currency, so keep it in your company's currency. A journal in

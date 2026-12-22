@@ -153,7 +153,8 @@ export async function reminderDueFlow(h, owner) {
   const resume = { requestState: pending.result.requestState }
   await h.restart()
   assert.deepEqual((await page(args, resume)).invoices, expected.slice(0, 1))
-  refused(await call(args, { ...resume, ...await grant(scope, randomUUID()) }), 'approval_authority_lost')
+  // A later key carries a consent of its own and collects the same approved read.
+  assert.deepEqual((await page(args, { ...resume, ...await grant(scope, randomUUID()) })).invoices, expected.slice(0, 1))
   assert.equal(errorCode(await call({ limit: 2 }, resume)), 'invalid_arguments')
   const replaced = await hold(agent, call, args, 1)
   const moved = await hold(agent, call, nextArgs, 1)

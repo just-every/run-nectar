@@ -423,4 +423,19 @@ async function soldElsewhere(h, owner, finance, agent, api) {
   assert.deepEqual(seen.map(row => [row.type, row.subscription, row.from?.quantity, row.to?.quantity]),
     [['subscription_created', subscription, undefined, undefined], ['seat_change', subscription, 5, 8], ['cancellation', subscription, undefined, undefined]])
   assert.deepEqual((await read(`changes?since=${page.next_since}`)).data, [])
+
+  // A person may answer weeks later and may answer twice: the sale is billed once.
+  const lateSale = { ...sale, payload: { one_off_invoice: true, reference: 'synthetic-deal-late', customer: invoice.customer_id, lines: [{ description: 'Synthetic late sale', amount: '70', taxable: false }], due_date: '2026-07-31' } }
+  const waiting = await h.api('proposal.create', agent, lateSale)
+  const billed = async () => (await api(`customers/${invoice.customer_id}`)).ledger.invoicedCents
+  const before = await billed(), clock = h.vars.NECTAR_LOCAL_TIME
+  await h.advanceClock(new Date(Date.parse(clock) + 29 * 86400_000).toISOString())
+  const answers = await Promise.all([1, 2].map(() => h.raw('/api/nectar/proposal.decide', { cookie: owner, body: { proposal: waiting.id, decision: 'approved' } })))
+  const results = await Promise.all(answers.map(async answer => [answer.status, await answer.json()]))
+  assert.equal(results.filter(([status]) => status === 200).length >= 1, true)
+  assert.equal(new Set(results.filter(([status]) => status === 200).map(([, body]) => body.invoice)).size, 1, 'Two yeses at one moment make one invoice')
+  await api('proposal.decide', { proposal: waiting.id, decision: 'approved' }, 409)
+  assert.equal((await h.api('proposal.create', agent, lateSale)).id, waiting.id)
+  assert.equal(await billed(), before + 7000, 'A late yes and a double yes bill the sale once')
+  await h.advanceClock(clock)
 }

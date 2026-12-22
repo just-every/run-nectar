@@ -122,7 +122,27 @@ link. If the roster omits identity evidence, have the owner link again
 after it is restored. A replacement or restored installation needs its own
 links. Previous approvals cannot transfer to a new link. Revoke consent with the issuer as well to
 prevent reuse after a new assignment. Before a downgrade, revoke affected
-consents, withdraw all links and verify the denials. A held request expires no later than its original bearer.
+consents, withdraw all links and verify the denials. A held request can wait
+long after the bearer that asked has expired, so revoke and withdraw rather
+than wait for bearers to lapse.
+
+### How long a request waits for a person
+
+When the signed policy asks for an approval, the request waits for the time
+in that rule's `wait`. Nectar's starting rules and policy editor use `P30D`,
+30 days, and a shorter wait the company chose wins. The bearer that asked can
+expire meanwhile. The agent keeps `requestState`, and after the yes it sends
+it with a current bearer for the same sponsor, agent and client that has the
+same scopes. That bearer may carry a newer consent.
+
+These close a waiting request at once, also after the first bearer expired:
+rejecting it, pausing or stopping agents, ending the person's link, revoking
+that bearer, the agent or its consent, and unpairing. Lifting a pause does not
+reopen it. The policy in force when the person answers decides: a policy that
+now blocks the request refuses the yes. A read that answers
+`approval_evidence_changed` found that the records it was approved on have
+changed, so ask again. Records can change in 30 days, so answer soon when the
+result matters.
 
 ### Check the permitted reads
 
@@ -197,6 +217,13 @@ every 20 entries.
 
 A payment that settles an invoice from before the books started needs that
 invoice in Pantry’s opening balances first.
+
+A company policy can hold a send for a person. The request shows the number and
+total of each kind, the dates and a batch reference. It waits as long as the
+policy says, so after the yes repeat the call with the same `idempotency_key`,
+its `requestState` and a current bearer. A yes covers only the entries shown.
+If a different set is due by then, the send is refused as
+`approval_evidence_changed`: call again with a new key and no `requestState`.
 
 A send cannot take a payment back, so Nectar refuses to move a sent payment to
 another invoice. Record bank statements and correct wrong invoices first.
@@ -500,9 +527,11 @@ Nectar permissions. Keep required MFA and provider restrictions in place.
    Never include a bearer. Staff cannot browse other holds, audit or policy.
 4. After approval repeat call 1 with a new RPC id and the returned
    `requestState` alongside `arguments` in `params`. Keep the same sponsor,
-   assignment, agent, client, consent and arguments. The lab returns one
-   unpaid trial. Execution uses one sensitive measure. Retry uses no more.
-   On `approval_evidence_changed`, discard the old state and start again.
+   assignment, agent, client and arguments, with a current bearer. The lab
+   returns one unpaid trial. Execution uses one sensitive measure. Retry uses
+   no more. On `approval_evidence_changed`, discard the old state and start
+   again. A staff-sponsored request also ends this way when the company adopts
+   a newer policy.
 
 `trial_approver_unavailable` means no new hold was opened. Check the link and
 native role. Staff decisions support only the sole `sponsor` reference.
@@ -517,9 +546,10 @@ Business grant. Migration 0182 closes those pending holds as
 does not authorize another read. Reconcile uncertain outcomes against the
 native record before considering fresh work.
 
-Retiring a bearer closes its holds and stops further reads under its
-approvals. A new token cannot extend the original deadline. Revoking
-consent or pausing also withdraws affected approvals. Resume does not
+Revoking a bearer closes its holds and stops further reads under its
+approvals, also for 31 days after it expired. A later bearer cannot extend
+the request's own deadline. Revoking consent or pausing also withdraws
+affected approvals. Resume does not
 revive them. Stop ends Business access for the installation. For
 `approval_authority_lost`, check the issuer, assignment and current policy
 before starting a new request. Never substitute another person's grant.
@@ -663,11 +693,12 @@ sensitive reads can use the same daily allowance.
 
 5. If call 2 returns `input_required`, wait for the designated person in
    `/agents`. After approval, copy that result's `requestState` into the
-   request below with identical arguments and the same consent. Approval
-   covers the measured page. Nectar checks the source and authority again
-   before returning it. A settlement, a new invoice, a change of business
-   day or aging payment evidence can invalidate a pending or executed
-   approval, even when the row count stays the same. On
+   request below with identical arguments and a current bearer for the same
+   sponsor, agent and client. Approval covers the measured page. Nectar
+   checks the source and authority again before returning it. A settlement,
+   a new invoice, a change of business day or aging payment evidence can
+   invalidate a pending or executed approval, even when the row count stays
+   the same. On
    `approval_evidence_changed` or `cursor_stale`, discard the pages and
    start at call 2 without `cursor` or `requestState`. A replacement
    invoice needs a fresh decision.
