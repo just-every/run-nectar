@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "9cf2ff0c13bcc7e8f09d86a07be7990b7335619307ce81ac26e5d7a8bacecb73",
+      "sha256": "d97744c7edc2d23daeca833c80806f311f07458fd7da1019bdbdcb2400b5a1db",
       "executable": false
     },
     "base-copies.json": {
@@ -330,7 +330,7 @@
       "executable": false
     },
     "docs/receivables.md": {
-      "sha256": "9bf123097e097cac32e0a0f09bcbd6cbfa015b7d6f7afc7334d1b8e406ce86ce",
+      "sha256": "fd777f403b3e34ff54eac4e5d3cf86ea7b5469fe3d705350932053054145f07f",
       "executable": false
     },
     "docs/retry-comparison.md": {
@@ -6014,7 +6014,7 @@
       "executable": false
     },
     "src/nectar/portal-http.ts": {
-      "sha256": "b1af0cc4d2fe15d256b463edd0d19a165cc454bbc9f61777b92addbe68f024bb",
+      "sha256": "1a3b2e8cf7ab516d549b61e3fc8208fbcf00a4433e5c700b4f50ad1dec998c11",
       "executable": false
     },
     "src/nectar/portal-method-actions-page.ts": {
@@ -6306,7 +6306,7 @@
       "executable": false
     },
     "src/nectar/receivables.ts": {
-      "sha256": "f72106a5d4596d62e7d19ba5a1dd1f9efb53cb3f82fae956607f05d94e049efe",
+      "sha256": "627b1349d522bbb7e8dec78181656035dd09c88eff003530af907b16997dd599",
       "executable": false
     },
     "src/nectar/reconciliation.ts": {
@@ -6322,7 +6322,7 @@
       "executable": false
     },
     "src/nectar/refusal-next.ts": {
-      "sha256": "b198d39886475a80aa2fa481fed6945e73b1a73b55fe6b2f2ca64c04ec9f0f21",
+      "sha256": "a05524761a6fb1aa350d10e8d271aa484e9cb0ea1deb83c0e4e744138ce69db9",
       "executable": false
     },
     "src/nectar/regions.ts": {
@@ -6726,7 +6726,7 @@
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "7a7fe6a4392c83e835ef448ff559e75f5a249db01fc1a5935a8f046372e93bf6",
+      "sha256": "10ca3b0b56281b4d1ae97fefca57287ac69336f7ae0a9db71119989d79abc4cd",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
@@ -6834,7 +6834,7 @@
       "executable": false
     },
     "src/nectar/ui/payment-entry.ts": {
-      "sha256": "0c3de6dde0a320c5074fb04cebb58a2be9a0a55a737d97963a621856e82d35fb",
+      "sha256": "c1286ccce89aa6090167712b4fb48173d7c391b2c5e8330e9897b2417cc86ac8",
       "executable": false
     },
     "src/nectar/ui/payment-links.ts": {
@@ -7334,7 +7334,7 @@
       "executable": false
     },
     "tests/nectar/api-platform.mjs": {
-      "sha256": "cd378690cd5dda4ace0c548334b7431ef30f2e3fc08d6ffc79875158cd4e63ce",
+      "sha256": "676d473d9b472170136a5f02605a1f4e784a1e571ce81ad53fc27b2af85fd705",
       "executable": false
     },
     "tests/nectar/assurance-detectors.mjs": {
@@ -7926,7 +7926,7 @@
       "executable": false
     },
     "tests/nectar/paid-and-returned.mjs": {
-      "sha256": "b417588d0a8116f089eb3b5d2c6b43e779b485d1497dec827efd300d13aad529",
+      "sha256": "16c140cb11739d8ed309b80c21bf7cf41e20829ada1b5fec41f07240d4454747",
       "executable": false
     },
     "tests/nectar/pantry-sync.mjs": {
@@ -8094,7 +8094,7 @@
       "executable": false
     },
     "tests/nectar/prepaid-topup.mjs": {
-      "sha256": "ad76aa81b9890784f93a12344f3c7a144b45ffff18cb46050c9d49e8ad477c78",
+      "sha256": "294a93dd13a50dd06dff5d50b9c0920f1fe5f3a1ef11aae94475737c89ebbd0f",
       "executable": false
     },
     "tests/nectar/prepaid.mjs": {
