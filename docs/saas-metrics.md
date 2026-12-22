@@ -1,8 +1,8 @@
 Open **Billing → Normalized MRR** or **Normalized ARR**. Billed recurring remains a separate report based on issued consideration. The normalized reports instead evaluate retained subscription terms at the end of each calendar month in the business billing timezone. Their source links open the exact subscription snapshot, contract operands and source reference used for that month. Trials, pauses and cancellations remain drillable even when their contribution is zero.
 
-USD simple fixed and seat prices are supported. Monthly prices divide by the number of months; annual prices divide by twelve. Weekly prices multiply by 52 and divide by twelve and the interval count; daily prices use 365 instead of 52. Dated price overrides and renewal uplifts apply before active percentage discounts. Percentage discounts add within their applicable subscription, product or item scope and cannot reduce a fee below zero. Each item's rational MRR rounds once, half away from zero; ARR multiplies the exact rational amount by twelve before rounding independently. The report sums those displayed item cents.
+Simple fixed and seat prices are supported, in one currency: your company’s or US dollars, whichever every record uses. Where records mix currencies, the report reads US dollars. Monthly prices divide by the number of months; annual prices divide by twelve. Weekly prices multiply by 52 and divide by twelve and the interval count; daily prices use 365 instead of 52. Dated price overrides and renewal uplifts apply before active percentage discounts. Percentage discounts add within their applicable subscription, product or item scope and cannot reduce a fee below zero. Each item's rational MRR rounds once, half away from zero; ARR multiplies the exact rational amount by twelve before rounding independently. The report sums those displayed item cents.
 
-Trials contribute zero until their end. Effective native pauses and cancellations contribute zero, while a future period-end cancellation contributes until its effective date. Captured active and past-due source subscriptions contribute; other captured source statuses contribute zero. A source collection pause leaves the contract rate active. Metered usage, one-time fixed credits, amount coupons, minimum commitments, prepaid balances, tax, proration, credit notes and refunds do not change this run rate. Other currencies and nonsimple fixed or seat prices are refused rather than silently omitted.
+Trials contribute zero until their end. Effective native pauses and cancellations contribute zero, while a future period-end cancellation contributes until its effective date. Captured active and past-due source subscriptions contribute; other captured source statuses contribute zero. A source collection pause leaves the contract rate active. Metered usage, one-time fixed credits, amount coupons, minimum commitments, prepaid balances, tax, proration, credit notes and refunds do not change this run rate. A subscription in a second currency and nonsimple fixed or seat prices are refused rather than silently omitted.
 
 The uploaded subscription creation and update snapshots establish pre-adoption terms. Invoices never substitute for missing contract snapshots. Adoption continues the same subscription history using native terms from the cutover date, without resetting customers or cohorts. Corrections preserve the retained source months; governed proposals freeze their exact before and after MRR and ARR using the same definition as the report.
 
@@ -93,12 +93,12 @@ Use `result.structuredContent`. With `available: true` and `coverage: complete`,
 add all five **signed** movements to opening MRR. Contraction and churn
 already carry minus signs. `movementCustomers` counts distinct customers in
 each movement. Each rate includes the numerator, denominator and fractional
-value. A null value or ARPA has no basis.
+value. A null value or ARPA has no basis. `currency` names the money.
 
 Coverage describes currently retained, unerased contracts. Before any
 history exists, `no_source` gives no figures. A month still open or in
 the future returns `partial` with `month_not_ended`. Unsupported prices,
-non-USD contributions and missing captured contract evidence refuse the
+a second currency and missing captured contract evidence refuse the
 report as a whole. Check the native report before quoting any figure.
 
 A positive month-end balance can come from a subscription with no invoice.

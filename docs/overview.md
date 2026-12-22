@@ -6,9 +6,10 @@ own Cloudflare account.
 
 ## Who it is for
 
-One US business that bills its customers monthly in US dollars: a flat plan,
-seats, usage of a meter, or a mix of the three. Usually an owner and a finance
-operator run it, with an outside accountant who reads and exports.
+One business that bills its customers monthly: a flat plan, seats, usage of a
+meter, or a mix of the three. Each customer bills in one currency: USD, CAD,
+EUR, GBP, AUD or NZD. Usually an owner and a finance operator run it, with an
+outside accountant who reads and exports.
 
 ## How a month works
 
@@ -30,7 +31,8 @@ operator run it, with an outside accountant who reads and exports.
    upward) and never change. Corrections are credit notes.
 7. **After the invoice.** Payments you received are recorded with their
    reference and allocated, ageing shows who owes what, and reminders are
-   drafted for you to send from your own mail.
+   drafted for you to send from your own mail, or from Nectar once you set that
+   up.
 
 ## Every line explained
 

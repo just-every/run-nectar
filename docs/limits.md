@@ -1,18 +1,19 @@
-Nectar is an invoicing engine. These are outside its first release.
+Nectar is an invoicing engine. These are its limits.
 
 ## Money and sending
 
-- It never collects a payment, holds card details or retries a payment. Record
-  payments that arrived elsewhere.
-- It never sends an invoice or a reminder. Reminders download for you to send
-  from your own mail.
+- It never holds full card or bank account numbers. Collection goes through your
+  own Stripe account, and only after you set it up. Automatic collection and its
+  retries run in Stripe test mode only. Record payments that arrive elsewhere.
+- It emails an invoice or a reminder only after you set up mail and turn that
+  sending on. Otherwise reminders download for you to send from your own mail.
 - It is not a merchant of record.
 
 ## Tax
 
-- You declare one US state's policy: no sales tax, or one flat rate on taxable
-  lines. Nectar applies it; it does not determine where you owe tax, and it
-  does not file returns.
+- You declare one policy: no tax, or one flat rate on taxable lines, as sales tax
+  for one US state or as VAT or GST for one country. Nectar applies it; it does
+  not determine where you owe tax, and it does not file returns.
 
 ## Billing shapes
 
@@ -34,11 +35,10 @@ Nectar is an invoicing engine. These are outside its first release.
   ([the list](agents-and-access.md#what-the-books-do-not-get)). The older
   one-invoice Pantry link takes US dollar invoices only.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
-  them in its home currency, so connect a ledger kept in the currency you bill in.
+  them in its home currency, so keep it in your company's currency. A journal in
+  another currency is not sent: it stays pending for you to enter by hand.
 - A new monthly plan is billed after each period ends, on billing days 1–28.
   Prices with an interval, including those moved in from Stripe, are billed ahead.
-- No graduated or volume tiers, minimum commitments or prepaid wallets.
-- No revenue recognition.
 
 ## Moving in
 
