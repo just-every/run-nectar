@@ -113,6 +113,7 @@ import { applyImport, importAction, previewImport } from './movein/import'
 import { adopt, handoverCheck } from './movein/cutover'
 import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-accounts'
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
+import { decideLines } from './proposal-lines'
 import { decide, propose } from './proposals'
 import { proposeBills } from './bills'
 import { proposeCardPayments } from './card-payments'
@@ -434,6 +435,7 @@ export const actions: Record<string, Handler> = {
   'bills.propose': proposeBills,
   'card_payments.propose': proposeCardPayments,
   'proposal.decide': decide,
+  'proposals.decide': decideLines,
   'import.preview': previewMoveIn,
   'import.apply': applyMoveIn,
   'import.job': importAction,

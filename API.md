@@ -241,7 +241,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
 | `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool) |
 | `card_payments.propose` | owner, finance, `prepare` credential | `payments`, 1 to 40 [taken by card outside Nectar](#card-payments-taken-outside-nectar), optional `replaces` |
-| `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
+| `proposals.decide` | a person with approval | parallel lists with one place for each line: `proposal`, `line`, `seen`, `answer`, `why`, as `/app/proposals/waiting` sends them ([below](#card-payments-taken-outside-nectar)). Answers `results`, one for each line |
+| `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer` and `why`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved` |
@@ -401,7 +402,12 @@ in its `card_payment` instead, so the bill is issued as paid.
 | `received_on` | Required. The day the card was charged. |
 | `reference` | Required. The receipt number of this one payment, never a card number. |
 | `told`, `told_by` | Required. What was said, and by whom. The payment keeps both. |
-| `separate_from` | Only after `payment_may_be_recorded`: the ID of the payment this one is not. |
+| `separate_from` | Only once a person said that this is other money: the ID in `detail.separate_from`, or in `payment` of a line that is `recorded` under another reference. It answers for every payment recorded up to that one; a later one is asked about again. |
+
+Send the whole amount charged. What is above the bill, or all of a payment for
+a bill that other money already paid, is `credit_cents`: after the yes it stays
+as the customer's credit. If the bill owes another amount by then, the line is
+`not_recorded` with `exceeds_balance` or `credit_changed`; send it again.
 
 `results` keeps the order you sent. `state` is `waiting` with its `proposal`,
 `recorded` with its `payment`, `rejected`, or `refused` with the code, `detail`
@@ -410,6 +416,26 @@ list again makes nothing twice. The answer to `proposal.decide` names each
 payment: `recorded`, `already_recorded` or `not_recorded` with the reason.
 `proposals/ID` returns the same as `cardPayments`. The order of steps at a desk
 is in [the agent guide](docs/agents-and-access.md#card-payments-taken-outside-nectar).
+
+To answer each payment by itself, send `proposal.decide` with
+`decision: "approved"` and three lists of the same length: `line` with the
+`reference` of each payment, `answer` with `yes`, `no` or `later`, and `why`
+with the reason for a no, or `""`. A no is `rejected`, and the agent reads its
+`why`. A payment you leave out or answer with `later` goes on waiting in a new
+proposal, named in `waiting`. When every answer is no, the proposal is
+`rejected`. Without `line`, `approved` covers the whole list.
+
+`proposals.decide` answers several one-off invoices and card payment lists in
+one request. Its lists `proposal`, `line`, `seen`, `answer` and `why` have one
+place for each line. `line` is the payment's `reference`, or `""` for an
+invoice. `seen` is the value that the page `/app/proposals/waiting` gave for
+that invoice, or `""` for a payment. Each proposal is decided in its own
+transaction. `results` gives each line a `state`: `issued` with its `number`,
+`recorded`, `rejected`, `waiting`, `changed` or `stale` when the invoice is no
+longer what the page showed, `not_issued` for an approved invoice that could
+not be issued, `already_approved`, `already_rejected`, `already_recorded`,
+`not_recorded` or `refused` with a `code`. Send the same request again after a
+lost answer: nothing is issued or recorded twice.
 
 ### Read back what became of a bill
 

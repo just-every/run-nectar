@@ -10,12 +10,14 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, guard, insist, NectarError, newId, now, one, parseJson, stmt, type Audit, type Row } from './core'
 import { billingCurrency } from './currency'
+import { creditPolicy } from './credit-policy'
 import { daysBetween, requireDate, today } from './dates'
 import { cents, plainMoney } from './decimal'
 import { Input } from './input'
 import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
 import { invoicePageTakingSql } from './payment-links-invoice'
+import { cardTakenOutside } from './payment-mode'
 import { allocationFactStatements, paymentFactStatement, UNALLOCATED_SQL } from './receivables'
 
 /** One list stays one transaction and one page a person can read. */
@@ -26,31 +28,36 @@ export const OUTSIDE_CARD = 'Card payment taken outside Nectar.'
 const FACTS = ['amount', 'received_on', 'reference', 'told', 'told_by', 'separate_from']
 const IN = 'IN (SELECT value FROM json_each(?))'
 
-/** What was said about one card payment. */
-export interface CardFacts { amountCents: number; receivedOn: string; reference: string; told: string; toldBy: string; separateFrom?: string }
+/** What was said about one card payment. `creditCents` is the part above the bill, fixed when the payment was
+ * brought and shown to whoever says yes. It stays as the customer's credit. */
+export interface CardFacts { amountCents: number; receivedOn: string; reference: string; told: string; toldBy: string; separateFrom?: string; creditCents?: number }
 export interface CardLine extends CardFacts { invoice: string; number: string; customer: string; customerName: string; currency: string }
-interface Known { id: string; reference: string; receivedOn: string; amountCents: number; method: string; bills: string[] }
-export type Verdict = { state: 'fits' } | { state: 'recorded'; payment: Known } | { state: 'refused'; code: string; detail?: Row }
+interface Known { id: string; reference: string; receivedOn: string; amountCents: number; method: string; bills: string[]; left: number }
+/** `beside` is money already in that a person said this payment is not. */
+export type Verdict = { state: 'fits'; creditCents: number; beside: Known[] } | { state: 'recorded'; payment: Known } | { state: 'refused'; code: string; detail?: Row }
 interface Bill { id: string; number: string; status: string; currency: string; customer: string; balance: number; paying: boolean }
 
 /** What to do about a payment Nectar did not take. The door, the API and the approval page say the same. */
 export const CARD_NEXT: Record<string, string> = {
   invoice_not_found: 'No issued bill has this number or invoice ID. Read the number on the bill. A bill that still waits for approval has none yet: say what was paid when you prepare it, as card_payment in nectar.bills.propose.',
   invoice_not_issued: 'This bill is not issued yet. A person issues it first; then send this payment again.',
-  invoice_already_settled: 'This bill is already paid, so nothing was added; detail says with what. If this card payment is other money, the customer paid twice: ask a person whether to give it back or keep it as credit.',
+  invoice_already_settled: 'This bill is already paid, and nothing was added; detail.payments says with what and how. Ask a person whether this card payment is other money. If it is, the customer paid twice: send it again with separate_from set to detail.separate_from. After a yes it stays as the customer’s credit, until a person uses it for another bill or gives it back.',
   invoice_not_owed: 'This bill asks for nothing any more: it was voided, credited or written off. If it was replaced, detail names the new bill: send the payment for that one. Otherwise ask a person what the card payment was for.',
   invoice_payment_in_progress: 'The customer is paying this bill online now. Look again in a few minutes. Ask whether they paid twice before you send it again.',
   currency_mismatch: 'The bill is in another currency, which detail names, and Nectar never converts. Check the card receipt. If the card really was charged in the other currency, a person decides what it settles.',
-  card_payment_waiting: 'Another card payment brought for this bill already covers what it owes; detail gives how much. If it is the same money under another reference, leave it. If the customer paid twice, ask a person whether to give it back or keep it as credit.',
-  exceeds_balance: 'This is more than the bill still owes; detail gives how much that is. Check the amount on the receipt. If the customer paid more on purpose, send what this bill owes and ask a person about the rest.',
+  card_payment_waiting: 'Another card payment brought for this bill waits for a yes and covers it, or part of it; detail gives how much. If it is the same money under another reference, leave it. If it is other money, send it again once the waiting one is decided.',
+  exceeds_balance: 'The bill owes less than when this was brought; detail gives how much. Check the receipt and send the payment again: the new list then shows what would stay as the customer’s credit.',
+  credit_changed: 'What the bill owes changed since this was brought, so another part of the money would stay as credit than the page said; detail gives both. Send the payment again: the new list shows the right part.',
+  not_offered: 'It did not fit when the person opened the list, so they could not say yes to it. It fits now: send it again.',
   reference_in_use: 'This reference already names another payment; detail shows it. If it is the same money, leave it. If one card payment covered several bills, or the machine gives one number for the day, add the bill number to each reference.',
-  payment_may_be_recorded: 'A payment of the same amount from this customer around the same day is already in; detail shows it. Ask whether it is the same money. If it is, leave it: a person puts it on the right bill when it is on none. If it really is a second payment, send it again with separate_from set to that payment’s ID.',
+  payment_may_be_recorded: 'A payment of the same amount from this customer around the same day is already in; detail shows it. Ask whether it is the same money. If it is, leave it: a person puts it on the right bill when it is on none. If it really is other money, send it again with separate_from set to detail.separate_from.',
   received_on_in_future: 'The day has not come yet in the company’s timezone. Send the day on the card receipt.',
   card_payments_changed: 'Other records changed at the same moment, and nothing was recorded. Send the same request again.',
   card_payments_required: 'Send payments: a list of 1 to 40, each with bill, amount, currency, received_on, reference, told and told_by.',
 }
 
-const OTHER_WORDS = 'The same amount is already on this bill under the reference in payment, so it was taken for the same money and not counted again. If the receipts show two charges, the customer paid twice: tell a person.'
+const OTHER_WORDS = 'The same amount is already on this bill as a card payment, under the reference in payment, so it was taken for the same money and not counted again. If the receipts show two charges, the customer paid twice: once a person confirmed that, send it again with separate_from set to that payment’s ID. It then stays as the customer’s credit.'
+const CREDIT = 'credit_cents is the part above what the bill owes. Check the amount against the receipt and tell the company. After a yes that part stays as the customer’s credit.'
 
 const readFacts = (value: unknown, extra: string[] = []) => {
   insist(value && typeof value === 'object' && !Array.isArray(value), 'invalid_card_payment')
@@ -64,46 +71,62 @@ const readFacts = (value: unknown, extra: string[] = []) => {
 }
 const notAhead = (facts: CardFacts, day: string) => insist(facts.receivedOn <= day, 'received_on_in_future', 400, { today: day })
 
-/** The words the payment keeps for good. */
-const evidence = (line: CardFacts, agent: string, proposal: string, approver: string) =>
-  `${OUTSIDE_CARD} Nectar did not see the card charge. Brought by ${agent}, approved by ${approver}, proposal ${proposal}. ${line.toldBy} said: “${line.told}”`
+/** The words the payment keeps for good. The bill it was brought for stands in them, also when it pays none of it. */
+const broughtFor = (number: string) => `${OUTSIDE_CARD} Nectar did not see the card charge. Brought for ${number} by `
+const evidence = (line: CardLine, agent: string, proposal: string, approver: string) =>
+  `${broughtFor(line.number)}${agent}, approved by ${approver}, proposal ${proposal}. ${line.toldBy} said: “${line.told}”`
+
+/** Money already in, in the order it was recorded. `outside` is card money a person recorded. */
+type Money = Known & { customer: string; currency: string; outside: boolean; evidence: string }
 
 /** Judges each payment against its bill and the money already in, in order, so two lines never spend one balance twice. */
-function judge(lines: CardLine[], bills: Bill[], known: (Known & { customer: string; currency: string; left: number })[], ends: Row[]): Verdict[] {
-  const left = new Map(bills.map(bill => [bill.id, bill.balance])), named = new Set<string>()
-  const shown = ({ id, reference, receivedOn, amountCents, method, bills: on }: Known): Known => ({ id, reference, receivedOn, amountCents, method, bills: on })
+function judge(lines: CardLine[], bills: Bill[], known: Money[], ends: Row[]): Verdict[] {
+  const left = new Map(bills.map(bill => [bill.id, bill.balance])), named = new Set<string>(), credited: CardLine[] = []
+  const shown = ({ id, reference, receivedOn, amountCents, method, bills: on, left }: Known): Known => ({ id, reference, receivedOn, amountCents, method, bills: on, left })
   return lines.map((line): Verdict => {
     const refused = (code: string, detail?: Row): Verdict => ({ state: 'refused', code, ...(detail ? { detail } : {}) })
     const bill = bills.find(row => row.id === line.invoice)
     if (!bill) return refused('invoice_not_found')
-    const same = (row: Known & { currency: string }) => row.amountCents === line.amountCents && row.currency === line.currency
+    // Whoever named a payment had read every one recorded up to it. One recorded later is asked about again.
+    const told = known.findIndex(row => row.id === line.separateFrom), unasked = (row: Money) => known.indexOf(row) > told
+    const same = (row: Money) => row.amountCents === line.amountCents && row.currency === line.currency
     const own = known.find(row => row.customer === bill.customer && row.reference === line.reference)
-    if (own) return same(own) && own.bills.includes(bill.number) ? { state: 'recorded', payment: shown(own) }
-      : same(own) && own.left >= line.amountCents ? refused('payment_may_be_recorded', { payment: shown(own) }) : refused('reference_in_use', { payment: shown(own) })
+    if (own) return same(own) && (own.bills.includes(bill.number) || own.outside && !!bill.number && own.evidence.startsWith(broughtFor(bill.number))) ? { state: 'recorded', payment: shown(own) }
+      : same(own) && own.left >= line.amountCents && unasked(own) ? refused('payment_may_be_recorded', { payment: shown(own), separate_from: own.id }) : refused('reference_in_use', { payment: shown(own) })
     if (bill.status !== 'issued') return refused('invoice_not_issued')
     const other = known.find(row => row.reference === line.reference)
     if (other || named.has(line.reference)) return refused('reference_in_use', other ? { payment: shown(other) } : { named_twice: true })
     if (bill.currency !== line.currency) return refused('currency_mismatch', { bill_currency: bill.currency })
     // Someone may have typed the same money under other words.
-    const twin = known.find(row => row.customer === bill.customer && same(row) && row.id !== line.separateFrom && Math.abs(daysBetween(row.receivedOn, line.receivedOn)) <= SAME_MONEY_DAYS && (row.bills.includes(bill.number) || row.left > 0))
-    const owed = left.get(bill.id)!
-    if (twin && owed <= 0 && twin.bills.includes(bill.number)) return { state: 'recorded', payment: shown(twin) }
+    const twins = known.filter(row => row.customer === bill.customer && same(row) && Math.abs(daysBetween(row.receivedOn, line.receivedOn)) <= SAME_MONEY_DAYS && (row.bills.includes(bill.number) || row.left > 0))
+    const twin = twins.findLast(unasked), owed = left.get(bill.id)!
+    // Only card money can be this card payment. A transfer or an online charge of the same amount is other money until a person says.
+    const typed = owed <= 0 && twins.find(row => row.outside && unasked(row) && row.bills.includes(bill.number))
+    if (typed) return { state: 'recorded', payment: shown(typed) }
+    const beside = known.filter(row => twins.includes(row) || bill.balance <= 0 && row.bills.includes(bill.number))
     if (bill.balance <= 0) {
-      const paid = known.filter(row => row.bills.includes(bill.number)), end = ends.find(row => row.invoice_id === bill.id)
-      return paid.length && !end ? refused('invoice_already_settled', { payments: paid.map(shown) }) : refused('invoice_not_owed', end ? { replaced_by: end.number ?? null } : undefined)
+      const paid = beside.some(row => row.bills.includes(bill.number)), end = ends.find(row => row.invoice_id === bill.id)
+      if (!paid || end) return refused('invoice_not_owed', end ? { replaced_by: end.number ?? null } : undefined)
+      if (beside.some(unasked)) return refused('invoice_already_settled', { payments: beside.map(shown), separate_from: beside.at(-1)!.id })
     }
-    if (twin) return refused('payment_may_be_recorded', { payment: shown(twin) })
+    if (twin) return refused('payment_may_be_recorded', { payment: shown(twin), separate_from: twin.id })
     if (bill.paying) return refused('invoice_payment_in_progress')
-    if (line.amountCents > owed) return line.amountCents <= bill.balance ? refused('card_payment_waiting', { owed_cents: bill.balance, waiting_cents: bill.balance - owed }) : refused('exceeds_balance', { owed_cents: bill.balance })
-    left.set(bill.id, owed - line.amountCents)
+    if (line.amountCents > owed && owed < bill.balance) return refused('card_payment_waiting', { owed_cents: bill.balance, waiting_cents: bill.balance - owed })
+    if (credited.some(row => row.invoice === line.invoice && row.amountCents === line.amountCents)) return refused('card_payment_waiting', { owed_cents: owed, waiting_cents: line.amountCents })
+    // What is above the bill stays with the customer. A yes covers only the part its page showed.
+    const creditCents = Math.max(0, line.amountCents - Math.max(0, owed)), agreed = line.creditCents ?? creditCents
+    if (creditCents !== agreed) return agreed ? refused('credit_changed', { owed_cents: owed, credit_cents: creditCents, shown_cents: agreed }) : refused('exceeds_balance', { owed_cents: owed })
+    left.set(bill.id, owed - line.amountCents + creditCents)
+    if (creditCents) credited.push(line)
     named.add(line.reference)
-    return { state: 'fits' }
+    return { state: 'fits', creditCents, beside: beside.map(shown) }
   })
 }
 
-/** Reads the bills and the money already in for these lines. `planned` stands in for a bill that is not issued yet. */
-async function verdicts(env: Bindings, lines: CardLine[], planned?: Bill): Promise<Verdict[]> {
-  if (!lines.length) return []
+/** Reads the bills and the money already in for these lines, and judges any order of them on that one reading.
+ * `planned` stands in for a bill that is not issued yet. */
+async function reading(env: Bindings, lines: CardLine[], planned?: Bill): Promise<(lines: CardLine[]) => Verdict[]> {
+  if (!lines.length) return () => []
   const ids = JSON.stringify([...new Set(lines.map(line => line.invoice))]), customers = JSON.stringify([...new Set(lines.map(line => line.customer))])
   const references = JSON.stringify([...new Set(lines.map(line => line.reference))])
   const [bills, known, ends] = await Promise.all([
@@ -111,27 +134,30 @@ async function verdicts(env: Bindings, lines: CardLine[], planned?: Bill): Promi
         EXISTS(SELECT 1 FROM nc_invoice_partial_reservations r WHERE r.invoice_id=i.id) OR ${invoicePageTakingSql('i.id')} AS paying
       FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id ${IN} AND c.erased_at IS NULL`, ids),
     // Money near these days, money on these bills, and any payment that already has one of these references.
-    all(env, `SELECT p.id,p.customer_id,p.reference,p.received_on,p.amount_cents,p.currency,p.method,${UNALLOCATED_SQL} AS left_cents,
+    all(env, `SELECT p.id,p.customer_id,p.reference,p.received_on,p.amount_cents,p.currency,p.method,p.evidence,${cardTakenOutside('p')} AS outside,${UNALLOCATED_SQL} AS left_cents,
         (SELECT json_group_array(DISTINCT i.number) FROM nc_allocations a JOIN nc_invoices i ON i.id=a.invoice_id WHERE a.payment_id=p.id) AS bills
       FROM nc_payments p WHERE (p.reference ${IN} OR p.customer_id ${IN} AND p.amount_cents IN (SELECT value FROM json_each(?)) OR p.id IN (SELECT payment_id FROM nc_allocations WHERE invoice_id ${IN}))
-      AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=p.id) ORDER BY p.received_on,p.recorded_at,p.id`, references, customers, JSON.stringify([...new Set(lines.map(line => line.amountCents))]), ids),
+      AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=p.id) ORDER BY p.recorded_at,p.rowid`, references, customers, JSON.stringify([...new Set(lines.map(line => line.amountCents))]), ids),
     planned ? [] : all(env, `SELECT n.invoice_id,(SELECT number FROM nc_invoices WHERE id=n.void_replacement_id) AS number FROM nc_credit_notes n WHERE n.void_replacement_id IS NOT NULL AND n.invoice_id ${IN}`, ids),
   ])
-  return judge(lines, planned ? [planned] : bills.map(row => ({ id: row.id, number: row.number, status: row.status, currency: row.currency, customer: row.customer_id, balance: row.balance, paying: !!row.paying })),
-    known.map(row => ({ id: row.id, customer: row.customer_id, reference: row.reference, receivedOn: row.received_on, amountCents: row.amount_cents, currency: row.currency, method: row.method, left: row.left_cents, bills: parseJson<string[]>(row.bills, []) })), ends)
+  const owed: Bill[] = planned ? [planned] : bills.map(row => ({ id: row.id, number: row.number, status: row.status, currency: row.currency, customer: row.customer_id, balance: row.balance, paying: !!row.paying }))
+  const money: Money[] = known.map(row => ({ id: row.id, customer: row.customer_id, reference: row.reference, receivedOn: row.received_on, amountCents: row.amount_cents, currency: row.currency, method: row.method, left: row.left_cents, bills: parseJson<string[]>(row.bills, []), outside: !!row.outside, evidence: row.evidence }))
+  return some => judge(some, owed, money, ends)
 }
+const verdicts = async (env: Bindings, lines: CardLine[], planned?: Bill) => (await reading(env, lines, planned))(lines)
 
-/** The payment, its allocation and their audits. Every write of a card payment goes through here. */
-function cardStatements(env: Bindings, actor: Actor, line: CardLine, proposal: Row, approver: string) {
-  const payment = newId(), allocation = newId(), by = actorLabel(actor)
+/** The payment, its allocation and their audits. Every write of a card payment goes through here. What is above the
+ * bill is on no bill, which is what Nectar already keeps as a customer's credit. */
+function cardStatements(env: Bindings, actor: Actor, line: CardLine, creditCents: number, proposal: Row, approver: string) {
+  const payment = newId(), allocation = newId(), by = actorLabel(actor), onBill = line.amountCents - creditCents
   return { payment, statements: [
     guard(env, 'customer_erased', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL)', line.customer),
     paymentFactStatement(env, actor, { paymentId: payment, customerId: line.customer, amountCents: line.amountCents, receivedOn: line.receivedOn, method: 'card_external', reference: line.reference, currency: line.currency,
       evidence: evidence(line, proposal.created_by, proposal.id, approver) }),
-    ...allocationFactStatements(env, actor, payment, { id: line.invoice }, line.amountCents, allocation),
+    ...(onBill ? allocationFactStatements(env, actor, payment, { id: line.invoice }, onBill, allocation) : []),
   ], audits: [
-    { actor: by, action: 'payment.record', subject: payment, detail: { customer: line.customer, amount: line.amountCents, received: line.receivedOn, method: 'card_external', reference: line.reference, proposal: proposal.id, preparedBy: proposal.created_by, toldBy: line.toldBy } },
-    { actor: by, action: 'payment.allocate', subject: allocation, detail: { payment: line.reference, invoice: line.number, amount: line.amountCents } },
+    { actor: by, action: 'payment.record', subject: payment, detail: { customer: line.customer, amount: line.amountCents, received: line.receivedOn, method: 'card_external', reference: line.reference, proposal: proposal.id, preparedBy: proposal.created_by, toldBy: line.toldBy, broughtFor: line.number, ...(creditCents ? { credit: creditCents } : {}) } },
+    ...(onBill ? [{ actor: by, action: 'payment.allocate', subject: allocation, detail: { payment: line.reference, invoice: line.number, amount: onBill } }] : []),
   ] as Audit[] }
 }
 
@@ -146,9 +172,18 @@ async function settled<T>(attempt: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Lines of earlier lists for these bills, oldest first. */
-const earlierLines = (env: Bindings, invoices: string[]) => all(env, `SELECT p.id,p.status,p.decision_note,l.value AS line FROM nc_proposals p,json_each(p.payload_json,'$.payments') l
-  WHERE json_extract(p.payload_json,'$.card_payments')=1 AND p.status IN ('pending','rejected') AND json_extract(l.value,'$.invoice') ${IN} ORDER BY p.created_at,p.rowid`, JSON.stringify(invoices))
+/** Lines of earlier lists for these bills that wait or got a no, oldest first. A line answered by itself has its own result. */
+const earlierLines = (env: Bindings, invoices: string[]) => all(env, `SELECT id,said AS status,why AS decision_note,line FROM (SELECT p.id,p.created_at,p.rowid AS place,l.value AS line,
+      COALESCE(json_extract(p.result_json,'$.payments['||l.key||'].state'),p.status) AS said,COALESCE(json_extract(p.result_json,'$.payments['||l.key||'].why'),p.decision_note) AS why
+    FROM nc_proposals p,json_each(p.payload_json,'$.payments') l WHERE json_extract(p.payload_json,'$.card_payments')=1 AND json_extract(l.value,'$.invoice') ${IN})
+  WHERE said IN ('pending','rejected') ORDER BY created_at,place`, JSON.stringify(invoices))
+
+/** The one write of a list. What is left of one keeps whoever brought it. */
+const listStatement = (env: Bindings, id: string, lines: CardLine[], from: { by: string; kind: string; person: string | null }) => {
+  const totals = totalsOf(lines), title = `${lines.length} card payment${lines.length === 1 ? '' : 's'} taken outside Nectar: ${totals.map(row => `${row.currency} ${plainMoney(row.cents)}`).join(' and ')}`
+  return { title, statement: stmt(env, "INSERT INTO nc_proposals (id,kind,title,payload_json,evidence_json,impact_json,basis_json,status,created_by,created_by_kind,created_at,prepared_by_id) VALUES (?,'amendment',?,?,'{}',?,'{}','pending',?,?,?,?)",
+    id, title, JSON.stringify({ card_payments: true, payments: lines }), JSON.stringify({ cardPayments: { count: lines.length, totals } }), from.by, from.kind, now(), from.person) }
+}
 
 /** Prepares one list for one yes. A payment that cannot go in is answered by itself and never holds back the others. */
 export async function proposeCardPayments(env: Bindings, actor: Actor, input: Input) {
@@ -179,65 +214,104 @@ export async function proposeCardPayments(env: Bindings, actor: Actor, input: In
       return bill && 'facts' in line ? { invoice: bill.id, number: bill.number, customer: bill.customer_id, customerName: bill.name, currency: line.currency, ...line.facts } : null
     })
     const placed = lines.filter(line => line !== null), before = (await earlierLines(env, [...new Set(placed.map(line => line.invoice))])).map(row => ({ id: row.id as string, status: row.status as string, note: row.decision_note as string | null, line: parseJson<CardLine>(row.line, {} as CardLine) }))
-    const waits = before.filter(row => row.status === 'pending'), mine = (line: CardLine) => (row: typeof before[number]) => row.line.invoice === line.invoice && row.line.reference === line.reference
+    const waits = before.filter(row => row.status === 'pending').map(row => ({ ...row, line: held(row.line) })), mine = (line: CardLine) => (row: typeof before[number]) => row.line.invoice === line.invoice && row.line.reference === line.reference
     // What already waits for a yes is judged first, so a new line sees only what the bill would still owe.
     const waiting = waits.map(row => row.line).filter(line => !placed.some(other => other.invoice === line.invoice && other.reference === line.reference))
-    const judged = (await verdicts(env, [...waiting, ...placed])).slice(waiting.length)
+    const judge = await reading(env, [...waits.map(row => row.line), ...placed]), judged = judge([...waiting, ...placed]).slice(waiting.length)
+    // A line can wait in a list that would no longer record it. Said again so that it fits, it goes into a new one.
+    const stands = judge(waits.map(row => row.line)), good = waits.filter((_, index) => stands[index].state === 'fits')
     const fresh: CardLine[] = []
     const results = read.map((line, index): Row => {
       if (!('facts' in line)) return { ...line.said, ...line.error }
       const full = lines[index]
       if (!full) return { bill: line.bill, reference: line.facts.reference, ...refusal('invoice_not_found') }
       const said = { bill: full.number, reference: full.reference, customer: full.customerName, amount_cents: full.amountCents, currency: full.currency, received_on: full.receivedOn }
-      const verdict = judged[placed.indexOf(full)], earlier = before.filter(mine(full)), pending = earlier.find(row => row.status === 'pending'), rejected = earlier.at(-1)
+      const verdict = judged[placed.indexOf(full)], pending = good.find(mine(full)), stuck = waits.find(mine(full)), last = before.findLast(mine(full)), above = (creditCents = 0) => creditCents ? { credit_cents: creditCents, next: CREDIT } : {}
       if (verdict.state === 'recorded') return { ...said, state: 'recorded', payment: view(verdict.payment), ...(verdict.payment.reference === full.reference ? {} : { next: OTHER_WORDS }) }
-      if (pending) return pending.line.amountCents === full.amountCents && pending.line.receivedOn === full.receivedOn && pending.line.currency === full.currency ? { ...said, state: 'waiting', proposal: pending.id }
+      if (pending) return pending.line.amountCents === full.amountCents && pending.line.receivedOn === full.receivedOn && pending.line.currency === full.currency ? { ...said, state: 'waiting', proposal: pending.id, ...above(pending.line.creditCents) }
         : { ...said, ...refusal('reference_in_use', { waiting: { proposal: pending.id, amount_cents: pending.line.amountCents, received_on: pending.line.receivedOn } }) }
-      if (rejected && rejected.id !== replaces) return { ...said, state: 'rejected', proposal: rejected.id, ...(rejected.note ? { why: rejected.note } : {}), next: 'A person said no to this payment. Ask why. To bring it again, send replaces with this proposal’s ID.' }
-      if (verdict.state === 'refused') return { ...said, ...refusal(verdict.code, verdict.detail && { ...verdict.detail, ...(verdict.detail.payment ? { payment: view(verdict.detail.payment) } : {}), ...(verdict.detail.payments ? { payments: verdict.detail.payments.map(view) } : {}) }) }
-      fresh.push(full)
-      return { ...said, state: 'waiting', new: true }
+      if (last?.status === 'rejected' && last.id !== replaces) return { ...said, state: 'rejected', proposal: last.id, ...(last.note ? { why: last.note } : {}), next: `A person said no to this payment. ${last.note ? 'why is their reason. Clear it up first' : 'Ask why'}. To bring it again, send replaces with this proposal’s ID.` }
+      if (verdict.state === 'refused') return { ...said, ...refusal(verdict.code, shownDetail(verdict.detail)), ...(stuck ? { proposal: stuck.id } : {}) }
+      fresh.push({ ...full, creditCents: verdict.creditCents })
+      return { ...said, state: 'waiting', new: true, ...above(verdict.creditCents) }
     })
     if (!fresh.length) return { proposal: null, results }
-    const id = newId(), by = actorLabel(actor), totals = totalsOf(fresh)
-    const title = `${fresh.length} card payment${fresh.length === 1 ? '' : 's'} taken outside Nectar: ${totals.map(row => `${row.currency} ${plainMoney(row.cents)}`).join(' and ')}`
-    await commit(env, [unchanged(env, seq), ...await alertStatements(env, 'proposals', id, `/app/proposals/${id}`),
-      stmt(env, "INSERT INTO nc_proposals (id,kind,title,payload_json,evidence_json,impact_json,basis_json,status,created_by,created_by_kind,created_at,prepared_by_id) VALUES (?,'amendment',?,?,'{}',?,'{}','pending',?,?,?,?)",
-        id, title, JSON.stringify({ card_payments: true, payments: fresh }), JSON.stringify({ cardPayments: { count: fresh.length, totals } }), by, actor.kind, now(), actor.id)],
+    const id = newId(), by = actorLabel(actor), { title, statement } = listStatement(env, id, fresh, { by, kind: actor.kind, person: actor.id })
+    await commit(env, [unchanged(env, seq), ...await alertStatements(env, 'proposals', id, `/app/proposals/${id}`), statement],
     { actor: by, action: 'proposal.create', subject: id, detail: { kind: 'card_payments', title } })
     await deliverAlerts(env, 'proposals', id, by)
     return { proposal: id, results: results.map(({ new: made, ...row }) => made ? { ...row, proposal: id } : row) }
   })
 }
-const view = (payment: Known) => ({ id: payment.id, reference: payment.reference, received_on: payment.receivedOn, amount_cents: payment.amountCents, method: payment.method, on_bills: payment.bills })
+const view = (payment: Known) => ({ id: payment.id, reference: payment.reference, received_on: payment.receivedOn, amount_cents: payment.amountCents, method: payment.method, on_bills: payment.bills, ...(payment.left > 0 ? { credit_cents: payment.left } : {}) })
+const shownDetail = (detail?: Row) => detail && { ...detail, ...(detail.payment ? { payment: view(detail.payment) } : {}), ...(detail.payments ? { payments: detail.payments.map(view) } : {}) }
+/** A line as it was brought. One kept before a list said what stays as credit never leaves any. */
+const held = (line: CardLine): CardLine => ({ ...line, creditCents: line.creditCents ?? 0 })
 const totalsOf = (lines: CardLine[]) => [...new Set(lines.map(line => line.currency))].map(currency => ({ currency, cents: lines.reduce((sum, line) => sum + (line.currency === currency ? line.amountCents : 0), 0) }))
 
 /** A list as it stands: what a yes would do now, or what the yes did. Erased lines keep only their money. */
 export async function cardPaymentLines(env: Bindings, status: string, payload: Row, result: Row | null): Promise<Row[]> {
-  const lines = payload.payments as CardLine[]
-  const now = status === 'pending' ? await verdicts(env, lines) : []
-  return lines.map((line, index) => ({ ...line, ...(status === 'pending' ? outcome(now[index]) : status === 'rejected' ? { state: 'rejected' } : result?.payments?.[index] ?? {}) }))
+  const lines = (payload.payments as CardLine[]).map(held)
+  const now = status === 'pending' ? await verdicts(env, lines) : [], credit = await creditUse(env, lines.some(line => line.creditCents))
+  return lines.map((line, index) => ({ ...line, ...(line.creditCents ? credit : {}), ...(status === 'pending' ? outcome(now[index]) : result?.payments?.[index] ?? (status === 'rejected' ? { state: 'rejected' } : {})) }))
 }
-const outcome = (verdict: Verdict): Row => verdict.state === 'fits' ? { state: 'fits' } : verdict.state === 'recorded' ? { state: 'already_recorded', payment: verdict.payment }
+/** What the company's own policy does with a customer's credit, for whoever reads that some stays. */
+const creditUse = async (env: Bindings, asked: boolean) => asked ? { creditUse: (await creditPolicy(env)).balance_application as string } : {}
+const outcome = (verdict: Verdict): Row => verdict.state === 'fits' ? { state: 'fits', ...(verdict.beside.length ? { beside: verdict.beside } : {}) } : verdict.state === 'recorded' ? { state: 'already_recorded', payment: verdict.payment }
   : { state: 'not_recorded', code: verdict.code, ...(verdict.detail ? { detail: verdict.detail } : {}), ...(CARD_NEXT[verdict.code] ? { next: CARD_NEXT[verdict.code] } : {}) }
 
-/** One yes. Every payment that still fits is recorded together; each other one is named with its reason. */
-export async function approveCardPayments(env: Bindings, actor: Actor, row: Row, payload: Row, close: (result: unknown) => D1PreparedStatement[], audit: Audit) {
+/** What a person said to one line. `left_out` is a line their page showed as not fitting: they could not say yes to
+ * it, so it is never recorded by this answer, whatever has changed since. */
+export interface LineAnswer { answer: 'yes' | 'no' | 'later' | 'left_out'; why: string }
+
+/** The answers of one list by receipt reference, or null when one yes covers the whole list. */
+export function lineAnswers(input: Input): Map<string, LineAnswer> | null {
+  if (!input.has('line')) return null
+  const lines = input.list('line', { keepEmpty: true }), answer = input.list('answer', { keepEmpty: true }), why = input.list('why', { keepEmpty: true })
+  insist(answer.length === lines.length && [0, lines.length].includes(why.length), 'line_answers_incomplete')
+  insist(new Set(lines).size === lines.length, 'answer_repeated')
+  insist(answer.every(value => ['yes', 'no', 'later', 'left_out'].includes(value)), 'invalid_answer')
+  insist(why.every(value => value.length <= 500), 'too_long_why')
+  return new Map(lines.map((line, index) => [line, { answer: answer[index] as LineAnswer['answer'], why: why[index] ?? '' }]))
+}
+
+/** One yes, or one answer for each line. Every payment with a yes that still fits is recorded together, a no keeps its
+ * reason, and a line nobody answered goes on waiting in a list of its own. */
+export async function approveCardPayments(env: Bindings, actor: Actor, row: Row, payload: Row, close: (result: unknown, status: string) => D1PreparedStatement[], note: string, answers: Map<string, LineAnswer> | null) {
   requireCapability(actor, 'receivables')
+  const by = actorLabel(actor), lines = (payload.payments as CardLine[]).map(held)
+  // An erased line has no reference left and can never be recorded.
+  const said = (line: CardLine) => answers ? answers.get(line.reference)?.answer ?? (line.reference ? 'later' : 'left_out') : 'yes'
+  for (const reference of answers?.keys() ?? []) insist(lines.some(line => line.reference === reference), 'card_payment_not_on_list', 404, { reference })
+  const later = lines.filter(line => said(line) === 'later'), decided = lines.filter(line => said(line) !== 'later')
+  insist(decided.length, 'nothing_decided')
+  const status = decided.every(line => said(line) === 'no') ? 'rejected' : 'approved'
   return await settled(async () => {
-    const seq = await lastAudit(env), lines = payload.payments as CardLine[]
+    const seq = await lastAudit(env)
     insist(await one(env, "SELECT 1 FROM nc_proposals WHERE id=? AND status='pending'", row.id), 'already_decided', 409)
-    const judged = await verdicts(env, lines), statements: D1PreparedStatement[] = [], audits: Audit[] = [audit]
-    const payments = lines.map((line, index): Row => {
-      const about = { invoice: line.invoice, number: line.number, reference: line.reference }, verdict = judged[index]
+    const asked = decided.filter(line => said(line) !== 'no').sort((a, b) => Number(said(a) !== 'yes') - Number(said(b) !== 'yes')), judged = await verdicts(env, asked)
+    const statements: D1PreparedStatement[] = [], audits: Audit[] = [], rest = later.length ? newId() : null
+    const payments = lines.map((line): Row => {
+      const about = { invoice: line.invoice, number: line.number, reference: line.reference }, answer = said(line)
+      if (answer === 'later') return { ...about, state: 'moved', proposal: rest }
+      if (answer === 'no') return { ...about, state: 'rejected', ...(answers!.get(line.reference)!.why ? { why: answers!.get(line.reference)!.why } : {}) }
+      const verdict = judged[asked.indexOf(line)]
       if (verdict.state !== 'fits') return { ...about, ...outcome(verdict) }
-      const made = cardStatements(env, actor, line, row, actorLabel(actor))
+      if (answer === 'left_out') return { ...about, state: 'not_recorded', code: 'not_offered', next: CARD_NEXT.not_offered }
+      const made = cardStatements(env, actor, line, verdict.creditCents, row, by)
       statements.push(...made.statements)
       audits.push(...made.audits)
       return { ...about, state: 'recorded', payment: { id: made.payment } }
     })
-    await commit(env, [unchanged(env, seq), ...statements, ...close({ payments })], audits)
-    return { id: row.id as string, status: 'approved', recorded: payments.filter(line => line.state === 'recorded').length, payments }
+    const count = (state: string) => payments.filter(line => line.state === state).length
+    if (rest) {
+      const { title, statement } = listStatement(env, rest, later, { by: row.created_by, kind: row.created_by_kind, person: row.prepared_by_id })
+      statements.push(statement)
+      audits.push({ actor: by, action: 'proposal.create', subject: rest, detail: { kind: 'card_payments', title, leftFrom: row.id } })
+    }
+    await commit(env, [unchanged(env, seq), ...statements, ...close({ payments }, status)],
+      [{ actor: by, action: status === 'approved' ? 'proposal.approve' : 'proposal.reject', subject: row.id, detail: { kind: 'card_payments', note, ...(answers ? { recorded: count('recorded'), rejected: count('rejected'), later: later.length } : {}) } }, ...audits])
+    return { id: row.id as string, status, recorded: count('recorded'), ...(answers ? { rejected: count('rejected') } : {}), payments, ...(rest ? { waiting: { proposal: rest, payments: later.length } } : {}) }
   })
 }
 
@@ -250,11 +324,13 @@ export async function plannedCardPayment(env: Bindings, stated: unknown): Promis
   return facts
 }
 
-const billLine = (payload: Row, number: string): CardLine => ({ invoice: payload.invoice, number, customer: payload.customer, customerName: '', currency: payload.currency, ...payload.card_payment })
+const billLine = (payload: Row, number: string): CardLine => held({ invoice: payload.invoice, number, customer: payload.customer, customerName: '', currency: payload.currency, ...payload.card_payment })
 
-/** Whether the payment would go on this bill if it were issued now. */
-export async function plannedCardVerdict(env: Bindings, payload: Row, totalCents: number): Promise<Verdict> {
-  return (await verdicts(env, [billLine(payload, '')], { id: payload.invoice, number: '', status: 'issued', currency: payload.currency, customer: payload.customer, balance: totalCents, paying: false }))[0]
+/** Whether the payment would go on this bill if it were issued now. While the bill is being prepared, what the
+ * payment leaves as credit is not `fixed` yet. */
+export async function plannedCardVerdict(env: Bindings, payload: Row, totalCents: number, fixed = true): Promise<Verdict> {
+  const line = billLine(payload, '')
+  return (await verdicts(env, [fixed ? line : { ...line, creditCents: undefined }], { id: payload.invoice, number: '', status: 'issued', currency: payload.currency, customer: payload.customer, balance: totalCents, paying: false }))[0]
 }
 
 /** Inside the issue transaction, so the bill never exists unpaid and its mail never asks. If the money no longer
@@ -264,19 +340,21 @@ export async function issueCardPayment(env: Bindings, actor: Actor, invoice: Row
   if (!proposal) return null
   const payload = parseJson<Row>(proposal.payload_json, {}), line = billLine({ ...payload, customer: invoice.customer_id }, number)
   const count = Number((await one(env, 'SELECT COUNT(*) AS n FROM nc_payments WHERE customer_id=?', line.customer))!.n)
-  if ((await plannedCardVerdict(env, payload, owed)).state !== 'fits') return null
-  const made = cardStatements(env, actor, line, proposal, proposal.decided_by)
-  return { amountCents: line.amountCents, audits: made.audits,
+  const verdict = await plannedCardVerdict(env, payload, owed)
+  if (verdict.state !== 'fits') return null
+  const made = cardStatements(env, actor, line, verdict.creditCents, proposal, proposal.decided_by)
+  return { amountCents: line.amountCents - verdict.creditCents, audits: made.audits,
     statements: [guard(env, 'card_payment_changed', '(SELECT COUNT(*) FROM nc_payments WHERE customer_id=?)=?', line.customer, count), ...made.statements] }
 }
 
 /** What became of the payment said with a bill. Read from the payments themselves, never from what was planned. */
 export async function billCardPayment(env: Bindings, status: string, payload: Row, invoice: Row | null, totalCents: number): Promise<Row | null> {
   if (!payload.card_payment || status === 'rejected') return null
-  const { amountCents, receivedOn, reference, told, toldBy } = payload.card_payment as CardFacts, said = { amountCents, receivedOn, reference, told, toldBy }
+  const { amountCents, receivedOn, reference, told, toldBy, creditCents = 0 } = payload.card_payment as CardFacts
+  const said = { amountCents, receivedOn, reference, told, toldBy, ...(creditCents ? { creditCents, ...await creditUse(env, true) } : {}) }
   if (invoice?.status !== 'issued') {
-    const verdict = await plannedCardVerdict(env, payload, totalCents)
-    return { ...said, ...(verdict.state === 'fits' ? { state: 'waiting' } : outcome(verdict)) }
+    const verdict = await plannedCardVerdict(env, payload, totalCents), { state, ...rest } = outcome(verdict)
+    return { ...said, state: verdict.state === 'fits' ? 'waiting' : state, ...rest, ...(verdict.state === 'fits' && creditCents ? { next: CREDIT } : {}) }
   }
   const [verdict] = await verdicts(env, [{ ...billLine(payload, invoice.number), customer: invoice.customer ?? payload.customer }])
   return { ...said, ...(verdict.state === 'recorded' ? { state: verdict.payment.reference === reference ? 'recorded' : 'already_recorded', payment: verdict.payment }

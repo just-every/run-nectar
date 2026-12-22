@@ -14,11 +14,11 @@ const text = (maxLength: number, description: string) => ({ type: 'string', minL
 
 export const cardPaymentTool = (env: Bindings) => defineTool({
   name: 'nectar.card_payments.propose', title: 'Bring card payments taken outside Nectar', scope: cardScope, readOnly: false, untrusted: true, clauses: ['NEC-11'], classes: ['standard'],
-  description: `Bring card payments the company took outside Nectar, at a card machine or on another payment page, onto their issued bills. Send the day’s payments in one call, up to ${MAX_CARD_PAYMENTS}: they make one proposal, and one yes from a person records each on its bill. Nothing is recorded before that, and Nectar never sees the card charge: the record keeps who told you what. Each payment is answered by itself, so one that cannot go in is named with what to do and holds back no other. Call again with the same payments and a new idempotency_key to see what became of them: recorded, waiting, rejected or refused; nothing is counted twice. For a bill that is not issued yet, send card_payment with nectar.bills.propose instead, so that its mail says paid. Never use this for transfers, and never guess an amount, a day or a reference.`,
+  description: `Bring card payments the company took outside Nectar, at a card machine or on another payment page, onto their issued bills. Send the day’s payments in one call, up to ${MAX_CARD_PAYMENTS}: they make one proposal, and a person says yes or no to each. A yes records it on its bill, and a no comes back to you with the reason, if one was given. Nothing is recorded before that, and Nectar never sees the card charge: the record keeps who told you what. Each payment is answered by itself, so one that cannot go in is named with what to do and holds back no other. Call again with the same payments and a new idempotency_key to see what became of them: recorded, waiting, rejected or refused; nothing is counted twice. For a bill that is not issued yet, send card_payment with nectar.bills.propose instead, so that its mail says paid. Never use this for transfers, and never guess an amount, a day or a reference.`,
   inputSchema: { type: 'object', additionalProperties: false, required: ['payments'], properties: {
     payments: { type: 'array', minItems: 1, maxItems: MAX_CARD_PAYMENTS, items: { type: 'object', additionalProperties: false, required: ['bill', 'currency', ...CARD_FACTS_NEEDED],
       properties: { bill: text(100, 'The number on the bill, or its invoice ID.'), currency: { enum: [...BILLING_CURRENCIES], description: 'The currency the card was charged in.' }, ...cardFacts } } },
-    replaces: text(100, 'Only after a rejection: the rejected proposal’s ID, to bring its payments again.'),
+    replaces: text(100, 'Only after a rejection: the proposal ID given with the rejected payments, to bring them again.'),
   } },
   outputSchema: { type: 'object' },
   async classify(args, ctx, completed) {
@@ -38,8 +38,9 @@ export const cardPaymentTool = (env: Bindings) => defineTool({
     const count = (state: string) => results.filter(row => row.state === state).length, waits = [...new Set([proposal, ...results.map(row => row.state === 'waiting' && row.proposal)].filter(Boolean))].map(id => `${env.AUTH_ORIGIN}/app/proposals/${id}`), waiting = waits.length
     return { result: { results, waiting: count('waiting'), recorded: count('recorded'), rejected: count('rejected'), refused: count('refused'),
       ...(waiting ? { approve_at: waits[0] } : {}), ...(waiting > 1 ? { earlier_lists_at: waits.slice(1) } : {}),
-      next: [waiting > 1 ? 'Some of these wait in earlier lists, each with its own link in earlier_lists_at.' : '', waiting ? 'A person who may approve and record payments reads the list at approve_at and says yes or no to all of it at once. Give them the link. These bills are not paid in Nectar before that.' : '',
-        count('refused') ? 'Tell the company about each refused payment; its next says what to do.' : '', count('rejected') ? 'Ask why the rejected ones were turned down.' : '',
+      next: [waiting > 1 ? 'Some of these wait in earlier lists, each with its own link in earlier_lists_at.' : '', waiting ? 'A person who may approve and record payments reads the list at approve_at and answers each payment by itself: yes, no or not now. Give them the link. These bills are not paid in Nectar before that.' : '',
+        results.some(row => row.state === 'waiting' && row.credit_cents) ? 'A payment with credit_cents is more than its bill: check it against the receipt, and tell the company that this part stays as the customer’s credit.' : '',
+        count('refused') ? 'Tell the company about each refused payment; its next says what to do.' : '', count('rejected') ? 'A person said no to the rejected ones; why is their reason. Where there is none, ask.' : '',
         results.some(row => row.state === 'recorded' && row.next) ? 'Some were already in under another reference; read their next.' : count('recorded') === results.length ? 'Every one of these is recorded. Nothing more is needed.' : ''].filter(Boolean).join(' ') } }
   },
 })

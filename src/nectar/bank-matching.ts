@@ -40,6 +40,8 @@ const OTHER_MONEY: [RegExp, string][] = [
   [/\b(stripe|square|squareup|paypal|sumup|zettle|izettle|tyro|gocardless|worldpay|eftpos settlement|merchant settlement|shopify|windcave|stripe payments)\b/, 'a card processor’s payout, whose payments are recorded one by one'],
   [/\b(cashback|reversal|chargeback|bank fee refund|reward)\b/, 'a bank adjustment'],
 ]
+/** "SETTLEMENT 11-12 JAN", "settlement 11/01 to 12/01": the days a card machine pays out, unless it settles a bill. */
+const MACHINE_PAYOUT = /^(?!.*\b(?:inv|invoices?|bills?|accounts?|acct?)\b).*\bsettlement\b.*\b\d{1,2}(?:[/.]\d{1,2}(?:[/.]\d{2,4})?| ?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)? ?(?:-|–|to) ?\d{1,2}(?:[/.]\d{1,2}(?:[/.]\d{2,4})?| ?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b/
 const clean = (value: string) => value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const words = (value: string) => clean(value).replace(/['’]/g, '').split(/[^a-z0-9]+/).filter(Boolean)
 const splitNames = new Map<string, string[]>()
@@ -155,11 +157,13 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
       const twin = near[0] ?? books.received.find(row => row.line && !inFile.has(row.line) && from(row) && daysApart(row.date, line.date) <= 3)
       // Card money can reach the bank under the customer's name. A line that names another bill is other money.
       const card = twin ? undefined : books.received.find(row => row.card && from(row) && daysApart(row.date, line.date) <= 7 && (!billIds.length || !row.bills.length || row.bills.some(id => billIds.includes(id))))
-      if (card) return result('question', `${money(amount)} from ${name.get(customer)} on ${card.date} is already in, as a card payment taken outside Nectar. If this is that money arriving, leave it; if it is other money, answer with its bill.`,
-        { customer: { id: customer, name: name.get(customer)! }, payment: card.id, candidates: fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []) })
-      if (!twin) return null
-      return result('question', `${money(amount)} from ${name.get(customer)} on ${twin.date} is already in, ${twin.line ? 'from a bank line worded differently or under another account name' : 'entered against another bill or moved since'}. If this is that transfer, leave it; if it is other money, answer with its bill.`,
-        { customer: { id: customer, name: name.get(customer)! }, payment: twin.id, candidates: fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []) })
+      if (!card && !twin) return null
+      const places = fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []), who = name.get(customer)!
+      // With nothing left to pay, other money is a second payment. It can only stay with the customer.
+      const about = { customer: { id: customer, name: who }, payment: (card ?? twin)!.id, candidates: places.length ? places : [{ pays: [], left: amount, for: [`other money: keep ${money(amount)} to ${who}’s credit`] }] }
+      const other = places.length ? 'answer with its bill' : 'the customer paid twice: answer with the customer, and it stays to their credit'
+      if (card) return result('question', `${money(amount)} from ${who} on ${card.date} is already in, as a card payment taken outside Nectar. If this is that money arriving, leave it; if it is other money, ${other}.`, about)
+      return result('question', `${money(amount)} from ${who} on ${twin!.date} is already in, ${twin!.line ? 'from a bank line worded differently or under another account name' : 'entered against another bill or moved since'}. If this is that transfer, leave it; if it is other money, ${other}.`, about)
     }
     const fits = (test: (bill: Bill) => boolean, why: string[]): Candidate[] => open().filter(bill => !bill.held && test(bill)).slice(0, 5).map(bill => ({ ...settle([bill], amount), for: [...why, ...(bill.balance === amount ? ['the amount is exactly what is owed'] : []), `due ${bill.due}`] }))
 
@@ -210,6 +214,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
       ?? result('clear', `It gives the end of ${numberedShort[0].number} and pays it exactly.`, { ...settle(numberedShort, amount), customer: { id: numberedShort[0].customer, name: numberedShort[0].customerName } })
     const other = OTHER_MONEY.find(([pattern]) => pattern.test(clean(line.text)))
     if (other && !short.length) return result('not_customer_money', `The words say this is ${other[1]}.`)
+    if (!short.length && !exact.length && MACHINE_PAYOUT.test(clean(line.text))) return result('not_customer_money', 'A settlement over a range of days is a card machine’s payout, whose payments are recorded one by one.')
     if (short.length) return result('question', 'It may give the end of a bill number, but the name and amount do not settle it.', { candidates: fits(bill => short.some(row => row.id === bill.id), ['the number ends the same']) })
     return exact.length ? result('question', 'Only the amount matches. The words name no customer or bill.', { candidates: fits(bill => exact.includes(bill), []) })
       : result('question', 'No bill, customer or amount matches this money.')
@@ -235,7 +240,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
       if (!bill) return refuse(`there is no issued bill ${row.number} in this currency.`)
       if (bill.held) return refuse(`${bill.number}: ${bill.held}.`)
       if (chosen.some(other => other.bill === bill)) return refuse(`${bill.number} is given twice.`)
-      if (!bill.balance) return refuse(`${bill.number} is already paid.`)
+      if (!bill.balance) return refuse(`${bill.number} is already paid. To keep the money to ${bill.customerName}’s credit, answer with the customer ${bill.customer} and no bill.`)
       if (row.amount !== undefined && (row.amount <= 0 || row.amount > bill.balance)) return refuse(`${bill.number} owes ${money(bill.balance)}.`)
       chosen.push({ bill, amount: row.amount })
     }

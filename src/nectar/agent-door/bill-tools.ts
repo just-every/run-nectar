@@ -21,11 +21,11 @@ const decimal = (description: string) => text(20, `${description} Decimal text s
 export const cardScope = 'prepare.card_payments'
 /** What is said about one card payment taken outside Nectar, beside the bill it pays or in a list. */
 export const cardFacts = {
-  amount: decimal('What was charged to the card.'), received_on: day('The day the card was charged.'),
+  amount: decimal('What was charged to the card, all of it. What is above the bill stays as the customer’s credit.'), received_on: day('The day the card was charged.'),
   reference: text(120, 'The number on the card receipt or payment page that names this one payment. Never a card number. If one number covers several bills or a whole day, add the bill’s own number or reference to it.'),
   told: text(400, 'What you were told, in their words, such as “Paid $90 on the desk terminal”.'),
   told_by: text(120, 'Who told you: a person’s name, or the tool that said so.'),
-  separate_from: text(100, 'Only after payment_may_be_recorded, once somebody confirmed this is a second payment: the ID of the payment in detail.'),
+  separate_from: text(100, 'Only once a person confirmed that this is other money than what is already in: the ID the earlier answer gave, in detail.separate_from or payment.'),
 }
 export const CARD_FACTS_NEEDED = ['amount', 'received_on', 'reference', 'told', 'told_by']
 
@@ -72,7 +72,7 @@ export function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
 }
 
 const NEXT: Record<string, string> = {
-  pending: 'A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. To see what became of it, call again with the same bill and a new idempotency_key: nothing is made twice.',
+  pending: 'A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. For several bills, one link at the top of Proposals opens them all, with a yes or a no for each. To see what became of it, call again with the same bill and a new idempotency_key: nothing is made twice.',
   approved: 'It is approved; invoice says whether it was issued and what is still owed. Issued is not paid.',
   rejected: 'A person rejected this bill. Ask why. To prepare it again, send replaces with this proposal’s ID.',
 }

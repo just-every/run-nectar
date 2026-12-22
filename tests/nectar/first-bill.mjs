@@ -159,7 +159,7 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   const list = { payments: [line(bo, 'T-2'), line(cy, 'T-3'), line(dee, 'T-4'), line(dee, 'T-5', { currency: 'USD' }), line(dee, 'T-6', { amount: '900.00' }), line(ada, 'T-7', { amount: '20.00' })] }
   const bring = async () => structured(await call('card_payments.propose', { ...list, idempotency_key: randomUUID() }))
   const brought = await bring(), states = answer => answer.results.map(row => row.refused ?? row.state)
-  assert.deepEqual(states(brought), ['waiting', 'waiting', 'waiting', 'currency_mismatch', 'exceeds_balance', 'invoice_already_settled'])
+  assert.deepEqual(states(brought), ['waiting', 'waiting', 'waiting', 'currency_mismatch', 'card_payment_waiting', 'invoice_already_settled'])
   assert.ok(brought.results.filter(row => row.refused).every(row => row.next))
   const { proposal } = brought.results[0]
   assert.deepEqual([(await bring()).results[0].proposal, (await api('payments')).length], [proposal, before + 1], 'the same list again waits once and records nothing')
@@ -175,12 +175,54 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   assert.deepEqual(done.payments.map(row => [row.reference, row.state, row.code]), [['T-2', 'recorded', undefined], ['T-3', 'already_recorded', undefined], ['T-4', 'not_recorded', 'exceeds_balance']])
   const after = await bring()
   assert.match(after.results[1].next, /under the reference in payment.*paid twice/)
-  assert.deepEqual([(await api('payments')).length, (await api(`invoices/${bo.invoice.id}`)).balanceCents, states(after).slice(0, 3)], [before + 4, 0, ['recorded', 'recorded', 'exceeds_balance']])
+  // Sent again, the money above the bill is shown as credit and waits for its own yes.
+  assert.deepEqual([(await api('payments')).length, (await api(`invoices/${bo.invoice.id}`)).balanceCents, states(after).slice(0, 3), after.results[2].credit_cents], [before + 4, 0, ['recorded', 'recorded', 'waiting'], 5000])
   assert.match(await h.page(`/app/invoices/${bo.invoice.id}`, owner), /did not see the card charge.*Synthetic desk said/s)
   assert.equal(mail(visit('BO')).length, 1, 'recording a payment later mails nobody')
 
+  // A customer who paid too much, or twice, keeps the rest as credit. A transfer is never taken for the card payment.
+  const send = async (...payments) => structured(await call('card_payments.propose', { payments, idempotency_key: randomUUID() })).results
+  const credits = async () => Object.fromEntries((await api('payments')).filter(row => row.unallocated_cents > 0).map(row => [row.reference, row.unallocated_cents]))
+  assert.match(await h.page(`/app/proposals/${after.results[2].proposal}`, owner), /AUD 40\.00 goes on this bill|\$40\.00 goes on this bill/)
+  await api('proposal.decide', { proposal: after.results[2].proposal, decision: 'approved' })
+  const eli = await issue(visit('ELI')), other = line(eli, 'T-8')
+  structured(await call('statement.record', { content: `Date,Description,Amount\n22/12/2026,ELI ${eli.invoice.number},90.00`, idempotency_key: randomUUID() }))
+  const [twice] = await send(other)
+  assert.deepEqual([twice.refused, twice.detail.payments.map(row => row.method)], ['invoice_already_settled', ['bank_transfer']])
+  const [second] = await send({ ...other, separate_from: twice.detail.separate_from })
+  assert.match(await h.page(`/app/proposals/${second.proposal}`, owner), /stays as the customer’s credit.*other money than what is already in: Bank transfer/s)
+  assert.deepEqual(await credits(), { 'T-4': 5000 }, 'nothing is recorded before the yes')
+  await api('proposal.decide', { proposal: second.proposal, decision: 'approved' })
+  assert.deepEqual([await credits(), (await send(other))[0].state], [{ 'T-4': 5000, 'T-8': 9000 }, 'recorded'])
+  const over = await issue(visit('FAY', { card_payment: said('T-9', '100.00') }))
+  assert.deepEqual([over.card_payment.credit_cents, over.invoice.balanceCents, (await credits())['T-9']], [1000, 0, 1000])
+
+  // One doubted line stops only itself, and its reason reaches the agent.
+  const late = [await issue(visit('GIL')), await issue(visit('HAN')), await issue(visit('IDA'))], doubted = late.map((bill, index) => line(bill, `T-1${index}`))
+  const day = (await send(...doubted))[0].proposal
+  const split = await api('proposal.decide', { proposal: day, decision: 'approved', line: ['T-10', 'T-11'], answer: ['yes', 'no'], why: ['', 'Not on the machine'] })
+  assert.deepEqual(split.payments.map(row => row.state), ['recorded', 'rejected', 'moved'])
+  const heard = await send(...doubted)
+  assert.deepEqual(heard.map(row => [row.state, row.why, row.proposal]), [['recorded', undefined, undefined], ['rejected', 'Not on the machine', day], ['waiting', undefined, split.waiting.proposal]])
+
+  // An evening on one page: a yes, a no and a bill that changed since, pressed twice and sent once more.
+  const evening = [visit('JON', { card_payment: said('T-13') }), visit('KIM', { card_payment: said('T-14') }), visit('LEO', { card_payment: said('T-15') })]
+  const wait = []
+  for (const bill of evening) wait.push(structured(await propose(bill)).proposal)
+  const sheet = await h.page('/app/proposals/waiting', owner), seen = id => sheet.match(new RegExp(`name="proposal" value="${id}"><input type="hidden" name="line" value=""><input type="hidden" name="seen" value="(\\w+)"`))[1]
+  assert.match(sheet, /name="line" value="T-12"/, 'the payment left for later is on the same page')
+  await api('customer.create', { external_id: evening[2].customer.external_id, name: 'Made meanwhile', billing_email: 'meanwhile@example.test' })
+  const pressed = { proposal: [...wait, split.waiting.proposal], line: ['', '', '', 'T-12'], seen: [...wait.map(seen), ''], answer: ['yes', 'no', 'yes', 'yes'], why: ['', 'Paid in cash', '', ''] }
+  const presses = [...await Promise.all([0, 1].map(() => api('proposals.decide', pressed))), await api('proposals.decide', pressed)]
+  for (const { results } of presses) assert.deepEqual(results.map(row => row.state), ['issued', 'rejected', 'stale', 'recorded'])
+  assert.equal(new Set(presses.map(({ results }) => results[0].number)).size, 1)
+  const told = await Promise.all(evening.map(async bill => structured(await propose(bill))))
+  assert.deepEqual(told.map(row => [row.status, row.why, row.invoice?.balanceCents]), [['approved', undefined, 0], ['rejected', 'Paid in cash', undefined], ['pending', undefined, undefined]])
+  const kept = (await api('payments')).map(row => row.reference).filter(reference => /^T-1[0-5]$/.test(reference)).toSorted()
+  assert.deepEqual(kept, ['T-10', 'T-12', 'T-13'], 'only a yes is in the books, once')
+
   // The money reaching the bank is not counted again, and a named line asks.
-  const bank = await read('statement.match', { content: 'Date,Description,Amount\n23/12/2026,TYRO SETTLEMENT,180.00\n23/12/2026,CARD SYNTHETIC BO,90.00' })
-  assert.deepEqual(bank.lines.map(row => row.status), ['not_customer_money', 'question'])
+  const bank = await read('statement.match', { content: 'Date,Description,Amount\n23/12/2026,TYRO SETTLEMENT,180.00\n23/12/2026,CARD SYNTHETIC BO,90.00\n23/12/2026,CARDPOINT SETTLEMENT 22-23 DEC,181.00' })
+  assert.deepEqual(bank.lines.map(row => row.status), ['not_customer_money', 'question', 'not_customer_money'])
   console.log('NEC-11 cardDeskFlow: card money an agent brings is recorded once on one yes, and the mail of a paid bill says paid passed')
 }

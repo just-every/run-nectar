@@ -59,9 +59,9 @@ async function readRequest(payload: Row): Promise<{ request: Request; key: strin
  * by naming it, so a retry can never bill the sale twice. */
 export async function repeatedOneOffInvoice(env: Bindings, payload: Row) {
   const { request, key } = await readRequest(payload)
-  const own = "SELECT id,kind,status,payload_json,impact_json,result_json FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=?"
+  const own = "SELECT id,kind,status,payload_json,impact_json,result_json,decision_note FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=?"
   const same = await one(env, `${own} AND json_extract(payload_json,'$.request')=?`, request.reference, key)
-  if (same) return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, same.status, parseJson(same.payload_json, {}), parseJson(same.impact_json, {})), invoice: parseJson<Row | null>(same.result_json, null)?.invoice ?? null, replayed: true }
+  if (same) return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, same.status, parseJson(same.payload_json, {}), parseJson(same.impact_json, {})), invoice: parseJson<Row | null>(same.result_json, null)?.invoice ?? null, ...(same.status === 'rejected' && same.decision_note ? { why: same.decision_note as string } : {}), replayed: true }
   const latest = await one(env, `${own} ORDER BY created_at DESC,rowid DESC LIMIT 1`, request.reference)
   const charge = await one(env, CHARGE_REFERENCE, request.reference)
   const replaces = latest?.status === 'rejected' && request.revises === latest.id
@@ -131,7 +131,7 @@ export async function billImpactNow(env: Bindings, status: string, payload: Row,
   try {
     const { customer, created } = await billedCustomer(env, payload), card = payload.card_payment as CardFacts | undefined
     // Paid in full by the card payment it comes with, the bill asks for nothing and needs no way to pay.
-    if (card?.amountCents === impact.invoice.totalCents && (await plannedCardVerdict(env, payload, impact.invoice.totalCents)).state === 'fits') return impact
+    if (card && card.amountCents >= impact.invoice.totalCents && (await plannedCardVerdict(env, payload, impact.invoice.totalCents)).state === 'fits') return impact
     return { ...impact, invoice: { ...impact.invoice, ...await plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents) } }
   } catch (error) {
     // The customer has gone since. Approval refuses this bill, and its reader is told that instead.
@@ -162,8 +162,10 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
   const { customer, result } = await calculation(env, business, invoice), { rating } = result
   insist(!rating.exceptions.length, 'invoice_blocked', 409, rating.exceptions)
   if (!saved && invoice.card_payment) {
-    const verdict = await plannedCardVerdict(env, invoice, rating.totalCents)
+    const verdict = await plannedCardVerdict(env, invoice, rating.totalCents, false)
     if (verdict.state === 'refused') throw new NectarError('card_payment_does_not_fit', 409, { why: verdict.code, ...verdict.detail, next: CARD_NEXT[verdict.code] })
+    // What the customer paid above the bill is fixed here, so the approver says yes to exactly that part.
+    if (verdict.state === 'fits' && verdict.creditCents) invoice.card_payment = { ...invoice.card_payment, creditCents: verdict.creditCents }
   }
   const settings = await invoiceDeliverySettings(env), email = settings.sender === 'nectar' ? customer.billing_email : null
   const signed = invoice.signed as SignedBill['request']['signed'] | undefined, party = signed?.customer
@@ -205,15 +207,21 @@ export async function oneOffInvoiceStatements(env: Bindings, actor: Actor, saved
 /** Issues the approved invoice. If issue is refused the invoice stays approved, unnumbered and visible, never silently lost. */
 export async function deliverOneOffInvoice(env: Bindings, actor: Actor, invoice: string) {
   const { finalise } = await import('./billruns')
-  const issue = () => finalise(env, actor, Input.of({ invoice }))
-  try {
-    // A payment typed at this very moment is read again, so it is never recorded twice and never holds the bill.
-    await issue().catch(error => { if (error instanceof NectarError && error.code === 'card_payment_changed') return issue(); throw error })
-  } catch (error) {
-    if (!(error instanceof NectarError) || error.status >= 500) throw error
-    return { ...await oneOffInvoiceState(env, invoice), issueRefused: error.code }
+  // A payment typed or a number taken at this very moment is read again. The money is never recorded twice, two bills
+  // never share a number, and neither holds the bill.
+  const moved = ['card_payment_changed', 'number_already_used', 'stale']
+  for (let tries = 1; ; tries++) {
+    try {
+      await finalise(env, actor, Input.of({ invoice }))
+      return await oneOffInvoiceState(env, invoice)
+    } catch (error) {
+      if (!(error instanceof NectarError) || error.status >= 500) throw error
+      if (tries < 4 && moved.includes(error.code)) continue
+      const now = await oneOffInvoiceState(env, invoice)
+      // The same yes, sent twice, may have issued it meanwhile.
+      return now.invoiceState?.status === 'issued' ? now : { ...now, issueRefused: error.code }
+    }
   }
-  return await oneOffInvoiceState(env, invoice)
 }
 
 /** What the approved invoice is now, for the agent that proposed it. */
@@ -233,7 +241,7 @@ export async function saidCardPayment(env: Bindings, proposal: string, sent?: un
   const held = await billCardPayment(env, row.status, payload, invoice, parseJson<Row>(row.impact_json, {}).invoice?.totalCents ?? 0)
   if (sent === undefined || row.status === 'rejected') return held
   const facts = await plannedCardPayment(env, sent)
-  if (held && canonical({ ...facts, separateFrom: undefined }) === canonical({ ...payload.card_payment, separateFrom: undefined })) return held
+  if (held && canonical({ ...facts, separateFrom: undefined }) === canonical({ ...payload.card_payment, separateFrom: undefined, creditCents: undefined })) return held
   return { ...facts, state: 'not_on_this_bill', next: `${held ? 'This bill holds another card payment; it stays as it was prepared.' : 'This bill was prepared without a card payment.'} ${row.status === 'pending'
     ? 'To send it out as paid, a person rejects it and you prepare it again with replaces and card_payment. Or wait until it is issued and send the payment with nectar.card_payments.propose; its mail then still asks for the money.'
     : 'Send the payment with nectar.card_payments.propose.'}` }

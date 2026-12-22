@@ -8,7 +8,7 @@ import { amendmentPlan, correctionPlan } from './draft-correction-plan'
 import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
 import { draftCorrectionPlan, draftCorrectionMailStatements, deliverDraftCorrectionMail } from './draft-correction-mail'
-import { approveCardPayments, cardPaymentLines } from './card-payments'
+import { approveCardPayments, cardPaymentLines, lineAnswers } from './card-payments'
 import { setupPlan } from './setup-plan'
 import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPlan, subscriptionChangePlan } from './subscription-proposals'
 import { invoiceCopyPlan, sendInvoiceCopy } from './invoice-copy'
@@ -259,9 +259,9 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   insist(decision === 'approved' || decision === 'rejected', 'invalid_decision')
   const note = input.text('note', { max: 500, optional: true })
   const by = actorLabel(actor), at = now()
-  const close = (result: unknown) => [
+  const close = (result: unknown, status: string = decision) => [
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_proposals WHERE id = ? AND status = 'pending')", row.id),
-    stmt(env, 'UPDATE nc_proposals SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, result_json = ? WHERE id = ?', decision, by, at, note, JSON.stringify(result ?? null), row.id),
+    stmt(env, 'UPDATE nc_proposals SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, result_json = ? WHERE id = ?', status, by, at, note, JSON.stringify(result ?? null), row.id),
   ]
   if (decision === 'rejected') {
     await commit(env, close(null), { actor: by, action: 'proposal.reject', subject: row.id, detail: { note } })
@@ -279,7 +279,7 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   }
   // Money said to be received is recorded only by someone who may record it, whoever brought it.
   if (payload.card_payment) requireCapability(actor, 'receivables')
-  if (payload.card_payments === true) return await approveCardPayments(env, actor, row, payload, close, { actor: by, action: 'proposal.approve', subject: row.id, detail: { kind: 'card_payments', note } })
+  if (payload.card_payments === true) return await approveCardPayments(env, actor, row, payload, close, note, lineAnswers(input))
   const simulationSeq = payload.simulation === true || payload.setup === true || payload.invoice_credit === true || row.kind === 'usage_correction' || row.kind === 'amendment' || row.kind === 'collection' ? (await one(env,'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq : null
   if (row.kind === 'amendment' && payload.ramp_catchup === true) {
     const prepared = await rampCatchUpPlan(env, payload.case).catch(() => null)
