@@ -9,6 +9,7 @@ import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
 import { draftCorrectionPlan, draftCorrectionMailStatements, deliverDraftCorrectionMail } from './draft-correction-mail'
 import { setupPlan } from './setup-plan'
+import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPlan, subscriptionChangePlan } from './subscription-proposals'
 import { setupStatements } from './setup-apply'
 import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
@@ -87,6 +88,8 @@ async function plan(env: Bindings, kind: Kind, payload: Row, saved = false):Prom
   if (kind === 'amendment' && payload.invoice_refund === true) return planInvoiceRefundCorrection(env,payload)
   if (kind === 'amendment' && payload.invoice_credit === true) return await planInvoiceCredit(env,business,payload,saved)
   if (kind === 'amendment' && payload.setup === true) return await setupPlan(env,business,payload,saved)
+  if (kind === 'amendment' && payload.subscription_change === true) return await subscriptionChangePlan(env,payload)
+  if (kind === 'amendment' && payload.subscription_cancel === true) return await subscriptionCancelPlan(env,payload)
   if (kind === 'amendment') return await draftCorrectionPlan(env,kind,await amendmentPlan(env,business,payload))
   if (kind === 'price_change') return await priceChangePlan(env, business, payload, saved)
   if (kind === 'usage_correction') return await draftCorrectionPlan(env,kind,await correctionPlan(env,business,payload))
@@ -108,16 +111,23 @@ export async function propose(env: Bindings, actor: Actor, input: Input) {
 export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'propose')
   const kind = input.text('kind', { max: 20 }) as Kind
-  insist(KINDS.includes(kind), 'invalid_kind')
+  insist(KINDS.includes(kind), 'invalid_kind', 400, { accepts: KINDS })
   const collectionSeq = kind === 'collection' ? await cadenceSourceSequence(env) : null
   const title = input.text('title', { max: 200 })
   const payload = input.json('payload') as Row
   insist(payload && typeof payload === 'object' && !Array.isArray(payload), 'invalid_payload')
   const rampCatchUp = payload.ramp_catchup === true
   if (rampCatchUp) insist(kind === 'amendment' && Object.keys(payload).length === 1, 'invalid_ramp_catchup_payload')
+  // Neither rests on a signed document, so no clause is quoted; neither fixes an assurance case.
+  const subscriptionWork = payload.subscription_change === true || payload.subscription_cancel === true
+  if (subscriptionWork) {
+    insist(kind === 'amendment', 'invalid_kind')
+    insist(!input.has('assurance_case'), 'assurance_fix_kind_unsupported', 409)
+    if (actor.kind === 'member') requireMember(actor, 'records')
+  }
   const evidence = (input.has('evidence') ? input.json('evidence') : {}) as Row
   insist(evidence && typeof evidence === 'object' && !Array.isArray(evidence), 'invalid_evidence')
-  if (kind === 'amendment' && !rampCatchUp && payload.setup !== true && payload.invoice_credit !== true && payload.invoice_refund !== true) {
+  if (kind === 'amendment' && !rampCatchUp && !subscriptionWork && payload.setup !== true && payload.invoice_credit !== true && payload.invoice_refund !== true) {
     const clauses = Array.isArray(evidence.clauses) ? evidence.clauses.filter((c: Row) => typeof c?.quote === 'string' && c.quote.trim()) : []
     insist(clauses.length, 'quoted_clause_required')
   }
@@ -165,7 +175,8 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
 export async function proposals(env: Bindings, actor: Actor) {
   requireCapability(actor, 'read')
   return await all(env, `SELECT id,kind,json_extract(payload_json,'$.invoice_credit') AS invoice_credit,json_extract(payload_json,'$.invoice_refund') AS invoice_refund,
-    json_extract(payload_json,'$.ramp_catchup') AS ramp_catchup,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
+    json_extract(payload_json,'$.ramp_catchup') AS ramp_catchup,json_extract(payload_json,'$.subscription_change') AS subscription_change,
+    json_extract(payload_json,'$.subscription_cancel') AS subscription_cancel,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
     FROM nc_proposals ORDER BY status='pending' DESC,created_at DESC LIMIT 200`)
 }
 
@@ -182,7 +193,7 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
     try { await assuranceProposalGuards(env, assurance) } catch { stale = true }
   }
-  const changesPrice = payload.setup === true || row.kind === 'price_change' || (row.kind === 'amendment' && payload.kind === 'price_override')
+  const changesPrice = payload.setup === true || row.kind === 'price_change' || (row.kind === 'amendment' && (payload.kind === 'price_override' || payload.price_switch === true))
   const needsPreparation = changesPrice && row.created_by_kind === 'member' && !row.prepared_by_id
   let needsOtherApprover = changesPrice && row.created_by_kind === 'member' && row.prepared_by_id === actor.id
   const correctionMail=await one(env,'SELECT * FROM nc_credit_correction_mail WHERE proposal_id=?',id)
@@ -239,7 +250,7 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     await deliverDraftCorrectionMail(env, row.id)
     return { id: row.id, status: 'approved', ...result }
   }
-  if ((payload.setup === true || row.kind === 'price_change' || (row.kind === 'amendment' && payload.kind === 'price_override')) && row.created_by_kind === 'member') {
+  if ((payload.setup === true || row.kind === 'price_change' || (row.kind === 'amendment' && (payload.kind === 'price_override' || payload.price_switch === true))) && row.created_by_kind === 'member') {
     insist(row.prepared_by_id, 'price_proposal_needs_preparation', 409)
     insist(row.prepared_by_id !== actor.id, 'second_approver_required', 409)
   }
@@ -265,6 +276,15 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     return {id:row.id,status:'approved',...applied.result}
   }
 
+  if (payload.subscription_change === true) {
+    const applied = await applySubscriptionChange(env, actor, row, payload)
+    await commit(env, [...basisGuards, ...applied.statements, ...close(applied.result)], [audit, applied.audit])
+    return { id: row.id, status: 'approved', ...applied.result }
+  }
+  if (payload.subscription_cancel === true) {
+    const result = await applySubscriptionCancel(env, actor, payload, parseJson<Row>(row.basis_json, {}).subscription[1], { statements: [...basisGuards, ...close({ subscription: payload.subscription, endDate: payload.end_date })], audit })
+    return { id: row.id, status: 'approved', ...result }
+  }
   if (row.kind === 'amendment') {
     const amendment = newId()
     await commit(env, [...basisGuards, ...draftCorrectionMailStatements(env,row,payload),notIssuedGuard(env, payload.subscription, payload.effective_from), ...close({ amendment }),

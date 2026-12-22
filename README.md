@@ -16,6 +16,7 @@ configured services and their separate authorizations.
 - Moving in from Stripe Billing or Chargebee: [IMPORTING.md](IMPORTING.md)
 - [Upgrade your company's adapted checkout](UPGRADING.md)
 - [Saltmarsh Outdoor Co. local handoff](examples/saltmarsh-outdoor/RUNBOOK.md) covers Chargebee move-in, warehouse access and a pickup invoice
+- [Halyard Desk: a week of billing run by an agent](examples/halyard-desk/README.md)
 - [Juniper Legal adaptation and rehearsal](examples/juniper-legal/README.md)
 - The project site: [run-nectar.com](https://run-nectar.com)
 - Source code: [just-every/run-nectar](https://github.com/just-every/run-nectar)

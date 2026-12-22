@@ -159,6 +159,11 @@ export async function intervalCancellationFlow(h, owner, { onState = async () =>
   await decide(onePerson.cancellation, owner)
   assert.equal((await h.api(`invoices/${rejectedOriginal.id}`, owner)).credits.length, 1, 'A below-limit correcting credit can be approved by its preparer')
 
+  const credential = { bearer: (await h.api('credential.issue', owner, { name: 'Synthetic cancellation observer', scopes: ['prepare'] })).key }
+  const invoiced = await make(79)
+  await issue(invoiced.customer)
+  assert.equal((await h.api('proposal.create', credential, { kind: 'amendment', title: 'Cancel paid service', payload: { subscription_cancel: true, subscription: invoiced.subscription, mode: 'immediate', effective_date: '2026-07-01', reason: 'Leaving' } }, 409)).error,
+    'cancellation_credit_needs_person', 'A cancellation that credits issued service starts with a person')
   await applyPolicy(h, owner, 'lifecycle.policy', { credit_unused: false, reactivation_days: 30 })
   const retained = await make(72), retainedOriginal = await issue(retained.customer)
   const retainedCancel = await cancel(retained.subscription)
@@ -167,7 +172,6 @@ export async function intervalCancellationFlow(h, owner, { onState = async () =>
   assert.deepEqual((await h.api(`invoices/${retainedOriginal.id}`, owner)).calculation, retainedOriginal.calculation)
 
   await h.api('subscription.cancel.decide', undefined, {}, 401)
-  const credential = { bearer: (await h.api('credential.issue', owner, { name: 'Synthetic cancellation observer', scopes: ['prepare'] })).key }
   for (const action of ['subscription.cancel', 'subscription.reactivate', 'subscription.cancel.decide']) await h.api(action, credential, {}, 403)
   console.log('CAT-001 cancellation: actual contract end, exact taxed discounted unused-service credits, threshold/standalone/stale/reject controls, unpaid/part-paid/paid custody and ordinary restart billing passed')
 }

@@ -888,6 +888,10 @@ With `prepare`, an agent proposes:
 
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
+- **A plan or seat change** one customer asked for, showing the affected
+  period and the next before and after.
+- **A cancellation**, showing the end date and what stops. If it would credit
+  service already invoiced, a person starts it from the subscription.
 - **A price change** for selected subscriptions from an exact date.
 - **A usage correction** to a draft bill run, with its sources.
 - **A collections reminder.**

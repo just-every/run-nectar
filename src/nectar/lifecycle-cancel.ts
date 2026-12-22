@@ -3,7 +3,7 @@ import { serviceEndSql } from './renewal-sql'
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
-import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
+import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Audit, type Row } from './core'
 import { addDays, periodContaining, requireDate, today } from './dates'
 import type { Input } from './input'
 import { lifecyclePolicy } from './lifecycle-policy'
@@ -17,11 +17,8 @@ import { clockInstant } from './clock'
 import { ACCESS_KIND } from './assurance-access'
 import { assuranceExecution } from './assurance'
 
-export async function cancelSubscription(env: Bindings, actor: Actor, input: Input) {
-  requireMember(actor, 'approve')
-  const sub = await requireSubscription(env, input.text('subscription',{max:100}))
-  const revision = input.text('revision',{max:100})
-  insist(revision === sub.revision, 'stale',409)
+/** The end date and issued-invoice credits a cancellation would produce. Writes nothing. */
+export async function cancellationTerms(env: Bindings, sub: Row, input: Input) {
   const term=await one(env,"SELECT * FROM nc_renewal_terms WHERE subscription_id=? AND status='active' AND cancelled_at IS NULL",sub.id)
   const history = await lifecycleHistory(env, sub.id)
   insist(!history.some(event => event.kind === 'cancel' && !history.some(close => close.related_id === event.id)), 'already_ended',409)
@@ -40,15 +37,28 @@ export async function cancelSubscription(env: Bindings, actor: Actor, input: Inp
   const id = newId()
   const transition = { id, date, reason, mode, requested, policy }
   const plan = await cancellationPlan(env, sub.id, date, id, policy.creditUnused)
+  return { term, transition, plan }
+}
+
+export const cancelSubscription = (env: Bindings, actor: Actor, input: Input) => cancelApproved(env, actor, input)
+
+/** `approval` closes the proposal a person approved in the same transaction as the cancellation. */
+export async function cancelApproved(env: Bindings, actor: Actor, input: Input, approval?: { statements: D1PreparedStatement[]; audit: Audit }) {
+  requireMember(actor, 'approve')
+  const sub = await requireSubscription(env, input.text('subscription',{max:100}))
+  const revision = input.text('revision',{max:100})
+  insist(revision === sub.revision, 'stale',409)
+  const { term, transition, plan } = await cancellationTerms(env, sub, input), { id, date, mode, reason, policy } = transition
   const linked = await assuranceExecution(env, actor, input, ACCESS_KIND, proof => proof.stillGranted.some((f: Row) => f.grantedBy.some((g: Row) => g.subscription === sub.id)))
+  insist(!approval || !plan.credits.length, 'cancellation_credit_needs_person', 409)
   const prepared = await prepareIntervalCancellation(env, actor, sub, term, transition, plan)
   if (prepared) { insist(!linked, 'assurance_fix_kind_unsupported', 409); return prepared }
   await commit(env,[
-    ...(linked?.guards ?? []),
+    ...(approval?.statements ?? []), ...(linked?.guards ?? []),
     guard(env, 'cancellation_pending', "NOT EXISTS(SELECT 1 FROM nc_interval_cancellations WHERE subscription_id=? AND status='pending')", sub.id),
     cancellationIssuedGuard(env, sub.id, date, plan.invoices),
     ...cancellationTransitionStatements(env, { id: actor.id, name: actorLabel(actor) }, sub, term, transition),
-  ],{actor:actorLabel(actor),action:'subscription.cancel',subject:sub.id,detail:{id,date,mode,reason,policy,...(linked?{assuranceCase:linked.case}:{})}})
+  ],[...(approval ? [approval.audit] : []),{actor:actorLabel(actor),action:'subscription.cancel',subject:sub.id,detail:{id,date,mode,reason,policy,...(linked?{assuranceCase:linked.case}:{})}}])
   return {id:sub.id,transition:id,endDate:date,policy}
 }
 

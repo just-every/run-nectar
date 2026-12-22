@@ -1,6 +1,7 @@
 import { creditCorrectionBody, refundCorrectionBody, correctionImpactRows, draftCorrectionMessages } from './credit-correction'
 import { contractSetupBody } from './contract-setup'
 import { pricingSimulationBody } from './pricing-simulation'
+import { subscriptionCancelBody, subscriptionChangeBody } from './subscription-proposals'
 // Proposals (agent-prepared work awaiting a person), the Stripe move-in kit
 // (preview, apply, undo, shadow comparison and cutover) and exports.
 import type { Bindings } from '../../auth.server'
@@ -21,8 +22,8 @@ import { area, cents, check, details, field, fileField, form, h, hidden, page, t
 import { personName } from './shell'
 
 const KIND_LABELS: Record<string, string> = { amendment: 'Contract terms', price_change: 'Price change', usage_correction: 'Usage correction', collection: 'Collections reminder' }
-const proposalKind = (kind: string, payload: { invoice_refund?: unknown; invoice_credit?: unknown; ramp_catchup?: unknown }) =>
-  payload.ramp_catchup ? 'Missed-ramp catch-up' : payload.invoice_refund ? 'Invoice refund correction' : payload.invoice_credit ? 'Invoice credit correction' : KIND_LABELS[kind]
+const proposalKind = (kind: string, payload: { invoice_refund?: unknown; invoice_credit?: unknown; ramp_catchup?: unknown; subscription_change?: unknown; subscription_cancel?: unknown }) =>
+  payload.subscription_change ? 'Plan or seat change' : payload.subscription_cancel ? 'Cancellation' : payload.ramp_catchup ? 'Missed-ramp catch-up' : payload.invoice_refund ? 'Invoice refund correction' : payload.invoice_credit ? 'Invoice credit correction' : KIND_LABELS[kind]
 
 export async function proposalsPage(env: Bindings, actor: Actor, url: URL) {
   const rows = await proposals(env, actor)
@@ -54,7 +55,7 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
   const zone = (await business(env))!.timezone
   const decider = p.status === 'pending' && actor.kind === 'member' && can(actor, 'approve')
   const evidence = p.evidence as any, impact = p.impact as any, payload = p.payload as any
-  const body = payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `$${payload.value} one-time credit` : `contract price $${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
+  const body = payload.subscription_change ? subscriptionChangeBody(p) : payload.subscription_cancel ? subscriptionCancelBody(p) : payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `$${payload.value} one-time credit` : `contract price $${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
       <h3>Quoted clauses</h3><ul class="quotes">${(evidence.clauses ?? []).map((c: any) => h`<li><blockquote>${c.quote}</blockquote>${c.reference ? h`<span class="sub">${c.reference}</span>` : ''}</li>`)}</ul>
       ${evidence.ambiguities?.length ? h`<h3>Flagged ambiguities</h3><ul class="flags">${evidence.ambiguities.map((a: string) => h`<li>${a}</li>`)}</ul>` : ''}
       <h3>Effect on invoices (computed by Nectar)</h3>${correctionImpactRows(impact)}`
