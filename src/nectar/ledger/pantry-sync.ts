@@ -99,7 +99,8 @@ async function post(env: Bindings, actor: Actor, client: Client, credentialHash:
     await stmt(env, `INSERT INTO nc_pantry_postings(id,invoice_id,kind,body_json,credential_hash)
       SELECT ?,i.id,?,?,? FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
       WHERE i.id=? AND c.erased_at IS NULL AND EXISTS(SELECT 1 FROM nc_pantry_mapping WHERE connection_hash=?)
-      ON CONFLICT(id) DO NOTHING`, id, kind, JSON.stringify(await body()), credentialHash, invoice.id, credentialHash).run()
+        AND (?='invoice' OR EXISTS(SELECT 1 FROM nc_allocations a WHERE a.id=? AND a.invoice_id=i.id))
+      ON CONFLICT(id) DO NOTHING`, id, kind, JSON.stringify(await body()), credentialHash, invoice.id, credentialHash, kind, source).run()
     saved = await posting(env, id)
   }
   insist(saved, 'pantry_posting_missing', 409)

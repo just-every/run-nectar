@@ -28,14 +28,14 @@ const answers = { type: 'array', maxItems: 200, description: 'What a person deci
 const REFUSALS: Record<string, [string, string]> = {
   forbidden: ['The sponsor may not do this in Nectar.', 'The sponsor needs customer, invoice and payment reads, and receivables to record or move money.'],
   bank_match_changed: ['A bill or a bank line changed while this was being recorded. Nothing was recorded.', 'Call again with the same statement. Lines already recorded are recognised.'],
-  payment_changed: ['The payment changed, or the new customer already has one with this reference. Nothing moved.', 'Read the payment again before moving it.'],
+  payment_changed: ['The payment changed, or the new customer already has one with this reference. Nothing moved.', 'Read the payment again. If the new customer already has a payment with this reference, do not try again: a person checks whether it is the same money.'],
   answer_repeated: ['Two answers name the same line.', 'Send one answer for each line.'],
   payment_not_found: ['Nectar has no such payment.', 'Use the payment ID from nectar.statement.match, nectar.statement.record or the customer’s record.'],
-  payment_from_processor: ['A card or bank processor recorded this payment, so it cannot be moved here.', 'A person corrects it where the processor’s record is.'],
+  payment_from_processor: ['This payment was taken by card or recorded by a processor, so it cannot be moved here.', 'For a processor payment, a person corrects it where the processor’s record is. A card payment a person recorded cannot be moved either; ask a person.'],
   payment_from_remittance: ['This payment came from an uploaded remittance file, which fixes where it goes.', 'A person reviews it under Remittances on the Receivables page.'],
-  payment_partly_returned: ['Some of this payment was already returned to the customer.', 'A person settles the return first.'],
-  payment_recovers_write_off: ['This payment recovered a written-off invoice.', 'A person corrects the write-off first.'],
-  payment_in_company_books: ['This payment was already sent to the company’s books, which would then disagree.', 'A person reverses it in the books first.'],
+  payment_partly_returned: ['Some of this payment was returned to the customer, or was applied to a bill from their credit balance.', 'It cannot be moved. Ask a person to check the customer’s balance and returns.'],
+  payment_recovers_write_off: ['This payment recovered a written-off invoice.', 'It cannot be moved. Ask a person to check the write-off and its recovery.'],
+  payment_in_company_books: ['This payment was sent to the company’s books, or may have been, and they cannot be told of a move. Nothing moved.', 'Leave it where it is and do not record it again. For the same customer the total owed is still right. If it is another customer’s money, tell the owner and the person who keeps the books.'],
   payment_not_on_invoice: ['The payment is not on that bill.', 'Leave from out to move the whole payment, or name a bill it pays.'],
   invoice_not_found: ['No issued bill has that number.', 'Use a bill number from nectar.statement.match.'],
   invoice_already_paid: ['That bill owes nothing.', 'Choose a bill that still owes money, or name only the customer to keep the money to their credit.'],
@@ -130,7 +130,7 @@ export function bankTools(env: Bindings): ToolDefinition[] {
     }),
     defineTool({
       name: 'nectar.payment.move', title: 'Move a payment to the right bill', scope: recordScope, readOnly: false, untrusted: true, clauses: ['NEC-11'], classes: ['standard', 'commitment'],
-      description: `Take a recorded payment off the wrong bill and put it on the right one, also when that bill is another customer’s. The old bill is owed again and keeps a note of the move. Name to for bills, or only customer to keep the money to a customer’s credit. No money leaves the bank. ${instructions.replace('statement.currency', 'the payment’s currency')}`,
+      description: `Take a recorded payment off the wrong bill and put it on the right one, also when that bill is another customer’s. The old bill is owed again and keeps a note of the move. Name to for bills, or only customer to keep the money to a customer’s credit. No money leaves the bank. It is refused for a payment already sent to the company’s books, partly returned, or recorded by a processor or a remittance file. ${instructions.replace('statement.currency', 'the payment’s currency')}`,
       inputSchema: object({ payment: text, from: { ...text, description: 'The wrong bill. Leave out to move the whole payment.' }, to: { type: 'array', maxItems: 30, items: object({ number: text, amount: minor }, ['number']) }, customer: text, reason: { ...text, description: 'Why it was wrong, in a few words.' } }, ['payment', 'reason']),
       outputSchema: { type: 'object' },
       async classify(args, ctx, completed) {

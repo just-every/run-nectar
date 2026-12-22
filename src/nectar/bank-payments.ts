@@ -4,6 +4,7 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireRead, type Actor } from './actor'
 import { matchLines, type Answer, type Bill, type Match } from './bank-matching'
+import { bankWords, FROM_LINE, lineReference } from './bank-reference'
 import { readStatement, type DateOrder, type Statement, type StatementOptions } from './bank-statement'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
@@ -18,8 +19,6 @@ export interface StatementInput { content: string; currency?: string; account?: 
 export const MAX_RECORDED = 60
 const NOT_CUSTOMER_MONEY = 'not-customer-money'
 const lineKey = (line: string) => `bank-line:${line}`
-/** Payments recorded from a bank line begin their evidence with these words. */
-const FROM_LINE = 'Bank line '
 
 const moneyIn = (currency: string) => (minor: number) => `${currency} ${plainMoney(minor)}`
 
@@ -33,7 +32,8 @@ async function books(env: Bindings, statement: Statement) {
       WHERE balance>0 OR issue_date>=? ORDER BY due_date,number`, currency, addDays(statement.from, -180)),
     all(env, `SELECT c.id,c.name,(SELECT json_group_array(name) FROM nc_contacts WHERE customer_id=c.id) AS also
       FROM nc_customers c WHERE c.currency=? AND ${live} ORDER BY c.id`, currency),
-    all(env, `SELECT p.id,p.customer_id,p.received_on,p.amount_cents,p.reference,p.evidence,(SELECT json_group_array(invoice_id) FROM nc_allocations WHERE payment_id=p.id) AS bills
+    all(env, `SELECT p.id,p.customer_id,p.received_on,p.amount_cents,p.reference,p.evidence,(SELECT json_group_array(invoice_id) FROM nc_allocations WHERE payment_id=p.id) AS bills,
+        (SELECT json_group_array(customer_id) FROM nc_payment_moves WHERE payment_id=p.id) AS was
       FROM nc_payments p JOIN nc_customers c ON c.id=p.customer_id
       WHERE p.currency=? AND p.received_on>=? AND p.recorded_by<>'' AND p.method<>'card_external' AND ${live} ORDER BY p.received_on,p.id`, currency, addDays(statement.from, -400)),
     all(env, 'SELECT source_key_hash,record_id FROM nc_remittance_source_keys WHERE source_key_hash IN (SELECT value FROM json_each(?))', JSON.stringify(statement.lines.map(line => lineKey(line.id)))),
@@ -46,7 +46,7 @@ async function books(env: Bindings, statement: Statement) {
     payers: payers.map(row => ({ id: row.id, name: row.name, also: parseJson<string[]>(row.also, []) })),
     received: received.map(row => {
       const line = row.evidence.startsWith(FROM_LINE)
-      return { id: row.id, customer: row.customer_id, date: row.received_on, amount: row.amount_cents, text: line ? row.reference.replace(/ · [0-9a-f]{8}$/, '') : row.reference, line: line ? row.evidence.slice(FROM_LINE.length, FROM_LINE.length + 20) : null, bills: parseJson<string[]>(row.bills, []) }
+      return { id: row.id, customer: row.customer_id, date: row.received_on, amount: row.amount_cents, text: line ? bankWords(row.reference) : row.reference, line: line ? row.evidence.slice(FROM_LINE.length, FROM_LINE.length + 20) : null, bills: parseJson<string[]>(row.bills, []), was: parseJson<string[]>(row.was, []) }
     }),
     known: new Map(known.map(row => [row.source_key_hash.slice(lineKey('').length), row.record_id === NOT_CUSTOMER_MONEY ? null : row.record_id])),
     money: moneyIn(currency),
@@ -85,7 +85,7 @@ export async function recordStatement(env: Bindings, actor: Actor, matched: Matc
     const owners = [...new Set(line.customer ? [line.customer.id] : line.pays.map(pay => pay.customer))], ids: string[] = []
     for (const customer of owners) {
       const pays = line.pays.filter(pay => pay.customer === customer), amount = pays.reduce((sum, pay) => sum + pay.amount, 0) + (owners.length === 1 ? line.left : 0)
-      const paymentId = newId(), reference = `${line.text.slice(0, 100) || 'Bank transfer'} · ${line.id.slice(0, 8)}`
+      const paymentId = newId(), reference = lineReference(line.text, line.id)
       ids.push(paymentId)
       statements.push(
         guard(env, 'customer_erased', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL)', customer), customerCurrencyGuard(env, customer, currency),

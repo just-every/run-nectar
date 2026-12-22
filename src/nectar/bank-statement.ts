@@ -154,6 +154,25 @@ function unheaded(rows: { cells: string[] }[]): Columns | null {
   return { date: dates[0], amount: money[0], moneyIn: -1, moneyOut: -1, direction: -1, currency: -1, state: -1, text: rows[0].cells.map((_, i) => i).filter(i => !dates.includes(i) && !money.includes(i)) }
 }
 
+const MARKED = /(NZ|AU|A|US|CA|C)?\$|£|€|(?<![A-Z])(USD|CAD|EUR|GBP|AUD|NZD)(?![A-Z])/i
+const DOLLARS: Record<string, string> = { NZ: 'NZD', AU: 'AUD', A: 'AUD', US: 'USD', CA: 'CAD', C: 'CAD' }
+/** The currency a heading or an amount states. A bare `$` says only that it is some dollar. */
+function stated(value: string): string | null {
+  const m = MARKED.exec(value)
+  if (!m) return null
+  if (m[2]) return m[2].toUpperCase()
+  return m[0] === '£' ? 'GBP' : m[0] === '€' ? 'EUR' : DOLLARS[m[1]?.toUpperCase() ?? ''] ?? '$'
+}
+
+/** Amounts the file itself marks as another currency are never read as this one. */
+function requireCurrency(headings: string[], amounts: string[], currency: string) {
+  const named = headings.flatMap(heading => CURRENCY_SUFFIX.exec(key(heading))?.[1].toUpperCase() ?? [])
+  const marks = [...named, ...[...headings, ...amounts].flatMap(value => stated(value) ?? [])]
+  const other = marks.find(mark => mark === '$' ? currency === 'GBP' || currency === 'EUR' : mark !== currency)
+  if (!other) return
+  problem('statement_currency', `The file’s amounts are in ${other === '$' ? 'dollars' : other}, not ${currency}.`, `Call again with ${other === '$' ? 'the currency of this dollar account' : `currency ${other}`}. One currency is never matched to bills in another.`)
+}
+
 function csv(content: string, options: StatementOptions): Raw[] {
   const rows = rowsOf(content)
   if (!rows.length) problem('statement_empty', 'The file has no rows.', 'Export the statement again and send its full text.')
@@ -169,7 +188,9 @@ function csv(content: string, options: StatementOptions): Raw[] {
   }
   if (!columns) return problem('columns_unknown', 'The date and amount columns could not be told apart.', `Send columns with date and amount (or moneyIn and moneyOut), by heading or as #1 for the first column. The first rows are: ${rows.slice(0, 3).map(row => row.cells.join(' | ')).join(' // ').slice(0, 400)}`)
   const c = columns, body = rows.slice(start + 1)
-  const amounts = body.flatMap(row => [c.amount, c.moneyIn, c.moneyOut].filter(i => i >= 0).map(i => row.cells[i] ?? '')).filter(Boolean)
+  const money = [c.amount, c.moneyIn, c.moneyOut].filter(i => i >= 0)
+  const amounts = body.flatMap(row => money.map(i => row.cells[i] ?? '')).filter(Boolean)
+  requireCurrency(money.map(i => rows[start]?.cells[i] ?? ''), amounts, options.currency)
   const comma = amounts.some(value => /,\d{2}\D*$/.test(value)) && !amounts.some(value => /\.\d{2}\D*$/.test(value))
   const units = (i: number, cells: string[]) => cells[i] ? minorUnits(cells[i], comma) : 0
   return body.map(({ at, cells }): Raw => {

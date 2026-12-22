@@ -198,6 +198,9 @@ every 20 entries.
 A payment that settles an invoice from before the books started needs that
 invoice in Pantry’s opening balances first.
 
+A send cannot take a payment back, so Nectar refuses to move a sent payment to
+another invoice. Record bank statements and correct wrong invoices first.
+
 #### What the books do not get
 
 The books keep one currency. A write-off, a recovery and a returned overpayment
@@ -258,9 +261,23 @@ Each line comes back with one status:
   that names no customer.
 
 A line is known by its account, currency, date, amount and words. Overlapping
-exports and repeated calls record it once. The class is `commitment`, with the
-total in one currency, so the policy can review or hold it. To undo a recorded
-line, move the payment; no agent tool deletes one.
+exports and repeated calls record it once. A line that may be money Nectar
+already has, such as the same amount from the same customer on the same day
+under other words, is a `question`, never recorded on a guess. The class is
+`commitment`, with the total in one currency, so the policy can review or hold
+it. To undo a recorded line, move the payment; no agent tool deletes one.
+
+A bank often repeats a reference every month. The payment's reference is the
+bank's words followed by a short line code, such as `ACME RETAINER · 1a2b3c4d`,
+so each is kept and still reads as the bank wrote it. Typing the same words,
+amount and day by hand is then refused as a repeat.
+
+`currency` is the account's. A file whose headings or amounts state another
+currency is refused as `statement_currency`, so one currency never pays a bill
+in another.
+
+A payment already sent to the company's books cannot be moved
+(`payment_in_company_books`). Correct wrong invoices first, then send.
 
 Statements name customers. Erasing any customer deletes every saved call,
 approval and review of these three tools.

@@ -5,6 +5,7 @@ import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { insist } from '../core'
 import { isDate, today } from '../dates'
+import { lastMove, paymentsIn, paymentsNotSent, requireUnmoved } from './books-sent'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
 import { salesEntries } from './sales-entries'
 import { entryMoney, namedEntries, type SalesEntry, type SalesKind } from './sales-shape'
@@ -14,6 +15,8 @@ export const SEND_LIMIT = 200
 export interface SendChoices { incomeAccountId?: string; bankAccountId?: string; badDebtAccountId?: string; recordLateOn?: string; after?: string }
 export interface SendPlan {
   at: number
+  /** The last payment move before the entries were read. */
+  moveMark: number
   books: Books; accounts: Accounts; recordLateOn: string | null
   /** This call's entries, in the order the books need them. */
   batch: SalesEntry[]
@@ -43,7 +46,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   insist(!choices.recordLateOn || isDate(choices.recordLateOn), 'invalid_record_late_on')
   const client = await salesClient(env)
   const books = await client.books()
-  const at = clockInstant(env)
+  const at = clockInstant(env), moveMark = await lastMove(env)
   const { entries, held } = await salesEntries(env, today((await requireBusiness(env)).timezone, at), at)
 
   // From the day the books start, with the older records those entries refer to.
@@ -86,7 +89,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
     badDebts: chosen('badDebts', has('bad_debt', 'recovery'), books.badDebtAccounts, choices.badDebtAccountId),
     salesTax: client.mapping?.taxCodeId ?? undefined,
   }
-  return { at, books, accounts, recordLateOn: choices.recordLateOn ?? null, batch, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
+  return { at, moveMark, books, accounts, recordLateOn: choices.recordLateOn ?? null, batch, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
 }
 
 export const planMoney = (plan: SendPlan) => plan.batch.reduce((sum, entry) => sum + entryMoney(entry), 0)
@@ -97,7 +100,7 @@ export function kindCounts(entries: SalesEntry[]) {
 }
 
 /** `authorize` runs before each group of entries leaves, and records it in the history. */
-export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', plan: SendPlan, authorize: (detail: { at: number; entries: number }) => Promise<void>) {
+export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', plan: SendPlan, authorize: (detail: { at: number; entries: number; payments: string[] }) => Promise<void>) {
   const client = await salesClient(env)
   const recorded: SalesEntry[] = [], late: { id: string; number: string | null; date: string; recordedOn: string }[] = []
   const attention = [...plan.attention]
@@ -106,7 +109,12 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
     const group = plan.batch.slice(start, start + RECORD_LIMIT)
     let results: EntryResult[]
     try {
-      await authorize({ at: plan.at, entries: group.length })
+      const payments = paymentsIn(group)
+      await authorize({ at: plan.at, entries: group.length, payments })
+      try { await requireUnmoved(env, payments, plan.moveMark) } catch (error) {
+        await paymentsNotSent(env, payments)
+        throw error
+      }
       results = await client.record(group, startedBy, plan.accounts, plan.recordLateOn)
     } catch (error) {
       // Say what was recorded before the stop. Nothing at all is an ordinary refusal.
@@ -123,6 +131,8 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
       else attention.push(note(entry, result.status, result.code ?? result.status, result.message ?? 'Pantry gave no reason.',
         result.next ?? (result.status === 'waiting' ? 'Ask the owner to approve it in Pantry.' : 'Read the message, correct the cause and send again.')))
     })
+    // A receipt Pantry refused is not in the books.
+    await paymentsNotSent(env, paymentsIn(group.filter((entry, index) => entry.kind === 'payment' && results[index].status === 'refused')))
   }
   const count = (status: string) => attention.filter(row => row.status === status).length
   return {

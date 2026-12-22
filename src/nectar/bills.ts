@@ -48,7 +48,9 @@ const BILLS = `sales AS (
   chain(proposal,invoice,step) AS (SELECT proposal,made,0 FROM sales WHERE place=1 AND made IS NOT NULL
     UNION ALL SELECT c.proposal,n.void_replacement_id,c.step+1 FROM chain c JOIN nc_credit_notes n ON n.invoice_id=c.invoice WHERE n.void_replacement_id IS NOT NULL),
   paid(proposal,id) AS (SELECT c.proposal,a.id FROM chain c JOIN nc_allocations a ON a.invoice_id=c.invoice
-    UNION ALL SELECT c.proposal,a.payment_id FROM chain c JOIN nc_allocations a ON a.invoice_id=c.invoice),
+    UNION ALL SELECT c.proposal,a.payment_id FROM chain c JOIN nc_allocations a ON a.invoice_id=c.invoice
+    UNION ALL SELECT c.proposal,m.payment_id FROM chain c JOIN nc_payment_moves m ON m.invoice_id=c.invoice
+    UNION ALL SELECT c.proposal,m.allocation_id FROM chain c JOIN nc_payment_moves m ON m.invoice_id=c.invoice),
   undone(proposal,id) AS (SELECT c.proposal,n.id FROM chain c JOIN nc_credit_notes n ON n.invoice_id=c.invoice
     UNION ALL SELECT c.proposal,r.id FROM chain c JOIN nc_invoice_refunds r ON r.invoice_id=c.invoice
     UNION ALL SELECT c.proposal,w.id FROM chain c JOIN nc_write_offs w ON w.invoice_id=c.invoice
@@ -85,7 +87,8 @@ export async function billed(env: Bindings, actor: Actor, url: URL) {
     all(env, `SELECT i.*,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents,c.erased_at FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id ${IN}`, ids),
     all(env, `SELECT a.id,a.invoice_id,a.payment_id,a.amount_cents,p.method,p.reference,p.received_on FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id ${IN} ORDER BY a.allocated_at,a.rowid`, ids),
     all(env, `SELECT id,invoice_id,number,reason,issued_at,amount_cents,COALESCE(tax_cents,0) AS tax_cents,COALESCE(applied_cents,amount_cents) AS applied_cents FROM nc_credit_notes WHERE invoice_id ${IN} ORDER BY issued_at,rowid`, ids),
-    all(env, `SELECT r.id,r.invoice_id,r.payment_id,r.refund_ref,r.amount,r.at,r.refunded_on FROM (${cashRefunds}) r WHERE r.consistent AND r.invoice_id ${IN} ORDER BY r.at,r.id`, ids),
+    all(env, `SELECT r.id,r.invoice_id,r.payment_id,r.refund_ref,r.amount,r.at,r.refunded_on FROM (${cashRefunds}) r WHERE r.consistent AND r.invoice_id ${IN}
+      AND NOT EXISTS(SELECT 1 FROM nc_processor_objects o WHERE o.kind='refund' AND o.account_ref=r.account_ref AND o.object_ref=r.refund_ref AND o.status IN ('failed','canceled')) ORDER BY r.at,r.id`, ids),
     all(env, `SELECT r.id,r.invoice_id,a.payment_id,r.amount_cents,r.occurred_at FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id WHERE r.invoice_id ${IN} ORDER BY r.occurred_at,r.id`, ids),
   ])
   const bills = rows.flatMap(row => {

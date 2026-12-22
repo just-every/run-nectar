@@ -8,6 +8,7 @@ import { clockInstant } from './clock'
 import { all, commit, guard, insist, newId, one, stmt, type Audit, type Row } from './core'
 import type { Input } from './input'
 import { cents } from './decimal'
+import { paymentSent } from './ledger/books-sent'
 import { allocationFactStatements, UNALLOCATED_SQL } from './receivables'
 
 export interface MoveInput { payment: string; from?: string; to?: { number: string; amount?: number }[]; customer?: string; reason: string }
@@ -22,7 +23,7 @@ const ELSEWHERE: [string, string][] = [
   ['SELECT 1 FROM nc_remittances WHERE payment_id=?1', 'payment_from_remittance'],
   ["SELECT 1 FROM nc_balance_entries WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_invoice_refunds WHERE payment_id=?1", 'payment_partly_returned'],
   ['SELECT 1 FROM nc_write_off_recoveries WHERE payment_id=?1', 'payment_recovers_write_off'],
-  ["SELECT 1 FROM nc_pantry_postings WHERE id IN (SELECT 'nectar-payment-'||id FROM nc_allocations WHERE payment_id=?1)", 'payment_in_company_books'],
+  [`SELECT 1 WHERE ${paymentSent(1)}`, 'payment_in_company_books'],
   [`SELECT 1 FROM nc_processor_reversals WHERE allocation_id IN (SELECT id FROM nc_allocations WHERE payment_id=?1) UNION ALL SELECT 1 FROM nc_processor_cash_applications WHERE payment_id=?1
     UNION ALL SELECT 1 FROM nc_automatic_collections WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_native_collections WHERE payment_id=?1`, 'payment_from_processor'],
   [`SELECT 1 FROM nc_ach_payment_evidence WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_invoice_partial_payments WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_payment_link_attributions WHERE payment_id=?1`, 'payment_from_processor'],
@@ -80,6 +81,8 @@ export async function movePayment(env: Bindings, actor: Actor, plan: MovePlan, r
   const move = (allocation: string | null, bill: string | null, amount: number, since: number | null) => stmt(env, 'INSERT INTO nc_payment_moves(id,payment_id,allocation_id,invoice_id,customer_id,new_customer_id,amount_cents,allocated_at,moved_by,moved_at) VALUES(?,?,?,?,?,?,?,?,?,?)', newId(), payment.id, allocation, bill, owner.id, newOwner.id, amount, since, by, at)
   const statements = [
     guard(env, 'payment_changed', '(SELECT customer_id FROM nc_payments WHERE id=?)=?', payment.id, owner.id),
+    // A send noted since the move was checked may already carry this payment.
+    guard(env, 'payment_in_company_books', `NOT ${paymentSent(2)}`, payment.id),
     ...from.flatMap(place => [
       guard(env, 'payment_changed', 'EXISTS(SELECT 1 FROM nc_allocations WHERE id=? AND payment_id=?)', place.allocation, payment.id),
       move(place.allocation, place.bill, place.amount, place.at), stmt(env, 'DELETE FROM nc_allocations WHERE id=?', place.allocation),

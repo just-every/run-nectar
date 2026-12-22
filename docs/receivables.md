@@ -123,9 +123,11 @@ An agent can do this from the bank's own export: see
 **On the wrong invoice?** Open that invoice and use **Move payment** with the
 right invoice's number and a reason. It may belong to another customer. The old
 invoice is owed again and still shows the payment that left, who moved it and
-when. Nectar refuses a payment that a processor or a remittance file recorded,
-that was partly returned, that recovered a write-off or that is already in the
-company's books.
+when. Nectar refuses to move a card payment, a payment that a processor or a
+remittance file recorded, one that was partly returned or applied from the
+customer's credit balance, one that recovered a write-off, one already sent to
+the company's books, and any payment to a customer who has another with the same
+reference. So correct wrong invoices before you send to the books.
 
 Every invoice shows the sum: invoiced = credited + paid + written off + owed.
 

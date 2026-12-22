@@ -10,8 +10,8 @@ export interface Bill {
   held?: string
 }
 export interface Payer { id: string; name: string; also: string[] }
-/** Money already in the books. `line` is set when it came from a bank line. */
-export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[] }
+/** Money already in the books. `line` is set when it came from a bank line, and `was` names customers it was moved away from. */
+export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[]; was: string[] }
 export interface Pay { bill: string; number: string; customer: string; customerName: string; amount: number; stillOwed: number }
 export type Status = 'clear' | 'question' | 'recorded' | 'money_back' | 'not_customer_money'
 export interface Candidate { pays: Pay[]; left: number; for: string[] }
@@ -125,7 +125,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
   for (const row of books.received) if (row.line) { const core = payerWords(row.text).join(' '); if (core) history.set(core, (history.get(core) ?? new Set()).add(row.customer)) }
   // A payment somebody typed in can explain one bank line, not two.
   const typed = new Set(books.received.filter(row => !row.line).map(row => row.id)), payments = new Map(books.received.map(row => [row.id, row]))
-  const said = new Map(answers.map(answer => [answer.line, answer]))
+  const said = new Map(answers.map(answer => [answer.line, answer])), inFile = new Set(lines.map(line => line.id))
 
   const pay = (bill: Bill, amount: number): Pay => ({ bill: bill.id, number: bill.number, customer: bill.customer, customerName: bill.customerName, amount, stillOwed: bill.balance - amount })
   const settle = (chosen: Bill[], amount: number) => { let left = amount; const pays = chosen.map(bill => { const part = Math.min(left, bill.balance); left -= part; return pay(bill, part) }).filter(row => row.amount > 0); return { pays, left } }
@@ -142,13 +142,20 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     if (amount < 0) return outgoing(line, people, result)
 
     const numbered = bills.filter(bill => namesBill(line.text, bill.number)), short = numbered.length ? [] : bills.filter(bill => shortNumber(line.text, bill.number))
-    const near = (customer: string) => books.received.find(row => typed.has(row.id) && row.customer === customer && row.amount === amount && daysApart(row.date, line.date) <= 5)
-    const already = (customer: string, billIds: string[]) => {
-      const row = near(customer)
-      if (!row) return null
-      if (billIds.length && row.bills.length && !row.bills.some(id => billIds.includes(id))) return null
-      typed.delete(row.id)
-      return result('recorded', `Someone already entered ${money(amount)} from ${name.get(customer)} on ${row.date}.`, { payment: row.id })
+    // The same amount from this customer may already be in: typed in, put on another bill or moved since, or
+    // recorded from an export that worded the line differently. Money is never taken twice on a guess.
+    const already = (customer: string, billIds: string[]): Match | null => {
+      const from = (row: Received) => row.amount === amount && (row.customer === customer || row.was.includes(customer))
+      const near = books.received.filter(row => typed.has(row.id) && from(row) && daysApart(row.date, line.date) <= 5)
+      const same = near.find(row => row.customer === customer && (!billIds.length || !row.bills.length || row.bills.some(id => billIds.includes(id))))
+      if (same) {
+        typed.delete(same.id)
+        return result('recorded', `Someone already entered ${money(amount)} from ${name.get(customer)} on ${same.date}.`, { payment: same.id })
+      }
+      const twin = near[0] ?? books.received.find(row => row.line && !inFile.has(row.line) && from(row) && row.date === line.date)
+      if (!twin) return null
+      return result('question', `${money(amount)} from ${name.get(customer)} on ${twin.date} is already in, ${twin.line ? 'from a bank line worded differently or under another account name' : 'entered against another bill or moved since'}. If this is that transfer, leave it; if it is other money, answer with its bill.`,
+        { customer: { id: customer, name: name.get(customer)! }, payment: twin.id, candidates: fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []) })
     }
     const fits = (test: (bill: Bill) => boolean, why: string[]): Candidate[] => open().filter(bill => !bill.held && test(bill)).slice(0, 5).map(bill => ({ ...settle([bill], amount), for: [...why, ...(bill.balance === amount ? ['the amount is exactly what is owed'] : []), `due ${bill.due}`] }))
 
@@ -195,7 +202,8 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
       return result('question', `The words fit ${people.length} customers: ${people.slice(0, 4).map(match => match.payer.name).join(', ')}.`, { candidates: fits(bill => ids.has(bill.customer) && bill.balance === amount, ['the name fits']) })
     }
     const exact = open().filter(bill => bill.balance === amount && bill.issued <= line.date), numberedShort = exact.filter(bill => short.some(row => row.id === bill.id))
-    if (numberedShort.length === 1 && !numberedShort[0].held && short.filter(bill => bill.balance > 0).length === 1) return result('clear', `It gives the end of ${numberedShort[0].number} and pays it exactly.`, { ...settle(numberedShort, amount), customer: { id: numberedShort[0].customer, name: numberedShort[0].customerName } })
+    if (numberedShort.length === 1 && !numberedShort[0].held && short.filter(bill => bill.balance > 0).length === 1) return already(numberedShort[0].customer, [numberedShort[0].id])
+      ?? result('clear', `It gives the end of ${numberedShort[0].number} and pays it exactly.`, { ...settle(numberedShort, amount), customer: { id: numberedShort[0].customer, name: numberedShort[0].customerName } })
     const other = OTHER_MONEY.find(([pattern]) => pattern.test(clean(line.text)))
     if (other && !short.length) return result('not_customer_money', `The words say this is ${other[1]}.`)
     if (short.length) return result('question', 'It may give the end of a bill number, but the name and amount do not settle it.', { candidates: fits(bill => short.some(row => row.id === bill.id), ['the number ends the same']) })

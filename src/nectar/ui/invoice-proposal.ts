@@ -11,7 +11,7 @@ function signedNote(sale: Row, amount: (cents: number) => string) {
   return h`<h3>What was signed</h3>
     <p>${signed.title || signed.agreement}, revision ${signed.revision}${signed.stage ? h`, ${signed.stage}` : ''}${signed.signedOn ? h`, signed ${formatDate(signed.signedOn)}` : ''}: ${amount(signed.totalCents)}${signed.tax ? h`, of which ${signed.tax.label || 'tax'} at ${signed.tax.rate}% is ${amount(signed.tax.amountCents)}` : ''}. ${signed.note}</p>
     ${signed.customer ? h`<p>The buyer signed as ${signed.customer.name}, ${signed.customer.billing_email}. This bill goes to the customer record above.</p>` : ''}
-    ${others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting:</p>${table(['Why', 'Reference', 'Status', 'Total$'], others.map(row => [row.why, h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, amount(row.total_cents)]))}` : ''}`
+    ${others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting:</p>${table(['Why', 'Reference', 'Status', 'Total$'], others.map(row => [row.why, h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, money(row.total_cents, row.currency)]))}` : ''}`
 }
 
 export function invoiceProposalBody(p: Row) {
