@@ -68,7 +68,7 @@ export async function prepareInvoiceRefund(env: Bindings, actor: Actor, input: I
   const authorityGuards = await assuranceProposalGuards(env, correction ? parseJson<Row>(correction.proposal.evidence_json,{}).assurance ?? null : null)
   const source = await current(env,actor,input), reason=input.text('reason',{max:500})
   insist(input.text('basis',{max:100})===source.preview.basis,'invoice_refund_stale',409)
-  const captured=await inspectRefundCharge(env,chargeQuote(source.proof,source.preview.original.totalCents,source.preview.destination==='original'?source.preview.amountCents:0))
+  const captured=await inspectRefundCharge(env,chargeQuote(source.proof,source.preview.original.totalCents,source.preview.destination==='original'?source.preview.amountCents:0),source.preview.currency.toLowerCase())
   await requireRefundable(env,source.preview,captured.charge.amount_refunded)
   const policy=await creditPolicy(env), id=newId(), at=clockInstant(env)
   const quote={...source.preview,proof:source.proof,refundedBeforeCents:captured.charge.amount_refunded,preparedName:actorLabel(actor),policyRevision:policy.revision,customerRevision:source.customer.revision,businessRevision:source.business.revision,entityId:source.invoice.billing_entity_id,routeJson:source.invoice.billing_route_json,...(correction?{correction:{proposal:correction.proposal,mail:correction.plan.impact.mail}}:{})}
@@ -79,7 +79,7 @@ export async function prepareInvoiceRefund(env: Bindings, actor: Actor, input: I
   return view(await stored(env,id))
 }
 function verify(refund: Row, r: Row, q: Row) {
-  insist(refund.object==='refund'&&ref(refund.charge)===q.proof.chargeRef&&ref(refund.payment_intent)===q.proof.paymentIntentRef&&refund.amount===r.amount_cents&&refund.currency==='usd'&&refund.metadata?.nectar_invoice_refund===r.id&&refund.metadata?.nectar_refund_key===r.intent_key,'invoice_refund_receipt_mismatch',409)
+  insist(refund.object==='refund'&&ref(refund.charge)===q.proof.chargeRef&&ref(refund.payment_intent)===q.proof.paymentIntentRef&&refund.amount===r.amount_cents&&refund.currency===q.currency.toLowerCase()&&refund.metadata?.nectar_invoice_refund===r.id&&refund.metadata?.nectar_refund_key===r.intent_key,'invoice_refund_receipt_mismatch',409)
   return providerReference(refund.id)
 }
 async function complete(env: Bindings, actor: Actor, r: Row, stripe?: StripeClient, refund?: Row) {
@@ -92,7 +92,8 @@ async function complete(env: Bindings, actor: Actor, r: Row, stripe?: StripeClie
     if(['failed','canceled'].includes(refund.status))return view(await outcome(env,actor,r,{status:'failed',error_code:'processor_refund_failed'}))
     insist(refund.status==='succeeded'&&Number.isSafeInteger(refund.created),'invoice_refund_unconfirmed',409)
     const transactionRef=providerReference(refund.balance_transaction),transaction=await stripe(`/balance_transactions/${encodeURIComponent(transactionRef)}`)
-    insist(transaction.object==='balance_transaction'&&transaction.id===transactionRef&&transaction.type==='refund'&&transaction.amount===-r.amount_cents&&transaction.currency==='usd'&&ref(transaction.source)===refundRef,'invoice_refund_balance_proof_required',409)
+    // An account that settles in another currency than the invoice takes the converted amount from its balance; the refund itself proved the invoice's own.
+    insist(transaction.object==='balance_transaction'&&transaction.id===transactionRef&&transaction.type==='refund'&&(transaction.currency===q.currency.toLowerCase()?transaction.amount===-r.amount_cents:transaction.amount<0)&&ref(transaction.source)===refundRef,'invoice_refund_balance_proof_required',409)
     at=refund.created*1000
     proof={proof:'succeeded-refund-and-balance-debit',refundRef,amountCents:r.amount_cents,balanceTransactionRef:transactionRef,chargeRef:q.proof.chargeRef,accountRef:q.proof.accountRef}
   }
@@ -101,7 +102,7 @@ async function complete(env: Bindings, actor: Actor, r: Row, stripe?: StripeClie
   const number=await documentNumberAllocation(env,business,customer,'credit-note'),credit=newId()
   insist(number.entityId===q.entityId&&number.routeJson===q.routeJson,'invoice_refund_source_changed',409)
   await commit(env,[refundActorGuard(env,actor),state(env,r),...number.statements,
-    stmt(env,'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,billing_entity_id,billing_route_json,invoice_refund_id) VALUES(?,?,?,?,?,?,?,?,0,?,0,?,?,?)',credit,number.number,r.invoice_id,r.customer_id,r.amount_cents,'Invoice refund',actorLabel(actor),at,r.amount_cents,number.entityId,number.routeJson,r.id),
+    stmt(env,'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,billing_entity_id,billing_route_json,invoice_refund_id,currency) VALUES(?,?,?,?,?,?,?,?,0,?,0,?,?,?,?)',credit,number.number,r.invoice_id,r.customer_id,r.amount_cents,'Invoice refund',actorLabel(actor),at,r.amount_cents,number.entityId,number.routeJson,r.id,q.currency),
     ...await revenueCreditStatements(env,{id:credit,invoice:r.invoice_id,customer:r.customer_id,amountCents:r.amount_cents,subtotalCents:r.amount_cents,issuedAt:at}),
     ...(q.correction?refundCorrectionMailStatements(env,q.correction,credit,r.customer_id,at):[]),
     stmt(env,"UPDATE nc_invoice_refunds SET status='completed',credit_id=?,completed_at=?,proof_json=?,error_code=NULL,revision=? WHERE id=?",credit,at,canonical(proof),newId(),r.id)],{actor:actorLabel(actor),action:'invoice.refund.complete',subject:r.id,detail:{invoice:r.invoice_id,credit,amountCents:r.amount_cents,destination:r.destination,preparedBy:q.preparedName,approvedBy:actorLabel(actor),refundRef:r.refund_ref??null}})
@@ -135,7 +136,7 @@ async function executeInvoiceRefundRequest(env: Bindings, actor: Actor, input: I
   const source=await current(env,actor,Input.of({invoice:r.invoice_id,amount:String(r.amount_cents/100),destination:r.destination}))
   insist(input.text('basis',{max:100})===r.basis_hash&&source.preview.basis===r.basis_hash&&source.customer.revision===q.customerRevision&&source.business.revision===q.businessRevision,'invoice_refund_stale',409)
   insist(!source.preview.needsSecondApprover||actor.id!==r.prepared_by_id,'second_approver_required',409)
-  const live=await inspectRefundCharge(env,chargeQuote(q.proof,q.original.totalCents,r.destination==='original'?r.amount_cents:0))
+  const live=await inspectRefundCharge(env,chargeQuote(q.proof,q.original.totalCents,r.destination==='original'?r.amount_cents:0),q.currency.toLowerCase())
   insist(live.charge.amount_refunded===q.refundedBeforeCents,'invoice_refund_capture_changed',409)
   const actors=()=>guard(env,'invoice_refund_authority_changed',"EXISTS(SELECT 1 FROM nc_members m JOIN oa_operators o ON o.email=m.email WHERE m.id=? AND m.role IN ('owner','finance') AND m.status='active' AND o.status='active' AND (m.role<>'owner' OR o.role='owner'))",r.prepared_by_id)
   const link = proposal ? parseJson<Row>(proposal.evidence_json,{}).assurance ?? null : null

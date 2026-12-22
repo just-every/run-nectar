@@ -3,7 +3,7 @@ import type { Bindings } from '../auth.server'
 import { requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
 import { all, fingerprint, insist, one, parseJson, type Row } from './core'
-import { creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { cents } from './decimal'
 import type { Input } from './input'
 import { modeOf } from './live-payment-links'
@@ -49,7 +49,7 @@ export const cardCapture = (env: Bindings, payment: string, invoice: string) => 
 export async function invoiceRefundQuote(env: Bindings, input: Input) {
   const invoice = await one(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=? AND c.erased_at IS NULL`, input.text('invoice', { max: 100 }))
   insist(invoice, 'invoice_not_found', 404)
-  insist(invoice.status === 'issued' && invoice.balance_cents === 0 && invoice.total_cents > 0 && invoice.currency === 'USD', 'paid_invoice_required', 409)
+  insist(invoice.status === 'issued' && invoice.balance_cents === 0 && invoice.total_cents > 0, 'paid_invoice_required', 409)
   const amountCents = cents(input.text('amount', { max: 20 }))
   const destination = input.text('destination', { max: 10 })
   insist(destination === 'original' || destination === 'balance', 'invalid_refund_destination')
@@ -57,7 +57,7 @@ export async function invoiceRefundQuote(env: Bindings, input: Input) {
   insist(allocations.length === 1 && allocations[0].method === 'card_external' && allocations[0].amount_cents === invoice.total_cents, 'original_card_capture_required', 409)
   const receipt = await cardCapture(env, allocations[0].payment_id, invoice.id)
   const proof = parseJson<Row>(receipt?.proof_json, {})
-  insist(proof.proof === 'succeeded-payment-intent-and-captured-charge' && proof.amountCents === invoice.total_cents && proof.currency === 'usd' && typeof proof.livemode === 'boolean', 'verified_card_capture_required', 409)
+  insist(proof.proof === 'succeeded-payment-intent-and-captured-charge' && proof.amountCents === invoice.total_cents && proof.currency === invoice.currency.toLowerCase() && typeof proof.livemode === 'boolean', 'verified_card_capture_required', 409)
   // The processor already sent this money back. Credit it first, so no request sends or credits it again.
   const outside = (await uncreditedRefunds(env, invoice.id)).filter(row => !row.blocked)
   insist(!outside.length, 'processor_refund_not_credited', 409, { refundsNotCredited: outside.map(row => ({ refund: row.reference, amountCents: row.amountCents })) })
@@ -74,12 +74,12 @@ export async function invoiceRefundQuote(env: Bindings, input: Input) {
   const basis = await fingerprint({ invoice: invoice.id, source: invoice.source_fingerprint, allocations, credits, receipt: receipt!.id, proof, policyRevision: policy.revision, threshold: policy.two_person_above_cents, amountCents, destination })
   return {
     invoice: invoice.id, customer: invoice.customer_id, source: `/app/invoices/${invoice.id}`,
-    basis, mode: modeOf(proof), currency: 'USD', amountCents, destination,
+    basis, mode: modeOf(proof), currency: invoice.currency as string, amountCents, destination,
     original: { totalCents: invoice.total_cents, subtotalCents: invoice.subtotal_cents, taxCents: invoice.tax_cents, payment: allocations[0].payment_id, capture: proof.chargeRef },
     prior: { creditCents: reversedCents, taxCents: reversedTaxCents },
     reversing: { subtotalCents: amountCents - taxCents, taxCents, totalCents: amountCents },
     effects: { owedBeforeCents: 0, owedAfterCents: 0, cashCents: destination === 'original' ? -amountCents : 0, customerBalanceCents: destination === 'balance' ? amountCents : 0, revenueCents: -(amountCents - taxCents) },
-    needsSecondApprover: policy.two_person_above_cents !== null && amountCents > policy.two_person_above_cents,
+    needsSecondApprover: aboveTwoPersonLimit(policy, amountCents, invoice.currency),
     executionAvailable: invoice.tax_cents === 0,
     providerOutcome: 'not-attempted',
     boundary: 'Read-only estimate from issued records. No processor refund, provider tax reversal, customer balance credit, approval or customer message is created.',

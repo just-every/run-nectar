@@ -95,7 +95,7 @@ function blocked(row: Row): keyof typeof REFUND_CREDIT_BLOCKS | null {
   if (row.erased_at) return 'customer_erased'
   if (!row.consistent) return 'processor_refund_source_changed'
   if (!row.invoice_id || !row.payment_id || row.invoice_status !== 'issued') return 'refund_invoice_unknown'
-  if (row.currency !== row.invoice_currency) return 'processor_refund_source_changed'
+  if (row.currency !== row.invoice_currency) return 'currency_refund_not_supported'
   if (row.unresolved) return 'invoice_refund_unresolved'
   if (row.unsupported) return 'invoice_refund_source_not_supported'
   if (row.replaces_failed) return 'refund_replaces_failed'
@@ -155,7 +155,7 @@ const creditHow = (row: Row) => `A person with approval issues the credit at /ap
 export async function uncreditedRefunds(env: Bindings, invoice: string) {
   return (await refundRows(env, { invoice })).filter(row => !row.credit_id).map(row => {
     const block = blocked(row)
-    return { reference: row.refund_ref as string, at: row.at as number, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
+    return { reference: row.refund_ref as string, at: row.at as number, currency: row.currency as string, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
   })
 }
 const brief = (row: Row) => ({ refund: row.refund_ref, amountCents: row.amount })

@@ -9,7 +9,9 @@ import { requireFreshFactor } from './mfa'
 import { requireSubscription } from './subscriptions'
 import { Input } from './input'
 import { planChangeLine,planChangeQuote } from './plan-change-preview'
-import { creditBasis,creditPolicy,authorizeCredit } from './credit-policy'
+import { aboveTwoPersonLimit,creditBasis,creditPolicy,authorizeCredit } from './credit-policy'
+import { assertSameCurrency } from './currency'
+import { repeatedTaxFacts } from './invoice-tax-facts'
 import { issuedInvoice } from './receivables'
 import { documentNumberAllocation } from './invoice-numbering'
 import { REVENUE_POLICY_VERSION } from './revenue-allocation'
@@ -29,13 +31,14 @@ export async function preparePlanChange(env: Bindings, actor: Actor, input: Inpu
   const mode=input.text('mode');insist(['immediate','period_end'].includes(mode),'invalid_change_mode')
   const policy=await lifecyclePolicy(env);insist(policy.prorationPolicy,'proration_policy_required',409)
   const price=await one(env,"SELECT * FROM nc_prices WHERE id=? AND status='active'",input.text('price'));insist(price,'price_not_found',404)
+  assertSameCurrency(sub.currency,price.currency)
   const quantity=price.kind==='seat'?input.integer('quantity',{min:1,max:1000000})!:1,id=newId(),newItem=newId(),b=await requireBusiness(env),date=localDate(clockInstant(env),b.timezone)
   const quote=await planChangeQuote(env,sub,item,price.id,quantity,mode,date,policy.prorationPolicy,newItem),cp=await creditPolicy(env),statements=[
     guard(env,'stale','(SELECT value FROM nc_privacy_generation WHERE id=1)=?',generation),
     guard(env,'stale','EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=?)',sub.id,sub.revision),
     guard(env,'policy_changed','COALESCE((SELECT revision FROM nc_lifecycle_policy WHERE singleton=1),0)=?',policy.revision),
     ...planChangeSourceGuards(env,quote),
-    stmt(env,'INSERT INTO nc_plan_changes(id,subscription_id,customer_id,item_id,new_item_id,new_price_id,new_quantity,effective_date,mode,policy,policy_revision,subscription_revision,source_invoice_id,quote_json,basis,prepared_by,prepared_name,prepared_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,sub.id,sub.customer_id,item.id,newItem,price.id,quantity,quote.effectiveDate,mode,policy.prorationPolicy,policy.revision,sub.revision,quote.sourceInvoice,JSON.stringify(quote),quote.basis,actor.id,actorLabel(actor),now()),
+    stmt(env,'INSERT INTO nc_plan_changes(id,subscription_id,customer_id,item_id,new_item_id,new_price_id,new_quantity,effective_date,mode,policy,policy_revision,subscription_revision,source_invoice_id,quote_json,basis,prepared_by,prepared_name,prepared_at,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,sub.id,sub.customer_id,item.id,newItem,price.id,quantity,quote.effectiveDate,mode,policy.prorationPolicy,policy.revision,sub.revision,quote.sourceInvoice,JSON.stringify(quote),quote.basis,actor.id,actorLabel(actor),now(),sub.currency),
   ]
   if(quote.delta.totalCents<0&&can(actor,'approve')){
     requireMember(actor,'approve')
@@ -43,7 +46,7 @@ export async function preparePlanChange(env: Bindings, actor: Actor, input: Inpu
     statements.push(stmt(env,'INSERT INTO nc_credit_requests(id,invoice_id,amount_cents,reason,prepared_by,prepared_name,prepared_at,basis,policy_revision,balance_cents) VALUES(?,?,?,?,?,?,?,?,?,?)',request,invoice.id,-quote.delta.totalCents,reason,actor.id,actorLabel(actor),now(),await creditBasis(invoice,cp),cp.revision,invoice.balance_cents),stmt(env,'INSERT INTO nc_plan_change_credit_requests(request_id,change_id,invoice_id,customer_id) VALUES(?,?,?,?)',request,id,invoice.id,sub.customer_id))
   }
   await commit(env,statements,{actor:actorLabel(actor),action:'plan-change.prepare',subject:id,detail:{subscription:sub.id,mode,policy:policy.prorationPolicy,effective:quote.effectiveDate,basis:quote.basis,delta:quote.delta}})
-  return {id:sub.id,change:id,quote:canRead(actor,'invoices')?quote:quoteView(quote)}
+  return {id:sub.id,change:id,currency:sub.currency,quote:canRead(actor,'invoices')?quote:quoteView(quote)}
 }
 async function documentInput(env: Bindings, row: Row, date: string) {
   const b=await requireBusiness(env)
@@ -54,13 +57,13 @@ export async function planChangeInvoiceFingerprint(env: Bindings, invoice: Row) 
   insist(row&&row.basis===saved.quoteBasis,'plan_change_source_changed',409)
   return await fingerprint(await documentInput(env,row,saved.date))
 }
-async function debitInvoice(env: Bindings, actor: Actor, row: Row, quote: Row, date: string) {
+async function debitInvoice(env: Bindings, actor: Actor, row: Row, quote: Row, date: string, currency: string) {
   const run=newId(),invoice=newId(),line=await planChangeLine(env,row,quote),inputs=await documentInput(env,row,date),basis=await fingerprint(inputs),at=now()
   const lines=[line,...usageCreditApplicationLines(inputs.usageCredits,quote.delta.totalCents,{start:date,end:addDays(date,1)})]
-  const calculation={version:inputs.version,fingerprint:basis,inputs,tax:{rule:'exact approved issued-source tax difference',historicalTaxDeltaCents:quote.delta.taxCents},consumedEvents:[]}
+  const calculation={version:inputs.version,fingerprint:basis,inputs,tax:{...repeatedTaxFacts(quote.originalTax),rule:'exact approved issued-source tax difference',historicalTaxDeltaCents:quote.delta.taxCents},consumedEvents:[]}
   const statements=[
     stmt(env,"INSERT INTO nc_bill_runs(id,period,cutoff_at,calc_version,status,summary_json,created_by,created_at,kind) VALUES(?,?,?,?,'draft',?,?,?,'manual')",run,date.slice(0,7),at,inputs.version,JSON.stringify({invoices:1,shadow:0,totals:{subtotal:quote.delta.subtotalCents,tax:quote.delta.taxCents,total:quote.delta.totalCents},exceptions:{},planChange:row.id}),actorLabel(actor),at),
-    stmt(env,"INSERT INTO nc_invoices(id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at,approved_fingerprint,approved_by,approved_at) VALUES(?,?,?,?,'manual',?,?,'approved',?,?,?,?,?,?,'{}','[]',?,?,?,?)",invoice,run,row.customer_id,row.subscription_id,date,addDays(date,1),quote.delta.subtotalCents,quote.delta.taxCents,quote.delta.totalCents,inputs.version,basis,JSON.stringify(calculation),at,basis,actorLabel(actor),at),
+    stmt(env,"INSERT INTO nc_invoices(id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at,approved_fingerprint,approved_by,approved_at,currency) VALUES(?,?,?,?,'manual',?,?,'approved',?,?,?,?,?,?,'{}','[]',?,?,?,?,?)",invoice,run,row.customer_id,row.subscription_id,date,addDays(date,1),quote.delta.subtotalCents,quote.delta.taxCents,quote.delta.totalCents,inputs.version,basis,JSON.stringify(calculation),at,basis,actorLabel(actor),at,currency),
     ...lines.map((l,index)=>stmt(env,'INSERT INTO nc_invoice_lines(id,invoice_id,seq,kind,description,quantity,unit_amount,amount_cents,taxable,price_id,meter_id,period_start,period_end,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)',newId(),invoice,index+1,l.kind,l.description,l.quantity,l.unitAmount,l.amountCents,l.taxable?1:0,l.priceId,l.periodStart,l.periodEnd,JSON.stringify(l.evidence))),
   ]
   return {invoice,statements}
@@ -89,7 +92,7 @@ export async function decidePlanChange(env: Bindings, actor: Actor, input: Input
   const statements=[pending,guard(env,'stale','(SELECT value FROM nc_privacy_generation WHERE id=1)=?',generation),guard(env,'stale','EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=?)',sub.id,sub.revision),guard(env,'policy_changed','COALESCE((SELECT revision FROM nc_lifecycle_policy WHERE singleton=1),0)=?',row.policy_revision),...planChangeSourceGuards(env,quote)]
   let debit:string|null=null,credit:string|null=null
   if(quote.delta.totalCents>0&&row.policy==='invoice_now'){
-    const prepared=await debitInvoice(env,actor,row,quote,date);debit=prepared.invoice;statements.push(...prepared.statements)
+    const prepared=await debitInvoice(env,actor,row,quote,date,sub.currency);debit=prepared.invoice;statements.push(...prepared.statements)
   }else if(quote.delta.totalCents>0&&row.policy==='next_invoice'){
     statements.push(stmt(env,'INSERT INTO nc_plan_change_adjustments(id,subscription_id,customer_id,line_json,tax_cents) VALUES(?,?,?,?,?)',row.id,sub.id,sub.customer_id,JSON.stringify(await planChangeLine(env,row,quote)),quote.delta.taxCents))
   }else if(quote.delta.totalCents<0){
@@ -98,7 +101,7 @@ export async function decidePlanChange(env: Bindings, actor: Actor, input: Input
     const auth=await authorizeCredit(env,actor,Input.of({request:binding.request_id}),original,-quote.delta.totalCents,reason,undefined,undefined,row.id)
     const customer=await one(env,'SELECT * FROM nc_customers WHERE id=?',sub.customer_id),allocation=await documentNumberAllocation(env,b,customer!,'credit-note'),at=clockInstant(env)
     credit=newId();const applied=Math.min(-quote.delta.totalCents,Math.max(0,original.balance_cents))
-    statements.push(...auth.guards,...allocation.statements,stmt(env,'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,plan_change_id,billing_entity_id,billing_route_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',credit,allocation.number,original.id,sub.customer_id,-quote.delta.totalCents,reason,actorLabel(actor),at,applied,-quote.delta.subtotalCents,-quote.delta.taxCents,row.id,allocation.entityId,allocation.routeJson),stmt(env,'INSERT INTO nc_revenue_credits(id,credit_id,invoice_id,customer_id,recognition_date,amount_cents,policy_version,basis_json) VALUES(?,?,?,?,?,?,?,?)',credit,credit,original.id,sub.customer_id,`${date.slice(0,7)}-01`,quote.delta.subtotalCents,REVENUE_POLICY_VERSION,JSON.stringify({method:'unused-advance-plan-change',planChange:row.id,sourceInvoice:original.id,originalTaxUnchanged:true,taxDeltaCents:quote.delta.taxCents,servicePeriodDeltas:quote.revenue.map(e=>({period:e.period,deltaCents:e.amountCents}))})),stmt(env,"UPDATE nc_credit_requests SET status='issued',approved_by=?,approved_at=?,credit_id=? WHERE id=?",actorLabel(actor),at,credit,binding.request_id))
+    statements.push(...auth.guards,...allocation.statements,stmt(env,'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,plan_change_id,billing_entity_id,billing_route_json,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',credit,allocation.number,original.id,sub.customer_id,-quote.delta.totalCents,reason,actorLabel(actor),at,applied,-quote.delta.subtotalCents,-quote.delta.taxCents,row.id,allocation.entityId,allocation.routeJson,original.currency),stmt(env,'INSERT INTO nc_revenue_credits(id,credit_id,invoice_id,customer_id,recognition_date,amount_cents,policy_version,basis_json) VALUES(?,?,?,?,?,?,?,?)',credit,credit,original.id,sub.customer_id,`${date.slice(0,7)}-01`,quote.delta.subtotalCents,REVENUE_POLICY_VERSION,JSON.stringify({method:'unused-advance-plan-change',planChange:row.id,sourceInvoice:original.id,originalTaxUnchanged:true,taxDeltaCents:quote.delta.taxCents,servicePeriodDeltas:quote.revenue.map(e=>({period:e.period,deltaCents:e.amountCents}))})),stmt(env,"UPDATE nc_credit_requests SET status='issued',approved_by=?,approved_at=?,credit_id=? WHERE id=?",actorLabel(actor),at,credit,binding.request_id))
   }
   statements.push(stmt(env,'UPDATE nc_items SET effective_to=? WHERE id=?',row.effective_date,row.item_id),stmt(env,"INSERT INTO nc_items(id,subscription_id,price_id,quantity,effective_from,effective_to,origin,created_at) VALUES(?,?,?,?,?,?,'native',?)",row.new_item_id,sub.id,row.new_price_id,row.new_quantity,row.effective_date,item!.effective_to,now()),stmt(env,'UPDATE nc_subscriptions SET revision=?,updated_at=? WHERE id=?',newId(),now(),sub.id),stmt(env,"UPDATE nc_plan_changes SET status='approved',decided_by=?,decided_at=?,invoice_id=?,credit_id=? WHERE id=?",actor.id,now(),debit,credit,row.id))
   // The original advance invoice plus this saved delta covers the changed
@@ -106,7 +109,7 @@ export async function decidePlanChange(env: Bindings, actor: Actor, input: Input
   for(const window of quote.windows)statements.push(...billingComponentClaimStatements(env,sub.id,quote.sourceInvoice,window))
   await commit(env,statements,{actor:actorLabel(actor),action:'plan-change.approve',subject:row.id,detail:{subscription:sub.id,policy:row.policy,effective:row.effective_date,delta:quote.delta,invoice:debit,credit}})
   if(debit){const {finalise}=await import('./billruns');await finalise(env,actor,Input.of({invoice:debit,issue_date:date}))}
-  return {id:sub.id,status:'approved',change:row.id,invoice:debit,credit,delta:quote.delta}
+  return {id:sub.id,status:'approved',change:row.id,invoice:debit,credit,currency:sub.currency,delta:quote.delta}
 }
 // Sales prepare a priced quote, never a credit request or invoice read.
 export async function preparePlanChangeCredit(env:Bindings,actor:Actor,input:Input){
@@ -131,10 +134,10 @@ export async function preparePlanChangeCredit(env:Bindings,actor:Actor,input:Inp
 }
 export async function planChangesFor(env: Bindings, actor: Actor, subscription: string) {
   requireRead(actor,'subscriptions')
-  const full=canRead(actor,'invoices'),rows=await all(env,'SELECT c.*,p.version AS target_version,r.name AS target_name FROM nc_plan_changes c JOIN nc_prices p ON p.id=c.new_price_id JOIN nc_products r ON r.id=p.product_id WHERE c.subscription_id=? ORDER BY c.prepared_at,c.id',subscription)
-  if(!full)return rows.filter(r=>r.prepared_by===actor.id&&(can(actor,'draft')||can(actor,'records'))).map(r=>({id:r.id,subscription_id:r.subscription_id,new_price_id:r.new_price_id,new_quantity:r.new_quantity,...(canRead(actor,'catalog')?{target_name:r.target_name,target_version:r.target_version}:{}),effective_date:r.effective_date,mode:r.mode,policy:r.policy,status:r.status,prepared_by:r.prepared_by,prepared_name:r.prepared_name,prepared_at:r.prepared_at,quote:quoteView(parseJson<Row>(r.quote_json,{}))}))
+  const full=canRead(actor,'invoices'),rows=await all(env,'SELECT c.*,b.currency,p.version AS target_version,r.name AS target_name FROM nc_plan_changes c JOIN nc_customers b ON b.id=c.customer_id JOIN nc_prices p ON p.id=c.new_price_id JOIN nc_products r ON r.id=p.product_id WHERE c.subscription_id=? ORDER BY c.prepared_at,c.id',subscription)
+  if(!full)return rows.filter(r=>r.prepared_by===actor.id&&(can(actor,'draft')||can(actor,'records'))).map(r=>({id:r.id,subscription_id:r.subscription_id,new_price_id:r.new_price_id,new_quantity:r.new_quantity,...(canRead(actor,'catalog')?{target_name:r.target_name,target_version:r.target_version}:{}),effective_date:r.effective_date,mode:r.mode,policy:r.policy,currency:r.currency,status:r.status,prepared_by:r.prepared_by,prepared_name:r.prepared_name,prepared_at:r.prepared_at,quote:quoteView(parseJson<Row>(r.quote_json,{}))}))
   const cp=await creditPolicy(env)
   const result=[]
-  for(const r of rows){const credit=await one(env,'SELECT c.* FROM nc_plan_change_credit_requests b JOIN nc_credit_requests c ON c.id=b.request_id WHERE b.change_id=?',r.id);result.push({...r,quote:parseJson<Row>(r.quote_json,{}),quote_json:undefined,creditRequest:credit?{id:credit.id,preparedBy:credit.prepared_by,requiresOther:cp.two_person_above_cents!==null&&credit.amount_cents>cp.two_person_above_cents}:null})}
+  for(const r of rows){const credit=await one(env,'SELECT c.* FROM nc_plan_change_credit_requests b JOIN nc_credit_requests c ON c.id=b.request_id WHERE b.change_id=?',r.id);result.push({...r,quote:parseJson<Row>(r.quote_json,{}),quote_json:undefined,creditRequest:credit?{id:credit.id,preparedBy:credit.prepared_by,requiresOther:aboveTwoPersonLimit(cp,credit.amount_cents,r.currency)}:null})}
   return result
 }

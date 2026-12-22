@@ -198,21 +198,22 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],
-      description: 'Local USD invoice refund requests only. delivery sent means the processor accepted it at completedAt; it does not show the customer’s bank posted it. mode null is a returned wire or check a person recorded; the person sent that money. A refund made in the processor is listed only once a person prepares or issues its credit; its money already went back. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
+      description: 'Local refund requests of one invoice, in its currency. delivery sent means the processor accepted it at completedAt; it does not show the customer’s bank posted it. mode null is a returned wire or check a person recorded; the person sent that money. A refund made in the processor is listed only once a person prepares or issues its credit; its money already went back. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
       inputSchema: closed({ invoice: uuid }),
-      outputSchema: projection({ currency: { const: 'USD' }, requests: list(closed({
+      outputSchema: projection({ currency: text, requests: list(closed({
         status: { enum: ['pending', 'claimed', 'uncertain', 'completed', 'failed', 'stopped'] },
         mode: { enum: ['test', 'live', null] }, destination: { enum: ['balance', 'original'] }, amountCents: integer,
         delivery: { enum: [...REFUND_DELIVERY] }, completedAt: { type: ['string', 'null'] },
       })) }),
     }, async ({ invoice }, actor) => {
-      const visible = () => one(env, `SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
-        WHERE i.id=? AND i.status='issued' AND i.currency='USD' AND c.status='active' AND c.erased_at IS NULL
+      const visible = () => one(env, `SELECT i.currency FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
+        WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
-      if (!await visible()) return unavailable
+      const issued = await visible()
+      if (!issued) return unavailable
       const requests = (await invoiceRefunds(env, actor, invoice)).map(({ status, mode, destination, amountCents, delivery, completedAt }) =>
         ({ status, mode, destination, amountCents, delivery, completedAt: completedAt ? new Date(completedAt).toISOString() : null }))
-      return await visible() ? { available: true, currency: 'USD', requests } : unavailable
+      return await visible() ? { available: true, currency: issued.currency, requests } : unavailable
     }),
 
     bookRead(env, 'read.collection_detail', {

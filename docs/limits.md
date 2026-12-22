@@ -16,14 +16,21 @@ Nectar is an invoicing engine. These are outside its first release.
 
 ## Billing shapes
 
-- One business. Customers bill in USD, CAD, EUR, GBP, AUD or NZD. A company that
-  uses one currency gets every money report in it. With several, AR, recurring,
-  unbilled, credit-balance and revenue reports are refused, because Nectar never
-  adds two currencies; the others convert with the daily USD rates you record.
-- Goodwill balances, recorded balance returns, write-offs, mid-period plan
-  changes, historical usage corrections and customer hierarchies work in US
-  dollars only.
-- Pantry takes US dollar invoices only: its records hold no currency.
+- One business. Each customer bills in one currency: USD, CAD, EUR, GBP, AUD or
+  NZD. Nectar never adds or converts two currencies in one record, and a parent
+  account and its divisions share one currency.
+- A company that uses one currency gets every money report in it. With several,
+  AR, recurring, unbilled, credit-balance and revenue reports are refused,
+  because Nectar never adds two currencies; the others convert with the daily USD
+  rates you record.
+- Prepaid credit, a card saved during a trial, payment links, partial and
+  scheduled payments, automatic collection and bank transfer instructions work in
+  US dollars only. AUD and NZD have no card collection.
+- Nectar sends a card refund only for an invoice without tax. Refund a taxed one
+  in the processor, then credit it in Nectar.
+- Sending to the books needs a Pantry with the sales ledger. Each set of books
+  keeps one currency; a record in another currency is listed as not sent. The
+  older one-invoice Pantry link takes US dollar invoices only.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
   them in its home currency, so connect a ledger kept in the currency you bill in.
 - A new monthly plan is billed after each period ends, on billing days 1–28.

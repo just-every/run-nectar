@@ -1,4 +1,4 @@
-import { requireUsdCurrency } from './currency'
+import { assertSameCurrency } from './currency'
 import { effectiveReplay } from './usage-correction-records'
 // Immutable signed terms, with separate-human approval for every price ramp.
 import type { Bindings } from '../auth.server'
@@ -63,7 +63,8 @@ async function normalized(env:Bindings,sub:Row,input:Input):Promise<Terms> {
   for(const [index,r] of ramps.entries()) {
     const item=await one(env,'SELECT i.*,p.kind,p.meter_id FROM nc_items i JOIN nc_prices p ON p.id=i.price_id WHERE i.id=? AND i.subscription_id=?',r.item,sub.id)
     const price=await one(env,"SELECT * FROM nc_prices WHERE id=? AND status='active'",r.price)
-    insist(item&&price,'ramp_item_or_price_not_found');insist(price.kind===item.kind&&(price.meter_id??'')===(item.meter_id??''),'ramp_incompatible_price')
+    insist(item&&price,'ramp_item_or_price_not_found');assertSameCurrency(sub.currency,price.currency)
+insist(price.kind===item.kind&&(price.meter_id??'')===(item.meter_id??''),'ramp_incompatible_price')
     insist(r.effective_date>item.effective_from&&(!item.effective_to||r.effective_date<item.effective_to),'invalid_ramp_date')
     insist(Number.isSafeInteger(r.quantity)&&r.quantity>=(price.kind==='seat'&&price.pricing_model!=='simple'?0:1)&&r.quantity<=1_000_000&&(price.kind==='seat'||r.quantity===1),'invalid_quantity')
     insist(!ramps.slice(0,index).some(p=>p.item===r.item&&p.effective_date===r.effective_date),'duplicate_ramp_date')
@@ -86,7 +87,6 @@ export async function prepareContract(env:Bindings,actor:Actor,input:Input) {
   requireAny(actor,['records','draft'])
   insist(actor.kind==='member','person_required',403)
   const sub=await requireSubscription(env,input.text('subscription',{max:100}));insist(sub.revision===input.text('revision',{max:100}),'stale',409)
-  await requireUsdCurrency(env,{subscriptionId:sub.id})
   const clause=input.text('clause',{max:10000}),terms=await normalized(env,sub,input.has('commitments')||input.has('included')||input.has('ramps')?input:formTerms(input)),id=newId()
   await commit(env,[guard(env,'stale','EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=?)',sub.id,sub.revision),stmt(env,"INSERT INTO nc_contracts (id,subscription_id,subscription_revision,clause,terms_json,status,prepared_by_id,prepared_by,created_at) VALUES (?,?,?,?,?,'proposed',?,?,?)",id,sub.id,sub.revision,clause,JSON.stringify(terms),actor.id,actorLabel(actor),now())],{actor:actorLabel(actor),action:'contract.prepare',subject:id,detail:{subscription:sub.id,terms,clause}})
   return {id:sub.id,contract:id}

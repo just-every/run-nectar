@@ -4,7 +4,7 @@ import { can, requireCapability } from '../actor'
 import { usageCorrections } from '../usage-dispositions'
 import { one } from '../core'
 import { NectarError } from '../core'
-import { money } from '../decimal'
+import { money as moneyIn } from '../decimal'
 import { Input } from '../input'
 import { previewUsageCorrection } from '../usage-replay'
 import { check, field, form, h, hidden, page, select, table } from './html'
@@ -26,6 +26,7 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
     }
   }
   const corrections=subscription?await usageCorrections(env,actor,subscription):[]
+  const currency=(await one(env,'SELECT c.currency FROM nc_customers c JOIN nc_subscriptions s ON s.customer_id=c.id WHERE s.id=?',subscription))?.currency??'USD',money=(value:number)=>moneyIn(value,currency)
   const policy=(await one(env,'SELECT disposition,revision FROM nc_usage_policy WHERE singleton=1'))!
   const back=`/app/usage/replay?subscription=${encodeURIComponent(subscription)}&period=${encodeURIComponent(from)}`
   return page('Historical usage replay', actor, h`<p class="crumbs"><a href="/app/subscriptions/${subscription}">Subscription</a> · <a href="/app/usage">Usage</a></p><h1>Historical usage replay</h1>

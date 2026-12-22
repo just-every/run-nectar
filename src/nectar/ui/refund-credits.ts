@@ -4,24 +4,24 @@ import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import type { Row } from '../core'
 import { requireBusiness } from '../business'
+import { aboveTwoPersonLimit } from '../credit-policy'
 import { formatDate, localDate } from '../dates'
 import { plainMoney } from '../decimal'
 import { uncreditedRefunds } from '../refund-credits'
 import type { RevenueReport } from '../revenue-reports'
-import { cents, field, form, h, hidden, table } from './html'
+import { cents, cents as centsIn, field, form, h, hidden, table } from './html'
 
 export async function refundCreditSection(env: Bindings, actor: Actor, i: Row) {
   if (i.status !== 'issued' || !canRead(actor, 'payments')) return ''
   const rows = await uncreditedRefunds(env, i.id)
   if (!rows.length) return ''
   const { timezone } = await requireBusiness(env), back = `/app/invoices/${i.id}`, approver = actor.kind === 'member' && can(actor, 'approve')
-  const limit = i.creditPolicy.two_person_above_cents as number | null
   const requests = (i.refunds as Row[]).filter(row => row.processorRefund && row.status === 'pending')
   return h`<section class="card" aria-labelledby="refund-credits"><h2 id="refund-credits">Refunds not credited yet</h2>
     <p>The processor confirmed this money went back. Revenue and tax stay as issued until each refund has a numbered credit. The credit sends no money, and the invoice stays settled.</p>
     ${rows.map(row => {
       const waiting = requests.filter(request => request.processorRefund.reference === row.reference)
-      const second = limit !== null && row.amountCents > limit
+      const second = aboveTwoPersonLimit(i.creditPolicy, row.amountCents, row.currency), cents = (value: number) => centsIn(value, row.currency)
       const fields = h`${hidden('invoice', i.id)}${hidden('refund', row.reference)}${hidden('amount', plainMoney(row.amountCents))}${field('Reason', 'reason')}`
       return h`<article><h3>${cents(row.amountCents)} on ${formatDate(localDate(row.at, timezone))}</h3><p>Processor reference ${row.reference}.${row.taxCents === null ? '' : h` Its credit reverses ${cents(row.amountCents - row.taxCents)} before tax and ${cents(row.taxCents)} tax.`}</p>
         ${row.blocked ? h`<p>${row.note}</p>` : !approver ? h`<p class="hint">A person with approval issues this credit.</p>` : second
