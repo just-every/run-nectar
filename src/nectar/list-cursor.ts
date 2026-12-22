@@ -37,3 +37,13 @@ export function paged(list: unknown, url: URL, path: string) {
   const next_cursor = more ? btoa(JSON.stringify({ v: 1, path, limit, after: anchor(page[page.length - 1] as Row) } satisfies Cursor)) : null
   return { ...(wrapped ? list as Row : {}), data: page, next_cursor }
 }
+
+/** Loads the full facts of only the rows this request's page returns. The rest
+ * stay bare ids, so a long list pages completely without reading all of it.
+ * Without paging, the first `unpaged` rows return. */
+export async function loadPage(ids: Row[], url: URL, path: string, unpaged: number, load: (page: Row[]) => Promise<Row[]>): Promise<Row[]> {
+  const page = paged(ids, url, path)
+  if (page === ids) return await load(ids.slice(0, unpaged))
+  const loaded = new Map((await load((page as { data: Row[] }).data)).map(row => [row.id, row]))
+  return ids.map(row => loaded.get(row.id) ?? row)
+}

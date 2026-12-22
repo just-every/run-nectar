@@ -113,6 +113,7 @@ import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-a
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decide, propose } from './proposals'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
+import { returnPayment } from './payment-returns'
 import { createSubscription, decideAmendment, decideChange, endSubscription, prepareChange, proposeAmendment } from './subscriptions'
 import { acknowledgeControl, recordControl } from './reconciliation'
 import { decidePrice } from './price-versions'
@@ -414,6 +415,7 @@ export const actions: Record<string, Handler> = {
   'remittance.allocate.preview': previewRemittanceAllocation,
   'remittance.allocate': allocateRemittance,
   'payment.record': recordPayment,
+  'payment.return': returnPayment,
   'payment.allocate': allocate,
   'reminder.prepare': prepareReminder,
   'reminder.approve': approveReminder,

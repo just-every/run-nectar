@@ -40,6 +40,7 @@ export async function planChangesFlow(h,owner,{onState=async()=>{},prepare,decid
   await onState({label:'upgrade-preview',subscription:fixtures[0].subscription})
   const upgraded=await approve({change:first.change,decision:'approved'},finance)
   const debit=await api(`invoices/${upgraded.invoice}`)
+  assert.match(debit.lines.find(l=>l.kind==='plan_change').description,/^Prorated plan change: .+ to .+/,'The proration names the old and new plan')
   assert.equal(debit.status,'issued');assert.equal(debit.total_cents,delta)
   assert.deepEqual((await api(`invoices/${fixtures[0].invoice}`)).lines,fixtures[0].original.lines,'original issued invoice never changes')
   assert.equal((await api('billrun.prepare',{period:'2026-07'})).summary.invoices,0,'the changed current advance stub is covered once')

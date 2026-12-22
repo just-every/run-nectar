@@ -930,11 +930,17 @@ commit the company.
 With `prepare`, an agent proposes:
 
 - **A new offer** and the payment link a buyer opens.
+- **A one-off invoice** for something sold in another tool, with its customer,
+  lines and due date. [One lasting reference](https://github.com/just-every/run-nectar/blob/main/API.md#propose-a-one-off-invoice)
+  per sale prevents a second charge.
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
 - **A price change** for selected subscriptions from an exact date.
 - **A usage correction** to a draft bill run, with its sources.
 - **A collections reminder.**
+
+With the same credential the agent reads [what changed, every subscription and
+each payment's invoice, tax and refunds](https://github.com/just-every/run-nectar/blob/main/API.md#keep-another-tool-in-step).
 
 Nectar computes each proposal's effect on invoices itself. Open **More →
 Proposals** to read it, then **Approve** or **Reject**. A proposal whose

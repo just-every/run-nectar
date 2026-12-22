@@ -55,7 +55,7 @@ export async function planChangeInvoiceFingerprint(env: Bindings, invoice: Row) 
   return await fingerprint(await documentInput(env,row,saved.date))
 }
 async function debitInvoice(env: Bindings, actor: Actor, row: Row, quote: Row, date: string) {
-  const run=newId(),invoice=newId(),line=planChangeLine(row,quote),inputs=await documentInput(env,row,date),basis=await fingerprint(inputs),at=now()
+  const run=newId(),invoice=newId(),line=await planChangeLine(env,row,quote),inputs=await documentInput(env,row,date),basis=await fingerprint(inputs),at=now()
   const lines=[line,...usageCreditApplicationLines(inputs.usageCredits,quote.delta.totalCents,{start:date,end:addDays(date,1)})]
   const calculation={version:inputs.version,fingerprint:basis,inputs,tax:{rule:'exact approved issued-source tax difference',historicalTaxDeltaCents:quote.delta.taxCents},consumedEvents:[]}
   const statements=[
@@ -91,7 +91,7 @@ export async function decidePlanChange(env: Bindings, actor: Actor, input: Input
   if(quote.delta.totalCents>0&&row.policy==='invoice_now'){
     const prepared=await debitInvoice(env,actor,row,quote,date);debit=prepared.invoice;statements.push(...prepared.statements)
   }else if(quote.delta.totalCents>0&&row.policy==='next_invoice'){
-    statements.push(stmt(env,'INSERT INTO nc_plan_change_adjustments(id,subscription_id,customer_id,line_json,tax_cents) VALUES(?,?,?,?,?)',row.id,sub.id,sub.customer_id,JSON.stringify(planChangeLine(row,quote)),quote.delta.taxCents))
+    statements.push(stmt(env,'INSERT INTO nc_plan_change_adjustments(id,subscription_id,customer_id,line_json,tax_cents) VALUES(?,?,?,?,?)',row.id,sub.id,sub.customer_id,JSON.stringify(await planChangeLine(env,row,quote)),quote.delta.taxCents))
   }else if(quote.delta.totalCents<0){
     const original=await issuedInvoice(env,quote.sourceInvoice),binding=await one(env,'SELECT request_id FROM nc_plan_change_credit_requests WHERE change_id=?',row.id)
     insist(binding,'credit_request_not_found',409)

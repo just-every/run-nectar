@@ -114,7 +114,7 @@ detail again and review it before retrying approval.
 
 ## Reads (GET)
 
-`me`, `business`, `customers`, `customers/ID`, `catalog`, `subscriptions/ID`,
+`me`, `business`, `customers`, `customers/ID`, `catalog`, `subscriptions`, `subscriptions/ID`, `changes`,
 `usage/batches`, `usage/inspect?period=YYYY-MM`, `runs`, `runs/ID`,
 `invoices/ID`, `customers/ID/balance`, `ageing`, `promotions`, `write-offs`, `ledger-postings`, `period-closes`, `payments`, `notices`, `tasks`, `proposals`,
 `proposals/ID`, `entitlements/CUSTOMER` (all features held today) and
@@ -126,6 +126,44 @@ collections, sales, support or custom-role member gets 403 `forbidden` on
 records their role does not read.
 
 Customer detail, child accounts and customer exports project invoice facts only with `read.invoices`. Customer-context payment references and `GET /api/nectar/customers/{id}/balance` require both `read.invoices` and `read.payments`; `read.customers` continues to open the customer record. Financial notes, metadata search and retained anonymized invoice facts follow the same gates.
+
+### Keep another tool in step
+
+`GET /api/nectar/changes` returns what changed, oldest first, in one read for
+all customers. Save `next_since` from the answer and send it as `since` next
+time; an empty `data` means nothing new. `since` also takes a date
+(`YYYY-MM-DD`, business time zone) or an ISO 8601 instant. Without it the read
+covers the last 30 days. With `limit`, follow `next_cursor` and keep `since`
+the same on each page. One read covers up to 5,000 recorded events; if there
+are more, `next_since` stops there, so read again until `data` is empty.
+
+| `type` | Facts |
+| --- | --- |
+| `payment_failed` | `invoice`, `invoice_number`, `amount_cents`, `currency`, `reason`. Every failed attempt is its own row. |
+| `payment_recovered` | A payment applied to an invoice after an attempt on it failed, by any method: `invoice`, `payment`, `method`, `amount_cents`. |
+| `seat_change`, `plan_change` | `from` and `to` (`plan`, `price`, `quantity`) and `effective_date`. An added price has no `from`. |
+| `cancellation`, `renewal_cancelled`, `term_ended`, `renewal` | `effective_date`; a renewal adds `term_end`. |
+| `subscription_created`, `reactivation`, `pause`, `resume` | `effective_date`; a pause adds `until`. |
+
+Each row has `seq`, `at`, `customer`, `customer_external_id`, `subscription`
+and `subscription_external_id`. A change appears when it is approved, which
+can be before its `effective_date`. Payment rows need `read.invoices` and
+`read.payments`; without them `not_included` names what was left out. Failures
+that only the processor reported, outside a collection Nectar attempted, stay
+on `processor-events`.
+
+`GET /api/nectar/subscriptions` lists every subscription with its `id`,
+`external_id`, `customer`, `customer_external_id`, `status`, `start_date`,
+`end_date`, `cancels_on`, `term`, current `items` and `revision`.
+
+`GET /api/nectar/payments` lists every received payment, wires and checks
+included: `id`, `method`, `reference`, `received_on`, `amount_cents`,
+`before_tax_cents`, `tax_cents`, `unallocated_cents`, `refunded_cents`,
+`allocations` (each `invoice`, `invoice_number` and its share before tax and
+tax) and `refunds` (`kind`, `reference`, `date`, `amount_cents`). Tax follows
+the invoice's own ratio and is zero for money not applied to an invoice yet.
+Add `customer=ID` for one customer. Without `limit` it returns the newest 200;
+page with `limit` and `next_cursor` to read all of them.
 
 ## Actions (POST, JSON body)
 
@@ -142,8 +180,8 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `certificate.policy` | owner | `enabled` (boolean); unattended certificate mail is off until the owner enables it |
 | `certificate.remind` | owner, finance (a person) | no fields; run the daily expiry check now |
 | `product.create`, `meter.create`, `price.create`, `price.retire`, `feature.grant` | owner, finance | price: `product`, `kind` (`flat`, `seat`, `unit`), `unit_amount` (decimal text), `meter` for `unit`, `taxable`, `nickname` |
-| `charge.add` | owner, finance | `customer`, optional `subscription`, `effective_date`; either `price` and optional decimal `quantity`, or custom `amount`, `description`, `taxable` |
-| `invoice.manual` | owner, finance | `customer`, `charges[]` (1–20 unbilled charge ids), `service_date`; returns a standalone draft for normal approval and issue |
+| `charge.add` | owner, finance | `customer`, optional `subscription`, `effective_date`; either `price` and optional decimal `quantity`, or custom `amount`, `description`, `taxable`; optional lasting `reference`, unique across charges and one-off invoice proposals. Repeating the same charge under it returns that charge with `replayed: true`; other terms answer `409 reference_in_use` |
+| `invoice.manual` | owner, finance | `customer`, `charges[]` (1–20 unbilled charge ids), `service_date`, optional `due_date` (otherwise the payment terms set it); returns a standalone draft for normal approval and issue |
 | `subscription.addon` | a person with approval | `subscription`, `price`, seat `quantity`, `effective_date`; attaches an immutable catalogue price with recurring proration |
 | `orbit.mapping.save` | owner | `product_code`, `won_stage`, `price` |
 | `orbit.deal.receive` | `orbit` or `orbit_status` credential | `deal_id`, `stage`, `product_code`, `customer_external_id`, `quantity`, `term_months`, `start_date` |
@@ -186,6 +224,7 @@ Customer detail, child accounts and customer exports project invoice facts only 
 | `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes |
 | `balance.apply` | a person with approval | `invoice`; applies goodwill then oldest cash |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
+| `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire or check applied to an issued USD invoice. Above the owner's credit limit it waits, and another person sends `refund` with its ID |
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount` |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
@@ -225,6 +264,39 @@ proposal (`proposal_stale`).
 `POST /api/nectar/collection.ap.rejection.record` lets a signed-in owner or finance operator record a missing-PO rejection from the invoice page or API. Pass an overdue, unpaid USD `invoice` on a USD customer account, a saved `contact` on that account and the AP message or portal `reference`. A change to the contact or reference makes the new rejection current and invalidates earlier drafts while keeping their citations available. Repeating the current contact and reference returns the same rejection.
 
 `GET /api/nectar/customers/{id}/collection-diagnosis` requires full read and returns current invoice diagnoses, typed source citations and the current billing recipient. A recorded missing-PO rejection returns `missing_po` with an `ap_rejection` citation and the `apRecipient` for that invoice. An expired-card cause requires a definitive invoice-linked native payment refusal and the same card in a binding-valid provider observation, both at most fifteen minutes old, with the observation no older than the refusal. The card must actually be expired and agree with the frozen attempted method. Missing, uncertain, conflicting or stale evidence yields `unknown`. AGENT-003 still tracks automatic contact and verification of resolution.
+
+### Propose a one-off invoice
+
+`proposal.create` with `kind: "amendment"` and `payload.one_off_invoice: true`
+bills something sold once. It writes no customer, charge or invoice. One
+person approves, and that approval adds the customer if it is new, issues the
+numbered invoice and, where Nectar sends invoices, sends it.
+
+| Field | Use |
+| --- | --- |
+| `reference` | Required. Your own lasting ID for this sale, such as a deal ID. It never expires. |
+| `customer` | An existing customer's ID or `external_id`. |
+| `new_customer` | In place of `customer`: `external_id`, `name`, `billing_email`; optional `address`, `language`, `currency` and the tax fields of `customer.create`. |
+| `lines` | 1–20 of `{"description","amount","taxable"}`, or `{"price","quantity"}` from `catalog`. |
+| `due_date` | Required, today or later. |
+| `service_date`, `currency` | Optional. Today and the customer's currency by default. |
+| `revises` | After a rejection, the rejected proposal's ID, to propose again under the same reference. |
+
+Nectar works out the subtotal, tax and total, and refuses totals sent by the
+caller. State `taxable` for each amount; ask the company if it has not decided.
+
+```sh
+curl -X POST "$ORIGIN/api/nectar/proposal.create" \
+  -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
+  -d '{"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"DEAL-77","new_customer":{"external_id":"crm-77","name":"Birch","billing_email":"ap@example.test"},"lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-12-31"}}'
+```
+
+Repeating the same request returns the same proposal with `replayed: true`,
+before or after the decision. The same reference with other terms answers
+`409 reference_in_use`. Erasing the customer also erases the reference, so
+stop repeating a sale once its customer is erased. Read `proposals/ID` for `invoiceState`: the invoice's
+number, status, due date and balance. An issued invoice is not a paid one; see
+[`payments`](#keep-another-tool-in-step).
 
 ### Prepare an offer and its payment link
 
@@ -364,6 +436,19 @@ After the owner enables certificate mail, the daily 14:00 UTC cron checks dates 
 
 The owner sets the credit threshold on an issued invoice. A direct `credit.issue` above it refuses even for the owner. `credit.prepare` saves the amount, reason, preparer, balance and policy revision; `credit.approve` requires another person above the threshold, rechecks the exact balance and policy, and atomically issues one numbered credit and closes the request. A duplicate, changed balance or changed policy refuses; prepare a new request. Credits at or below the threshold still need one authorized person. Refunds and write-offs remain outside the completed governance slices; price and policy approval doors are described below.
 
+## Returned wires and checks (`PAY-004`)
+
+`payment.return` records money the business already sent back after a wire,
+check or other payment was applied to an invoice. Nectar sends nothing. The
+invoice stays settled; a numbered credit reverses the amount and its share of
+the tax, and the cash refunds report shows the return on `returned_on` with
+the bank `reference`. Repeating a reference for the same payment returns the
+first record. A payment that a processor collected is refunded there.
+
+When a check bounced and the customer still owes, record the return, then bill
+again with a new one-off invoice under a new reference. A recorded return is
+permanent, like the credit it issues.
+
 ## One-time and standalone billing (`CAT-006`)
 
 Add a charge on a customer record, choosing an immutable catalogue price or entering a custom total. Charges linked to a subscription join its next draft; other charges wait for a standalone invoice. Select pending charges and call `invoice.manual` to bill immediately, including a charge linked to a subscription. The standalone invoice has no subscription and uses the normal `invoice.approve` and `invoice.finalise` doors, numbering, declared tax, certificate checks, credits, payment allocation and exports. Custom amounts are approved with the exact invoice inputs before issue. For a standalone invoice, its issue date may start on the service date.
@@ -406,7 +491,7 @@ Billed MRR sums issued monthly flat, seat, current-period usage and recurring di
 - **OpenAPI.** `GET /api/nectar/openapi` returns the OpenAPI 3.1 document for every read door and action to any signed-in member or credential. Each action's body fields are generated from its handler (`node scripts/api-fields.mjs` rewrites `src/nectar/api-fields.ts`; `--check` fails when it is stale).
 - **Idempotency keys.** Send `Idempotency-Key: <1–255 printable characters>` with any JSON write. The key belongs to the calling member or credential. Repeating the identical request (same action, version, content type and body) within 24 hours returns the first successful result with `Idempotent-Replayed: true` and runs nothing. A different request under the key answers `409 idempotency_key_reused`; a repeat while the first is still running answers `409 idempotency_in_progress`. A failed write releases its key. Stored results are discarded after 24 hours, are never carried by archives or restores, and a GOV-005 erasure redacts the erased customer's personal values from them.
 - **Dated versions.** `2026-10-01` is the original shape; `2026-10-20` (latest) names list continuations `next_cursor` (was `nextCursor`). `credential.issue` takes optional `api_version` (default the latest); credentials issued before versions existed are pinned to `2026-10-01`; the owner repins one with `credential.version` (`key`, `api_version`), audited. `Nectar-Version: <date>` answers one call under that version; members' sessions use the header or the latest. An unknown version answers `400 unknown_api_version`. Every answer carries a `Nectar-Version` response header.
-- **List cursors.** Every list door (`customers`, `payments`, `runs`, `proposals`, `audit`, `members`, `roles`, `credentials`, `usage/batches`, `notices`, `tasks`, `policies`, `imports`, `shadow`, `erasures`, `note-members`, `notes/KIND/ID`, `objects/KIND`) accepts `limit` (1–100, default 100) and `cursor`, returning `{data, next_cursor}`; without either it returns the whole list. The cursor continues after the last returned row in the list's current order and binds the path and page size; rows placed before it appear only in a fresh listing, and a cursor whose row has left the list answers `409 cursor_stale`. Other doors refuse paging with `400 not_a_list`.
+- **List cursors.** Every list door (`customers`, `subscriptions`, `changes`, `payments`, `runs`, `proposals`, `audit`, `members`, `roles`, `credentials`, `usage/batches`, `notices`, `tasks`, `policies`, `imports`, `shadow`, `erasures`, `note-members`, `notes/KIND/ID`, `objects/KIND`) accepts `limit` (1–100, default 100) and `cursor`, returning `{data, next_cursor}`; without either it returns the whole list, except `payments`, which returns the newest 200. The cursor continues after the last returned row in the list's current order and binds the path and page size; rows placed before it appear only in a fresh listing, and a cursor whose row has left the list answers `409 cursor_stale`. Other doors refuse paging with `400 not_a_list`.
 
 ## Customer notes (`CUS-002`)
 
