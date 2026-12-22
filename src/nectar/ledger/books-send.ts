@@ -3,9 +3,9 @@
 import type { Bindings } from '../../auth.server'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
-import { insist } from '../core'
+import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
-import { lastMove, paymentsIn, paymentsNotSent, requireUnmoved } from './books-sent'
+import { lastMove, paymentsIn, paymentsNotSent, paymentsRefused, requireUnmoved } from './books-sent'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
 import { salesEntries } from './sales-entries'
 import { entryMoney, namedEntries, type SalesEntry, type SalesKind } from './sales-shape'
@@ -100,22 +100,26 @@ export function kindCounts(entries: SalesEntry[]) {
 }
 
 /** `authorize` runs before each group of entries leaves, and records it in the history. */
-export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', plan: SendPlan, authorize: (detail: { at: number; entries: number; payments: string[] }) => Promise<void>) {
+export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', plan: SendPlan, authorize: (detail: { at: number; entries: number; send: string; payments: string[] }) => Promise<void>) {
   const client = await salesClient(env)
   const recorded: SalesEntry[] = [], late: { id: string; number: string | null; date: string; recordedOn: string }[] = []
   const attention = [...plan.attention]
   let already = 0, stopped: string | null = null
   for (let start = 0; start < plan.batch.length; start += RECORD_LIMIT) {
-    const group = plan.batch.slice(start, start + RECORD_LIMIT)
+    const group = plan.batch.slice(start, start + RECORD_LIMIT), send = newId()
     let results: EntryResult[]
     try {
       const payments = paymentsIn(group)
-      await authorize({ at: plan.at, entries: group.length, payments })
-      try { await requireUnmoved(env, payments, plan.moveMark) } catch (error) {
-        await paymentsNotSent(env, payments)
+      await authorize({ at: plan.at, entries: group.length, send, payments })
+      try {
+        await requireUnmoved(env, payments, plan.moveMark)
+        results = await client.record(group, startedBy, plan.accounts, plan.recordLateOn)
+      } catch (error) {
+        // A move seen here, or a request Pantry turned away whole, left nothing in the books.
+        // A lost or failed answer may have, so those payments stay marked.
+        if (error instanceof NectarError && (error.code === 'books_payment_moved' || /^pantry_http_4(?!08)\d\d$/.test(error.code))) await paymentsNotSent(env, send, payments)
         throw error
       }
-      results = await client.record(group, startedBy, plan.accounts, plan.recordLateOn)
     } catch (error) {
       // Say what was recorded before the stop. Nothing at all is an ordinary refusal.
       if (!start || !(error instanceof Error && 'code' in error)) throw error
@@ -131,8 +135,8 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
       else attention.push(note(entry, result.status, result.code ?? result.status, result.message ?? 'Pantry gave no reason.',
         result.next ?? (result.status === 'waiting' ? 'Ask the owner to approve it in Pantry.' : 'Read the message, correct the cause and send again.')))
     })
-    // A receipt Pantry refused is not in the books.
-    await paymentsNotSent(env, paymentsIn(group.filter((entry, index) => entry.kind === 'payment' && results[index].status === 'refused')))
+    // Money Pantry refused is not in the books.
+    await paymentsNotSent(env, send, paymentsRefused(group, results))
   }
   const count = (status: string) => attention.filter(row => row.status === status).length
   return {

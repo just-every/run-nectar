@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.39 — 2026-12-22
+
+An agent can read a bank statement and mark the right bills paid, move a payment off the wrong one, turn signed offers into bills and read back what became of them. Seat changes can start on the renewal day. **Imports of real books stay on hold.**
+
+**Three new agent tools, two new grants.** `nectar.statement.match` needs `read.bank_matches`. `nectar.statement.record` and `nectar.payment.move` need `record.payments`, and the person behind the agent needs `receivables`. **No existing grant gains either.** The owner gives them to the agents that should have them. The bank's CSV or OFX export goes in as it is, at most 60 lines are recorded in one call, and each line is recorded once however often it is sent. A bank often repeats a reference every month, so a recorded payment's reference is the bank's words followed by a short line code. Lists of tools and several descriptions changed: clients should list the tools again.
+
+**Which lines always go to a person.** A line where only the amount matches. Words that fit more than one customer or bill. Several named bills that the amount falls short of. A line that names only bills already paid in full. A named bill with a partial or scheduled online payment under way. Money that may already be in: the same amount from the same customer entered against another bill, moved since, or recorded from an export that worded the line differently and dated it within three days. A part payment or overpayment of a named bill is recorded without asking, and so is a part payment from a customer with one open bill. Money paid out is never recorded; a person records a return. A file that states another currency than the one asked for is refused, so it never pays a dollar bill. A file that states none is read in the currency you give, or the company's, so name it for a foreign account.
+
+**Which payments cannot be moved.** A card payment. A payment recorded by a processor, a payment link or a remittance file. One that was partly returned or applied from the customer's credit balance. One that recovered a write-off. One already sent to the company's books, or that may have been. A move to a customer who already has a payment with the same reference. **If you sent to the books with 0.1.38, no payment recorded before your last send can be moved.** Correct wrong bills before you send to the books.
+
+**Bills for what a buyer signed elsewhere.** `bills.propose`, with a `prepare` credential, takes 1 to 20 bills from a tool that holds signed offers. Each is billed once under its reference, has its own approval, and keeps the signed total and currency: if Nectar's own tax gives another total, no bill is made. The one exception is an offer that states no tax and is sent with `tax_on_top`: the approver is told the buyer is asked for more than the signed figure. `GET /api/nectar/billed` gives back what was issued, paid, credited and refunded, with what is still owed; after a move the payment shows on the right bill and the other is owed again. See [bill what was signed](API.md#bill-what-was-signed-in-another-tool).
+
+**Seats from the renewal day.** A subscription that renews by itself takes a plan or seat change, or signed terms, dated on its renewal day or later, and the figures for approval include the renewal's uplift. **A seat or plan change dated after a renewal day (not on it) starts from the catalogue price and loses an earlier uplift.** The preview shows the true amount, so read it before you approve. A proposal that was waiting in the last month before a renewal may show as stale once: prepare it again.
+
+**Desk card refunds in every currency.** `payment.return` records money already sent back for a card payment a person recorded on an ordinary bill, once it is refunded at the card company, and counts it once if the card company reports it too.
+
+**Invoice prefixes.** `LL-` and `LL` now give the same single dash. A company already numbering with a doubled dash keeps it.
+
+**Known money faults, and what to do about each.**
+
+- Confirming an uploaded remittance does not check for the same money typed in or recorded from a statement, and can record it twice. Look at the customer's payments before you confirm.
+- A statement recognises a payment somebody typed only within five days of the bank's date. Type the bank's date, or record that money from the statement only.
+- Typing a payment that a statement already recorded is refused only when the bank's words, the amount and the day are all the same. Look at the customer's payments before you type one.
+- When a bill was already paid by hand or from a statement, a card company's charge for more than is still owed is not recorded; it shows as a failed processor event. Check the card company for a second charge and refund it.
+- A credit note issued before 0.1.38 saved no tax, so that month's tax report is too high by that note's tax. Adjust the filing by hand.
+- A written-off bill reads back to the offer tool as issued with nothing owed and no payment. Check write-offs in Nectar before you tell a buyer it is paid.
+- Customers and prices that contract setup made before 0.1.38 are still in US dollars. In a company that bills in another currency, end their plans, void or credit the wrong invoices, and set them up again under a new customer ID.
+- The books get a write-off and its recovery with VAT or GST inside the amount. File from Nectar's tax report, or post the relief in your books by hand.
+- If the processor fails a refund that is already in the books and you then refund a different amount, the books show both. Reverse the failed one there.
+- A usage correction on an unpaid invoice that already has a manual credit note can give credit for money never paid. Collect the invoice, or check the carried credit, before you correct it.
+- The paid-without-access check treats any payment as paying all the unused service. Compare the amount with what was paid before you grant goodwill.
+- The email for an invoice that held money partly paid names the total, not what is left. The attached PDF shows what is owed.
+
+**Other limits.** One statement is read against one currency's bills. A signed bill takes one tax rate. A bill you reject in Nectar still stops Platter from making its own QuickBooks invoice for it. Erasing any customer deletes every saved call, approval and review of the three statement tools.
+
+**Upgrade and undo.** The only new migration is `0192_payment_moves.sql`. Follow [the upgrade steps](UPGRADING.md#moving-from-0138-to-0139). To undo, restore the signed 0.1.38 on the same stores and keep the migration. It was tried there and back once with a moved payment, a recorded statement and bills from an offer:
+
+- Balances and payments read the same there. The move history is hidden, and `payment.move`, the statement tools, `bills.propose` and `billed` do not exist.
+- **Do not type a bank transfer there that a statement already recorded.** It is accepted, and a send then puts that money in the books a second time.
+- An approved bill from an offer can be paid and sent to the books. **A waiting one cannot be approved there** (`proposal_stale`). Leave it waiting; do not reject it.
+- After moving forward again the data was intact and the same statement recorded nothing new.
+
 ## 0.1.38 — 2026-12-22
 
 A company keeps its books in Pantry with one send and one check, handles write-offs, balances and plan changes in its own currency, and can send a paid customer a copy of their invoice. It can move in from Stripe Billing in its own currency. **Imports of real books stay on hold.**

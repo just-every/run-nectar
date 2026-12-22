@@ -6,6 +6,14 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.38 to 0.1.39
+
+An agent can read a bank statement and mark the right bills paid, move a payment off the wrong one, turn signed offers into bills and read back what became of them. Seat changes can start on the renewal day.
+
+Apply `0192_payment_moves.sql` once, then switch the whole Worker. No other migration is new. List the tools again afterwards. Give an agent `read.bank_matches` or `record.payments` only if it should use those tools. Read the known money faults in [the changelog](CHANGELOG.md) before you record a statement.
+
+To undo, restore the signed v0.1.38 on the same stores and keep the migration. Before you do, settle waiting approvals, above all bills proposed with `bills.propose`: the older version cannot approve them. Do not type a bank transfer there that a statement already recorded. The changelog says what else the older version does with newer records.
+
 ## Moving from 0.1.37 to 0.1.38
 
 A company keeps its books in Pantry with one send and one check, handles write-offs, balances and plan changes in its own currency, and can send a paid customer a copy of their invoice. **Imports of real books stay on hold.**

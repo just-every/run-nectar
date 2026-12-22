@@ -24,11 +24,11 @@ const names = entry => [...(entry.applied ?? []).map(row => row.invoice), entry.
 const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0)
 let edge, stripe
 
-function pantryEdge(credential) {
+export function pantryEdge(credential) {
   const book = new Map(), posts = []
   const state = { currency: 'GBP', booksStart: '2026-11-01', incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
     bankAccounts: [{ id: 'bank', code: '1000', name: 'Bank' }], badDebtAccounts: [{ id: 'bad', code: '6000', name: 'Bad debts' }] }
-  let lose = false, onRecord = null
+  let lose = false, turnAway = false, onRecord = null
   const status = entry => !book.has(entry.id) ? 'missing' : JSON.stringify(book.get(entry.id)) === JSON.stringify(entry) ? 'recorded' : 'changed'
   const record = entry => {
     const refused = (code, message) => ({ id: entry.id, status: 'refused', code, message, next: 'Read the message.' })
@@ -54,7 +54,7 @@ function pantryEdge(credential) {
       money: sum(inPeriod, row => row.kind === 'payment' ? row.amount : row.kind === 'refund' ? -row.amount : 0) }
   }
   return {
-    book, posts, state, loseNext: () => { lose = true }, onRecord: work => { onRecord = work },
+    book, posts, state, loseNext: () => { lose = true }, turnNextAway: () => { turnAway = true }, onRecord: work => { onRecord = work },
     async fetch(request) {
       assert.equal(request.headers.get('authorization'), `Bearer ${credential}`)
       const url = new URL(request.url)
@@ -66,6 +66,7 @@ function pantryEdge(credential) {
       assert.equal(new Set(body.entries.map(entry => entry.id)).size, body.entries.length)
       if (url.pathname === prefix) {
         assert.ok(body.entries.length <= 20)
+        if (turnAway) { turnAway = false; return Response.json({ error: 'The books are paused.' }, { status: 409 }) }
         const results = body.entries.map(record)
         posts.push(body)
         await onRecord?.()

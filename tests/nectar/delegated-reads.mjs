@@ -134,12 +134,15 @@ export async function delegatedReadsFlow(h, owner) {
     await h.restart(undefined, 'dist/server')
   }
   if (process.env.NECTAR_DELEGATION_BASE) await checkBase()
-  // Full read also lends the two books reads. Sending to the books needs a person who may approve.
-  const bookReads = ['nectar.books.check', 'nectar.books.entries'], bookSend = 'nectar.books.send'
-  const check = async (who, permitted, books = permitted === tools ? bookReads : []) => {
+  // Full read also lends the two books reads and statement matching. Sending to the
+  // books needs a person who may approve. Matching reads customers, bills and
+  // payments; recording a line or moving a payment also needs receivables.
+  const match = 'nectar.statement.match', recording = ['nectar.payment.move', 'nectar.statement.record']
+  const fullReads = ['nectar.books.check', 'nectar.books.entries', match], bookSend = 'nectar.books.send'
+  const check = async (who, permitted, others = permitted === tools ? fullReads : []) => {
     const listed = await agent.mcp('tools/list', {}, { token: who.token })
     assert.equal(listed.status, 200)
-    assert.deepEqual(listed.result.tools.map(tool => tool.name), [...permitted, ...books].toSorted())
+    assert.deepEqual(listed.result.tools.map(tool => tool.name), [...permitted, ...others].toSorted())
     for (const tool of tools) {
       const answer = await call(who, tool)
       if (permitted.includes(tool)) {
@@ -156,8 +159,8 @@ export async function delegatedReadsFlow(h, owner) {
   if (process.env.NECTAR_DELEGATION_BASE) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
-  await check(finance, tools, [...bookReads, bookSend])
-  await check(collections, [due, plan, delivery, refunds, emailed])
+  await check(finance, tools, [...fullReads, bookSend, ...recording])
+  await check(collections, [due, plan, delivery, refunds, emailed], [match, ...recording])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -229,17 +232,17 @@ export async function delegatedReadsFlow(h, owner) {
   // Native invoice/customer reads alone do not open the cadence and task doors.
   const records = ['read.customers', 'read.invoices']
   let revision = 4
-  for (const [capabilities, permitted] of [
+  for (const [capabilities, permitted, statements = []] of [
     [records, [emailed]], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
-    [[...records, 'receivables'], [delivery, emailed]], [[...records, 'read.payments'], [plan, refunds, emailed]],
+    [[...records, 'receivables'], [delivery, emailed]], [[...records, 'read.payments'], [plan, refunds, emailed], [match]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed], [match, ...recording]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed], [match]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed], [match, ...recording]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })
-    await check(ledger, permitted)
+    await check(ledger, permitted, statements)
     await h.api(normalized, ledger.cookie, undefined, permitted.includes(retention) ? 200 : 403)
   }
   const families = [...records, 'read.subscriptions', 'read.payments', 'read.reports']

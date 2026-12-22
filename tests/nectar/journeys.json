@@ -741,6 +741,16 @@
     ]
   },
   {
+    "name": "studioTwoMonthsFlow",
+    "harness": "harnessOptions",
+    "steps": [
+      [
+        "studio-two-months",
+        "studioTwoMonthsFlow"
+      ]
+    ]
+  },
+  {
     "name": "taxNexusFlow",
     "steps": [
       [

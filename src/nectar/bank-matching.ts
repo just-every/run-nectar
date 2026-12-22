@@ -152,7 +152,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
         typed.delete(same.id)
         return result('recorded', `Someone already entered ${money(amount)} from ${name.get(customer)} on ${same.date}.`, { payment: same.id })
       }
-      const twin = near[0] ?? books.received.find(row => row.line && !inFile.has(row.line) && from(row) && row.date === line.date)
+      const twin = near[0] ?? books.received.find(row => row.line && !inFile.has(row.line) && from(row) && daysApart(row.date, line.date) <= 3)
       if (!twin) return null
       return result('question', `${money(amount)} from ${name.get(customer)} on ${twin.date} is already in, ${twin.line ? 'from a bank line worded differently or under another account name' : 'entered against another bill or moved since'}. If this is that transfer, leave it; if it is other money, answer with its bill.`,
         { customer: { id: customer, name: name.get(customer)! }, payment: twin.id, candidates: fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []) })
