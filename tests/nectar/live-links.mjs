@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { portabilityPolicy } from '../../scripts/installer/local.mjs'
 import { totp } from './mfa.mjs'
+import { applyPolicy } from './policy-helper.mjs'
 
 const account = 'acct_link_test', webhookSecret = 'whsec_synthetic_live'
 export const liveKeys = { first: 'sk_live_fakeA', rolled: 'sk_live_fakeB', other: 'sk_live_fakeOther' }
@@ -90,9 +91,9 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   const enable = (body, code, who = owner) => h.api('payment_link.live.enable', who, body, code)
   const sweep = async () => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${at}&cron=${encodeURIComponent('* * * * *')}`)).status, 200)
   const link = async id => (await api(`proposals/${id}`)).paymentLink
-  const webhook = async event => {
-    const body = JSON.stringify(event), signature = createHmac('sha256', webhookSecret).update(`${at / 1000}.${body}`).digest('hex')
-    return h.raw('/api/nectar/stripe/payment-events', { form: body, headers: { 'content-type': 'application/json', 'stripe-signature': `t=${at / 1000},v1=${signature}` } })
+  const webhook = async (event, time = at / 1000) => {
+    const body = JSON.stringify(event), signature = createHmac('sha256', webhookSecret).update(`${time}.${body}`).digest('hex')
+    return h.raw('/api/nectar/stripe/payment-events', { form: body, headers: { 'content-type': 'application/json', 'stripe-signature': `t=${time},v1=${signature}` } })
   }
   const propose = (name, amount) => api('proposal.create', { kind: 'amendment', title: name, payload: { payment_link: true, name, kind: 'one_time', amount, description: name, taxable: false } })
   const decide = (proposal, code) => own('proposal.decide', { proposal, decision: 'approved' }, code)
@@ -246,5 +247,42 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   assert.deepEqual(await cents(), [24000, 11100])
   assert.equal((await own(`payments/${first.payment}/receipt`)).mode, 'live')
   assert.equal(stripe.store.charges.size, 3); assert.equal(stripe.writes.filter(([path]) => path === '/refunds').length, 3)
-  console.log('PAY-006 live payment links: owner switch, lost reply, repeated and early webhooks, refund, turn off and changed key passed')
+
+  // Unlucky buyers. Whatever happens around a payment, money that was taken is recorded once.
+  const later = Date.parse('2026-10-28T11:00:00Z')
+  await useKey(liveKeys.first); await own('mfa.verify', { code: totp(factor.secret, later) }); await enable({ account_ref: account, confirm: true })
+  const fair = await own('payment_link.create', { name: 'Fair seat', kind: 'one_time', amount: '80.00', description: 'Fair seat', taxable: false, confirm: true })
+  const signup = id => h.database.prepare('SELECT status,customer_id,invoice_id FROM nc_payment_link_attempts WHERE id=?').bind(id).first()
+  // The first card is declined on Stripe's page. Stripe is answered, so it neither repeats the event nor drops the endpoint.
+  const declined = await start(fair.id, 'declined@example.test'), page1 = stripe.store.sessions.get(sessionOf(declined.body.url))
+  const refusal = { object: 'payment_intent', id: 'pi_declined', livemode: true, currency: 'usd', customer: page1.customer, status: 'requires_payment_method', amount: 8000, amount_received: 0, payment_method: null, latest_charge: 'ch_declined',
+    metadata: page1.intentMetadata, last_payment_error: { code: 'card_declined', decline_code: 'insufficient_funds' } }
+  assert.equal((await webhook(stripe.event('payment_intent.payment_failed', refusal), later / 1000)).status, 200)
+  assert.match(await h.page('/app/payment-links/live', owner), /Unfinished live checkouts: 1/)
+  // Stripe refunds part of a payment before Nectar has recorded it.
+  const refunded = await start(fair.id, 'refunded@example.test'), early = stripe.pay(sessionOf(refunded.body.url), later); early.close()
+  await stripe.fetch(new Request('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { authorization: `Bearer ${liveKeys.first}`, 'idempotency-key': 'dashboard-refund' }, body: new URLSearchParams({ charge: early.charge.id, amount: '1000' }) }))
+  assert.equal((await webhook(stripe.event('charge.refunded', early.charge), later / 1000)).status, 200)
+  assert.equal((await signup(refunded.body.id)).status, 'complete')
+  assert.deepEqual((await h.database.prepare('SELECT type,amount_cents FROM nc_processor_transactions WHERE invoice_id=? ORDER BY type').bind((await signup(refunded.body.id)).invoice_id).all()).results,
+    [{ type: 'charge', amount_cents: 8000 }, { type: 'refund', amount_cents: -1000 }])
+  // A buyer pays, closes the tab and starts again at once: the first payment is recorded and no second page opens.
+  const hasty = await start(fair.id, 'hasty@example.test'), spare = await start(fair.id, 'hasty@example.test'); stripe.pay(sessionOf(hasty.body.url), later).close()
+  const pages = stripe.store.sessions.size
+  assert.equal((await start(fair.id, 'hasty@example.test')).body.error, 'payment_link_existing_customer')
+  assert.equal(stripe.store.sessions.size, pages); assert.equal((await signup(hasty.body.id)).status, 'complete')
+  await sweep(); assert.equal(stripe.store.sessions.get(sessionOf(spare.body.url)).status, 'expired', 'A buyer who paid cannot pay again on a page left open')
+  // The owner changes the tax policy while a buyer is on Stripe's page. The buyer's invoice keeps the terms they accepted.
+  const patient = await start(fair.id, 'patient@example.test')
+  await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '5', tax_note: 'New policy during a checkout' })
+  await own('tax.review', { revision: (await own('business')).revision })
+  stripe.pay(sessionOf(patient.body.url), later).close(); await patient.act('finish')
+  const kept80 = await own(`invoices/${(await signup(patient.body.id)).invoice_id}`)
+  assert.deepEqual([kept80.status, kept80.total_cents, kept80.tax_cents, kept80.balanceCents], ['issued', 8000, 0, 0])
+  // Off: the owner reads what is unfinished and that saved cards stay chargeable.
+  assert.equal((await own('payment_link.live.disable', { confirm: true })).unfinishedCheckouts, 0)
+  const quiet = await h.page('/app/payment-links/live', owner)
+  assert.match(quiet, /Unfinished live checkouts: none/); assert.match(quiet, /also while live links are off/)
+  await useKey('synthetic-nectar-1')
+  console.log('PAY-006 live payment links: owner switch, lost reply, repeated and early webhooks, refund, turn off, changed key, declined card, early refund, second start and tax change passed')
 }

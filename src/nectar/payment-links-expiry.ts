@@ -1,16 +1,17 @@
-// Bounded housekeeping reads the provider. Its one write there closes a live
-// checkout page after live links are turned off. Anonymous data is removed after
+// Bounded housekeeping reads the provider. Its one write there closes a
+// checkout page after live links are turned off, or after its buyer paid on another. Anonymous data is removed after
 // a definitively expired checkout, never by assuming an unknown payment failed.
 // A buyer who pays and never comes back is settled here from the same evidence.
 // Unresolved claims keep capacity and the evidence needed to reconcile.
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { all, commit, guard, NectarError, newId, one, stmt, type Row } from './core'
-import { linkModeSql, modeOf, retireLiveLinks } from './live-payment-links'
+import { currentLinkMode, linkModeSql, modeOf, retireLiveLinks } from './live-payment-links'
 import { linkTerms } from './payment-links'
 import { expiredPaymentLinkPayment } from './payment-links-payment'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { expiredHostedSetup } from './payments/hosted-setup'
+import { ref } from './processor-source'
 
 /** Records a one-time payment without its buyer, by the same checks the buyer's return makes. */
 async function settle(env:Bindings,row:Row) {
@@ -21,11 +22,9 @@ async function settle(env:Bindings,row:Row) {
 }
 const unsettled=`status IN ('open','captured','recording_invoice') AND invoice_id IS NOT NULL AND session_ref IS NOT NULL
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_payment_link_attempts.id)`
-/** Before a payment event is applied: the buyer may have paid and never returned. */
-export async function settlePaymentLinkCustomer(env:Bindings,account:string,customer:string) {
-  for(let tries=0;customer&&tries<3;tries++) {
-    const row=await one(env,`SELECT * FROM nc_payment_link_attempts WHERE customer_ref=? AND ${unsettled}
-      AND EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND l.account_ref=?)`,customer,account)
+async function settleCurrent(env:Bindings,where:string,...values:string[]) {
+  for(let tries=0;tries<3;tries++) {
+    const row=await one(env,`SELECT * FROM nc_payment_link_attempts WHERE ${where} AND ${unsettled}`,...values)
     if(!row)return
     try{return await settle(env,row)}catch(error){
       // The buyer's own return can record the same payment first. Read again.
@@ -34,12 +33,51 @@ export async function settlePaymentLinkCustomer(env:Bindings,account:string,cust
   }
 }
 
-/** Closes the open live pages no switch covers any more, before the slower reads that account for them. */
+/** Before a payment event is applied: the buyer may have paid and never returned. */
+export async function settlePaymentLinkCustomer(env:Bindings,account:string,customer:string) {
+  if(customer)await settleCurrent(env,'customer_ref=? AND EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND l.account_ref=?)',customer,account)
+}
+/** Before a buyer starts again: a payment they already made is recorded first, so their card is not charged twice. */
+export async function settlePaymentLinkBuyer(env:Bindings,link:Row,email:string) {
+  for(const row of await all(env,`SELECT id FROM nc_payment_link_attempts WHERE billing_email=? AND ${unsettled}
+    AND EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND l.account_ref=? AND json_extract(l.terms_json,'$.livemode') IS ?)
+    ORDER BY created_at DESC LIMIT 10`,email,link.account_ref,modeOf(linkTerms(link))==='live'?1:null)) {
+    try{await settleCurrent(env,'id=?',row.id)}catch(error) {
+      // Not paid yet, or expired unpaid on a link that closed. Anything else is unknown, and an unknown payment
+      // never permits another one.
+      if(!(error instanceof NectarError&&['payment_link_payment_pending','payment_link_unavailable','payment_link_owner_unavailable'].includes(error.code)))throw error
+    }
+  }
+}
+/** A card declined on a checkout page takes no money and the page stays open for another card. */
+export async function paymentLinkDecline(env:Bindings,account:string,object:Row) {
+  return !!await one(env,`SELECT 1 FROM nc_payment_link_attempts a JOIN nc_payment_links l ON l.id=a.link_id
+    WHERE a.invoice_id IS NOT NULL AND l.account_ref=? AND (a.id=? OR a.customer_ref=?)`,
+    account,String(object.metadata?.nectar_native_collection_request??''),ref(object.customer))
+}
+
+/** Live checkouts that Stripe may still take money on, or whose money is not recorded yet. */
+export async function unfinishedLiveCheckouts(env:Bindings) {
+  // A page whose address Stripe never returned to the buyer cannot be paid.
+  return (await one<{n:number}>(env,`SELECT COUNT(*) AS n FROM nc_payment_link_attempts a JOIN nc_payment_links l ON l.id=a.link_id
+    WHERE json_extract(l.terms_json,'$.livemode')=1 AND a.status IN ('open','captured','recording_invoice')`))!.n
+}
+
+/** Customers whose real card a live subscription link saved. The switch does not remove those cards. */
+export async function liveSavedCards(env:Bindings) {
+  return (await one<{n:number}>(env,`SELECT COUNT(DISTINCT a.customer_id) AS n FROM nc_payment_link_attributions a
+    JOIN nc_payment_links l ON l.id=a.link_id JOIN nc_customers c ON c.id=a.customer_id AND c.erased_at IS NULL
+    WHERE json_extract(l.terms_json,'$.livemode')=1 AND a.subscription_id IS NOT NULL`))!.n
+}
+
+/** Closes the open live pages no switch covers any more, and the other payment pages of a buyer who has paid, before the slower reads that account for them. */
 async function closePages(env:Bindings,at:number) {
   const open=await all(env,`SELECT a.session_ref,l.* FROM nc_payment_link_attempts a JOIN nc_payment_links l ON l.id=a.link_id WHERE a.status='open' AND a.expires_at>? AND a.session_ref IS NOT NULL
-    AND NOT ${linkModeSql('l')} ORDER BY random() LIMIT 200`,at)
-  for(const account of new Set(open.map(row=>row.account_ref))) {
-    const pages=open.filter(row=>row.account_ref===account)
+    AND (NOT ${linkModeSql('l')} OR a.invoice_id IS NOT NULL AND EXISTS(SELECT 1 FROM nc_payment_link_attempts paid WHERE paid.billing_email=a.billing_email AND paid.id<>a.id AND paid.payment_id IS NOT NULL))
+    ORDER BY random() LIMIT 200`,at)
+  const origin=(row:Row)=>`${row.account_ref} ${modeOf(linkTerms(row))}`
+  for(const key of new Set(open.map(origin))) {
+    const pages=open.filter(row=>origin(row)===key),account=pages[0]!.account_ref
     // An unreadable provider leaves the pages for the next run.
     const client=await paymentLinkStripe(env,account,linkTerms(pages[0]!)).catch(()=>null)
     // Already paid or expired pages refuse this; the read of each attempt decides.
@@ -70,7 +108,10 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
       // A read failure or concurrent financial write leaves the original claim.
     }
   }
-  for(const row of await all(env,`SELECT * FROM nc_payment_link_attempts WHERE ${unsettled} ORDER BY random() LIMIT 10`)) {
+  // The saved key reads one mode only, so checkouts of the other mode never crowd out a payment it can read.
+  const {mode}=await currentLinkMode(env)
+  for(const row of await all(env,`SELECT * FROM nc_payment_link_attempts WHERE ${unsettled}
+    ORDER BY (SELECT json_extract(l.terms_json,'$.livemode') IS ? FROM nc_payment_links l WHERE l.id=link_id) DESC,random() LIMIT 10`,mode==='live'?1:null)) {
     // Still unpaid, or unreadable just now: the next run asks again.
     try{await settle(env,row);settled.push(row.id)}catch{ /* keeps the original claim */ }
   }

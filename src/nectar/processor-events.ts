@@ -10,7 +10,7 @@ import { providerReference, stripeForAccount } from './payments/stripe'
 import { chargeFacts, disputeFacts, failureFacts, payoutFacts, refundFacts } from './processor-facts'
 import { instant, processorBinding, ref } from './processor-source'
 import { reconcileProcessorCash } from './processor-cash'
-import { settlePaymentLinkCustomer } from './payment-links-expiry'
+import { paymentLinkDecline, settlePaymentLinkCustomer } from './payment-links-expiry'
 import { processorCashObservation, unmatchedProcessorCash } from './processor-cash-queue'
 import { readProcessorCashReturns, observeCashReturnEvent } from './processor-cash-return'
 
@@ -35,7 +35,8 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
  try {
   let result:{statements:D1PreparedStatement[];customer:string|null;invoice:string|null}
   if(['payment_intent.succeeded','charge.succeeded','charge.refunded'].includes(event.type))await settlePaymentLinkCustomer(env,account,ref(object.customer))
-  if(event.type==='payment_intent.payment_failed')result=await failureFacts(env,stripe,account,event)
+  if(['payment_intent.payment_failed','charge.failed'].includes(event.type)&&await paymentLinkDecline(env,account,object))result={statements:[],customer:null,invoice:null}
+  else if(event.type==='payment_intent.payment_failed')result=await failureFacts(env,stripe,account,event)
   else if(event.type.startsWith('payment_intent.')) {
    const intent=await stripe(`/payment_intents/${encodeURIComponent(objectRef)}`)
    insist(intent.object==='payment_intent'&&intent.id===objectRef&&intent.livemode===event.livemode,'processor_intent_mismatch',409)

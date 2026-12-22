@@ -10,7 +10,7 @@ import { addDays } from './dates'
 import { plainMoney } from './decimal'
 import { CHARGE_RATING_VERSION } from './charge-lines'
 import { manualCalculation } from './manual-invoices'
-import { frozenPaymentLinkTerms, linkTermsGuards, paymentLinkCaptureGuard } from './payment-links'
+import { acceptedBusiness, frozenPaymentLinkTerms, paymentLinkCaptureGuard } from './payment-links'
 import { attemptGuard, paymentLinkAttemptView } from './payment-links-state'
 import { allocationFactStatements, paymentFactStatement } from './receivables'
 
@@ -58,10 +58,10 @@ export async function preparePaymentLinkInvoice(env:Bindings,link:Row,initial:Ro
   if(existing)return row
   const charges=await one(env,'SELECT id FROM nc_charges WHERE customer_id=?',row.customer_id)
   insist(charges,'payment_link_source_missing',409)
-  const business=await requireBusiness(env),calculation=await manualCalculation(env,business,row.customer_id,[charges.id],proof.receivedOn)
+  const business=acceptedBusiness(await requireBusiness(env),terms),calculation=await manualCalculation(env,business,row.customer_id,[charges.id],proof.receivedOn)
   insist(calculation.rating.totalCents===terms.totalCents&&!calculation.rating.exceptions.length,'payment_link_terms_changed',409)
   const run=newId(),invoice=row.invoice_id,{rating,fingerprint}=calculation
-  await commit(env,[attemptGuard(env,row),paymentLinkCaptureGuard(env,link,row),...linkTermsGuards(env,terms),
+  await commit(env,[attemptGuard(env,row),paymentLinkCaptureGuard(env,link,row),
     guard(env,'payment_link_state_changed','NOT EXISTS(SELECT 1 FROM nc_invoices WHERE id=?)',invoice),
     guard(env,'charges_already_billed_or_missing','EXISTS(SELECT 1 FROM nc_charges WHERE id=? AND customer_id=? AND invoice_id IS NULL)',charges.id,row.customer_id),
     stmt(env,"INSERT INTO nc_bill_runs(id,period,cutoff_at,calc_version,status,summary_json,created_by,created_at,kind) VALUES(?,?,?,?,'draft',?,?,?,'manual')",run,proof.receivedOn.slice(0,7),at,CHARGE_RATING_VERSION,canonical({invoices:1,manual:true,paymentLink:link.id}),by,at),

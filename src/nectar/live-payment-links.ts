@@ -113,9 +113,7 @@ export async function disableLivePaymentLinks(env: Bindings, actor: Actor, input
   insist(await turnOff(env, actorLabel(actor), 'owner', [
     guard(env, 'owner_required', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role='owner')", actor.id)]), 'payment_link_live_already_off', 409)
   // No new payment starts from here on. Checkout pages already open at Stripe are closed next.
-  const { expirePaymentLinkAttempts } = await import('./payment-links-expiry')
+  const { expirePaymentLinkAttempts, unfinishedLiveCheckouts } = await import('./payment-links-expiry')
   await expirePaymentLinkAttempts(env)
-  const open = (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM nc_payment_link_attempts a JOIN nc_payment_links l ON l.id=a.link_id
-    WHERE json_extract(l.terms_json,'$.livemode')=1 AND a.status IN ('creating_checkout','open','captured','recording_invoice')`))!.n
-  return { on: false, unfinishedCheckouts: open }
+  return { on: false, unfinishedCheckouts: await unfinishedLiveCheckouts(env) }
 }

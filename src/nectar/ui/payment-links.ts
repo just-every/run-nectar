@@ -6,6 +6,7 @@ import { NectarError } from '../core'
 import { currentLinkMode, LIVE_LINKS_PATH, liveLinksAccount } from '../live-payment-links'
 import { NativeStripeError } from '../payments/stripe'
 import { paymentLinkPrices, readPaymentLinks } from '../payment-links'
+import { liveSavedCards, unfinishedLiveCheckouts } from '../payment-links-expiry'
 
 export async function paymentLinksScreen(env: Bindings, actor: Actor): Promise<Html> {
   requireMember(actor,'approve')
@@ -35,20 +36,25 @@ export async function paymentLinksScreen(env: Bindings, actor: Actor): Promise<H
 /** The owner's own page for real money. It reads the account from Stripe each time. */
 export async function livePaymentLinksScreen(env: Bindings, actor: Actor): Promise<Html> {
   requireOwner(actor)
-  const { on } = await currentLinkMode(env)
+  const [{ on }, open, cards] = await Promise.all([currentLinkMode(env), unfinishedLiveCheckouts(env), liveSavedCards(env)])
+  const unfinished = open ? h`<p><strong>Unfinished live checkouts: ${open}.</strong> A buyer may still pay on these, or their payment is not recorded yet. ${on ? 'Turning off closes them.' : 'Nectar checks them each minute while the Stripe key that made them is saved.'} Keep that key until this page shows none.</p>` : h`<p>Unfinished live checkouts: none.</p>`
+  const saved = h`<p><strong>This switch covers payment links only.</strong> A card saved through a live subscription link stays saved at Stripe, and turning live links off does not remove it. A collection, first trial payment or automatic top-up that is confirmed for that customer charges the real card, also while live links are off. Customers with a real card saved this way: ${cards}.</p>`
   const heading = h`<p class="crumbs"><a href="/app/payment-links">Payment links</a></p><header><h1>Live payment links</h1></header>`
   if (on) return h`${heading}<section class="card"><h2>On</h2>
     <p><strong>Real cards are charged.</strong> The money goes to Stripe account ${on.account_ref}.</p>
     <p>A changed Stripe key, or a change to the owner who turned this on, turns it off. Before you replace the key, turn live links off here: Nectar then closes the checkout pages that are still open.</p>
     <p>Turning off stops new payments at once and closes every live link. Payments already taken stay in your records and can be refunded.</p>
+    ${saved}${unfinished}
     ${form('payment_link.live.disable', LIVE_LINKS_PATH, hidden('confirm', 'true'), 'Turn live links off', { secondary: true })}</section>`
   let found: Awaited<ReturnType<typeof liveLinksAccount>>
   try { found = await liveLinksAccount(env) } catch (error) {
     if (!(error instanceof NectarError) && !(error instanceof NativeStripeError)) throw error
-    return h`${heading}<section class="card"><h2>Off</h2><p>Payment links take no real money.</p>
+    return h`${heading}<section class="card"><h2>Off</h2><p>Payment links start no new real payment.</p>
+      ${saved}${unfinished}
       <p>Not ready: ${error instanceof NectarError ? describeError(error.code) : 'Stripe did not answer. Reload to try again.'}</p></section>`
   }
-  return h`${heading}<section class="card"><h2>Off</h2><p>Payment links take no real money until you turn this on.</p>
+  return h`${heading}<section class="card"><h2>Off</h2><p>Payment links start no new real payment until you turn this on.</p>
+    ${saved}${unfinished}
     <p><strong>After you turn this on, real cards will be charged.</strong> The money goes to this Stripe account:</p>
     <dl><dt>Account</dt><dd>${found.name ?? 'No name set in Stripe'}</dd><dt>Account ID</dt><dd>${found.account}</dd><dt>Charges</dt><dd>${found.chargesEnabled ? 'Allowed by Stripe' : 'Not allowed by Stripe yet'}</dd><dt>Payouts to your bank</dt><dd>${found.payoutsEnabled ? 'Allowed by Stripe' : 'Not allowed by Stripe yet'}</dd></dl>
     <p>Links made in test mode stay in test mode. Each live link still needs your approval of its exact terms.</p>

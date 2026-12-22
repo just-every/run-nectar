@@ -4,25 +4,36 @@ import { mkdir } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 import { harness } from './harness.mjs'
 import { applyPolicy } from './policy-helper.mjs'
-import { harnessOptions, paymentLinksFlow } from './payment-links.mjs'
+import { harnessOptions, paymentLinksEdge, paymentLinksFlow } from './payment-links.mjs'
+import { liveKeys, liveStripe } from './live-links.mjs'
+import { totp } from './mfa.mjs'
 
 const directory=process.env.NECTAR_EVIDENCE_DIR??'.evidence/payment-links'
 await mkdir(directory,{recursive:true})
-const h=await harness({...harnessOptions(),assets:true})
+let h=await harness({...harnessOptions(),assets:true})
 let browser
-const captures=[]
-try {
+const install=async()=>{
   await h.raw('/auth/bootstrap',{body:{token:h.vars.SETUP_TOKEN,displayName:'Nectar Owner'}})
   const owner=await h.signIn(h.vars.OWNER_EMAIL)
   await h.raw('/setup',{cookie:owner,form:new URLSearchParams({confirm:'yes'})})
   await h.api('business.configure',owner,{legal_name:'Cedar Software Inc',timezone:'America/Los_Angeles',invoice_prefix:'CD',payment_terms_days:30})
   await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'no_tax',tax_note:'Synthetic browser journey'})
   await h.api('tax.review',owner,{revision:(await h.api('business',owner)).revision})
-  browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
+  return owner
+}
+const cookiesOf=session=>session.split(';').map(value=>{const [name,...rest]=value.trim().split('=');return {name,value:rest.join('='),url:h.origin}})
+const captures=[]
+try {
+  const owner=await install()
+  // Page routes do not see redirects. The closed proxy port keeps the browser on this machine.
+  browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic','--proxy-server=http://127.0.0.1:9']})
   const operatorContext=await browser.newContext(),customerContext=await browser.newContext()
-  await operatorContext.addCookies(owner.split(';').map(value=>{const [name,...rest]=value.trim().split('=');return {name,value:rest.join('='),url:h.origin}}))
+  await operatorContext.addCookies(cookiesOf(owner))
   const operator=await operatorContext.newPage(),customer=await customerContext.newPage()
-  await customer.route('https://checkout.stripe.com/**',route=>route.abort())
+  const reachStripe=async(page,location)=>{
+    if(new URL(location,h.origin).hostname!=='checkout.stripe.com')return
+    for(let wait=0;!page.url().startsWith('chrome-error:');wait++){assert.ok(wait<100,'The browser follows the form to Stripe');await page.waitForTimeout(50)}
+  }
   const capture=async(page,name)=>{
     for(const width of [1440,390]) {
       await page.setViewportSize({width,height:844})
@@ -45,7 +56,7 @@ try {
       await capture(customer,'cancellation-complete')
     },
     approvePolicy:async({finance,pending})=>{
-      const financeContext=await browser.newContext();await financeContext.addCookies(finance.split(';').map(value=>{const [name,...rest]=value.trim().split('=');return {name,value:rest.join('='),url:h.origin}}))
+      const financeContext=await browser.newContext();await financeContext.addCookies(cookiesOf(finance))
       const financePage=await financeContext.newPage();await financePage.goto(h.origin+'/app/payment-links');await capture(financePage,'independent-policy-approval')
       const form=financePage.locator('form[action="/app/do/payment_link.approve"]').filter({has:financePage.locator(`input[name=link][value="${pending.id}"]`)})
       await form.locator('[name=confirm]').check();await Promise.all([financePage.waitForNavigation(),form.getByRole('button').click()]);assert.equal(new URL(financePage.url()).searchParams.has('error'),false)
@@ -97,6 +108,7 @@ try {
       const response=customer.waitForResponse(value=>value.url().endsWith(`/pay-links/${id}/start`)&&value.request().method()==='POST')
       await form.getByRole('button').click();const posted=await response;assert.equal(posted.status(),303)
       const cookies=await customerContext.cookies(),headers=await posted.allHeaders()
+      await reachStripe(customer,headers.location)
       const idMatch=headers['set-cookie']?.match(/Path=\/pay-links\/attempts\/([\w-]+)/)
       const attempt=idMatch?.[1];assert.ok(attempt,'The new signup returns its scoped cookie path')
       const saved=cookies.find(value=>value.name==='nectar_payment_link'&&value.path===`/pay-links/attempts/${attempt}`);assert.ok(saved)
@@ -118,7 +130,7 @@ try {
       if(await form.count()) {
         const formAction=await form.getAttribute('action')
         const response=customer.waitForResponse(value=>new URL(value.url()).pathname===formAction&&value.request().method()==='POST')
-        await form.getByRole('button').click();assert.equal((await response).status(),303)
+        await form.getByRole('button').click();const posted=await response;assert.equal(posted.status(),303);await reachStripe(customer,(await posted.allHeaders()).location)
       }else{const replay=await h.raw(`${path}/${operation}`,{cookie:attempt.cookie,body:{confirm:true}});assert.equal(replay.status,200)}
       const response=await h.raw(path,{cookie:attempt.cookie,headers:{accept:'application/json'}});assert.equal(response.status,200);return response.json()
     },
@@ -129,5 +141,34 @@ try {
     if(completed.payment){await operator.goto(`${h.origin}/app/payments/${completed.payment}/receipt`);await capture(operator,`${state}-receipt`)}
   }})
   await customer.goto(`${h.origin}/pay-links/unknown`);await capture(customer,'refused')
+
+  // The owner's page for real money, on its own installation with a simulated live Stripe.
+  await h.close()
+  const localTime='2026-10-28T10:00:00Z',at=Date.parse(localTime),stripe=liveStripe(paymentLinksEdge().fetch)
+  h=await harness({stripeFetch:stripe.fetch,stripeSecret:liveKeys.first,localTime,assets:true})
+  const company=await install();await h.advanceClock(localTime)
+  const ownerContext=await browser.newContext(),buyerContext=await browser.newContext();await ownerContext.addCookies(cookiesOf(company))
+  const money=await ownerContext.newPage(),buyer=await buyerContext.newPage(),livePage=h.origin+'/app/payment-links/live'
+  const submit=async(page,form)=>{const [response]=await Promise.all([page.waitForResponse(value=>value.request().method()==='POST'),form.getByRole('button').click()]);assert.equal(response.status(),303);return (await response.allHeaders()).location}
+  const enable=money.locator('form[action="/app/do/payment_link.live.enable"]'),disable=money.locator('form[action="/app/do/payment_link.live.disable"]')
+  const says=async(page,...texts)=>{const body=await page.locator('main').innerText();for(const text of texts)assert.ok(body.includes(text),`${text} is on the page`)}
+  await money.goto(livePage);await says(money,'real cards will be charged','Cedar Software Live','acct_link_test','also while live links are off','Unfinished live checkouts: none');await capture(money,'live-off')
+  await enable.locator('[name=confirm]').check();assert.match(await submit(money,enable),/error=/,'No fresh second factor, no real money')
+  await money.goto(livePage);assert.equal(await disable.count(),0)
+  const factor=await h.api('mfa.totp.start',company,{});await h.api('mfa.totp.confirm',company,{factor:factor.factor,code:totp(factor.secret,at)})
+  await money.goto(livePage);await enable.locator('[name=confirm]').check();assert.doesNotMatch(await submit(money,enable),/error=/)
+  await money.goto(livePage);assert.equal(await enable.count(),0);await says(money,'Real cards are charged.','acct_link_test','also while live links are off');await capture(money,'live-on')
+  await money.goto(h.origin+'/app/payment-links')
+  const offer=money.locator('form[action="/app/do/payment_link.create"]').nth(1)
+  await offer.locator('[name=name]').fill('Live seat');await offer.locator('[name=description]').fill('Live seat');await offer.locator('[name=amount]').fill('80.00');await offer.locator('[name=confirm]').check()
+  assert.doesNotMatch(await submit(money,offer),/error=/);await money.goto(h.origin+'/app/payment-links');await says(money,'Live link: real cards are charged');await capture(money,'live-link')
+  const [sold]=await h.api('payment-links',company)
+  await buyer.goto(h.origin+sold.path);const accept=buyer.locator('form[action$="/start"]')
+  await accept.locator('[name=name]').fill('Buyer');await accept.locator('[name=billing_email]').fill('live-buyer@example.test');await accept.locator('[name=address]').fill('10 Synthetic Lane');await accept.locator('[name=confirm]').check()
+  await capture(buyer,'live-consent');const checkout=await submit(buyer,accept);await reachStripe(buyer,checkout)
+  await money.goto(livePage);await says(money,'Unfinished live checkouts: 1.');assert.doesNotMatch(await submit(money,disable),/error=/)
+  assert.equal(stripe.store.sessions.get(new URL(checkout).pathname.split('/').at(-1)).status,'expired','Turning off closes the page the buyer has open')
+  await money.goto(livePage);assert.equal(await disable.count(),0);await says(money,'Unfinished live checkouts: none');await capture(money,'live-turned-off')
+  await buyer.goto(h.origin+sold.path);assert.equal(await buyer.locator('form[action$="/start"]').count(),0)
   console.log('payment-links browser screens:',captures.length)
 } finally {await browser?.close();await h.close()}

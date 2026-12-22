@@ -385,8 +385,9 @@ that real cards will be charged. The same two owner-session actions exist as
   `proposal_stale`. Changing the key never changes a link's mode.
 - Turning off closes every live link and expires its open Stripe pages, up to 200
   at once.
-  `unfinishedCheckouts` counts pages Nectar could not confirm closed; it
-  retries each minute while the key is saved. Payments already taken are still
+  `unfinishedCheckouts` counts pages Nectar could not confirm closed and
+  payments it has not recorded yet; it retries each minute while the key is
+  saved. The owner reads the current number on `/app/payment-links/live`. Payments already taken are still
   recorded, shown and refundable. Turning on again reopens no link: the owner
   activates each one.
 - A changed key or Stripe account turns live links off, and so does losing the
@@ -397,7 +398,12 @@ that real cards will be charged. The same two owner-session actions exist as
   With a live key, or once a live payment exists, billing totals and reported
   company numbers leave test payments out, and `testPayments` says so.
 - A buyer whose email already belongs to a customer, for example from a test
-  purchase, is refused. Use another address.
+  purchase, is refused. Use another address. A buyer who has paid and starts
+  again is refused for the same reason: the first payment is recorded first.
+  Within a minute Nectar also closes any other payment page that buyer left open.
+- An invoice keeps the tax and total the buyer accepted, also when the tax
+  policy changes while they pay. A payment that was refunded or disputed before
+  Nectar recorded it is recorded in full; its refund or dispute follows.
 - The switch covers payment links only. A live subscription link saves a real
   card. A collection, trial charge or prepaid top-up that is then separately
   confirmed for that customer takes real money, also after live links are off.

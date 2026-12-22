@@ -132,7 +132,9 @@ export async function refusedPayment(stripe: StripeClient, intent: Row, identity
     proof: 'requires-payment-method-with-error-and-no-succeeded-charge', providerStatus: intent.status }
 }
 
-export async function capturedPayment(stripe: StripeClient, intent: Row, identity: PaymentIdentity, timezone: string) {
+/** `returned` accepts a payment that was refunded or disputed after its capture: the money was taken and must be
+ * recorded, and the refund or dispute is its own later fact. */
+export async function capturedPayment(stripe: StripeClient, intent: Row, identity: PaymentIdentity, timezone: string, { returned = false } = {}) {
   const intentRef = verifyIntent(intent, identity)
   insist(intent.status === 'succeeded' && intent.amount_received === identity.amountCents, 'stripe_native_payment_unconfirmed', 409)
   const result = await stripe(`/charges?${new URLSearchParams({ payment_intent: intentRef, limit: '100' })}`)
@@ -142,8 +144,10 @@ export async function capturedPayment(stripe: StripeClient, intent: Row, identit
   const charge = captured[0]
   insist(charge.object === 'charge' && ref(charge.customer) === identity.customerRef && ref(charge.payment_intent) === intentRef
     && ref(charge.payment_method) === identity.paymentMethodRef && ref(intent.latest_charge) === charge.id && charge.currency === billingCurrency(identity.currency).toLowerCase()
-    && charge.amount === identity.amountCents && charge.amount_captured === identity.amountCents && charge.amount_refunded === 0 && charge.refunded === false
-    && charge.disputed === false && charge.livemode === identity.livemode && Number.isSafeInteger(charge.created) && charge.created > 0 && charge.created <= 253402300799,
+    && charge.amount === identity.amountCents && charge.amount_captured === identity.amountCents
+    && (returned ? Number.isSafeInteger(charge.amount_refunded) && charge.amount_refunded >= 0 && charge.amount_refunded <= charge.amount
+      : charge.amount_refunded === 0 && charge.refunded === false && charge.disputed === false)
+    && charge.livemode === identity.livemode && Number.isSafeInteger(charge.created) && charge.created > 0 && charge.created <= 253402300799,
   'stripe_native_charge_mismatch', 409)
   return { accountRef: identity.accountRef, customerRef: identity.customerRef, paymentMethodRef: identity.paymentMethodRef,
     paymentIntentRef: intentRef, chargeRef: providerReference(charge.id), amountCents: identity.amountCents, currency: billingCurrency(identity.currency).toLowerCase(),

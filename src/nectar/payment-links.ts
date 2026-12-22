@@ -32,6 +32,9 @@ export async function frozenPaymentLinkTerms(row:Row,attempt:Row) {
     &&consent.monthlyTotal===terms.totalCents,'payment_link_terms_changed',409)
   return terms
 }
+/** The buyer paid the tax and total they accepted. A later change to the business's policy never re-rates that sale. */
+export const acceptedBusiness=(business:Business,terms:LinkTerms):Business=>({...business,timezone:terms.timezone,
+  tax_mode:terms.tax.mode as Business['tax_mode'],tax_rate:terms.tax.rate,tax_jurisdiction:terms.tax.jurisdiction,tax_reviewed_at:terms.tax.reviewedAt})
 export const paymentLinkCaptureGuard=(env:Bindings,link:Row,row:Row)=>guard(env,'payment_link_evidence_mismatch',`EXISTS(SELECT 1 FROM nc_payment_links l JOIN nc_payment_link_attempts a ON a.link_id=l.id
   WHERE l.id=? AND l.basis_hash=? AND a.id=? AND json_extract(a.consent_json,'$.basis')=l.basis_hash
   AND json_extract(a.consent_json,'$.monthlyTotal')=json_extract(l.terms_json,'$.totalCents'))`,link.id,link.basis_hash,row.id)

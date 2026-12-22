@@ -62,6 +62,8 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input, a
       && (!existing.customer_id||!!await one(env,"SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL AND status='active'",existing.customer_id)),'payment_link_state_changed',409)
     return {row:existing,token,replayed:true}
   }
+  const {settlePaymentLinkBuyer}=await import('./payment-links-expiry')
+  await settlePaymentLinkBuyer(env,link,email)
   // Never guess an existing customer association from an anonymous email.
   insist(!await one(env,'SELECT 1 FROM nc_customers WHERE lower(billing_email)=?',email),'payment_link_existing_customer',409)
   const id=newId(),at=clockInstant(env),source=joinSource(input)
@@ -69,7 +71,7 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input, a
   insist(offer.terms.kind!=='one_time'||!choice,'payment_link_default_not_offered')
   await commit(env,[...(attribution&&actor?[checkoutGuard(env,actor)]:[]),activeLinkGuard(env,link),linkOwnerGuard(env,link),...linkTermsGuards(env,offer.terms),
     guard(env,'payment_link_exhausted','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND (max_uses IS NULL OR used_count+reserved_count<max_uses))',link.id),
-    guard(env,'payment_link_existing_customer','NOT EXISTS(SELECT 1 FROM nc_customers WHERE lower(billing_email)=?)',email),
+    guard(env,'payment_link_existing_customer',"NOT EXISTS(SELECT 1 FROM nc_customers WHERE lower(billing_email)=?) AND NOT EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE billing_email=? AND status='captured')",email,email),
     stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count+1 WHERE id=?',link.id),
     stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id,join_source_json,checkout_attribution_json)
       VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null,source&&canonical(source),attribution)],

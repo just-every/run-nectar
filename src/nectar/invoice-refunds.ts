@@ -170,7 +170,7 @@ export async function reconcileInvoiceRefund(env: Bindings, actor: Actor, input:
 }
 export async function invoiceRefunds(env: Bindings, actor: Actor, invoice: string) {
   requireRead(actor,'invoices');requireRead(actor,'payments')
-  return (await all(env,`${REFUND_SQL} WHERE r.invoice_id=? ORDER BY r.prepared_at,r.id`,invoice)).map(view)
+  return (await all(env,`${REFUND_SQL} WHERE r.invoice_id=? ORDER BY r.prepared_at,r.rowid`,invoice)).map(view)
 }
 /** The saved request behind one refund proposal, with its current money outcome. */
 export async function proposalRefund(env: Bindings, proposal: string) {

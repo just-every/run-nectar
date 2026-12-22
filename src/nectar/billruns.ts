@@ -293,8 +293,8 @@ export async function finaliseWithAuthority(env: Bindings, actor: Actor, input: 
   return finaliseCore(env, actor, input, undefined, authority)
 }
 
-async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuthorization?: Row, authority?: () => D1PreparedStatement) {
-  let business = await requireBusiness(env)
+async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuthorization?: Row, authority?: () => D1PreparedStatement, accepted: (business: Business) => Business = business => business) {
+  let business = accepted(await requireBusiness(env))
   insist(taxReady(business), 'tax_not_reviewed', 409)
   const runId = input.has('run') ? input.text('run', { max: 100 }) : null
   const targets = runId
@@ -366,7 +366,7 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
     ], { actor: actorLabel(actor), action: 'invoice.issue', subject: invoice.id, detail: { number, total: invoice.total_cents, fingerprint: invoice.approved_fingerprint, events: consumed.length, charges } })
     await (await import('./automatic-collection-jobs')).collectAutomaticInvoice(env,invoice.id)
     issued.push(number)
-    business = await requireBusiness(env)
+    business = accepted(await requireBusiness(env))
   }
   // A run whose every live draft is issued is finalised.
   for (const run of new Set(targets.map(invoice => invoice.bill_run_id as string)))
@@ -426,17 +426,20 @@ export async function issueAuthorizedTrialInvoice(env: Bindings, authorization: 
 /** Complete an already captured hosted payment through ordinary native issue.
  * Authority comes from its exact owner policy and customer consent, never an impersonated member. */
 export async function issueAuthorizedPaymentLinkInvoice(env: Bindings, attemptId: string) {
-  const { paymentLinkInvoiceAuthority, paymentLinkSystem } = await import('./payment-links-one-time')
+  const { paymentLinkInvoiceAuthority, paymentLinkSystem } = await import('./payment-links-one-time'), { acceptedBusiness, frozenPaymentLinkTerms } = await import('./payment-links')
   const attempt = await one(env, "SELECT * FROM nc_payment_link_attempts WHERE id=? AND status='recording_invoice'", attemptId)
   insist(attempt?.invoice_id && attempt.customer_id && attempt.proof_json, 'payment_link_source_missing', 409)
+  const link = await one(env, 'SELECT * FROM nc_payment_links WHERE id=?', attempt.link_id)
+  insist(link, 'payment_link_source_missing', 409)
+  const terms = await frozenPaymentLinkTerms(link, attempt), accepted = (business: Business) => acceptedBusiness(business, terms)
   const invoice = await one(env, 'SELECT * FROM nc_invoices WHERE id=? AND customer_id=?', attempt.invoice_id, attempt.customer_id)
   insist(invoice, 'invoice_not_found', 404)
   const actor = paymentLinkSystem(attempt.id), authority = () => paymentLinkInvoiceAuthority(env, attempt.id)
   if (invoice.status === 'draft') {
-    const business = await requireBusiness(env)
+    const business = accepted(await requireBusiness(env))
     await commit(env, [authority(), ...await approveOne(env, actor, business, invoice, false, authority)],
       { actor: actorLabel(actor), action: 'invoice.approve', subject: invoice.id, detail: { paymentLinkAttempt: attempt.id, consent: attempt.consent_hash, fingerprint: invoice.source_fingerprint } })
   }
-  if (invoice.status !== 'issued') await finaliseCore(env, actor, Input.of({ invoice: invoice.id, issue_date: parseJson<Row>(attempt.proof_json, {}).receivedOn }), undefined, authority)
+  if (invoice.status !== 'issued') await finaliseCore(env, actor, Input.of({ invoice: invoice.id, issue_date: parseJson<Row>(attempt.proof_json, {}).receivedOn }), undefined, authority, accepted)
   return { invoice: invoice.id }
 }

@@ -33,7 +33,7 @@ export async function paymentLinkPaymentProof(env:Bindings,link:Row,row:Row,stri
   insist(intent.id===intentRef,'payment_link_evidence_mismatch',409)
   const identity={accountRef:link.account_ref,customerRef:row.customer_ref,paymentMethodRef:providerReference(intent.payment_method),livemode:modeOf(terms)==='live',
     invoiceId:row.invoice_id,requestId:row.id,key:row.consent_hash,amountCents:terms.totalCents,currency:'USD'}
-  const proof=await capturedPayment(stripe,intent,identity,terms.timezone)
+  const proof=await capturedPayment(stripe,intent,identity,terms.timezone,{returned:true})
   insist(proof.capturedAt>=row.created_at-300000&&proof.capturedAt<=clockInstant(env),'payment_link_capture_date_invalid',409)
   const method=await stripe(`/payment_methods/${encodeURIComponent(identity.paymentMethodRef)}`)
   insist(method.object==='payment_method'&&method.id===identity.paymentMethodRef&&method.type==='card'&&method.livemode===identity.livemode

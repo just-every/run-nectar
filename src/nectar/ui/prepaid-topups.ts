@@ -12,6 +12,7 @@ function authorizationCard(actor: Actor, row: Row, back: string) {
     <p>At ${quantity(q.thresholdN)}, purchase ${quantity(q.terms.amountN)} for ${cents(q.amountCents)}. Maximum ${cents(q.periodCapCents)} per calendar month in ${q.timezone}, including unknown attempts.</p>
     <p>${q.card.brand} ending ${q.card.last4} · ${q.startDate} through ${q.endDate} (end exclusive). Grant starts on the captured payment date; its quoted expiry remains ${q.terms.expiresDate??'none'}.</p>
     <p>Account <code style="overflow-wrap:anywhere">${q.accountRef}</code> · Customer <code style="overflow-wrap:anywhere">${q.customerRef}</code>.</p>
+    ${q.livemode?h`<p><strong>Real card.</strong> Each automatic top-up takes real money, also while live payment links are off.</p>`:''}
     <p>${row.acceptance?`Customer accepted these exact terms at ${new Date(row.acceptedAt).toISOString()}.`:'Waiting for customer acceptance in their signed-in portal.'}</p>
     ${row.source?h`<p><a href="${row.source}">Accepted source and exact quote</a></p>`:''}
     ${details({quote:q,acceptance:row.acceptance,basis:row.basis},'Exact authorization and source')}
