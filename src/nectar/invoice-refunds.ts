@@ -10,7 +10,7 @@ import { modeOf } from './live-payment-links'
 import { paymentMode } from './payment-mode'
 import { creditPolicy } from './credit-policy'
 import { documentNumberAllocation } from './invoice-numbering'
-import { cardCapture, previewInvoiceRefund } from './invoice-refund-preview'
+import { cardCapture, previewInvoiceRefund, requireRefundable } from './invoice-refund-preview'
 import { Input } from './input'
 import { requireFreshFactor } from './mfa'
 import { providerReference, stripeForAccount, type StripeClient } from './payments/stripe'
@@ -69,6 +69,7 @@ export async function prepareInvoiceRefund(env: Bindings, actor: Actor, input: I
   const source = await current(env,actor,input), reason=input.text('reason',{max:500})
   insist(input.text('basis',{max:100})===source.preview.basis,'invoice_refund_stale',409)
   const captured=await inspectRefundCharge(env,chargeQuote(source.proof,source.preview.original.totalCents,source.preview.destination==='original'?source.preview.amountCents:0))
+  await requireRefundable(env,source.preview,captured.charge.amount_refunded)
   const policy=await creditPolicy(env), id=newId(), at=clockInstant(env)
   const quote={...source.preview,proof:source.proof,refundedBeforeCents:captured.charge.amount_refunded,preparedName:actorLabel(actor),policyRevision:policy.revision,customerRevision:source.customer.revision,businessRevision:source.business.revision,entityId:source.invoice.billing_entity_id,routeJson:source.invoice.billing_route_json,...(correction?{correction:{proposal:correction.proposal,mail:correction.plan.impact.mail}}:{})}
   await commit(env,[refundActorGuard(env,actor),...authorityGuards,...(correction?[refundProposalGuard(env,correction.proposal)]:[]),guard(env,'invoice_refund_stale','COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?',policy.revision),

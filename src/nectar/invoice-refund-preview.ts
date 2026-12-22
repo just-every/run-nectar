@@ -7,12 +7,36 @@ import { creditPolicy } from './credit-policy'
 import { cents } from './decimal'
 import type { Input } from './input'
 import { modeOf } from './live-payment-links'
+import { stripeForAccount } from './payments/stripe'
 import { uncreditedRefunds } from './refund-credits'
 
 export async function previewInvoiceRefund(env: Bindings, actor: Actor, input: Input) {
   requireRead(actor, 'invoices')
   requireRead(actor, 'payments')
   return invoiceRefundQuote(env, input)
+}
+
+/** The estimate beside what Stripe has already sent back for this charge, also when no event told Nectar. The
+ * basis stays with Nectar's own records; a refund reads the charge again before it moves money. */
+export async function currentInvoiceRefundPreview(env: Bindings, actor: Actor, input: Input) {
+  return withStripeRefunds(env, await previewInvoiceRefund(env, actor, input))
+}
+export async function withStripeRefunds<T extends Awaited<ReturnType<typeof invoiceRefundQuote>>>(env: Bindings, quote: T) {
+  const proof = parseJson<Row>((await cardCapture(env, quote.original.payment, quote.invoice))?.proof_json, {})
+  let charge: Row
+  try { charge = await (await stripeForAccount(env, proof.accountRef)).stripe(`/charges/${encodeURIComponent(proof.chargeRef)}`) }
+  catch { return { ...quote, stripe: { checked: false as const } } }
+  if (charge.object !== 'charge' || charge.id !== proof.chargeRef || !Number.isSafeInteger(charge.amount_refunded)) return { ...quote, stripe: { checked: false as const } }
+  const refundableCents = await requireRefundable(env, quote, charge.amount_refunded)
+  return { ...quote, stripe: { checked: true as const, refundedCents: charge.amount_refunded as number, disputed: charge.disputed === true, refundableCents } }
+}
+
+/** What Stripe sent back and what Nectar credited to the customer never pass the invoice together. */
+export async function requireRefundable(env: Bindings, quote: Awaited<ReturnType<typeof invoiceRefundQuote>>, refundedAtStripeCents: number): Promise<number> {
+  const toBalance = (await one(env, "SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_invoice_refunds WHERE invoice_id=? AND destination='balance' AND status='completed'", quote.invoice))!.cents
+  const refundableCents = Math.max(0, quote.original.totalCents - Math.max(quote.prior.creditCents, refundedAtStripeCents + toBalance))
+  insist(quote.amountCents <= refundableCents, 'exceeds_refundable_amount', 409, { refundableCents, refundedAtStripeCents })
+  return refundableCents
 }
 
 /** The saved evidence of the one card capture behind a payment: a native

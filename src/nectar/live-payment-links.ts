@@ -61,7 +61,7 @@ export async function liveLinksAccount(env: Bindings) {
 export async function liveLinksState(env: Bindings) {
   const on = await liveLinks(env), missing = []
   if (!on && providerKey(env) !== 'live_mode') missing.push({ step: 'connect_live_key', who: 'owner' as const, where: 'installation secrets',
-    how: 'Replace STRIPE_BILLING_SECRET with the live secret key (sk_live_) of the company’s own Stripe account, through the private setup answers or rer deploy --set-secret STRIPE_BILLING_SECRET. Never send the key to an agent. Test links stop working on a live key.' })
+    how: 'Replace STRIPE_BILLING_SECRET with the live secret key (sk_live_) of the company’s own Stripe account, through the private setup answers or rer deploy --set-secret STRIPE_BILLING_SECRET. Never send the key to an agent. Test links stop working on a live key. Before replacing a live key later, the owner turns live links off at /app/payment-links/live and keeps the old key until that page shows no unfinished checkouts.' })
   if (!on) missing.push({ step: 'turn_on_live_links', who: 'owner' as const, where: LIVE_LINKS_PATH,
     how: 'The owner confirms a second factor at /app/security, opens this page, reads which Stripe account receives the money and turns live links on. No agent or credential can do this. A changed Stripe key or account turns them off again.' })
   return { on: !!on, account: on?.account_ref ?? null, missing }

@@ -6,6 +6,35 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.35 to 0.1.36
+
+A payment link now takes a buyer's money once, whatever is retried, closed or late. Money sent back by hand can be recorded in any currency.
+
+**One payment for each purchase.** Stripe's page now places a hold on the buyer's card. Nectar takes the money once, when the buyer returns, when Stripe reports it or within a minute. It releases the hold when the same email address already paid for that link within a day, or when the link or the live switch was off at the time of payment. The buyer's page then says the card was not charged, and an agent reads the reason as `notCharged`. A buyer who wants a second one ticks a box on the page or sends `repeat`.
+
+**Refunds count what Stripe already sent back.** `invoice.refund.preview` reads the charge at Stripe, and shows refunds made there that no webhook reported. Before this release, a credit to the customer balance could be recorded for money that Stripe had already refunded. That is now refused as `exceeds_refundable_amount`.
+
+**Returned money in any currency.** `payment.return` now covers every currency Nectar bills in, and card payments taken on a desk terminal in AUD or NZD. Nectar records the return and its credit. It never sends the money. The refunds report is in US dollars at the rate recorded for that day. The owner's limit for a second approver is a US dollar amount, so while it is set, a return in any other currency is refused as `currency_credit_policy_not_supported`.
+
+**Four limits of 0.1.34.** The notes for 0.1.34 left these out, and 0.1.35 still has them. All four are fixed here:
+
+- Double charge within a minute: two pages open for one buyer could both be charged. Now one is charged and the other hold is released.
+- The open page of a deactivated link could still charge a card. Now the page closes at once, and a later payment is released.
+- For 24 hours after a key change, a page left open could still charge a card, and Nectar did not record it. Now the page only holds the amount. Nectar takes nothing without the old key, and the hold lapses after about seven days.
+- An event for a Stripe customer Nectar does not know was answered with 409. It now gets 200, is not recorded and raises no alert.
+
+**What still stands.** Another email address counts as another buyer. A second subscription signup is refused only after the buyer saved a card. A page opened by 0.1.35 or earlier still charges at once until it expires, within 24 hours. `nectar.refund.status` covers US dollar invoices only, so read the invoice to see a return in another currency. The limits on invoice email and refund credits in the 0.1.35 notes and the finance limits in the 0.1.31 notes stand, unchanged. Keep imports paused and keep the Finance hold.
+
+**Live links have been proven only against a simulated Stripe. No real card has been charged.** First buy once through a test link on real Stripe with a test-mode key. Then the owner makes one small live purchase and checks that Stripe authorized and captured it once for the exact amount, that Nectar shows one paid invoice with mode `live`, that a second purchase with the same email address is released, and that a refund appears once in both. Add a live-mode Stripe webhook first.
+
+For example, a hotel paid 221.40 EUR by bank transfer and gets 110.70 EUR back from the company's bank. A person records it with `payment.return`. The invoice stays paid, a credit of 110.70 EUR takes back 90.00 of revenue and 20.70 of VAT, and repeating the request changes nothing.
+Follow [how live payment links work](API.md#live-payment-links), [the first live purchase](OPERATIONS.md#live-payment-links)
+and [how to record returned money](API.md#returned-wires-and-checks-pay-004).
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0183. This update needs no migration and no new permission. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy. If live payment links are on, a page already open at Stripe still charges at once until it expires. To avoid that, the owner turns live links off and waits until `unfinishedCheckouts` is 0 before the switch, then turns them on and activates each link again. List the tools again after the switch. Do not turn on live payment links, change the credit limit or ask for the Stripe key yourself.
+
+Before an undo, turn live payment links off while their key is saved, and wait until `unfinishedCheckouts` is 0. Settle every open refund and return. Then restore only signed v0.1.35 with its original bindings on the same stores, and keep migration 0183. Version 0.1.35 cannot take or release a hold: the buyer sees the payment as pending, nothing is charged, and the hold lapses after about seven days. Finished link purchases stay paid and recorded once. A return in another currency stays on its invoice with its credit, but the 0.1.35 refunds report shows it as the same number of US dollars, so do not use that total. Version 0.1.35 also refuses new returns in other currencies and has the four limits above again. After the next upgrade Nectar takes or releases the holds that remain, once each, and the report is right again. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## Moving from 0.1.34 to 0.1.35
 
 A refund made in Stripe can now be credited once in Nectar, an invoice can be emailed by private link through the Business relay, and an agent can see what happened to that email.

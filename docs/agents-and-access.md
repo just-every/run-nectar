@@ -937,7 +937,8 @@ commit the company.
    that names the Stripe account receiving the money. An agent cannot do this;
    it reads `livePaymentLinks` in `nectar.setup.status`. Offers keep the mode
    they were prepared in, so prepare them again after a rehearsal. Before
-   sharing the first live link, the owner buys one small item through one and
+   sharing the first live link, buy once through a test link with the test-mode
+   key. Then the owner buys one small item through a live link, checks it and
    refunds it. Never give the key to an agent.
 4. **The agent prepares the offer** with `proposal.create`
    ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).

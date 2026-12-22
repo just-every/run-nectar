@@ -33,6 +33,7 @@ import { parseJson, type Row } from '../core'
 import { customerTaxLines, taxHeading } from '../invoice-tax-facts'
 import { customerText } from '../locale'
 import { MANUAL_ONLY_CURRENCIES } from '../currency'
+import { processorHoldsCard } from '../payment-returns'
 
 const taxNumbers = (tax: Row | undefined) => customerTaxLines(tax, customerText('en').t).map(line => h`<p>${line}</p>`)
 const monthName = (period: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${period}-01T00:00:00Z`))
@@ -171,12 +172,12 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${details({ Invoice: i.id, 'Rating rules': i.calc_version, 'Source fingerprint': i.source_fingerprint, 'Approved fingerprint': i.approved_fingerprint ?? '—', 'Approved by': personName(actor, i.approved_by), 'Issued by': personName(actor, i.issued_by), 'Usage events billed': (i.calculation.consumedEvents ?? []).length }, 'Calculation details')}`, { current: '/app/billing', url })
 }
 
-/** Money sent back outside Nectar for a wire or check this invoice already holds. */
+/** Money sent back outside Nectar for a payment a person recorded on this invoice. */
 function returnPaymentSection(i: Row, actor: Actor) {
-  const held = i.status === 'issued' && i.currency === 'USD' && actor.kind === 'member' && can(actor, 'approve') && !i.retainedFinancial
-    ? i.allocations.filter((a: Row, index: number, all: Row[]) => a.method !== 'card_external' && all.findIndex((b: Row) => b.payment_id === a.payment_id) === index) : []
-  return held.length ? h`<section class="card" aria-labelledby="return-payment"><h2 id="return-payment">Record a returned payment</h2><p>Use this after money from a wire or check has gone back to the customer. Nectar sends nothing. A numbered credit reverses the invoice amount and its tax, the invoice stays settled, and the cash refunds report shows the return on its date.</p>
-    ${form('payment.return', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', held.map((a: Row) => ({ value: a.payment_id, label: a.reference })), held[0].payment_id)}${field('Amount returned ($)', 'amount')}${field('Date returned', 'returned_on', { type: 'date' })}${field('Bank or check reference', 'reference')}${field('Reason', 'reason')}`, 'Record return', { layout: 'columns', secondary: true })}</section>` : ''
+  const held = i.status === 'issued' && actor.kind === 'member' && can(actor, 'approve') && !i.retainedFinancial
+    ? i.allocations.filter((a: Row, index: number, all: Row[]) => !processorHoldsCard(a.method, i.currency) && all.findIndex((b: Row) => b.payment_id === a.payment_id) === index) : []
+  return held.length ? h`<section class="card" aria-labelledby="return-payment"><h2 id="return-payment">Record a returned payment</h2><p>Use this after money from a wire, a check or, in AUD and NZD, a desk card payment has gone back to the customer. Nectar sends nothing. A numbered credit reverses the invoice amount and its tax, the invoice stays settled, and the cash refunds report shows the return on its date.</p>
+    ${form('payment.return', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', held.map((a: Row) => ({ value: a.payment_id, label: a.reference })), held[0].payment_id)}${field(`Amount returned (${i.currency === 'USD' ? '$' : i.currency})`, 'amount')}${field('Date returned', 'returned_on', { type: 'date' })}${field('Bank, check or terminal reference', 'reference')}${field('Reason', 'reason')}`, 'Record return', { layout: 'columns', secondary: true })}</section>` : ''
 }
 
 async function invoiceDisputes(env: Bindings, actor: Actor, invoice: Row) {

@@ -1,7 +1,7 @@
 import { requireUsdReporting } from './currency'
 import { cashRefunds, processorReportSources, processorReportSource } from './processor-reports'
 import { processorCashReturnSources, processorCashReturnSource } from './processor-cash-return-report'
-import { translateReportAmount, invoiceTaxReporting, creditTaxReporting, reportingTotal } from './currency-report-translation'
+import { translateReportAmount, translateReportComponents, invoiceTaxReporting, creditTaxReporting, reportingTotal } from './currency-report-translation'
 import { balanceFinancialSources, balanceSourceComponents } from './financial-balance'
 import { sharedCreditNotes } from './shared-credit-custody'
 import { prepaidRefundFinancialSources, refundReportComponents, type PrepaidReportRefund } from './financial-refunds'
@@ -153,12 +153,12 @@ async function contributions(env: Bindings, metric: string, url: URL) {
   let entries: FinancialReportEntry[]
   if (refunds) {
     entries = [...refunds.values()].map(source => source.entry)
-    const native = await all(env,`SELECT r.*,i.number,c.name AS customer_name,c.erased_at FROM nc_invoice_refunds r
+    const native = await all(env,`SELECT r.*,i.number,i.currency,c.name AS customer_name,c.erased_at FROM nc_invoice_refunds r
       JOIN (${cashRefunds}) f ON f.native_id=r.id
       JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id
       WHERE r.completed_at>=? AND r.completed_at<? ${customer?'AND r.customer_id=?':''} ORDER BY r.completed_at,r.id`,
       zonedStart(`${month}-01`,business.timezone),zonedStart(addMonths(`${month}-01`,1),business.timezone),...(customer?[customer]:[]))
-    entries.push(...native.map(row=>({invoiceId:row.id,number:`Refund ${row.number}`,customerId:row.customer_id,customerName:row.erased_at?'Erased customer':row.customer_name,amountCents:-row.amount_cents,sourceKind:'invoice_refund' as const,sourceReference:row.refund_ref,date:localDate(row.completed_at,business.timezone),href:sourceHref('refunds',row.id,month,customer)})))
+    entries.push(...await Promise.all(native.map(async row=>({invoiceId:row.id,number:`Refund ${row.number}`,customerId:row.customer_id,customerName:row.erased_at?'Erased customer':row.customer_name,...await translateReportAmount(env,row.currency,-row.amount_cents,localDate(row.completed_at,business.timezone)),sourceKind:'invoice_refund' as const,sourceReference:row.refund_ref,date:localDate(row.completed_at,business.timezone),href:sourceHref('refunds',row.id,month,customer)}))))
     const processor = await processorReportSources(env, 'refunds', month, customer, today(business.timezone, clockInstant(env)), business.timezone)
     for (const entry of entries) {
       const evidence = processor.refunds.get(entry.invoiceId)
@@ -226,7 +226,7 @@ export async function financialReportSource(env: Bindings, actor: Actor, metric:
     const refund=await one(env,"SELECT id,invoice_id,customer_id,payment_id,amount_cents,refund_ref,credit_id,completed_at,quote_json FROM nc_invoice_refunds WHERE id=? AND status='completed' AND destination='original'",sourceId)
     insist(refund,'report_invoice_not_found',404)
     const {quote_json,...invoiceRefund}=refund
-    return {...entry,metric:report.metric,title:report.title,definition:report.definition,period:report.period,totalCents:entry.amountCents,invoice:null,invoiceRefund,components:[{kind:'invoice_cash_refund',label:parseJson<Row>(quote_json,{}).paymentReturn?'Recorded payment return':'Verified original card refund',amountCents:-refund.amount_cents,...(canRead(actor,'invoices')?{href:`/app/invoices/${refund.invoice_id}#recv`}:{})}]}
+    return {...entry,metric:report.metric,title:report.title,definition:report.definition,period:report.period,totalCents:entry.amountCents,invoice:null,invoiceRefund,components:translateReportComponents(entry,[{kind:'invoice_cash_refund',label:parseJson<Row>(quote_json,{}).paymentReturn?'Recorded payment return':'Verified original card refund',amountCents:-refund.amount_cents,...(canRead(actor,'invoices')?{href:`/app/invoices/${refund.invoice_id}#recv`}:{})}])}
   }
   if (refunds) {
     const source = refunds.get(sourceId)!

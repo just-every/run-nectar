@@ -3,11 +3,11 @@ import type { Bindings } from '../auth.server'
 import { NectarError, all, canonical, fingerprint, guard, insist, one, parseJson, stmt, type Row } from './core'
 import { citationsFor } from './credit-correction'
 import { Input } from './input'
-import { invoiceRefundQuote } from './invoice-refund-preview'
+import { invoiceRefundQuote, withStripeRefunds } from './invoice-refund-preview'
 
 export async function planInvoiceRefundCorrection(env: Bindings, payload: Row) {
   const input = Input.of(payload)
-  const quote = await invoiceRefundQuote(env, input)
+  const quote = await withStripeRefunds(env, await invoiceRefundQuote(env, input))
   const customer = await one(env, 'SELECT revision,billing_email,language FROM nc_customers WHERE id=? AND erased_at IS NULL', quote.customer)
   insist(customer && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.billing_email), 'customer_billing_email_required', 409)
   insist(payload.recipient === undefined || payload.recipient === customer.billing_email, 'invoice_refund_recipient_fixed')

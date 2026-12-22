@@ -102,8 +102,13 @@ With `MAIL_PROVIDER=rer`, Nectar also reports company numbers to the relay's eve
 
 Turn live links off at `/app/payment-links/live` before you replace
 `STRIPE_BILLING_SECRET`, roll the Worker back or erase the installation. Nectar
-then closes the Stripe pages that are still open; a page left open stays payable
-at Stripe until it expires. A Worker from before migration 0183 ignores the
+then closes the Stripe pages that are still open. If the key was replaced first,
+a page can still accept a card for up to 24 hours, but it only places a hold:
+without the old key Nectar takes no money on it, and the hold lapses after about
+seven days. Save the old key again until the page shows no unfinished checkouts
+to close the pages, record what was paid while links were on and release the
+other holds. Pages opened by v0.1.35 or earlier charge at once instead, until
+they expire. A Worker from before migration 0183 ignores the
 switch and refuses live links. It records no payment made on a live page left open.
 
 Portable archives leave the switch out, so a restored installation starts with
@@ -111,10 +116,22 @@ live links off. A D1 Time Travel rewind restores the database as it was,
 including the switch. Remove `STRIPE_BILLING_SECRET` before a rewind, and after
 it turn live links off before saving the key again.
 
-Before sharing the first live link, the owner makes one small real payment
-through one and refunds it. Live links have been proven only against a simulated
-Stripe. Add a live-mode webhook to `/api/nectar/stripe/payment-events`, or
-Nectar does not see disputes and refunds made in Stripe.
+Live links have been proven only against a simulated Stripe. Before sharing the
+first live link:
+
+1. Save the company's `sk_test_` key and buy once through a test link with a
+   Stripe test card. Check that Stripe shows one captured payment and Nectar one
+   paid invoice.
+2. Save the live key, turn live links on and add a live-mode webhook to
+   `/api/nectar/stripe/payment-events`. Without it Nectar does not see disputes
+   and refunds made in Stripe.
+3. Buy one small item through a live link. Check in Stripe that the payment was
+   authorized, then captured once for the exact amount. Check in Nectar that the
+   invoice is paid once and the payment's `mode` is `live`.
+4. Pay for it once more with the same email address. Stripe must show the second
+   authorization canceled, and the buyer's page must say the card was not charged.
+5. Refund the first payment from Nectar. Check that Stripe shows one refund and
+   the invoice one credit.
 
 ### Managed numbers across an upgrade
 

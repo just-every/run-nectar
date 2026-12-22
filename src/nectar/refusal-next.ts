@@ -43,6 +43,7 @@ const NEXT: Record<string, string> = {
   missing_taxable: 'State taxable true or false for this amount. Ask the company if it has not decided; do not assume.',
   quoted_clause_required: `A change to signed terms quotes them in evidence.clauses. ${INVOICE_HOW}`,
   due_date_before_issue: 'The approved due date is before the issue date. A person issues it with an earlier issue_date, no earlier than its service date.',
+  currency_credit_policy_not_supported: 'The owner’s limit for a second approver is a US dollar amount, so a credit or returned payment in another currency is refused while it is set. Nothing was recorded. Only the owner can change that limit.',
   exceeds_returnable_amount: 'detail.returnableCents is what this payment still holds on this invoice after earlier returns and credits.',
   processor_refund_required: 'A payment processor collected this payment. Refund it with invoice.refund.preview and invoice.refund.execute, or in the processor and then credit it with credit.issue.',
   payment_not_allocated: 'GET /api/nectar/payments lists each payment with its invoices. Unallocated money goes back with balance.return.',
@@ -66,8 +67,8 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
     return 'A prepare credential reads billing and proposes; a signed-in person does the rest. API.md lists the caller for each action, and proposal.create carries work for approval.'
   }
   if (['credit.issue', 'credit.prepare', 'credit.approve'].includes(path) && code in REFUND_CREDIT_BLOCKS) return REFUND_CREDIT_BLOCKS[code as keyof typeof REFUND_CREDIT_BLOCKS]
-  if ((path === 'credit.issue' || path === 'credit.prepare') && code === 'exceeds_balance') return 'The credit is more than the invoice still owes. For a refund the processor already made, send the whole refund’s amount, or its reference as refund; detail.refundsNotCredited lists any that Nectar has confirmed. For a wire or check sent back, a person uses payment.return.'
-  if (path === 'balance.return' && code === 'exceeds_balance') return 'To record money sent back from a wire or check already applied to an invoice, a person uses payment.return with payment, invoice, amount, returned_on, reference and reason.'
+  if ((path === 'credit.issue' || path === 'credit.prepare') && code === 'exceeds_balance') return 'The credit is more than the invoice still owes. For a refund the processor already made, send the whole refund’s amount, or its reference as refund; detail.refundsNotCredited lists any that Nectar has confirmed. For a wire or check sent back, or a desk card payment in AUD or NZD, a person uses payment.return.'
+  if (path === 'balance.return' && code === 'exceeds_balance') return 'To record money sent back from a payment already applied to an invoice (a wire or check, or a desk card payment in AUD or NZD), a person uses payment.return with payment, invoice, amount, returned_on, reference and reason.'
   if (path === 'payment.return' && code === 'reference_in_use') return 'This payment already has a return under this reference with other terms. Use the bank’s own reference for each return.'
   if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A one-off invoice, a new offer, a refund, a credit, a plan or seat change, a cancellation or a contract setup is kind "amendment" with one_off_invoice, payment_link, invoice_refund, invoice_credit, subscription_change, subscription_cancel or setup set to true in payload.'
   if (path === 'proposal.create' && code === 'external_id_in_use') return 'That customer already exists. Send its external_id as payload.customer instead of new_customer.'

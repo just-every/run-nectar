@@ -324,8 +324,31 @@ async function soldElsewhere(h, owner, finance, agent, api) {
   const refunds = (await read(`reports/refunds?period=2026-06&customer=${invoice.customer_id}`)).entries
   assert.deepEqual(refunds.map(e => [e.amountCents, e.date, e.sourceReference]), [[-12000, '2026-06-10', 'SYNTHETIC-RETURN-9']])
   assert.equal((await api('reports/tax?period=2026-06')).totalCents, taxBefore - 2000)
+
+  // A clinic's desk terminal: AUD is recorded by hand only, so the person's record of a refund is the only one.
+  const patient = (await api('customer.create', { external_id: 'synthetic-aud-1', name: 'Synthetic patient', billing_email: 'synthetic-aud-1@example.test', currency: 'AUD' })).id
+  const visit = (await api('charge.add', { customer: patient, amount: '140', description: 'Synthetic visit', effective_date: '2026-06-10', taxable: false })).charge
+  const desk = (await api('invoice.manual', { customer: patient, charges: [visit], service_date: '2026-06-10' })).id
+  await api('invoice.approve', { invoice: desk }); await api('invoice.finalise', { invoice: desk })
+  const card = (await api('payment.record', { customer: patient, amount: '140', received_on: '2026-06-10', method: 'card_external', reference: 'SYNTHETIC-TERMINAL-1', evidence: 'Synthetic terminal slip' })).payment
+  await api('payment.allocate', { payment: card, invoice: desk, amount: '140' })
+  await h.api('policy.decide', finance, { request: (await api('credit.policy', { two_person_above: '' })).request, decision: 'approved' })
+  const deskReturn = await api('payment.return', { payment: card, amount: '100', returned_on: '2026-06-10', reference: 'SYNTHETIC-TERMINAL-2', reason: 'Synthetic complaint' })
+  const settled = await read(`invoices/${desk}`)
+  assert.deepEqual([deskReturn.status, settled.balanceCents, settled.credits.map(c => [c.amount_cents, c.currency])], ['completed', 0, [[10000, 'AUD']]])
+  assert.equal((await read(`payments?customer=${patient}`))[0].refunded_cents, 10000)
+  const cash = `reports/refunds?period=2026-06&customer=${patient}`
+  assert.equal((await api(cash, undefined, 409)).error, 'daily_rate_required', 'AUD is never added up as USD')
+  await api('currency.rate.record', { currency: 'AUD', rate_date: '2026-06-10', usd_per_unit: '0.65', source: 'Synthetic daily rate' })
+  assert.deepEqual((await api(cash)).entries.map(e => [e.amountCents, e.nativeCurrency, e.nativeAmountCents]), [[-6500, 'AUD', -10000]])
+  assert.equal((await api(`reports/refunds/${deskReturn.id}?period=2026-06&customer=${patient}`)).components[0].amountCents, -6500)
+
   const limit = await api('credit.policy', { two_person_above: '100' })
   await h.api('policy.decide', finance, { request: limit.request, decision: 'approved' })
+  // The limit is a USD amount: 40.00 AUD is below its number and still refused, and nothing waits for a second person.
+  const barred = await api('payment.return', { payment: card, amount: '40', returned_on: '2026-06-10', reference: 'SYNTHETIC-TERMINAL-3', reason: 'Synthetic complaint' }, 409)
+  assert.equal(barred.error, 'currency_credit_policy_not_supported'); assert.match(barred.next, /US dollar amount/)
+  assert.equal((await read(`invoices/${desk}`)).refunds.length, 1)
   const large = await api('payment.return', { ...back, reference: 'SYNTHETIC-RETURN-11', amount: '480' })
   assert.equal(large.status, 'pending')
   assert.deepEqual((await read(`invoices/${invoice.id}`)).refunds.map(row => [row.mode, row.delivery]), [[null, 'sent'], [null, 'unconfirmed']])

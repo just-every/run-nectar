@@ -15,7 +15,7 @@ export const liveKeys = { first: 'sk_live_fakeA', rolled: 'sk_live_fakeB', other
 export function liveStripe(testMode) {
   const store = { customers: new Map(), sessions: new Map(), intents: new Map(), charges: new Map(), methods: new Map(), refunds: new Map(), balance_transactions: new Map(), events: new Map() }
   const kept = new Map(), writes = []
-  let created = 0, charges = true, lost = null, n = 0
+  let created = 0, charges = true, lost = null, refuse = null, n = 0
   const list = rows => Response.json({ object: 'list', has_more: false, data: rows })
   const failed = (message, status = 400) => Response.json({ error: { type: 'invalid_request_error', message } }, { status })
   const nested = (form, prefix) => Object.fromEntries([...form].filter(([name]) => name.startsWith(prefix + '[')).map(([name, value]) => [name.slice(prefix.length + 1, -1), value]))
@@ -25,7 +25,7 @@ export function liveStripe(testMode) {
       assert.equal(form.get('mode'), 'payment'); assert.ok(store.customers.has(form.get('customer')))
       const id = `cs_live_${++n}`, amount = [0, 1].reduce((sum, line) => sum + Number(form.get(`line_items[${line}][price_data][unit_amount]`) ?? 0), 0)
       return { object: 'checkout.session', id, livemode: true, mode: 'payment', status: 'open', payment_status: 'unpaid', currency: 'usd', amount_total: amount, customer: form.get('customer'),
-        metadata: nested(form, 'metadata'), payment_intent: null, url: `https://checkout.stripe.com/c/pay/${id}`, intentMetadata: nested(form, 'payment_intent_data[metadata]') }
+        metadata: nested(form, 'metadata'), payment_intent: null, url: `https://checkout.stripe.com/c/pay/${id}`, manual: form.get('payment_intent_data[capture_method]') === 'manual', intentMetadata: nested(form, 'payment_intent_data[metadata]') }
     },
     '/refunds': form => {
       const charge = store.charges.get(form.get('charge')), amount = Number(form.get('amount')), id = `re_live_${++n}`
@@ -53,8 +53,20 @@ export function liveStripe(testMode) {
         if (lost === path) { lost = null; throw Error('Synthetic lost live reply') }
         return Response.json(kept.get(once))
       }
+      if (refuse && refuse === verb) return failed('Synthetic refusal', 500)
+      // A hold is taken or released once. Either call on a settled intent is refused.
+      if (kind === 'payment_intents' && ['capture', 'cancel'].includes(verb)) {
+        const intent = store.intents.get(id), charge = store.charges.get(intent?.latest_charge)
+        if (intent?.status !== 'requires_capture') return failed(`This PaymentIntent could not be ${verb}ed`)
+        intent.amount_capturable = 0; writes.push([verb, id, intent.amount])
+        if (verb === 'capture') { Object.assign(intent, { status: 'succeeded', amount_received: intent.amount }); taken(charge) }
+        else { intent.status = 'canceled'; Object.assign(charge, { refunded: true, amount_refunded: charge.amount }) }
+        if (lost === verb) { lost = null; throw Error('Synthetic lost live reply') }
+        return Response.json(intent)
+      }
       const session = store.sessions.get(path.split('/')[3])
       assert.ok(path.endsWith('/expire') && session, `Unexpected live Stripe write ${path}`)
+      if (refuse === 'expire') return failed('Synthetic refusal', 500)
       if (session.status !== 'open') return failed('Only open Checkout Sessions can be expired')
       session.status = 'expired'; writes.push(['expire', session.id, null])
       return Response.json(session)
@@ -67,21 +79,26 @@ export function liveStripe(testMode) {
     // As in Stripe, a live key cannot see a test-mode object.
     return found ? Response.json(found) : failed(`No such ${kind}`, 404)
   }
-  /** The buyer's card is charged. Stripe announces it before the checkout page closes. */
+  const taken = charge => {
+    Object.assign(charge, { captured: true, amount_captured: charge.amount, balance_transaction: `txn_${charge.id}` })
+    store.balance_transactions.set(`txn_${charge.id}`, { object: 'balance_transaction', id: `txn_${charge.id}`, type: 'charge', status: 'pending', source: charge.id, amount: charge.amount, fee: 100, net: charge.amount - 100, currency: 'usd', created: charge.created, available_on: charge.created })
+  }
+  /** The buyer's card is accepted: held on a manual-capture page, charged on any other. Stripe announces it before the page closes. */
   const pay = (session, at) => {
-    created = at / 1000; const k = ++n, row = store.sessions.get(session), base = { livemode: true, currency: 'usd', customer: row.customer }
+    created = at / 1000; const k = ++n, row = store.sessions.get(session); assert.equal(row.status, 'open', 'Only an open page accepts a card')
+    const base = { livemode: true, currency: 'usd', customer: row.customer }
     store.methods.set(`pm_${k}`, { object: 'payment_method', id: `pm_${k}`, type: 'card', livemode: true, customer: null, card: { brand: 'visa', last4: '1881', exp_month: 12, exp_year: 2035 } })
-    store.intents.set(`pi_${k}`, { object: 'payment_intent', id: `pi_${k}`, ...base, status: 'succeeded', amount: row.amount_total, amount_received: row.amount_total, payment_method: `pm_${k}`, latest_charge: `ch_${k}`, metadata: row.intentMetadata })
-    store.charges.set(`ch_${k}`, { object: 'charge', id: `ch_${k}`, ...base, payment_intent: `pi_${k}`, payment_method: `pm_${k}`, payment_method_details: { type: 'card' }, status: 'succeeded', paid: true, captured: true, amount: row.amount_total,
-      amount_captured: row.amount_total, amount_refunded: 0, refunded: false, disputed: false, created, balance_transaction: `txn_ch_${k}`, metadata: {} })
-    store.balance_transactions.set(`txn_ch_${k}`, { object: 'balance_transaction', id: `txn_ch_${k}`, type: 'charge', status: 'pending', source: `ch_${k}`, amount: row.amount_total, fee: 100, net: row.amount_total - 100, currency: 'usd', created, available_on: created })
-    return { intent: store.intents.get(`pi_${k}`), charge: store.charges.get(`ch_${k}`), close: () => { Object.assign(row, { status: 'complete', payment_status: 'paid', payment_intent: `pi_${k}` }) } }
+    store.intents.set(`pi_${k}`, { object: 'payment_intent', id: `pi_${k}`, ...base, status: row.manual ? 'requires_capture' : 'succeeded', amount: row.amount_total, amount_capturable: row.manual ? row.amount_total : 0, amount_received: row.manual ? 0 : row.amount_total, payment_method: `pm_${k}`, latest_charge: `ch_${k}`, metadata: row.intentMetadata })
+    store.charges.set(`ch_${k}`, { object: 'charge', id: `ch_${k}`, ...base, payment_intent: `pi_${k}`, payment_method: `pm_${k}`, payment_method_details: { type: 'card' }, status: 'succeeded', paid: true, captured: false, amount: row.amount_total,
+      amount_captured: 0, amount_refunded: 0, refunded: false, disputed: false, created, balance_transaction: null, metadata: {} })
+    if (!row.manual) taken(store.charges.get(`ch_${k}`))
+    return { intent: store.intents.get(`pi_${k}`), charge: store.charges.get(`ch_${k}`), close: () => { Object.assign(row, { status: 'complete', payment_status: row.manual ? 'unpaid' : 'paid', payment_intent: `pi_${k}` }) } }
   }
   const event = (type, object) => {
     const row = { object: 'event', id: `evt_live_${++n}`, type, livemode: true, created, data: { object: structuredClone(object) } }
     store.events.set(row.id, row); return row
   }
-  return { fetch, store, writes, pay, event, loseNext: path => { lost = path }, setCharges: value => { charges = value } }
+  return { fetch, store, writes, pay, event, loseNext: path => { lost = path }, refuseAll: verb => { refuse = verb }, setCharges: value => { charges = value } }
 }
 
 export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, factor, status, read, testLink, testPayment }) {
@@ -101,11 +118,11 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
     const response = await h.raw(`/pay-links/${id}`, { headers: { accept: 'application/json' } })
     assert.equal(response.status, code); return response.json()
   }
-  const start = async (id, email) => {
+  const start = async (id, email, extra = {}) => {
     const shown = await offerOf(id)
-    const response = await h.raw(`/pay-links/${id}/start`, { body: { name: 'Buyer', billing_email: email, address: '10 Synthetic Lane', language: 'en', offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: false } })
+    const response = await h.raw(`/pay-links/${id}/start`, { body: { name: 'Buyer', billing_email: email, address: '10 Synthetic Lane', language: 'en', offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: false, ...extra } })
     const body = await response.json(), cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
-    return { body, act: async (operation, code = 200) => {
+    return { body, cookie, act: async (operation, code = 200) => {
       const done = await h.raw(`/pay-links/attempts/${body.id}/${operation}`, { cookie, body: { confirm: true } }), result = await done.json()
       assert.equal(done.status, code, JSON.stringify(result)); return result
     } }
@@ -268,8 +285,8 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
     [{ type: 'charge', amount_cents: 8000 }, { type: 'refund', amount_cents: -1000 }])
   // Nectar never sends that refund again. A person credits it once, as live money, and only then can more go back.
   const early80 = (await signup(refunded.body.id)).invoice_id, back = { invoice: early80, amount: '10.00', destination: 'original' }, reference = (await outside.json()).id
-  const again = await api('invoice.refund.preview', back, 409)
-  assert.equal(again.error, 'processor_refund_not_credited'); assert.deepEqual(again.detail.refundsNotCredited, [{ refund: reference, amountCents: 1000 }]); assert.match(again.next, /Do not send it again/)
+  const resent = await api('invoice.refund.preview', back, 409)
+  assert.equal(resent.error, 'processor_refund_not_credited'); assert.deepEqual(resent.detail.refundsNotCredited, [{ refund: reference, amountCents: 1000 }]); assert.match(resent.next, /Do not send it again/)
   assert.deepEqual((await api('revenue-journal?period=2026-10')).refunds.filter(row => row.reference === reference).map(row => [row.mode, row.credited, row.amountCents]), [['live', false, -1000]])
   const credited = await own('credit.issue', { invoice: early80, amount: '10.00', refund: reference, reason: 'Refunded in Stripe' })
   assert.equal((await own('credit.issue', { invoice: early80, amount: '10.00', refund: reference, reason: 'Refunded in Stripe' })).credit, credited.credit)
@@ -277,12 +294,59 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   assert.deepEqual((await read('nectar.refund.status', { invoice: early80 })).requests.map(row => [row.status, row.mode, row.delivery, row.amountCents]), [['completed', 'live', 'sent', 1000]])
   assert.equal((await api('invoice.refund.preview', { ...back, amount: '70.01' }, 409)).error, 'exceeds_refundable_amount')
   assert.equal((await api('invoice.refund.preview', { ...back, amount: '70.00' })).prior.creditCents, 1000)
-  // A buyer pays, closes the tab and starts again at once: the first payment is recorded and no second page opens.
-  const hasty = await start(fair.id, 'hasty@example.test'), spare = await start(fair.id, 'hasty@example.test'); stripe.pay(sessionOf(hasty.body.url), later).close()
-  const pages = stripe.store.sessions.size
-  assert.equal((await start(fair.id, 'hasty@example.test')).body.error, 'payment_link_existing_customer')
-  assert.equal(stripe.store.sessions.size, pages); assert.equal((await signup(hasty.body.id)).status, 'complete')
-  await sweep(); assert.equal(stripe.store.sessions.get(sessionOf(spare.body.url)).status, 'expired', 'A buyer who paid cannot pay again on a page left open')
+  // A refund preview counts what Stripe already returned, also when no event told Nectar.
+  const quiet40 = await start(fair.id, 'quiet@example.test'), returned = stripe.pay(sessionOf(quiet40.body.url), later); returned.close()
+  const invoice40 = (await quiet40.act('finish')).invoice, estimate = (amount, code) => api('invoice.refund.preview', { invoice: invoice40, amount, destination: 'original' }, code)
+  assert.equal((await estimate('80.00')).stripe.refundableCents, 8000)
+  const early40 = { invoice: invoice40, amount: '80.00', destination: 'balance', basis: (await api('invoice.refund.preview', { invoice: invoice40, amount: '80.00', destination: 'balance' })).basis, reason: 'Read before the refund in Stripe', confirm: true }
+  await stripe.fetch(new Request('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { authorization: `Bearer ${liveKeys.first}`, 'idempotency-key': 'dashboard-refund-2' }, body: new URLSearchParams({ charge: returned.charge.id, amount: '5000' }) }))
+  assert.deepEqual((await estimate('30.01', 409)).detail, { refundableCents: 3000, refundedAtStripeCents: 5000 })
+  assert.deepEqual((await estimate('30.00')).stripe, { checked: true, refundedCents: 5000, disputed: false, refundableCents: 3000 })
+  // An estimate read before that refund gives no customer credit for money that already went back.
+  assert.deepEqual((await own('invoice.refund.execute', early40, 409)).detail, { refundableCents: 3000, refundedAtStripeCents: 5000 })
+
+  // One buyer never pays the same link twice by accident. Two pages are paid in the same minute and settled at the same moment.
+  const took = email => [...stripe.store.sessions.values()].filter(row => stripe.store.customers.get(row.customer).email === email && row.payment_intent)
+    .map(row => stripe.store.intents.get(row.payment_intent)).map(row => [row.status, row.amount_received]).sort()
+  const taken = [['canceled', 0], ['succeeded', 8000]], hasty = await start(fair.id, 'hasty@example.test'), twin = await start(fair.id, 'hasty@example.test'), spare = await start(fair.id, 'hasty@example.test')
+  for (const page of [hasty, twin]) stripe.pay(sessionOf(page.body.url), later).close()
+  const finish = page => h.raw(`/pay-links/attempts/${page.body.id}/finish`, { cookie: page.cookie, body: { confirm: true } })
+  await Promise.all([finish(hasty), finish(twin), sweep()]); for (let runs = 0; runs < 3; runs++) await sweep()
+  assert.deepEqual(took('hasty@example.test'), taken, 'One payment is taken and the other hold is released')
+  assert.equal(stripe.store.sessions.get(sessionOf(spare.body.url)).status, 'expired', 'A buyer who paid cannot pay again on a page left open')
+  const refusedPage = await h.raw(`/pay-links/attempts/${(await signup(hasty.body.id)).status === 'expired' ? hasty.body.id : twin.body.id}`, { cookie: (await signup(hasty.body.id)).status === 'expired' ? hasty.cookie : twin.cookie })
+  assert.match(await refusedPage.text(), /Your card was not charged/)
+  // Starting again answers a known address like an unknown one. Paid by mistake, it takes nothing, also when Stripe's answer is lost.
+  const again = await start(fair.id, 'hasty@example.test'), stranger = await start(fair.id, 'stranger@example.test'), shape = ({ body }) => [Object.keys(body), body.status, new URL(body.url).origin]
+  assert.deepEqual(shape(again), shape(stranger)); stripe.pay(sessionOf(again.body.url), later).close(); stripe.loseNext('cancel')
+  assert.equal((await again.act('finish')).notCharged, 'already_paid'); assert.equal(took('hasty@example.test').filter(([status]) => status === 'succeeded').length, 1)
+  // An honest second purchase: said so on the same link, or simply bought from another link.
+  const other = await own('payment_link.create', { name: 'Other seat', kind: 'one_time', amount: '80.00', description: 'Other seat', taxable: false, confirm: true })
+  const more = await start(fair.id, 'hasty@example.test', { repeat: true }), elsewhere = await start(other.id, 'hasty@example.test')
+  await sweep(); for (const page of [more, elsewhere]) stripe.pay(sessionOf(page.body.url), later).close()
+  stripe.loseNext('capture'); assert.equal((await more.act('finish')).status, 'complete'); await sweep(); assert.equal((await signup(elsewhere.body.id)).status, 'complete')
+  assert.equal(took('hasty@example.test').filter(([status]) => status === 'succeeded').length, 3)
+
+  // A deactivated link takes no more money: its page closes at once. If Stripe does not close it, a later payment is released.
+  const shut = await start(other.id, 'shut@example.test'), deactivate = async () => own('payment_link.deactivate', { link: other.id, revision: (await own('payment-links')).find(row => row.id === other.id).revision })
+  assert.equal((await deactivate()).unfinishedCheckouts, 0); assert.equal(stripe.store.sessions.get(sessionOf(shut.body.url)).status, 'expired')
+  await own('payment_link.activate', { link: other.id, revision: (await own('payment-links')).find(row => row.id === other.id).revision, confirm: true })
+  const stuck = await start(other.id, 'stuck@example.test'); stripe.refuseAll('expire'); assert.equal((await deactivate()).unfinishedCheckouts, 1)
+  stripe.pay(sessionOf(stuck.body.url), later + 1000).close(); stripe.refuseAll(null); await sweep()
+  assert.deepEqual([took('stuck@example.test'), (await signup(stuck.body.id)).status], [[['canceled', 0]], 'expired'])
+
+  // A Stripe account also serves customers Nectar never had. Their events are answered, kept out of the records and alert nobody.
+  const alerts = async () => (await h.database.prepare("SELECT (SELECT COUNT(*) FROM nc_processor_events)||':'||(SELECT COUNT(*) FROM nc_audit WHERE action='processor.event.failure') AS n").first()).n, quietly = await alerts()
+  const foreign = { object: 'charge', id: 'ch_shop', livemode: true, currency: 'usd', customer: 'cus_shop', payment_intent: 'pi_shop', payment_method: 'pm_shop', status: 'succeeded', paid: true, captured: true, amount: 900, amount_captured: 900, amount_refunded: 0, refunded: false, disputed: false, created: later / 1000, balance_transaction: null, metadata: {} }
+  stripe.store.charges.set(foreign.id, foreign)
+  stripe.store.intents.set('pi_shop', { object: 'payment_intent', id: 'pi_shop', livemode: true, currency: 'usd', customer: 'cus_shop', status: 'succeeded', amount: 900, amount_received: 900, latest_charge: 'ch_shop', metadata: {} })
+  for (const event of [stripe.event('charge.succeeded', foreign), stripe.event('payment_intent.succeeded', stripe.store.intents.get('pi_shop'))]) for (let repeats = 0; repeats < 2; repeats++) {
+    const answer = await webhook(event, later / 1000); assert.deepEqual([answer.status, (await answer.json()).ignored], [200, 'not_a_nectar_customer'])
+  }
+  const [releasedCharge] = [...stripe.store.charges.values()].filter(row => !row.captured && row.refunded)
+  assert.equal((await webhook(stripe.event('charge.refunded', releasedCharge), later / 1000)).status, 200, 'Releasing a hold is not a refund'); assert.equal(await alerts(), quietly)
+  // Money that names Nectar and has no record still fails loudly.
+  foreign.metadata = { nectar_native_invoice: 'missing' }; assert.equal((await webhook(stripe.event('charge.succeeded', foreign), later / 1000)).status, 409); assert.notEqual(await alerts(), quietly)
   // The owner changes the tax policy while a buyer is on Stripe's page. The buyer's invoice keeps the terms they accepted.
   const patient = await start(fair.id, 'patient@example.test')
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '5', tax_note: 'New policy during a checkout' })
@@ -294,6 +358,16 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   assert.equal((await own('payment_link.live.disable', { confirm: true })).unfinishedCheckouts, 0)
   const quiet = await h.page('/app/payment-links/live', owner)
   assert.match(quiet, /Unfinished live checkouts: none/); assert.match(quiet, /also while live links are off/)
+  // The key is replaced before live links are off. The page still accepts a card, and no money is taken. The old key releases it.
+  await enable({ account_ref: account, confirm: true })
+  const last = await own('payment_link.create', { name: 'Last seat', kind: 'one_time', amount: '80.00', description: 'Last seat', taxable: false, confirm: true })
+  const early2 = await start(last.id, 'before-swap@example.test'), orphan = await start(last.id, 'after-swap@example.test')
+  stripe.pay(sessionOf(early2.body.url), later).close(); await useKey('synthetic-nectar-1'); await sweep()
+  stripe.pay(sessionOf(orphan.body.url), later + 1000).close(); await sweep()
+  assert.deepEqual([took('after-swap@example.test'), took('before-swap@example.test')], [[['requires_capture', 0]], [['requires_capture', 0]]])
+  assert.match(await h.page('/app/payment-links/live', owner), /Unfinished live checkouts: 2/)
+  await useKey(liveKeys.first); await sweep()
+  assert.deepEqual([took('after-swap@example.test'), took('before-swap@example.test')], [[['canceled', 0]], [['succeeded', 8000]]])
   await useKey('synthetic-nectar-1')
-  console.log('PAY-006 live payment links: owner switch, lost reply, repeated and early webhooks, refund, turn off, changed key, declined card, early refund, second start and tax change passed')
+  console.log('PAY-006 live payment links: owner switch, lost reply, repeated and early webhooks, refund, turn off, changed key, declined card, early refund, double payment, second purchase, closed link, foreign events and tax change passed')
 }

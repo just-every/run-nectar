@@ -37,12 +37,12 @@ export async function paymentLinksScreen(env: Bindings, actor: Actor): Promise<H
 export async function livePaymentLinksScreen(env: Bindings, actor: Actor): Promise<Html> {
   requireOwner(actor)
   const [{ on }, open, cards] = await Promise.all([currentLinkMode(env), unfinishedLiveCheckouts(env), liveSavedCards(env)])
-  const unfinished = open ? h`<p><strong>Unfinished live checkouts: ${open}.</strong> A buyer may still pay on these, or their payment is not recorded yet. ${on ? 'Turning off closes them.' : 'Nectar checks them each minute while the Stripe key that made them is saved.'} Keep that key until this page shows none.</p>` : h`<p>Unfinished live checkouts: none.</p>`
+  const unfinished = open ? h`<p><strong>Unfinished live checkouts: ${open}.</strong> The page may still be open, or its payment is not recorded yet. Stripe only holds the amount on the buyer’s card; Nectar then takes it, or releases it when the link was off. ${on ? 'Turning off closes them.' : 'Nectar finishes them each minute while the Stripe key that made them is saved.'} Keep that key until this page shows none. If you already replaced it, nothing more is charged on these pages and a hold lapses after about seven days. Save the old key again for a few minutes to close them and release holds at once.</p>` : h`<p>Unfinished live checkouts: none.</p>`
   const saved = h`<p><strong>This switch covers payment links only.</strong> A card saved through a live subscription link stays saved at Stripe, and turning live links off does not remove it. A collection, first trial payment or automatic top-up that is confirmed for that customer charges the real card, also while live links are off. Customers with a real card saved this way: ${cards}.</p>`
   const heading = h`<p class="crumbs"><a href="/app/payment-links">Payment links</a></p><header><h1>Live payment links</h1></header>`
   if (on) return h`${heading}<section class="card"><h2>On</h2>
     <p><strong>Real cards are charged.</strong> The money goes to Stripe account ${on.account_ref}.</p>
-    <p>A changed Stripe key, or a change to the owner who turned this on, turns it off. Before you replace the key, turn live links off here: Nectar then closes the checkout pages that are still open.</p>
+    <p>A changed Stripe key, or a change to the owner who turned this on, turns it off. Before you replace the key, turn live links off here: Nectar then closes the checkout pages that are still open. Without the old key it cannot close them, record their payments or release their holds.</p>
     <p>Turning off stops new payments at once and closes every live link. Payments already taken stay in your records and can be refunded.</p>
     ${saved}${unfinished}
     ${form('payment_link.live.disable', LIVE_LINKS_PATH, hidden('confirm', 'true'), 'Turn live links off', { secondary: true })}</section>`
