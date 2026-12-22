@@ -23,7 +23,7 @@ const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
 const trials = 'nectar.trials.outcomes'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
-const emailed = 'nectar.invoice.delivery'
+const emailed = 'nectar.invoice.delivery', card = 'nectar.customer.card'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
 
 export async function delegatedReadsFlow(h, owner) {
@@ -42,7 +42,7 @@ export async function delegatedReadsFlow(h, owner) {
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
   const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
-    [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice } }
+    [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [card]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
   async function sponsor(role, businessRole = 'member') {
@@ -118,6 +118,7 @@ export async function delegatedReadsFlow(h, owner) {
   assert.deepEqual(expected[due].invoices, [{ customer, invoice, dueDate: '2026-10-31', currency: 'USD', daysOverdue: 21,
     balanceCents: 3000, stage: 15, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }])
   assert.equal(expected[preview].invoices[0].totalCents, 3000)
+  assert.equal(expected[card].state, 'none')
   assert.deepEqual(expected[refunds].requests, [])
   assert.deepEqual([expected[emailed].status, expected[emailed].sends], ['not_emailed', []])
   for (const tool of [summary, detail]) assert.deepEqual(expected[tool].amounts, [])
@@ -160,7 +161,7 @@ export async function delegatedReadsFlow(h, owner) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
   await check(finance, tools, [...fullReads, bookSend, ...recording])
-  await check(collections, [due, plan, delivery, refunds, emailed], [match, ...recording])
+  await check(collections, [due, plan, delivery, refunds, emailed, card], [match, ...recording])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -234,11 +235,11 @@ export async function delegatedReadsFlow(h, owner) {
   let revision = 4
   for (const [capabilities, permitted, statements = []] of [
     [records, [emailed]], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
-    [[...records, 'receivables'], [delivery, emailed]], [[...records, 'read.payments'], [plan, refunds, emailed], [match]],
-    [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed], [match, ...recording]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed], [match]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed], [match, ...recording]],
+    [[...records, 'receivables'], [delivery, emailed]], [[...records, 'read.payments'], [plan, refunds, emailed, card], [match]],
+    [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], [card]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed, card], [match, ...recording]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed, card], [match]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed, card], [match, ...recording]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })

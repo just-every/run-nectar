@@ -55,16 +55,22 @@ export async function stripeForAccount(env: StripeBindings, expectedAccount: str
   }
   return {...selected,stripe}
 }
+/** Refuses, and says whether the customer saved a card without choosing it or saved none. */
+async function noChosenCard(stripe: StripeClient, customerRef: string): Promise<never> {
+  const saved = await stripe(`/payment_methods?${new URLSearchParams({ customer: customerRef, type: 'card', limit: '1' })}`)
+  insist(saved.object === 'list' && Array.isArray(saved.data), 'stripe_payment_method_evidence_invalid', 409)
+  throw new NectarError('stripe_saved_card_required', 409, { card: saved.data.length ? 'saved_not_chosen' : 'none' })
+}
 export async function savedCard(stripe: StripeClient, customerRef: string) {
   const customer = await stripe(`/customers/${encodeURIComponent(customerRef)}`)
   insist(customer.object === 'customer' && customer.id === customerRef && customer.deleted !== true && typeof customer.livemode === 'boolean', 'stripe_customer_evidence_invalid', 409)
   // Saving a card at signup authorizes no charge; only a default the customer chose can be reviewed.
-  insist(customer.invoice_settings?.default_payment_method, 'stripe_saved_card_required', 409)
+  if (!customer.invoice_settings?.default_payment_method) await noChosenCard(stripe, customerRef)
   const methodRef = providerReference(customer.invoice_settings.default_payment_method)
   const method = await stripe(`/payment_methods/${encodeURIComponent(methodRef)}`)
-  insist(method.object === 'payment_method' && method.id === methodRef && method.type === 'card' && ref(method.customer) === customerRef
+  if (!(method.object === 'payment_method' && method.id === methodRef && method.type === 'card' && ref(method.customer) === customerRef
     && method.livemode === customer.livemode && method.card && /^\d{4}$/.test(method.card.last4) && typeof method.card.brand === 'string'
-    && Number.isSafeInteger(method.card.exp_month) && Number.isSafeInteger(method.card.exp_year), 'stripe_saved_card_required', 409)
+    && Number.isSafeInteger(method.card.exp_month) && Number.isSafeInteger(method.card.exp_year))) await noChosenCard(stripe, customerRef)
   return { customerRef, paymentMethodRef: methodRef, livemode: customer.livemode as boolean,
     card: { brand: method.card.brand as string, last4: method.card.last4 as string, expMonth: method.card.exp_month as number, expYear: method.card.exp_year as number } }
 }

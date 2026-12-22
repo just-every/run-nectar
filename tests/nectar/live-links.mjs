@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { portabilityPolicy } from '../../scripts/installer/local.mjs'
+import { sharedInvoicePageFlow } from './existing-customer.mjs'
 import { totp } from './mfa.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
@@ -347,6 +348,8 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   assert.equal((await webhook(stripe.event('charge.refunded', releasedCharge), later / 1000)).status, 200, 'Releasing a hold is not a refund'); assert.equal(await alerts(), quietly)
   // Money that names Nectar and has no record still fails loudly.
   foreign.metadata = { nectar_native_invoice: 'missing' }; assert.equal((await webhook(stripe.event('charge.succeeded', foreign), later / 1000)).status, 409); assert.notEqual(await alerts(), quietly)
+  await sharedInvoicePageFlow(h, { api, decide, customer: first.customer, sweep, pay: url => stripe.pay(sessionOf(url), later).close(),
+    intents: urls => urls.map(url => stripe.store.intents.get(stripe.store.sessions.get(sessionOf(url)).payment_intent)).map(row => [row.status, row.amount_received]).sort() })
   // The owner changes the tax policy while a buyer is on Stripe's page. The buyer's invoice keeps the terms they accepted.
   const patient = await start(fair.id, 'patient@example.test')
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '5', tax_note: 'New policy during a checkout' })

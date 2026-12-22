@@ -7,7 +7,8 @@ import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, NectarError, newId, one, parseJson, stmt, type Row } from './core'
 import { customerText } from './locale'
 import { liveLinks, modeOf, retireLiveLinks } from './live-payment-links'
-import { frozenPaymentLinkTerms, paymentLinkCaptureGuard, type LinkTerms } from './payment-links'
+import { frozenPaymentLinkTerms, linkTerms, paymentLinkCaptureGuard, type LinkTerms } from './payment-links'
+import { closedInvoiceLink, invoicePageClaimed, invoicePageClaimGuards, linkInvoiceOwed } from './payment-links-invoice'
 import { attemptGuard } from './payment-links-state'
 import { capturedPayment, providerReference, verifyIntent, type StripeClient } from './payments/stripe'
 
@@ -19,7 +20,7 @@ export const paidTwinSql=(row:string,stage='')=>`(json_extract(${row}.consent_js
   AND COALESCE((SELECT SUM(amount_cents) FROM nc_credit_notes WHERE invoice_id=twin.invoice_id),0)<json_extract(twin.consent_json,'$.monthlyTotal')))`
 const taken="AND twin.status<>'open'"
 export const RELEASED='released-card-hold'
-export type ReleaseReason='already_paid'|'link_off'|'released_at_stripe'|'existing_customer'
+export type ReleaseReason='already_paid'|'link_off'|'released_at_stripe'|'existing_customer'|'invoice_changed'
 
 export async function createPaymentLinkCheckout(stripe:StripeClient,link:Row,row:Row,returnUrl:string) {
   const terms=JSON.parse(link.terms_json),L=customerText(row.language)
@@ -49,14 +50,20 @@ async function claimCapture(env:Bindings,link:Row,row:Row,stripe:StripeClient,in
   const current=(await one(env,'SELECT status,deactivated_at FROM nc_payment_links WHERE id=?',link.id))!
   if(current.deactivated_at!==null?charge.created*1000>current.deactivated_at:live&&!await liveLinks(env))return 'link_off'
   if(row.payment_intent_ref===intent.id)return null
+  const terms=linkTerms(link)
   try {
     await commit(env,[attemptGuard(env,row),paymentLinkCaptureGuard(env,link,row),
-      guard(env,'payment_link_already_paid',`EXISTS(SELECT 1 FROM nc_payment_link_attempts a WHERE a.id=? AND NOT ${paidTwinSql('a')})`,row.id),
+      ...(terms.invoice?invoicePageClaimGuards(env,terms,row):[guard(env,'payment_link_already_paid',`EXISTS(SELECT 1 FROM nc_payment_link_attempts a WHERE a.id=? AND NOT ${paidTwinSql('a')})`,row.id)]),
       stmt(env,'UPDATE nc_payment_link_attempts SET payment_intent_ref=?,revision=? WHERE id=?',intent.id,newId(),row.id)],
       {actor:'customer:payment-link',action:'payment_link.payment.claim',subject:row.id,detail:{link:link.id,paymentIntentRef:intent.id}})
     return null
   } catch(error) {
     if(!(error instanceof NectarError))throw error
+    if(terms.invoice) {
+      insist(!await invoicePageClaimed(env,row),'payment_link_payment_pending',409)
+      if(await linkInvoiceOwed(env,terms))throw error
+      return await closedInvoiceLink(env,terms)==='paid'?'already_paid':'invoice_changed'
+    }
     // The records say whether another page was first; a changed attempt is left to whoever changed it.
     const twin=(stage='')=>one(env,`SELECT 1 FROM nc_payment_link_attempts a WHERE a.id=? AND a.revision=? AND ${paidTwinSql('a',stage)}`,row.id,row.revision)
     if(!await twin())throw error

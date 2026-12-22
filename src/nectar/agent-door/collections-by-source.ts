@@ -10,7 +10,8 @@ const LISTED = 100
 // copy leaves it out, while the attribution written with the same join stays and shows that a source is missing.
 export const sourceColumns = `j.join_source_json AS origin,
   CASE WHEN j.id IS NOT NULL THEN 'join_link'
-    WHEN EXISTS(SELECT 1 FROM nc_payment_link_attributions k WHERE k.customer_id=m.account AND k.status='complete' AND k.created_at<=?3)
+    WHEN EXISTS(SELECT 1 FROM nc_payment_link_attributions k WHERE k.customer_id=m.account AND k.status='complete' AND k.created_at<=?3
+      AND NOT EXISTS(SELECT 1 FROM nc_payment_links p WHERE p.id=k.link_id AND json_extract(p.terms_json,'$.invoice.id') IS NOT NULL))
     AND NOT EXISTS(SELECT 1 FROM nc_payment_link_attempts o WHERE o.customer_id=m.account) THEN 'source_removed' ELSE 'other' END AS via`
 export const sourceJoin = "LEFT JOIN nc_payment_link_attempts j ON j.customer_id=m.account AND j.status='complete' AND j.completed_at<=?3"
 

@@ -12,12 +12,15 @@ import { all, fingerprint, insist, NectarError, newId, one, parseJson, type Audi
 import { canonicalDecimal, micros } from './decimal'
 import { Input } from './input'
 import { modeOf } from './live-payment-links'
-import { currentLinkTerms, newLinkTerms, paymentLinkAuthorization, paymentLinkCheckoutDates, paymentLinkHasCapacity, paymentLinkPrices, type LinkTerms } from './payment-links'
+import { currentLinkTerms, linkTerms, newLinkTerms, paymentLinkAuthorization, paymentLinkCheckoutDates, paymentLinkHasCapacity, paymentLinkPrices, type LinkTerms } from './payment-links'
+import { closedInvoiceLink, invoiceLinkTerms } from './payment-links-invoice'
+import { releaseReason } from './payment-links-payment'
 import { priceStatements } from './price-drafts'
+import { BILL_EXISTING_HOW } from './saved-card'
 
 const LINK = ['name', 'kind', 'max_uses']
 const RENEWAL = ['months', 'auto_renew', 'notice_days', 'uplift_percent']
-const FIELDS = ['payment_link', ...LINK, 'new_product', 'prices', 'trial_days', 'promotion_code', ...RENEWAL, 'amount', 'description', 'taxable']
+const FIELDS = ['payment_link', ...LINK, 'new_product', 'prices', 'trial_days', 'promotion_code', ...RENEWAL, 'amount', 'description', 'taxable', 'invoice']
 const PRODUCT = ['code', 'name', 'description', 'features', 'kind', 'unit_amount', 'nickname', 'taxable', 'quantity', 'billing_timing']
 
 const record = (value: unknown, code: string): Record<string, unknown> => {
@@ -37,6 +40,12 @@ function stated(input: Input, name: string) {
 function readOffer(payload: Row): Row {
   const input = Input.of(payload)
   input.only(FIELDS)
+  if (input.has('invoice')) {
+    // The invoice names its own amount, tax and customer; the page takes one payment.
+    input.only(['payment_link', 'name', 'kind', 'invoice'])
+    insist((input.text('kind', { max: 20, optional: true }) || 'one_time') === 'one_time', 'invalid_payment_link_kind', 400, { kinds: ['one_time'] })
+    return { payment_link: true, name: input.text('name', { max: 160, optional: true }) || 'Invoice payment', kind: 'one_time', max_uses: null, invoice: input.text('invoice', { max: 100 }) }
+  }
   const kind = input.text('kind', { max: 20, optional: true }) || 'subscription'
   insist(kind === 'subscription' || kind === 'one_time', 'invalid_payment_link_kind', 400, { kinds: ['subscription', 'one_time'] })
   const link = { payment_link: true, name: input.text('name', { max: 160 }), kind, max_uses: input.integer('max_uses', { min: 1, max: 1000000, optional: true }) }
@@ -85,10 +94,11 @@ export async function offerPlan(env: Bindings, business: Business, payload: Row,
       unit_amount: created.unit_amount, taxable: created.taxable ? 1 : 0, billing_timing: created.billing_timing })
   }
   const lines = created ? [{ price: created.price, quantity: created.quantity }] : (offer.prices ?? []) as { price: string; quantity: number }[]
-  const terms = await newLinkTerms(env, business, Input.of({ ...offer, price: lines.map(line => line.price), quantity: lines.map(line => String(line.quantity)) }), prices)
+  const terms = offer.invoice ? await invoiceLinkTerms(env, business, offer.invoice) : await newLinkTerms(env, business, Input.of({ ...offer, price: lines.map(line => line.price), quantity: lines.map(line => String(line.quantity)) }), prices)
   paymentLinkCheckoutDates(terms, clockInstant(env))
   return { normalized: offer, impact: { offer: { terms, creates: created ? { product: created.code, name: created.name, features: created.features } : null, mode: modeOf(terms),
-      approval: `${modeOf(terms) === 'live' ? 'This offer is live: buyers pay with real cards. It can be approved only while the owner has live payment links turned on at /app/payment-links/live.' : 'This offer is in test mode: it takes no real money, and it does not become live when the Stripe key changes.'} The owner approves on this proposal page with a fresh second factor. A subscription offer also waits for any other owner or finance approver. Nothing is created, published or charged before that.` } },
+      ...(terms.kind === 'one_time' && !terms.invoice ? { existingCustomer: `This link always creates a new customer. Do not send it to a customer you already bill. ${BILL_EXISTING_HOW}` } : {}),
+      approval: `${modeOf(terms) === 'live' ? 'This offer is live: buyers pay with real cards. It can be approved only while the owner has live payment links turned on at /app/payment-links/live.' : 'This offer is in test mode: it takes no real money, and it does not become live when the Stripe key changes.'} The owner approves on this proposal page with a fresh second factor. ${terms.invoice ? 'The page then takes one payment for this invoice and closes when the invoice is paid or changes. Send its address to that customer.' : 'A subscription offer also waits for any other owner or finance approver.'} Nothing is created, published or charged before that.` } },
     basis: { offer: await fingerprint({ offer, terms }) } }
 }
 
@@ -113,6 +123,8 @@ export async function offerStatements(env: Bindings, actor: Actor, payload: Row,
 export async function linkStatus(env: Bindings, row: Row) {
   if (row.approval_status !== 'approved') return row.approval_status === 'pending' ? 'pending_second_approval' : 'rejected'
   try { await currentLinkTerms(env, row) } catch (error) {
+    const terms = linkTerms(row)
+    if (error instanceof NectarError && error.code === 'payment_link_terms_changed' && terms.invoice) return closedInvoiceLink(env, terms)
     if (error instanceof NectarError && error.status < 500) return ({ payment_link_unavailable: 'inactive', payment_link_test_mode_required: 'live_off', payment_link_mode_changed: 'other_mode' } as Record<string, string>)[error.code] ?? 'terms_changed'
     throw error
   }
@@ -123,12 +135,20 @@ export async function linkStatus(env: Bindings, row: Row) {
 export async function offerState(env: Bindings, link: string) {
   const row = await one(env, 'SELECT * FROM nc_payment_links WHERE id=?', link)
   if (!row) return null
-  const signups = await all(env, `SELECT a.id,a.status,a.customer_id,a.subscription_id,a.invoice_id,a.payment_id,a.completed_at,c.external_id FROM nc_payment_link_attempts a
-    LEFT JOIN nc_customers c ON c.id=a.customer_id WHERE a.link_id=? AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (a.id,a.customer_id))
+  // A payment of an issued invoice names its customer in the attribution only. The public page never says whose
+  // address was typed there; the agent that prepared the link reads here when it already belongs to a customer.
+  const signups = await all(env, `SELECT a.id,a.status,a.proof_json,c.id AS customer_id,a.subscription_id,a.invoice_id,a.payment_id,a.completed_at,c.external_id,
+    (SELECT o.id FROM nc_customers o WHERE a.billing_email<>'' AND o.billing_email=a.billing_email COLLATE NOCASE AND o.id IS NOT c.id AND o.erased_at IS NULL
+      AND (c.id IS NULL OR o.created_at<c.created_at OR o.created_at=c.created_at AND o.rowid<c.rowid) ORDER BY o.created_at,o.rowid LIMIT 1) AS existing_id
+    FROM nc_payment_link_attempts a
+    LEFT JOIN nc_payment_link_attributions n ON n.id=a.id LEFT JOIN nc_customers c ON c.id=COALESCE(a.customer_id,n.customer_id)
+    WHERE a.link_id=? AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (a.id,c.id))
     ORDER BY a.created_at DESC,a.id LIMIT 20`, link)
   return { id: row.id, mode: modeOf(parseJson(row.terms_json, null)), status: await linkStatus(env, row),
     path: `/pay-links/${row.id}`, url: `${env.AUTH_ORIGIN}/pay-links/${row.id}`, totalCents: parseJson<Row>(row.terms_json, {}).totalCents, currency: 'USD',
     uses: row.used_count, reserved: row.reserved_count, maxUses: row.max_uses,
     signups: signups.map(signup => ({ id: signup.id, status: signup.status, customer: signup.customer_id, externalId: signup.external_id, subscription: signup.subscription_id,
-      invoice: signup.invoice_id, payment: signup.payment_id, completedAt: signup.completed_at })) }
+      invoice: signup.invoice_id, payment: signup.payment_id, completedAt: signup.completed_at,
+      ...(signup.existing_id && ['complete', 'expired'].includes(signup.status) ? { refused: releaseReason(signup), existingCustomer: signup.existing_id,
+        next: `This address already belongs to customer ${signup.existing_id}. ${signup.status === 'complete' ? 'The link created a second customer record; tell the owner. ' : ''}${BILL_EXISTING_HOW}` } : {}) })) }
 }
