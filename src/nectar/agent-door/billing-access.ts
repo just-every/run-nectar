@@ -23,6 +23,7 @@ const families = {
   'read.bank_matches': ['customers', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],
   'prepare.bills': ['customers', 'invoices'],
+  'prepare.card_payments': ['customers', 'invoices', 'payments'],
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
 
@@ -86,6 +87,8 @@ export function permitsBillingRead(held: Set<Capability>, scope: string, scopes:
   if (scope === 'record.payments' && !held.has('receivables')) return false
   // Preparing a bill is native record keeping, as it is for a signed-in person. Approving it stays a person's act.
   if (scope === 'prepare.bills' && !held.has('records')) return false
+  // Bringing word of card money is receivables work too, though it records nothing before a person's yes.
+  if (scope === 'prepare.card_payments' && !held.has('receivables')) return false
   if (held.has('read')) return true
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false

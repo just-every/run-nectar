@@ -50,7 +50,7 @@ const businessStopped = (env: Bindings) => one(env, `SELECT 1 FROM bs_settings W
   OR (document IS NOT NULL AND EXISTS(SELECT 1 FROM agent_door_state WHERE id=1) AND NOT ${runningPair}))`)
 
 /** `paid` is present only once the invoice is paid, and then the words ask for nothing. */
-async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string, archived = false, paid?: { refundedCents: number }) {
+async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string, archived = false, paid?: { refundedCents: number; on: string }) {
   const relay = relaysInvoices(env)
   const contacts = corrected ? [] : await all(env,
     "SELECT email,role FROM nc_contacts WHERE customer_id=? AND role IN ('billing','billing_cc') ORDER BY email", customer.id)
@@ -60,7 +60,7 @@ async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Ro
   const archive = archived ? '' : settings.archive_email
   const bcc = archive && ![...to, ...cc].includes(archive) ? [archive] : []
   const L = customerText(customer.language, invoice.currency)
-  const values = { invoice: invoice.number, merchant, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), days: INVOICE_LINK_LIFETIME / 86400_000 }
+  const values = { invoice: invoice.number, merchant, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), paid: paid ? L.day(paid.on) : '', days: INVOICE_LINK_LIFETIME / 86400_000 }
   const words = `billing_notice.invoice_issued.${paid ? 'paid_' : ''}` as const, body = L.t(`${words}${relay ? 'body_link' : 'body'}`, values)
   return {
     customerRevision: customer.revision, settingsRevision: settings.revision, origin: env.AUTH_ORIGIN,
@@ -121,7 +121,7 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
   const archived = earlier.some(item => item.email === corrected) &&
     earlier.some(item => item.email === settings.archive_email && !NOT_TAKEN.includes(deliveryState(item.status)))
   const asIssued = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived)
-  const message = paid ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived, { refundedCents: data.invoices[0].refunded_cents }) : asIssued
+  const message = paid ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived, { refundedCents: data.invoices[0].refunded_cents, on: data.invoices[0].paid_on }) : asIssued
   insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const pdf = invoicePdf(data)
   const L = customerText(customer.language, invoice.currency), { memo, branding } = data.content!, transfer = data.invoices[0].transferInstructions

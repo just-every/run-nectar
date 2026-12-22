@@ -9,7 +9,10 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { harness } from './harness.mjs'
+import { totp } from './mfa.mjs'
+import { applyPolicy } from './policy-helper.mjs'
 
+const errorOf = answer => answer.result?._meta?.['com.runeditrun/error']
 const offer = (id, currency, amount, tax, total) => ({ reference: `${id}/1/deposit`, source: { agreement: id, revision: 1, stage: 'Deposit', title: 'Shop sign', signed_on: '2026-12-20' },
   customer: { external_id: `crm-${id}`, name: `Synthetic ${id}`, billing_email: `${id}@example.test`.toLowerCase() }, currency,
   lines: [{ description: 'Shop sign: deposit', amount, taxable: !!tax }], ...(tax ? { tax: { label: 'GST', rate: '10', amount: tax } } : {}), total, due_date: '2027-01-22' })
@@ -122,5 +125,62 @@ export async function brisbaneFirstBill() {
     const month = await read('revenue.month', { period: '2026-12' })
     assert.deepEqual([month.available, month.reason], [false, 'mixed_currency_report_requires_currency_report'])
     console.log('NEC-14 first bill in Brisbane: prepared at the agent door in USD, approved by a person, and true reports a minute later passed')
+    await cardDeskFlow({ h, owner, api, agent, call, read, propose })
   } finally { await h.close() }
+}
+
+/** NEC-11: card money taken at a desk. Said with the bill it goes out as paid; said later, one yes covers the list. */
+async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
+  const factor = await api('mfa.totp.start', {})
+  await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse('2026-12-22T14:30:23Z')) })
+  await applyPolicy(h, owner, 'billing.notice.configure', { kind: 'invoice_issued', sender: 'nectar', revision: 0, confirm: true })
+  const visit = (name, extra) => ({ ...offer(name, 'AUD', '90.00', null, '90.00'), ...extra })
+  const said = (reference, amount = '90.00') => ({ amount, received_on: '2026-12-22', reference, told: 'Paid by card after the visit', told_by: 'Synthetic desk' })
+  const structured = answer => { assert.equal(errorCode(answer), null, JSON.stringify(answer.body)); return answer.result.structuredContent }
+  const issue = async bill => { await api('proposal.decide', { proposal: structured(await propose(bill)).proposal, decision: 'approved' }); return structured(await propose(bill)) }
+  const mail = bill => h.mails.filter(row => JSON.stringify(row.to).includes(bill.customer.billing_email))
+
+  // A grant to prepare bills does not become a grant to say what was paid.
+  const paid = visit('ADA', { card_payment: said('T-1') }), billsOnly = agent.resourceScopes.filter(scope => scope !== 'prepare.card_payments').join(' ')
+  const refused = await agent.tool('nectar.bills.propose', { ...paid, idempotency_key: randomUUID() }, { token: await accessToken(agent, { scope: billsOnly }) })
+  assert.equal(errorCode(refused), 'forbidden')
+  assert.match(errorOf(await propose(visit('ADA', { customer: { ...paid.customer, external_id: 'ada@example.test' } }))).next, /letters, digits.*email/i)
+  const before = (await api('payments')).length, ada = await issue(paid)
+  assert.deepEqual([ada.card_payment.state, ada.invoice.balanceCents], ['recorded', 0])
+  const [bo, cy, dee] = [await issue(visit('BO')), await issue(visit('CY')), await issue(visit('DEE'))]
+  await h.advanceClock('2026-12-22T14:32:00Z')
+  await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse('2026-12-22T14:32:00Z')}&cron=${encodeURIComponent('* * * * *')}`)
+  assert.match(mail(paid)[0].text, /It is paid, and you owe nothing on it\. The payment was received on December 22, 2026/)
+  assert.doesNotMatch(mail(paid)[0].text, /, due /)
+  assert.match(mail(visit('BO'))[0].text, /, due /)
+
+  // One list, one yes. A person types one of them meanwhile, and one no longer fits.
+  const line = (bill, reference, extra = {}) => ({ bill: bill.invoice.number, currency: 'AUD', ...said(reference), ...extra })
+  const list = { payments: [line(bo, 'T-2'), line(cy, 'T-3'), line(dee, 'T-4'), line(dee, 'T-5', { currency: 'USD' }), line(dee, 'T-6', { amount: '900.00' }), line(ada, 'T-7', { amount: '20.00' })] }
+  const bring = async () => structured(await call('card_payments.propose', { ...list, idempotency_key: randomUUID() }))
+  const brought = await bring(), states = answer => answer.results.map(row => row.refused ?? row.state)
+  assert.deepEqual(states(brought), ['waiting', 'waiting', 'waiting', 'currency_mismatch', 'exceeds_balance', 'invoice_already_settled'])
+  assert.ok(brought.results.filter(row => row.refused).every(row => row.next))
+  const { proposal } = brought.results[0]
+  assert.deepEqual([(await bring()).results[0].proposal, (await api('payments')).length], [proposal, before + 1], 'the same list again waits once and records nothing')
+  const pay = async (bill, amount, reference) => {
+    const { payment } = await api('payment.record', { customer: (await api(`invoices/${bill.invoice.id}`)).customer_id, amount, received_on: '2026-12-22', method: 'card_external', reference })
+    await api('payment.allocate', { payment, invoice: bill.invoice.id, amount })
+  }
+  await pay(cy, '90.00', 'typed by hand'); await pay(dee, '50.00', 'half in cash')
+  assert.match(await h.page(`/app/proposals/${proposal}`, owner), /did not see any card charge.*Already recorded.*Not recorded\./s)
+  const answers = await Promise.all([0, 1].map(() => h.raw('/api/nectar/proposal.decide', { cookie: owner, body: { proposal, decision: 'approved' } })))
+  assert.deepEqual(answers.map(answer => answer.status).toSorted(), [200, 409])
+  const done = await answers.find(answer => answer.status === 200).json()
+  assert.deepEqual(done.payments.map(row => [row.reference, row.state, row.code]), [['T-2', 'recorded', undefined], ['T-3', 'already_recorded', undefined], ['T-4', 'not_recorded', 'exceeds_balance']])
+  const after = await bring()
+  assert.match(after.results[1].next, /under the reference in payment.*paid twice/)
+  assert.deepEqual([(await api('payments')).length, (await api(`invoices/${bo.invoice.id}`)).balanceCents, states(after).slice(0, 3)], [before + 4, 0, ['recorded', 'recorded', 'exceeds_balance']])
+  assert.match(await h.page(`/app/invoices/${bo.invoice.id}`, owner), /did not see the card charge.*Synthetic desk said/s)
+  assert.equal(mail(visit('BO')).length, 1, 'recording a payment later mails nobody')
+
+  // The money reaching the bank is not counted again, and a named line asks.
+  const bank = await read('statement.match', { content: 'Date,Description,Amount\n23/12/2026,TYRO SETTLEMENT,180.00\n23/12/2026,CARD SYNTHETIC BO,90.00' })
+  assert.deepEqual(bank.lines.map(row => row.status), ['not_customer_money', 'question'])
+  console.log('NEC-11 cardDeskFlow: card money an agent brings is recorded once on one yes, and the mail of a paid bill says paid passed')
 }

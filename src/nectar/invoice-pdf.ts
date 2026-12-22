@@ -11,7 +11,7 @@ export function invoicePdf(data: Row): Uint8Array {
   const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language)
   const money=(cents:number)=>L.money(cents,row.currency??'USD')
   // A paid invoice asks for nothing, so it says so and leaves out how to pay.
-  const rows=[row.number,data.merchant.legal_name,data.customer.name,row.paid_in_full?L.t('invoice.paidInFull'):'',
+  const rows=[row.number,data.merchant.legal_name,data.customer.name,row.paid_in_full?L.t('invoice.paidInFull',{date:L.day(row.paid_on)}):'',
     `${L.t('portal.issued')}: ${L.day(row.issue_date)}`,`${L.t('portal.due')}: ${L.day(row.due_date)}`,
     content.paymentTermsDays?`${L.t('invoice.terms')}: Net ${content.paymentTermsDays}`:'',
     content.poNumber?`${L.t('invoice.po')}: ${content.poNumber}`:'',content.memo,

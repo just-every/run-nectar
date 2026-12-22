@@ -10,8 +10,8 @@ export interface Bill {
   held?: string
 }
 export interface Payer { id: string; name: string; also: string[] }
-/** Money already in the books. `line` is set when it came from a bank line, and `was` names customers it was moved away from. */
-export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[]; was: string[] }
+/** Money already in the books. `line` is set when it came from a bank line, `was` names customers it was moved away from, and `card` marks a card payment taken outside Nectar. */
+export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[]; was: string[]; card?: boolean }
 export interface Pay { bill: string; number: string; customer: string; customerName: string; amount: number; stillOwed: number }
 export type Status = 'clear' | 'question' | 'recorded' | 'money_back' | 'not_customer_money'
 export interface Candidate { pays: Pay[]; left: number; for: string[] }
@@ -124,7 +124,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
   for (const payer of books.payers) for (const part of [payer.name, ...payer.also].flatMap(nameWords)) frequency.set(part, (frequency.get(part) ?? new Set()).add(payer.id))
   for (const row of books.received) if (row.line) { const core = payerWords(row.text).join(' '); if (core) history.set(core, (history.get(core) ?? new Set()).add(row.customer)) }
   // A payment somebody typed in can explain one bank line, not two.
-  const typed = new Set(books.received.filter(row => !row.line).map(row => row.id)), payments = new Map(books.received.map(row => [row.id, row]))
+  const typed = new Set(books.received.filter(row => !row.line && !row.card).map(row => row.id)), payments = new Map(books.received.map(row => [row.id, row]))
   const said = new Map(answers.map(answer => [answer.line, answer])), inFile = new Set(lines.map(line => line.id))
 
   const pay = (bill: Bill, amount: number): Pay => ({ bill: bill.id, number: bill.number, customer: bill.customer, customerName: bill.customerName, amount, stillOwed: bill.balance - amount })
@@ -153,6 +153,10 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
         return result('recorded', `Someone already entered ${money(amount)} from ${name.get(customer)} on ${same.date}.`, { payment: same.id })
       }
       const twin = near[0] ?? books.received.find(row => row.line && !inFile.has(row.line) && from(row) && daysApart(row.date, line.date) <= 3)
+      // Card money can reach the bank under the customer's name. A line that names another bill is other money.
+      const card = twin ? undefined : books.received.find(row => row.card && from(row) && daysApart(row.date, line.date) <= 7 && (!billIds.length || !row.bills.length || row.bills.some(id => billIds.includes(id))))
+      if (card) return result('question', `${money(amount)} from ${name.get(customer)} on ${card.date} is already in, as a card payment taken outside Nectar. If this is that money arriving, leave it; if it is other money, answer with its bill.`,
+        { customer: { id: customer, name: name.get(customer)! }, payment: card.id, candidates: fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []) })
       if (!twin) return null
       return result('question', `${money(amount)} from ${name.get(customer)} on ${twin.date} is already in, ${twin.line ? 'from a bank line worded differently or under another account name' : 'entered against another bill or moved since'}. If this is that transfer, leave it; if it is other money, answer with its bill.`,
         { customer: { id: customer, name: name.get(customer)! }, payment: twin.id, candidates: fits(bill => billIds.includes(bill.id) || !billIds.length && bill.customer === customer, []) })
@@ -216,7 +220,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     const refund = /\b(refund|refunded|reimburse\w*|returned|overpa\w+)\b/.test(clean(line.text)), whole = people.filter(match => match.strength === 'full')
     const customer = numbered ? { id: numbered.customer, name: numbered.customerName } : whole.length === 1 ? { id: whole[0].payer.id, name: whole[0].payer.name } : people.length === 1 && refund ? { id: people[0].payer.id, name: people[0].payer.name } : undefined
     if (!customer) return result('not_customer_money', 'Money out that names no customer or bill.')
-    const source = books.received.filter(row => row.customer === customer.id && row.date <= line.date && row.amount >= amount).sort((a, b) => Number(b.amount === amount) - Number(a.amount === amount) || b.date.localeCompare(a.date))[0]
+    const source = books.received.filter(row => !row.card && row.customer === customer.id && row.date <= line.date && row.amount >= amount).sort((a, b) => Number(b.amount === amount) - Number(a.amount === amount) || b.date.localeCompare(a.date))[0]
     if (!refund && !numbered && source?.amount !== amount) return result('question', `Money went out to ${customer.name}, and the words do not say it is a refund.`, { customer })
     return result('money_back', `Money back to ${customer.name}${source ? `, who paid ${money(source.amount)} on ${source.date}` : ''}. Nothing is recorded; a person records money back.`, { customer, ...(source ? { payment: source.id } : {}) })
   }

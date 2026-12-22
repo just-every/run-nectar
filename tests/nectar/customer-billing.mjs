@@ -136,7 +136,7 @@ export async function customerBillingFlow(h, owner) {
   assert.deepEqual(after.lastCharge, charge)
   // Both were recorded at the same instant, so only their IDs order them.
   assert.deepEqual(received.toSorted((a, b) => a.amountCents - b.amountCents).map(p => [p.id === manual.payment, p.amountCents, p.method, p.beforeTaxCents, p.taxCents, p.unallocatedCents, p.invoices.map(i => i.id), p.refunds]), [
-    [true, 1200, 'payment_processor', 1200, 0, 0, [issued], []],
+    [true, 1200, 'taken_outside', 1200, 0, 0, [issued], []],
     [false, 4500, 'payment_processor', 4500, 0, 0, [invoice], [{ kind: 'refund', date: '2026-10-22', amountCents: 1000 }]],
   ])
   assert.deepEqual(after.subscriptions, [

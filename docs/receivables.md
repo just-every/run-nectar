@@ -119,6 +119,11 @@ exceeds the payment's unallocated amount or the invoice's balance.
 
 An agent can do this from the bank's own export: see
 [Record a bank statement](/docs/agents-and-access#record-a-bank-statement).
+An agent can also bring the card payments of a day in one list, and you approve
+them at once: see
+[Card payments taken outside Nectar](/docs/agents-and-access#card-payments-taken-outside-nectar).
+Compare the list with your card machine first, because Nectar did not see the
+charges.
 
 **On the wrong invoice?** Open that invoice and use **Move payment** with the
 right invoice's number and a reason. It may belong to another customer. The old

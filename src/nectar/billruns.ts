@@ -36,6 +36,7 @@ import { all, commit, fingerprint as hashInputs, guard, insist, newId, now, one,
 import { addDays, isMonth, periodStartingIn, requireDate, today, zonedStart } from './dates'
 import { rated } from './inputs'
 import { manualCalculation } from './manual-invoices'
+import { issueCardPayment } from './card-payments'
 import { creditPolicy, creditRequests } from './credit-policy'
 import { reconciliationFor } from './reconciliation'
 import { RATING_VERSION, type Exception, type Rating } from './rating'
@@ -232,7 +233,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
   insist(invoice, 'invoice_not_found', 404)
   const lines = await all(env, 'SELECT * FROM nc_invoice_lines WHERE invoice_id = ? ORDER BY seq', id)
   const credits = await sharedCreditNotes(env,'n.invoice_id=?',id)
-  const allocations = await all(env, 'SELECT a.*, p.reference, p.received_on, p.method FROM nc_allocations a JOIN nc_payments p ON p.id = a.payment_id WHERE a.invoice_id = ? ORDER BY a.allocated_at', id)
+  const allocations = await all(env, 'SELECT a.*, p.reference, p.received_on, p.method, p.evidence FROM nc_allocations a JOIN nc_payments p ON p.id = a.payment_id WHERE a.invoice_id = ? ORDER BY a.allocated_at', id)
   const processorReversals=await all(env,'SELECT * FROM nc_processor_reversals WHERE invoice_id=? ORDER BY occurred_at,id',id)
   const carriedApplications=await all(env,'SELECT a.*,n.number,n.correction_id FROM nc_usage_credit_applications a JOIN nc_credit_notes n ON n.id=a.credit_id WHERE a.invoice_id=? ORDER BY a.applied_at,a.id',id)
   const writeOffs = invoice.status === 'issued' ? await writeOffsFor(env, id, canRead(actor,'payments')) : [], writtenOff = writeOffs.reduce((sum, row) => sum + row.netCents, 0)
@@ -359,6 +360,9 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
     // A standalone invoice may carry its own approved due date.
     const due = calculation.inputs?.dueDate ?? addDays(issueDate, content?.paymentTermsDays ?? business.payment_terms_days)
     insist(due >= issueDate, 'due_date_before_issue', 409)
+    const credited = carried.reduce((n,c)=>n+c.amountCents,0)
+    // Card money a person approved with this bill goes on before any credit the customer holds.
+    const card = invoice.invoice_kind === 'manual' ? await issueCardPayment(env, actor, invoice, number, invoice.total_cents - credited) : null
     await commit(env, [
       ...(authority?[authority()]:[]),
       ...(trial && trialAuthorization ? [trial.trialCollectionGuard(env, trialAuthorization)] : []),
@@ -383,11 +387,12 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
       ...await hierarchyIssueStatements(env,invoice),
       ...await reserveIssuedInvoice(env, { ...invoice, number, due_date: due }, customer, parseJson<Row>(allocation.routeJson, {}).legalName ?? business.legal_name),
       ...prepaidPurchaseIssueStatements(env,invoice,calculation.inputs ?? {}),
-      ...await issueApplicationStatements(env,invoice,carried.reduce((n,c)=>n+c.amountCents,0)),
+      ...(card?.statements ?? []),
+      ...await issueApplicationStatements(env,invoice,credited+(card?.amountCents ?? 0)),
       ...await prepaidIssueStatements(env,invoice,calculation,issueDate),
       ...await revenueIssueStatements(env,{...invoice,issue_date:issueDate}),
       ...(calculation.inputs?.billing?billingComponentClaimStatements(env,invoice.subscription_id,invoice.id,calculation.inputs.billing):[]),
-    ], { actor: actorLabel(actor), action: 'invoice.issue', subject: invoice.id, detail: { number, total: invoice.total_cents, fingerprint: invoice.approved_fingerprint, events: consumed.length, charges } })
+    ], [{ actor: actorLabel(actor), action: 'invoice.issue', subject: invoice.id, detail: { number, total: invoice.total_cents, fingerprint: invoice.approved_fingerprint, events: consumed.length, charges } }, ...(card?.audits ?? [])])
     await (await import('./automatic-collection-jobs')).collectAutomaticInvoice(env,invoice.id)
     issued.push(number)
     business = accepted(await requireBusiness(env))

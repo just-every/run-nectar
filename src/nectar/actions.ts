@@ -115,6 +115,7 @@ import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-a
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decide, propose } from './proposals'
 import { proposeBills } from './bills'
+import { proposeCardPayments } from './card-payments'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
 import { movePaymentCommand } from './payment-moves'
 import { returnPayment } from './payment-returns'
@@ -431,6 +432,7 @@ export const actions: Record<string, Handler> = {
   'task.complete': completeTask,
   'proposal.create': propose,
   'bills.propose': proposeBills,
+  'card_payments.propose': proposeCardPayments,
   'proposal.decide': decide,
   'import.preview': previewMoveIn,
   'import.apply': applyMoveIn,

@@ -78,8 +78,10 @@ an answered company policy. Setup status, customer billing and billing summary
 use `standard`.
 The other reads use `sensitive`. The tools that write are
 [`nectar.bills.propose`](#bill-a-signed-offer), which prepares a bill for a
-person to approve, [`nectar.books.send`](#keep-the-books-in-pantry-right) and
-the two that [record a bank statement](#record-a-bank-statement).
+person to approve,
+[`nectar.card_payments.propose`](#card-payments-taken-outside-nectar), which
+prepares a list of card payments for a person to approve,
+[`nectar.books.send`](#keep-the-books-in-pantry-right) and the two that [record a bank statement](#record-a-bank-statement).
 
 `tools/list` shows only the tools the grant opens. If it opens none, the list
 is empty and `result._meta["com.runeditrun/notice"]` names Nectar's scopes.
@@ -221,7 +223,8 @@ The company's agent policy can also hold or block the call.
 | --- | --- |
 | `reference` | Required. A lasting ID for this one amount, such as one instalment of one revision. It is billed once. |
 | `source` | Required. `agreement` and `revision`, a whole number. Optional `stage`, `title`, `signed_on` and `changes`, the agreement this one changes. |
-| `customer` | Required. `external_id`, `name` and `billing_email`. Approval adds the customer if Nectar does not have it. |
+| `customer` | Required. `external_id`, `name` and `billing_email`. Approval adds the customer if Nectar does not have it. `external_id` takes letters, digits and `. _ : -`, and starts with a letter or digit. An email address does not fit. |
+| `card_payment` | Only when the customer [already paid by card](#card-payments-taken-outside-nectar) outside Nectar. It also needs the grant `prepare.card_payments`. |
 | `currency` | Required. As signed. |
 | `lines` | Required. 1 to 20 of `description`, `amount` without tax, and `taxable`. |
 | `tax` | `rate`, `amount` and optional `label`, as signed. Leave it out when the offer states none. |
@@ -258,6 +261,65 @@ bring a later instalment up by itself. Today a person can add a follow-up task
 under **Receivables**, with the customer and the day. It then shows on Home
 until it is done. Keep the signed offer in the tool that holds it, and prepare
 the next bill with its own `reference` when its day comes.
+
+### Card payments taken outside Nectar
+
+A card machine at the desk or a payment page elsewhere takes the money, and
+Nectar never sees the charge. An agent can bring what it was told. It cannot
+record the money: a person who may approve and record payments says yes. The
+grant is `prepare.card_payments`, and the person behind the agent must be
+allowed to record payments themselves. No other grant includes it.
+
+**At a desk, use this order.** The bill then goes out as paid.
+
+1. Take the card payment first and keep its receipt number.
+2. Prepare the bill with `nectar.bills.propose` and put the payment in
+   `card_payment`.
+3. A person approves the bill. That one yes issues it and records the payment
+   on it. The email, the page and the PDF say paid, with the day, and ask for
+   nothing.
+
+```json
+"card_payment": {"amount":"90.00","received_on":"2026-12-22","reference":"T1-0040","told":"Paid 90 by card after the visit","told_by":"Tess at the desk"}
+```
+
+**When the bill is already issued**, call `nectar.card_payments.propose` with
+the day's `payments` in one list, up to 40. Each has the same five fields and
+`bill`, the number on the bill, and `currency`. One yes at `approve_at` covers
+the whole list. If the bill's email has already left, it said the bill was due
+and stays as it was sent. Nectar sends no second one. The private link in that
+email then opens a page that says paid, with the day. Tell the customer
+yourself if it matters.
+
+| `state` | What it means |
+| --- | --- |
+| `waiting` | A person has not answered yet. The bill still counts as unpaid. |
+| `recorded` | The money is on the bill. `payment` shows it. It may be one that a person typed in under another reference; `next` then says so. If the card was charged twice, tell a person. |
+| `rejected` | A person said no. To bring it again, send `replaces` with that proposal's ID. |
+| `refused` | It does not fit. `next` says what to do. The other payments go on. |
+
+Send the same list again at any time to read what became of it. A payment is
+recorded once: the bill and its `reference` name it. If a person typed the
+same amount in meanwhile, the yes leaves that line out and says so. A line that
+no longer fits at the yes is named with its reason, and the others are
+recorded.
+
+- **`reference`** names one payment. If the machine gives one number for the
+  day, or one card payment covers several bills, add the bill number to it.
+  Never send a card number.
+- **`payment_may_be_recorded`** means that the same amount from this customer
+  is already in. Ask. If it is a second payment, send `separate_from` with the
+  ID in `detail`.
+- **The bank.** The card machine's payout on a statement is
+  `not_customer_money`, because its payments are recorded one by one. A bank
+  line that names a customer whose card payment of that amount is already in
+  is a `question`.
+- **What the record says.** The payment keeps who brought it, who said it, who
+  approved it and that Nectar did not see the charge. It is never shown as
+  confirmed by a card provider.
+- **A mistake.** A card payment cannot be moved to another bill. A person
+  who approves can record money given back with **Record return** on the
+  invoice.
 
 ### Keep the books in Pantry right
 
@@ -380,7 +442,8 @@ A payment already sent to the company's books cannot be moved
 (`payment_in_company_books`). Correct wrong invoices first, then send.
 
 Statements and bills name customers. Erasing any customer deletes every saved
-call, approval and review of these three tools and of `nectar.bills.propose`.
+call, approval and review of these three tools, of `nectar.bills.propose` and
+of `nectar.card_payments.propose`.
 
 ### When a monthly revenue read fails
 

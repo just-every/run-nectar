@@ -8,7 +8,7 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create` and `bills.propose`.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create`, `bills.propose` and `card_payments.propose`. It prepares; it never records money.
   - `usage`: `usage.submit` and `usage.control` only.
   - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
   - `orbit` accepts `orbit.deal.receive` only.
@@ -240,7 +240,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
 | `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool) |
-| `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
+| `card_payments.propose` | owner, finance, `prepare` credential | `payments`, 1 to 40 [taken by card outside Nectar](#card-payments-taken-outside-nectar), optional `replaces` |
+| `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved` |
@@ -337,6 +338,7 @@ result with the signed total. If they differ, no bill is made.
 | `reference` | Required. The other tool's lasting ID for this amount, such as one stage of one revision. It is billed once. |
 | `source` | Required. `agreement`, `revision` (a whole number); optional `stage`, `title`, `signed_on`, and `changes`, the agreement this one changes. |
 | `customer` | Required. `external_id`, `name`, `billing_email`; optional `address` and the tax fields of `customer.create`. |
+| `card_payment` | Only when the customer already paid by card outside Nectar: `amount`, `received_on`, `reference`, `told` and `told_by`. The approval that issues the bill records it, so the bill goes out as paid. |
 | `currency`, `lines` | Required. 1 to 20 of `{"description","amount","taxable"}`, without tax. |
 | `tax` | `{"label","rate","amount"}` as signed. Leave it out when the offer states none. |
 | `total` | Required. Lines plus tax, as signed. |
@@ -383,6 +385,31 @@ fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bil
   bill both, name those references in `source.also_billed`.
 - **After a rejection.** Send the bill again with `replaces` set to the
   rejected proposal's ID.
+
+### Card payments taken outside Nectar
+
+`card_payments.propose` takes `{"payments":[…]}`, 1 to 40 card payments taken
+at a card machine or on another payment page. They become one proposal, and one
+`proposal.decide` by a person who may approve and has `receivables` records
+each payment on its bill. When you prepare the bill yourself, put the payment
+in its `card_payment` instead, so the bill is issued as paid.
+
+| Field | Use |
+| --- | --- |
+| `bill` | Required. The bill's number or invoice ID. It must be issued. |
+| `amount`, `currency` | Required. What was charged, such as `"90.00"` and `"AUD"`. The currency must be the bill's own. |
+| `received_on` | Required. The day the card was charged. |
+| `reference` | Required. The receipt number of this one payment, never a card number. |
+| `told`, `told_by` | Required. What was said, and by whom. The payment keeps both. |
+| `separate_from` | Only after `payment_may_be_recorded`: the ID of the payment this one is not. |
+
+`results` keeps the order you sent. `state` is `waiting` with its `proposal`,
+`recorded` with its `payment`, `rejected`, or `refused` with the code, `detail`
+and `next`. One refused payment does not hold back the others, and the same
+list again makes nothing twice. The answer to `proposal.decide` names each
+payment: `recorded`, `already_recorded` or `not_recorded` with the reason.
+`proposals/ID` returns the same as `cardPayments`. The order of steps at a desk
+is in [the agent guide](docs/agents-and-access.md#card-payments-taken-outside-nectar).
 
 ### Read back what became of a bill
 

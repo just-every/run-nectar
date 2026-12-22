@@ -1,6 +1,7 @@
 // What a refused API caller can do next. A refusal keeps its code and status;
 // this only names the door, or the person, that can take the step.
 import type { Actor } from './actor'
+import { CARD_NEXT } from './card-payments'
 import { OFFER_HOW } from './first-payment'
 import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
 import { INVOICE_PAGE_HOW } from './saved-card'
@@ -81,6 +82,9 @@ const NEXT: Record<string, string> = {
   processor_refund_required: 'A payment processor collected this payment. Refund it with invoice.refund.preview and invoice.refund.execute, or in the processor and then credit it with credit.issue.',
   card_refund_reference_required: 'Nectar started a card charge for this invoice, so the card company will report its refund too. Send reference as the card company’s own refund ID (it starts with re_ or pyr_), so the refund counts once. Nothing was recorded.',
   payment_not_allocated: 'GET /api/nectar/payments lists each payment with its invoices. Unallocated money goes back with balance.return.',
+  invalid_external_id: 'external_id is 1 to 80 letters, digits, dots, underscores, colons and hyphens, and starts with a letter or digit, such as client-1042. It has no @ or space, so an email address does not fit: put that in billing_email, and use the customer’s number in your own tool here.',
+  card_payment_does_not_fit: 'The bill was not prepared, because its card_payment does not fit; detail.why and detail.next say what to do. Correct card_payment or leave it out, and send the bill again.',
+  card_payments_have_their_own_door: 'Send card payments taken outside Nectar with card_payments.propose, or with the bill as card_payment.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
 
@@ -99,6 +103,7 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
     if (path === 'change.prepare') return 'Prepare a plan or seat change with proposal.create: kind "amendment" and payload.subscription_change true. One approval at /app/proposals applies it.'
     if (path === 'subscription.cancel') return 'Prepare a cancellation with proposal.create: kind "amendment" and payload.subscription_cancel true. One approval at /app/proposals ends the subscription.'
     if (path === 'credit.issue' || path === 'credit.prepare') return 'A signed-in person with approval issues credits. For a refund the processor made, GET /api/nectar/revenue-journal lists it in refunds with the exact request for that person. For a credit on an unpaid invoice, use proposal.create: kind "amendment" and payload.invoice_credit true.'
+    if (path === 'payment.record' || path === 'payment.allocate') return 'A person says what money arrived. For card payments taken outside Nectar, send the day’s list with card_payments.propose: one approval at /app/proposals records each on its bill. For transfers, use nectar.statement.record at the agent door with the bank’s own export.'
     if (path === 'payment.return') return 'A signed-in person with approval records money already sent back; Nectar sends none. Give them POST /api/nectar/payment.return with payment and invoice (GET /api/nectar/payments lists both), amount, returned_on, reference (the bank’s or card company’s own refund reference) and reason, or the Record a returned payment form at /app/invoices/ID. If refunds in GET /api/nectar/revenue-journal already lists this refund, use the credit request it shows instead.'
     return 'A prepare credential reads billing and proposes; a signed-in person does the rest. API.md lists the caller for each action, and proposal.create carries work for approval.'
   }
@@ -111,6 +116,7 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
   if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A one-off invoice, a new offer, a refund, a credit, a copy of a paid invoice, a plan or seat change, a cancellation or a contract setup is kind "amendment" with one_off_invoice, payment_link, invoice_refund, invoice_credit, invoice_copy, subscription_change, subscription_cancel or setup set to true in payload.'
   if (path === 'proposal.create' && code === 'external_id_in_use') return 'That customer already exists. Send its external_id as payload.customer instead of new_customer.'
   if (path === 'proposal.create' && code === 'invalid_payload') return `payload is a JSON object. ${INVOICE_HOW}`
+  if (path === 'card_payments.propose' && Object.hasOwn(CARD_NEXT, code)) return CARD_NEXT[code]
   if (path === 'bills.propose' && code === 'reference_in_use') return 'This amount is already billed or waiting; detail names it. Do not bill it under another reference. If the agreed facts changed, a person credits or rejects the first one. After a rejection, add replaces with that proposal’s ID to the bill.'
   return Object.hasOwn(NEXT, code) ? NEXT[code] : undefined
 }

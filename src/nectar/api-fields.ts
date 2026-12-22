@@ -216,6 +216,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "outcome": "text"
   },
   "cadence.run": {},
+  "card_payments.propose": {
+    "payments": "json",
+    "replaces": "text"
+  },
   "card.expiry.prepare": {
     "confirm": "flag",
     "customer": "text",

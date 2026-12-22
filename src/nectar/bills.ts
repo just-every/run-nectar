@@ -7,6 +7,7 @@ import { requireBusiness } from './business'
 import { all, insist, NectarError, one, parseJson, type Row } from './core'
 import { localDate, requireDate, zonedStart } from './dates'
 import { Input } from './input'
+import { saidCardPayment } from './invoice-proposals'
 import { cashRefunds } from './processor-reports'
 import { proposeDraft } from './proposals'
 import { refusalNext } from './refusal-next'
@@ -24,8 +25,10 @@ export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
       const title = [bill?.source?.title, bill?.source?.stage].filter(part => typeof part === 'string' && part.trim()).join(': ').slice(0, 200) || `Bill ${reference ?? ''}`.trim().slice(0, 200)
       const made = await proposeDraft(env, actor, Input.of({ kind: 'amendment', title, payload: { one_off_invoice: true, bill } })) as Row
       const { invoice } = made.impact as { invoice: Row }
+      const card = await saidCardPayment(env, made.id, bill.card_payment)
       results.push({ reference, proposal: made.id, status: made.status ?? 'pending', replayed: !!made.replayed, ...(made.invoice ? { invoice: made.invoice } : {}),
         currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
+        ...(card ? { card_payment: { state: card.state, amount_cents: card.amountCents, received_on: card.receivedOn, reference: card.reference, ...(card.payment ? { payment: { id: card.payment.id, reference: card.payment.reference, received_on: card.payment.receivedOn } } : {}), ...(card.code ? { refused: card.code } : {}), ...(card.detail ? { detail: card.detail } : {}), ...(card.next ? { next: card.next } : {}) } } : {}),
         ...(made.status === 'rejected' ? { next: 'A person rejected this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.' } : {}) })
     } catch (error) {
       if (!(error instanceof NectarError) || error.status >= 500) throw error
