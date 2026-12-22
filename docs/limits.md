@@ -29,8 +29,10 @@ Nectar is an invoicing engine. These are outside its first release.
 - Nectar sends a card refund only for an invoice without tax. Refund a taxed one
   in the processor, then credit it in Nectar.
 - Sending to the books needs a Pantry with the sales ledger. Each set of books
-  keeps one currency; a record in another currency is listed as not sent. The
-  older one-invoice Pantry link takes US dollar invoices only.
+  keeps one currency; a record in another currency is listed as not sent, and so
+  are goodwill credit, prepaid purchases and a few other records
+  ([the list](agents-and-access.md#what-the-books-do-not-get)). The older
+  one-invoice Pantry link takes US dollar invoices only.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
   them in its home currency, so connect a ledger kept in the currency you bill in.
 - A new monthly plan is billed after each period ends, on billing days 1–28.

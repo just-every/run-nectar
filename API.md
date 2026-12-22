@@ -2062,9 +2062,12 @@ Pantry, create an integration credential with `contacts:read`, `invoices:write`,
   which this per-invoice link never posts.
 
 **Send what is new** at `/app/pantry` sends sales in the currency the books
-keep, with credit notes, refunds, returned payments and write-offs. The month
-check on the same page names each difference. Agents use `nectar.books.send`,
-`nectar.books.check` and `nectar.books.entries`. See
+keep, with credit notes, payments, refunds, returned payments, write-offs and
+recoveries. Goodwill credit and a few other records are listed and never sent;
+see [What the books do not get](docs/agents-and-access.md#what-the-books-do-not-get).
+The month check on the same page names each difference, with its amount in the
+record’s own currency. Agents use `nectar.books.send`, `nectar.books.check` and
+`nectar.books.entries`. See
 [Keep the books in Pantry right](docs/agents-and-access.md#keep-the-books-in-pantry-right).
 This needs a Pantry credential with `contacts:write`, `invoices:write`,
 `payments:write` and `post`. After the first send, `pantry.sync` is refused

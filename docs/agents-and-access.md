@@ -176,7 +176,7 @@ settings.
 
 | Tool | Grant | The person behind the agent | Arguments | What it does |
 | --- | --- | --- | --- | --- |
-| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `recordLateOn`, `after` | Records in Pantry every invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet. |
+| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, in the currency of the books, except what is [never sent](#what-the-books-do-not-get). |
 | `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
 | `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
 
@@ -194,15 +194,38 @@ of new entries and `commitment` for their total in the currency of the books.
 Pause, Stop, a policy change and withdrawn access are checked again before
 every 20 entries.
 
-The books keep one currency. An entry in another currency is named and never
-converted. Some amounts have no ordinary record in Pantry, such as goodwill
-credit, a prepaid purchase or a sale of a separate billing entity. They are
-listed in `other` with the reason, and the check always names them.
 A payment that settles an invoice from before the books started needs that
 invoice in Pantry’s opening balances first.
 
-Nectar itself records returned overpayments, write-offs and goodwill credit
-only for US dollar customers today.
+#### What the books do not get
+
+The books keep one currency. A write-off, a recovery and a returned overpayment
+in that currency are sent like any other entry. An entry in another currency is
+named in `attention` as `other_currency`. It is never sent or converted.
+
+These have no ordinary record in Pantry. They are never sent. A send lists them
+in `other` with the reason, and a check of their period names them:
+
+- goodwill credit. Applying it to an invoice later sends nothing either, so that
+  invoice stays open in Pantry until someone records the credit there;
+- a prepaid purchase invoice;
+- invoices, payments and refunds of a separate billing entity;
+- an invoice with a total below zero, or whose tax Nectar cannot state as whole
+  sales lines;
+- credit notes, write-offs and recoveries on any of those invoices;
+- a refund that had no credit note by the end of the period, or a credit for
+  money that had not gone back by then;
+- a refund the payment processor later failed. No money went back. Its credit
+  note is sent, and the refund is listed by the processor’s reference. A later
+  refund of the same amount on the invoice takes its credit note and is sent
+  once, in its place. If the books already hold the failed one, reverse it
+  there;
+- a record of a customer who was erased before it was sent.
+
+A bill for nothing, a paid invoice copy and the end of a plan move no money and
+add no entry. A write-off and a recovery are sent with their VAT or GST inside
+the amount, not as a separate tax line, so the check’s tax on sales does not
+include that relief. Nectar’s tax report does.
 
 ### When a monthly revenue read fails
 
