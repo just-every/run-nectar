@@ -109,7 +109,12 @@ export async function prepaidTopupFlow(h,owner,{onState=async()=>{},acceptAuthor
   const topupPdf=await h.raw(`/portal/invoices/${claim.invoice_id}?session=${encodeURIComponent(topupSession.token)}&format=pdf`)
   assert.equal(topupPdf.status,200)
   const topupText=[...Buffer.from(await topupPdf.arrayBuffer()).toString('latin1').matchAll(/<([0-9a-f]+)> Tj/g)].map(match=>Buffer.from(match[1],'hex').toString('latin1')).join(' ')
-  for(const value of ['Synthetic Remittance Bank','Synthetic Merchant Treasury','990000123456','110000000']){assert.ok(topupHtml.includes(value));assert.ok(topupText.includes(value))}
+  const topupOverview=await h.page(`/portal?session=${encodeURIComponent(topupSession.token)}`)
+  // The card already paid it, so the portal and PDF say so and give no way to pay it again.
+  for(const text of [topupHtml,topupOverview,topupText]){
+    assert.ok(text.includes('Paid. Nothing is owed on this invoice.'))
+    for(const value of ['Synthetic Remittance Bank','Synthetic Merchant Treasury','990000123456','110000000'])assert.ok(!text.includes(value))
+  }
 
   assert.equal(claim.status,'collected');assert.equal(claim.amount_cents,500000);assert.ok(claim.payment_id)
   assert.equal((await api(`prepaid/${first.subscription}`)).balances[0].remainingN,590000)

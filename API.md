@@ -1993,7 +1993,8 @@ never be resent. The owner can read retained status at
 Only validated virtual remit-to fields are retained. Newly issued native USD
 invoices freeze the instructions for their own processor route. Previously
 issued invoices keep their original evidence. The own-customer invoice page,
-PDF and portal show the frozen test instructions in the customer's language.
+PDF and portal show the frozen test instructions in the customer's language
+until the invoice is paid.
 Preparations are installation authority and are excluded from archives; retained
 claims prevent repeat requests after restoration. Erasure withdraws remit-to
 fields and customer access. No live processor or invoice-email qualification is
