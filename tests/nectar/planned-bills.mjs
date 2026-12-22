@@ -1,6 +1,7 @@
 // A signed sale with four billing days, approved once, in a Brisbane company and
 // a Los Angeles company. Each bill goes out on its own local day, once, for the
-// approved total, or stays in view with its reason.
+// approved total, or stays in view with its reason. Part of the first-customer
+// journey, on its own installations.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'

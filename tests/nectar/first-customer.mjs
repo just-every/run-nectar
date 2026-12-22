@@ -10,6 +10,7 @@ import { brisbaneFirstBill } from './first-bill.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
 import { paidAndReturnedFlow } from './paid-and-returned.mjs'
+import { plannedBillsFlow } from './planned-bills.mjs'
 import { paymentLinksEdge } from './payment-links.mjs'
 
 const localTime = '2026-10-26T10:00:00Z', instant = Date.parse(localTime), created = instant / 1000
@@ -311,5 +312,6 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal((await propose(plan, 401)).error, 'invalid_credential')
   assert.equal(edge.writes.length, 4 + moved.length)
   await brisbaneFirstBill()
+  await plannedBillsFlow()
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

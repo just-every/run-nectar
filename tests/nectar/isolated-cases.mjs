@@ -2,7 +2,6 @@
 export const isolatedJourneys = [
   { file: 'sdk-typescript', name: 'sdkTypescriptFlow', load: () => import('./sdk-typescript.mjs') },
   { file: 'one-time', name: 'invoiceVoidFlow', load: () => import('./one-time.mjs') },
-  { file: 'planned-bills', name: 'plannedBillsFlow', load: () => import('./planned-bills.mjs') },
   { file: 'retry-methods', name: 'retryAuthenticationFlow', load: () => import('./retry-methods.mjs') },
   { file: 'retry-methods', name: 'retryMethodsFlow', load: () => import('./retry-methods.mjs') },
   { file: 'card-lifecycle-webhook', name: 'cardLifecycleWebhookFlow', load: () => import('./card-lifecycle-webhook.mjs') },

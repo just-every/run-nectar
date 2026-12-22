@@ -7362,7 +7362,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "ee5c32128becb15b8d37a6d04ae80764ffc17a4eac5f039e8c684178fe2de61e",
+      "sha256": "35642d3fb631c359b80282a74afd35e40d5070e268779367f736b428062b289e",
       "executable": false
     },
     "tests/agent-door/pantry-edge.mjs": {
@@ -7810,7 +7810,7 @@
       "executable": false
     },
     "tests/nectar/first-customer.mjs": {
-      "sha256": "b5c18c9436fbbecdc596a3ad3e4f53a647fc8c6b520e6764bbc3c431f449637a",
+      "sha256": "64e16d5bb98dc7d998f1bf78eacbf9dce47b8c13d249e4a906f2e2895529b56f",
       "executable": false
     },
     "tests/nectar/flows.mjs": {
@@ -7898,7 +7898,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "4ac6a79bafe68715b5402a2cb73b736d39c321b0045a63cae1390266621ce7b6",
+      "sha256": "5faef80e4160e6f5486e27b03e060c9430bde4d162dae0320aedfe007cfad264",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {
@@ -8114,7 +8114,7 @@
       "executable": false
     },
     "tests/nectar/planned-bills.mjs": {
-      "sha256": "ea51d98beadafe211b61c9e9e27b0d0bfc3613c2ea467893dcedd147158db1f9",
+      "sha256": "cf3b65a66d320495c6e9bfb22651e4893584d355b42ceb48d1a55c2a7ddc06b7",
       "executable": false
     },
     "tests/nectar/policy-approvals.mjs": {
