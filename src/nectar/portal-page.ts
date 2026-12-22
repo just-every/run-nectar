@@ -12,6 +12,10 @@ export function portalPage(title: string, body: Html, { lang = 'en', name = '', 
   return new Response(document.html, { status, headers: { ...portalHeaders, 'content-type': 'text/html; charset=utf-8' } })
 }
 
+/** The payment details frozen on this bill, in the company's own lines. A paid bill asks for nothing and shows none. */
+export const howToPay = (heading: string, details: string | undefined) => details?.trim()
+  ? h`<section><h3>${heading}</h3><p>${details.trim().split(/\r?\n/).map((line, index) => h`${index ? h`<br>` : ''}${line}`)}</p></section>` : ''
+
 export function portalStyle(color = '#245c46') {
   // Validate again at the output boundary, including restored database values.
   const accent = /^#[0-9a-f]{6}$/i.test(color) ? color : '#245c46'

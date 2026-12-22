@@ -8,7 +8,7 @@ import { actorLabel, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
 import { requireBusiness, taxReady, type Business } from './business'
 import { clockInstant } from './clock'
-import { fingerprint, guard, insist, NectarError, newId, now, one, parseJson, stmt, type Audit, type Row } from './core'
+import { canonical, fingerprint, guard, insist, NectarError, newId, now, one, parseJson, stmt, type Audit, type Row } from './core'
 import { assertSameCurrency, billingCurrency, customerCurrencyGuard, foreignBill } from './currency'
 import { customerAudit, customerStatement, newCustomer } from './customers'
 import { requireDate, today } from './dates'
@@ -18,6 +18,7 @@ import { invoiceDeliverySettings, invoiceDeliveryStatus } from './invoice-delive
 import { chargeCalculation, manualInvoiceStatements } from './manual-invoices'
 import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type ChargeRecord } from './one-time-charges'
 import { billCustomer, comparedTotal, relatedBills, signedBill, type SignedBill } from './signed-bill'
+import { issuedPaymentNote, plannedWayToPay } from './way-to-pay'
 
 const FIELDS = ['one_off_invoice', 'reference', 'customer', 'new_customer', 'lines', 'due_date', 'service_date', 'currency', 'revises']
 const CUSTOMER = ['external_id', 'name', 'billing_email', 'address', 'language', 'currency', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'tax_destination_state']
@@ -55,9 +56,9 @@ async function readRequest(payload: Row): Promise<{ request: Request; key: strin
  * by naming it, so a retry can never bill the sale twice. */
 export async function repeatedOneOffInvoice(env: Bindings, payload: Row) {
   const { request, key } = await readRequest(payload)
-  const own = "SELECT id,kind,status,impact_json,result_json FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=?"
+  const own = "SELECT id,kind,status,payload_json,impact_json,result_json FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=?"
   const same = await one(env, `${own} AND json_extract(payload_json,'$.request')=?`, request.reference, key)
-  if (same) return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: parseJson(same.impact_json, {}), invoice: parseJson<Row | null>(same.result_json, null)?.invoice ?? null, replayed: true }
+  if (same) return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, same.status, parseJson(same.payload_json, {}), parseJson(same.impact_json, {})), invoice: parseJson<Row | null>(same.result_json, null)?.invoice ?? null, replayed: true }
   const latest = await one(env, `${own} ORDER BY created_at DESC,rowid DESC LIMIT 1`, request.reference)
   const charge = await one(env, CHARGE_REFERENCE, request.reference)
   const replaces = latest?.status === 'rejected' && request.revises === latest.id
@@ -107,15 +108,38 @@ async function readInvoice(env: Bindings, business: Business, payload: Row): Pro
     ...(created ? { new_customer: customer } : {}), ...(bill ? { signed: bill.request.signed, related } : {}), currency, service_date: request.service_date ?? today(business.timezone, clockInstant(env)), due_date: request.due_date, charges }
 }
 
-async function calculation(env: Bindings, business: Business, payload: Row) {
+const printedContent = async (env: Bindings, business: Business, customer: Row, created: boolean) =>
+  created ? contentForSettings(business, invoiceSettings(parseJson(customer.invoice_settings_json, {}))) : await invoiceContent(env, business, customer.id)
+
+async function billedCustomer(env: Bindings, payload: Row) {
   // Another approved bill for the same signed customer may have created that customer already.
   const existing = await one(env, "SELECT * FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL", payload.customer)
   const created = existing && payload.signed ? undefined : payload.new_customer as Row | undefined
   const customer = created ?? existing
   insist(customer, 'customer_not_found', 404)
+  return { customer, created }
+}
+
+/** A bill's impact as it reads today. The owner can add payment details while it waits, so what it says about paying is never kept. */
+export async function billImpactNow(env: Bindings, status: string, payload: Row, impact: Row): Promise<Row> {
+  if (status !== 'pending' || !impact.invoice) return impact
+  const business = await requireBusiness(env)
+  try {
+    const { customer, created } = await billedCustomer(env, payload)
+    return { ...impact, invoice: { ...impact.invoice, ...await plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents) } }
+  } catch (error) {
+    // The customer has gone since. Approval refuses this bill, and its reader is told that instead.
+    if (error instanceof NectarError && error.status < 500) return impact
+    throw error
+  }
+}
+
+async function calculation(env: Bindings, business: Business, payload: Row, withoutDetails = false) {
+  const { customer, created } = await billedCustomer(env, payload)
   if (created) insist(!await one(env, 'SELECT 1 FROM nc_customers WHERE external_id=?', created.external_id), 'external_id_in_use', 409)
   insist(!await one(env, "SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=? AND billing_mode='consolidated'", customer.id), 'consolidation_required', 409)
-  const content = created ? contentForSettings(business, invoiceSettings(parseJson(created.invoice_settings_json, {}))) : await invoiceContent(env, business, customer.id)
+  const current = await printedContent(env, business, customer, !!created)
+  const content = withoutDetails && current.branding ? { ...current, branding: { ...current.branding, remitTo: '' } } : current
   const rows = payload.charges.map((charge: ChargeRecord) => ({ id: charge.id, price_id: charge.priceId, description: charge.description, quantity: charge.quantity, unit_amount: charge.unit,
     amount_cents: charge.amountCents, taxable: charge.taxable ? 1 : 0, currency: payload.currency, effective_date: payload.service_date, pricing_evidence_json: JSON.stringify(charge.evidence) }))
   return { customer, created, result: await chargeCalculation(env, business, customer, rows, payload.service_date, content, payload.due_date) }
@@ -135,14 +159,18 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
   const signed = invoice.signed as SignedBill['request']['signed'] | undefined, party = signed?.customer
   const agreed = signed && { ...signed.source, totalCents: signed.totalCents, tax: signed.tax, ...comparedTotal(signed, rating), ...invoice.related,
     ...(party!.name !== customer.name || party!.billing_email !== customer.billing_email ? { customer: party } : {}) }
+  // A waiting new customer that another signed bill has created since is the same customer, unchanged.
+  const basis = (fingerprint: string) => ({ invoice: fingerprint, customer: signed && invoice.new_customer ? null : customer.revision ?? null, emailTo: email })
   return { normalized: invoice, impact: { invoice: { reference: invoice.reference,
       customer: { id: customer.id, external_id: customer.external_id, name: customer.name, billing_email: customer.billing_email, new: !!invoice.new_customer },
       currency: invoice.currency, ...(foreignBill(invoice.currency, business.currency) ? { currencyNote: foreignBill(invoice.currency, business.currency) } : {}), serviceDate: invoice.service_date, dueDate: invoice.due_date,
       lines: rating.lines.map(line => ({ description: line.description, quantity: line.quantity, unitAmount: line.unitAmount, amountCents: line.amountCents, taxable: line.taxable })),
       subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents, tax: rating.tax, emailTo: email, ...(agreed ? { signed: agreed } : {}) },
       approval: 'One person with approval reads this proposal and approves it. Nectar then creates the records and issues the invoice that day. Nothing is created, sent or charged before that.' },
-    // A waiting new customer that another signed bill has created since is the same customer, unchanged.
-    basis: { invoice: result.fingerprint, customer: signed && invoice.new_customer ? null : customer.revision ?? null, emailTo: email } }
+    basis: basis(result.fingerprint),
+    // A bill prepared without payment details stays good when the owner adds them, so the cure costs no second
+    // preparation. Details that were changed or removed make it stale, like any other change.
+    sameFacts: async (row: Row) => canonical(basis((await calculation(env, business, invoice, true)).result.fingerprint)) === canonical(parseJson(row.basis_json, {})) }
 }
 
 export async function oneOffInvoiceStatements(env: Bindings, actor: Actor, saved: Row) {
@@ -176,8 +204,9 @@ export async function deliverOneOffInvoice(env: Bindings, actor: Actor, invoice:
 
 /** What the approved invoice is now, for the agent that proposed it. */
 export async function oneOffInvoiceState(env: Bindings, id: string) {
-  const row = await one(env, `SELECT i.id,i.number,i.status,i.issue_date,i.due_date,i.total_cents,i.currency,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents
+  const row = await one(env, `SELECT i.id,i.number,i.status,i.issue_date,i.due_date,i.total_cents,i.currency,i.calculation_json,(SELECT currency FROM nc_business WHERE singleton=1) AS own_currency,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents
     FROM nc_invoices i WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id)`, id)
+  const note = row && await issuedPaymentNote(env, row.own_currency, row)
   return { invoiceState: row && { id: row.id, number: row.number, status: row.status, issueDate: row.issue_date, dueDate: row.due_date, totalCents: row.total_cents, balanceCents: row.balance_cents, currency: row.currency,
-    delivery: row.status === 'issued' ? await invoiceDeliveryStatus(env, id) : null, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
+    ...(note ? { paymentNote: note } : {}), delivery: row.status === 'issued' ? await invoiceDeliveryStatus(env, id) : null, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
 }

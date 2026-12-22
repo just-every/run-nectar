@@ -3,14 +3,14 @@
 // it is reviewed, no invoice can be finalised (unknown tax is never zero).
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireOwner, type Actor } from './actor'
-import { commit, guard, insist, now, one, stmt } from './core'
+import { commit, guard, insist, now, one, parseJson, stmt } from './core'
 import { canonicalDecimal, micros } from './decimal'
 import { EU_VAT_COUNTRIES, REGION_LISTS, US_STATES, countryCode, taxNumber } from './regions'
 import { validTimeZone } from './dates'
 import { billingCurrency, type BillingCurrency } from './currency'
 import { preparePolicyChange } from './policy-changes'
 import type { Input } from './input'
-import { brandingInput } from './invoice-branding'
+import { brandingInput, invoiceBranding } from './invoice-branding'
 import { invoiceFields, invoiceFieldInput } from './invoice-content'
 
 export interface Business {
@@ -71,12 +71,15 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
     insist(!listed || !region || listed.includes(region), 'invalid_address_region')
   }
   if (country && country !== current?.address_country) insist(input.has('currency'), 'workspace_currency_required')
-  const brandingJson = JSON.stringify(await brandingInput(input, current?.invoice_branding_json))
+  const branding = await brandingInput(input, current?.invoice_branding_json), brandingJson = JSON.stringify(branding)
+  // Customers send money to these details, so the audit trail says when they were set, changed or removed. It holds no account number.
+  const remitTo = invoiceBranding(parseJson(current?.invoice_branding_json, {})).remitTo
+  const paymentDetails = branding.remitTo === remitTo ? {} : { paymentDetails: !branding.remitTo ? 'removed' : remitTo ? 'changed' : 'added' }
   const invoiceFieldsJson = input.has('invoice_fields') ? JSON.stringify(invoiceFields(input.json('invoice_fields'))) : input.flag('invoice_fields_edit') ? JSON.stringify(invoiceFieldInput(input)) : current?.invoice_fields_json ?? '{}'
   const categoryLabel = input.has('customer_category_label') || input.flag('customer_category_edit')
     ? input.text('customer_category_label', { max: 60, optional: true })
     : current?.customer_category_label ?? ''
-  const audit = { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, country, region, currency, timezone, prefix, terms, categoryLabel } }
+  const audit = { actor: actorLabel(actor), action: 'business.configure', subject: 'business', detail: { legalName, country, region, currency, timezone, prefix, terms, categoryLabel, ...paymentDetails } }
   if (!current) {
     await commit(env, [stmt(env, 'INSERT INTO nc_business (singleton, legal_name, address, address_country, address_region, billing_email, currency, timezone, invoice_prefix, credit_prefix, payment_terms_days, invoice_fields_json, invoice_branding_json, customer_category_label, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', legalName, address, country, region, email, currency, timezone, prefix, `${prefix}-CN-`, terms, invoiceFieldsJson, brandingJson, categoryLabel, now())], audit)
     return await business(env)

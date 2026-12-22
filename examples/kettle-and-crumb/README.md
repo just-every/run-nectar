@@ -31,10 +31,10 @@ follow [runtime recovery](../../RUN-LOCALLY.md#recover-a-pinned-runtime-download
 Open the private sign-in link on the same machine and finish first-run setup.
 In **Business and tax**, enter the fields from [business.json](business.json),
 including **Pacific/Auckland**, the **Delivery run** label, **Payment terms
-(days)** of `14`, and the invoice color, footer and remit-to text under
-**Invoice branding**. Leave the country choice at **Use the full billing
-address**, leave the state or region blank, and choose **USD** as the
-workspace currency for the rehearsal. **Save and continue** applies the
+(days)** of `14`, the invoice color and footer under **Invoice branding**, and
+the remit-to text under **How customers pay you**. Leave the country choice at
+**Use the full billing address**, leave the state or region blank, and choose
+**USD** as the workspace currency for the rehearsal. **Save and continue** applies the
 settings. The same file is a JSON request body for the owner action
 `business.configure` on a fresh installation, where currency defaults to USD.
 

@@ -168,7 +168,7 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   const image=await h.raw(path(invoice,first,'logo'))
   assert.equal(image.status,200);assert.equal(Buffer.from(await image.arrayBuffer()).toString('base64'),branding.logo)
   const html=await h.page(path(invoice))
-  for(const text of ['BUYER-42','V-104','Research West',branding.footer,branding.remitTo,'Download PDF'])assert.ok(html.includes(text),`Page contains ${text}`)
+  for(const text of ['BUYER-42','V-104','Research West',branding.footer,'How to pay',branding.remitTo,'Download PDF'])assert.ok(html.includes(text),`Page contains ${text}`)
   await onState?.({label:'branded-customer-invoice',path:path(invoice),pdfPath:path(invoice,first,'pdf')})
   assert.equal((await h.raw(path(otherInvoice))).status,404,'another customer invoice is refused')
   assert.equal((await h.raw(path(otherInvoice,first,'pdf'))).status,404)

@@ -3,6 +3,7 @@
 // confirms each charge, and the bank can still decline it.
 import type { Bindings } from '../auth.server'
 import { requireRead, type Actor } from './actor'
+import { BALANCE_SQL } from './balance-sql'
 import { assertMethodUsable } from './card-lifecycle'
 import { clockInstant } from './clock'
 import { all, insist, NectarError, one, type Row } from './core'
@@ -15,20 +16,28 @@ export interface SavedCard { state: SavedCardState; brand: string | null; last4:
 
 /** The page on which an existing customer pays an invoice that was issued to them. */
 export const INVOICE_PAGE_HOW = 'POST /api/nectar/proposal.create {"kind":"amendment","title":"Pay page","payload":{"payment_link":true,"invoice":"INVOICE_ID"}}. After the owner approves, proposals/ID gives the address to send. The customer pays there by card, on the invoice they already have.'
-export const BILL_EXISTING_HOW = `To bill an existing customer a one-time amount, first POST /api/nectar/proposal.create {"kind":"amendment","title":"Extra work","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[...],"due_date":"YYYY-MM-DD"}}. When a person has approved it, proposals/ID names the invoice. Then prepare its pay page: ${INVOICE_PAGE_HOW}`
+const NEW_BILL_HOW = 'first POST /api/nectar/proposal.create {"kind":"amendment","title":"Extra work","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[...],"due_date":"YYYY-MM-DD"}}. When a person has approved it, proposals/ID names the invoice.'
+/** For advice given without knowing the customer's bills: a second bill for the same thing asks for the money twice. */
+export const BILL_EXISTING_HOW = `If an issued bill already asks an existing customer for this money, do not bill it again: prepare that bill’s pay page. To bill an existing customer a one-time amount that no bill asks for yet, ${NEW_BILL_HOW} Then prepare its pay page: ${INVOICE_PAGE_HOW}`
+const OPEN_BILL_HOW = `This customer has a bill that is issued and unpaid. Get that bill paid first, and do not bill the same thing again: that asks for the money twice. customers/ID lists its ID, and so does nectar.bills.propose when you send the same bill again. The customer can pay it the way the bill or the company says, and a person records the money. With a Stripe key, a US dollar bill can also be paid by card on its own page: ${INVOICE_PAGE_HOW} Only for something no bill asks for yet, ${NEW_BILL_HOW}`
 
-const NEXT: Record<Exclude<SavedCardState, 'chosen_older_words'>, string> = {
+const STATE: Record<Exclude<SavedCardState, 'chosen_older_words'>, string> = {
   chosen: 'The customer allowed this card for later invoices. A person still prepares and confirms each charge with collection.prepare, and the bank can decline it, so promise to ask for the charge, not the money.',
-  saved_not_chosen: `A card is saved, but the customer did not allow later charges, so Nectar refuses to charge it. Do not promise a charge. ${BILL_EXISTING_HOW}`,
-  none: `No card is saved. Do not promise a charge. ${BILL_EXISTING_HOW}`,
-  unusable: `The customer allowed this card, but it has expired or the bank refused it for good. Do not promise a charge. ${BILL_EXISTING_HOW}`,
+  saved_not_chosen: 'A card is saved, but the customer did not allow later charges, so Nectar refuses to charge it. Do not promise a charge.',
+  none: 'No card is saved. Do not promise a charge.',
+  unusable: 'The customer allowed this card, but it has expired or the bank refused it for good. Do not promise a charge.',
   unknown: 'Nectar could not read this customer’s card in Stripe just now, so do not promise a charge. Read it again later.',
 }
-const answer = (state: keyof typeof NEXT, card: { brand: string; last4: string } | null = null): SavedCard =>
-  ({ state, brand: card?.brand ?? null, last4: card?.last4 ?? null, next: NEXT[state] })
+/** Without a card to charge, the money comes from the bill the customer already has, or else from a new one. */
+const otherWay = (open: boolean) => open ? OPEN_BILL_HOW : BILL_EXISTING_HOW
+const answer = (state: keyof typeof STATE, open: boolean, card: { brand: string; last4: string } | null = null): SavedCard =>
+  ({ state, brand: card?.brand ?? null, last4: card?.last4 ?? null, next: state === 'chosen' || state === 'unknown' ? STATE[state] : `${STATE[state]} ${otherWay(open)}` })
 /** Stripe holds the same default either way, so a charge would go through. Only the agent can hold back. */
-const olderChoice = (words: string, card: { brand: string; last4: string }): SavedCard => ({ state: 'chosen_older_words', brand: card.brand, last4: card.last4,
-  next: `The customer chose this card while the box read: “${words}” Nectar would still make a charge that a person confirms. Promise no charge and ask for none until the owner has decided whether that choice covers it. To be paid now, send a pay page. ${BILL_EXISTING_HOW}` })
+const olderChoice = (words: string, open: boolean, card: { brand: string; last4: string }): SavedCard => ({ state: 'chosen_older_words', brand: card.brand, last4: card.last4,
+  next: `The customer chose this card while the box read: “${words}” Nectar would still make a charge that a person confirms. Promise no charge and ask for none until the owner has decided whether that choice covers it. To be paid now, send a pay page. ${otherWay(open)}` })
+
+const openBill = async (env: Bindings, customer: string) => !!await one(env, `SELECT 1 FROM nc_invoices i WHERE i.customer_id=? AND i.status='issued' AND ${BALANCE_SQL}>0
+  AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id) LIMIT 1`, customer)
 
 /** The words beside the box when this card was last chosen through Nectar, if they are not today’s.
  * A default set in Stripe itself has no record here. */
@@ -52,26 +61,26 @@ const payerBindings = `SELECT b.* FROM nc_stripe_customer_bindings b JOIN nc_cus
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (b.id,c.id)) ORDER BY b.created_at,b.id`
 
 export async function savedCardState(env: Bindings, customer: string): Promise<SavedCard> {
-  const bindings = await all(env, payerBindings, customer)
-  if (!bindings.length) return answer('none')
+  const [bindings, open] = await Promise.all([all(env, payerBindings, customer), openBill(env, customer)])
+  if (!bindings.length) return answer('none', open)
   // More than one Stripe account: which one collects depends on the invoice, so no single answer is true.
-  if (bindings.length > 1) return answer('unknown')
+  if (bindings.length > 1) return answer('unknown', open)
   const binding: Row = bindings[0]!
   try {
     const { stripe } = await stripeForAccount(env, binding.account_ref)
     const { card, paymentMethodRef } = await savedCard(stripe, binding.stripe_customer_ref)
     const today = new Date(clockInstant(env)), expired = card.expYear * 12 + card.expMonth < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1
-    if (expired) return answer('unusable', card)
+    if (expired) return answer('unusable', open, card)
     try { await assertMethodUsable(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef) } catch (error) {
-      if (error instanceof NectarError && error.code === 'payment_method_unusable') return answer('unusable', card)
+      if (error instanceof NectarError && error.code === 'payment_method_unusable') return answer('unusable', open, card)
       throw error
     }
     const words = await olderWords(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef)
-    return words ? olderChoice(words, card) : answer('chosen', card)
+    return words ? olderChoice(words, open, card) : answer('chosen', open, card)
   } catch (error) {
-    if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card)
+    if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card, open)
     // Stripe did not answer, or answered for another account or key.
-    if (error instanceof NativeStripeError || error instanceof NectarError) return answer('unknown')
+    if (error instanceof NativeStripeError || error instanceof NectarError) return answer('unknown', open)
     throw error
   }
 }

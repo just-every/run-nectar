@@ -25,7 +25,7 @@ export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
       const made = await proposeDraft(env, actor, Input.of({ kind: 'amendment', title, payload: { one_off_invoice: true, bill } })) as Row
       const { invoice } = made.impact as { invoice: Row }
       results.push({ reference, proposal: made.id, status: made.status ?? 'pending', replayed: !!made.replayed, ...(made.invoice ? { invoice: made.invoice } : {}),
-        currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
+        currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
         ...(made.status === 'rejected' ? { next: 'A person rejected this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.' } : {}) })
     } catch (error) {
       if (!(error instanceof NectarError) || error.status >= 500) throw error

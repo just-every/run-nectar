@@ -13,7 +13,7 @@ import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPla
 import { invoiceCopyPlan, sendInvoiceCopy } from './invoice-copy'
 import { invoiceDeliveryStatus } from './invoice-delivery'
 import { setupStatements } from './setup-apply'
-import { deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice } from './invoice-proposals'
+import { billImpactNow, deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice } from './invoice-proposals'
 import { offerPlan, offerState, offerStatements } from './offer-proposals'
 import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
@@ -195,7 +195,7 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
     throw error
   }
   await deliverAlerts(env,'proposals',id,actorLabel(actor))
-  return { id, kind, impact: prepared.impact }
+  return { id, kind, impact: oneOff ? await billImpactNow(env, 'pending', prepared.normalized, prepared.impact) : prepared.impact }
 }
 
 export async function proposals(env: Bindings, actor: Actor) {
@@ -222,6 +222,7 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
       if (current?.restated) { payload = current.normalized; impact = current.impact }
     } catch { stale = true }
   }
+  if (payload.one_off_invoice === true) impact = await billImpactNow(env, row.status, payload, impact)
   const assurance = parseJson<Row>(row.evidence_json, {}).assurance
   if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
     try { await assuranceProposalGuards(env, assurance) } catch { stale = true }

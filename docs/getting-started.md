@@ -42,6 +42,11 @@ Before anything else, Nectar opens **Business and tax**:
 - **Billing identity:** the legal name, billing address, the billing email
   shown on invoices, the billing timezone, the invoice number prefix and the
   payment terms in days. Press **Save and continue**.
+- **How customers pay you:** the payment details to print on every bill, such
+  as the bank account to transfer to and what to quote. Only the owner can save
+  them. Customers send money to exactly what you type, so check it. Leave it
+  blank if customers pay in cash or already know how to pay. A bill keeps the
+  details it was issued with.
 - **Billing timezone:** billing periods start and end at midnight in this
   timezone. It cannot change once an invoice is issued.
 - **Tax policy:** choose your state and either **No sales tax applies to what
@@ -68,6 +73,9 @@ Home lists the steps that remain:
 4. Add a customer, or move in from Stripe ([Moving in](/docs/move-in)).
 5. Start a subscription.
 6. Prepare, approve and finalize a bill run ([Bill runs and invoices](/docs/bill-runs)).
+
+Until the first invoice is issued, Home also asks a company without payment
+details or a Stripe key to say how customers pay. That step is optional.
 
 To sell to a new customer through a link instead, with an agent preparing the
 offer, follow

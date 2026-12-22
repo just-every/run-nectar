@@ -163,9 +163,9 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
-| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. |
+| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. |
 | `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans and last charge, with its refunds. |
-| `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. |
+| `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
@@ -235,9 +235,19 @@ The company's agent policy can also hold or block the call.
 2. **Give a person the link** in `approve_at`. The page names the currency.
    When it is not the company's own, `currency_note` and the page say so.
    Nectar converts nothing, and a customer keeps one currency.
+   `payment_note` appears when the bill would not tell the customer how to pay,
+   because the company has saved no payment details. Pass it on before anyone
+   approves. The owner can add the details under **How customers pay you** at
+   **Business and tax**, and the bill that waits then prints them. An agent can
+   ask for them but cannot save them. Nothing is held back: the bill can be
+   approved without them when the customer pays in cash or already knows how.
+   If the owner changes details that a waiting bill already shows, prepare that
+   bill again.
 3. **Read what became of it** by sending the same bill with a new
    `idempotency_key`. `status` is `pending`, `approved` or `rejected`, and
-   `invoice` gives the number, due date and balance. Nothing is made twice.
+   `invoice` gives the number, due date and balance. `invoice.paymentNote`
+   says when an unpaid bill went out without payment details. Nothing is made
+   twice.
 4. **After a refusal**, follow `next`. For `customer_may_exist` send
    `customer.id`, or `customer.create: true` when the buyer is new. After a
    rejection send `replaces` with the rejected proposal's ID.
@@ -1143,6 +1153,8 @@ commit the company.
    and presses **Confirm single-approver change**. Otherwise another owner or
    finance member presses **Approve policy change**, and the owner then
    presses **I have reviewed this tax policy**. An agent never declares it.
+   Under **How customers pay you** the owner also types the payment details to
+   print on bills, unless customers pay another way.
    **To bill something already signed, stop here** and
    [bill the signed offer](#bill-a-signed-offer): it needs no credential and no
    Stripe. For a payment link, the owner also issues the agent a `prepare`

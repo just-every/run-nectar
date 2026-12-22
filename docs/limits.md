@@ -2,7 +2,9 @@ Nectar is an invoicing engine. These are its limits.
 
 ## Money and sending
 
-- It never holds full card or bank account numbers. Collection goes through your
+- It never holds a customer's full card or bank account number. The company's
+  own payment details are text the owner types to print on bills; Nectar does
+  not check that the account exists. Collection goes through your
   own Stripe account, and only after you set it up. Automatic collection and its
   retries run in Stripe test mode only. Record payments that arrive elsewhere.
 - It emails an invoice or a reminder only after you set up mail and turn that

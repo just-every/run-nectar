@@ -4,7 +4,7 @@ import { retrySettings } from './retry-settings'
 import { BALANCE_SQL } from '../receivables'
 // Home (the first-run checklist and today's work), More, business and tax
 // settings, access and credentials, and the audit trail.
-import { invoiceBrandingForm, invoiceFieldsForm } from './invoice-content'
+import { invoiceBrandingForm, invoiceFieldsForm, paymentDetailsForm } from './invoice-content'
 import type { Bindings } from '../../auth.server'
 import { agentKeys, customRoles, members, memberSignInStates } from '../access'
 import { LATEST_VERSION, VERSIONS } from '../api-versions'
@@ -23,6 +23,8 @@ import { policySection } from './policies'
 import { personName } from './shell'
 import { notificationSection } from './notifications'
 import { DEFAULT_ROLES, memberFactors, mfaPolicy } from '../mfa'
+import { providerKey } from '../live-payment-links'
+import { companyDetails, PAYMENT_DETAILS_PATH } from '../way-to-pay'
 
 // GOV-001: a work item or first-run step shows only to a member who can open it.
 const opens = (actor: Actor, href: string) => href === '/app/customers' ? canRead(actor, 'customers') : href === '/app/receivables' ? canRead(actor, 'customers') && canRead(actor, 'invoices') && canRead(actor, 'payments') : href === '/app/catalog' ? canRead(actor, 'catalog') : can(actor, 'read')
@@ -31,13 +33,17 @@ const count = async (env: Bindings, sql: string, ...params: unknown[]) => (await
 
 export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const b = (await business(env))!
+  const issued = await count(env, "SELECT COUNT(*) AS n FROM nc_invoices WHERE status = 'issued'") > 0
+  // Shown only while it can still help the first bill. It never holds the checklist open: some customers pay in cash.
+  const sayHow = !companyDetails(b) && providerKey(env) === 'missing' && !issued
   const steps = [
     { done: true, label: 'Enter the business billing details', href: '/app/settings' },
     { done: taxReady(b), label: b.tax_mode === 'undeclared' ? 'Declare the tax policy' : 'Have the owner review the declared tax policy', href: '/app/settings' },
     { done: await count(env, 'SELECT COUNT(*) AS n FROM nc_prices') > 0, label: 'Add a product and its price', href: '/app/catalog' },
     { done: await count(env, 'SELECT COUNT(*) AS n FROM nc_customers') > 0, label: 'Add a customer, or move in from Stripe', href: '/app/customers' },
     { done: await count(env, 'SELECT COUNT(*) AS n FROM nc_subscriptions') > 0, label: 'Start a subscription', href: '/app/customers' },
-    { done: await count(env, "SELECT COUNT(*) AS n FROM nc_invoices WHERE status = 'issued'") > 0, label: 'Prepare, approve and finalize a bill run', href: '/app/billing' },
+    ...(sayHow ? [{ done: false, label: 'Say how customers pay you, unless they pay in cash or already know', href: PAYMENT_DETAILS_PATH }] : []),
+    { done: issued, label: 'Prepare, approve and finalize a bill run', href: '/app/billing' },
   ]
   const remaining = can(actor, 'read') ? steps.filter(step => !step.done) : []
   const pending = await count(env, "SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending'")
@@ -89,6 +95,7 @@ export async function settingsPage(env: Bindings, actor: Actor, url: URL) {
       ${field('Invoice number prefix', 'invoice_prefix', { value: b?.invoice_prefix ?? 'INV', hint: 'Letters, digits and dashes. Manage continuation and digit width in the number register.' })}
       ${field('Payment terms (days)', 'payment_terms_days', { type: 'number', value: b?.payment_terms_days ?? 30 })}
       ${hidden('customer_category_edit', 'yes')}${field('Customer category label', 'customer_category_label', { value: b?.customer_category_label ?? '', required: false, hint: 'Leave blank to hide the category. A label adds an optional field when creating a customer and a column in the customer list.' })}
+      ${paymentDetailsForm(b?.invoice_branding_json)}
       ${hidden('invoice_fields_edit','yes')}${invoiceFieldsForm(parseJson(b?.invoice_fields_json, {}))}
       ${invoiceBrandingForm(b?.invoice_branding_json)}`, b ? 'Save business details' : 'Save and continue', { layout: 'columns', multipart: true })
     : h`<p>Only the owner changes the business details.</p>`

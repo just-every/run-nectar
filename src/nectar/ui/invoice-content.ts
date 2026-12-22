@@ -27,6 +27,12 @@ export function invoiceBrandingForm(saved='{}') {
     ${check('Remove saved logo','invoice_logo_remove')}
     ${field('Invoice color','invoice_color',{type:'color',value:brand.color})}
     ${area('Invoice footer','invoice_footer',brand.footer,false,3)}
-    ${area('Remit-to details','invoice_remit_to',brand.remitTo,false,3)}
-    <p class="hint">Saved on new drafts. Issued invoices retain their branding. Remit-to text is supplied by your business; processor funding instructions are not generated here.</p></fieldset>`
+    <p class="hint">Saved on new drafts. Issued invoices retain their branding.</p></fieldset>`
+}
+
+/** Saved with the branding, but shown by itself: it is the one part of a bill the customer needs to pay it. */
+export function paymentDetailsForm(saved='{}') {
+  return h`<fieldset id="payment-details"><legend>How customers pay you</legend>
+    ${area('Payment details printed on every bill','invoice_remit_to',invoiceBranding(parseJson(saved,{})).remitTo,false,4)}
+    <p class="hint">Write it as the customer should read it, for example: Pay by bank transfer to, then the bank, the account name and number, and what to quote. Customers send money to exactly what you type, so check it. It prints on new bills and stays on each one as issued; a change does not reach bills already issued. Leave it blank if customers pay in cash or already know how to pay.</p></fieldset>`
 }

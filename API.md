@@ -358,6 +358,12 @@ fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bil
 - **Currency.** The bill is in the currency you send. When it is not the
   company's own, `currency_note` says so here and on the approval page. That is
   information, and the bill can still be approved.
+- **How to pay.** When the company has saved no payment details, `payment_note`
+  says that the bill does not tell the customer how to pay, and who can cure
+  it. That is information too. The owner can add the details while the bill
+  waits. `proposals/ID` gives the same as `impact.invoice.paymentNote`, or the
+  exact text to be printed as `impact.invoice.paymentDetails`. An unpaid bill
+  issued without details has `invoiceState.paymentNote`.
 - **Instalments.** Approval issues each bill the same day, and a `service_date`
   in the future is refused with `service_date_in_future`. Send only the amounts
   due now, and each later one when its day comes.
@@ -401,7 +407,8 @@ records unchanged.
 ### Take a one-time payment from an existing customer
 
 A payment link for new buyers always creates a new customer. For a customer you
-already bill, issue an invoice as above, then prepare its pay page:
+already bill, use the unpaid invoice that asks for this money. If there is none,
+issue one as above. Then prepare its pay page:
 
 ```sh
 curl -X POST "$ORIGIN/api/nectar/proposal.create" \
@@ -439,6 +446,8 @@ customer itself, without a dispute, part payment or other collection at work.
 | `unusable` | The chosen card expired, or the bank refused it for good. |
 | `unknown` | Stripe did not answer, or the customer has cards in more than one Stripe account. Promise nothing. |
 
+When the card cannot be charged and the customer has an unpaid invoice, `next`
+says to get that invoice paid before billing anything new.
 `brand` and `last4` are null unless the customer chose a card. A refused charge answers
 `stripe_saved_card_required` with `detail.card`, either `saved_not_chosen` or
 `none`. Agents on `/mcp` read the same through `nectar.customer.card`.
@@ -1360,7 +1369,7 @@ This map names the current doors, their parameter differences and the missing re
 
 Invoice presentation and automatic issue
 
-The existing `business.configure` action accepts `invoice_branding` with `color`, `footer`, `remitTo` and base64 RGB JPEG `logo` (at most 100 KB). Ordinary settings forms also accept a JPEG upload. Branding and the customer's `invoice_settings.hideUsageDetail` join approved invoice inputs; issued invoices retain that image. Customer summary mode groups each metered price into one total and refuses that invoice's customer-answer evidence; operator records and calculation exports retain their detail. This conservative evidence-door default awaits ct approval.
+The existing `business.configure` action accepts `invoice_branding` with `color`, `footer`, `remitTo` and base64 RGB JPEG `logo` (at most 100 KB). `remitTo` is the payment details printed on every invoice, at most 1,000 characters; settings show it as **How customers pay you**. Ordinary settings forms also accept a JPEG upload. Branding and the customer's `invoice_settings.hideUsageDetail` join approved invoice inputs; issued invoices retain that image. Customer summary mode groups each metered price into one total and refuses that invoice's customer-answer evidence; operator records and calculation exports retain their detail. This conservative evidence-door default awaits ct approval.
 
 An issued customer invoice at `/portal/invoices/{id}` offers `format=pdf` and `format=logo`, using the same existing owner-issued, fifteen-minute revocable customer session. Neither an operator cookie nor an invoice ID alone grants access. The PDF includes saved branding, terms and fields plus current credits, payment allocations and balance; unsupported text characters are refused. No new long-lived public capability or processor payment door is implied.
 

@@ -67,7 +67,7 @@ const NEXT: Record<string, string> = {
 
 export const billTool = (env: Bindings) => defineTool({
   name: 'nectar.bills.propose', title: 'Prepare a bill for a signed offer', scope: billScope, readOnly: false, untrusted: true, clauses: ['NEC-14'], classes: ['standard'],
-  description: 'Prepare one bill for an amount a customer signed: a deposit, an instalment or the whole price. Nectar works out the tax itself and refuses the bill if its total differs from the signed one. This makes a proposal, never an invoice: a person approves it in Nectar, and that approval issues the invoice the same day. It needs no Stripe key. Send later instalments when their day comes, not together. A repeat returns the same proposal and its state. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
+  description: 'Prepare one bill for an amount a customer signed: a deposit, an instalment or the whole price. Nectar works out the tax itself and refuses the bill if its total differs from the signed one. This makes a proposal, never an invoice: a person approves it in Nectar, and that approval issues the invoice the same day. It needs no Stripe key. Send later instalments when their day comes, not together. A repeat returns the same proposal and its state. payment_note appears when the bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
   inputSchema: bill, outputSchema: { type: 'object' },
   async classify(_args, ctx, completed) {
     await requireBillingRead(env, ctx, billScope)
@@ -84,6 +84,7 @@ export const billTool = (env: Bindings) => defineTool({
     const { results: [made] } = await proposeBills(proposalFenced(env, ctx), actor, Input.of({ bills: [args] })) as { results: Row[] }
     if (made.refused) throw new ToolRefusal(made.refused, 'Nectar did not prepare this bill. Nothing was made.', { ...(made.detail === undefined ? {} : { detail: made.detail }), ...(made.next ? { next: made.next } : {}) })
     const { invoice, next: _next, ...rest } = made
-    return { result: { ...rest, approve_at: `${env.AUTH_ORIGIN}/app/proposals/${made.proposal}`, invoice: invoice ? (await oneOffInvoiceState(env, invoice)).invoiceState : null, next: NEXT[made.status] } }
+    const next = `${made.payment_note ? 'Tell the company what payment_note says before anyone approves. ' : ''}${NEXT[made.status]}`
+    return { result: { ...rest, approve_at: `${env.AUTH_ORIGIN}/app/proposals/${made.proposal}`, invoice: invoice ? (await oneOffInvoiceState(env, invoice)).invoiceState : null, next } }
   },
 })

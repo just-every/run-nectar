@@ -28,12 +28,17 @@ import { payments } from '../receivables'
 import { cents, cents as importedCents, check, details, field, form, h, marker, hidden, page, select, table, tag, who, type Html } from './html'
 import { personName } from './shell'
 import { linePricing } from './pricing'
+import { providerKey } from '../live-payment-links'
 import { parseJson, type Row } from '../core'
 
-import { customerTaxLines, taxHeading } from '../invoice-tax-facts'
+import { customerTaxLines, taxHeading, valueAddedTax } from '../invoice-tax-facts'
 import { customerText } from '../locale'
 import { MANUAL_ONLY_CURRENCIES } from '../currency'
+import { companyDetails, draftPaymentNote, PAYMENT_DETAILS_PATH } from '../way-to-pay'
 
+/** The customer's US state when the bill was issued. It decides nothing outside US sales tax, so there a missing one is left out. */
+const taxDestination = (state: string | null, tax: Row | undefined) => state || (tax?.mode === 'flat_rate' && !valueAddedTax(tax))
+  ? h`<div><dt>Tax destination at issue</dt><dd>${state ?? h`Not recorded<span class="sub">No US state was confirmed for this customer.</span>`}</dd></div>` : ''
 const taxNumbers = (tax: Row | undefined) => customerTaxLines(tax, customerText('en').t).map(line => h`<p>${line}</p>`)
 const monthName = (period: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${period}-01T00:00:00Z`))
 const statusLabel = (status: string, exceptions = 0) => status === 'draft' && exceptions ? 'Needs review' : ({ draft: 'Draft', approved: 'Approved', issued: 'Issued', shadow: 'Shadow', discarded: 'Discarded', finalised: 'Finalized' } as Record<string, string>)[status] ?? status
@@ -74,6 +79,8 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
   const shadow = run.invoices.filter((i: any) => i.status === 'shadow')
   const exceptions = run.invoices.flatMap((i: any) => i.exceptions.map((e: any) => ({ ...e, invoice: i })))
   const approver = actor.kind === 'member' && can(actor, 'approve')
+  // With a Stripe key an invoice can be charged or paid on its own page, so only a company without one is told here.
+  const silent = run.status === 'draft' && approver && live.length > 0 && providerKey(env) === 'missing' && !companyDetails((await business(env))!)
   const previous = s.totals&&s.previous?.totals&&(s.currency??'USD')===(s.previous.currency??'USD') ? s.totals.total-s.previous.totals.total : null
   const actions = run.status === 'draft' && approver ? h`<div class="actions">
       ${form('invoice.approve', `/app/billing/${run.id}`, h`${hidden('run', run.id)}${exceptions.length ? check('I reviewed the exceptions', 'acknowledge') : ''}`, exceptions.length ? 'Approve reviewed drafts' : 'Approve clean drafts', { primary: true })}
@@ -91,6 +98,7 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
       ${s.open?.length ? h`<p class="hint">Not yet ended, so not drafted: ${s.open.map((o: any) => `${o.customer} (ends ${formatDate(addDays(o.periodEnd, -1))})`).join(', ')}.</p>` : ''}
       ${s.skipped?.length ? h`<p class="hint">Skipped: ${s.skipped.map((o: any) => `${o.customer} — ${o.reason}`).join('; ')}.</p>` : ''}</section>
     <section class="card" aria-labelledby="drafts"><div class="card-head"><h2 id="drafts">${run.status === 'draft' ? 'Draft invoices' : 'Invoices'} (${live.length})</h2><div class="toolbar">${actions}${can(actor, 'export') ? h`<a class="download" href="/app/billing/${run.id}.json">Download bill run (JSON)</a>` : ''}</div></div>
+      ${silent ? h`<p class="hint">These invoices do not say how to pay them, because the company has saved no <a href="${PAYMENT_DETAILS_PATH}">payment details</a>. The owner can add them; then prepare the run again. Approve them as they are if customers already know how to pay.</p>` : ''}
       ${table(['Customer', 'Period', 'Subtotal$', 'Tax$', 'Total$', 'Change vs last$', 'Status', ''], live.map(row), { empty: 'No invoices in this run.' })}</section>
     ${shadow.length ? h`<section class="card" aria-labelledby="shadow"><h2 id="shadow">Shadow drafts (${shadow.length})</h2><p class="hint">Moved-in subscriptions, rated for comparison with the previous biller. They cannot be approved until the owner adopts the subscription.</p>
       ${table(['Customer', 'Period', 'Subtotal$', 'Previous biller$', 'Agrees'], shadow.map((i: any) => [h`<a href="/app/invoices/${i.id}">${i.customer_name}</a>`, formatPeriod(i.period_start, i.period_end), importedCents(i.subtotal_cents,i.currency), i.comparison.incumbent?.found ? importedCents(i.comparison.incumbent.incumbentSubtotalCents,i.currency) : '—', tag(i.comparison.incumbent?.found ? (i.comparison.incumbent.reconciled ? 'Reconciled' : 'Not reconciled') : 'No Stripe invoice')]))}</section>` : ''}
@@ -110,6 +118,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
   const pays = i.status === 'issued' && can(actor, 'receivables') && canRead(actor, 'payments') ? (await payments(env, actor, i.customer_id)).filter((p: any) => p.unallocated_cents > 0 && !p.remittance_id) : []
   const title = i.number ? `Invoice ${i.number}` : i.status === 'shadow' ? 'Shadow draft' : 'Draft invoice'
   const incumbent = i.comparison.incumbent
+  const payNote = i.status === 'draft' ? draftPaymentNote(i.calculation.inputs?.invoiceContent, i.total_cents ?? 0) : null
   const entity = i.status === 'issued' ? parseJson<Row>(i.billing_route_json, {}) : i.calculation.inputs?.invoiceContent?.billingEntity?.route
   return page(title, actor, h`<p class="crumbs">${can(actor, 'read') ? h`<a href="/app/billing/${i.bill_run_id}">Bill run</a> · ` : ''}<a href="/app/customers/${i.customer_id}">${i.customer_name}</a></p>
     <div class="title-row"><h1>${title}</h1>${tag(i.voidedBy ? 'Voided' : statusLabel(i.status, i.status === 'draft' ? i.exceptions.length : 0))}</div><p>${metadataLink('invoice',i.id)}</p><p>Invoice currency: ${i.currency}. ${canRead(actor,'reports')?h`<a href="/app/reports/currency">Daily-rate USD reporting</a>`:''}</p>${i.currency!=='USD'?details({transactionAmount:money(i.total_cents,i.currency),usdReporting:i.reporting},'Recorded USD reporting value'):''}
@@ -126,7 +135,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${i.retainedFinancial ? h`<section class="card"><h2>Retained invoice facts</h2><p>Personal information has been erased.</p><p>Required financial custody until ${i.retainedFinancial.retain_until}.</p></section>` : ''}
     <section class="card summary"><dl class="figures"><div><dt>Customer</dt><dd>${i.customer_name}<span class="sub">${i.external_id}</span></dd></div><div><dt>Period</dt><dd>${formatPeriod(i.period_start, i.period_end)}</dd></div>
       ${i.issue_date ? h`<div><dt>Issued</dt><dd>${formatDate(i.issue_date)}</dd></div><div><dt>Due</dt><dd>${formatDate(i.due_date)}</dd></div>` : ''}
-      ${i.status === 'issued' ? h`<div><dt>Tax destination at issue</dt><dd>${i.tax_destination_state ?? 'Unknown'}</dd></div>` : ''}
+      ${i.status === 'issued' ? taxDestination(i.tax_destination_state, i.calculation.tax) : ''}
       <div><dt>Total</dt><dd class="money">${importedCents(i.total_cents,i.currency)}</dd></div>${i.status === 'issued' ? h`<div><dt>Owed</dt><dd class="money">${cents(i.balanceCents)}</dd></div>` : ''}</dl></section>
     ${entity?.entityId ? h`<section class="card" aria-labelledby="billing-entity"><h2 id="billing-entity">Billing entity</h2>${table(['Field', 'Value'], [['Legal name', entity.legalName], ['Address', entity.address], ['EIN', entity.ein]])}</section>` : ''}
     ${i.exceptions.length ? h`<section class="card exceptions" aria-labelledby="exc"><div class="card-head"><h2 id="exc">Exceptions</h2><span class="count">${i.exceptions.length} item${i.exceptions.length === 1 ? '' : 's'}</span></div><ul>${i.exceptions.map((e: any) => h`<li class="exception">${marker('alert')}<strong>${EXCEPTION_TITLES[e.code] ?? e.code}</strong><span>${e.message}</span></li>`)}</ul></section>` : ''}
@@ -146,9 +155,9 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
           ['Tax', cents(i.tax_cents), cents(incumbent.incumbentTaxCents), cents(i.tax_cents - incumbent.incumbentTaxCents)],
           ['Total', cents(i.total_cents), cents(incumbent.incumbentTotalCents), cents(i.total_cents - incumbent.incumbentTotalCents)],
         ]) : incumbent.incumbentTaxCents !== undefined && incumbent.incumbentTaxCents !== incumbent.nectarTaxCents ? h`<p>Tax differs: Nectar ${cents(incumbent.nectarTaxCents)}, previous biller ${cents(incumbent.incumbentTaxCents)}.</p>` : ''}` : incumbent?.source === 'chargebee' ? h`<p>No single comparable Chargebee invoice was captured for this period.</p>` : ''}</section>` : ''}
-    ${i.calculation.inputs?.invoiceContent ? h`<section class="card" aria-labelledby="invoice-content"><h2 id="invoice-content">Invoice terms and fields</h2>${table(['Field','Value'], Object.entries({ 'Payment terms': i.calculation.inputs.dueDate ? `Due ${i.calculation.inputs.dueDate}` : `Net ${i.calculation.inputs.invoiceContent.paymentTermsDays}`, 'Purchase order': i.calculation.inputs.invoiceContent.poNumber || (i.calculation.inputs.invoiceContent.poRequired ? 'Required; missing' : 'Not required'), Memo: i.calculation.inputs.invoiceContent.memo, 'Customer usage detail': i.calculation.inputs.invoiceContent.hideUsageDetail ? 'Hidden' : 'Shown', 'Invoice color': i.calculation.inputs.invoiceContent.branding?.color ?? '', Footer: i.calculation.inputs.invoiceContent.branding?.footer ?? '', 'Remit to': i.calculation.inputs.invoiceContent.branding?.remitTo ?? '', ...i.calculation.inputs.invoiceContent.customFields }).map(([key,value]) => [key, String(value)]))}</section>` : ''}
+    ${i.calculation.inputs?.invoiceContent ? h`<section class="card" aria-labelledby="invoice-content"><h2 id="invoice-content">Invoice terms and fields</h2>${table(['Field','Value'], Object.entries({ 'Payment terms': i.calculation.inputs.dueDate ? `Due ${i.calculation.inputs.dueDate}` : `Net ${i.calculation.inputs.invoiceContent.paymentTermsDays}`, 'Purchase order': i.calculation.inputs.invoiceContent.poNumber || (i.calculation.inputs.invoiceContent.poRequired ? 'Required; missing' : 'Not required'), Memo: i.calculation.inputs.invoiceContent.memo, 'Customer usage detail': i.calculation.inputs.invoiceContent.hideUsageDetail ? 'Hidden' : 'Shown', 'Invoice color': i.calculation.inputs.invoiceContent.branding?.color ?? '', Footer: i.calculation.inputs.invoiceContent.branding?.footer ?? '', 'How to pay': i.calculation.inputs.invoiceContent.branding?.remitTo || 'No payment details on this invoice', ...i.calculation.inputs.invoiceContent.customFields }).map(([key,value]) => [key, String(value)]))}</section>` : ''}
     ${['draft','approved'].includes(i.status)&&i.calculation.inputs?.usageCorrection&&can(actor,'records')?h`<section class="card"><h2>Refresh correcting invoice</h2><p>If invoice terms or available carried credits changed, create a fresh draft for review. The approved usage correction and its customer message stay fixed.</p>${form('invoice.correction.refresh','/app/invoices/{id}',hidden('invoice',i.id),'Prepare fresh correcting draft',{secondary:true})}</section>`:''}
-    ${i.status === 'draft' && approver ? h`<section class="card" aria-labelledby="decide"><h2 id="decide">Approve</h2><p class="hint">Approval names these exact inputs. If usage, prices, contract terms or tax change before finalizing, the approval no longer holds.</p>
+    ${i.status === 'draft' && approver ? h`<section class="card" aria-labelledby="decide"><h2 id="decide">Approve</h2><p class="hint">Approval names these exact inputs. If usage, prices, contract terms or tax change before finalizing, the approval no longer holds.</p>${payNote ? h`<p>${payNote} <a href="${PAYMENT_DETAILS_PATH}">Payment details</a></p>` : ''}
       ${form('invoice.approve', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${i.exceptions.length ? check('I reviewed the exceptions above', 'acknowledge') : ''}`, 'Approve this invoice', { primary: true })}</section>` : ''}
     ${i.status === 'approved' && approver ? h`<section class="card"><h2>Finalize</h2>${form('invoice.finalise', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Invoice date (default today)', 'issue_date', { type: 'date', required: false, hint: 'Any day from the service date for standalone work, or the saved billing due date, up to today.' })}`, 'Number and issue this invoice', { layout: 'row-form' })}</section>` : ''}
     ${i.status === 'issued' ? h`<section class="card" aria-labelledby="recv"><h2 id="recv">${canRead(actor,'payments')?'Credits and payments':'Credits'}</h2>

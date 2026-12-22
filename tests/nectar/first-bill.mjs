@@ -64,7 +64,13 @@ export async function brisbaneFirstBill() {
     const wrong = await propose({ ...offer('OFFER-3', 'AUD', '200.00', '15.00', '215.00') })
     assert.equal(errorCode(wrong), 'signed_total_differs')
     assert.ok(wrong.result._meta['com.runeditrun/error'].next, 'a refusal names the next step')
+    // This company saved no payment details. The agent and the approver learn that before the bill goes out, and may go on.
+    const waiting = await read('setup.status')
+    assert.deepEqual([waiting.billsSayHowToPay, waiting.next.map(row => [row.step, row.who])], [false, [['add_payment_details', 'owner'], ['approve_bill', 'approver']]])
+    assert.match(waiting.billSignedOffer.how, /no payment details/)
+    for (const answer of [made, again]) assert.match(answer.payment_note, /does not tell the customer how to pay.*\/app\/settings#payment-details.*can be approved without them/)
     const page = await h.page(`/app/proposals/${made.proposal}`, owner)
+    assert.match(page, /How the customer pays.*does not tell the customer how to pay/s)
     assert.match(page, /USD 315\.00/); assert.match(page, /company’s own currency is AUD/); assert.doesNotMatch(page, /\$315\.00/)
 
     // Issued at 00:29 on 23 December in Brisbane: 14:29 on the 22nd in UTC.
@@ -84,12 +90,30 @@ export async function brisbaneFirstBill() {
     const { next, ...plan } = await read('reminder.plan', { customer })
     assert.deepEqual(plan, { available: false, reason: 'not_yet_due' }); assert.match(next, /2027-01-22/)
     assert.equal((await read('reminder.due')).currency, null)
-    assert.deepEqual((await read('setup.status')).next.map(row => row.step), ['collect_first_invoice'])
+    const collect = (await read('setup.status')).next
+    assert.deepEqual(collect.map(row => row.step), ['collect_first_invoice']); assert.match(collect[0].how, /issued without payment details/)
+    assert.match(billed.paymentNote, /stays as issued/)
+    // The open bill is the way to be paid. A new one would ask for the same money twice.
+    const { next: advice } = await read('customer.card', { customer })
+    assert.ok(advice.indexOf('do not bill the same thing again') > 0 && advice.indexOf('do not bill the same thing again') < advice.indexOf('one_off_invoice'), advice)
+    assert.doesNotMatch(await h.page(`/app/invoices/${billed.id}`, owner), /Tax destination at issue|Unknown/)
 
     // Beside a bill in the company's own currency, each is totalled by itself.
-    const second = (await propose(offer('OFFER-2', 'AUD', '200.00', '20.00', '220.00'))).result.structuredContent
+    const local = offer('OFFER-2', 'AUD', '200.00', '20.00', '220.00'), second = (await propose(local)).result.structuredContent
     assert.equal(second.currency_note, undefined)
+    // The owner adds the details while this bill waits. The same proposal then carries them, and the issued bill is unchanged.
+    const save = async remitTo => api('business.configure', { ...await api('business'), invoice_branding: { remitTo } })
+    const printed = async id => (await api(`invoices/${id}`)).calculation.inputs.invoiceContent.branding.remitTo, details = 'Pay by bank transfer to Synthetic Bank\nQuote the invoice number'
+    await save(details)
+    assert.match(await h.page(`/app/proposals/${second.proposal}`, owner), /Pay by bank transfer to Synthetic Bank\nQuote the invoice number/)
+    assert.deepEqual([(await propose(local)).result.structuredContent.payment_note, (await read('setup.status')).billsSayHowToPay], [undefined, true])
     await api('proposal.decide', { proposal: second.proposal, decision: 'approved' })
+    const issued = (await propose(local)).result.structuredContent.invoice
+    assert.deepEqual([issued.paymentNote, await printed(issued.id), await printed(billed.id)], [undefined, details, ''])
+    // Details that change under a waiting bill are never swapped in: the approver read other ones.
+    const third = (await propose(offer('OFFER-4', 'AUD', '10.00', '1.00', '11.00'))).result.structuredContent
+    await save('Pay by bank transfer to another account')
+    assert.equal((await api('proposal.decide', { proposal: third.proposal, decision: 'approved' }, 409)).error, 'proposal_stale')
     const ages = await api('ageing')
     assert.deepEqual([ages.currency, ages.totals, ages.byCurrency.map(row => [row.currency, row.totals.total])], [null, null, [['AUD', 22000], ['USD', 31500]]])
     const receivables = await h.page('/app/receivables', owner)

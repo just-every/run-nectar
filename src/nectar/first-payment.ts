@@ -3,11 +3,13 @@
 // records; nothing here calls the processor or shows a key.
 import type { Bindings } from '../auth.server'
 import { BALANCE_SQL } from './balance-sql'
+import { business } from './business'
 import { all, one, type Row } from './core'
 import { currentLinkMode, LIVE_LINKS_PATH, liveLinksState, providerKey } from './live-payment-links'
 import { linkStatus } from './offer-proposals'
 import { testPayments } from './payment-mode'
 import { BILL_EXISTING_HOW, INVOICE_PAGE_HOW } from './saved-card'
+import { ADD_DETAILS_HOW, companyDetails, NO_DETAILS_HOW, PAYMENT_DETAILS_PATH } from './way-to-pay'
 
 export interface NextStep { step: string; who: 'owner' | 'approver' | 'agent' | 'buyer'; where: string; how: string }
 
@@ -30,6 +32,8 @@ export async function firstPayment(env: Bindings) {
     (SELECT id FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.one_off_invoice')=1 ORDER BY created_at,id LIMIT 1) AS bill,
     EXISTS(SELECT 1 FROM nc_proposals WHERE status<>'rejected' AND json_extract(payload_json,'$.one_off_invoice')=1) AS billing,
     EXISTS(SELECT 1 FROM nc_invoices i WHERE i.status='issued' AND ${BALANCE_SQL}>0 AND NOT ${testCustomer('i.customer_id')}) AS owed,
+    EXISTS(SELECT 1 FROM nc_invoices i WHERE i.status='issued' AND ${BALANCE_SQL}>0 AND NOT ${testCustomer('i.customer_id')}
+      AND trim(COALESCE(json_extract(i.calculation_json,'$.inputs.invoiceContent.branding.remitTo'),''))='') AS owedWithoutDetails,
     EXISTS(SELECT 1 FROM nc_agent_keys WHERE revoked_at IS NULL AND instr(' '||scopes||' ',' prepare ')>0) AS prepare,
     (SELECT id FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.payment_link')=1 AND COALESCE(json_extract(impact_json,'$.offer.terms.livemode'),0)=?1 ORDER BY created_at DESC,id LIMIT 1) AS offer,
     EXISTS(SELECT 1 FROM nc_payment_links WHERE approval_status='pending' AND ${sameMode('terms_json')}) AS second,
@@ -40,17 +44,23 @@ export async function firstPayment(env: Bindings) {
   if (facts.identity) for (const row of await all<Row>(env, "SELECT * FROM nc_payment_links WHERE status='active' ORDER BY created_at DESC,id LIMIT 10")) {
     if (await linkStatus(env, row) === 'active') { link = `${env.AUTH_ORIGIN}/pay-links/${row.id}`; break }
   }
+  const company = await business(env), saysHow = !!company && !!companyDetails(company)
+  const collecting = facts.billing && facts.owed && !facts.bill
   const provider = providerKey(env), next: NextStep[] = []
   const step = (needed: unknown, value: NextStep) => { if (needed) next.push(value) }
+  const withoutDetails = facts.owedWithoutDetails ? `It was issued without payment details and stays as issued, so if the customer does not know how to pay, the company tells them. ${saysHow ? '' : `For later bills the company can save payment details. ${ADD_DETAILS_HOW} `}` : ''
   step(!facts.owner, { step: 'confirm_owner', who: 'owner', where: '/setup', how: 'Sign in as the owner and finish setup.' })
-  step(!facts.identity, { step: 'billing_identity', who: 'owner', where: '/app/settings', how: 'Enter the legal name, address, billing email, timezone, invoice prefix and payment terms.' })
+  step(!facts.identity, { step: 'billing_identity', who: 'owner', where: '/app/settings', how: 'Enter the legal name, address, billing email, timezone, invoice prefix and payment terms. Under “How customers pay you” add the payment details to print on bills, such as the company’s bank account, unless customers pay another way.' })
   step(!facts.declared && !facts.taxWaiting, { step: 'declare_tax', who: 'owner', where: '/app/settings', how: `Under Tax policy enter the treatment, the rate and who advised it, and press “Prepare tax policy”. The company decides its tax treatment; an agent never does. ${CONFIRM_TAX_HOW}` })
   step(!facts.tax && facts.taxWaiting, { step: 'confirm_tax', who: 'owner', where: '/app/settings#policy-changes', how: `A prepared tax policy waits. ${CONFIRM_TAX_HOW}` })
   step(facts.declared && !facts.tax && !facts.taxWaiting, { step: 'review_tax', who: 'owner', where: '/app/settings', how: 'Read the declared tax policy and press “I have reviewed this tax policy”. Offers and invoices need a reviewed policy.' })
   if (!facts.paid) {
+    // A company that sells by payment link is paid there, unless a bill waits. Any other learns this before its first bill, not after.
+    const sellsByLink = provider !== 'missing' && company?.currency === 'USD' && !facts.bill
+    step(facts.identity && !saysHow && !sellsByLink && !collecting, { step: 'add_payment_details', who: 'owner', where: PAYMENT_DETAILS_PATH, how: `${NO_DETAILS_HOW} ${ADD_DETAILS_HOW} Do this before the first bill is approved: an issued bill does not change. No bill waits for it, so skip it if every customer pays in cash or already knows how to pay.` })
     step(facts.bill, { step: 'approve_bill', who: 'approver', where: `/app/proposals/${facts.bill}`, how: 'Read the prepared bill and approve or reject it. Approval issues the invoice that day.' })
     // A company that bills signed offers can be paid by bank transfer, so nothing here waits for Stripe or a link.
-    step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. For a card payment the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
+    step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. ${withoutDetails}When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. For a card payment the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
   }
   if (!facts.paid && !facts.bill && !(facts.billing && facts.owed)) {
     step(provider === 'missing', { step: 'connect_stripe', who: 'owner', where: 'installation secrets', how: STRIPE_HOW })
@@ -63,9 +73,9 @@ export async function firstPayment(env: Bindings) {
       step(facts.unopened, { step: 'activate_link', who: 'owner', where: '/app/payment-links', how: 'The link is approved but closed. Activate it with a second factor confirmed within the last 15 minutes. Do not prepare the offer again.' })
     }
     step(link && !facts.customer, { step: 'share_link', who: 'buyer', where: link!, how: 'Send this address to the buyer. A one-time link takes the payment on Stripe’s page. A subscription link saves a card and takes no payment.' })
-    step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: 'Prepare, approve and finalize the bill run for the first billed period, then collect it. A saved card can be charged only if the customer allowed that: nectar.customer.card or customers/ID/saved-card says so. If not, an agent prepares a page that pays this invoice, or a person records a payment received elsewhere. ' + INVOICE_PAGE_HOW })
+    step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: `${facts.owed ? `A bill is issued and unpaid. Collect that one; do not prepare it again. ${withoutDetails}` : 'Prepare, approve and finalize the bill run for the first billed period, then collect it. '}A saved card can be charged only if the customer allowed that: nectar.customer.card or customers/ID/saved-card says so. If not, an agent prepares a page that pays this invoice, or a person records a payment received elsewhere. ${INVOICE_PAGE_HOW}` })
   }
-  return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax,
+  return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax, billsSayHowToPay: saysHow,
     paymentProviderKey: provider, livePaymentLinks: await liveLinksState(env), offerAwaitingApproval: !!facts.offer || !!facts.second, paymentLinkUrl: link, firstPaymentRecorded: !!facts.paid, next,
-    billSignedOffer: { step: 'bill_signed_offer', who: 'agent', where: 'nectar.bills.propose', how: `${facts.tax ? '' : 'First the owner takes the steps in next up to the tax policy. '}${SIGNED_HOW}` } satisfies NextStep }
+    billSignedOffer: { step: 'bill_signed_offer', who: 'agent', where: 'nectar.bills.propose', how: `${facts.tax ? '' : 'First the owner takes the steps in next up to the tax policy. '}${facts.identity && !saysHow ? `${NO_DETAILS_HOW} Tell the company that before you prepare one. ${ADD_DETAILS_HOW} It is not required. ` : ''}${SIGNED_HOW}` } satisfies NextStep }
 }
