@@ -1,0 +1,302 @@
+// BOOK-001 against the real Nectar Worker and D1: a British company with 20% VAT
+// sends its sales to a synthetic Pantry that keeps the sales-ledger contract, and
+// checks the month. The edge records before it loses an answer.
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { accessToken, autonomousPolicy, heldPolicy } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { listedDoor } from '../../src/modules/agent-door/conformance/discovery.mjs'
+import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
+import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { pairedAgent } from './billing-summary.mjs'
+import { applyPolicy } from './policy-helper.mjs'
+
+const origin = 'https://pantry.example.test', prefix = '/api/pantry/integration/v1/sales-ledger'
+const month = { from: '2026-11-01', to: '2026-11-30' }
+const effect = entry => ({ invoice: entry.total, credit: -entry.total, payment: -entry.amount, bad_debt: -entry.amount, application: 0 })[entry.kind] ?? entry.amount
+const names = entry => [...(entry.applied ?? []).map(row => row.invoice), entry.of, entry.invoice].filter(Boolean)
+const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0)
+let edge
+
+function pantryEdge(credential) {
+  const book = new Map(), posts = []
+  const state = { currency: 'GBP', booksStart: '2026-11-01', incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
+    bankAccounts: [{ id: 'bank', code: '1000', name: 'Bank' }], badDebtAccounts: [{ id: 'bad', code: '6000', name: 'Bad debts' }] }
+  let lose = false, onRecord = null
+  const status = entry => !book.has(entry.id) ? 'missing' : JSON.stringify(book.get(entry.id)) === JSON.stringify(entry) ? 'recorded' : 'changed'
+  const record = entry => {
+    const refused = (code, message) => ({ id: entry.id, status: 'refused', code, message, next: 'Read the message.' })
+    if (entry.currency !== state.currency) return refused('other_currency', 'Another currency.')
+    const now = status(entry)
+    if (now !== 'missing') return now === 'recorded' ? { id: entry.id, status: 'already' } : refused('changed', 'Different figures.')
+    const wait = names(entry).find(id => !book.has(id))
+    if (wait) return refused('waits_for', `Send ${wait} first.`)
+    if (entry.lines) {
+      assert.equal(sum(entry.lines, line => line.net + (line.tax?.amount ?? 0)), entry.total, 'lines add up to the total')
+      for (const { net, tax, parts = 1 } of entry.lines) if (tax) {
+        assert.deepEqual([tax.country, tax.name, tax.treatment, tax.rate], ['GB', 'VAT', 'standard', '20'])
+        assert.ok(Math.abs(tax.amount - net * 0.2) <= 5 * parts, 'tax follows its rate')
+      }
+    }
+    book.set(entry.id, entry)
+    return { id: entry.id, status: 'recorded' }
+  }
+  const measures = (rows, from) => {
+    const inPeriod = rows.filter(row => row.date >= from), sign = row => row.kind === 'invoice' ? 1 : -1, taxed = inPeriod.filter(row => row.lines)
+    return { customersOwe: sum(rows, effect), taxOnSales: sum(taxed, row => sign(row) * sum(row.lines, line => line.tax?.amount ?? 0)),
+      sales: sum(taxed, row => sign(row) * sum(row.lines, line => line.net)),
+      money: sum(inPeriod, row => row.kind === 'payment' ? row.amount : row.kind === 'refund' ? -row.amount : 0) }
+  }
+  return {
+    book, posts, state, loseNext: () => { lose = true }, onRecord: work => { onRecord = work },
+    async fetch(request) {
+      assert.equal(request.headers.get('authorization'), `Bearer ${credential}`)
+      const url = new URL(request.url)
+      if (url.pathname === '/api/pantry/integration/v1/state') return Response.json({ accounts: state.incomeAccounts, bankAccounts: state.bankAccounts, taxCodes: [] })
+      assert.ok(url.pathname.startsWith(prefix))
+      if (request.method === 'GET') return Response.json({ ...state, closedMonths: [], taxCodes: [] })
+      const body = await request.json()
+      assert.deepEqual([body.shape, body.source], ['sales-ledger/1', 'nectar'])
+      assert.equal(new Set(body.entries.map(entry => entry.id)).size, body.entries.length)
+      if (url.pathname === prefix) {
+        assert.ok(body.entries.length <= 20)
+        const results = body.entries.map(record)
+        posts.push(body)
+        await onRecord?.()
+        if (lose) { lose = false; return new Response(null, { status: 503 }) }
+        return Response.json({ results })
+      }
+      if (!body.from) return Response.json({ results: body.entries.map(entry => ({ id: entry.id, status: status(entry) })) })
+      const own = body.entries.filter(entry => entry.currency === state.currency)
+      const tool = { ...measures(own.filter(entry => entry.kind !== 'other'), body.from), customersOwe: body.figures.customersOwe - body.figures.customersOweBefore }
+      const pantry = measures([...book.values()].filter(entry => entry.date <= body.to), body.from)
+      const describe = (entry, problem) => ({ problem, id: entry.id, kind: entry.kind, date: entry.date, number: entry.number ?? null, customer: entry.customer, amount: effect(entry), message: problem })
+      const differences = body.entries.filter(entry => entry.date >= body.from).flatMap(entry => entry.kind === 'other' ? [describe(entry, 'not_sent')]
+        : entry.currency !== state.currency ? [describe(entry, 'other_currency')] : status(entry) === 'recorded' ? [] : [describe(entry, status(entry))])
+      if (sum(own, effect) !== tool.customersOwe) differences.push({ problem: 'figures_differ', message: 'The figure is not what the entries add up to.' })
+      const figures = Object.fromEntries(Object.keys(tool).map(name => [name, { tool: tool[name], pantry: pantry[name], elsewhere: 0, difference: tool[name] - pantry[name] }]))
+      return Response.json({ agrees: !differences.length && Object.values(figures).every(row => !row.difference), figures, differences, elsewhere: [], elsewhereCount: 0 })
+    },
+  }
+}
+
+export function harnessOptions() {
+  const credential = randomUUID()
+  edge = pantryEdge(credential)
+  const persistence = mkdtempSync(join(tmpdir(), 'nectar-sales-ledger-'))
+  process.once('exit', () => rmSync(persistence, { recursive: true, force: true }))
+  return { persistence, localTime: '2026-11-02T09:00:00Z', settings: { PANTRY_ORIGIN: origin, PANTRY_INTEGRATION_TOKEN: credential }, pantryFetch: edge.fetch }
+}
+
+/** A British company in pounds with 20% VAT. */
+export async function britishCompany(h, owner) {
+  const api = (action, body, status) => h.api(action, owner, body, status)
+  await api('business.configure', { revision: (await api('business')).revision, legal_name: 'Synthetic Heron Studio Ltd', address: '1 Test Lane, Leeds', address_country: 'GB', currency: 'GBP',
+    timezone: 'Europe/London', invoice_prefix: 'HER', payment_terms_days: 14 })
+  await applyPolicy(h, owner, 'tax.declare', { tax_country: 'GB', tax_mode: 'vat', tax_rate: '20', tax_registration: 'GB123456789', tax_note: 'Synthetic standard rate' })
+  await api('tax.review', { revision: (await api('business')).revision })
+  return studio(h, owner)
+}
+
+const content = answer => { assert.equal(errorCode(answer), null, JSON.stringify(answer.result ?? answer.body)); return answer.result.structuredContent }
+async function booksAgent(h, owner) {
+  const agent = await pairedAgent(h, owner)
+  await listedDoor(agent)
+  const call = async (name, args = {}, options = {}) => {
+    const input = name === 'send' ? { ...args, idempotency_key: options.key ?? randomUUID() } : args
+    const answer = await agent.tool(`nectar.books.${name}`, input, { token: await accessToken(agent, { scope: `books:${name}` }) })
+    if (errorCode(answer) === null && answer.result?.structuredContent?.currency) assert.deepEqual(schemaErrors(agent.listed.get(`nectar.books.${name}`).outputSchema, answer.result.structuredContent), [])
+    return answer
+  }
+  return { agent, call }
+}
+
+/** Acts on a day through Nectar's real doors, in the customer's currency. */
+export function studio(h, owner) {
+  const api = (action, body, status) => h.api(action, owner, body, status)
+  const customer = async (name, currency = 'GBP') => (await api('customer.create', { external_id: name.toLowerCase(), name, billing_email: `${name.toLowerCase()}@example.test`, currency })).id
+  const invoice = async (id, date, ...lines) => {
+    const charges = []
+    for (const [amount, taxable = true] of lines) charges.push((await api('charge.add', { customer: id, amount, description: 'Synthetic design work', taxable, effective_date: date })).charge)
+    const draft = (await api('invoice.manual', { customer: id, charges, service_date: date })).id
+    await api('invoice.approve', { invoice: draft, acknowledge: true })
+    await api('invoice.finalise', { invoice: draft, issue_date: date })
+    return draft
+  }
+  const payment = async (id, date, amount, reference) => (await api('payment.record', { customer: id, amount, received_on: date, method: 'bank_transfer', reference })).payment
+  const allocate = (paid, bill, amount) => api('payment.allocate', { payment: paid, invoice: bill, amount })
+  return { api, customer, invoice, payment, allocate, on: date => h.advanceClock(`${date}T18:00:00Z`) }
+}
+
+export async function salesLedgerFlow(h, owner) {
+  const { api, customer, invoice, payment, allocate, on } = await britishCompany(h, owner)
+  const birch = await customer('Birch'), wren = await customer('Wren'), dollar = await customer('Dollar', 'USD')
+  const first = await invoice(birch, '2026-11-02', ['1000']), second = await invoice(birch, '2026-11-02', ['400'], ['120', false])
+  const unpaid = await invoice(wren, '2026-11-02', ['200']), foreign = await invoice(dollar, '2026-11-02', ['100'])
+  for (let count = 0; count < 12; count += 1) await invoice(wren, '2026-11-02', ['10.03'])
+
+  await on('2026-11-05')
+  const deposit = await payment(birch, '2026-11-05', '700', 'BIRCH-1')
+  await allocate(deposit, first, '700')
+  await api('credit.issue', { invoice: second, amount: '120', reason: 'Synthetic smaller job' })
+  await on('2026-11-10')
+  const over = await payment(birch, '2026-11-10', '600', 'BIRCH-2')
+  await allocate(over, second, '480')
+  await on('2026-11-15')
+  await api('payment.return', { payment: deposit, amount: '240', returned_on: '2026-11-15', reason: 'Synthetic part refund', reference: 'BIRCH-REFUND' })
+  // Nectar itself keeps these three to US dollars for now. dollarSalesFlow covers them.
+  for (const [action, body] of [['balance.return', { customer: birch, payment: over, amount: '120', reason: 'Synthetic', reference: 'BACK' }],
+    ['writeoff.issue', { invoice: unpaid, amount: '240', reason: 'Synthetic' }], ['balance.goodwill', { customer: birch, amount: '10', reason: 'Synthetic' }]]) {
+    assert.equal((await api(action, body, 409)).error, 'currency_path_not_supported')
+  }
+  await on('2026-11-17')
+  const early = await payment(birch, '2026-11-17', '100', 'BIRCH-3')
+  await on('2026-11-18')
+  await allocate(early, first, '100')
+  await on('2026-12-01')
+
+  const { agent, call } = await booksAgent(h, owner)
+
+  // The plain entries add up to Nectar's own figure, which Pantry's check compares below.
+  const listed = content(await call('entries', month)).entries
+  const of = kind => listed.filter(entry => entry.kind === kind)
+  assert.deepEqual(['invoice', 'credit', 'payment', 'application', 'refund', 'bad_debt', 'recovery', 'other'].map(kind => of(kind).length), [16, 2, 3, 1, 1, 0, 0, 0])
+  const mixed = listed.find(entry => entry.id === `invoice:${second}`)
+  assert.deepEqual(mixed.lines.map(line => [line.net, line.tax && line.tax.amount]), [[40000, 8000], [12000, null]])
+  const part = of('credit').find(entry => entry.invoice === mixed.id)
+  assert.equal(part.total, 12000)
+  assert.equal(sum(part.lines, line => line.net + (line.tax?.amount ?? 0)), 12000)
+  assert.deepEqual(of('payment').find(entry => entry.id === `payment:${over}`).applied, [{ invoice: mixed.id, amount: 48000 }], 'the overpaid part stays on account')
+  assert.deepEqual(of('payment').find(entry => entry.id === `payment:${early}`).applied, [], 'a later allocation is an application')
+  assert.equal(of('application').find(entry => entry.of === `payment:${early}`).date, '2026-11-18')
+  const [back] = of('refund'), afterBack = of('credit').find(entry => entry.invoice === `invoice:${first}`)
+  assert.deepEqual([back.of, back.amount, back.invoice], [`payment:${deposit}`, 24000, `invoice:${first}`])
+  assert.ok(listed.indexOf(back) < listed.indexOf(afterBack), 'on a part-paid bill the refund opens it again before the credit closes that part')
+  // What Nectar itself shows as owed on each invoice, less the overpayment it holds.
+  const balances = await Promise.all(of('invoice').filter(entry => entry.currency === 'GBP').map(async entry => (await api(entry.id.replace('invoice:', 'invoices/'))).balanceCents))
+  assert.equal(sum(balances, value => value) - 12000, sum(listed.filter(entry => entry.currency === 'GBP'), effect))
+
+  // Before anything is sent, the check names all of it.
+  const unsent = content(await call('check', month))
+  assert.equal(unsent.agrees, false)
+  assert.equal(unsent.differences.filter(row => row.problem === 'missing').length, listed.length - 1)
+
+  // Pause and withdrawn permission stop a send before Pantry hears of it.
+  await agent.adopt(autonomousPolicy(), { paused: true })
+  assert.equal(errorCode(await call('send')), 'agents_paused')
+  await agent.adopt(autonomousPolicy())
+  assert.equal(edge.posts.length, 0)
+
+  // Pausing between two groups lets nothing more out.
+  edge.onRecord(async () => { edge.onRecord(null); await agent.adopt(autonomousPolicy(), { paused: true }) })
+  const interrupted = content(await call('send'))
+  assert.deepEqual([interrupted.recorded, interrupted.stopped, edge.posts.length], [20, 'books_authority_ended', 1])
+  await agent.adopt(autonomousPolicy())
+
+  // Pantry recorded the rest, but its answer was lost. The same call again finds everything there.
+  edge.loseNext()
+  const key = randomUUID()
+  assert.equal(errorCode(await call('send', {}, { key })), 'pantry_http_503')
+  const held = edge.book.size
+  assert.equal(held, listed.length - 1)
+  const again = content(await call('send', {}, { key }))
+  assert.deepEqual([again.recorded, again.already, again.more, again.stopped], [0, held, false, null])
+  assert.deepEqual(again.attention.map(row => [row.id, row.customer, row.code]), [[`invoice:${foreign}`, 'Dollar', 'other_currency']])
+  assert.deepEqual([edge.posts.length, edge.book.size], [2, held], 'sending twice records once')
+  assert.ok(edge.posts.every(post => post.startedBy === 'agent'))
+
+  const checked = content(await call('check', month))
+  assert.deepEqual(checked.differences.map(row => [row.id, row.problem]), [[`invoice:${foreign}`, 'other_currency']])
+  for (const [name, figure] of Object.entries(checked.figures)) assert.equal(figure.difference, 0, name)
+  assert.equal(checked.figures.customersOwe.tool, sum(balances, value => value) - 12000)
+
+  // Several banks need a choice, and an owner may hold a send for approval.
+  await on('2026-12-02')
+  await payment(birch, '2026-12-02', '50', 'BIRCH-4')
+  edge.state.bankAccounts.push({ id: 'savings', code: '1010', name: 'Savings' })
+  const choose = await call('send')
+  assert.equal(errorCode(choose), 'books_choose_account')
+  await agent.adopt(heldPolicy())
+  const approvalKey = randomUUID()
+  const pending = await call('send', { bankAccountId: 'savings' }, { key: approvalKey })
+  assert.equal(pending.result.structuredContent?.outcome ?? pending.result._meta?.['com.runeditrun/outcome'] ?? 'pending', 'pending')
+  assert.equal(edge.book.size, held)
+  assert.equal((await agent.decideApproval(pending)).body.approval.state, 'executed')
+  assert.equal(edge.book.size, held + 1)
+  assert.equal(edge.posts.at(-1).accounts.bank, 'savings')
+  assert.equal(content(await call('send', { bankAccountId: 'savings' }, { key: approvalKey })).recorded, 1, 'a repeated key gives the first answer')
+  await agent.adopt(autonomousPolicy())
+
+  // A person sends and checks on the page.
+  await payment(birch, '2026-12-02', '5', 'BIRCH-5')
+  edge.state.bankAccounts.pop()
+  const sent = await h.raw('/app/pantry/send', { cookie: owner, form: new URLSearchParams({}) })
+  const html = await sent.text()
+  assert.equal(sent.status, 200)
+  assert.match(html, /1 recorded in Pantry/)
+  assert.equal(edge.posts.at(-1).startedBy, 'person')
+  assert.match(await h.page('/app/pantry?month=2026-12', owner), /Nectar and Pantry agree/)
+  assert.match(await h.page('/app/pantry?month=2026-11', owner), /Another currency/)
+
+  await h.setBindings({ PANTRY_ORIGIN: '' })
+  const missing = await call('send')
+  assert.equal(errorCode(missing), 'pantry_connection_missing')
+  assert.match(JSON.stringify(missing.result ?? missing.body), /PANTRY_INTEGRATION_TOKEN.*private settings/)
+}
+
+/** What Nectar allows only in US dollars today: overpayments returned, write-offs, recoveries and goodwill. */
+export async function dollarSalesFlow(h, owner) {
+  Object.assign(edge.state, { currency: 'USD' })
+  const { api, customer, invoice, payment, allocate, on } = studio(h, owner)
+  const elm = await customer('Elm', 'USD')
+  await on('2026-11-02')
+  const bill = await invoice(elm, '2026-11-02', ['500']), bad = await invoice(elm, '2026-11-02', ['240'])
+  await on('2026-11-05')
+  const paid = await payment(elm, '2026-11-05', '620', 'ELM-1')
+  await allocate(paid, bill, '200')
+  await allocate(paid, bill, '300')
+  // The earlier link already posted the first allocation.
+  const allocations = (await h.database.prepare('SELECT id,amount_cents FROM nc_allocations WHERE payment_id=? ORDER BY amount_cents').bind(paid).all()).results
+  const old = `nectar-payment-${allocations[0].id}`
+  await h.database.prepare("INSERT INTO nc_pantry_postings(id,invoice_id,kind,body_json,credential_hash,remote_id) VALUES(?,?,'payment','{}','old','pantry-1')").bind(old, bill).run()
+  await on('2026-11-12')
+  await api('balance.return', { customer: elm, payment: paid, amount: '120', reason: 'Synthetic overpayment', reference: 'ELM-BACK' })
+  await on('2026-11-16')
+  const { writeOff } = await api('writeoff.issue', { invoice: bad, amount: '240', reason: 'Synthetic closed customer' })
+  await on('2026-11-20')
+  const late = await payment(elm, '2026-11-20', '60', 'ELM-2')
+  await api('writeoff.recover', { write_off: writeOff, payment: late, amount: '60' })
+  await on('2026-12-01')
+
+  const { call } = await booksAgent(h, owner)
+  const { entries } = content(await call('entries', month))
+  const of = kind => entries.filter(entry => entry.kind === kind)
+  assert.deepEqual(of('payment').filter(entry => entry.date === '2026-11-05').map(entry => [entry.id, entry.reference, entry.amount, entry.applied]).toSorted((a, b) => a[2] - b[2]), [
+    [old, old, 20000, [{ invoice: `invoice:${bill}`, amount: 20000 }]],
+    [`payment:${paid}`, 'ELM-1', 42000, [{ invoice: `invoice:${bill}`, amount: 30000 }]],
+  ], 'the payment the earlier link posted keeps its own reference')
+  assert.deepEqual(of('refund').map(entry => [entry.of, entry.amount, entry.invoice]), [[`payment:${paid}`, 12000, undefined]])
+  assert.deepEqual(of('bad_debt').map(entry => [entry.invoice, entry.amount]), [[`invoice:${bad}`, 24000]])
+  assert.deepEqual(of('application').map(entry => [entry.of, entry.applied]), [[`payment:${late}`, [{ invoice: of('recovery')[0].id, amount: 6000 }]]])
+  assert.equal(entries[0].lines[0].tax, null, 'a company that charges no tax says so')
+
+  const sent = content(await call('send'))
+  assert.deepEqual([sent.recorded, sent.refused, sent.more], [entries.length, 0, false])
+  const month1 = content(await call('check', month))
+  assert.deepEqual([month1.agrees, month1.differences, month1.figures.customersOwe.tool], [true, [], 0])
+
+  // Goodwill has no kind in the ledger. It is named with its amount and never sent.
+  await on('2026-12-02')
+  await api('balance.goodwill', { customer: elm, amount: '10', reason: 'Synthetic apology' })
+  const again = content(await call('send'))
+  assert.deepEqual([again.recorded, again.other.map(row => [row.customer, row.amount])], [0, [['Elm', -1000]]])
+  assert.match(again.message, /^Nothing is new/)
+  const page = await h.page('/app/pantry?month=2026-12', owner)
+  assert.match(page, /do not agree[\s\S]*Goodwill|do not agree[\s\S]*Never sent/)
+  // The invoice list no longer calls an invoice matched when a write-off never went through that link.
+  await h.database.prepare('INSERT INTO nc_pantry_balances(invoice_id,open_cents,checked_at) VALUES(?,0,1)').bind(bad).run()
+  assert.match(await h.page('/app/pantry', owner), /Not compared: this link never sent its credits, refunds or write-offs/)
+  assert.equal((await api('pantry.sync', { invoice: bill }, 409)).error, 'pantry_use_send')
+}

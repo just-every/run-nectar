@@ -1,5 +1,6 @@
 import { billingLinkPosts } from './billing-links'
 import { pantrySyncPage } from './pantry'
+import { sendBooksPage } from './pantry-books'
 import { orbitDraftPage, orbitDraftsPage } from './orbit-drafts'
 import { closeTieoutPage } from './close-tieout'
 import { testModePage, testCustomerPage } from './test-mode'
@@ -152,6 +153,7 @@ export const postPages: Record<string, PostPage> = {
   '/app/webhooks/register':async(env,actor,input,url)=>webhooksPage(env,actor,url,await registerWebhook(env,actor,input)),
   '/app/webhooks/rotate':async(env,actor,input,url)=>webhooksPage(env,actor,url,await rotateWebhook(env,actor,input)),
   '/app/usage/replay':(env,actor,input,url)=>usageReplayPage(env,actor,url,input),
+  '/app/pantry/send': (env, actor, input, url) => sendBooksPage(env, actor, input, url),
   ...billingLinkPosts,
   ...securityPosts,
   '/app/answers':(env,actor,input,url)=>billingAnswersPage(env,actor,url,input),

@@ -18,21 +18,27 @@ export function pantryClient(env: Bindings) {
   insist(origin, 'pantry_connection_missing', 409)
   const credential = env.PANTRY_INTEGRATION_TOKEN!
 
-  async function call(path: string, write?: { key: string; body: string }): Promise<unknown> {
+  /** `explain` keeps Pantry's own sentence about a refused call as the error's detail. */
+  async function call(path: string, write?: { key?: string; body: string }, { timeout = 5000, explain = false } = {}): Promise<unknown> {
     let response: Response
     try {
       response = await fetch(`${origin}/api/pantry/integration/v1/${path}`, {
         method: write ? 'POST' : 'GET',
         headers: {
           authorization: `Bearer ${credential}`,
-          ...(write ? { 'content-type': 'application/json', 'idempotency-key': write.key } : {}),
+          ...(write ? { 'content-type': 'application/json', ...(write.key ? { 'idempotency-key': write.key } : {}) } : {}),
         },
         ...(write ? { body: write.body } : {}),
         redirect: 'manual',
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(timeout),
       })
     } catch {
       throw new NectarError('pantry_unreachable', 502)
+    }
+    if (explain && !response.ok) {
+      const answer = await response.json<{ error?: unknown }>().catch(() => null)
+      const said = typeof answer?.error === 'string' ? answer.error.slice(0, 500) : undefined
+      throw new NectarError(`pantry_http_${response.status}`, 502, said)
     }
     insist(response.ok, `pantry_http_${response.status}`, 502)
     try { return await response.json() } catch { throw new NectarError('pantry_invalid_response', 502) }

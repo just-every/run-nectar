@@ -314,7 +314,9 @@
       "browser": false,
       "hosted": false,
       "commands": [
-        "node tests/nectar/sanity.mjs --clause pantry-sync pantrySyncFlow"
+        "node tests/nectar/sanity.mjs --clause pantry-sync pantrySyncFlow",
+        "node tests/nectar/sanity.mjs --clause sales-ledger salesLedgerFlow",
+        "node tests/nectar/sanity.mjs --clause sales-ledger dollarSalesFlow"
       ]
     },
     {

@@ -1,0 +1,172 @@
+// Nectar's records as sales-ledger entries, in any currency. Everything that
+// changes what a customer owes becomes an entry: with its own kind where the
+// ledger has one, otherwise as `other` with the reason. The effects of all
+// entries add up to the figure in sales-balance.ts, which reads the balances.
+import type { Bindings } from '../../auth.server'
+import { requireBusiness } from '../business'
+import type { Row } from '../core'
+import { addDays, localDate, zonedStart } from '../dates'
+import { reversingTax } from '../payment-matching'
+import { paymentPieces, takeBack, type PaymentPiece } from './sales-payments'
+import { salesRecords, type SalesRecords } from './sales-records'
+import { inOrder, type SalesCustomer, type SalesEntry, type SalesFact, type SalesLine } from './sales-shape'
+import { creditLines, invoiceLines } from './sales-tax-lines'
+
+/** `held` names entries of an erased customer: compared, never sent for recording. */
+export interface SalesBook { entries: SalesEntry[]; held: Set<string> }
+
+/** `sending` is the instant of a send that is about to tell Pantry these entries. */
+export async function salesEntries(env: Bindings, to: string, sending?: number): Promise<SalesBook> {
+  const business = await requireBusiness(env)
+  const records = await salesRecords(env, to, zonedStart(addDays(to, 1), business.timezone))
+  if (sending !== undefined) records.sends.push(sending)
+  return buildEntries(records, business, to)
+}
+
+const latest = (a: string, b: string) => a > b ? a : b
+const PREPAID = 'A prepaid purchase. The money is earned as it is used, so it is not an ordinary sale.'
+const ENTITY = 'This belongs to a separate billing entity, not to this company’s books.'
+
+export function buildEntries(records: SalesRecords, business: { timezone: string; tax_country: string; tax_label: string }, to: string): SalesBook {
+  const entries: SalesEntry[] = [], held = new Set<string>()
+  const day = (at: number) => localDate(at, business.timezone)
+  const add = (row: { customer_id: string; currency: string }, id: string, date: string, fact: SalesFact) => {
+    const source = records.customers.get(row.customer_id)!
+    const customer: SalesCustomer = { id: source.id, name: source.name,
+      ...(source.billing_email && !source.erased_at ? { email: source.billing_email } : {}),
+      ...(source.contact_id ? { contactId: source.contact_id } : {}) }
+    if (source.erased_at) held.add(id)
+    entries.push({ id, date, currency: row.currency, customer, ...fact } as SalesEntry)
+  }
+  const separate = (row: Row) => !!(row.billing_entity_id ?? records.customers.get(row.customer_id)!.billing_entity_id)
+
+  // Invoices, and the lines a credit on each one is split over.
+  const lines = new Map<string, SalesLine[]>()
+  for (const invoice of records.invoices.values()) {
+    // A bill for nothing changes nothing.
+    if (invoice.total_cents === 0) continue
+    const split = invoice.total_cents > 0 ? invoiceLines(invoice, business) : null
+    const reason = separate(invoice) ? ENTITY : invoice.prepaid ? PREPAID
+      : invoice.total_cents < 0 ? 'An invoice with a total below zero.'
+      : !split ? 'Nectar cannot state this invoice’s tax as whole sales lines.' : null
+    if (!reason) lines.set(invoice.id, split!)
+    add(invoice as never, `invoice:${invoice.id}`, invoice.issue_date, reason
+      ? { kind: 'other', number: invoice.number, amount: invoice.total_cents, reason }
+      : { kind: 'invoice', number: invoice.number, due: latest(invoice.due_date ?? invoice.issue_date, invoice.issue_date), total: invoice.total_cents, lines: split! })
+  }
+
+  // Credit notes, voids included. An ordinary credit has no tax recorded on it, so it follows the invoice's own ratio.
+  const credited = new Map<string, { amount: number; tax: number }>()
+  const creditDate = new Map<string, string>(), ownCredit = new Set<string>()
+  for (const credit of records.credits.values()) {
+    const invoice = records.invoices.get(credit.invoice_id)
+    if (!invoice) continue
+    const before = credited.get(invoice.id) ?? { amount: 0, tax: 0 }
+    const tax = credit.tax_cents ?? (invoice.tax_cents ? reversingTax({ total: invoice.total_cents, tax: invoice.tax_cents }, before, credit.amount_cents) : 0)
+    credited.set(invoice.id, { amount: before.amount + credit.amount_cents, tax: before.tax + tax })
+    const date = latest(day(credit.issued_at), invoice.issue_date)
+    creditDate.set(credit.id, date)
+    const billed = lines.get(invoice.id)
+    const split = billed && creditLines(billed, `Credit ${credit.number}`, credit.amount_cents - tax, tax)
+    if (split) ownCredit.add(credit.id)
+    add(credit as never, `credit:${credit.id}`, date, split
+      ? { kind: 'credit', number: credit.number, invoice: `invoice:${invoice.id}`, total: credit.amount_cents, lines: split, reason: credit.reason || 'Not recorded' }
+      : { kind: 'other', number: credit.number, amount: -credit.amount_cents, reason: `A credit on ${invoice.number}, which is not sent as an invoice.` })
+  }
+  for (const row of records.carried) {
+    const credit = records.credits.get(row.credit_id), invoice = records.invoices.get(row.invoice_id)
+    if (!credit || !invoice || !ownCredit.has(credit.id) || !lines.has(invoice.id)) continue
+    add(credit as never, `application:${row.id}`, latest(latest(day(row.applied_at), creditDate.get(credit.id)!), invoice.issue_date),
+      { kind: 'application', of: `credit:${credit.id}`, applied: [{ invoice: `invoice:${invoice.id}`, amount: row.amount_cents }] })
+  }
+
+  // Bad debts and what is paid on them later.
+  const recoveryOf = new Map<string, { id: string; date: string }>(), recovered = new Map<string, number>()
+  for (const row of records.writeOffs) {
+    const invoice = records.invoices.get(row.invoice_id)
+    if (!invoice) continue
+    add({ customer_id: row.customer_id, currency: invoice.currency }, `write-off:${row.id}`, latest(day(row.approved_at), invoice.issue_date), lines.has(invoice.id)
+      ? { kind: 'bad_debt', invoice: `invoice:${invoice.id}`, amount: row.amount_cents, reason: row.reason || 'Not recorded' }
+      : { kind: 'other', number: invoice.number, amount: -row.amount_cents, reason: `A write-off on ${invoice.number}, which is not sent as an invoice.` })
+  }
+  for (const row of records.recoveries) {
+    const invoice = records.invoices.get(row.invoice_id)
+    if (!invoice || !records.payments.has(row.payment_id)) continue
+    const count = (recovered.get(invoice.id) ?? 0) + 1, id = `recovery:${row.id}`
+    recovered.set(invoice.id, count)
+    const date = latest(day(row.recorded_at), invoice.issue_date)
+    if (lines.has(invoice.id)) recoveryOf.set(row.allocation_id, { id, date })
+    add({ customer_id: row.customer_id, currency: invoice.currency }, id, date, lines.has(invoice.id)
+      ? { kind: 'recovery', number: `${invoice.number}-R${count}`, invoice: `invoice:${invoice.id}`, amount: row.amount_cents }
+      : { kind: 'other', number: invoice.number, amount: row.amount_cents, reason: `Money recovered on ${invoice.number}, which is not sent as an invoice.` })
+  }
+
+  // Receipts, then what was put against an invoice later.
+  const pieces = new Map<string, PaymentPiece[]>()
+  for (const payment of records.payments.values()) {
+    if (separate(payment)) {
+      add(payment as never, `payment:${payment.id}`, payment.received_on, { kind: 'other', number: payment.reference, amount: -payment.amount_cents, reason: ENTITY })
+      continue
+    }
+    const built = paymentPieces(records, payment, business.timezone, allocation => recoveryOf.get(allocation.id)
+      ?? (lines.has(allocation.invoice_id) ? { id: `invoice:${allocation.invoice_id}`, date: records.invoices.get(allocation.invoice_id)!.issue_date } : null))
+    pieces.set(payment.id, built.pieces)
+    for (const { id, reference, amount, applied } of built.pieces) add(payment as never, id, payment.received_on, { kind: 'payment', reference, amount, applied })
+    for (const { id, of, date, applied } of built.later) add(payment as never, id, date, { kind: 'application', of, applied })
+  }
+
+  // Money that went back. It comes out of its payment and makes the invoice owed
+  // again. Its credit note, sent after it, then closes that part. The credit alone
+  // would first settle whatever a part-paid invoice still owes.
+  const refundsFirst = new Map<string, string[]>()
+  const refund = (id: string, paymentId: string, amount: number, date: string, reason: string, invoiceId?: string, creditId?: string | null) => {
+    const payment = records.payments.get(paymentId)
+    if (!payment || date > to) return false
+    date = latest(date, payment.received_on)
+    const parts = pieces.get(paymentId)
+    if (!parts) add(payment as never, id, date, { kind: 'other', amount, reason: ENTITY })
+    else {
+      const invoice = invoiceId && lines.has(invoiceId) ? `invoice:${invoiceId}` : undefined
+      takeBack(parts, amount, invoice).forEach((part, index) => {
+        const partId = index ? `${id}:${index + 1}` : id
+        add(payment as never, partId, date, { kind: 'refund', of: part.of, amount: part.amount, reason: reason || 'Not recorded', ...(invoice ? { invoice } : {}) })
+        if (creditId) refundsFirst.set(`credit:${creditId}`, [...refundsFirst.get(`credit:${creditId}`) ?? [], partId])
+      })
+    }
+    return true
+  }
+  // Nectar settles a refund with its credit note. While only one of the two has
+  // happened, its balances leave out the other, so name that difference.
+  const pair = (id: string, payment: Row | undefined, amount: number, credit: string | null, moneyBack: boolean, date: string) => {
+    const hasCredit = !!credit && creditDate.has(credit)
+    if (!payment || hasCredit === moneyBack) return
+    add(payment as never, `unpaired:${id}`, hasCredit ? creditDate.get(credit!)! : date, hasCredit
+      ? { kind: 'other', amount, reason: 'Nectar issued this credit for money that had not gone back by this date, and holds nothing for the customer.' }
+      : { kind: 'other', amount: -amount, reason: 'This refund had no credit note in Nectar by this date, so Nectar still shows the invoice as paid. Issue the credit in Nectar.' })
+  }
+  const inProcessor = new Map(records.refunds.filter(row => row.made_in_processor).map(row => [row.refund_ref as string, row]))
+  for (const row of records.refunds.filter(row => !row.made_in_processor)) {
+    const date = row.returned_on ?? day(row.completed_at)
+    const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, date, row.reason, row.invoice_id, row.credit_id)
+    pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, date)
+  }
+  for (const row of records.processorRefunds) {
+    const credit = inProcessor.get(row.refund_ref)
+    inProcessor.delete(row.refund_ref)
+    const done = refund(`refund:${row.refund_ref}`, row.payment_id, row.amount, day(row.at), 'Refunded in the payment processor', credit?.invoice_id ?? row.invoice_id, credit?.credit_id)
+    pair(row.refund_ref, records.payments.get(row.payment_id), row.amount, credit?.credit_id ?? null, done, day(row.at))
+  }
+  // The processor later failed these refunds. Their credits stay.
+  for (const [reference, row] of inProcessor) pair(reference, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, false, '')
+  for (const row of records.prepaidRefunds) {
+    const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, row.refunded_on, row.reason)
+    pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, row.refunded_on)
+  }
+  for (const row of records.reversals) refund(`reversal:${row.id}`, row.payment_id, row.amount_cents, day(row.occurred_at), 'The payment was returned or reversed', row.invoice_id)
+  for (const row of records.balance) {
+    if (row.kind === 'return') refund(`return:${row.id}`, row.payment_id, row.amount_cents, day(row.created_at), row.reason)
+    else add({ customer_id: row.customer_id, currency: records.customers.get(row.customer_id)!.currency }, `goodwill:${row.id}`, day(row.created_at),
+      { kind: 'other', amount: -row.amount_cents, reason: `Goodwill credit given in Nectar, which is not a sale or a receipt: ${row.reason || 'no reason recorded'}` })
+  }
+  return { entries: inOrder(entries, refundsFirst), held }
+}

@@ -1,0 +1,137 @@
+// Three tools that link Nectar's sales to the company's books: send what is new
+// to Pantry, check a period against it, and list the same entries for any other ledger.
+import type { Bindings } from '../../auth.server'
+import { defineTool, ToolRefusal, type ClassAndFacts, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
+import { withMoneyDisplay } from '../../modules/agent-door/page-words.ts'
+import { NectarError } from '../core'
+import { checkBooks, requirePeriod } from '../ledger/books-check'
+import { booksRefusal } from '../ledger/books-messages'
+import { kindCounts, planMoney, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
+import { salesEntries } from '../ledger/sales-entries'
+import { SHAPE, SOURCE } from '../ledger/sales-shape'
+import { booksAuthority, requireBooksAccess } from './books-authority'
+import { BILLING_CURRENCIES } from '../currency'
+import type { Capability } from '../actor'
+
+export const BOOKS_SCOPES = { send: 'books:send', check: 'books:check', entries: 'books:entries' } as const
+const PAGE = 100
+
+/** Which connected people can lend a books scope to an agent. Undefined for any other scope. */
+export function permitsBooks(held: Set<Capability>, scope: string): boolean | undefined {
+  if (!(Object.values(BOOKS_SCOPES) as string[]).includes(scope)) return undefined
+  return held.has('read') && (scope !== BOOKS_SCOPES.send || held.has('approve'))
+}
+
+const text = { type: 'string' }, integer = { type: 'integer' }, maybe = { type: ['string', 'null'] }
+const date = { type: 'string', format: 'date' }, account = { type: 'string', minLength: 1, maxLength: 200 }
+const list = (items: JsonSchema) => ({ type: 'array', items })
+const closed = (properties: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => ({
+  type: 'object' as const, properties: { ...properties, ...optional }, required: Object.keys(properties), additionalProperties: false,
+})
+
+async function refusing<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work() } catch (error) {
+    if (!(error instanceof NectarError)) throw error
+    const known = booksRefusal(error.code)
+    if (!known) throw error
+    const said = typeof error.detail === 'string' ? { pantrySaid: error.detail } : error.detail as Record<string, unknown> | undefined
+    throw new ToolRefusal(error.code, known.message, { ...said, next: known.next })
+  }
+}
+
+const facts = (plan: SendPlan): ClassAndFacts[] => [
+  { class: 'standard', facts: { measure: plan.batch.length } },
+  ...(plan.batch.length ? [{ class: 'commitment' as const, facts: { measure: planMoney(plan), currency: plan.books.currency, counterparty: 'internal' as const } }] : []),
+]
+
+function sendTool(env: Bindings) {
+  // The summary describes the same plan the policy classified.
+  const plans = new WeakMap<object, SendPlan>()
+  return withMoneyDisplay(defineTool({
+    name: 'nectar.books.send', title: 'Send new sales to the books', scope: BOOKS_SCOPES.send, readOnly: false,
+    classes: ['standard', 'commitment'], clauses: ['BOOK-001', 'AGENT-003'],
+    description: `Record in Pantry every invoice, credit note, void, payment, refund, returned payment, write-off and recovery in Nectar that Pantry does not hold yet, in order, with its own date, tax and customer. Nothing is recorded twice, so repeating it is safe. One call sends up to ${SEND_LIMIT}; when more is true, call again with after. Leave the account IDs out first: if Pantry has several, the refusal lists the choices. recordLateOn is a day in an open month for entries dated in a closed month; ask the accountant for it. attention lists each entry not recorded, with what to do next. other lists amounts the books must handle by hand. Then call nectar.books.check for the month.`,
+    inputSchema: closed({}, { incomeAccountId: account, bankAccountId: account, badDebtAccountId: account, recordLateOn: date, after: account }),
+    outputSchema: closed({
+      message: text, currency: text, booksStart: date, recorded: integer, already: integer, waiting: integer, refused: integer,
+      recordedKinds: { type: 'object', additionalProperties: integer },
+      attention: list(closed({ id: text, kind: text, number: maybe, customer: text, date, status: text, code: text, message: text, next: text })),
+      late: list(closed({ id: text, number: maybe, date, recordedOn: date })),
+      other: list(closed({ id: text, number: maybe, customer: text, date, amount: integer, currency: text, reason: text })),
+      stopped: maybe, more: { type: 'boolean' }, after: maybe,
+    }),
+    async classify(args, ctx, completed) {
+      await requireBooksAccess(env, ctx, BOOKS_SCOPES.send, true)
+      if (completed) return [...completed]
+      const plan = await refusing(() => planSend(env, args as SendChoices))
+      plans.set(args, plan)
+      return facts(plan)
+    },
+    async summary(args) {
+      const plan = plans.get(args) ?? await refusing(() => planSend(env, args as SendChoices))
+      const counts = Object.entries(kindCounts(plan.batch)).map(([kind, count]) => `${count} ${kind.replace('_', ' ')}${count === 1 ? '' : 's'}`)
+      return {
+        items: [`${plan.batch.length} new entries for Pantry${counts.length ? `: ${counts.join(', ')}` : ''}`,
+          ...(plan.more ? ['More entries wait for a later call'] : []),
+          ...(plan.recordLateOn ? [`Entries dated in a closed month are recorded on ${plan.recordLateOn}`] : []),
+          ...(plan.other.length ? [`${plan.other.length} amount${plan.other.length === 1 ? '' : 's'} not sent, to be handled by hand`] : [])],
+        amount: { value: planMoney(plan) / 100, currency: plan.books.currency },
+      }
+    },
+    async run(args, ctx) {
+      const authorize = await booksAuthority(env, ctx, BOOKS_SCOPES.send)
+      const answer = await refusing(async () => sendBooks(env, 'agent', await planSend(env, args as SendChoices), authorize))
+      const { recorded, attention, other, more } = answer
+      const message = answer.stopped ? `Sending stopped after ${recorded} entries (${answer.stopped}). Put that right, then send again.`
+        : !recorded && !attention.length && !more ? `Nothing is new. Pantry holds everything Nectar can send${other.length ? '; other lists what it cannot' : ''}.`
+        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check.'}`
+      return { result: { message, ...answer } }
+    },
+  }), { commitment: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'minor' as const])), summary: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'major' as const])) })
+}
+
+function booksRead(env: Bindings, scope: string, tool: { name: string; title: string; description: string; inputSchema: ReturnType<typeof closed>; outputSchema: JsonSchema },
+  read: (args: Record<string, string>, ctx: ToolContext) => Promise<unknown>) {
+  return defineTool({ ...tool, scope, readOnly: true, classes: ['sensitive'], clauses: ['BOOK-001', 'AGENT-003'],
+    classify: () => [{ class: 'sensitive', facts: { kind: 'books', measure: 1 } }],
+    async run(args, ctx) {
+      await requireBooksAccess(env, ctx, scope, false)
+      return { result: await refusing(() => read(args as Record<string, string>, ctx)) }
+    } })
+}
+
+const figure = closed({ tool: integer, pantry: integer, elsewhere: integer, difference: integer })
+
+export function booksTools(env: Bindings) {
+  return [
+    sendTool(env),
+    booksRead(env, BOOKS_SCOPES.check, {
+      name: 'nectar.books.check', title: 'Check a period against the books',
+      description: 'Compare Nectar with Pantry from one day to another, normally a whole month, after nectar.books.send. It changes nothing. agrees is true only when every entry is the same on both sides and all four figures match: what customers owe at the end of to, tax on sales, sales, and money received less refunded. Otherwise differences names each entry, its problem and what it means. elsewhere lists records made in Pantry itself. Never call a month finished while agrees is false. Amounts are whole numbers in the smallest unit, so 12000 is 120.00.',
+      inputSchema: closed({ from: date, to: date }),
+      outputSchema: closed({
+        message: text, from: date, to: date, currency: text, booksStart: date, agrees: { type: 'boolean' }, entries: integer,
+        figures: closed({ customersOwe: figure, taxOnSales: figure, sales: figure, money: figure }),
+        differences: list(closed({ problem: text, id: maybe, kind: maybe, date: maybe, number: maybe, customer: maybe, amount: { type: ['integer', 'null'] }, message: text })),
+        elsewhere: list({ type: 'object' }), elsewhereCount: integer,
+      }),
+    }, async ({ from, to }) => {
+      const answer = await checkBooks(env, from, to)
+      return { message: answer.agrees ? `Nectar and Pantry agree from ${from} to ${to}.`
+        : `Nectar and Pantry do not agree from ${from} to ${to}. ${answer.differences.length} differences are named.`, ...answer }
+    }),
+    booksRead(env, BOOKS_SCOPES.entries, {
+      name: 'nectar.books.entries', title: 'List sales entries for another ledger',
+      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
+      inputSchema: closed({ from: date, to: date }, { cursor: account }),
+      outputSchema: closed({ shape: text, source: text, from: date, to: date, count: integer, entries: { ...list({ type: 'object' }), maxItems: PAGE }, nextCursor: maybe }),
+    }, async ({ from, to, cursor }) => {
+      await requirePeriod(env, from, to)
+      const all = (await salesEntries(env, to)).entries.filter(entry => entry.date >= from)
+      const start = cursor ? all.findIndex(entry => entry.id === cursor) + 1 : 0
+      if (cursor && !start) throw new ToolRefusal('cursor_unknown', 'That cursor is not in this period.', { next: 'Start again without cursor.' })
+      const entries = all.slice(start, start + PAGE)
+      return { shape: SHAPE, source: SOURCE, from, to, count: all.length, entries, nextCursor: start + entries.length < all.length ? entries.at(-1)!.id : null }
+    }),
+  ]
+}
