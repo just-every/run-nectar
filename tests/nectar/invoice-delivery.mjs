@@ -2,6 +2,9 @@
 // The harness substitutes only the Resend transport and its signed callbacks.
 import assert from 'node:assert/strict'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { pairedAgent } from './billing-summary.mjs'
 import { totp } from './mfa.mjs'
 
 const instant = '2026-10-15T18:00:00Z'
@@ -9,8 +12,21 @@ const timestamp = Date.parse(instant)
 const signingKey = randomBytes(32)
 const archive = 'archive@invoice.example'
 const recipient = 'primary@invoice.example'
+// The Business relay at the network edge: one recipient, no copies or attachments, a coded refusal.
+const relayed = [], relayAnswers = new Map()
+async function relayFetch(request) {
+  if (!request.url.endsWith('/send')) return new Response(null, { status: 201 })
+  const body = await request.json()
+  assert.deepEqual(Object.keys(body).sort(), ['html', 'subject', 'text', 'to'])
+  assert.equal(typeof body.to, 'string')
+  relayed.push(body)
+  const answer = relayAnswers.get(body.to)
+  relayAnswers.delete(body.to)
+  return answer ? Response.json(answer.body, { status: answer.status })
+    : Response.json({ messageId: `<relay-${relayed.length}@mail.relay.example>` }, { status: 202 })
+}
 export const harnessOptions = () => ({
-  localTime: instant,
+  localTime: instant, relayFetch,
   settings: { MAIL_RESEND_WEBHOOK_SECRET: `whsec_${signingKey.toString('base64')}` },
 })
 
@@ -198,4 +214,97 @@ export async function invoiceDeliveryFlow(h, owner) {
   const [released] = (await api(`invoices/${heldInvoice.id}`)).emailDeliveries
   assert.equal(released.status, 'accepted')
   assert.equal(released.next_attempt_at, null)
+  await relayDelivery(h, owner, finance, () => tick(Date.parse(afterHold)))
+}
+
+/** INV-002 through the Business relay, which refuses attachments, copies and some recipients. */
+async function relayDelivery(h, owner, finance, tick) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const agent = await pairedAgent(h, owner)
+  await h.setBindings({ MAIL_PROVIDER: 'rer', MAIL_RELAY_URL: 'https://relay.example.test/api/managed-mail/send', MAIL_API_KEY: 'synthetic-relay-key' })
+  const business = await api('business')
+  const { request } = await api('business.configure', { revision: business.revision, legal_name: business.legal_name, invoice_prefix: business.invoice_prefix,
+    timezone: business.timezone, payment_terms_days: business.payment_terms_days, invoice_branding: { remitTo: 'Wire to Synthetic Bank\nReference: the invoice number' } })
+  assert.equal(request, undefined)
+  const issue = async (name, billing_email, contacts = []) => {
+    const { id } = await api('customer.create', { external_id: name, name, billing_email, language: 'en' })
+    for (const [email, role] of contacts) await api('contact.add', { customer: id, name: email, email, role })
+    return issueDeliveryInvoice(h, owner, id, `${name} service`)
+  }
+  const to = email => relayed.filter(mail => mail.to === email)
+  const token = await accessToken(agent, { scope: 'read.invoice_delivery' })
+  const check = async invoice => {
+    const answer = await agent.tool('nectar.invoice.delivery', { invoice }, { token })
+    const result = answer.result.structuredContent
+    assert.deepEqual(schemaErrors((await agent.mcp('tools/list', {}, { token })).result.tools[0].outputSchema, result), [])
+    assert.doesNotMatch(JSON.stringify(result), /@/, 'The agent door names roles, never addresses')
+    return result
+  }
+  const page = async (mail, format) => {
+    const url = new URL(mail.text.match(/https?:\/\/\S+/)[0])
+    if (format) url.searchParams.set('format', format)
+    return h.raw(url.pathname + url.search)
+  }
+
+  // The archive address is refused; the customer's two people are not affected by that.
+  relayAnswers.set(archive, { status: 403, body: { code: 'recipient_not_allowed', message: 'private relay text' } })
+  const sent = await issue('relay-sent', 'ap@relay-sent.example', [['cc@relay-sent.example', 'billing_cc']])
+  assert.equal((await check(sent.id)).status, 'waiting')
+  await Promise.all([tick(), tick()])
+  await tick()
+  const [mail, ...repeats] = to('ap@relay-sent.example')
+  assert.deepEqual(repeats, [], 'One mail per invoice and recipient across repeated jobs')
+  assert.equal(to('cc@relay-sent.example').length, 1)
+  assert.match(mail.text, /How to pay\nWire to Synthetic Bank\nReference: the invoice number/)
+  assert.doesNotMatch(mail.text, /attached/)
+  assert.match(await (await page(mail)).text(), /relay-sent service/)
+  assert.equal(Buffer.from(await (await page(mail, 'pdf')).arrayBuffer()).subarray(0, 8).toString(), '%PDF-1.4')
+  const accepted = await check(sent.id)
+  assert.deepEqual(accepted.sends.map(({ role, status, reason }) => [role, status, reason]),
+    [['billing', 'accepted', null], ['copy', 'accepted', null], ['archive', 'refused', 'recipient_not_allowed']])
+  assert.equal(accepted.status, 'accepted')
+  assert.match(accepted.next, /does not show it arrived or was read/)
+
+  // Refused is not sent, so a person may try the same address again. Nothing else may repeat.
+  relayAnswers.set('ap@relay-refused.example', { status: 403, body: { code: 'recipient_not_allowed' } })
+  relayAnswers.set('ap@relay-out.example', { status: 403, body: { error: 'recipient_opted_out' } })
+  relayAnswers.set('ap@relay-lost.example', { status: 502, body: { messageId: '<lost@mail.relay.example>' } })
+  const refused = await issue('relay-refused', 'ap@relay-refused.example', [['second@relay-refused.example', 'billing']])
+  const optedOut = await issue('relay-out', 'ap@relay-out.example'), lost = await issue('relay-lost', 'ap@relay-lost.example')
+  await tick()
+  await tick()
+  assert.match((await check(optedOut.id)).next, /opted out/)
+  await h.api('invoice.delivery.prepare', finance, { invoice: optedOut.id, recipient: 'ap@relay-out.example' }, 409)
+  assert.equal((await check(lost.id)).status, 'unknown')
+  assert.equal(to('ap@relay-lost.example').length, 1, 'A lost answer never sends again')
+  await h.api('invoice.delivery.prepare', finance, { invoice: lost.id, recipient: 'ap@relay-lost.example' }, 409)
+  const before = await check(refused.id)
+  assert.equal(before.status, 'refused')
+  assert.equal(before.sends[0].reason, 'recipient_not_allowed')
+  assert.match(before.next, /does not let this company mail this address yet/)
+  const screen = await h.page(`/app/invoices/${refused.id}`, finance)
+  assert.match(screen, /Refused by the mail service/)
+  assert.match(screen, /recipient not allowed/)
+  await h.assertStorageExcludes(['private relay text'])
+  await h.api('invoice.delivery.prepare', finance, { invoice: refused.id, recipient: 'second@relay-refused.example' }, 409)
+  const review = await h.api('invoice.delivery.prepare', finance, { invoice: refused.id, recipient: 'ap@relay-refused.example' })
+  assert.deepEqual(review.payment, ['Wire to Synthetic Bank\nReference: the invoice number'])
+  assert.deepEqual(review.bcc, [], 'Trying again does not send the archive a second copy')
+  await h.api('invoice.delivery.approve', finance, { notice: review.id, basis_hash: review.basis, confirm: true })
+  assert.equal((await check(refused.id)).status, 'accepted')
+  assert.equal((await page(to('ap@relay-refused.example')[1])).status, 200)
+  assert.equal((await page(to('ap@relay-refused.example')[0])).status, 200, 'The first notice still serves its accepted recipient')
+  assert.equal((await page(to('second@relay-refused.example')[0])).status, 200)
+  await h.api('invoice.delivery.prepare', finance, { invoice: refused.id, recipient: 'ap@relay-refused.example' }, 409)
+
+  // Reads alone never send, and no other grant opens this one.
+  assert.equal((await agent.tool('nectar.invoice.delivery', { invoice: sent.id }, { token: await accessToken(agent, { scope: 'read.reminder_delivery' }) })).status, 403)
+  await h.database.prepare('UPDATE bs_settings SET stopped=1').run()
+  const stopped = await issue('relay-stopped', 'ap@relay-stopped.example')
+  await tick()
+  assert.deepEqual(to('ap@relay-stopped.example'), [], 'A Business Stop holds relay mail')
+  await h.database.prepare('UPDATE bs_settings SET stopped=0').run()
+  await tick()
+  assert.equal(to('ap@relay-stopped.example').length, 1)
+  assert.equal((await check(stopped.id)).status, 'accepted')
 }

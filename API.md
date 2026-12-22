@@ -312,7 +312,7 @@ Repeating the same request returns the same proposal with `replayed: true`,
 before or after the decision. The same reference with other terms answers
 `409 reference_in_use`. Erasing the customer also erases the reference, so
 stop repeating a sale once its customer is erased. Read `proposals/ID` for `invoiceState`: the invoice's
-number, status, due date and balance. An issued invoice is not a paid one; see
+number, status, due date, balance and email [`delivery`](#issued-invoice-email). An issued invoice is not a paid one; see
 [`payments`](#keep-another-tool-in-step).
 
 ### Prepare an offer and its payment link
@@ -1638,14 +1638,36 @@ Once enabled, the scheduled job can submit each newly issued invoice once. The c
 billing email and `billing` contacts receive it, and `billing_cc` contacts are
 copied. The localized PDF and a 30-day invoice-only link are included.
 
+With the Business relay (`MAIL_PROVIDER=rer`), which takes one recipient and no
+attachments, each recipient gets their own message. It carries a private link to
+the invoice, one to its PDF, and the memo, remit-to and transfer details the
+invoice prints. Both links stop after 30 days, or earlier when the customer
+record changes, the customer is erased or a corrected address replaces them. A
+Business Stop holds queued relay invoices.
+
 An owner or finance member can call `invoice.delivery.prepare` with `invoice`
 and a corrected `recipient`. The review returns its `id`, `basis` and the
 message. Call `invoice.delivery.approve` with that ID as `notice`, that basis
 as `basis_hash`, and `confirm: true`. The invoice read returns `emailDeliveries`
 for those members, including distinct provider submission and event outcomes.
-Finance can refresh a resend review before it is claimed. An unconfirmed
-submission cannot be retried. Restored history retains the recorded message
+Finance can refresh a resend review before it is claimed. An address whose mail
+was refused or never submitted can be reviewed again. An address that accepted
+it, opted out or gave no clear answer cannot. An unconfirmed submission cannot be
+retried. Restored history retains the recorded message
 and outcome, with `localAuthority: false` for old links and send approvals.
+
+Anyone who can read an issued invoice also gets `delivery`, and `proposals/ID`
+returns it in `invoiceState` for a one-off invoice. It names no addresses:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | The worst outcome among the billing recipients: `not_emailed`, `waiting`, `not_sent`, `accepted`, `refused`, `unknown` or `suppressed`. |
+| `sends` | One entry per recipient: `role` (`billing`, `copy`, `archive`), `status`, `reason`, `delivered`, `bounced` and `next`. |
+| `reason` | The mail service's own code for a refusal, such as `http_403` when it gives none. |
+| `next` | The next step, and who takes it. |
+
+`accepted` means the mail service took the message. It never means received,
+read or paid. `unknown` may have gone, so Nectar does not send it again.
 
 
 ### Partial card payment on an issued invoice

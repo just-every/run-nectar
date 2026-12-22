@@ -5,6 +5,8 @@ import { recoveryScopes, requireBillingRead, type BillingScope } from './billing
 import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
+import { invoiceDeliveryStatus } from '../invoice-delivery'
+import { DELIVERY_STATES } from '../invoice-delivery-status'
 import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
 import { countsRealMoneyOnly } from '../payment-mode'
 import { collectionPlan } from '../proposals'
@@ -155,6 +157,23 @@ export function bookReads(env: Bindings) {
         : row.claimed_at === null && ['awaiting_approval', 'pending', 'superseded'].includes(row.status) ? 'not_attempted'
         : ['accepted', 'rejected', 'rate_limited', 'suppressed', 'failed'].includes(row.status) ? row.status : 'uncertain'
       return { available: true, status, followUp: 'none' }
+    }),
+
+    bookRead(env, 'read.invoice_delivery', {
+      name: 'nectar.invoice.delivery', title: 'Check an invoice email', clauses: ['INV-002'],
+      description: 'Did one issued invoice go by email? status covers the billing recipients, worst first; sends lists each address by role, never the address itself. accepted means the mail service took it, never that it was received, read or paid. refused carries the service’s reason. unknown may have gone. delivered and bounced are provider events for the whole message. next is the next step. No permission to send, resend or contact anyone.',
+      inputSchema: closed({ invoice: uuid }),
+      outputSchema: projection({ status: { enum: [...DELIVERY_STATES] }, next: text, sends: list(closed({
+        role: { enum: ['billing', 'copy', 'archive'] }, status: { enum: [...DELIVERY_STATES] }, reason: { type: ['string', 'null'] },
+        delivered: flag, bounced: flag, next: text,
+      })) }),
+    }, async ({ invoice }) => {
+      const visible = () => one(env, `SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
+        WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
+      if (!await visible()) return unavailable
+      const delivery = await invoiceDeliveryStatus(env, invoice)
+      return await visible() ? { available: true, ...delivery } : unavailable
     }),
 
     bookRead(env, recoveryScopes[0], {

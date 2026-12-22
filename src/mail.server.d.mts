@@ -5,4 +5,4 @@ interface OperatorMailMessage extends MailMessage {
   bcc?: string[]
   attachments?: { filename: string; contentType: string; content: Uint8Array }[]
 }
-export function operatorMail(env: Bindings): { send(message: OperatorMailMessage): ReturnType<MailSender['send']> } | undefined
+export function operatorMail(env: Bindings): { send(message: OperatorMailMessage): Promise<Awaited<ReturnType<MailSender['send']>> & { recipientResults?: { recipient: string; status: string }[] }> } | undefined

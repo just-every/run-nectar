@@ -74,12 +74,12 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The ten book reads use `sensitive`. Billing
+an answered company policy. The eleven book reads use `sensitive`. Billing
 summary keeps its existing `standard` policy and separate grant.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all eleven reads. Setup and customer
+The installation owner can sponsor all twelve reads. Setup and customer
 billing still require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
@@ -139,6 +139,7 @@ disclosing customer information.
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue USD invoices and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
+| [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire or check a person recorded. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
@@ -660,6 +661,29 @@ Read `structuredContent` as local evidence only.
 
 Delivery does not establish that anyone read the reminder or paid the invoice.
 Never retry, contact the customer or create a task based on this read.
+
+### Check an invoice email
+
+Use a signed Business bearer with `read.invoice_delivery` at `POST /mcp`. This is
+its own grant: no earlier grant includes it, and it cannot send or resend.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.invoice.delivery","arguments":{"invoice":"00000000-0000-4000-8000-000000000001"}}}
+```
+
+- `accepted` means the mail service took the message. It does not show that it
+  arrived, was read or was paid. Check the balance for payment.
+- `refused` carries the service's `reason`. The company may not mail that address
+  yet, or the person opted out. Never use another route to reach someone who opted out.
+- `unknown` includes a send in progress and a lost answer. It may have gone, and
+  Nectar will not send it to that address again.
+- `waiting` has not been sent. `not_sent` stopped before the mail service.
+  `not_emailed` means there is no invoice email on record.
+- `sends` gives each outcome by role, without addresses. A person sees the
+  addresses on the invoice and approves any resend there.
+
+An agent with a Nectar key reads the same answer as `delivery` in
+`GET /api/nectar/invoices/ID`, and in `invoiceState` of its own one-off invoice proposal.
 
 ### Measure payments after reminder attempts
 

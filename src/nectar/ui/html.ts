@@ -136,9 +136,10 @@ const ERRORS: Record<string, string> = {
   invoice_delivery_held: 'this invoice has a payment, promise or dispute hold. Review the receivables record.',
   invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',
   invoice_delivery_source_changed: 'the invoice, recipient, mail settings or attachment changed after review.',
-  invoice_delivery_recipient_unchanged: 'enter a corrected address that did not receive the original email.',
+  invoice_delivery_recipient_unchanged: 'this address was already sent the invoice, may have been, or opted out. Enter another billing address.',
   invoice_delivery_resend_unavailable: 'this invoice is ineligible for another submission.',
-  invoice_delivery_transport_unavailable: 'configure an attachment-capable mail provider and sender.',
+  invoice_delivery_stopped: 'the Business is stopped, so its mail relay is not used. Start it again, then approve the resend.',
+  invoice_delivery_transport_unavailable: 'configure Resend, SendGrid, Cloudflare or the Business relay, with its sender.',
 
   stripe_secret_required: 'no Stripe key is saved. The owner sets the installation secret STRIPE_BILLING_SECRET to a test-mode key (sk_test_) from the company’s own Stripe account.',
   payment_link_test_mode_required: 'live payment links are off. The owner turns them on under Payment links, Live payments. To rehearse instead, save an sk_test_ key in STRIPE_BILLING_SECRET.',
