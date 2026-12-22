@@ -135,6 +135,48 @@ export async function refundCreditFlow(h, owner, edge, deliverEvent) {
   assert.equal((await credit(first.id, '100.00', { refund: again.id })).replayed, true)
   assert.equal((await api('reports/refunds?period=2026-12')).totalCents, -10000)
 
+  // A card taken at the desk, refunded at the card company. Its report may come after the person's record, before it, or never.
+  await clock('2027-01-05T12:00:00Z')
+  const deskPaid = async (tag, reported = true) => {
+    const { charge } = await api('charge.add', { customer, amount: '100', description: tag, taxable: true, effective_date: '2027-01-05' })
+    const { id } = await api('invoice.manual', { customer, charges: [charge], service_date: '2027-01-05' })
+    await api('invoice.approve', { invoice: id, acknowledge: true })
+    await api('invoice.finalise', { invoice: id, issue_date: '2027-01-05' })
+    const { payment } = await api('payment.record', { customer, amount: '108', received_on: '2027-01-05', method: 'card_external', reference: `TERMINAL-${tag}` })
+    await api('payment.allocate', { payment, invoice: id, amount: '108' })
+    const source = reported ? edge.seed(id, 10800, tag) : null
+    if (source) for (const object of [source.charge, source.transaction]) object.created = seconds()
+    return { id, payment, source }
+  }
+  const returned = ({ id, payment }, reference, status) => api('payment.return', { payment, invoice: id, amount: '54', returned_on: '2027-01-05', reference, reason: 'Half a day cancelled' }, status)
+  const reportedInPayout = async ({ source }, id) => {
+    const made = { object: 'refund', id, charge: source.charge.id, payment_intent: source.intent.id, status: 'succeeded', amount: 5400, currency: 'usd', created: seconds(), livemode: false, balance_transaction: `txn-${id}` }
+    const entry = (reference, type, of, net) => edge.transactions.set(reference, { object: 'balance_transaction', id: reference, type, source: of, amount: net, fee: 0, net, currency: 'usd', status: 'available', created: seconds(), available_on: seconds() })
+    edge.objects.set(id, made)
+    entry(made.balance_transaction, 'refund', id, -5400)
+    const net = edge.transactions.get(source.transaction.id).net - 5400
+    const payout = { object: 'payout', id: `payout-${id}`, status: 'paid', amount: net, currency: 'usd', automatic: true, livemode: false, balance_transaction: `txn-payout-${id}`, created: seconds(), arrival_date: seconds() }
+    edge.objects.set(payout.id, payout)
+    entry(payout.balance_transaction, 'payout', payout.id, -net)
+    edge.payoutMembers.set(payout.id, [source.transaction.id, made.balance_transaction, payout.balance_transaction])
+    await deliver(edge.event(`event-${payout.id}`, 'payout.paid', payout, seconds()))
+  }
+  const january = async () => { const { refunds, tax, open } = await month('2027-01'); return [refunds, tax, open.count] }
+  const never = await deskPaid('never', false), after = await deskPaid('after'), before = await deskPaid('before')
+  const record = await returned(never, 'TERMINAL-R1')
+  assert.deepEqual([record.status, record.taxCents, record.evidence.basis], ['completed', 400, 'person_record'])
+  assert.match(record.creditNumber, /^PAY-CN-\d{6}$/, 'A prefix typed with its dash gives one dash')
+  assert.equal((await returned(never, 'TERMINAL-R1')).id, record.id)
+  assert.deepEqual(await january(), [-5400, 2000, 0])
+  await returned(after, 're_after1')
+  await reportedInPayout(after, 're_after1')
+  assert.deepEqual(await january(), [-10800, 1600, 0], 'The card company’s later report is the same refund')
+  await reportedInPayout(before, 're_before1')
+  assert.deepEqual((await returned(before, 'TERMINAL-R3', 409)).detail.refundsNotCredited, [{ refund: 're_before1', amountCents: 5400 }])
+  assert.equal((await credit(before.id, '54.00', { refund: 're_before1' })).taxCents, 400)
+  assert.equal((await returned(before, 're_before1', 409)).error, 'refund_already_credited')
+  assert.deepEqual(await january(), [-16200, 1200, 0])
+
   // Erasing the customer keeps each refund and its credit as one.
   const erasure = await api('erasure.request', { customer, reason: 'Synthetic erasure' })
   await api('erasure.verify', { request: erasure.id, reason: 'Synthetic identity check', evidence: { filename: 'identity.txt', type: 'text/plain', base64: Buffer.from('Synthetic').toString('base64') } })

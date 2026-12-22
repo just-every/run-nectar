@@ -4,6 +4,7 @@ import { actorLabel, requireOwner, type Actor } from './actor'
 import { guard, newId, now, stmt, type Row } from './core'
 import { requireFreshFactor } from './mfa'
 import { priceStatements } from './price-drafts'
+import { stillRenewsGuard } from './renewal-outlook'
 import { notIssuedGuard } from './subscriptions'
 
 export async function setupStatements(env: Bindings, actor: Actor, payload: Row, proposal: Row) {
@@ -36,7 +37,7 @@ export async function setupStatements(env: Bindings, actor: Actor, payload: Row,
   for(const price of p.prices.filter((v:Row)=>v.create))statements.push(...priceStatements(env,actor,{...price,productCode:p.products.find((v:Row)=>v.id===price.product).code},price.id))
   if(sub.create) statements.push(stmt(env,"INSERT INTO nc_subscriptions(id,customer_id,external_id,anchor_day,start_date,trial_end,end_date,billing_anchor_date,contract_term_months,contract_end_date,billing_mode,origin,revision,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'live','native',?,?,?,?)",sub.id,customer.id,sub.externalId,sub.billingAnchorDate?Math.min(sub.anchorDay,28):sub.anchorDay,sub.startDate,sub.trialEnd,sub.endDate,sub.billingAnchorDate??null,sub.contractTermMonths??null,sub.contractEndDate??null,revision,by,at,at))
   else {
-    statements.push(guard(env,'proposal_stale','EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=?)',sub.id,sub.revision),notIssuedGuard(env,sub.id,sub.effectiveDate))
+    statements.push(guard(env,'proposal_stale','EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=?)',sub.id,sub.revision),notIssuedGuard(env,sub.id,sub.effectiveDate),...(sub.renewalDay?[stillRenewsGuard(env,sub.id,sub.renewalDay)]:[]))
     for(const item of p.itemUpdates)statements.push(stmt(env,'UPDATE nc_items SET price_id=?,quantity=?,effective_from=?,effective_to=?,change_id=? WHERE id=? AND subscription_id=?',item.priceId,item.quantity,item.from,item.to,proposal.id,item.id,sub.id))
     statements.push(stmt(env,'UPDATE nc_subscriptions SET revision=?,updated_at=? WHERE id=?',revision,at,sub.id))
   }

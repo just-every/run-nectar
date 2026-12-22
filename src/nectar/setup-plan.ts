@@ -4,6 +4,7 @@ import { all, insist, newId, one, parseJson, type Row } from './core'
 import { canonicalDecimal, cents, micros } from './decimal'
 import { addMonthsClamped, addMonths, requireDate } from './dates'
 import { Input } from './input'
+import { continuingItems, renewingTerm } from './renewal-outlook'
 import { renewalSettings } from './renewal-terms'
 import { contractBasis } from './contract-terms'
 import { setupCatalog, setupOwnership } from './setup-catalog'
@@ -87,7 +88,7 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
   const invoiceContent = { ...contentForSettings(business, settings), ...(billingEntity ? { paymentTermsDays: settings.paymentTermsDays ?? billingEntity.route.paymentTermsDays, billingEntity } : {}) }
   const s = object(input.subscription, 'subscription'), sr = Input.of(s)
   quoted(source, s, 'subscription', quotes)
-  let subscription: Row, originals: Row[] = [], renewal: Row | null = null
+  let subscription: Row, originals: Row[] = [], renewal: Row | null = null, continuing = new Set<string>()
   if (s.id) {
     insist(s.renewal === undefined, 'existing_setup_renewal_changes_not_supported')
     fields(s, ['id', 'effective_date', 'months', 'quote'])
@@ -95,12 +96,19 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
     const found = await one(env, 'SELECT * FROM nc_subscriptions WHERE id=?', sr.text('id', { max: 100 }))
     insist(found && found.customer_id === customer.id && found.billing_mode === 'live', 'subscription_not_live', 409)
     const effectiveDate = requireDate(sr.text('effective_date', { max: 10 }), 'effective_date')
-    insist(effectiveDate >= (found.cutover_start ?? found.start_date) && (!found.end_date || effectiveDate < found.end_date) && Number(effectiveDate.slice(8)) === found.anchor_day, 'invalid_effective_date')
+    const term = await renewingTerm(env, found)
+    insist(effectiveDate >= (found.cutover_start ?? found.start_date) && (!found.end_date || effectiveDate < found.end_date || term) && Number(effectiveDate.slice(8)) === found.anchor_day, 'invalid_effective_date')
     insist(!await one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id=? AND status='issued' AND period_end>?", found.id, effectiveDate), 'period_already_invoiced', 409)
     basis.subscription = found
     originals = await all(env, 'SELECT * FROM nc_items WHERE subscription_id=? ORDER BY effective_from,id', found.id)
     basis.items = originals
     subscription = { id: found.id, create: false, revision: found.revision, customerId: customer.id, externalId: found.external_id, startDate: found.start_date, anchorDay: found.anchor_day, trialEnd: found.trial_end, endDate: found.end_date, billFrom: found.cutover_start, effectiveDate, previewStart: effectiveDate, billingAnchorDate: found.billing_anchor_date, contractTermMonths: found.contract_term_months, contractEndDate: found.contract_end_date }
+    // Only terms that reach the renewal day look past it; the others keep the recorded end.
+    if (term && [effectiveDate, ...rows(input.ramps, 'ramps').map(ramp => String(ramp.effective_date))].some(date => date >= term.end_date)) {
+      basis.renewalTerm = term
+      subscription.renewalDay = term.end_date
+      continuing = await continuingItems(env, found, term, originals.map(item => ({ id: item.id, to: item.effective_to })))
+    }
   } else {
     fields(s, ['external_id', 'start_date', 'anchor_day', 'trial_end', 'months', 'end_date', 'evergreen', 'renewal', 'billing_anchor_date', 'term_months', 'quote'])
     const startDate = setupDate(sr.text('start_date', { max: 10 }), 'start_date'), day = Number(startDate.slice(8))
@@ -144,7 +152,7 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
   }
   for (const setting of ['billing_anchor_date', 'anchor_day', 'term_months', 'months', 'end_date']) if (s[setting] !== undefined) quotes.push({ field: `subscription.${setting}`, quote: s.quote })
   if (subscription.endDate) setupDate(subscription.endDate, 'end_date')
-  subscription.evergreen = !!renewal?.auto_renew || !subscription.endDate
+  subscription.evergreen = !!renewal?.auto_renew || !subscription.endDate || !!subscription.renewalDay
   const serviceEnd = subscription.evergreen ? null : subscription.endDate
   const months = serviceEnd ? periodCount(subscription.previewStart, serviceEnd) : 36
   const previewEnd = serviceEnd ?? setupDate(addMonthsClamped(subscription.previewStart, months), 'preview_end')
@@ -172,15 +180,16 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
     for (const [index, ramp] of ramps.entries()) { fields(ramp, ['item', 'effective_date', 'price', 'quantity', 'quote']); quoted(source, ramp, `ramps.${index}`, quotes) }
     for (const original of originals) {
       const selected = ramps.filter(r => r.item === original.id).sort((a, b) => String(a.effective_date).localeCompare(String(b.effective_date)))
-      const current = { id: original.id, priceId: original.price_id, quantity: original.quantity, from: original.effective_from, to: original.effective_to, create: false }
+      const until = continuing.has(original.id) ? null : original.effective_to
+      const current = { id: original.id, priceId: original.price_id, quantity: original.quantity, from: original.effective_from, to: until, create: false }
       if (!selected.length) { items.push(current); continue }
       for (const [index, ramp] of selected.entries()) {
         const date = requireDate(String(ramp.effective_date), 'ramp_date')
-        insist(date >= subscription.effectiveDate && date >= original.effective_from && (!original.effective_to || date < original.effective_to) && (!subscription.endDate || date < subscription.endDate), 'invalid_ramp_date')
+        insist(date >= subscription.effectiveDate && date >= original.effective_from && (!until || date < until) && (!serviceEnd || date < serviceEnd), 'invalid_ramp_date')
         insist(!index || date > selected[index - 1].effective_date, 'duplicate_ramp_date')
         const price = priceFor(ramp.price), firstSame = index === 0 && date === original.effective_from
         const previous = prior.items?.find((p: Row) => p.setupKey === original.id && p.from === date)
-        const piece = { id: firstSame ? original.id : previous?.id ?? newId(), setupKey: original.id, priceId: price.id, quantity: quantity(ramp, price), from: date, to: selected[index + 1]?.effective_date ?? original.effective_to, create: !firstSame }
+        const piece = { id: firstSame ? original.id : previous?.id ?? newId(), setupKey: original.id, priceId: price.id, quantity: quantity(ramp, price), from: date, to: selected[index + 1]?.effective_date ?? until, create: !firstSame }
         items.push(piece)
         if (firstSame) itemUpdates.push(piece)
       }

@@ -15,7 +15,7 @@ import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row 
 import { canonicalDecimal, micros } from './decimal'
 import { addMonthsClamped, isDate, periodContaining, requireDate } from './dates'
 import { nonMonthlyArrears, storedBillingTerms } from './billing-calendar'
-import { rated, ratingInputs } from './inputs'
+import { ratingInputs } from './inputs'
 import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { lifecyclePolicy } from './lifecycle-policy'
 import { sourceMeterIds,uniqueMeterItems } from './metric-ownership'
@@ -25,6 +25,7 @@ import type { Input } from './input'
 import { replacementDiscountScope, type ItemIn, type Line } from './rating'
 import { intervalChangePreview } from './interval-changes'
 import { intervalCancellations } from './interval-cancel'
+import { continuingItems, ratedAfterRenewals, renewingTerm, stillRenewsGuard } from './renewal-outlook'
 import { assertSameCurrency, customerCurrencyGuard } from './currency'
 
 export async function requireSubscription(env: Bindings, id: string) {
@@ -213,7 +214,9 @@ export async function changePlan(env: Bindings, input: Input) {
   const item = await one(env, 'SELECT * FROM nc_items WHERE id = ? AND subscription_id = ?', input.text('item', { max: 100 }), sub.id)
   insist(item, 'item_not_found', 404)
   const date = requireDate(input.text('effective_date', { max: 10 }), 'effective_date')
-  insist(date > item.effective_from && (!item.effective_to || date < item.effective_to) && (!sub.end_date || date < sub.end_date), 'invalid_effective_date')
+  const term = await renewingTerm(env, sub)
+  const continuing = await continuingItems(env, sub, term, [{ id: item.id, to: item.effective_to }])
+  insist(date > item.effective_from && (!item.effective_to || date < item.effective_to || continuing.has(item.id)) && (!sub.end_date || date < sub.end_date || term), 'invalid_effective_date')
   const period = periodContaining(sub.anchor_day, date)
   insist(!await one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND status = 'issued' AND period_end > ?", sub.id, date), 'period_already_invoiced', 409)
   const price = await one(env, "SELECT * FROM nc_prices WHERE id = ? AND status = 'active'", input.has('price') ? input.text('price', { max: 100 }) : item.price_id)
@@ -223,16 +226,18 @@ export async function changePlan(env: Bindings, input: Input) {
   insist((price.meter_id ?? '') === (old!.meter_id ?? '') || price.kind !== 'unit', 'change_meter_separately')
   const quantity = price.kind === 'seat' ? input.integer('quantity', { min: price.pricing_model === 'simple' ? 1 : 0, max: price.pricing_model === 'simple' ? 1_000_000 : 1_000_000_000 })! : 1
   insist(price.id !== item.price_id || quantity !== item.quantity, 'nothing_changes')
-  const items = (await ratingInputs(env, business, sub.id, period)).items
+  const saved = (await ratingInputs(env, business, sub.id, period)).items
+  const onward = await continuingItems(env, sub, term, saved)
+  const items = saved.map(row => onward.has(row.id) ? { ...row, to: null } : row)
   const changed = replaceSubscriptionItem(items, items.find(row => row.id === item.id)!, { id: 'change', priceId: price.id, quantity, from: date })
   await uniqueMeterItems(env,changed)
-  const intervalPreview = await intervalChangePreview(env, business, sub, items, changed, item.price_id, price.id, date)
+  const intervalPreview = await intervalChangePreview(env, business, sub, term, items, changed, item.price_id, price.id, date)
   let preview: Row | null = intervalPreview
   if (!preview) {
-    const before = (await rated(env, business, sub.id, period, items)).rating
-    const after = (await rated(env, business, sub.id, period, changed)).rating
+    const before = (await ratedAfterRenewals(env, business, sub, term, period, items)).rating
+    const after = (await ratedAfterRenewals(env, business, sub, term, period, changed)).rating
     const next = periodContaining(sub.anchor_day, period.end)
-    const nextAfter = (await rated(env, business, sub.id, next, changed)).rating
+    const nextAfter = (await ratedAfterRenewals(env, business, sub, term, next, changed)).rating
     preview = {
     period, effectiveDate: date,
     before: { lines: recurringLines(before.lines), cents: recurringLines(before.lines).reduce((sum, line) => sum + line.amountCents, 0) },
@@ -241,6 +246,12 @@ export async function changePlan(env: Bindings, input: Input) {
     }
   }
   return { sub, item, price, quantity, date, preview }
+}
+
+/** Where a replacement ends, and what must still hold when it is written. From the renewal
+ * day on it stays open like the service it replaces: only a renewal could carry it there. */
+export function itemChangeReach(env: Bindings, sub: Row, item: Row, date: string) {
+  return sub.end_date && date >= sub.end_date ? { to: null, guards: [stillRenewsGuard(env, sub.id, sub.end_date)] } : { to: item.effective_to as string | null, guards: [] }
 }
 
 /** Prepares a plan or quantity change and shows exactly what the affected period would bill, before and after. */
@@ -274,12 +285,13 @@ export async function decideChange(env: Bindings, actor: Actor, input: Input) {
     insist(change.prepared_by_id, 'price_switch_needs_preparation', 409)
     insist(change.prepared_by_id !== actor.id, 'second_approver_required', 409)
   }
-  const at = now()
+  const at = now(), reach = itemChangeReach(env, sub, item!, change.effective_date)
   await commit(env, [
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ? AND revision = ?)', sub.id, change.subscription_revision),
+    ...reach.guards,
     guard(env, 'already_billed', "NOT EXISTS(SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND status = 'issued' AND period_end > ?)", sub.id, change.effective_date),
     ...subscriptionItemChangeStatements(env, { id: change.id, subscription: sub.id, item: item!.id, price: change.new_price_id,
-      quantity: change.new_quantity, from: change.effective_date, to: item!.effective_to, at }),
+      quantity: change.new_quantity, from: change.effective_date, to: reach.to, at }),
     stmt(env, "UPDATE nc_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE id = ? AND status = 'draft'", actorLabel(actor), at, change.id),
   ], { actor: actorLabel(actor), action: 'change.approve', subject: change.id, detail: { subscription: sub.id, effective: change.effective_date, preview: parseJson(change.preview_json, {}) } })
   return { id: sub.id, status: 'approved' }

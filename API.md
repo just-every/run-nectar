@@ -174,7 +174,7 @@ page with `limit` and `next_cursor` to read all of them.
 
 | Action | Who | Body |
 | --- | --- | --- |
-| `business.configure` | owner | `legal_name`, `timezone`, `invoice_prefix`, `payment_terms_days`, optional `address`, `address_country` (any ISO 3166-1 alpha-2 code), `address_region` (a state code for AU and US, required when the country changes; elsewhere optional free text), `billing_email`, `currency`, `customer_category_label`, `revision` when editing |
+| `business.configure` | owner | `legal_name`, `timezone`, `invoice_prefix` (Nectar adds the dash before the number, so `LL` and `LL-` both give `LL-000001`), `payment_terms_days`, optional `address`, `address_country` (any ISO 3166-1 alpha-2 code), `address_region` (a state code for AU and US, required when the country changes; elsewhere optional free text), `billing_email`, `currency`, `customer_category_label`, `revision` when editing |
 | `tax.declare`, `tax.review` | owner | `tax_country` (ISO code; when omitted, `tax_jurisdiction` `AU` or a US state code names it as before), `tax_jurisdiction` (the US state; elsewhere omit it or repeat the country), `tax_mode` (`no_tax`; US `flat_rate`; elsewhere `gst` or `vat`), `tax_rate`, optional `tax_registration` (the business's VAT or GST number, printed on invoices) and `tax_reverse_charge` (EU VAT only; needs `tax_registration`), `tax_note`; review takes `revision`. Every rate is the owner's declaration on tax-exclusive lines: Nectar determines no tax, validates no number and files nothing |
 | `customer.create` | owner, finance | `external_id`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number` (VAT or tax number; needs `tax_country`), `language`, `currency`, `customer_category` |
 | `customer.update` | owner, finance | `customer`, `revision`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number`, `language`, `currency` |
@@ -229,7 +229,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes |
 | `balance.apply` | a person with approval | `invoice`; applies goodwill then oldest cash |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
-| `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire or check, or from a desk card payment in AUD or NZD, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency waits too |
+| `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire, a check or a card payment a person recorded, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency waits too |
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount` |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
@@ -274,7 +274,7 @@ with `proposal.create`, so that a repeated request returns the first proposal.
 
 - **`amendment`** — contract terms from a signed agreement. `payload`: `subscription`, `kind` (`discount_percent`, `fixed_credit`, `price_override`), `value`, `effective_from`, optional `effective_to`, `price`, `note`. `evidence.clauses` (required): `[{quote, reference}]`; `evidence.ambiguities`: what the agreement leaves open. Never guess a renewal date, tax treatment or missing commitment: list it as an ambiguity. Nectar returns the effect on the period the terms start and the next.
 - **`amendment` with `invoice_refund: true`** — money back on a paid invoice, such as a double charge. `payload`: `invoice`, `amount`, `destination` (`original` for the card, `balance` for account credit), `reason`, `explanation`, `subject`, `body` and `citations`, as in the example below. Use `invoice_credit: true` for an invoice with an unpaid balance; on a paid one it answers `invoice_already_settled` with `detail.next: "invoice_refund"`. An identical resend by the same credential while the first is undecided returns that proposal with `replayed: true`. Up to the owner's second-approver limit one approval sends the refund. Above it one person prepares it with `invoice.refund.prepare` and a different person approves. See [refunds from a support ticket](docs/receivables.md#answer-a-refund-request-from-a-support-ticket).
-- **`amendment` with `subscription_change: true`** — a plan or seat change one customer asked for. `payload`: `subscription`, `item` (from `subscriptions/ID`), `quantity` for seats, optional `price` (a price id from `catalog`; omit it to keep the plan), `effective_date` in a period that is not invoiced yet. No `evidence` is needed. Nectar returns `impact.change`: the affected period's fixed and seat lines before and after, and the next full period. Approval applies the change once. Use this instead of `change.prepare`, which needs a signed-in member.
+- **`amendment` with `subscription_change: true`** — a plan or seat change one customer asked for. `payload`: `subscription`, `item` (from `subscriptions/ID`), `quantity` for seats, optional `price` (a price id from `catalog`; omit it to keep the plan), `effective_date` in a period that is not invoiced yet. When the subscription renews by itself, that can be the renewal day or later, and the figures include the renewal's uplift. No `evidence` is needed. Nectar returns `impact.change`: the affected period's fixed and seat lines before and after, and the next full period. Approval applies the change once. Use this instead of `change.prepare`, which needs a signed-in member.
 - **`amendment` with `subscription_cancel: true`** — a cancellation the customer asked for. `payload`: `subscription`, `mode` (`term_end` or `immediate`), `reason`, optional `effective_date` (today when omitted). No `evidence` is needed. Nectar returns `impact.cancellation`: the end date and the items that stop. Approval ends the subscription. A cancellation that would credit service already invoiced answers `cancellation_credit_needs_person`: a person starts that one with `subscription.cancel`.
 - **`price_change`** — a new price version for selected subscriptions. `payload`: `product`, `kind`, `unit_amount`, `meter`, `nickname`, `taxable`, `effective_date`, `subscriptions[]`. Nectar returns each subscription's before and after for the affected and next period. Approval writes the version and moves exactly those subscriptions from that date.
 - **`usage_correction`** — bill-run exceptions. `payload`: `void: [{event_id, reason}]`, `add: [events]`, optional `run` (a draft bill run). `evidence.sources` (required). Approval voids and adds, and re-prepares the run; its invoices still need their own approval.
@@ -546,11 +546,25 @@ invoice stays settled; a numbered credit reverses the amount and its share of
 the tax, and the cash refunds report shows the return on `returned_on` with
 the bank `reference`. Repeating a reference for the same payment returns the
 first record. A payment a processor collected, whose reference starts with
-`stripe:`, is refused as `processor_refund_required`: refund it there. So is any
-other card payment, except in AUD and NZD. Nectar collects nothing in those two,
-so a card taken on the desk terminal is recorded and returned by hand. A return
+`stripe:`, is refused as `processor_refund_required`: refund it there. A return
 shows among the invoice's refunds with `mode: null`. While it waits for the
 second person its `delivery` is `unconfirmed`, because the money has already left.
+
+A card payment a person recorded, such as one taken on the desk terminal, is
+returned the same way in every currency once it is refunded at the card company.
+Send the card company's own refund reference. `evidence` in the answer says what
+the record rests on: a person's word, not the card company's. The same refund is
+counted once if the card company also reports it to Nectar:
+
+| The card company's report | What Nectar does |
+| --- | --- |
+| Arrived first | `payment.return` answers `processor_refund_not_credited`, or `refund_already_credited` once it has its credit. `credit.issue` credits it, on the card company's evidence. |
+| Arrives later, with the reference you recorded | It joins the recorded return: one cash refund, one credit. |
+| Never arrives | The person's record stands. |
+
+If Nectar itself started a card charge for that invoice, a report will come, so
+any reference that is not the card company's `re_` or `pyr_` refund ID answers
+`card_refund_reference_required`.
 
 The return can be in any currency Nectar bills in. Its amount, credit and tax are
 in the invoice's currency, and the credit lowers the **Invoice tax** report of the
@@ -737,7 +751,7 @@ Read `proposals/{id}` for per-invoice saved before/after lines and cents, source
 
 ## Executed-order setup (AGENT-006)
 
-Prepare `proposal.create` with `kind:"amendment"`, `payload.setup:true`. The external prepare agent supplies `source:{name,text,execution_reference,original?:{filename,type,base64}}` (original file at most 256,000 bytes), `customer` (existing `id` or new `external_id,name,billing_email`), `catalog` (stable `key`, existing price `existing` or `new_product:{code,name}`/existing `product`, ordinary price fields), `subscription` (new `start_date,anchor_day` and exactly one `end_date`, positive calendar `months`, or `evergreen:true`; existing `id,effective_date`), and quoted `items`, `commitments`, `included`, `exceptions` or existing-item `ramps`. Each mapped row requires an exact nonempty source `quote`. Exceptions are `discount_percent` (recurring flat/seat charges, as in ordinary billing), `fixed_credit` (once at its effective date), `price_override` (simple price only). Windows use business-local dates and exclusive ends; commitment/included windows align to the monthly anchor. Input is retained unchanged.
+Prepare `proposal.create` with `kind:"amendment"`, `payload.setup:true`. The external prepare agent supplies `source:{name,text,execution_reference,original?:{filename,type,base64}}` (original file at most 256,000 bytes), `customer` (existing `id` or new `external_id,name,billing_email`), `catalog` (stable `key`, existing price `existing` or `new_product:{code,name}`/existing `product`, ordinary price fields), `subscription` (new `start_date,anchor_day` and exactly one `end_date`, positive calendar `months`, or `evergreen:true`; existing `id,effective_date`), and quoted `items`, `commitments`, `included`, `exceptions` or existing-item `ramps`. Each mapped row requires an exact nonempty source `quote`. Exceptions are `discount_percent` (recurring flat/seat charges, as in ordinary billing), `fixed_credit` (once at its effective date), `price_override` (simple price only). Windows use business-local dates and exclusive ends; commitment/included windows align to the monthly anchor. On an existing subscription that renews by itself, `effective_date` and `ramps` may start on the renewal day or later; the preview includes the renewal's uplift. Input is retained unchanged.
 
 The proposal contains first/full-term real-engine previews and source custody. Explicit `usage_assumptions:[{period,meter,quantity}]` need `usage_scenario_label`; these are additional hypothetical usage and never ingested. Unknown future usage is excluded, not predicted. Finite terms preview all service periods; evergreen previews 36 with the explicit renewal limitation. Original file/text download: `GET proposals/:id/source` under ordinary read authority. Signature execution is buyer-recorded, never verified by Nectar.
 

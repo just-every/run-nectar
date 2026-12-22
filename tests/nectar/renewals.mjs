@@ -106,7 +106,53 @@ export async function renewalsFlow(h,owner,{onState=async()=>{}}={}) {
   const agent={bearer:(await h.api('credential.issue',owner,{name:'Renewal reader',scopes:['prepare']})).key}
   for(const action of ['term.prepare','term.decide','term.link']){await h.api(action,null,{},401);await h.api(action,agent,{},403)}
   await nativeCalendarRenewals(h, owner, finance)
+  await seatsFromTheRenewalDay(h, owner, finance)
   console.log('SUB-004 annual notice, cancellation, uplift, term end, clock, custody and authority passed')
+}
+
+// A customer asks for more seats from the day their yearly plan renews. An agent
+// proposes it, a person approves, and the renewal bill carries it once.
+async function seatsFromTheRenewalDay(h, owner, finance) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const agent = { bearer: (await api('credential.issue', { name: 'Seat agent', scopes: ['prepare'] })).key }
+  const product = (await api('product.create', { code: 'renewal-day-seats', name: 'Renewal day seats' })).id
+  const price = (await publishPrice(h, owner, { product, taxable: false, kind: 'seat', unit_amount: '200', billing_interval: 'annual', billing_timing: 'advance' })).id
+  const subscribed = async (code, auto_renew = true) => {
+    const customer = (await api('customer.create', { external_id: `renewal-day-${code}`, name: `Renewal day ${code}`, billing_email: `${code}@renewal-day.example` })).id
+    const subscription = (await api('subscription.create', { customer, start_date: '2032-05-01', price: [price], quantity: ['10'] })).id
+    const { revision, items } = await api(`subscriptions/${subscription}`)
+    const { term } = await api('term.prepare', { subscription, revision, term_start: '2032-05-01', months: 12, auto_renew, notice_days: 30, uplift_percent: '5' })
+    await h.api('term.decide', finance, { term, decision: 'approved' })
+    return { customer, subscription, term, item: items[0].id }
+  }
+  const more = ({ subscription, item }, status) => h.api('proposal.create', agent, { kind: 'amendment', title: 'Five more seats', payload: { subscription_change: true, subscription, item, quantity: 15, effective_date: '2033-05-01' } }, status)
+  const decide = (proposal, status) => api('proposal.decide', { proposal, decision: 'approved' }, status)
+  const cancel = async ({ term }) => assert.equal((await h.raw(new URL((await api('term.link', { term })).cancelUrl).pathname, { form: new URLSearchParams({ confirm: 'cancel' }) })).status, 200)
+  const signed = ({ customer, subscription, item }, status) => {
+    const quote = 'Fifteen seats from the renewal day.'
+    return h.api('proposal.create', agent, { kind: 'amendment', title: 'Signed seats', payload: { setup: true, source: { name: 'order.txt', text: quote, execution_reference: 'synthetic-order' }, customer: { id: customer, quote },
+      catalog: [{ key: 'seat', existing: price, quote }], subscription: { id: subscription, effective_date: '2033-05-01', quote }, ramps: [{ item, effective_date: '2033-05-01', price: 'seat', quantity: 15, quote }], ambiguities: [] } }, status)
+  }
+  const [grows, signs, ends, leaves, regrets] = await Promise.all([subscribed('grows'), subscribed('signs'), subscribed('ends', false), subscribed('leaves'), subscribed('regrets')])
+
+  assert.equal((await more(ends, 400)).error, 'invalid_effective_date', 'A subscription that ends takes no later seats')
+  const proposal = await more(grows)
+  assert.deepEqual([proposal.impact.change.before.cents, proposal.impact.change.after.cents], [210000, 315000], 'The approver reads the renewed price')
+  await decide(proposal.id)
+  assert.equal((await signed(ends, 400)).error, 'invalid_effective_date')
+  await decide((await signed(signs)).id)
+  const waiting = await more(leaves)
+  await cancel(leaves)
+  assert.equal((await decide(waiting.id, 409)).error, 'proposal_stale')
+  assert.equal((await more(leaves, 400)).error, 'invalid_effective_date')
+  await decide((await more(regrets)).id)
+  await cancel(regrets)
+
+  await h.advanceClock('2033-05-01T20:00:00Z')
+  for (const minute of ['00', '01']) await (await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(`2033-05-01T20:${minute}:00Z`)}&cron=${encodeURIComponent('0 14 * * *')}`)).text()
+  for (let run = 0; run < 2; run++) await api('billrun.prepare', { period: '2033-05' })
+  const billed = async ({ subscription }) => (await api(`subscriptions/${subscription}`)).invoices.filter(invoice => invoice.period_end > '2033-05-01').map(invoice => invoice.total_cents)
+  assert.deepEqual(await Promise.all([grows, signs, ends, leaves, regrets].map(billed)), [[315000], [315000], [], [], []], 'Billed once on the renewal day, and never to a customer who left')
 }
 
 async function nativeCalendarRenewals(h, owner, finance) {
