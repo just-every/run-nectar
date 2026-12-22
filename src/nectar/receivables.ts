@@ -172,7 +172,11 @@ export async function recordPayment(env: Bindings, actor: Actor, input: Input) {
   insist(['bank_transfer', 'check', 'card_external', 'other'].includes(method), 'invalid_method')
   const reference = input.text('reference', { max: 120 })
   const evidence = input.text('evidence', { max: 1000, optional: true })
-  insist(!await one(env, 'SELECT 1 FROM nc_payments WHERE customer_id = ? AND reference = ?', customer.id, reference), 'payment_reference_exists', 409)
+  // The database keeps one payment for each customer and reference (migration 0014), so any second one is refused.
+  // The refusal names the earlier payment, to tell the same money sent again from new money under a reused reference.
+  const earlier = await one(env, 'SELECT id,amount_cents,currency,received_on FROM nc_payments WHERE customer_id = ? AND reference = ?', customer.id, reference)
+  insist(!earlier, 'payment_reference_exists', 409, earlier && canRead(actor, 'payments') ? { payment: earlier.id, amountCents: earlier.amount_cents, currency: earlier.currency, receivedOn: earlier.received_on,
+    repeat: earlier.amount_cents === amount && earlier.currency === currency && earlier.received_on === received } : undefined)
   const id = newId()
   const owed = await all(env, `SELECT ${BALANCE_SQL} AS balance_cents FROM nc_invoices i WHERE i.customer_id=? AND i.status='issued'`,customer.id)
   const mismatch = owed.some(i=>i.balance_cents>0) && !owed.some(i=>i.balance_cents===amount)

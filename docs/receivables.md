@@ -88,7 +88,12 @@ source pages, CSV and scheduled snapshots equal this ledger.
 
 Open **Receivables → Payments received** and **Record payment**: the customer,
 the amount, the date it was received, the method (**Bank transfer**, **Check**
-or **Card (taken outside Nectar)**) and its reference, which must be unique.
+or **Card (taken outside Nectar)**) and its reference.
+Nectar keeps one payment for each customer and reference. A customer who sends
+the same reference every month, such as their name or account number, needs the
+date received added to it, for example `ACME 2026-11-05`. A second payment under
+a reference already used is refused. First check the earlier one: the same
+amount, currency and day is the same money, so do not record it again.
 Then allocate it on the invoice with **Allocate payment**. An allocation never
 exceeds the payment's unallocated amount or the invoice's balance.
 

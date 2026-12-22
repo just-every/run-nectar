@@ -160,6 +160,7 @@ const ERRORS: Record<string, string> = {
   already_billed: 'some of this usage has already been billed on an issued invoice.',
   exceeds_balance: 'that is more than the invoice still owes.',
   reference_in_use: 'that reference already names a different record. Use its own reference.',
+  payment_reference_exists: 'this customer already has a payment under that reference. If it is the same money, do not record it again. For different money, enter the reference followed by the date received.',
   due_date_before_issue: 'the due date is before the invoice date.',
   currency_refund_not_supported: 'the processor recorded this refund in another currency than the invoice. Compare both in the processor.',
   hierarchy_currency_mismatch: 'a parent and its division must be billed in the same currency.',

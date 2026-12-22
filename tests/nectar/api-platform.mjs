@@ -99,6 +99,17 @@ export async function apiPlatformFlow(h, owner) {
   assert.equal((await read('getCustomers')).filter(c => c.external_id.startsWith('DEV002-CLIENT')).length, 2)
   assert.deepEqual((await read('getRuns')).map(r => r.period).sort(), ['2026-08', '2026-09'])
   assert.equal((await read('getPayments')).filter(p => p.reference.startsWith('DEV002-CHK-')).length, 2)
+  // A customer has one payment for each reference. The same key answers with the first payment; a new call is
+  // refused naming it, whether the same money or new, and new money is recorded once its reference carries the date.
+  const deposit = { customer: fir, amount: '40', received_on: '2026-09-02', method: 'bank_transfer', reference: 'DEV002-NAME' }
+  const earlier = (await write('paymentRecord', deposit)).payment
+  for (const [change, repeat] of [[{}, true], [{ amount: '45' }, false], [{ received_on: '2026-10-02' }, false]]) {
+    const again = await client.paymentRecord({ body: { ...deposit, ...change }, 'Idempotency-Key': `dev002-again-${++keys}` })
+    assert.deepEqual([again.status, again.body.error, again.body.detail], [409, 'payment_reference_exists', { payment: earlier, amountCents: 4000, currency: 'USD', receivedOn: '2026-09-02', repeat }])
+    assert.match(again.body.next, /same money/)
+  }
+  await write('paymentRecord', { ...deposit, received_on: '2026-10-02', reference: 'DEV002-NAME 2026-10-02' })
+  assert.equal((await read('getPayments')).filter(p => p.reference.startsWith('DEV002-NAME')).length, 2)
   assert.equal((await read('getTasks')).length, 2)
   assert.equal((await read('getInvoices', { customer })).data.length, 1)
   // A key belongs to one request: different input under it is refused, and it stays usable by no one else's record.
