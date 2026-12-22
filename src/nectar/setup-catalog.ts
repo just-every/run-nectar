@@ -3,12 +3,13 @@ import { serviceEndSql } from './renewal-sql'
 import type { Bindings } from '../auth.server'
 import { all, insist, newId, one, parseJson, type Row } from './core'
 import { canonicalDecimal, micros } from './decimal'
+import { assertSameCurrency, type BillingCurrency } from './currency'
 import { Input } from './input'
 import { readQuantityPrice, storedQuantityPrice } from './price-model'
 import { fields, flag, object, quoted, rows } from './setup-source'
 
 /** Pure preparation: catalog identities and immutable versions are not written. */
-export async function setupCatalog(env: Bindings, payload: Row, source: Row, prior: Row, basis: Row, quotes: Row[]) {
+export async function setupCatalog(env: Bindings, payload: Row, source: Row, prior: Row, basis: Row, quotes: Row[], currency: BillingCurrency) {
   const products: Row[] = [], prices: Row[] = [], meters: Row[] = []
   const entries = rows(payload.catalog, 'catalog', 120)
   insist(entries.length > 0, 'setup_catalog_required')
@@ -25,6 +26,7 @@ export async function setupCatalog(env: Bindings, payload: Row, source: Row, pri
       insist(found && found.status === 'active', 'price_not_found', 404)
       product = (await one(env, 'SELECT * FROM nc_products WHERE id=?', found.product_id))!
       insist(product && product.status === 'active', 'product_archived', 409)
+      assertSameCurrency(found.currency, currency)
       basis.prices.push(found)
       price = { id: found.id, key, create: false, product: product.id, version: found.version, kind: found.kind, amount: found.unit_amount, meterId: found.meter_id, taxable: !!found.taxable, nickname: found.nickname, pricing: storedQuantityPrice(found as any) ?? null, dimensions: parseJson(found.dimensions_json, {}), ...(storedBillingTerms(found) ? { billing: storedBillingTerms(found) } : {}) }
     } else {
@@ -63,7 +65,7 @@ export async function setupCatalog(env: Bindings, payload: Row, source: Row, pri
           for (const v of Object.values(dimensions)) insist(v === null || typeof v === 'string' || typeof v === 'boolean' || typeof v === 'number' && Number.isSafeInteger(v), 'invalid_metric_dimensions')
         } else insist(entry.dimensions === undefined, 'unexpected_dimensions')
       } else insist(entry.meter === undefined && entry.dimensions === undefined, 'unexpected_meter')
-      price = { id: prior.prices?.find((p: Row) => p.key === key)?.id ?? newId(), key, create: true, product: product.id, version: maxVersion + prices.filter(p => p.create && p.product === product.id).length + 1, kind, amount, meterId, taxable: flag(entry, 'taxable', true), nickname: input.text('nickname', { max: 80, optional: true }), pricing, dimensions, ...(billing ? { billing } : {}) }
+      price = { id: prior.prices?.find((p: Row) => p.key === key)?.id ?? newId(), key, create: true, currency, product: product.id,version: maxVersion + prices.filter(p => p.create && p.product === product.id).length + 1, kind, amount, meterId, taxable: flag(entry, 'taxable', true), nickname: input.text('nickname', { max: 80, optional: true }), pricing, dimensions, ...(billing ? { billing } : {}) }
     }
     if (!products.some(p => p.id === product.id)) {
       products.push({ id: product.id, code: product.code, name: product.name, create: !!product.create })

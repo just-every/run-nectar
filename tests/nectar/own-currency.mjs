@@ -314,6 +314,25 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
     const [posting] = (await api(`invoices/${unpaid.id}`)).writeOffs[0].postings
     assert.notEqual(posting.error, 'ledger_currency_mismatch')
   })
+  await part('a contract is set up in the company currency', async () => {
+    const who = 'Customer: Contract buyer; billing email contract@example.test.', term = 'Service runs from 2026-12-01 until 2027-02-01.'
+    const fee = `Desk plan costs ${currency} 100.00 per month, billed monthly in arrears on day 1. Charges are non-taxable.`
+    const entry = { key: 'desk', new_product: { code: 'contract-desk', name: 'Desk plan' }, kind: 'flat', unit_amount: '100', taxable: false, quote: fee }
+    const order = catalog => ({ setup: true, source: { name: 'order.txt', text: `ORDER\n${who}\n${term}\n${fee}\n`, execution_reference: 'synthetic' },
+      customer: { external_id: 'synthetic-contract', name: 'Contract buyer', billing_email: 'contract@example.test', quote: who }, catalog: [catalog],
+      subscription: { external_id: 'synthetic-contract-plan', start_date: '2026-12-01', anchor_day: 1, end_date: '2027-02-01', quote: term },
+      items: [{ key: 'desk', price: 'desk', quantity: 1, from: '2026-12-01', to: '2027-02-01', quote: fee }], ambiguities: [] })
+    const abroad = (await api('catalog')).prices.find(price => price.currency === other).id
+    assert.equal((await api('proposal.create', { kind: 'amendment', title: 'Mixed', payload: order({ key: 'desk', existing: abroad, quote: fee }) }, 409)).error, 'currency_mismatch')
+    const proposal = await api('proposal.create', { kind: 'amendment', title: 'Order', payload: order(entry) })
+    assert.equal(proposal.impact.currency, currency)
+    const shown = await text(`/app/proposals/${proposal.id}`), billing = shown.slice(shown.indexOf('Billing setup'), shown.indexOf('Preview assumptions'))
+    assert.ok(billing.includes(`${currency} 100.00`), billing)
+    assert.doesNotMatch(billing, /\$/)
+    const made = await h.api('proposal.decide', finance, { proposal: proposal.id, decision: 'approved' })
+    assert.equal((await api(`customers/${made.customer}`)).currency, currency)
+    assert.equal((await api('catalog')).prices.find(price => price.id === made.prices[0]).currency, currency)
+  })
 }
 export const studioMonthFlow = (h, owner) => ownCurrencyMonth(h, owner, STUDIO)
 export const softwareMonthFlow = (h, owner) => ownCurrencyMonth(h, owner, SOFTWARE)

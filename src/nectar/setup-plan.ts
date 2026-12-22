@@ -1,5 +1,6 @@
 import type { Bindings } from '../auth.server'
 import type { Business } from './business'
+import { billingCurrency } from './currency'
 import { all, insist, newId, one, parseJson, type Row } from './core'
 import { canonicalDecimal, cents, micros } from './decimal'
 import { addMonthsClamped, addMonths, requireDate } from './dates'
@@ -42,7 +43,7 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
     const found = await one(env, 'SELECT * FROM nc_customers WHERE id=?', Input.of(c).text('id', { max: 100 }))
     insist(found && found.status === 'active', 'customer_not_found', 404)
     basis.customer = found
-    customer = { id: found.id, create: false, externalId: found.external_id, name: found.name, billingEmail: found.billing_email, address: found.address, taxExempt: !!found.tax_exempt, taxExemptRef: found.tax_exempt_ref }
+    customer = { id: found.id, create: false, externalId: found.external_id, name: found.name, billingEmail: found.billing_email, address: found.address, currency: billingCurrency(found.currency), taxExempt: !!found.tax_exempt, taxExemptRef: found.tax_exempt_ref }
   } else {
     const reader = Input.of(c), externalId = reader.text('external_id', { max: 80 }), billingEmail = reader.text('billing_email', { max: 200 }).toLowerCase()
     insist(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(externalId), 'invalid_external_id')
@@ -50,7 +51,7 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
     insist(!await one(env, 'SELECT 1 FROM nc_customers WHERE external_id=?', externalId), 'external_id_in_use', 409)
     const taxExempt = flag(c, 'tax_exempt'), taxExemptRef = reader.text('tax_exempt_ref', { max: 120, optional: true })
     insist(!taxExempt || taxExemptRef, 'exemption_reference_required')
-    customer = { id: prior.customer?.id ?? newId(), create: true, externalId, name: reader.text('name', { max: 160 }), billingEmail, address: reader.text('address', { max: 400, optional: true }), taxExempt, taxExemptRef: taxExempt ? taxExemptRef : '' }
+    customer = { id: prior.customer?.id ?? newId(), create: true, externalId, name: reader.text('name', { max: 160 }), billingEmail, address: reader.text('address', { max: 400, optional: true }), currency: billingCurrency(undefined, business.currency), taxExempt, taxExemptRef: taxExempt ? taxExemptRef : '' }
     basis.customer = { externalId, absent: true }
   }
   const existingInvoiceSettings = customer.create ? {} : parseJson(basis.customer.invoice_settings_json, {})
@@ -149,7 +150,7 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
   const months = serviceEnd ? periodCount(subscription.previewStart, serviceEnd) : 36
   const previewEnd = serviceEnd ?? setupDate(addMonthsClamped(subscription.previewStart, months), 'preview_end')
   subscription.previewEnd = previewEnd
-  const catalog = await setupCatalog(env, input, source, prior, basis, quotes)
+  const catalog = await setupCatalog(env, input, source, prior, basis, quotes, customer.currency)
   const priceFor = (key: unknown) => { const p = catalog.prices.find(p => p.key === key); insist(p, 'setup_catalog_key_not_found'); return p }
   const items: Row[] = [], itemUpdates: Row[] = []
   if (subscription.create) {

@@ -2,6 +2,7 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireOwner, type Actor } from './actor'
 import { guard, newId, now, stmt, type Row } from './core'
+import { billingCurrency } from './currency'
 import { requireFreshFactor } from './mfa'
 import { priceStatements } from './price-drafts'
 import { notIssuedGuard } from './subscriptions'
@@ -19,7 +20,9 @@ export async function setupStatements(env: Bindings, actor: Actor, payload: Row,
   }
   if(customer.create) statements.push(
     guard(env,'external_id_in_use','NOT EXISTS(SELECT 1 FROM nc_customers WHERE external_id=?)',customer.externalId),
-    stmt(env,"INSERT INTO nc_customers(id,external_id,name,billing_email,address,tax_exempt,tax_exempt_ref,invoice_settings_json,billing_entity_id,origin,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'native',?,?,?)",customer.id,customer.externalId,customer.name,customer.billingEmail,customer.address,customer.taxExempt?1:0,customer.taxExemptRef,JSON.stringify(customer.invoiceSettings),customer.billingEntityId??null,newId(),at,at))
+    // A setup prepared before currencies were recorded reads as US dollars: prepare it again in any other company.
+    guard(env,'proposal_stale','EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND currency=?)',billingCurrency(customer.currency)),
+    stmt(env,"INSERT INTO nc_customers(id,external_id,name,billing_email,address,currency,tax_exempt,tax_exempt_ref,invoice_settings_json,billing_entity_id,origin,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'native',?,?,?)",customer.id,customer.externalId,customer.name,customer.billingEmail,customer.address,billingCurrency(customer.currency),customer.taxExempt?1:0,customer.taxExemptRef,JSON.stringify(customer.invoiceSettings),customer.billingEntityId??null,newId(),at,at))
   else if (payload.input.invoice !== undefined || customer.entityChanged) {
     const previous=JSON.parse(proposal.basis_json).customer
     statements.push(guard(env,'proposal_stale','EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL AND billing_entity_id IS ?)',customer.id,previous.revision,previous.billing_entity_id??null))
