@@ -16,7 +16,7 @@ export async function processorWebhook(request:Request,env:Bindings&{STRIPE_WEBH
   await verifySignature(request,env.STRIPE_WEBHOOK_SECRET,bytes,clockInstant(env))
   let event:Row
   try{event=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}catch{throw new NectarError('processor_json_invalid',400)}
-  insist(event&&event.object==='event'&&event.livemode===false,'processor_event_invalid',400)
+  insist(event&&event.object==='event'&&typeof event.livemode==='boolean','processor_event_invalid',400)
   const result=await applyProcessorEvent(env,event.account===undefined?null:providerReference(event.account),providerReference(event.id))
   return json({received:true,...result})
  }catch(error){

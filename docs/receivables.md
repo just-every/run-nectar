@@ -131,8 +131,9 @@ funding lines and credit-consumption lines are refused by this door.
 
 `/api/nectar/invoice.refund.preview` requires permission to read invoices and
 payments. Send `invoice`, `amount` and `destination` (`original` or `balance`).
-The invoice must have one verified native Stripe test-mode card capture funding
+The invoice must have one verified native Stripe card capture funding
 its whole total: a collection from the saved card, or a one-time payment link.
+`mode` says whether that was a `test` or a `live` payment.
 The estimate returns the issued original tax, the independently allocated
 reversing tax and pretax amount, the cash or customer-balance effect, the
 owner's second-approver requirement and a source-bound `basis`.

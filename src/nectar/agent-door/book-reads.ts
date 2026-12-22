@@ -6,6 +6,7 @@ import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
 import { invoiceRefunds } from '../invoice-refunds'
+import { countsRealMoneyOnly } from '../payment-mode'
 import { collectionPlan } from '../proposals'
 import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
@@ -179,15 +180,15 @@ export function bookReads(env: Bindings) {
       inputSchema: closed({ invoice: uuid }),
       outputSchema: projection({ currency: { const: 'USD' }, requests: list(closed({
         status: { enum: ['pending', 'claimed', 'uncertain', 'completed', 'failed', 'stopped'] },
-        destination: { enum: ['balance', 'original'] }, amountCents: integer,
+        mode: { enum: ['test', 'live'] }, destination: { enum: ['balance', 'original'] }, amountCents: integer,
       })) }),
     }, async ({ invoice }, actor) => {
       const visible = () => one(env, `SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
         WHERE i.id=? AND i.status='issued' AND i.currency='USD' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
       if (!await visible()) return unavailable
-      const requests = (await invoiceRefunds(env, actor, invoice)).map(({ status, destination, amountCents }) =>
-        ({ status, destination, amountCents }))
+      const requests = (await invoiceRefunds(env, actor, invoice)).map(({ status, mode, destination, amountCents }) =>
+        ({ status, mode, destination, amountCents }))
       return await visible() ? { available: true, currency: 'USD', requests } : unavailable
     }),
 
@@ -196,7 +197,7 @@ export function bookReads(env: Bindings) {
       description: 'Split confirmed_collections for [from,to) UTC through asOf by currency and first evidence. Sum netCents within a currency. Legacy includes both possible instants once. Only complete coverage establishes zero.',
       inputSchema: closed(windowInputs),
       outputSchema: closed({
-        ...windowInputs, available: flag, coverage: { enum: ['complete', 'partial', 'no_source', 'read_failure'] },
+        ...windowInputs, available: flag, testPayments: { enum: ['included', 'excluded'] }, coverage: { enum: ['complete', 'partial', 'no_source', 'read_failure'] },
         reasons: list(closed({ code: text, detail: text })),
         amounts: { type: ['array', 'null'], items: closed({
           basis: { enum: ['application', 'native', 'processor', 'legacy'] }, currency: text,
@@ -204,7 +205,7 @@ export function bookReads(env: Bindings) {
         }) },
       }),
     }, async (args, _actor, ctx) => {
-      const result = await confirmedCollections(ctx.db, billingWindow(args, ctx.now()), 'source')
+      const result = await confirmedCollections(ctx.db, billingWindow(args, ctx.now()), 'source', await countsRealMoneyOnly(env))
       return { ...args, ...result, available: result.coverage === 'complete' }
     }),
 

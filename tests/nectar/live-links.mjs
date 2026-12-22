@@ -1,0 +1,231 @@
+// PAY-006 live payment links: after a rehearsal in test mode the owner turns
+// live links on and the company takes real money. Stripe is a fake at the
+// network edge that answers a live key as live mode does and keeps no test
+// object. It proves Nectar's side only; no real card or account is involved.
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { portabilityPolicy } from '../../scripts/installer/local.mjs'
+import { totp } from './mfa.mjs'
+
+const account = 'acct_link_test', webhookSecret = 'whsec_synthetic_live'
+export const liveKeys = { first: 'sk_live_fakeA', rolled: 'sk_live_fakeB', other: 'sk_live_fakeOther' }
+
+/** Answers live keys from their own store. Every other key reaches the test-mode edge. */
+export function liveStripe(testMode) {
+  const store = { customers: new Map(), sessions: new Map(), intents: new Map(), charges: new Map(), methods: new Map(), refunds: new Map(), balance_transactions: new Map(), events: new Map() }
+  const kept = new Map(), writes = []
+  let created = 0, charges = true, lost = null, n = 0
+  const list = rows => Response.json({ object: 'list', has_more: false, data: rows })
+  const failed = (message, status = 400) => Response.json({ error: { type: 'invalid_request_error', message } }, { status })
+  const nested = (form, prefix) => Object.fromEntries([...form].filter(([name]) => name.startsWith(prefix + '[')).map(([name, value]) => [name.slice(prefix.length + 1, -1), value]))
+  const make = {
+    '/customers': form => ({ object: 'customer', id: `cus_live_${++n}`, livemode: true, name: form.get('name'), email: form.get('email'), metadata: nested(form, 'metadata'), invoice_settings: { default_payment_method: null } }),
+    '/checkout/sessions': form => {
+      assert.equal(form.get('mode'), 'payment'); assert.ok(store.customers.has(form.get('customer')))
+      const id = `cs_live_${++n}`, amount = [0, 1].reduce((sum, line) => sum + Number(form.get(`line_items[${line}][price_data][unit_amount]`) ?? 0), 0)
+      return { object: 'checkout.session', id, livemode: true, mode: 'payment', status: 'open', payment_status: 'unpaid', currency: 'usd', amount_total: amount, customer: form.get('customer'),
+        metadata: nested(form, 'metadata'), payment_intent: null, url: `https://checkout.stripe.com/c/pay/${id}`, intentMetadata: nested(form, 'payment_intent_data[metadata]') }
+    },
+    '/refunds': form => {
+      const charge = store.charges.get(form.get('charge')), amount = Number(form.get('amount')), id = `re_live_${++n}`
+      if (charge.amount_refunded + amount > charge.amount) return null
+      charge.amount_refunded += amount; charge.refunded = charge.amount_refunded === charge.amount
+      store.balance_transactions.set(`txn_${id}`, { object: 'balance_transaction', id: `txn_${id}`, type: 'refund', status: 'available', source: id, amount: -amount, fee: 0, net: -amount, currency: 'usd', created, available_on: created })
+      return { object: 'refund', id, charge: charge.id, payment_intent: charge.payment_intent, amount, currency: 'usd', status: 'succeeded', created, balance_transaction: `txn_${id}`, metadata: nested(form, 'metadata') }
+    },
+  }
+  const fetch = async request => {
+    const key = request.headers.get('authorization')?.slice(7), url = new URL(request.url)
+    if (url.hostname !== 'api.stripe.com' || !Object.values(liveKeys).includes(key)) return testMode(request)
+    const path = url.pathname.slice(3), [, kind, id, verb] = path.split('/')
+    if (path === '/account') return Response.json({ object: 'account', id: key === liveKeys.other ? 'acct_other' : account, business_profile: { name: 'Cedar Software Live' }, charges_enabled: charges, payouts_enabled: false })
+    if (path === '/balance') return Response.json({ object: 'balance', livemode: true, available: [], pending: [] })
+    if (key === liveKeys.other) return failed('No such object', 404)
+    if (request.method === 'POST') {
+      const form = new URLSearchParams(await request.text())
+      if (verb === 'sessions' || verb === undefined && id === undefined || path === '/checkout/sessions') {
+        const once = request.headers.get('idempotency-key'); assert.ok(once, `${path} is sent once`)
+        if (!kept.has(once)) {
+          const row = make[path]?.(form); if (!row) return failed('Refund exceeds the charge')
+          store[path.split('/').at(-1)].set(row.id, row); kept.set(once, row); writes.push([path, row.id, row.amount_total ?? row.amount ?? null])
+        }
+        if (lost === path) { lost = null; throw Error('Synthetic lost live reply') }
+        return Response.json(kept.get(once))
+      }
+      const session = store.sessions.get(path.split('/')[3])
+      assert.ok(path.endsWith('/expire') && session, `Unexpected live Stripe write ${path}`)
+      if (session.status !== 'open') return failed('Only open Checkout Sessions can be expired')
+      session.status = 'expired'; writes.push(['expire', session.id, null])
+      return Response.json(session)
+    }
+    if (path === '/customers') return list([...store.customers.values()].filter(row => row.email === url.searchParams.get('email')))
+    if (path === '/checkout/sessions') return list([...store.sessions.values()].filter(row => row.customer === url.searchParams.get('customer')))
+    if (path === '/charges') return list([...store.charges.values()].filter(row => row.payment_intent === url.searchParams.get('payment_intent')))
+    if (path === '/refunds') return list([...store.refunds.values()].filter(row => row.charge === url.searchParams.get('charge')))
+    const row = { checkout: store.sessions, payment_intents: store.intents, payment_methods: store.methods }[kind] ?? store[kind], found = row?.get(path.split('/').at(-1))
+    // As in Stripe, a live key cannot see a test-mode object.
+    return found ? Response.json(found) : failed(`No such ${kind}`, 404)
+  }
+  /** The buyer's card is charged. Stripe announces it before the checkout page closes. */
+  const pay = (session, at) => {
+    created = at / 1000; const k = ++n, row = store.sessions.get(session), base = { livemode: true, currency: 'usd', customer: row.customer }
+    store.methods.set(`pm_${k}`, { object: 'payment_method', id: `pm_${k}`, type: 'card', livemode: true, customer: null, card: { brand: 'visa', last4: '1881', exp_month: 12, exp_year: 2035 } })
+    store.intents.set(`pi_${k}`, { object: 'payment_intent', id: `pi_${k}`, ...base, status: 'succeeded', amount: row.amount_total, amount_received: row.amount_total, payment_method: `pm_${k}`, latest_charge: `ch_${k}`, metadata: row.intentMetadata })
+    store.charges.set(`ch_${k}`, { object: 'charge', id: `ch_${k}`, ...base, payment_intent: `pi_${k}`, payment_method: `pm_${k}`, payment_method_details: { type: 'card' }, status: 'succeeded', paid: true, captured: true, amount: row.amount_total,
+      amount_captured: row.amount_total, amount_refunded: 0, refunded: false, disputed: false, created, balance_transaction: `txn_ch_${k}`, metadata: {} })
+    store.balance_transactions.set(`txn_ch_${k}`, { object: 'balance_transaction', id: `txn_ch_${k}`, type: 'charge', status: 'pending', source: `ch_${k}`, amount: row.amount_total, fee: 100, net: row.amount_total - 100, currency: 'usd', created, available_on: created })
+    return { intent: store.intents.get(`pi_${k}`), charge: store.charges.get(`ch_${k}`), close: () => { Object.assign(row, { status: 'complete', payment_status: 'paid', payment_intent: `pi_${k}` }) } }
+  }
+  const event = (type, object) => {
+    const row = { object: 'event', id: `evt_live_${++n}`, type, livemode: true, created, data: { object: structuredClone(object) } }
+    store.events.set(row.id, row); return row
+  }
+  return { fetch, store, writes, pay, event, loseNext: path => { lost = path }, setCharges: value => { charges = value } }
+}
+
+export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, factor, status, read, testLink, testPayment }) {
+  const own = (path, body, code) => h.api(path, owner, body, code), api = (path, body, code) => h.api(path, { bearer: key }, body, code)
+  const at = Date.parse('2026-10-28T10:00:00Z'); await h.advanceClock(new Date(at).toISOString())
+  const useKey = value => h.setBindings({ STRIPE_BILLING_SECRET: value, STRIPE_WEBHOOK_SECRET: webhookSecret })
+  const enable = (body, code, who = owner) => h.api('payment_link.live.enable', who, body, code)
+  const sweep = async () => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${at}&cron=${encodeURIComponent('* * * * *')}`)).status, 200)
+  const link = async id => (await api(`proposals/${id}`)).paymentLink
+  const webhook = async event => {
+    const body = JSON.stringify(event), signature = createHmac('sha256', webhookSecret).update(`${at / 1000}.${body}`).digest('hex')
+    return h.raw('/api/nectar/stripe/payment-events', { form: body, headers: { 'content-type': 'application/json', 'stripe-signature': `t=${at / 1000},v1=${signature}` } })
+  }
+  const propose = (name, amount) => api('proposal.create', { kind: 'amendment', title: name, payload: { payment_link: true, name, kind: 'one_time', amount, description: name, taxable: false } })
+  const decide = (proposal, code) => own('proposal.decide', { proposal, decision: 'approved' }, code)
+  const offerOf = async (id, code = 200) => {
+    const response = await h.raw(`/pay-links/${id}`, { headers: { accept: 'application/json' } })
+    assert.equal(response.status, code); return response.json()
+  }
+  const start = async (id, email) => {
+    const shown = await offerOf(id)
+    const response = await h.raw(`/pay-links/${id}/start`, { body: { name: 'Buyer', billing_email: email, address: '10 Synthetic Lane', language: 'en', offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: false } })
+    const body = await response.json(), cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    return { body, act: async (operation, code = 200) => {
+      const done = await h.raw(`/pay-links/attempts/${body.id}/${operation}`, { cookie, body: { confirm: true } }), result = await done.json()
+      assert.equal(done.status, code, JSON.stringify(result)); return result
+    } }
+  }
+  const sessionOf = url => new URL(url).pathname.split('/').at(-1)
+
+  // The rehearsal is over: the owner saves the live key. Nothing opens by itself.
+  const rehearsed = await status()
+  assert.deepEqual([rehearsed.livePaymentLinks.on, rehearsed.livePaymentLinks.missing.map(step => step.step), rehearsed.firstPaymentRecorded], [false, ['connect_live_key', 'turn_on_live_links'], true])
+  const waiting = await propose('Before the switch', '15.00')
+  await useKey(liveKeys.first)
+  const off = await status()
+  assert.deepEqual([off.paymentProviderKey, off.livePaymentLinks.on, off.livePaymentLinks.missing.map(step => step.step), off.firstPaymentRecorded, off.paymentLinkUrl], ['live_mode', false, ['turn_on_live_links'], false, null])
+  assert.deepEqual([off.next[0].step, off.next[0].who, off.next[0].where], ['turn_on_live_links', 'owner', '/app/payment-links/live'])
+  assert.equal((await link(testLink.proposal)).status, 'other_mode'); await offerOf(testLink.id, 409)
+  assert.equal((await decide(waiting.id, 409)).error, 'proposal_stale', 'An offer prepared in test mode is never approved as live')
+
+  // Only the owner turns it on, with a fresh factor, for the account the page names.
+  assert.equal((await enable({ account_ref: account, confirm: true }, 403)).error, 'mfa_step_up_required')
+  await own('mfa.verify', { code: totp(factor.secret, at) })
+  const seat = await propose('Live seat', '80.00')
+  assert.equal(seat.impact.offer.mode, 'live'); assert.match(seat.impact.offer.approval, /real cards/)
+  const refused = await decide(seat.id, 409)
+  assert.equal(refused.error, 'payment_link_test_mode_required'); assert.match(refused.next, /Only the owner/)
+  for (const who of [{ bearer: key }, finance]) for (const action of ['enable', 'disable']) await h.api(`payment_link.live.${action}`, who, { account_ref: account, confirm: true }, 403)
+  assert.equal((await h.raw('/app/payment-links/live', { cookie: finance })).status, 403)
+  stripe.setCharges(false)
+  assert.equal((await enable({ account_ref: account, confirm: true }, 409)).error, 'payment_link_live_charges_disabled')
+  stripe.setCharges(true)
+  assert.equal((await enable({ account_ref: 'acct_other', confirm: true }, 409)).error, 'payment_link_live_account_changed')
+  const page = await h.page('/app/payment-links/live', owner)
+  assert.match(page, /real cards will be charged/); assert.match(page, /Cedar Software Live/); assert.match(page, /acct_link_test/)
+  await enable({ confirm: false, account_ref: account }, 400)
+  await enable({ account_ref: account, confirm: true })
+  assert.equal((await enable({ account_ref: account, confirm: true }, 409)).error, 'payment_link_live_already_on')
+  assert.deepEqual((await status()).livePaymentLinks, { on: true, account, missing: [] })
+  assert.equal((await link(testLink.proposal)).status, 'other_mode', 'Turning on opens no test link')
+  const stored = (await own('payment-links')).find(row => row.id === testLink.id)
+  assert.equal(stored.mode, 'test')
+  await own('payment_link.deactivate', { link: stored.id, revision: stored.revision })
+  assert.equal((await own('payment_link.activate', { link: stored.id, revision: (await own('payment-links')).find(row => row.id === stored.id).revision, confirm: true }, 409)).error, 'payment_link_mode_changed')
+
+  // The first real payment: the checkout reply is lost and the buyer never comes back.
+  const sale = await decide(seat.id), before = stripe.writes.length
+  assert.deepEqual([(await link(seat.id)).mode, (await link(seat.id)).status, (await offerOf(sale.link)).mode], ['live', 'active', 'live'])
+  stripe.loseNext('/checkout/sessions')
+  const buyer = await start(sale.link, 'first@example.test')
+  assert.equal(buyer.body.status, 'uncertain')
+  const paid = stripe.pay(sessionOf((await buyer.act('reconcile')).url), at)
+  assert.equal(paid.charge.amount, 8000)
+  assert.deepEqual(stripe.writes.slice(before).map(([path]) => path), ['/customers', '/checkout/sessions'], 'One checkout exists after the lost reply')
+  // Stripe announces the payment early, out of order and more than once.
+  const succeeded = stripe.event('payment_intent.succeeded', paid.intent), charged = stripe.event('charge.succeeded', paid.charge)
+  assert.equal((await webhook(charged)).status, 409); assert.equal((await link(seat.id)).signups[0].payment, null)
+  paid.close()
+  for (const event of [charged, succeeded, charged, succeeded]) assert.equal((await webhook(event)).status, 200)
+  await sweep()
+  const first = (await link(seat.id)).signups[0]
+  assert.equal(first.status, 'complete')
+  assert.equal((await buyer.act('finish')).payment, first.payment, 'A late return finds the same payment')
+  const ledger = (await own(`customers/${first.customer}`)).ledger
+  assert.deepEqual([ledger.payments.length, ledger.paidCents, ledger.balanceCents], [1, 8000, 0])
+  assert.equal(stripe.store.charges.size, 1)
+  assert.equal((await status()).firstPaymentRecorded, true)
+
+  // No webhook at all: the minute job records the payment.
+  const second = await start(sale.link, 'second@example.test'), silent = stripe.pay(sessionOf(second.body.url), at); silent.close()
+  await sweep()
+  assert.equal((await link(seat.id)).signups.find(row => row.id === second.body.id).status, 'complete')
+
+  // Every read names its mode, and real totals leave the rehearsal out.
+  assert.equal((await read('nectar.customer.billing', { customer: first.customer })).lastCharge.mode, 'live')
+  assert.equal((await own(`payments/${testPayment}/receipt`)).mode, 'test')
+  const day = { from: '2026-10-26T00:00:00Z', to: '2026-10-28T10:00:00Z', asOf: '2026-10-28T10:00:00Z' }, cents = async () => {
+    const cash = await read('nectar.billing.summary', { metric: 'confirmed_collections', ...day, to: '2026-10-28T11:00:00Z', asOf: '2026-10-28T11:00:00Z' })
+    assert.equal(cash.testPayments, 'excluded'); return [cash.amounts[0].grossCents, cash.amounts[0].refundedCents]
+  }
+
+  // A refund follows the same approval and never exceeds what was paid.
+  const refund = { invoice: first.invoice, amount: '30.00', destination: 'original' }
+  assert.equal((await api('invoice.refund.preview', refund)).mode, 'live')
+  await api('invoice.refund.execute', { ...refund, reason: 'Agent', basis: 'x', confirm: true }, 403)
+  const repay = async amount => { const wanted = { ...refund, amount }; return own('invoice.refund.execute', { ...wanted, reason: 'Shorter seat', basis: (await own('invoice.refund.preview', wanted)).basis, confirm: true }) }
+  stripe.loseNext('/refunds')
+  const unsure = await repay('30.00'); assert.equal(unsure.status, 'uncertain')
+  assert.equal((await own('invoice.refund.reconcile', { refund: unsure.id })).status, 'completed')
+  assert.equal((await api('invoice.refund.preview', { ...refund, amount: '50.01' }, 409)).error, 'exceeds_refundable_amount')
+  assert.deepEqual((await read('nectar.refund.status', { invoice: first.invoice })).requests, [{ status: 'completed', mode: 'live', destination: 'original', amountCents: 3000 }])
+
+  // Off means off: no new start, no open checkout page. A payment made just before stays and is refundable.
+  const undecided = await start(sale.link, 'undecided@example.test'), hurried = await start(sale.link, 'hurried@example.test')
+  stripe.pay(sessionOf(hurried.body.url), at).close()
+  const stopped = await own('payment_link.live.disable', { confirm: true })
+  assert.deepEqual(stopped, { on: false, unfinishedCheckouts: 0 })
+  assert.equal(stripe.store.sessions.get(sessionOf(undecided.body.url)).status, 'expired')
+  await undecided.act('continue', 401); await offerOf(sale.link, 404)
+  assert.equal((await link(seat.id)).status, 'inactive')
+  const kept = (await link(seat.id)).signups.find(row => row.id === hurried.body.id)
+  assert.equal(kept.status, 'complete')
+  refund.invoice = kept.invoice
+  assert.equal((await repay('80.00')).status, 'completed')
+  assert.equal((await status()).livePaymentLinks.on, false)
+
+  // On again reopens nothing. A changed account or key turns it off for good, also when the old key returns.
+  await enable({ account_ref: account, confirm: true })
+  assert.equal((await link(seat.id)).status, 'inactive')
+  await own('payment_link.activate', { link: sale.link, revision: (await own('payment-links')).find(row => row.id === sale.link).revision, confirm: true })
+  await offerOf(sale.link)
+  for (const changed of [liveKeys.rolled, liveKeys.other]) {
+    await useKey(changed)
+    assert.equal((await status()).livePaymentLinks.on, false); await offerOf(sale.link, changed === liveKeys.rolled ? 409 : 404)
+    await sweep(); await useKey(liveKeys.first)
+    assert.equal((await status()).livePaymentLinks.on, false); await offerOf(sale.link, 404)
+  }
+  assert.ok(portabilityPolicy.excludeTables.includes('nc_live_payment_links'), 'A restored archive starts with live links off')
+
+  // Back on the test key, live money stays visible and apart.
+  await h.advanceClock('2026-10-28T11:00:00Z')
+  await useKey('synthetic-nectar-1')
+  assert.deepEqual(await cents(), [24000, 11000])
+  assert.equal((await own(`payments/${first.payment}/receipt`)).mode, 'live')
+  assert.equal(stripe.store.charges.size, 3); assert.equal(stripe.writes.filter(([path]) => path === '/refunds').length, 2)
+  console.log('PAY-006 live payment links: owner switch, lost reply, repeated and early webhooks, refund, turn off and changed key passed')
+}

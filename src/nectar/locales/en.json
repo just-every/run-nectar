@@ -377,6 +377,7 @@
   "automatic.revoked": "Authorization withdrawn",
   "automatic.invalidated": "Terms changed; a new authorization is required",
   "automatic.withdraw": "Withdraw authorization",
+  "paymentLink.testMode": "This is a test link. A real card is not charged.",
   "paymentLink.heading": "Subscription signup",
   "pricingTable.heading": "Pricing",
   "pricingTable.offer": "Offer",

@@ -98,7 +98,7 @@ export async function checkoutOrdersFlow(h, owner) {
   await h.api(path({ id: orderId }), server, undefined, 404)
   const order = await read(first)
   assert.match(order.paidStart.eventId, /^[A-Za-z0-9_-]{1,128}$/)
-  assert.deepEqual(order, { orderId, amountMinor: 7500, currency: 'USD', purchasedAt: captured, refundedMinor: 0,
+  assert.deepEqual(order, { orderId, mode: 'test', amountMinor: 7500, currency: 'USD', purchasedAt: captured, refundedMinor: 0,
     paidStart: { eventId: order.paidStart.eventId, occurredAt: applied }, attribution: ids })
   const day = value => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Los_Angeles' }).format(new Date(value))
   assert.equal(day(order.purchasedAt), '2026-10-21')

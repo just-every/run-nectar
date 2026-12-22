@@ -98,7 +98,7 @@ export async function customerBillingFlow(h, owner) {
   const invoice = await collect(a, first, 1, false)
   const declined = await collect(b, second, 3, true)
   const estimate = amountCents => ({ kind: 'estimated', date: '2026-11-01', amountCents, currency: 'USD' })
-  const charge = { date: '2026-10-22', amountCents: 4500, currency: 'USD', adjustments: [] }
+  const charge = { mode: 'test', date: '2026-10-22', amountCents: 4500, currency: 'USD', adjustments: [] }
   assert.deepEqual(await read(a), { available: true, lastCharge: charge,
     subscriptions: [{ plans: ['basic'], status: 'active', nextInvoice: estimate(4500) }] })
   assert.deepEqual(await read(b), { available: true, lastCharge: null,
@@ -182,7 +182,7 @@ export async function customerBillingFlow(h, owner) {
   source.charge.customer = source.intent.customer = 'synthetic-nectar-native-customer-3'
   source.charge.payment_method_details.type = 'us_bank_account'
   await consume('charge.succeeded', source.charge)
-  const paid = { date: '2026-10-22', amountCents: 9000, currency: 'USD', adjustments: [] }
+  const paid = { mode: 'test', date: '2026-10-22', amountCents: 9000, currency: 'USD', adjustments: [] }
   assert.deepEqual((await read(b)).lastCharge, paid)
   Object.assign(source.charge, { status: 'failed', paid: false, captured: false, amount_captured: 0 })
   await consume('charge.failed', source.charge)

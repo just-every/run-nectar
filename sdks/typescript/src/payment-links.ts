@@ -56,6 +56,8 @@ export interface PaymentLinkTerms {
   debitAuthority: false
 }
 export interface PaymentLink extends PaymentLinkCreated {
+  /** A live link charges real cards. A link never changes mode. */
+  mode: 'test' | 'live'
   name: string
   status: 'active' | 'inactive'
   approvalStatus: 'pending' | 'approved' | 'rejected'

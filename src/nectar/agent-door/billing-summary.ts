@@ -2,6 +2,7 @@ import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
 import type { Bindings } from '../../auth.server'
 import { requireBillingRead } from './billing-access'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
+import { countsRealMoneyOnly, testPayments } from '../payment-mode'
 import { appliedPayments } from '../company-numbers'
 import { collectionRefunds } from '../processor-reports'
 import { collectionsBySource, sourceColumns, sourceDefinition, sourceJoin, sourceOutputs, sourceRow, type SourceLabel } from './collections-by-source'
@@ -40,7 +41,9 @@ interface CollectionTotal {
 }
 
 // Grouped by currency, the answer also splits each total by join source. Grouped by source, it splits by refund evidence.
-export async function confirmedCollections(db: D1Database, window: BillingWindow, group: 'currency' | 'source' = 'currency') {
+export async function confirmedCollections(db: D1Database, window: BillingWindow, group: 'currency' | 'source' = 'currency', realOnly = false) {
+  const testMode = { testPayments: realOnly ? 'excluded' : 'included' }
+  const real = (payment: string) => realOnly ? `AND (${payment} IS NULL OR ${payment} NOT IN (${testPayments}))` : ''
   const joined = group === 'currency'
   // No total means no split. An empty list would read as a real zero.
   const unsplit = joined ? { bySource: null, bySourceComplete: null, bySourceRest: null } : {}
@@ -67,10 +70,10 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
           AND (effective_at>=?1 AND effective_at<?2)<>(legacy_other_at>=?1 AND legacy_other_at<?2)) AS ambiguous
     ), movements AS (
       SELECT a.currency,a.amount AS gross,NULL AS refunded,'application' AS source,p.customer_id AS account
-      FROM (${appliedPayments}) a JOIN nc_payments p ON p.id=a.id WHERE a.at>=?1 AND a.at<?2
+      FROM (${appliedPayments}) a JOIN nc_payments p ON p.id=a.id WHERE a.at>=?1 AND a.at<?2 ${real('p.id')}
       UNION ALL
       SELECT r.currency,NULL,r.amount,iif(r.legacy_other_at IS NULL,r.date_source,'legacy'),coalesce(p.customer_id,r.customer_id)
-      FROM refunds r LEFT JOIN nc_payments p ON p.id=r.payment_id WHERE r.effective_at>=?1 AND r.effective_at<?2
+      FROM refunds r LEFT JOIN nc_payments p ON p.id=r.payment_id WHERE r.effective_at>=?1 AND r.effective_at<?2 ${real('r.payment_id')}
     ), totals AS (
       SELECT m.currency,${joined ? `NULL AS basis,${sourceColumns}` : "m.source AS basis,NULL AS origin,'other' AS via"},
         count(m.gross) AS paymentCount,coalesce(sum(m.gross),0) AS grossCents,
@@ -83,7 +86,7 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
     const reasons: Reason[] = []
     if (begun === null || begun >= window.to) {
       reasons.push({ code: 'billing_not_started', detail: 'No invoice was dated before the window ended.' })
-      if (!results[0].currency && !incomplete && !ambiguous) return { coverage: 'no_source', amounts: null, ...unsplit, reasons }
+      if (!results[0].currency && !incomplete && !ambiguous) return { ...testMode, coverage: 'no_source', amounts: null, ...unsplit, reasons }
     } else if (begun > window.from) {
       reasons.push({ code: 'billing_started', detail: 'The first issued invoice is dated within this window.' })
     }
@@ -93,7 +96,7 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
     if (incomplete) {
       reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a verified date or confirmed debit through asOf, or has inconsistent processor evidence.' })
     }
-    if (incomplete || ambiguous) return { coverage: 'partial', amounts: null, ...unsplit, reasons }
+    if (incomplete || ambiguous) return { ...testMode, coverage: 'partial', amounts: null, ...unsplit, reasons }
     // Splitting refunds by evidence must not make an unsafe currency total look usable.
     const refundTotals = new Map<string, number>()
     const totals = new Map<string, Omit<CollectionTotal, 'currency'> & { currency: string; netCents: number }>()
@@ -113,10 +116,10 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
     }
     const amounts = [...totals.values()].map(({ currency, basis, ...total }) => ({ currency, ...(joined ? {} : { basis }), ...total }))
     const split = joined ? collectionsBySource(results) : {}
-    if (reasons.length) return amounts.length ? { coverage: 'partial', amounts, ...split, reasons } : { coverage: 'partial', amounts: null, ...unsplit, reasons }
-    return { coverage: 'complete', amounts, ...split, reasons }
+    if (reasons.length) return amounts.length ? { ...testMode, coverage: 'partial', amounts, ...split, reasons } : { ...testMode, coverage: 'partial', amounts: null, ...unsplit, reasons }
+    return { ...testMode, coverage: 'complete', amounts, ...split, reasons }
   } catch {
-    return { coverage: 'read_failure', amounts: null, ...unsplit, reasons: [{ code: 'read_failure', detail: 'Could not verify recorded cash activity.' }] }
+    return { ...testMode, coverage: 'read_failure', amounts: null, ...unsplit, reasons: [{ code: 'read_failure', detail: 'Could not verify recorded cash activity.' }] }
   }
 }
 
@@ -160,7 +163,7 @@ const scope = 'read.reports'
 export const billingSummary = (env: Bindings) => defineTool({
   name: 'nectar.billing.summary',
   title: 'Billing summary',
-  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts, paid_conversion and confirmed_collections give bySource: accounts, or cash by currency, by the source recorded on the join link. It is not why they bought.',
+  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts, paid_conversion and confirmed_collections give bySource: accounts, or cash by currency, by the source recorded on the join link. It is not why they bought. testPayments says whether test-card payments are in the figures: they are left out on a live Stripe key and after the first live payment.',
   scope,
   readOnly: true,
   classes: ['standard'],
@@ -172,6 +175,7 @@ export const billingSummary = (env: Bindings) => defineTool({
       ...inputs, source: { type: 'string' }, definition: { type: 'string' }, needs: { type: 'string' },
       deniedSources: { type: 'array', items: { type: 'string' } },
       available: { type: 'boolean' },
+      testPayments: { enum: ['included', 'excluded'] },
       coverage: { enum: ['complete', 'no_source', 'partial', 'denied', 'read_failure'] },
       numerator: count, denominator: count,
       bySource: { type: ['array', 'null'], items: { oneOf: [{
@@ -207,8 +211,9 @@ export const billingSummary = (env: Bindings) => defineTool({
     const { db, now } = ctx
     const { metric, from, to, asOf } = args as { metric: keyof typeof definitions; from: string; to: string; asOf: string }
     const window = billingWindow(args, now())
-    const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window)
-      : metric === 'net_recoveries' ? await recoveries(db, window) : await paidAccounts(db, metric, window)
+    const realOnly = await countsRealMoneyOnly(env)
+    const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window, 'currency', realOnly)
+      : metric === 'net_recoveries' ? await recoveries(db, window) : { testPayments: realOnly ? 'excluded' : 'included', ...await paidAccounts(db, metric, window, realOnly ? testPayments : '') }
     return { result: { metric, from, to, asOf, ...definitions[metric], available: aggregate.coverage === 'complete', ...aggregate } }
   },
 })

@@ -10,6 +10,7 @@ import { providerReference, stripeForAccount } from './payments/stripe'
 import { chargeFacts, disputeFacts, failureFacts, payoutFacts, refundFacts } from './processor-facts'
 import { instant, processorBinding, ref } from './processor-source'
 import { reconcileProcessorCash } from './processor-cash'
+import { settlePaymentLinkCustomer } from './payment-links-expiry'
 import { processorCashObservation, unmatchedProcessorCash } from './processor-cash-queue'
 import { readProcessorCashReturns, observeCashReturnEvent } from './processor-cash-return'
 
@@ -25,16 +26,19 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
  const prior=await one(env,'SELECT status,event_type FROM nc_processor_events WHERE id=?',id)
  if(prior?.status==='applied'&&prior.event_type!=='cash_balance.funds_available')return {id,replayed:true}
  const event=await stripe(`/events/${encodeURIComponent(eventRef)}`),object=event.data?.object
- insist(event.object==='event'&&event.id===eventRef&&event.livemode===false&&PROCESSOR_TYPES.includes(event.type)&&object&&typeof object==='object'
+ insist(event.object==='event'&&event.id===eventRef&&typeof event.livemode==='boolean'&&PROCESSOR_TYPES.includes(event.type)&&object&&typeof object==='object'
   &&(event.account===undefined||event.account===account),'processor_event_invalid',409)
+ // Every object read for this event must share its mode. Bank transfers held by Stripe stay test-only.
+ insist(!event.livemode||event.type!=='cash_balance.funds_available','processor_event_invalid',409)
  const occurred=instant(event.created),objectRef=providerReference(object.id??object.customer)
  let customer:string|null=null,invoice:string|null=null
  try {
   let result:{statements:D1PreparedStatement[];customer:string|null;invoice:string|null}
+  if(['payment_intent.succeeded','charge.succeeded','charge.refunded'].includes(event.type))await settlePaymentLinkCustomer(env,account,ref(object.customer))
   if(event.type==='payment_intent.payment_failed')result=await failureFacts(env,stripe,account,event)
   else if(event.type.startsWith('payment_intent.')) {
    const intent=await stripe(`/payment_intents/${encodeURIComponent(objectRef)}`)
-   insist(intent.object==='payment_intent'&&intent.id===objectRef&&intent.livemode===false,'processor_intent_mismatch',409)
+   insist(intent.object==='payment_intent'&&intent.id===objectRef&&intent.livemode===event.livemode,'processor_intent_mismatch',409)
    if(ref(intent.latest_charge))result=await chargeFacts(env,stripe,account,providerReference(ref(intent.latest_charge)),event)
    else {const binding=await processorBinding(env,account,providerReference(ref(intent.customer)));result={statements:[],customer:binding.customer_id,invoice:null}}
   }
@@ -54,7 +58,7 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
    result=refund.origin==='customer_balance'||!ref(refund.charge)&&ref(refund.customer)
     ?await observeCashReturnEvent(env,stripe,account,refund,event):await refundFacts(env,stripe,account,objectRef,event)
   }
-  else if(event.type.startsWith('payout.'))result=await payoutFacts(env,stripe,account,objectRef)
+  else if(event.type.startsWith('payout.'))result=await payoutFacts(env,stripe,account,objectRef,event)
   else {
    const binding=await processorBinding(env,account,providerReference(ref(object.customer)))
    const cash=await reconcileProcessorCash(env,stripe,account,binding,prior?.status!=='applied')
@@ -76,6 +80,8 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
  }catch(error) {
   if((await one(env,'SELECT status FROM nc_processor_events WHERE id=?',id))?.status==='applied')return {id,replayed:true}
   const code=error instanceof NectarError?error.code:'processor_provider_or_storage_failure'
+  // Stripe can announce a payment before its checkout page closes. It sends the event again.
+  if(code==='payment_link_payment_pending')throw error
   await commit(env,[stmt(env,`INSERT INTO nc_processor_events(id,account_ref,event_ref,event_type,object_ref,customer_id,invoice_id,status,occurred_at,received_at,error_code) VALUES(?,?,?,?,?,?,?,'failed',?,?,?)
    ON CONFLICT(id) DO NOTHING`,id,account,eventRef,event.type,objectRef,customer,invoice,occurred,clockInstant(env),code),
    ...await alertStatements(env,'webhook_failure',id,`/app/processor-events#${id}`,'processor')],{actor:'system:processor',action:'processor.event.failure',subject:id,detail:{eventRef,code}})

@@ -907,6 +907,13 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "link": "text",
     "revision": "text"
   },
+  "payment_link.live.disable": {
+    "confirm": "flag"
+  },
+  "payment_link.live.enable": {
+    "account_ref": "text",
+    "confirm": "flag"
+  },
   "payment_link.pricing": {
     "decision": "text",
     "link": "text",

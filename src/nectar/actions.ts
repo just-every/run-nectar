@@ -32,6 +32,7 @@ import { configureSso } from './sso-config'
 import { withdrawCheckoutAttribution } from './checkout-orders'
 import { approvePaymentLink } from './payment-links-approval'
 import { createPaymentLink,deactivatePaymentLink,activatePaymentLink,setPaymentLinkPricing } from './payment-links'
+import { disableLivePaymentLinks, enableLivePaymentLinks } from './live-payment-links'
 import { configureRetryPolicy } from './retry-policy'
 import { prepareAutomaticCollection,decideAutomaticCollection,revokeAutomaticCollection } from './automatic-collection'
 import { checkAutomaticCollection,consumeAutomaticEvent } from './automatic-collection-events'
@@ -194,6 +195,8 @@ export const actions: Record<string, Handler> = {
   'payment_link.activate': activatePaymentLink,
   'payment_link.create': createPaymentLink,
   'payment_link.deactivate': deactivatePaymentLink,
+  'payment_link.live.disable': disableLivePaymentLinks,
+  'payment_link.live.enable': enableLivePaymentLinks,
   'payment_link.pricing': setPaymentLinkPricing,
   'billing.notice.configure': configureBillingNotice,
   'billing.notice.prepare': prepareBillingNotice,

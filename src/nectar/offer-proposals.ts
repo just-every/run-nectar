@@ -2,7 +2,7 @@
 // monthly price (or prices already in the catalog), or a one-time amount, with
 // the payment link a buyer opens. Preparation saves terms and writes no catalog
 // or link. Approval is the owner's own link authorization: a fresh factor, the
-// reviewed tax policy, a test-mode processor and any second approver all apply.
+// reviewed tax policy, the mode the offer was prepared in and any second approver all apply.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireOwner, type Actor } from './actor'
 import type { Business } from './business'
@@ -11,6 +11,7 @@ import { clockInstant } from './clock'
 import { all, fingerprint, insist, NectarError, newId, one, parseJson, type Audit, type Row } from './core'
 import { canonicalDecimal, micros } from './decimal'
 import { Input } from './input'
+import { modeOf } from './live-payment-links'
 import { currentLinkTerms, newLinkTerms, paymentLinkAuthorization, paymentLinkCheckoutDates, paymentLinkHasCapacity, paymentLinkPrices, type LinkTerms } from './payment-links'
 import { priceStatements } from './price-drafts'
 
@@ -86,8 +87,8 @@ export async function offerPlan(env: Bindings, business: Business, payload: Row,
   const lines = created ? [{ price: created.price, quantity: created.quantity }] : (offer.prices ?? []) as { price: string; quantity: number }[]
   const terms = await newLinkTerms(env, business, Input.of({ ...offer, price: lines.map(line => line.price), quantity: lines.map(line => String(line.quantity)) }), prices)
   paymentLinkCheckoutDates(terms, clockInstant(env))
-  return { normalized: offer, impact: { offer: { terms, creates: created ? { product: created.code, name: created.name, features: created.features } : null,
-      approval: 'The owner approves on this proposal page with a fresh second factor and a test-mode Stripe key. A subscription offer also waits for any other owner or finance approver. Nothing is created, published or charged before that.' } },
+  return { normalized: offer, impact: { offer: { terms, creates: created ? { product: created.code, name: created.name, features: created.features } : null, mode: modeOf(terms),
+      approval: `${modeOf(terms) === 'live' ? 'This offer is live: buyers pay with real cards. It can be approved only while the owner has live payment links turned on at /app/payment-links/live.' : 'This offer is in test mode: it takes no real money, and it does not become live when the Stripe key changes.'} The owner approves on this proposal page with a fresh second factor. A subscription offer also waits for any other owner or finance approver. Nothing is created, published or charged before that.` } },
     basis: { offer: await fingerprint({ offer, terms }) } }
 }
 
@@ -112,7 +113,7 @@ export async function offerStatements(env: Bindings, actor: Actor, payload: Row,
 export async function linkStatus(env: Bindings, row: Row) {
   if (row.approval_status !== 'approved') return row.approval_status === 'pending' ? 'pending_second_approval' : 'rejected'
   try { await currentLinkTerms(env, row) } catch (error) {
-    if (error instanceof NectarError && error.status < 500) return error.code === 'payment_link_unavailable' ? 'inactive' : 'terms_changed'
+    if (error instanceof NectarError && error.status < 500) return ({ payment_link_unavailable: 'inactive', payment_link_test_mode_required: 'live_off', payment_link_mode_changed: 'other_mode' } as Record<string, string>)[error.code] ?? 'terms_changed'
     throw error
   }
   return paymentLinkHasCapacity(row) ? 'active' : 'full'
@@ -125,7 +126,7 @@ export async function offerState(env: Bindings, link: string) {
   const signups = await all(env, `SELECT a.id,a.status,a.customer_id,a.subscription_id,a.invoice_id,a.payment_id,a.completed_at,c.external_id FROM nc_payment_link_attempts a
     LEFT JOIN nc_customers c ON c.id=a.customer_id WHERE a.link_id=? AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (a.id,a.customer_id))
     ORDER BY a.created_at DESC,a.id LIMIT 20`, link)
-  return { id: row.id, status: await linkStatus(env, row),
+  return { id: row.id, mode: modeOf(parseJson(row.terms_json, null)), status: await linkStatus(env, row),
     path: `/pay-links/${row.id}`, url: `${env.AUTH_ORIGIN}/pay-links/${row.id}`, totalCents: parseJson<Row>(row.terms_json, {}).totalCents, currency: 'USD',
     uses: row.used_count, reserved: row.reserved_count, maxUses: row.max_uses,
     signups: signups.map(signup => ({ id: signup.id, status: signup.status, customer: signup.customer_id, externalId: signup.external_id, subscription: signup.subscription_id,

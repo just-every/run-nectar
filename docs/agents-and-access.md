@@ -896,9 +896,13 @@ commit the company.
 3. **The owner connects Stripe.** The owner saves a secret key from the
    company's own Stripe account as the installation secret
    `STRIPE_BILLING_SECRET`, through the private setup answers or
-   `rer deploy --set-secret STRIPE_BILLING_SECRET --env-file FILE`. Payment
-   links need a test-mode key (`sk_test_`) and refuse a live key, so a link
-   takes no real money in this release. Never give the key to an agent.
+   `rer deploy --set-secret STRIPE_BILLING_SECRET --env-file FILE`. A
+   test-mode key (`sk_test_`) rehearses with test cards and takes no real
+   money. With a live key (`sk_live_`), payment links stay closed until the
+   owner turns them on under **Payment links**, **Live payments**, on a page
+   that names the Stripe account receiving the money. An agent cannot do this;
+   it reads `livePaymentLinks` in `nectar.setup.status`. Offers keep the mode
+   they were prepared in, so prepare them again after a rehearsal. Never give the key to an agent.
 4. **The agent prepares the offer** with `proposal.create`
    ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
    It can hold a new product and its first monthly price, or a one-time

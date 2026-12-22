@@ -147,7 +147,7 @@ async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
   assert.equal(claim.status, 'uncertain')
   await tick()
   assert.equal(sent('refund').length, 0)
-  const charged = { date: '2026-10-21', amountCents: 3000, currency: 'USD', adjustments: [] }
+  const charged = { mode: 'test', date: '2026-10-21', amountCents: 3000, currency: 'USD', adjustments: [] }
   assert.deepEqual(await lastCharge(card.customer), charged)
   const refund = [...edge.refunds.values()][0].value
   const debited = '2026-10-22T12:00:10Z'
@@ -267,7 +267,7 @@ async function reconcile(h, owner, { attempts, effects, post, loseNext }) {
   await tick()
   assert.equal(attempts.length, recorded)
   assert.deepEqual(await lastCharge(card.customer), charged)
-  assert.deepEqual(await lastCharge(other.customer), { date: '2026-10-23', amountCents: 1200, currency: 'USD',
+  assert.deepEqual(await lastCharge(other.customer), { mode: 'test', date: '2026-10-23', amountCents: 1200, currency: 'USD',
     adjustments: [{ kind: 'refund', date: '2026-10-23', amountCents: 1200 }] })
   const both = await report()
   assert.deepEqual([both.totalCents, both.entries.length, new Set(both.entries.map(row => row.processor.accountRef)).size], [-4200, 2, 2])

@@ -377,6 +377,7 @@
   "automatic.revoked": "Autorización retirada",
   "automatic.invalidated": "Las condiciones cambiaron; se necesita una nueva autorización",
   "automatic.withdraw": "Retirar autorización",
+  "paymentLink.testMode": "Este es un enlace de prueba. No se cobra ninguna tarjeta real.",
   "paymentLink.heading": "Alta de suscripción",
   "pricingTable.heading": "Precios",
   "pricingTable.offer": "Oferta",

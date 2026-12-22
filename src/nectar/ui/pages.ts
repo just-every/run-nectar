@@ -9,7 +9,7 @@ import { processorEventsPage } from './processor-events'
 import { dunningPage } from './dunning'
 import { retryRecoveryPage } from './retry-report'
 import { ssoPage, ssoPost } from './sso'
-import { paymentLinksScreen } from './payment-links'
+import { livePaymentLinksScreen, paymentLinksScreen } from './payment-links'
 import { paymentReceiptPage } from './payment-receipts'
 import { currencyPage } from './currency'
 import { hierarchiesPage } from './hierarchies'
@@ -72,6 +72,7 @@ export const pages: Record<string, Page> = {
   portalChanges: (env,actor,_r,url) => portalChangeSettingsPage(env,actor,url),
   processorEvents:(env,actor,_r,url)=>processorEventsPage(env,actor,url),
   paymentLinks:async(env,actor,_r,url)=>page('Payment links',actor,await paymentLinksScreen(env,actor),{current:'/app/settings',url}),
+  livePaymentLinks:async(env,actor,_r,url)=>page('Live payment links',actor,await livePaymentLinksScreen(env,actor),{current:'/app/settings',url}),
   dunning:(env,actor,_r,url)=>dunningPage(env,actor,url),
   retryRecovery:(env,actor,_r,url)=>retryRecoveryPage(env,actor,url),
   paymentReceipt:(env,actor,_r,url,id)=>paymentReceiptPage(env,actor,id,url),

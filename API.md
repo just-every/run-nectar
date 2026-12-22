@@ -265,13 +265,51 @@ Approval creates the product, its first price, the granted features and the
 link together, or nothing. A subscription offer needs `confirm_single` from a
 sole approver. When another owner or finance member exists, the link stays
 closed until that person approves it with `payment_link.approve` and the owner
-activates it. Links need a Stripe test-mode key and authorize no debit.
+activates it. A link authorizes no later debit. An offer keeps the Stripe mode
+of the key saved when it was prepared, shown as `impact.offer.mode`: `test`
+takes no real money, `live` charges real cards. See
+[live payment links](#live-payment-links).
 
-Afterwards `proposals/ID` adds `paymentLink`: `url`, `status`, `uses` and up to
+Afterwards `proposals/ID` adds `paymentLink`: `url`, `mode`, `status`, `uses` and up to
 20 recent `signups` with `customer`, `externalId`, `subscription`, `invoice`
 and `payment`. `status` is `active`, `pending_second_approval`, `rejected`,
-`inactive`, `full` or `terms_changed`. Only `active` opens for a buyer. A null
+`inactive`, `full`, `terms_changed`, `live_off` (live links are off) or
+`other_mode` (made for the other Stripe mode; prepare it again). Only `active` opens for a buyer. A null
 `payment` means that signup has no confirmed payment.
+
+#### Live payment links
+
+Live links are off until the owner turns them on, also when a live key is
+saved. `nectar.setup.status` reports `livePaymentLinks`: `on`, the Stripe
+`account` that receives the money, and `missing`, the steps left with who takes
+each and where. An agent can read this and cannot change it.
+
+The owner opens `/app/payment-links/live` after confirming a second factor
+within 15 minutes, reads which Stripe account receives the money and confirms
+that real cards will be charged. The same two owner-session actions exist as
+`payment_link.live.enable` (`account_ref`, `confirm`) and
+`payment_link.live.disable` (`confirm`). No credential can call them.
+
+- While off on a live key, links and approvals answer
+  `payment_link_test_mode_required` and nothing reaches Stripe.
+- A link or offer from the other mode answers `payment_link_mode_changed` or
+  `proposal_stale`. Changing the key never changes a link's mode.
+- Turning off closes every live link and expires its open Stripe pages.
+  `unfinishedCheckouts` counts pages Nectar could not confirm closed; it
+  retries each minute while the key is saved. Payments already taken are still
+  recorded, shown and refundable. Turning on again reopens no link: the owner
+  activates each one.
+- A changed key or Stripe account turns live links off, and so does losing the
+  owner who turned them on. Turn them off before you replace the key: an open
+  Stripe page can be closed only with the key that made it.
+- Links, signups, receipts, payments, `lastCharge` and refunds carry `mode`.
+  With a live key, or once a live payment exists, billing totals and reported
+  company numbers leave test payments out, and `testPayments` says so.
+- A buyer whose email already belongs to a customer, for example from a test
+  purchase, is refused. Use another address.
+- Add a live-mode Stripe webhook to `/api/nectar/stripe/payment-events` and save
+  its secret as `STRIPE_WEBHOOK_SECRET`. Nectar records link payments without
+  it, and learns of disputes and refunds made in Stripe only through it.
 
 Example contract terms, with a `prepare` credential:
 
@@ -1280,7 +1318,7 @@ exact D1 attempt. Server reads survive restarts and browser cookie expiry.
 Incomplete checkouts, setup and trials, pre-migration completions and erased
 orders return 404. Erasure removes the attempt. Portable archives exclude
 attempts, so restored financial history cannot be used to resume attribution.
-This is the existing USD test-mode checkout. Nectar makes no analytics delivery.
+`mode` is `test` or `live`; count only `live` as revenue. Nectar makes no analytics delivery.
 
 ### Embeddable pricing table
 

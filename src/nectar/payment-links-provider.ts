@@ -8,6 +8,7 @@ import { completePaymentLink } from './payment-links-complete'
 import { createHostedSetup, expiredHostedSetup, readHostedSetup, setHostedDefault } from './payments/hosted-setup'
 import { providerReference, type StripeClient } from './payments/stripe'
 import { paymentLinkStripe } from './payment-links-stripe'
+import { modeOf } from './live-payment-links'
 import { checkPaymentLinkSession, createPaymentLinkCheckout, expiredPaymentLinkPayment, paymentLinkPaymentProof } from './payment-links-payment'
 import { preparePaymentLinkInvoice, recordPaymentLinkCash } from './payment-links-one-time'
 
@@ -24,8 +25,8 @@ async function findOriginal(stripe: StripeClient, path: string, matches: (row: R
   insist(rows.length===1,'payment_link_uncertain',409)
   return rows[0]
 }
-function checkedCustomer(customer: Row, attempt: Row) {
-  insist(customer.object==='customer'&&!customer.deleted&&customer.livemode===false
+function checkedCustomer(customer: Row, attempt: Row, livemode: boolean) {
+  insist(customer.object==='customer'&&!customer.deleted&&customer.livemode===livemode
     && customer.metadata?.nectar_payment_link_attempt===attempt.id && customer.email===attempt.billing_email
     && (!attempt.customer_ref||customer.id===attempt.customer_ref),'payment_link_evidence_mismatch',409)
   return providerReference(customer.id)
@@ -35,19 +36,19 @@ function checkoutDestination(value: unknown) {
   insist(url.protocol==='https:'&&url.hostname==='checkout.stripe.com'&&!url.username&&!url.password&&!url.port,'payment_link_evidence_mismatch',409)
   return url.href
 }
-async function providerCustomer(stripe:StripeClient,row:Row) {
+async function providerCustomer(stripe:StripeClient,row:Row,livemode:boolean) {
   const customer=await stripe(`/customers/${encodeURIComponent(row.customer_ref)}`)
-  checkedCustomer(customer,row);return customer
+  checkedCustomer(customer,row,livemode);return customer
 }
 
 /** First attempt only, after beginPaymentLink has durably claimed capacity. */
 export async function createPaymentLinkCustomer(env: Bindings,link:Row,row:Row) {
   insist(row.status==='creating_customer','payment_link_state_changed',409)
-  const {stripe}=await paymentLinkStripe(env,link.account_ref)
+  const terms=linkTerms(link),{stripe}=await paymentLinkStripe(env,link.account_ref,terms)
   await requireActivePaymentLink(env,link.id)
   const customer=await stripe('/customers',new URLSearchParams({name:row.name,email:row.billing_email,
     'metadata[nectar_payment_link_attempt]':row.id,'metadata[nectar_payment_link]':link.id}),`nectar-payment-link-customer-${row.id}`)
-  const ref=checkedCustomer(customer,row)
+  const ref=checkedCustomer(customer,row,modeOf(terms)==='live')
   return changePaymentLinkAttempt(env,link,row,{customer_ref:ref,status:'customer_ready'},'customer.created')
 }
 
@@ -55,38 +56,38 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
   let row=initial
   if(row.status==='complete')return paymentLinkAttemptView(row)
   const oneTime=linkTerms(link).kind==='one_time'
-  const terms=oneTime?await frozenPaymentLinkTerms(link,row):await currentLinkTerms(env,link),{stripe}=await paymentLinkStripe(env,link.account_ref)
+  const terms=oneTime?await frozenPaymentLinkTerms(link,row):await currentLinkTerms(env,link),{stripe}=await paymentLinkStripe(env,link.account_ref,terms),livemode=modeOf(terms)==='live'
   if(!oneTime||!['open','captured','recording_invoice'].includes(row.status))await requireActivePaymentLink(env,link.id)
   if(operation==='continue')await requireActivePaymentLink(env,link.id)
   if(row.status==='creating_customer') {
     insist(operation==='reconcile','payment_link_uncertain',409)
     const customer=await findOriginal(stripe,`/customers?email=${encodeURIComponent(row.billing_email)}`,value=>value.metadata?.nectar_payment_link_attempt===row.id)
-    row=await changePaymentLinkAttempt(env,link,row,{customer_ref:checkedCustomer(customer,row),status:'customer_ready'},'customer.reconciled')
+    row=await changePaymentLinkAttempt(env,link,row,{customer_ref:checkedCustomer(customer,row,livemode),status:'customer_ready'},'customer.reconciled')
   }
   if(row.status==='customer_ready') {
-    await providerCustomer(stripe,row)
+    await providerCustomer(stripe,row,livemode)
     row=await changePaymentLinkAttempt(env,link,row,{status:'creating_checkout'},'checkout.claim',terms)
     const returnUrl=`${origin}/pay-links/attempts/${row.id}`
-    const created=oneTime?await createPaymentLinkCheckout(stripe,link,row,returnUrl):await createHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,method:'card',language:row.language,currency:terms.currency,returnUrl})
+    const created=oneTime?await createPaymentLinkCheckout(stripe,link,row,returnUrl):await createHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,method:'card',livemode,language:row.language,currency:terms.currency,returnUrl})
     row=await changePaymentLinkAttempt(env,link,row,{session_ref:created.sessionRef,status:'open'},'checkout.open')
     return {...paymentLinkAttemptView(row),url:checkoutDestination(created.url)}
   }
   if(row.status==='creating_checkout') {
     insist(operation==='reconcile','payment_link_uncertain',409)
     const session=await findOriginal(stripe,`/checkout/sessions?customer=${encodeURIComponent(row.customer_ref)}`,value=>oneTime?value.metadata?.nectar_payment_link_attempt===row.id:value.metadata?.nectar_setup_id===row.id)
-    if(oneTime)checkPaymentLinkSession(session,row,terms.totalCents)
-    else insist(session.object==='checkout.session'&&session.mode==='setup'&&session.livemode===false&&providerReference(session.customer)===row.customer_ref,'payment_link_evidence_mismatch',409)
+    if(oneTime)checkPaymentLinkSession(session,row,terms)
+    else insist(session.object==='checkout.session'&&session.mode==='setup'&&session.livemode===livemode&&providerReference(session.customer)===row.customer_ref,'payment_link_evidence_mismatch',409)
     row=await changePaymentLinkAttempt(env,link,row,{session_ref:providerReference(session.id),status:'open'},'checkout.reconciled')
     if(session.status==='open')return {...paymentLinkAttemptView(row),url:checkoutDestination(session.url)}
   }
   insist(['open','updating_default','captured','recording_invoice','expired'].includes(row.status),'payment_link_state_changed',409)
   if(row.status==='expired')return paymentLinkAttemptView(row)
-  const identity={id:row.id,customerRef:row.customer_ref,method:'card' as const,sessionRef:row.session_ref}
+  const identity={id:row.id,customerRef:row.customer_ref,method:'card' as const,livemode,sessionRef:row.session_ref}
   if(operation==='continue'&&row.status==='open') {
     const session=await stripe(`/checkout/sessions/${encodeURIComponent(row.session_ref)}`)
-    if(oneTime)checkPaymentLinkSession(session,row,terms.totalCents)
+    if(oneTime)checkPaymentLinkSession(session,row,terms)
     else insist(session.object==='checkout.session'&&session.id===row.session_ref&&session.metadata?.nectar_setup_id===row.id
-      && session.mode==='setup'&&session.livemode===false&&providerReference(session.customer)===row.customer_ref,'payment_link_unavailable',409)
+      && session.mode==='setup'&&session.livemode===livemode&&providerReference(session.customer)===row.customer_ref,'payment_link_unavailable',409)
     insist(session.status==='open','payment_link_unavailable',409)
     return {...paymentLinkAttemptView(row),url:checkoutDestination(session.url)}
   }
@@ -105,14 +106,14 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
     await issueAuthorizedPaymentLinkInvoice(env,row.id)
     return recordPaymentLinkCash(env,link,row)
   }
-  const method=await readHostedSetup(stripe,{...identity,livemode:false}),customer=await providerCustomer(stripe,row)
+  const method=await readHostedSetup(stripe,identity),customer=await providerCustomer(stripe,row,livemode)
   if(row.default_choice) {
     if(row.status==='updating_default') {
       insist(operation==='reconcile'&&providerReference(customer.invoice_settings?.default_payment_method)===method.methodRef,'payment_link_uncertain',409)
     } else {
       insist(!customer.invoice_settings?.default_payment_method,'payment_link_default_changed',409)
       row=await changePaymentLinkAttempt(env,link,row,{status:'updating_default'},'default.claim',terms)
-      await setHostedDefault(stripe,row.customer_ref,method.methodRef,row.id)
+      await setHostedDefault(stripe,row.customer_ref,method.methodRef,row.id,livemode)
     }
   } else insist(!customer.invoice_settings?.default_payment_method,'payment_link_default_changed',409)
   return completePaymentLink(env,link,row,method)

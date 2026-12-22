@@ -102,7 +102,7 @@ export const PAGE_DOORS: [string, string][] = [
   ['^/app/erasures/([\\w-]+)/evidence$','erasureEvidence'],
   ['^/app/exports/revenue-journal\\.csv$','revenueJournalCsv'],
   ['^/app/revenue$','revenue'], ['^/app/revenue/([\\w-]+)$','revenueSource'], ['^/app/exports/revenue\\.csv$','revenueCsv'],
-  ['^/app/payment-links$','paymentLinks'],
+  ['^/app/payment-links$','paymentLinks'], ['^/app/payment-links/live$','livePaymentLinks'],
   ['^/app/settings/dunning$', 'dunning'],
   ['^/app/cadences$', 'cadences'],
   ['^/app/answers$', 'billingAnswers'],
