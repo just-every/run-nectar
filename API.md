@@ -403,9 +403,11 @@ customer. Anyone with the address can pay it.
 
 The card payment is recorded on that invoice and that customer. The page takes
 one payment and closes when the invoice is paid, credited, voided or otherwise
-changed; `paymentLink.status` is then `paid` or `terms_changed`. While the money
-is being taken, a card charge of the same invoice answers
-`invoice_payment_in_progress`. `invoice_pay_page_unavailable` means the invoice is
+changed; `paymentLink.status` is then `paid` or `terms_changed`. `paid` means the
+customer's money settled it: a voided or fully credited invoice reads
+`terms_changed`. While the money is being taken, a card charge of the same
+invoice answers `invoice_payment_in_progress`, and a bank statement line for it
+is held as a question. `invoice_pay_page_unavailable` means the invoice is
 not open for this: it must be issued, unpaid, in US dollars and billed to the
 customer itself, without a dispute, part payment or other collection at work.
 
@@ -416,7 +418,8 @@ customer itself, without a dispute, part payment or other collection at work.
 
 | `state` | Meaning |
 | --- | --- |
-| `chosen` | The customer allowed this card for later invoices. A person still confirms each charge, and the bank can decline it. |
+| `chosen` | The customer allowed this card for later invoices. A person still confirms each charge, and the bank can decline it. A default set in Stripe itself also reads `chosen`: Nectar has no words for it. |
+| `chosen_older_words` | The customer ticked the box under earlier words, which said it does not authorize a charge. Nothing in Nectar stops a confirmed charge, so promise nothing; the owner decides. `next` quotes the words. |
 | `saved_not_chosen` | A card is saved, but the customer left the optional box empty. Nectar refuses to charge it. |
 | `none` | No card is saved. |
 | `unusable` | The chosen card expired, or the bank refused it for good. |

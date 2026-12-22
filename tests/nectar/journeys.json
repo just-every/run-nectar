@@ -767,5 +767,15 @@
         "portalSignInFlow"
       ]
     ]
+  },
+  {
+    "name": "existingCustomerMoneyFlow",
+    "harness": "harnessOptions",
+    "steps": [
+      [
+        "existing-customer-money",
+        "existingCustomerMoneyFlow"
+      ]
+    ]
   }
 ]

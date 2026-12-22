@@ -49,8 +49,10 @@ async function claimCapture(env:Bindings,link:Row,row:Row,stripe:StripeClient,in
   if(live)await retireLiveLinks(env)
   const current=(await one(env,'SELECT status,deactivated_at FROM nc_payment_links WHERE id=?',link.id))!
   if(current.deactivated_at!==null?charge.created*1000>current.deactivated_at:live&&!await liveLinks(env))return 'link_off'
-  if(row.payment_intent_ref===intent.id)return null
   const terms=linkTerms(link)
+  // A claim saved on an earlier try does not show the invoice still owes this: it can have been settled,
+  // credited or part paid while the instruction to take the money never reached Stripe.
+  if(row.payment_intent_ref===intent.id)return !terms.invoice||await linkInvoiceOwed(env,terms)?null:await closedInvoiceLink(env,terms)==='paid'?'already_paid':'invoice_changed'
   try {
     await commit(env,[attemptGuard(env,row),paymentLinkCaptureGuard(env,link,row),
       ...(terms.invoice?invoicePageClaimGuards(env,terms,row):[guard(env,'payment_link_already_paid',`EXISTS(SELECT 1 FROM nc_payment_link_attempts a WHERE a.id=? AND NOT ${paidTwinSql('a')})`,row.id)]),

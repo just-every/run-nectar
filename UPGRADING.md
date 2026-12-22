@@ -6,6 +6,14 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.39 to 0.1.40
+
+An agent can check whether a customer's card may be charged before it promises a charge, and an existing customer can pay one bill on a page. **Imports of real books stay on hold.**
+
+There is no new migration: switch the whole Worker, then list the tools again. Give an agent `read.customer_card` only if it should use that tool. The boxes a customer ticks about later charges have new words, and you should decide what a card chosen under the older words allows. Read that and the known money faults in [the changelog](CHANGELOG.md) before you charge a card.
+
+To undo, first deactivate every payment link that pays one invoice, paid ones included, at `/app/payment-links`, then restore the signed v0.1.39 on the same stores. A pay page left active there takes money again as an ordinary one-time link. The changelog says what else the older version does with newer records.
+
 ## Moving from 0.1.38 to 0.1.39
 
 An agent can read a bank statement and mark the right bills paid, move a payment off the wrong one, turn signed offers into bills and read back what became of them. Seat changes can start on the renewal day.

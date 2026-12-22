@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.1.40 — 2026-12-22
+
+An agent can check whether a customer's card may be charged before it promises a charge, and an existing customer can pay one bill on a page. **Imports of real books stay on hold.**
+
+**One new agent tool, one new grant.** `nectar.customer.card` asks Stripe now whether the customer's card may be charged and names the step that works. It needs the new `read.customer_card` grant, and the person behind the agent needs to read customers and payments. **No existing grant gains it.** The owner gives it to the agents that should have it. The same read is `GET /api/nectar/customers/{id}/saved-card`. It charges nothing. Lists of tools and several descriptions changed: clients should list the tools again.
+
+**A pay page for one bill.** `proposal.create` with `payload.payment_link: true` and `payload.invoice` prepares a page for an invoice already issued to a customer; the owner approves it with a fresh second factor. **It takes US dollars and one payment only.** **Nectar does not send the address: the agent, or a person, sends it to the customer.** The invoice email does not contain it, and anyone who has the address can pay. The payment goes on that invoice and that customer, with no second customer and no second bill. The page closes when the bill is paid, part paid, credited, voided or otherwise changed. There is no page for a bill that is disputed, part paid, being collected another way, issued by a separate billing entity or paid by a parent account. While the page is taking the money, a bank statement line for that bill is held as a question, a card charge of it is refused with `invoice_payment_in_progress`, and it cannot be voided. A voided or fully credited bill's link reads `terms_changed`, not `paid`. See [take a one-time payment from an existing customer](API.md#take-a-one-time-payment-from-an-existing-customer).
+
+**The open one-time link still makes a new customer.** A one-time payment link that is not for one bill creates a new customer even when the mail address is already known, and the public page does not say so. The agent that prepares one is warned: "This link always creates a new customer. Do not send it to a customer you already bill." Each such signup then names the existing customer at `proposals/ID`. For a customer you already bill, use the bill's pay page, or prepare a one-off invoice and then its page.
+
+**Cards chosen under the older words.** Until this version the box on a payment link signup said that making the card the default "does not authorize a debit", and the saved-method pages said it "does not authorize a charge". A charge that a person confirmed still went through, and it still does: this version does not block it. The boxes now say that the business may charge the card for later invoices and that a person confirms each charge. For a card last chosen through Nectar under the older words, `nectar.customer.card` answers `chosen_older_words` and quotes them. **Owner: decide whether that older choice covers a later charge.** Until you decide, ask for no charge of those cards and send a pay page instead. Before you charge one, we suggest the customer's written agreement to the new words, kept with the account; Nectar has no page that records it for a live customer, so the tool keeps answering `chosen_older_words`. The charge approval page does not show this and there is no list of the customers concerned, so read the card of each customer before you confirm a charge. A default set in Stripe itself has no words here and reads `chosen`.
+
+**Known money faults, and what to do about each.**
+
+- A person can still type a payment, credit note or write-off on a bill while its pay page is taking the money. The card money is recorded once, and what the bill no longer owes stays on the customer, unallocated. Look for a signup in progress at `proposals/ID` first, and afterwards refund the extra in Stripe.
+- Confirming an uploaded remittance does not check for the same money typed in or recorded from a statement, and can record it twice. Look at the customer's payments before you confirm.
+- A statement recognises a payment somebody typed only within five days of the bank's date. Type the bank's date, or record that money from the statement only.
+- Typing a payment that a statement already recorded is refused only when the bank's words, the amount and the day are all the same. Look at the customer's payments before you type one.
+- When a bill was already paid by hand or from a statement, a charge of a saved card for more than is still owed is not recorded; it shows as a failed processor event. Check the card company for a second charge and refund it.
+- A written-off bill reads back to the offer tool as issued with nothing owed and no payment. Check write-offs in Nectar before you tell a buyer it is paid.
+- A credit note issued before 0.1.38 saved no tax, so that month's tax report is too high by that note's tax. Adjust the filing by hand.
+- Customers and prices that contract setup made before 0.1.38 are still in US dollars. In a company that bills in another currency, end their plans, void or credit the wrong invoices, and set them up again under a new customer ID.
+- The books get a write-off and its recovery with VAT or GST inside the amount. File from Nectar's tax report, or post the relief in your books by hand.
+- If the processor fails a refund that is already in the books and you then refund a different amount, the books show both. Reverse the failed one there.
+- A usage correction on an unpaid invoice that already has a manual credit note can give credit for money never paid. Collect the invoice, or check the carried credit, before you correct it.
+- The paid-without-access check treats any payment as paying all the unused service. Compare the amount with what was paid before you grant goodwill.
+- The email for an invoice that held money partly paid names the total, not what is left. The attached PDF shows what is owed.
+
+**Other limits.** The pay page was tested against a simulated Stripe only. A live customer has no page for choosing a card that is already saved. A customer with cards in more than one Stripe account reads `unknown`. A division's card read answers for the parent's card, which is the one that pays. One statement is read against one currency's bills. A signed bill takes one tax rate. A bill you reject in Nectar still stops Platter from making its own QuickBooks invoice for it. Erasing any customer deletes every saved call, approval and review of the three statement tools.
+
+**Upgrade and undo.** There is no new migration. Follow [the upgrade steps](UPGRADING.md#moving-from-0139-to-0140). To undo, first open `/app/payment-links` and **deactivate every link that reads "One payment of invoice …", paid ones too**. Deactivating first takes any card already given. Then restore the signed 0.1.39 on the same stores. It was tried there and back once with open pages, a paid page and a chosen card:
+
+- Deactivated pages answer not found there and add or change nothing; balances and payments read the same. A confirmed charge takes the chosen card as before. `nectar.customer.card` and the saved-card read do not exist.
+- **A pay page left active takes money again there, even for a paid bill.** The older version reads it as an ordinary one-time link: it asks for a name and creates a new customer and a new bill. A card given there but not yet taken is taken and left unallocated on a new customer with no email, the old bill stays owed, and moving forward again does not repair it. Refund it in Stripe.
+- A waiting pay page proposal cannot be approved there (`proposal_stale`). Leave it or reject it.
+- After moving forward again the data was intact. Deactivated pages stay off.
+
 ## 0.1.39 — 2026-12-22
 
 An agent can read a bank statement and mark the right bills paid, move a payment off the wrong one, turn signed offers into bills and read back what became of them. Seat changes can start on the renewal day. **Imports of real books stay on hold.**

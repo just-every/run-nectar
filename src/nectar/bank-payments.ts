@@ -12,6 +12,7 @@ import { all, commit, guard, insist, NectarError, newId, parseJson, stmt, type A
 import { billingCurrency, customerCurrencyGuard } from './currency'
 import { addDays, today } from './dates'
 import { plainMoney } from './decimal'
+import { invoicePageTakingSql } from './payment-links-invoice'
 import { allocationFactStatements, BALANCE_SQL, paymentFactStatement } from './receivables'
 
 export interface StatementInput { content: string; currency?: string; account?: string; dateOrder?: DateOrder; columns?: StatementOptions['columns']; answers?: Answer[] }
@@ -26,7 +27,7 @@ async function books(env: Bindings, statement: Statement) {
   const { currency } = statement, live = `c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=c.id)`
   const [bills, payers, received, known, work] = await Promise.all([
     all(env, `SELECT * FROM (SELECT i.id,i.number,i.customer_id,c.name,i.issue_date,i.due_date,${BALANCE_SQL} AS balance,
-        EXISTS(SELECT 1 FROM nc_invoice_partial_reservations r WHERE r.invoice_id=i.id) AS reserved
+        EXISTS(SELECT 1 FROM nc_invoice_partial_reservations r WHERE r.invoice_id=i.id) OR ${invoicePageTakingSql('i.id')} AS reserved
       FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
       WHERE i.status='issued' AND i.currency=? AND i.number IS NOT NULL AND ${live})
       WHERE balance>0 OR issue_date>=? ORDER BY due_date,number`, currency, addDays(statement.from, -180)),
@@ -94,7 +95,7 @@ export async function recordStatement(env: Bindings, actor: Actor, matched: Matc
       audits.push({ actor: actorLabel(actor), action: 'payment.record', subject: paymentId, detail: { customer, amount, received: line.date, method: 'bank_transfer', reference, bankLine: line.id, why: line.why, requestedFor } })
       for (const pay of pays) {
         const id = newId()
-        statements.push(...allocationFactStatements(env, actor, paymentId, { id: pay.bill }, pay.amount, id))
+        statements.push(guard(env, 'bank_match_changed', `NOT ${invoicePageTakingSql('?')}`, pay.bill), ...allocationFactStatements(env, actor, paymentId, { id: pay.bill }, pay.amount, id))
         audits.push({ actor: actorLabel(actor), action: 'payment.allocate', subject: id, detail: { payment: reference, invoice: pay.number, amount: pay.amount } })
       }
     }

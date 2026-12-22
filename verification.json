@@ -113,7 +113,7 @@
       "name": "done-1",
       "browser": true,
       "commands": [
-        "node tests/nectar/sanity.mjs contractIntervalSetup prepaidRefreshLedgerFlow prepaidPurchaseCreditFlow prepaidRefreshTopupFlow prepaidAgentCreditFlow prepaidCommercialMigrationFlow nativeIntervalErasureFlow revenueErasureFlow retryPlanChurnFlow portalAnswersFlow automaticCollectionFlow portalRenewalFlow",
+        "node tests/nectar/sanity.mjs contractIntervalSetup prepaidRefreshLedgerFlow prepaidPurchaseCreditFlow prepaidAgentCreditFlow nativeIntervalErasureFlow retryPlanChurnFlow portalAnswersFlow automaticCollectionFlow portalRenewalFlow bankStatementFlow studioTwoMonthsFlow existingCustomerMoneyFlow",
         "node tests/nectar/sanity.mjs contractEntitySetup prepaidCorrectionFlow prepaidErasureFlow prepaidRefundCorrectionFlow prepaidAgentDraftCorrectionsFlow retentionIntervalFlow metricZones periodCloseDeferredFlow retryComparisonFlow portalEmbeddingFlow moveCollectionFlow remittanceFilesFlow"
       ],
       "hosted": false

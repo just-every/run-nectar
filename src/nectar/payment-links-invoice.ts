@@ -4,7 +4,7 @@
 // customer, and nobody types a name or address there.
 import type { Bindings } from '../auth.server'
 import type { Business } from './business'
-import { BALANCE_SQL } from './balance-sql'
+import { BALANCE_SQL, PAID_SQL } from './balance-sql'
 import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { currentLinkMode } from './live-payment-links'
@@ -47,13 +47,14 @@ export async function invoiceLinkTerms(env: Bindings, business: Business, invoic
   return terms
 }
 
-/** 'paid' when nothing is owed, otherwise why the page is closed. */
+/** 'paid' when the customer's money settled it. A void or a full credit owes nothing either, but nobody paid. */
 export async function closedInvoiceLink(env: Bindings, terms: LinkTerms) {
-  const row = await one(env, `SELECT i.status,${BALANCE_SQL} AS balance FROM nc_invoices i WHERE i.id=?`, terms.invoice!.id)
-  return row?.status === 'issued' && row.balance <= 0 ? 'paid' : 'terms_changed'
+  return await one(env, `SELECT 1 FROM nc_invoices i WHERE i.id=? AND i.status='issued' AND ${PAID_SQL}`, terms.invoice!.id) ? 'paid' : 'terms_changed'
 }
 
 const claimed = "a.payment_intent_ref IS NOT NULL AND a.status IN ('open','captured')"
+/** A pay page of this invoice is taking money that is not recorded yet. */
+export const invoicePageTakingSql = (invoice: string) => `EXISTS(SELECT 1 FROM nc_payment_link_attempts a WHERE a.invoice_id=${invoice} AND ${claimed})`
 /** Another page of this invoice took a hold whose money is not recorded yet. */
 export const invoicePageClaimed = (env: Bindings, row: Row) =>
   one(env, `SELECT 1 FROM nc_payment_link_attempts a WHERE a.invoice_id=? AND a.id<>? AND ${claimed}`, row.invoice_id, row.id)
