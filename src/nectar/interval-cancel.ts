@@ -10,6 +10,7 @@ import { localDate } from './dates'
 import { Input } from './input'
 import { documentNumberAllocation } from './invoice-numbering'
 import { cancellationPlan } from './interval-cancel-plan'
+import type { ReturnedInvoice } from './invoice-returned'
 import { lifecyclePolicy } from './lifecycle-policy'
 import { issuedInvoice } from './receivables'
 import { REVENUE_POLICY_VERSION } from './revenue-allocation'
@@ -17,6 +18,8 @@ import { requireSubscription } from './subscriptions'
 
 export interface CancellationTransition {
   id: string; date: string; reason: string; mode: string; requested: string; policy: Row
+  /** Issued invoices already refunded in full, kept so that a reactivation bills their service again. */
+  returned?: ReturnedInvoice[]
 }
 
 export function cancellationIssuedGuard(env: Bindings, subscription: string, date: string, invoices: string[]) {
@@ -24,12 +27,12 @@ export function cancellationIssuedGuard(env: Bindings, subscription: string, dat
 }
 
 export function cancellationTransitionStatements(env: Bindings, author: { id: string; name: string }, sub: Row, term: Row | null, transition: CancellationTransition) {
-  const { id, date, reason, mode, requested, policy } = transition, at = now()
+  const { id, date, reason, mode, requested, policy, returned } = transition, at = now()
   return [
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_subscriptions WHERE id=? AND revision=?)', sub.id, sub.revision),
     guard(env, 'policy_changed', 'COALESCE((SELECT revision FROM nc_lifecycle_policy WHERE singleton=1),0)=?', policy.revision),
     ...(term ? [guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_renewal_terms WHERE id=? AND revision=? AND status='active' AND cancelled_at IS NULL)", term.id, term.revision)] : []),
-    stmt(env, "INSERT INTO nc_subscription_lifecycle (id,subscription_id,kind,effective_date,access,reason,author_id,author,created_at,policy_json) VALUES (?,?,'cancel',?,'suspend',?,?,?,?,?)", id, sub.id, date, reason, author.id, author.name, at, JSON.stringify({ ...policy, mode, requested })),
+    stmt(env, "INSERT INTO nc_subscription_lifecycle (id,subscription_id,kind,effective_date,access,reason,author_id,author,created_at,policy_json) VALUES (?,?,'cancel',?,'suspend',?,?,?,?,?)", id, sub.id, date, reason, author.id, author.name, at, JSON.stringify({ ...policy, mode, requested, returned })),
     stmt(env, 'UPDATE nc_subscriptions SET end_date=?,revision=?,updated_at=? WHERE id=?', date, newId(), at, sub.id),
     ...(term ? [stmt(env, 'UPDATE nc_renewal_terms SET auto_renew=0,cancelled_at=?,token_hash=NULL,revision=? WHERE id=?', at, newId(), term.id)] : []),
   ]

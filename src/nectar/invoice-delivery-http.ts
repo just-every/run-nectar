@@ -34,7 +34,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
       AND c.status='active' AND c.erased_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.invoice_id,n.customer_id))
       AND NOT EXISTS(SELECT 1 FROM nc_billing_notices r JOIN nc_billing_notices o ON o.invoice_id=r.invoice_id AND o.kind='invoice_issued'
-        WHERE r.invoice_id=n.invoice_id AND r.kind='invoice_resend' AND r.claimed_at IS NOT NULL AND r.rowid>n.rowid
+        WHERE r.invoice_id=n.invoice_id AND r.kind='invoice_resend' AND r.claimed_at IS NOT NULL AND r.rowid>n.rowid AND json_extract(r.invoice_message_json,'$.paid') IS NULL
         AND NOT EXISTS(SELECT 1 FROM json_each(o.invoice_message_json,'$.outcomes') WHERE json_extract(value,'$.email')=r.recipient))`,
   id, await sha256Hex(key), at - INVOICE_LINK_LIFETIME + 1, at)
   if (!notice) return absent()
@@ -54,7 +54,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
     if (format) return absent()
     const link = (format: string) => `${url.pathname}?key=${key}&format=${format}`
     const content = data.content!
-    const response = portalPage(row.number, h`<h1>${row.number}</h1><p>${data.customer.name}</p>
+    const response = portalPage(row.number, h`<h1>${row.number}</h1><p>${data.customer.name}</p>${row.paid_in_full ? h`<p><strong>${L.t('invoice.paidInFull')}</strong></p>` : ''}
       <section class="card">
       ${content.branding.logo ? h`<img src="${link('logo')}" alt="${data.merchant?.legal_name}" width="96">` : ''}
       <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd><dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>
@@ -64,13 +64,14 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
       <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd>
       <dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd>
       <dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd>
+      ${row.refunded_cents ? h`<dt>${L.t('invoice.refunded')}</dt><dd>${L.money(row.refunded_cents)}</dd>` : ''}
       <dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>${customerTaxLines(data.tax,L.t).map(line=>h`<p>${line}</p>`)}
-      ${row.transferInstructions ? h`<section><h2>${L.t('transfer.heading')}</h2><p>${L.t('transfer.testMode')}</p>
+      ${row.transferInstructions && !row.paid_in_full ? h`<section><h2>${L.t('transfer.heading')}</h2><p>${L.t('transfer.testMode')}</p>
         <dl>${transferInstructionFacts(row.transferInstructions, L).map(([label, value]) => h`<dt>${label}</dt><dd>${value}</dd>`)}</dl></section>` : ''}
       <h2>${L.t('portal.lines')}</h2><ul>${data.lines?.map(line => h`<li>${line.description} · ${L.money(line.amount_cents)}
         ${line.quantity !== undefined ? h`<details><summary>${L.t('invoice.calculation')}</summary>
           <ul>${customerLineFacts(line, L, row.currency).map(fact => h`<li>${fact}</li>`)}</ul></details>` : ''}</li>`)}</ul>
-      <p>${content.memo}</p><p>${content.branding.remitTo}</p><p><a href="${link('pdf')}">${L.t('invoice.pdf')}</a></p>
+      <p>${content.memo}</p>${row.paid_in_full ? '' : h`<p>${content.branding.remitTo}</p>`}<p><a href="${link('pdf')}">${L.t('invoice.pdf')}</a></p>
       <footer>${content.branding.footer}</footer></section>`, { lang: L.tag, name: data.merchant?.legal_name, style: link('style') })
     return new Response(head ? null : response.body, { headers: { ...Object.fromEntries(response.headers), ...headers } })
   } catch (error) {

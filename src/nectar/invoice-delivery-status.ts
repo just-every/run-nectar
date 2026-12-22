@@ -31,7 +31,7 @@ const UNSENT: Record<string, string> = {
   business_mail_recipient_forbidden: 'The owner has not turned on mail to customers, so nothing was sent. Ask the owner to turn it on.',
   invoice_delivery_recipient_closed: 'Every billing recipient told the mail service to stop, so this copy was not sent either.',
   invoice_delivery_stopped: 'The Business was stopped while this message was being sent, so it did not go to this address.',
-  invoice_delivery_held: 'The invoice was paid, promised or disputed when Nectar was due to send it. Read its balance and holds first.',
+  invoice_delivery_held: 'The invoice was voided, credited, written off, promised or disputed when Nectar was due to send it. Read its balance and holds first.',
   invoice_delivery_transport_unavailable: 'No usable mail service was configured. Ask the owner to finish the mail settings.',
   invoice_delivery_recipient_required: 'A billing address is not valid. Correct it on the customer.',
   invoice_delivery_source_changed: 'The customer, billing contacts, mail settings or delivery policy changed after issue.',
@@ -68,11 +68,11 @@ export function deliveryNext(state: DeliveryState, code?: string): string {
   return `The mail service refused the message. The owner checks the reason with the mail service. ${RESEND}`
 }
 
-/** The newest outcome per recipient. A corrected address replaces the recipients before it. */
+/** The newest outcome per recipient. A corrected address replaces the recipients before it; a paid copy to another address does not. */
 export function deliverySummary(rows: Row[]) {
   const sent = rows.filter(row => row.claimed_at !== null || row.status !== 'prepared')
   const original = new Set(sent.length ? deliveryOutcomes(sent[0]).map(item => item.email) : [])
-  const corrected = sent.findLastIndex(row => row.claimed_at !== null && !original.has(row.recipient))
+  const corrected = sent.findLastIndex(row => row.claimed_at !== null && !original.has(row.recipient) && !parseJson<Row | null>(row.invoice_message_json, null)?.paid)
   const latest = new Map<string, DeliveryOutcome & { deliveredAt: number | null; bouncedAt: number | null }>()
   // Provider events name the message, not one of its recipients.
   for (const row of sent.slice(Math.max(0, corrected))) for (const outcome of deliveryOutcomes(row)) {

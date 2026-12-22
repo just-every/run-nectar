@@ -7,13 +7,14 @@ import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mj
 import { pairedAgent } from './billing-summary.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
+import { paidAndReturnedFlow } from './paid-and-returned.mjs'
 import { paymentLinksEdge } from './payment-links.mjs'
 
 const localTime = '2026-10-26T10:00:00Z', instant = Date.parse(localTime), created = instant / 1000
 let edge, live
 
-/** Off-session charges and refunds beside the hosted checkout edge. */
-function firstCustomerEdge() {
+/** Off-session charges and refunds beside the hosted checkout edge; `now` dates them in Unix seconds. */
+export function firstCustomerEdge(now = () => created) {
   const links = paymentLinksEdge(), intents = new Map(), charges = new Map(), refunds = new Map(), writes = []
   let decline = false, loseRefund = false
   const charge = id => charges.get(id) ?? [...links.sessions.values()].find(row => row.charge?.id === id)?.charge
@@ -23,7 +24,7 @@ function firstCustomerEdge() {
     if (post && path === '/payment_intents') {
       const form = new URLSearchParams(await request.text()), n = intents.size + 1, amount = Number(form.get('amount'))
       const metadata = Object.fromEntries([...form].filter(([name]) => name.startsWith('metadata[')).map(([name, value]) => [name.slice(9, -1), value]))
-      const intent = { object: 'payment_intent', id: `pi_direct_${n}`, created, livemode: false, currency: 'usd', customer: form.get('customer'), payment_method: form.get('payment_method'),
+      const intent = { object: 'payment_intent', id: `pi_direct_${n}`, created: now(), livemode: false, currency: 'usd', customer: form.get('customer'), payment_method: form.get('payment_method'),
         status: 'succeeded', amount, amount_received: amount, latest_charge: `ch_direct_${n}`, metadata }
       intents.set(intent.id, intent); writes.push(['charge', amount])
       if (decline) {
@@ -33,13 +34,13 @@ function firstCustomerEdge() {
         return Response.json({ error: { type: 'card_error', payment_intent: intent } }, { status: 402 })
       }
       charges.set(intent.latest_charge, { object: 'charge', id: intent.latest_charge, payment_intent: intent.id, customer: intent.customer, payment_method: intent.payment_method, livemode: false,
-        currency: 'usd', status: 'succeeded', paid: true, captured: true, amount, amount_captured: amount, amount_refunded: 0, refunded: false, disputed: false, created })
+        currency: 'usd', status: 'succeeded', paid: true, captured: true, amount, amount_captured: amount, amount_refunded: 0, refunded: false, disputed: false, created: now() })
       return Response.json(intent)
     }
     if (post && path === '/refunds') {
       const form = new URLSearchParams(await request.text()), n = refunds.size + 1, amount = Number(form.get('amount')), paid = charge(form.get('charge'))
       paid.amount_refunded += amount; writes.push(['refund', amount])
-      const refund = { object: 'refund', id: `re_${n}`, charge: paid.id, payment_intent: paid.payment_intent, amount, currency: 'usd', status: 'succeeded', created, balance_transaction: `txn_${n}`,
+      const refund = { object: 'refund', id: `re_${n}`, charge: paid.id, payment_intent: paid.payment_intent, amount, currency: 'usd', status: 'succeeded', created: now(), balance_transaction: `txn_${n}`,
         metadata: Object.fromEntries([...form].filter(([name]) => name.startsWith('metadata[')).map(([name, value]) => [name.slice(9, -1), value])) }
       refunds.set(refund.balance_transaction, refund)
       if (loseRefund) { loseRefund = false; throw Error('Synthetic lost refund reply') }
@@ -286,6 +287,9 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal((await api(`proposals/${lost}`)).refundRequest.delivery, 'sent')
   assert.equal((await decide(rival, {}, 409)).error, 'proposal_stale')
   assert.deepEqual(edge.writes.slice(3), [['refund', 500]])
+  await paidAndReturnedFlow(h, owner, { agent: api, edge, link: approved.link, visit, factor })
+  const moved = [['charge', 4900], ['charge', 4900], ['charge', 4900], ['refund', 4900], ['refund', 2000]]
+  assert.deepEqual(edge.writes.slice(4), moved)
   const team = await propose({ ...plan, name: 'Team', new_product: undefined, prices: [{ price: approved.price }] })
   assert.equal((await h.api('proposal.decide', finance, { proposal: team.id, decision: 'approved' }, 403)).error, 'owner_required')
   const waiting = await decide(team.id, { confirm_single: true })
@@ -299,6 +303,6 @@ export async function firstCustomerFlow(h, owner) {
   await liveLinksFlow(h, owner, { stripe: live, agent: issued.key, finance, factor, status, read, testLink: { id: sale.link, proposal: workshop.id }, testPayment: paid.payment })
   await own('credential.revoke', { key: issued.id ?? (await own('credentials')).find(row => row.name === 'First customer agent').id })
   assert.equal((await propose(plan, 401)).error, 'invalid_credential')
-  assert.equal(edge.writes.length, 4)
+  assert.equal(edge.writes.length, 4 + moved.length)
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

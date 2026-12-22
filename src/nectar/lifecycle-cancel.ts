@@ -13,6 +13,7 @@ import { cancellationPlan } from './interval-cancel-plan'
 import { cancellationIssuedGuard, cancellationTransitionStatements, prepareIntervalCancellation } from './interval-cancel'
 import { billingPeriodContaining, MONTHLY_ARREARS, storedBillingTerms } from './billing-calendar'
 import { intervalReactivationStatements } from './interval-reactivate'
+import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
 import { ACCESS_KIND } from './assurance-access'
 import { assuranceExecution } from './assurance'
@@ -35,9 +36,8 @@ export async function cancellationTerms(env: Bindings, sub: Row, input: Input) {
   insist(date > sub.start_date, 'invalid_end_date')
   const reason = input.text('reason',{max:500}), policy = await lifecyclePolicy(env)
   const id = newId()
-  const transition = { id, date, reason, mode, requested, policy }
   const plan = await cancellationPlan(env, sub.id, date, id, policy.creditUnused)
-  return { term, transition, plan }
+  return { term, transition: { id, date, reason, mode, requested, policy, returned: plan.returned }, plan }
 }
 
 export const cancelSubscription = (env: Bindings, actor: Actor, input: Input) => cancelApproved(env, actor, input)
@@ -48,7 +48,8 @@ export async function cancelApproved(env: Bindings, actor: Actor, input: Input, 
   const sub = await requireSubscription(env, input.text('subscription',{max:100}))
   const revision = input.text('revision',{max:100})
   insist(revision === sub.revision, 'stale',409)
-  const { term, transition, plan } = await cancellationTerms(env, sub, input), { id, date, mode, reason, policy } = transition
+  const seq = await cadenceSourceSequence(env)
+  const { term, transition, plan } = await cancellationTerms(env, sub, input), { id, date, mode, reason, policy, returned } = transition
   const linked = await assuranceExecution(env, actor, input, ACCESS_KIND, proof => proof.stillGranted.some((f: Row) => f.grantedBy.some((g: Row) => g.subscription === sub.id)))
   insist(!approval || !plan.credits.length, 'cancellation_credit_needs_person', 409)
   const prepared = await prepareIntervalCancellation(env, actor, sub, term, transition, plan)
@@ -57,9 +58,11 @@ export async function cancelApproved(env: Bindings, actor: Actor, input: Input, 
     ...(approval?.statements ?? []), ...(linked?.guards ?? []),
     guard(env, 'cancellation_pending', "NOT EXISTS(SELECT 1 FROM nc_interval_cancellations WHERE subscription_id=? AND status='pending')", sub.id),
     cancellationIssuedGuard(env, sub.id, date, plan.invoices),
+    // A refund that fails or a dispute that opens meanwhile changes what was returned.
+    ...(returned ? [cadenceSourceGuard(env, seq)] : []),
     ...cancellationTransitionStatements(env, { id: actor.id, name: actorLabel(actor) }, sub, term, transition),
-  ],[...(approval ? [approval.audit] : []),{actor:actorLabel(actor),action:'subscription.cancel',subject:sub.id,detail:{id,date,mode,reason,policy,...(linked?{assuranceCase:linked.case}:{})}}])
-  return {id:sub.id,transition:id,endDate:date,policy}
+  ],[...(approval ? [approval.audit] : []),{actor:actorLabel(actor),action:'subscription.cancel',subject:sub.id,detail:{id,date,mode,reason,policy,...(returned?{returned}:{}),...(linked?{assuranceCase:linked.case}:{})}}])
+  return {id:sub.id,transition:id,endDate:date,policy,...(returned?{returned}:{})}
 }
 
 export async function reactivateSubscription(env: Bindings, actor: Actor, input: Input) {

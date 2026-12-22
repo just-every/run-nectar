@@ -20,5 +20,12 @@ export function subscriptionCancelBody(p: Row) {
   return h`<h2>Cancel from ${formatDate(cancellation.endDate)}</h2>${subscriptionLink(p)}
     <p>Last day of service: ${formatDate(addDays(cancellation.endDate, -1))}. Reason: ${p.payload.reason}</p>
     <h3>What stops</h3>${table(['Item', 'Quantity$', 'Price$'], cancellation.items.map((item: Row) => [item.name, item.quantity, item.unitAmount === null ? '—' : cents(Math.round(Number(item.unitAmount) * 100), customer.currency)]))}
-    <p>Approval ends the subscription. Invoices already issued stay owed, and service until that date is still billed.</p>`
+    ${cancellation.returned ? h`${returnedTable(cancellation.returned, customer.currency)}
+      <p>Approval ends the subscription. It sends no further refund and issues no credit for the refunded days. No later period is billed.</p>`
+      : h`<p>Approval ends the subscription. Invoices already issued stay owed, and service until that date is still billed.</p>`}`
 }
+
+/** Invoices for the ending service whose whole amount already went back. */
+export const returnedTable = (returned: Row[], currency: string) => h`<h3>Already returned</h3>${table(['Invoice', 'Returned$', 'To', 'On', 'Credit note'],
+  returned.flatMap(invoice => invoice.refunds.map((refund: Row) => [h`<a href="/app/invoices/${invoice.invoice}">${invoice.number}</a>`, h`${cents(refund.amountCents, currency)} of ${cents(invoice.totalCents, currency)}`,
+    refund.destination === 'balance' ? 'Account credit' : 'Original payment', formatDate(new Date(refund.completedAt).toISOString().slice(0, 10)), refund.credit])))}`

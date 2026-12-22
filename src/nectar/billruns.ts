@@ -1,4 +1,4 @@
-import { invoiceDeliveryStatus, invoiceEmailHistory, reserveIssuedInvoice } from './invoice-delivery'
+import { invoiceDeliveryStatus, invoiceEmailHistory, invoicePaid, reserveIssuedInvoice } from './invoice-delivery'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
 import { currencyRecord } from './currency-rates'
@@ -220,7 +220,7 @@ export async function invoiceDetail(env: Bindings, actor: Actor, id: string): Pr
   if (record.status !== 'issued') return record
   record.delivery = await invoiceDeliveryStatus(env, id)
   return actor.kind === 'member' && can(actor, 'approve')
-    ? { ...record, emailDeliveries: await invoiceEmailHistory(env, id) }
+    ? { ...record, emailDeliveries: await invoiceEmailHistory(env, id), paidInFull: await invoicePaid(env, id) }
     : record
 }
 

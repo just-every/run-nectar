@@ -5,7 +5,9 @@ import { invoiceTotals } from './invoice-tax'
 import { rate, rateIntervalService, type Line, type RatingInput } from './rating'
 import { expandBillingWindows } from './interval-rating'
 import { billingServiceWindows, composeBillingWindows } from './billing-composition'
+import { refundUnconfirmed, returnedInFull, type ReturnedInvoice } from './invoice-returned'
 import { BALANCE_SQL } from './receivables'
+import { uncreditedRefunds } from './refund-credits'
 import { recognitionForLine } from './revenue-allocation'
 
 const recurring = (line: Line) => ['flat', 'seat', 'discount', 'cancellation_credit'].includes(line.kind)
@@ -30,7 +32,7 @@ function revenueDeltas(before: Line[], after: Line[], input: RatingInput) {
 
 export async function cancellationPlan(env: Bindings, subscription: string, date: string, transition: string, creditUnused: boolean, { allowAdjusted = false } = {}) {
   const invoices = await all(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents FROM nc_invoices i WHERE i.subscription_id=? AND i.status='issued' AND i.period_end>? ORDER BY i.period_start,i.id`, subscription, date)
-  const credits = []
+  const credits = [], returned: ReturnedInvoice[] = []
   for (const invoice of invoices) {
     const saved = parseJson<Row>(invoice.calculation_json, {}), input = saved.inputs as RatingInput
     insist(input?.billing, 'period_already_invoiced', 409)
@@ -42,8 +44,20 @@ export async function cancellationPlan(env: Bindings, subscription: string, date
     insist(future.every(window => window.terms.timing === 'advance'), 'period_already_invoiced', 409)
     const before = rate(input)
     insist(before.subtotalCents === invoice.subtotal_cents && before.taxCents === invoice.tax_cents && before.totalCents === invoice.total_cents, 'cancellation_source_mismatch', 409)
+    if (!allowAdjusted) {
+      // Money that already went back is the credit for these days. Only a full, settled return ends the service with nothing more to credit.
+      const refunds = await returnedInFull(env, invoice)
+      if (refunds) {
+        returned.push({ invoice: invoice.id, number: invoice.number, totalCents: invoice.total_cents, period: input.period, refunds,
+          items: [...new Set(future.flatMap(window => window.components.map(component => component.itemId)))] })
+        continue
+      }
+      if (creditUnused) {
+        insist(!(await all(env, 'SELECT id FROM nc_credit_notes WHERE invoice_id=?', invoice.id)).length && !await refundUnconfirmed(env, invoice.id), 'cancellation_source_already_adjusted', 409)
+        insist(!(await uncreditedRefunds(env, invoice.id)).length, 'processor_refund_not_credited', 409)
+      }
+    }
     if (!creditUnused) continue
-    insist(allowAdjusted || !(await all(env, 'SELECT id FROM nc_credit_notes WHERE invoice_id=?', invoice.id)).length, 'cancellation_source_already_adjusted', 409)
     const keys = new Set(future.map(window => window.key))
     const affected = (line: Line) => recurring(line) && keys.has((line.evidence.calendar as Row | undefined)?.windowKey)
     const original = before.lines.filter(affected)
@@ -74,7 +88,7 @@ export async function cancellationPlan(env: Bindings, subscription: string, date
       period: input.period, calendar: composeBillingWindows(future)[0], original, earned,
       revenue: revenueDeltas(original, earned, input), source: `/app/invoices/${invoice.id}` })
   }
-  const plan = { subscription, date, transition, creditUnused, invoices: invoices.map(invoice => invoice.id), credits,
+  const plan = { subscription, date, transition, creditUnused, invoices: invoices.map(invoice => invoice.id), credits, ...(returned.length ? { returned } : {}),
     amountCents: credits.reduce((sum, credit) => sum + credit.amountCents, 0) }
   insist(Number.isSafeInteger(plan.amountCents), 'cancellation_credit_invalid', 409)
   return { ...plan, fingerprint: await fingerprint(plan) }

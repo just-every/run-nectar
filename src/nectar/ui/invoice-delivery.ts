@@ -34,7 +34,7 @@ const ROLES = { billing: '', copy: 'CC ', archive: 'BCC ' }
 export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row) {
   if (invoice.status !== 'issued' || actor.kind !== 'member' || !can(actor, 'approve')) return ''
   const history: Row[] = invoice.emailDeliveries
-  const { prepared, prior, refused, corrected } = invoiceResendOptions(history)
+  const { prepared, prior, refused, corrected } = invoiceResendOptions(history, invoice.paidInFull)
   const back = `/app/invoices/${invoice.id}#invoice-email`
   return h`<section class="card" aria-labelledby="invoice-email"><h2 id="invoice-email">Invoice email</h2>
     ${table(['Send','Recipient','Outcome'],history.flatMap(row=>(row.outcomes as DeliveryOutcome[]).map((item,index)=>{
@@ -48,10 +48,11 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
         ${observed('Delivered', row.delivered_at)}${observed('Opened', row.opened_at)}${observed('Bounced', row.bounced_at)}
         ${row.bounced_at?h` <a href="/app/receivables#tasks">Review follow-up</a>`:''}`}`]
     })),{empty:'No invoice email was reserved. Invoice email was off when this invoice was issued.'})}
-    ${prior && (corrected || refused.length) ? form('invoice.delivery.prepare',back,h`
-      ${hidden('invoice',invoice.id)}${field(corrected ? 'Billing address' : 'Refused address to try again','recipient',{type:'email',value:prepared?.recipient ?? refused[0]})}`,prepared?'Refresh resend review':'Review resend',{secondary:true}) : ''}
+    ${invoice.paidInFull ? h`<p>This invoice is paid. A copy says so, asks for no payment and starts no reminder.</p>` : ''}
+    ${(prior || invoice.paidInFull) && (corrected || refused.length) ? form('invoice.delivery.prepare',back,h`
+      ${hidden('invoice',invoice.id)}${field(corrected ? 'Billing address' : 'Refused address to try again','recipient',{type:'email',value:prepared?.recipient ?? refused[0]})}`,prepared?'Refresh resend review':invoice.paidInFull?'Review paid copy':'Review resend',{secondary:true}) : ''}
     ${prepared?.localAuthority ? prepared.expires_at > clockInstant(env) ? h`<article><h3>Review resend</h3>
-      <p><strong>${prepared.subject}</strong></p><p>${prepared.body}</p><p>${relaysInvoices(env) ? 'A new private invoice link, its PDF link and the payment details printed on the invoice' : 'The invoice PDF and a new invoice link'} will be included.</p>
+      <p><strong>${prepared.subject}</strong></p><p>${prepared.body}</p><p>${relaysInvoices(env) ? `A new private invoice link${invoice.paidInFull ? ' and its PDF link' : ', its PDF link and the payment details printed on the invoice'}` : 'The invoice PDF and a new invoice link'} will be included.</p>
       ${form('invoice.delivery.approve',back,h`${hidden('notice',prepared.id)}${hidden('basis_hash',prepared.basis_hash)}
         ${check('Approve this message, invoice and recipient','confirm')}`,'Approve and send',{secondary:true})}</article>` :
       h`<p>The resend review expired.</p>` : ''}
