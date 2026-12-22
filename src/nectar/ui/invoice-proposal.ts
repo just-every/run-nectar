@@ -34,6 +34,7 @@ export function invoiceProposalBody(p: Row, own: string) {
       : h`For <a href="/app/customers/${sale.customer.id}">${sale.customer.name}</a> (${sale.customer.external_id}), billed at ${sale.customer.billing_email}.`}</p>
     ${table(['Item', 'Quantity', 'Amount$', 'Taxable'], sale.lines.map((line: Row) => [line.description, line.quantity, amount(line.amountCents), line.taxable ? 'Yes' : 'No']))}
     <p>Subtotal ${amount(sale.subtotalCents)} · tax ${amount(sale.taxCents)} (${sale.tax.jurisdiction}${sale.tax.rate ? `, ${sale.tax.rate}%` : ''}) · total ${amount(sale.totalCents)}.</p>
+    ${sale.tax.note ? h`<p>The bill prints this about tax: ${sale.tax.note}</p>` : ''}
     ${sale.signed ? signedNote(sale, amount) : ''}
     <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}${sale.signed ? ', or the day of issue if that is later' : ''}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
     ${payingNote(sale, issued)}

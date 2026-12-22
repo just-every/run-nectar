@@ -341,6 +341,7 @@ result with the signed total. If they differ, no bill is made.
 | `tax` | `{"label","rate","amount"}` as signed. Leave it out when the offer states none. |
 | `total` | Required. Lines plus tax, as signed. |
 | `due_date`, `service_date` | `due_date` is required, today or later. If approval comes after it, the invoice is due that day. |
+| `tax_note` | Optional, up to 400 characters: words about tax the customer signed, such as why none is charged. The bill, its page and its PDF print them as given. |
 
 ```sh
 curl -X POST "$ORIGIN/api/nectar/bills.propose" \
@@ -374,10 +375,21 @@ fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bil
 - **Rounding.** The tax of one stage can be a cent away from this bill's own
   rounding, because the offer's tax was rounded once for the whole. At the
   same rate and within 2 cents, Nectar bills the signed tax and `signed.note`
-  says so. Any other difference is `signed_total_differs`, with both figures.
+  says so.
+- **Tax that does not fit.** Any other difference in the rate or the total is
+  `signed_total_differs`, and nothing is made. `detail` has both figures, the
+  company's `saved_policy` and `why`: `policy_charges_no_tax`,
+  `policy_has_another_rate`, `policy_has_no_tax_to_add`, `customer_is_exempt`,
+  `reverse_charge_applies`, `offer_states_no_tax` or `tax_amount_differs`.
+  `next` says who settles it and where. Another rate is refused even when a
+  small bill rounds to the same cents. Only the owner changes the tax policy.
+  Issued bills keep the tax they were issued with, and a bill that waits is
+  rejected and prepared again. `nectar.setup.status` gives the saved policy as
+  `taxPolicy`, so compare it with the offer first.
 - **No tax in the offer.** If the company's tax goes on top of an offer that
   states none, send `tax_on_top: true`. The approver sees that the buyer is
-  asked for more than the signed figure.
+  asked for more than the signed figure. It is refused while the saved policy
+  charges no tax.
 - **Another revision.** If another revision of the agreement is billed,
   `other_revision_billed` lists it. A person decides whether to credit it. To
   bill both, name those references in `source.also_billed`.
@@ -402,7 +414,8 @@ Each record is the bill's whole current state: `reference`, `status`
 bill), `refunds` (`id`, `payment`, `reference`, `returned_on`, `amount_cents`)
 and `credits` (`id`, `number`, `on`, `reason`, `amount_cents`, `tax_cents`).
 A larger `as_of` is always newer. Platter's `platter.billing.sync` takes these
-records unchanged.
+records unchanged. A paired agent reads the same records with
+[`nectar.bills.read`](docs/agents-and-access.md#bill-a-signed-offer).
 
 ### Take a one-time payment from an existing customer
 

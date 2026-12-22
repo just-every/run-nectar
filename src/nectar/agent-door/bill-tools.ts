@@ -32,13 +32,14 @@ const bill = object({
     id: text(100, 'Only after customer_may_exist: the existing customer that is the same buyer.'), create: { type: 'boolean', description: 'Only after customer_may_exist: true when the buyer really is new.' },
   }, ['external_id', 'name', 'billing_email'], 'As signed. Nectar uses the customer with this external_id, or adds it on approval.'),
   currency: { enum: [...BILLING_CURRENCIES], description: 'As signed. It may differ from the company’s own; a customer keeps one currency for good.' },
-  lines: { type: 'array', minItems: 1, maxItems: 20, items: object({ description: text(200), amount: decimal('Without tax.'), taxable: { type: 'boolean', description: 'The company’s own fact. Ask if it is not decided.' } }, ['description', 'amount', 'taxable']) },
+  lines: { type: 'array', minItems: 1, maxItems: 20, items: object({ description: text(300), amount: decimal('Without tax.'), taxable: { type: 'boolean', description: 'The company’s own fact. Ask if it is not decided.' } }, ['description', 'amount', 'taxable']) },
   tax: object({ label: text(60), rate: text(12, 'Percent, such as "10.00".'), amount: decimal('The tax as signed.') }, ['rate', 'amount'], 'Leave out when the offer states no tax.'),
   total: decimal('Lines plus tax, exactly as signed.'),
   service_date: day('Today or earlier in the company’s timezone. Default: today. Prepare a later instalment when its day comes.'),
   due_date: day('Today or later.'),
   replaces: text(100, 'Only after a rejection: the rejected proposal’s ID.'),
   tax_on_top: { type: 'boolean', description: 'True only when the offer states no tax and the company adds its tax on top.' },
+  tax_note: text(400, 'Words about tax the customer signed, such as why none is charged. Printed on the bill as given.'),
 }, ['reference', 'source', 'customer', 'currency', 'lines', 'total', 'due_date'])
 
 /** The proposal is one native transaction, fenced by this call's admission. Telling the approvers about it follows,
@@ -61,13 +62,13 @@ function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
 
 const NEXT: Record<string, string> = {
   pending: 'A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. To see what became of it, call again with the same bill and a new idempotency_key: nothing is made twice.',
-  approved: 'It is approved; invoice says whether it was issued and what is still owed. Issued is not paid.',
+  approved: 'It is approved; invoice says whether it was issued and what is still owed. Issued is not paid. To bring the bill and its payments back to the tool that holds the offer, call nectar.bills.read under the grant read.bills.',
   rejected: 'A person rejected this bill. Ask why. To prepare it again, send replaces with this proposal’s ID.',
 }
 
 export const billTool = (env: Bindings) => defineTool({
   name: 'nectar.bills.propose', title: 'Prepare a bill for a signed offer', scope: billScope, readOnly: false, untrusted: true, clauses: ['NEC-14'], classes: ['standard'],
-  description: 'Prepare one bill for an amount a customer signed: a deposit, an instalment or the whole price. Nectar works out the tax itself and refuses the bill if its total differs from the signed one. This makes a proposal, never an invoice: a person approves it in Nectar, and that approval issues the invoice the same day. It needs no Stripe key. Send later instalments when their day comes, not together. A repeat returns the same proposal and its state. payment_note appears when the bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
+  description: 'Prepare one bill for an amount a customer signed: a deposit, an instalment or the whole price. Nectar works out the tax itself and refuses the bill if its rate or total differs from the signed one; next then says what does not fit, who changes it and where. This makes a proposal, never an invoice: a person approves it in Nectar, and that approval issues the invoice the same day. It needs no Stripe key. Send later instalments when their day comes, not together. A repeat returns the same proposal and its state. payment_note appears when the bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
   inputSchema: bill, outputSchema: { type: 'object' },
   async classify(_args, ctx, completed) {
     await requireBillingRead(env, ctx, billScope)

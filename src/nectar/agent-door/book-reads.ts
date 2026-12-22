@@ -2,6 +2,7 @@ import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDefinition } from '../../modules/agent-door/index.ts'
 import type { Actor } from '../actor'
 import { recoveryScopes, requireBillingRead, type BillingScope } from './billing-access'
+import { billed } from '../bills'
 import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
@@ -198,6 +199,23 @@ export function bookReads(env: Bindings) {
         byFirstOutcome: { type: ['array', 'null'], items: closed({ outcome: { enum: [...outcomes] }, ...figures }) },
       }),
     }, async (args, _actor, ctx) => ({ ...args, ...await reminderRecovery(ctx.db, billingWindow(args, ctx.now()), await workspaceCurrency(env)) })),
+
+    bookRead<{ since?: string | number; reference?: string[] }>(env, 'read.bills', {
+      name: 'nectar.bills.read', title: 'Read what became of signed bills', clauses: ['NEC-14'],
+      description: 'Read each bill made with nectar.bills.propose as it stands now: proposed, approved, issued or rejected, with its total, tax, balance, payments, refunds and credits. Give billed unchanged to the tool that holds the signed offers, so it shows what is billed and paid. Send since with the next_since of the last read, a day, or 0 for everything; while more is true, call again with next_since. Or send reference for certain bills; missing then names those Nectar holds no bill for. Amounts are in the smallest unit, tax included. Issued is not paid.',
+      inputSchema: { type: 'object', additionalProperties: false, properties: {
+        since: { type: ['string', 'integer'], maxLength: 15, minimum: 0, description: 'next_since of the last read, a day as YYYY-MM-DD, or 0. Default 0.' },
+        reference: { type: 'array', minItems: 1, maxItems: 40, items: { ...text, minLength: 1, maxLength: 120 }, description: 'The references the bills were proposed under. Not together with since.' },
+      } },
+      outputSchema: projection({ billed: list({ type: 'object' }) }, { missing: list(text), next_since: integer, more: flag }),
+    }, async ({ since, reference }, actor, { origin }) => {
+      if (reference && since !== undefined) throw new ToolRefusal('since_or_reference', 'Send since or reference, not both.', { next: 'Call again with only one of them.' })
+      if (typeof since === 'string' && !/^(\d{1,15}|\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]))$/.test(since)) throw new ToolRefusal('invalid_since', 'since is a number from next_since or a day.', { next: 'Send next_since of the last read, a day as YYYY-MM-DD, or 0.' })
+      const url = new URL('/api/nectar/billed', origin)
+      if (since !== undefined) url.searchParams.set('since', String(since))
+      for (const value of reference ?? []) url.searchParams.append('reference', value)
+      return { available: true, ...await billed(env, actor, url) }
+    }),
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],

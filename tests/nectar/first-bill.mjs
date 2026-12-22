@@ -121,6 +121,29 @@ export async function brisbaneFirstBill() {
     assert.doesNotMatch(receivables, /535\.00/)
     const month = await read('revenue.month', { period: '2026-12' })
     assert.deepEqual([month.available, month.reason], [false, 'mixed_currency_report_requires_currency_report'])
+
+    // A rate nobody signed is refused even where a small bill rounds to the same cents.
+    const refusal = answer => { const { next, detail } = answer.result._meta['com.runeditrun/error']; return [errorCode(answer), detail.why, next] }
+    const small = offer('OFFER-5', 'AUD', '0.20', '0.02', '0.22')
+    assert.deepEqual(refusal(await propose({ ...small, tax: { ...small.tax, rate: '11' } })).slice(0, 2), ['signed_total_differs', 'policy_has_another_rate'])
+    // The owner saves "no tax". A sale signed with GST is then never billed without it, and the agent hears who cures that and where.
+    await h.submit('tax.declare', owner, { tax_country: 'AU', tax_mode: 'no_tax', tax_note: 'Synthetic, no GST' }, '/app/settings')
+    const [{ id: untaxed }] = (await api('policies')).filter(row => row.status === 'pending')
+    await h.submit('policy.decide', owner, { request: untaxed, decision: 'approved', confirm_single: 'yes', tax_reviewed: 'yes' }, '/app/settings')
+    assert.deepEqual((await read('setup.status')).taxPolicy, { charges_tax: false, name: null, rate: null, country: 'AU', state: null })
+    const waitingCount = (await api('proposals')).length, taxed = offer('OFFER-6', 'AUD', '300.00', '30.00', '330.00'), [code, why, cure] = refusal(await propose(taxed))
+    assert.deepEqual([code, why, (await api('proposals')).length], ['signed_total_differs', 'policy_charges_no_tax', waitingCount])
+    assert.match(cure, /signed GST at 10%.*charges no tax.*Only the owner.*\/app\/settings.*already issued stay as they are/)
+    const { tax: _tax, ...bare } = taxed
+    assert.equal(refusal(await propose({ ...bare, total: '300.00', tax_on_top: true }))[1], 'policy_has_no_tax_to_add')
+    // What the customer signed about tax is printed, and the issued bills come back as they were issued.
+    const reason = 'No GST is charged: export of services', exported = { ...offer('OFFER-7', 'AUD', '50.00', null, '50.00'), tax_note: reason }
+    const abroad = (await propose(exported)).result.structuredContent
+    assert.ok((await h.page(`/app/proposals/${abroad.proposal}`, owner)).includes(reason))
+    await api('proposal.decide', { proposal: abroad.proposal, decision: 'approved' })
+    assert.ok((await h.page(`/app/invoices/${(await propose(exported)).result.structuredContent.invoice.id}`, owner)).includes(reason))
+    const { billed: back } = await read('bills.read', { reference: [local.reference, exported.reference] })
+    assert.deepEqual(back.map(row => [row.reference, row.status, row.total_cents, row.tax_cents, row.balance_cents]), [[local.reference, 'issued', 22000, 2000, 22000], [exported.reference, 'issued', 5000, 0, 5000]])
     console.log('NEC-14 first bill in Brisbane: prepared at the agent door in USD, approved by a person, and true reports a minute later passed')
   } finally { await h.close() }
 }

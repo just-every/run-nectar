@@ -173,6 +173,7 @@ disclosing customer information.
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
+| [`nectar.bills.read`](#bill-a-signed-offer) | `read.bills` | Invoices, payments | `since`, a day or the last `next_since`, or up to 40 of `reference` | Each bill made from a signed offer as it stands now, with its tax, balance, payments, refunds and credits. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Requests, destinations and states, in the invoice's currency. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire, check or card payment a person recorded. A refund made in the processor is listed once a person prepares or issues its credit. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local pretax opening position, in the company's one `currency`, plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. When `refundsNotCreditedCents` is present, that much cash was refunded and no credit has taken it out of this revenue yet, so the month is not final. |
@@ -228,10 +229,17 @@ The company's agent policy can also hold or block the call.
 | `total` | Required. Lines plus tax, as signed. |
 | `due_date` | Required. Today or later. |
 | `service_date` | Today or earlier. The default is today. |
+| `tax_note` | Words about tax the customer signed, such as why none is charged. Printed on the bill as given. |
 
 1. **Send the offer's own figures.** Nectar works out the tax itself. If its
-   total differs from the signed one, it refuses the bill and shows both.
-   Whether a line is taxable is the company's decision, so ask.
+   rate or total differs from the signed one, it refuses the bill and shows
+   both. Whether a line is taxable is the company's decision, so ask.
+   `taxPolicy` in `nectar.setup.status` is the policy the owner saved. Compare
+   it with the offer before you bill. If the customer signed GST or VAT and the
+   policy says no tax or another rate, tell the owner: only the owner changes it,
+   under **Tax policy** at **Business and tax**. Then send the same bill again.
+   Issued bills stay as they are. A bill that waits for approval is rejected
+   and prepared again. Never take the tax out of a bill to get it through.
 2. **Give a person the link** in `approve_at`. The page names the currency.
    When it is not the company's own, `currency_note` and the page say so.
    Nectar converts nothing, and a customer keeps one currency.
@@ -248,7 +256,11 @@ The company's agent policy can also hold or block the call.
    `invoice` gives the number, due date and balance. `invoice.paymentNote`
    says when an unpaid bill went out without payment details. Nothing is made
    twice.
-4. **After a refusal**, follow `next`. For `customer_may_exist` send
+4. **Bring bills and money back** to the tool that holds the offer with
+   `nectar.bills.read`, under the grant `read.bills`. Hand its `billed` on
+   unchanged. Send `next_since` as `since` next time, and read again while
+   `more` is true. In Platter, `platter.billing.sync` takes these records.
+5. **After a refusal**, follow `next`. For `customer_may_exist` send
    `customer.id`, or `customer.create: true` when the buyer is new. After a
    rejection send `replaces` with the rejected proposal's ID.
 

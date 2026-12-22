@@ -2,14 +2,14 @@
 // which total, under a reference that lasts. Any tool that keeps signed offers
 // or orders can send it. Nectar still rates it itself and compares the two.
 import type { Bindings } from '../auth.server'
-import type { Business } from './business'
+import { savedTaxPolicy, type Business } from './business'
 import { all, fingerprint, insist, newId, one, parseJson, type Row } from './core'
 import { newCustomer } from './customers'
 import { requireDate } from './dates'
-import { cents } from './decimal'
+import { cents, micros } from './decimal'
 import { Input } from './input'
 
-const BILL = ['reference', 'source', 'customer', 'currency', 'lines', 'tax', 'total', 'service_date', 'due_date', 'replaces', 'tax_on_top']
+const BILL = ['reference', 'source', 'customer', 'currency', 'lines', 'tax', 'total', 'service_date', 'due_date', 'replaces', 'tax_on_top', 'tax_note']
 const SOURCE = ['agreement', 'revision', 'stage', 'title', 'signed_on', 'changes', 'also_billed']
 const CUSTOMER = ['external_id', 'name', 'billing_email', 'address', 'language', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'tax_destination_state']
 
@@ -47,9 +47,11 @@ export async function signedBill(stated: unknown) {
   insist(input.has('due_date'), 'missing_due_date')
   const currency = input.text('currency', { max: 3 }), replaces = input.text('replaces', { max: 100, optional: true }) || null, onTop = input.has('tax_on_top') && input.flag('tax_on_top')
   insist(!onTop || !tax, 'unexpected_input')
+  // Printed words, not an agreed amount, so a bill sent earlier without them is still the same bill.
+  const taxNote = input.text('tax_note', { max: 400, optional: true })
   const request = { reference, customer: null, new_customer: null, lines: lines as Row[], due_date: requireDate(input.text('due_date', { max: 10 }), 'due_date'),
     service_date: input.has('service_date') ? requireDate(input.text('service_date', { max: 10 }), 'service_date') : null, currency, revises: replaces,
-    signed: { source, customer, subtotalCents, tax, totalCents, ...(onTop ? { taxOnTop: true } : {}) } }
+    signed: { source, customer, subtotalCents, tax, totalCents, ...(taxNote ? { taxNote } : {}), ...(onTop ? { taxOnTop: true } : {}) } }
   const key = await fingerprint({ reference, currency, lines, tax, totalCents, agreement: source.agreement, revision: source.revision, customer: customer.external_id, ...(onTop ? { onTop } : {}), ...(replaces ? { replaces } : {}) })
   return { request, key, alsoBilled: also as string[], party: { id: party.text('id', { max: 100, optional: true }) || null, create: party.has('create') && party.flag('create'), facts } }
 }
@@ -93,13 +95,27 @@ export async function relatedBills(env: Bindings, { request, alsoBilled }: Signe
   return { otherRevision: other, original: rows.filter(row => row.agreement === source.changes) }
 }
 
-/** Nectar's own total beside the signed one. They are equal, or this bill is not made. */
-export function comparedTotal(signed: SignedBill['request']['signed'], rating: { subtotalCents: number; taxCents: number; totalCents: number; tax: Row }) {
-  const own = { rate: rating.tax.rate ?? null, rule: rating.tax.rule ?? null, tax_cents: rating.taxCents, total_cents: rating.totalCents }
-  if (!signed.taxOnTop) insist(rating.totalCents === signed.totalCents, 'signed_total_differs', 409, {
-    signed: { rate: signed.tax?.rate ?? null, tax_cents: signed.tax?.amountCents ?? null, total_cents: signed.totalCents }, nectar: own })
+/** Why the signed tax and Nectar's own do not fit. A rate nobody signed never fits, even where a small amount rounds the same. */
+function taxMisfit(signed: SignedBill['request']['signed'], rating: { taxCents: number; totalCents: number; tax: Row }) {
+  const { tax } = rating, stated = signed.tax && micros(signed.tax.rate) > 0n && (signed.tax.amountCents > 0 || tax.taxableBaseCents > 0) ? signed.tax : null
+  if (signed.taxOnTop) return tax.mode === 'no_tax' ? 'policy_has_no_tax_to_add' : null
+  if (stated) {
+    if (tax.mode === 'no_tax') return 'policy_charges_no_tax'
+    if (tax.exempt) return 'customer_is_exempt'
+    if (tax.reverseCharge) return 'reverse_charge_applies'
+    if (tax.rate && micros(tax.rate) !== micros(stated.rate)) return 'policy_has_another_rate'
+  }
+  return rating.totalCents === signed.totalCents ? null : !stated && rating.taxCents ? 'offer_states_no_tax' : 'tax_amount_differs'
+}
+
+/** Nectar's own total beside the signed one. They are equal at the signed rate, or this bill is not made. */
+export function comparedTotal(signed: SignedBill['request']['signed'], rating: { subtotalCents: number; taxCents: number; totalCents: number; tax: Row }, business: Business) {
+  const own = { rate: rating.tax.rate ?? null, rule: rating.tax.rule ?? null, tax_cents: rating.taxCents, total_cents: rating.totalCents }, why = taxMisfit(signed, rating)
+  insist(!why, 'signed_total_differs', 409, { why,
+    signed: { ...(signed.tax?.label ? { label: signed.tax.label } : {}), rate: signed.tax?.rate ?? null, tax_cents: signed.tax?.amountCents ?? null, total_cents: signed.totalCents }, nectar: own, saved_policy: savedTaxPolicy(business) })
   const ownTax = rating.tax.ownTaxCents as number | undefined
-  return signed.taxOnTop ? { equal: false, note: 'The buyer signed an amount that states no tax. This company’s tax is added on top, so the buyer is asked for more than the signed figure.' }
+  return signed.taxOnTop && !rating.taxCents ? { equal: true, note: 'The buyer signed an amount that states no tax. This company adds none to this bill, so the total is exactly what the buyer signed.' }
+    : signed.taxOnTop ? { equal: false, note: 'The buyer signed an amount that states no tax. This company’s tax is added on top, so the buyer is asked for more than the signed figure.' }
     : ownTax === undefined ? { equal: true, note: 'The total is exactly what the buyer signed.' }
       : { equal: true, ownTaxCents: ownTax, note: 'The total is exactly what the buyer signed. Rounding this bill alone would give another tax amount, so the signed tax is used.' }
 }

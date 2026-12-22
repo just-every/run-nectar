@@ -29,7 +29,7 @@ export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
         ...(made.status === 'rejected' ? { next: 'A person rejected this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.' } : {}) })
     } catch (error) {
       if (!(error instanceof NectarError) || error.status >= 500) throw error
-      const next = refusalNext(error.code, actor, 'bills.propose')
+      const next = refusalNext(error.code, actor, 'bills.propose', error.detail)
       results.push({ reference, refused: error.code, ...(error.detail === undefined ? {} : { detail: error.detail }), ...(next ? { next } : {}) })
     }
   }

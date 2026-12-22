@@ -23,6 +23,7 @@ const families = {
   'read.bank_matches': ['customers', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],
   'prepare.bills': ['customers', 'invoices'],
+  'read.bills': ['invoices', 'payments'],
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
 

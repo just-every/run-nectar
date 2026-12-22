@@ -98,6 +98,14 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
   return await business(env)
 }
 
+/** The tax policy the owner saved, in plain words another tool's offer can be compared with. */
+export function savedTaxPolicy(b: Business) {
+  if (b.tax_mode === 'undeclared') return null
+  const charges = b.tax_mode === 'flat_rate'
+  return { charges_tax: charges, name: charges ? b.tax_label || (b.tax_jurisdiction === 'AU' ? 'GST' : 'Sales tax') : null, rate: charges ? b.tax_rate : null,
+    country: b.tax_country || (b.tax_jurisdiction === 'AU' ? 'AU' : 'US'), state: US_STATES.includes(b.tax_jurisdiction) ? b.tax_jurisdiction : null }
+}
+
 /** Prepares a tax policy change. Applying it clears the review before finalising. A policy is one owner-declared rate on
  * tax-exclusive lines (US sales tax for one state, or VAT or GST for a country), or no tax; Nectar determines nothing. */
 export async function declareTax(env: Bindings, actor: Actor, input: Input) {

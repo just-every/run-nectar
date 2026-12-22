@@ -101,8 +101,8 @@ async function readInvoice(env: Bindings, business: Business, payload: Row): Pro
       insist(typeof input.json('taxable') === 'boolean', 'invalid_taxable')
     }
     const terms = await chargeTerms(env, input, currency)
-    const signedTax = bill?.request.signed.tax
-    charges.push({ ...terms, id: ids[index], evidence: { ...terms.evidence, callerReference: request.reference, ...(signedTax ? { signedTax: { rate: signedTax.rate, amountCents: signedTax.amountCents, lines: request.lines.length } } : {}) } })
+    const signedTax = bill?.request.signed.tax, taxNote = bill?.request.signed.taxNote
+    charges.push({ ...terms, id: ids[index], evidence: { ...terms.evidence, callerReference: request.reference, ...(signedTax ? { signedTax: { rate: signedTax.rate, amountCents: signedTax.amountCents, lines: request.lines.length } } : {}), ...(taxNote ? { taxNote } : {}) } })
   }
   return { one_off_invoice: true, reference: request.reference, request: key, ...(request.revises ? { revises: request.revises } : {}), invoice: newId(), customer: customer.id,
     ...(created ? { new_customer: customer } : {}), ...(bill ? { signed: bill.request.signed, related } : {}), currency, service_date: request.service_date ?? today(business.timezone, clockInstant(env)), due_date: request.due_date, charges }
@@ -157,7 +157,7 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
   insist(!rating.exceptions.length, 'invoice_blocked', 409, rating.exceptions)
   const settings = await invoiceDeliverySettings(env), email = settings.sender === 'nectar' ? customer.billing_email : null
   const signed = invoice.signed as SignedBill['request']['signed'] | undefined, party = signed?.customer
-  const agreed = signed && { ...signed.source, totalCents: signed.totalCents, tax: signed.tax, ...comparedTotal(signed, rating), ...invoice.related,
+  const agreed = signed && { ...signed.source, totalCents: signed.totalCents, tax: signed.tax, ...comparedTotal(signed, rating, business), ...invoice.related,
     ...(party!.name !== customer.name || party!.billing_email !== customer.billing_email ? { customer: party } : {}) }
   // A waiting new customer that another signed bill has created since is the same customer, unchanged.
   const basis = (fingerprint: string) => ({ invoice: fingerprint, customer: signed && invoice.new_customer ? null : customer.revision ?? null, emailTo: email })

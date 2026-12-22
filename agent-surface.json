@@ -180,6 +180,17 @@
       ]
     },
     {
+      "name": "nectar.bills.read",
+      "scope": "read.bills",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-14"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -580,6 +591,22 @@
         {
           "class": "standard",
           "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "bills-read",
+      "tool": "nectar.bills.read",
+      "args": {
+        "since": 0
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "bills",
             "measure": 1
           }
         }
