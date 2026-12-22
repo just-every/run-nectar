@@ -120,8 +120,10 @@ async function regionalSetup(h, owner, page, capture, submit) {
   await capture('au-pending-gst', '/app/settings')
   const confirmation = form('policy.decide').filter({ has: page.locator('input[value="approved"]') })
   await confirmation.locator('[name=confirm_single]').check()
-  await submit(confirmation)
   assert.equal((await api('business')).taxReady, false)
+  await submit(confirmation)
+  assert.equal((await api('business')).taxReady, true, 'the one person who decides reviews and confirms once')
+  await capture('au-reviewed-gst', '/app/settings')
 
   const product = (await api('product.create', { code: 'ashgrove-services', name: 'Synthetic services' })).id
   const price = (await api('price.create', { product, kind: 'flat', unit_amount: '125' })).id
@@ -149,13 +151,6 @@ async function regionalSetup(h, owner, page, capture, submit) {
   const invoicePath = new URL(page.url()).pathname
   const invoiceId = invoicePath.split('/').at(-1)
   await submit(form('invoice.approve'))
-  const beforeReview = await api('invoice.finalise', { invoice: invoiceId, issue_date: serviceDate }, 409)
-  assert.equal(beforeReview.error, 'tax_not_reviewed')
-  await go('/app/settings')
-  await submit(form('tax.review'))
-  assert.equal((await api('business')).taxReady, true)
-  await capture('au-reviewed-gst', '/app/settings')
-  await go(invoicePath)
   await control('invoice.finalise', 'issue_date').fill(serviceDate)
   await submit(form('invoice.finalise'))
   const invoice = await api(invoicePath.slice('/app/'.length))

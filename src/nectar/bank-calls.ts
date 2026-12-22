@@ -1,5 +1,5 @@
-/** The door tools whose saved calls can hold bank words about anyone on a statement. */
-export const BANK_TOOLS = ['nectar.statement.match', 'nectar.statement.record', 'nectar.payment.move']
+/** The door tools whose saved calls can hold words about people: bank lines about anyone, and the buyer of a prepared bill. */
+export const BANK_TOOLS = ['nectar.statement.match', 'nectar.statement.record', 'nectar.payment.move', 'nectar.bills.propose']
 const names = BANK_TOOLS.map(name => `'${name}'`).join(',')
 
 /** One customer's erasure clears every saved bank call, approval and review, since

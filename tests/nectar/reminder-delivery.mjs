@@ -65,7 +65,9 @@ export async function reminderDeliveryFlow(h, owner) {
     assert.equal(errorCode(answer), null)
     const result = answer.result.structuredContent
     assert.deepEqual(schemaErrors(tools[0].outputSchema, result), [])
-    assert.deepEqual(result, status ? { available: true, status, followUp } : { available: false })
+    const { next, ...rest } = result
+    assert.deepEqual(rest, status ? { available: true, status, followUp } : { available: false, reason: 'not_found' })
+    assert.equal(!!next, !status, 'an answer without a figure says what to do')
   }
   await check(args, 'accepted')
   await check({ ...args, invoice: lost.id }, 'uncertain')

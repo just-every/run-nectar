@@ -7,10 +7,10 @@ import { cadenceSourceSequence } from '../cadence-policy'
 import { clockInstant } from '../clock'
 import { MAX_OBSERVATION_AGE } from '../collection-diagnosis'
 import { all, fingerprint, insist, NectarError, one } from '../core'
-import { workspaceCurrency } from '../currency'
 import { daysBetween, today } from '../dates'
 import { collectionPlanFacts } from '../proposals'
 import { requireBillingRead } from './billing-access'
+import { noFigure } from './no-figure'
 
 const scope = 'read.reminder_due'
 type DuePage = { limit?: number; cursor?: string }
@@ -95,7 +95,7 @@ type PageIndex = Awaited<ReturnType<typeof pageIndex>>
 
 async function disclose(env: Bindings, index: PageIndex) {
   const { asOf, positions, more, cursorFor } = index
-  if (!asOf) return { available: false }
+  if (!asOf) return noFigure('business_not_configured')
   // Never fill a vacated position from a new query. The lookahead is only
   // for cursor continuity and never enters the charged or disclosed set.
   const rows = await all<Invoice>(env, `SELECT c.id AS customer,i.id AS invoice,i.due_date AS dueDate,i.currency,
@@ -112,9 +112,10 @@ async function disclose(env: Bindings, index: PageIndex) {
       ...await action(env, row) }
   }))
   const nextCursor = more ? await cursorFor(rows[rows.length - 1].invoice) : null
-  // One heading currency only when the whole page shares it; balances in several currencies are never added.
+  // One heading currency only when the whole page shares it; balances in several currencies are never added. A page
+  // without rows names none: the company's own could be read as the currency of a bill that is open but not overdue.
   const currencies = new Set(rows.map(row => row.currency))
-  const currency = currencies.size > 1 ? null : rows[0]?.currency ?? await workspaceCurrency(env)
+  const currency = currencies.size === 1 ? rows[0].currency : null
   return { available: true, asOf, currency, coverage: reasons.length ? 'partial' : 'complete', reasons, nextCursor, invoices }
 }
 

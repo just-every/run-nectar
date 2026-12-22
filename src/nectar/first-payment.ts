@@ -2,6 +2,7 @@
 // next step for whoever can take it. Every fact is read from Nectar's own
 // records; nothing here calls the processor or shows a key.
 import type { Bindings } from '../auth.server'
+import { BALANCE_SQL } from './balance-sql'
 import { all, one, type Row } from './core'
 import { currentLinkMode, LIVE_LINKS_PATH, liveLinksState, providerKey } from './live-payment-links'
 import { linkStatus } from './offer-proposals'
@@ -11,6 +12,8 @@ import { BILL_EXISTING_HOW, INVOICE_PAGE_HOW } from './saved-card'
 export interface NextStep { step: string; who: 'owner' | 'approver' | 'agent' | 'buyer'; where: string; how: string }
 
 export const OFFER_HOW = 'POST /api/nectar/proposal.create with the prepare credential. A monthly plan: {"kind":"amendment","title":"Pro plan","payload":{"payment_link":true,"name":"Pro signup","new_product":{"code":"pro","name":"Pro","kind":"flat","unit_amount":"49.00","taxable":false},"months":1,"auto_renew":true,"notice_days":7,"uplift_percent":"0"}}. A single payment: payload {"payment_link":true,"name":"Workshop","kind":"one_time","amount":"50.00","description":"Workshop seat","taxable":false}. These values are examples; ask the company for any it has not decided. A payment link always creates a new customer. ' + BILL_EXISTING_HOW
+const CONFIRM_TAX_HOW = 'Under Policy changes the owner then ticks that they have reviewed it and presses “Confirm single-approver change”. If another owner or finance member exists, that person presses “Approve policy change” instead, and the owner then presses “I have reviewed this tax policy”.'
+const SIGNED_HOW = 'To bill what a customer has already signed, call nectar.bills.propose under the grant prepare.bills, once for each amount that is due now. A person approves it at /app/proposals, and that issues the invoice. No Stripe key, payment link or separate credential is needed. Without that grant, a prepare credential from /app/access does the same with POST /api/nectar/bills.propose. Prepare a later instalment when its day comes: approval issues a bill the same day.'
 const STRIPE_HOW = 'Set the installation secret STRIPE_BILLING_SECRET to a secret key from the company’s own Stripe account, through the private setup answers or rer deploy --set-secret STRIPE_BILLING_SECRET. Never send the key to an agent. A test-mode key (sk_test_) rehearses with test cards and takes no real money. A live key (sk_live_) takes real money through payment links only after the owner turns live links on at /app/payment-links/live. Offers and links keep the mode they were prepared in.'
 
 export async function firstPayment(env: Bindings) {
@@ -23,6 +26,10 @@ export async function firstPayment(env: Bindings) {
     EXISTS(SELECT 1 FROM nc_business WHERE singleton=1) AS identity,
     EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND tax_mode<>'undeclared') AS declared,
     EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND tax_mode<>'undeclared' AND tax_reviewed_at IS NOT NULL) AS tax,
+    EXISTS(SELECT 1 FROM nc_policy_changes WHERE kind='tax' AND status='pending') AS taxWaiting,
+    (SELECT id FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.one_off_invoice')=1 ORDER BY created_at,id LIMIT 1) AS bill,
+    EXISTS(SELECT 1 FROM nc_proposals WHERE status<>'rejected' AND json_extract(payload_json,'$.one_off_invoice')=1) AS billing,
+    EXISTS(SELECT 1 FROM nc_invoices i WHERE i.status='issued' AND ${BALANCE_SQL}>0 AND NOT ${testCustomer('i.customer_id')}) AS owed,
     EXISTS(SELECT 1 FROM nc_agent_keys WHERE revoked_at IS NULL AND instr(' '||scopes||' ',' prepare ')>0) AS prepare,
     (SELECT id FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.payment_link')=1 AND COALESCE(json_extract(impact_json,'$.offer.terms.livemode'),0)=?1 ORDER BY created_at DESC,id LIMIT 1) AS offer,
     EXISTS(SELECT 1 FROM nc_payment_links WHERE approval_status='pending' AND ${sameMode('terms_json')}) AS second,
@@ -37,9 +44,15 @@ export async function firstPayment(env: Bindings) {
   const step = (needed: unknown, value: NextStep) => { if (needed) next.push(value) }
   step(!facts.owner, { step: 'confirm_owner', who: 'owner', where: '/setup', how: 'Sign in as the owner and finish setup.' })
   step(!facts.identity, { step: 'billing_identity', who: 'owner', where: '/app/settings', how: 'Enter the legal name, address, billing email, timezone, invoice prefix and payment terms.' })
-  step(facts.identity && !facts.declared || !facts.identity, { step: 'declare_tax', who: 'owner', where: '/app/settings', how: 'Declare the tax policy and its basis. The company decides its tax treatment.' })
-  step(!facts.tax, { step: 'review_tax', who: 'owner', where: '/app/settings', how: 'Review the declared tax policy. Offers and invoices need a reviewed policy.' })
+  step(!facts.declared && !facts.taxWaiting, { step: 'declare_tax', who: 'owner', where: '/app/settings', how: `Under Tax policy enter the treatment, the rate and who advised it, and press “Prepare tax policy”. The company decides its tax treatment; an agent never does. ${CONFIRM_TAX_HOW}` })
+  step(!facts.tax && facts.taxWaiting, { step: 'confirm_tax', who: 'owner', where: '/app/settings#policy-changes', how: `A prepared tax policy waits. ${CONFIRM_TAX_HOW}` })
+  step(facts.declared && !facts.tax && !facts.taxWaiting, { step: 'review_tax', who: 'owner', where: '/app/settings', how: 'Read the declared tax policy and press “I have reviewed this tax policy”. Offers and invoices need a reviewed policy.' })
   if (!facts.paid) {
+    step(facts.bill, { step: 'approve_bill', who: 'approver', where: `/app/proposals/${facts.bill}`, how: 'Read the prepared bill and approve or reject it. Approval issues the invoice that day.' })
+    // A company that bills signed offers can be paid by bank transfer, so nothing here waits for Stripe or a link.
+    step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. For a card payment the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
+  }
+  if (!facts.paid && !facts.bill && !(facts.billing && facts.owed)) {
     step(provider === 'missing', { step: 'connect_stripe', who: 'owner', where: 'installation secrets', how: STRIPE_HOW })
     step(live && !on, { step: 'turn_on_live_links', who: 'owner', where: LIVE_LINKS_PATH, how: 'This installation holds a live Stripe key and live payment links are off, so no link opens. The owner confirms a second factor at /app/security, reads there which Stripe account receives the money, and turns live links on. An agent cannot. An offer prepared on this key is approved after that; an offer or link from test mode stays in test mode and is prepared again. A buyer who already used a test link needs another email address.' })
     if (!link) {
@@ -53,5 +66,6 @@ export async function firstPayment(env: Bindings) {
     step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: 'Prepare, approve and finalize the bill run for the first billed period, then collect it. A saved card can be charged only if the customer allowed that: nectar.customer.card or customers/ID/saved-card says so. If not, an agent prepares a page that pays this invoice, or a person records a payment received elsewhere. ' + INVOICE_PAGE_HOW })
   }
   return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax,
-    paymentProviderKey: provider, livePaymentLinks: await liveLinksState(env), offerAwaitingApproval: !!facts.offer || !!facts.second, paymentLinkUrl: link, firstPaymentRecorded: !!facts.paid, next }
+    paymentProviderKey: provider, livePaymentLinks: await liveLinksState(env), offerAwaitingApproval: !!facts.offer || !!facts.second, paymentLinkUrl: link, firstPaymentRecorded: !!facts.paid, next,
+    billSignedOffer: { step: 'bill_signed_offer', who: 'agent', where: 'nectar.bills.propose', how: `${facts.tax ? '' : 'First the owner takes the steps in next up to the tax policy. '}${SIGNED_HOW}` } satisfies NextStep }
 }

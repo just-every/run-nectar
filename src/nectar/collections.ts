@@ -1,6 +1,6 @@
 import { collectionPlan } from './proposals'
 import { collectionProposerGuards } from './collection-diagnosis'
-import { billingCurrency, requireReportingCurrency } from './currency'
+import { billingCurrency, currenciesOf } from './currency'
 // Flow 12: ageing of open balances, reminder drafts and follow-up tasks.
 // A reminder records the balances it states; it is approved by a person only
 // while those balances still hold, and approval exports it for the operator
@@ -21,20 +21,24 @@ import { clockInstant } from './clock'
 export const BUCKETS = ['current', '1-30', '31-60', '61-90', '90+'] as const
 const bucket = (overdue: number) => overdue <= 0 ? 'current' : overdue <= 30 ? '1-30' : overdue <= 60 ? '31-60' : overdue <= 90 ? '61-90' : '90+'
 
+/** Who owes what. A customer has one currency for life; balances in different currencies are totalled side by side in
+ * `byCurrency` and never added, so `currency` and `totals` are null when more than one is owed. */
 export async function ageing(env: Bindings, actor: Actor) {
   requireRead(actor, 'invoices')
   const business = await requireBusiness(env)
-  await requireReportingCurrency(env, business.currency)
   const day = today(business.timezone, clockInstant(env))
   const rows = (await openInvoices(env)).map((row): Row => ({ ...row, daysOverdue: Math.max(0, daysBetween(row.due_date, day)), bucket: bucket(daysBetween(row.due_date, day)) }))
   const customers = new Map<string, Row>()
   for (const row of rows) {
-    const entry = customers.get(row.customer_id) ?? { customer: row.customer_id, name: row.customer_name, ...Object.fromEntries(BUCKETS.map(b => [b, 0])), total: 0, oldest: 0 }
+    const entry = customers.get(row.customer_id) ?? { customer: row.customer_id, name: row.customer_name, currency: row.currency as string, ...Object.fromEntries(BUCKETS.map(b => [b, 0])), total: 0, oldest: 0 }
     entry[row.bucket] += row.balance_cents; entry.total += row.balance_cents; entry.oldest = Math.max(entry.oldest, row.daysOverdue)
     customers.set(row.customer_id, entry)
   }
-  const totals = Object.fromEntries([...BUCKETS, 'total'].map(key => [key, [...customers.values()].reduce((sum, entry) => sum + entry[key], 0)]))
-  return { asOf: day, currency: business.currency, invoices: rows, customers: [...customers.values()].sort((a, b) => b.oldest - a.oldest), totals }
+  const owing = [...customers.values()].sort((a, b) => b.oldest - a.oldest)
+  const byCurrency = currenciesOf(owing, business.currency).map(currency => ({ currency, totals: Object.fromEntries([...BUCKETS, 'total'].map(key =>
+    [key, owing.filter(entry => entry.currency === currency).reduce((sum, entry) => sum + entry[key], 0)])) as Record<typeof BUCKETS[number] | 'total', number> }))
+  const single = byCurrency.length === 1 ? byCurrency[0] : null
+  return { asOf: day, currency: single?.currency ?? null, invoices: rows, customers: owing, totals: single?.totals ?? null, byCurrency }
 }
 
 /** The facts a reminder states: overdue invoices and their balances now, plus recent payment evidence. */

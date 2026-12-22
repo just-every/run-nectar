@@ -982,7 +982,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "policy.decide": {
     "confirm_single": "flag",
     "decision": "text",
-    "request": "text"
+    "request": "text",
+    "tax_reviewed": "flag"
   },
   "portal.change.policy": {
     "minimum_seats": "integer",

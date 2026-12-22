@@ -94,8 +94,8 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
   const cents=(value:number|null|undefined)=>value===null||value===undefined?'—':money(value,c.currency??'USD')
   const invoices = canRead(actor, 'invoices'), payments = invoices && canRead(actor, 'payments')
   if(c.erased_at) return page('Erased customer',actor,h`<h1>Erased customer</h1><section class="card"><p>Personal information has been erased.</p>${invoices?h`<p>Required financial records remain until their retention date.</p><p><a href="/app/erasures">Erasure requests and receipts</a></p><h2>Invoices</h2>${table(['Invoice','Issued','Due','Total','Owed'],c.ledger.invoices.map((i:any)=>[h`<a href="/app/invoices/${i.id}">${i.number}</a>`,formatDate(i.issue_date),formatDate(i.due_date),cents(i.total_cents),cents(i.balance_cents)]))}${c.retainedImportedInvoices?.length?h`<h2>Retained moved invoices</h2>${table(['Invoice','Issued','Due','Total','Remaining at capture'],c.retainedImportedInvoices.map((i:any)=>[i.number,formatDate(i.issue_date),formatDate(i.due_date),cents(i.total_cents),cents(i.remaining_cents)]))}`:''}${payments?h`<h2>Payments</h2>${table(['Reference','Received','Amount','Unallocated'],c.ledger.payments.map((p:any)=>[p.reference,formatDate(p.received_on),cents(p.amount_cents),cents(p.unallocated_cents)]))}`:''}`:''}</section>`,{url,current:'/app/customers'})
-  const categoryLabel = (await business(env))?.customer_category_label
-  const today = new Date().toISOString().slice(0, 10)
+  const { customer_category_label: categoryLabel, timezone } = await requireBusiness(env)
+  const today = localDate(clockInstant(env), timezone)
   const named = await all(env, "SELECT p.id,p.currency, pr.name, p.version, p.kind, p.unit_amount, p.pricing_model, p.nickname,b.interval_unit,b.interval_count,b.billing_timing, m.unit_label FROM nc_prices p JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id LEFT JOIN nc_meters m ON m.id = p.meter_id WHERE p.status = 'active' ORDER BY pr.name, p.version DESC")
   const label = (p: Record<string, any>) => `${p.name}${p.nickname ? ` — ${p.nickname}` : ''} v${p.version}: ${priceRate(p)} · ${intervalLabel(p)}`
   const newSubscription = can(actor, 'records') && named.length ? h`<section class="card" aria-labelledby="new-sub"><h2 id="new-sub">Start a subscription</h2>${form('subscription.create', '/app/subscriptions/{id}', h`${hidden('customer', c.id)}
@@ -125,7 +125,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
       <form method="get" class="row-form">${field('Preview month', 'preview_period', { type: 'month', value: url.searchParams.get('preview_period') ?? '', required: false, hint: 'Leave empty to use each subscription’s current billing period.' })}<button class="secondary" type="submit">Show previews</button></form>
       ${table(['Subscription', 'Period', 'State', 'Subtotal$', 'Tax$', 'Total$', 'Review'], c.upcoming.map((row: any) => [h`<a href="${row.sourcePath}">${row.externalId || `Subscription from ${formatDate(row.startDate)}`}</a>`, formatPeriod(row.period.start, row.period.end), tag(row.state === 'unavailable' ? 'Unavailable' : row.state === 'issued' ? 'Issued' : row.state === 'shadow' ? 'Shadow' : 'Preview'), row.subtotalCents === null ? '—' : cents(row.subtotalCents), row.taxCents === null ? '—' : cents(row.taxCents), row.totalCents === null ? '—' : cents(row.totalCents), row.reason === 'previous_biller_period' ? 'Previous biller owns this period.' : row.reason === 'subscription_not_in_period' ? 'Outside service dates.' : row.exceptions.map((e: any) => e.message).join(' · ') || 'No calculation exceptions.']), { empty: 'No subscriptions to preview.' })}
     </section>` : ''}
-    ${await customerPaymentMethodsSection(env,actor,c)}${await achPaymentEvidenceSection(env,actor,c)}${customerBillingRecordSection(c,actor)}${customerChildRecordsSection(c,actor)}${newSubscription}
+    ${await customerPaymentMethodsSection(env,actor,c)}${await achPaymentEvidenceSection(env,actor,c)}${customerBillingRecordSection(c,actor)}${customerChildRecordsSection(c,actor,today)}${newSubscription}
     ${c.billingRecord.invoiceDisputes?.length ? h`<section class="card"><h2>Customer invoice disputes</h2>
       ${table(['Invoice','Line','Amount','Status'],c.billingRecord.invoiceDisputes.map((dispute: Row) => [
         h`<a href="${disputeHref(dispute.invoice_id,dispute.id)}">${dispute.invoice_number}</a>`,
@@ -157,9 +157,8 @@ const previewTable = (lines: any[], currency: string): Html => table(['Charge', 
 
 export async function subscriptionPage(env: Bindings, actor: Actor, id: string, url: URL) {
   const s = await subscriptionDetail(env, actor, id,true), unit = s.currency === 'USD' ? '$' : `${s.currency} `
-  const today = new Date().toISOString().slice(0, 10)
+  const { timezone } = await requireBusiness(env), today = localDate(clockInstant(env), timezone)
   const approver = actor.kind === 'member' && can(actor, 'approve'), records = can(actor, 'records')
-  const trialDay = localDate(clockInstant(env), (await requireBusiness(env)).timezone)
   const open = s.items.filter((i: any) => !i.effective_to)
   const prices = records || can(actor,'draft')&&canRead(actor,'catalog') ? await all(env, "SELECT p.id,p.currency, pr.name, p.version, p.kind, p.unit_amount, p.pricing_model, p.nickname,b.interval_unit,b.interval_count,b.billing_timing FROM nc_prices p JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id WHERE p.status = 'active' AND p.kind <> 'unit' ORDER BY pr.name, p.version DESC") : []
   return page('Subscription', actor, h`<p class="crumbs"><a href="/app/customers/${s.customer_id}">${s.customer_name}</a></p><h1>Subscription ${s.external_id ? h`<span>${s.external_id}</span>` : ''}</h1><p>${metadataLink('subscription',s.id)}${canRead(actor,'invoices')?h` · <a href="/app/prepaid/${s.id}">Prepaid credits</a>`:''}</p>
@@ -169,12 +168,12 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
       ${s.billing_mode === 'shadow' ? h`<p class="hint">${s.created_by === 'import:chargebee' ? 'Moved in from Chargebee. Nectar rates it for comparison while Chargebee handles billing.' : 'Moved in from Stripe. Nectar rates it in shadow for comparison and issues nothing until the owner adopts it under Move in.'}</p>` : ''}
       ${details({ 'Internal id': s.id, Revision: s.revision, 'Provider reference': s.provider_ref ?? '—', 'Provider schedule': s.provider_schedule_ref ?? '—', 'Provider collection': s.provider_collection ?? '—' })}</section>
     <section class="card" aria-labelledby="state-history"><h2 id="state-history">State history</h2>${table(['Previous','State','Observed','Cause'],s.stateHistory.map((event:any)=>[event.previous_state?.replaceAll('_',' ')??'Initial',event.state.replaceAll('_',' '),new Date(event.observed_at).toISOString(),details(event.cause,'Source facts')]),{empty:'No scheduled state observations yet.'})}</section>
-    ${await trialSection(env, s, actor, trialDay)}
+    ${await trialSection(env, s, actor, today)}
     ${await trialCollectionSection(env,actor,s)}
     <section class="card" aria-labelledby="items"><h2 id="items">Plan</h2>${table(['Price', 'Quantity$', 'From', 'Until'], s.items.map((i: any) => [`${i.product_name}${i.nickname ? ` — ${i.nickname}` : ''} v${i.version} (${priceRate(i)} · ${intervalLabel(i)})`, i.quantity, formatDate(i.effective_from), formatDate(i.effective_to)]))}</section>
     ${await upcomingSection(env,actor,s,url)}
     ${addonSection(s, prices, actor)}
-    ${lifecycleSection(s, actor)}
+    ${lifecycleSection(s, actor, timezone)}
     ${renewalSection(s,actor)}
     ${contractSection(s,actor,await all(env,"SELECT p.*,pr.name AS product_name FROM nc_prices p JOIN nc_products pr ON pr.id=p.product_id WHERE p.status='active' ORDER BY pr.name,p.version"))}
     <section class="card" aria-labelledby="exceptions"><h2 id="exceptions">Contract exceptions</h2>

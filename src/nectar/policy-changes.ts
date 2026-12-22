@@ -2,7 +2,7 @@
 // revision guards and an explicit, audited single-owner confirmation path.
 import type { Bindings } from '../auth.server'
 import { actorLabel, can, requireCapability, requireMember, requireOwner, type Actor } from './actor'
-import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
+import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Audit, type Row } from './core'
 import type { Input } from './input'
 import { requireFreshFactor } from './mfa'
 
@@ -67,6 +67,10 @@ export async function decidePolicyChange(env: Bindings, actor: Actor, input: Inp
   }
   const mode = single ? 'single-approver' : 'two-person'
   const kind = row.kind as Kind, payload = parseJson<Row>(row.payload_json, {})
+  // One person holding every role reads the declaration once: their confirmation can carry the owner's review.
+  const reviewed = input.flag('tax_reviewed')
+  insist(!reviewed || single && kind === 'tax', 'unexpected_input')
+  const review: Audit[] = []
   const statements = [pending,
     guard(env, 'policy_changed', `${revisionSQL(kind)}=?`, row.base_revision),
     guard(env, 'policy_preparer_inactive', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role='owner')", row.prepared_by_id),
@@ -105,10 +109,11 @@ export async function decidePolicyChange(env: Bindings, actor: Actor, input: Inp
     // A declaration prepared before tax_country named AU GST or a US state's flat rate.
     const country = payload.country ?? (payload.jurisdiction === 'AU' ? 'AU' : 'US')
     const label = payload.label ?? (payload.mode !== 'flat_rate' ? '' : country === 'AU' ? 'GST' : 'Sales tax')
-    statements.push(stmt(env, 'UPDATE nc_business SET tax_country=?,tax_jurisdiction=?,tax_mode=?,tax_label=?,tax_rate=?,tax_registration=?,tax_reverse_charge=?,tax_note=?,tax_reviewed_by=NULL,tax_reviewed_at=NULL,revision=revision+1,updated_at=? WHERE singleton=1',
-      country, payload.jurisdiction, payload.mode, label, payload.rate, payload.registration ?? '', payload.reverseCharge ? 1 : 0, payload.note, at))
+    statements.push(stmt(env, 'UPDATE nc_business SET tax_country=?,tax_jurisdiction=?,tax_mode=?,tax_label=?,tax_rate=?,tax_registration=?,tax_reverse_charge=?,tax_note=?,tax_reviewed_by=?,tax_reviewed_at=?,revision=revision+1,updated_at=? WHERE singleton=1',
+      country, payload.jurisdiction, payload.mode, label, payload.rate, payload.registration ?? '', payload.reverseCharge ? 1 : 0, payload.note, reviewed ? by : null, reviewed ? at : null, at))
+    if (reviewed) review.push({ actor: by, action: 'tax.review', subject: 'business', detail: { country, jurisdiction: payload.jurisdiction, mode: payload.mode, label, rate: payload.rate, registration: payload.registration ?? '', reverseCharge: !!payload.reverseCharge, request: row.id } })
   }
   statements.push(stmt(env, "UPDATE nc_policy_changes SET status='applied',decided_by_id=?,decided_by=?,decided_at=?,approval_mode=? WHERE id=?", actor.id, by, at, mode, row.id))
-  await commit(env, statements, { actor: by, action: 'policy.apply', subject: row.id, detail: { kind, payload, preparedBy: row.prepared_by, mode } })
+  await commit(env, statements, [{ actor: by, action: 'policy.apply', subject: row.id, detail: { kind, payload, preparedBy: row.prepared_by, mode } }, ...review])
   return { request: row.id, status: 'applied', mode }
 }

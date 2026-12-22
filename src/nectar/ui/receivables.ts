@@ -8,11 +8,13 @@ import { unmatchedProcessorCash } from '../processor-cash-queue'
 // then ageing, the other reminders, follow-up tasks and payments received.
 import type { Bindings } from '../../auth.server'
 import { canRead, can, type Actor } from '../actor'
+import { requireBusiness } from '../business'
 import { BUCKETS, ageing, notices, tasks } from '../collections'
 import { all } from '../core'
 import { customers } from '../customers'
-import { formatDate } from '../dates'
-import { money } from '../decimal'
+import { nativeReportingCurrency } from '../currency'
+import { formatDate, localDate } from '../dates'
+import { money as dollars, namedMoney } from '../decimal'
 import { payments, receivablesDesk } from '../receivables'
 import { addresses, area, cents, field, form, h, hidden, page, raw, select, table, tag, who, type Html } from './html'
 import { icon, type IconName } from './icons'
@@ -26,7 +28,7 @@ const pill = (tone: string, glyph: IconName, text: string) => h`<span class="pil
 
 type Desk = Awaited<ReturnType<typeof receivablesDesk>>
 
-function ledger(desk: Desk, focus: string | null, jump: string): Html {
+function ledger(desk: Desk, focus: string | null, jump: string, money: typeof dollars): Html {
   const open = [...desk.open].sort((a, b) => Number(b.customer_id === focus) - Number(a.customer_id === focus) || b.daysOverdue - a.daysOverdue || a.due_date.localeCompare(b.due_date))
   const rows = [...open, ...desk.settled]
   // Where the decision panel sits below the table, the row in focus links down to it.
@@ -52,7 +54,7 @@ function ledger(desk: Desk, focus: string | null, jump: string): Html {
 
 const factRows = (facts: [string, unknown][]) => h`<dl class="fact-rows">${facts.map(([term, value]) => h`<div><dt>${term}</dt><dd>${value}</dd></div>`)}</dl>`
 
-async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], chosen: string | null): Promise<{ panel: Html; focus: string | null; shown?: string }> {
+async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], chosen: string | null, money: typeof dollars): Promise<{ panel: Html; focus: string | null; shown?: string }> {
   const operator = can(actor, 'receivables'), person = actor.kind === 'member'
   if (chosen === 'none') return { panel: h``, focus: null }
   const notice = drafts.find(n => n.id === chosen) ?? drafts[0]
@@ -87,8 +89,8 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
   return {
     focus: worst.customer_id,
     panel: h`<aside class="decision" aria-labelledby="decide"><div class="decision-head"><div><h2 id="decide">${worst.customer_name}</h2><p class="sub">${placeOf(worst.address ?? '') || 'Past due'}</p></div>${tooltipLink('/app/receivables?draft=none','Close the panel','close-overdue-panel',icon('close'),'Close panel')}</div>
-      <p class="banner">${icon('alert')}<span>${money(total, desk.currency)} is ${plural(worst.daysOverdue, 'day')} past due on ${plural(theirs.length, 'invoice')}.</span></p>
-      ${factRows([['Invoice', theirs.map(r => r.number).join(', ')], ['Amount', money(total, desk.currency)], ['Due date', dayText(worst.due_date, true)]])}
+      <p class="banner">${icon('alert')}<span>${money(total, worst.currency)} is ${plural(worst.daysOverdue, 'day')} past due on ${plural(theirs.length, 'invoice')}.</span></p>
+      ${factRows([['Invoice', theirs.map(r => r.number).join(', ')], ['Amount', money(total, worst.currency)], ['Due date', dayText(worst.due_date, true)]])}
       <p class="hint">Nectar drafts the reminder from these balances; you approve the recipient and wording before anything is exported.</p>
       ${operator ? form('reminder.prepare', '/app/receivables', hidden('customer', worst.customer_id), 'Draft reminder', { primary: true }) : ''}</aside>`,
   }
@@ -97,30 +99,34 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
 export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   // Reminder drafts and follow-up tasks show to the roles that handle them (GOV-001).
   const handles = can(actor, 'read') || can(actor, 'receivables')
-  const [desk, age, pays, noticeList, todo, people] = await Promise.all([receivablesDesk(env, actor), ageing(env, actor), payments(env, actor), handles ? notices(env, actor) : [], handles ? tasks(env, actor) : [], customers(env, actor)])
+  const [desk, age, pays, noticeList, todo, people, reported, { timezone }] = await Promise.all([receivablesDesk(env, actor), ageing(env, actor), payments(env, actor), handles ? notices(env, actor) : [], handles ? tasks(env, actor) : [], customers(env, actor), nativeReportingCurrency(env), requireBusiness(env)])
   const operator = can(actor, 'receivables')
-  // The desk refuses to open on mixed currencies, so its totals, reports and reminders are all in the workspace
-  // currency. Only lockbox remittances still need USD.
-  const usd = desk.currency === 'USD', amount = (value: number | null | undefined) => cents(value, desk.currency)
+  // Each currency keeps its own totals here. Once another currency than the company's is on the page, every amount
+  // names its own. Only lockbox remittances still need USD.
+  const usd = desk.currency === 'USD', foreign = [...desk.totals, ...desk.open, ...desk.settled].some(row => row.currency !== desk.currency)
+  const money = foreign ? namedMoney : dollars
+  const perCurrency = (of: 'owedCents' | 'overdueCents' | 'collectedCents') => desk.totals.map((row, index) => h`${index ? raw('<br>') : ''}${money(row[of], row.currency)}`)
   const transfers=await unmatchedProcessorCash(env,actor)
   const drafts = noticeList.filter((n: any) => n.status === 'draft')
   const pending = (await all(env, "SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending'"))[0]?.n ?? 0
-  const { panel, focus, shown } = await decision(env, actor, desk, drafts, url.searchParams.get('draft'))
+  const { panel, focus, shown } = await decision(env, actor, desk, drafts, url.searchParams.get('draft'), money)
   const waiting = [drafts.length && `${drafts.length === 1 ? `${personName(actor, drafts[0].created_by)} drafted a reminder to ${drafts[0].customer_name}` : `${drafts.length} reminder drafts are ready`}`, pending && `${plural(pending, 'proposal')} ${pending === 1 ? 'waits' : 'wait'} for a decision`].filter(Boolean)
   const asks = drafts.length + pending
   const strip = h`<section class="assurance" aria-label="Nectar assurance"><img src="/brand/mark.svg" alt="" width="34" height="34"><p><b>Nectar assurance:</b> ${desk.open.length + desk.settled.length ? `every balance below equals its invoice less credits and payments` : 'balances appear here once invoices are issued'}${waiting.length ? `; ${waiting.join(', and ')}.` : '. Nothing is waiting for a decision.'}</p>${asks ? h`<a class="ask-pill" href="${drafts.length ? '#decide' : '/app/proposals'}">${asks} ${asks === 1 ? 'change needs' : 'changes need'} your approval</a>` : ''}</section>`
   const subline = desk.issueMonth ? `${plural(desk.issued, `${monthText(desk.issueMonth)} invoice`)}, ${desk.paid} paid, ${desk.issued - desk.paid} open` : 'No invoices issued yet'
   const others = noticeList.filter((n: any) => n.status !== 'discarded' && n.id !== shown)
   // GOV-001: report and cadence links show only to members who can open them.
-  const toReport = (href: string, content: unknown) => canRead(actor, 'reports') ? h`<a href="${href}">${content}</a>` : h`${content}`
-  const main = h`<div class="desk-main"><h1>Receivables</h1><p><a href="/app/processor-events">Processor reconciliation</a></p>${handles ? h`<p><a href="/app/cadences">Collections cadences and collection holds</a></p>` : ''}${canRead(actor, 'reports') ? h`<p><a href="/app/reports/ar">Open AR report</a></p>` : ''}<p class="lede">${subline}</p>${strip}
-    <dl class="tiles"><div><dt>Owed</dt><dd>${toReport('/app/reports/ar', amount(desk.owedCents))}</dd></div><div${desk.overdueCents ? raw(' class="hot"') : ''}><dt>Overdue</dt><dd>${toReport('/app/reports/ar?bucket=overdue', amount(desk.overdueCents))}</dd></div><div><dt>Collected in ${monthText(desk.month)}</dt><dd>${toReport(`/app/reports/collections?period=${desk.month}`, amount(desk.collectedCents))}</dd></div></dl>
-    ${ledger(desk, focus, shown ? 'Review the reminder' : operator ? 'Draft a reminder' : 'See what is past due')}
+  // A report that adds amounts opens only where one currency covers it.
+  const toReport = (href: string, content: unknown, opens = !!reported) => opens && canRead(actor, 'reports') ? h`<a href="${href}">${content}</a>` : h`${content}`
+  const main = h`<div class="desk-main"><h1>Receivables</h1><p><a href="/app/processor-events">Processor reconciliation</a></p>${handles ? h`<p><a href="/app/cadences">Collections cadences and collection holds</a></p>` : ''}${canRead(actor, 'reports') && reported ? h`<p><a href="/app/reports/ar">Open AR report</a></p>` : ''}<p class="lede">${subline}</p>${strip}
+    <dl class="tiles"><div><dt>Owed</dt><dd>${toReport('/app/reports/ar', perCurrency('owedCents'))}</dd></div><div${desk.totals.some(row => row.overdueCents) ? raw(' class="hot"') : ''}><dt>Overdue</dt><dd>${toReport('/app/reports/ar?bucket=overdue', perCurrency('overdueCents'))}</dd></div><div><dt>Collected in ${monthText(desk.month)}</dt><dd>${toReport(`/app/reports/collections?period=${desk.month}`, perCurrency('collectedCents'))}</dd></div></dl>
+    ${ledger(desk, focus, shown ? 'Review the reminder' : operator ? 'Draft a reminder' : 'See what is past due', money)}
     <section class="ask" aria-label="Agents">${icon('sparkle')}<p>Your own agent can draft reminders and proposals here through a <b>prepare</b> credential. A person approves each one.</p>${actor.role === 'owner' ? h`<a href="/app/access#agents">Agent credentials</a>` : ''}</section></div>`
-  const rest = h`<div class="desk-rest"><section class="card"><h2>Unapplied bank transfers</h2>${table(['Received','Sender','Reference','Amount',''],transfers.map(row=>[formatDate(new Date(row.occurred_at).toISOString().slice(0,10)),row.sender||'Not supplied',row.reference||'No reference',cents(row.amount_cents,row.currency),h`<a href="/app/processor-events?customer=${row.customer_id}#${row.id}">Review transfer</a>`]))}</section><section class="card" aria-labelledby="ageing"><h2 id="ageing">Ageing on ${formatDate(age.asOf)}</h2>
-      ${table(['Customer', 'Not yet due$', '1–30 days$', '31–60 days$', '61–90 days$', 'Over 90$', 'Owed$', ''], age.customers.map((c: any) => [h`<a href="/app/customers/${c.customer}">${c.name}</a>`, ...BUCKETS.map(b => toReport(`/app/reports/ar?customer=${c.customer}&bucket=${encodeURIComponent(b)}`, amount(c[b]))), toReport(`/app/reports/ar?customer=${c.customer}`, amount(c.total)),
+  const rest = h`<div class="desk-rest"><section class="card"><h2>Unapplied bank transfers</h2>${table(['Received','Sender','Reference','Amount',''],transfers.map(row=>[formatDate(localDate(row.occurred_at,timezone)),row.sender||'Not supplied',row.reference||'No reference',cents(row.amount_cents,row.currency),h`<a href="/app/processor-events?customer=${row.customer_id}#${row.id}">Review transfer</a>`]))}</section><section class="card" aria-labelledby="ageing"><h2 id="ageing">Ageing on ${formatDate(age.asOf)}</h2>
+      ${table(['Customer', 'Not yet due$', '1–30 days$', '31–60 days$', '61–90 days$', 'Over 90$', 'Owed$', ''], age.customers.map((c: any) => [h`<a href="/app/customers/${c.customer}">${c.name}</a>`, ...BUCKETS.map(b => toReport(`/app/reports/ar?customer=${c.customer}&bucket=${encodeURIComponent(b)}`, money(c[b], c.currency), [desk.currency, 'USD'].includes(c.currency))), toReport(`/app/reports/ar?customer=${c.customer}`, money(c.total, c.currency), [desk.currency, 'USD'].includes(c.currency)),
         operator && c.oldest > 0 ? form('reminder.prepare', '/app/receivables', hidden('customer', c.customer), 'Draft reminder', { secondary: true }) : '']), { empty: 'Nothing is owed.' })}
-      ${age.customers.length ? h`<p class="hint">Total owed ${toReport('/app/reports/ar', amount((age.totals as any).total))}, of which ${toReport('/app/reports/ar?bucket=overdue', amount((age.totals as any).total - (age.totals as any).current))} is past due.</p>` : ''}</section>
+      ${age.customers.length ? age.byCurrency.map(({ currency, totals }) => h`<p class="hint">Total owed ${toReport('/app/reports/ar', money(totals.total, currency))}, of which ${toReport('/app/reports/ar?bucket=overdue', money(totals.total - totals.current, currency))} is past due.</p>`) : ''}
+      ${age.byCurrency.length > 1 ? h`<p class="hint">Each currency is totalled by itself. Nectar never adds them together.</p>` : ''}</section>
     <section class="card" aria-labelledby="reminders"><h2 id="reminders">Reminders</h2><p class="hint">Nectar drafts reminders and exports approved ones for you to send from your own mail. It never sends them.</p>
       ${others.length ? others.map((n: any) => h`<article class="notice"><h3>${n.customer_name} — ${cents(n.balance_cents, people.find((c: any) => c.id === n.customer_id)?.currency)} ${tag(n.status === 'draft' ? 'Draft' : n.status === 'approved' ? 'Approved' : 'Exported')}</h3>
         ${n.status === 'draft' ? h`<p><a class="go" href="/app/receivables?draft=${n.id}#decide">Review this draft</a></p>`
@@ -131,6 +137,6 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
       ${operator && people.length ? form('task.create', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${field('Task', 'title')}${field('Due', 'due_date', { type: 'date' })}`, 'Add task', { layout: 'columns', secondary: true }) : ''}</section>
     ${usd ? await remittancesPanel(env, actor, url) : ''}<section class="card" aria-labelledby="payments"><h2 id="payments">Payments received</h2><p class="hint">Record money that arrived outside Nectar (bank transfer, check, card taken elsewhere) with its reference, then allocate it on the invoice.</p>
       ${table(['Customer', 'Received', 'Method', 'Reference', 'Amount$', 'Unallocated$'], pays.map((p: any) => [p.customer_name, formatDate(p.received_on), METHODS[p.method]?.[0] ?? p.method, p.reference, cents(p.amount_cents, p.currency), cents(p.unallocated_cents, p.currency)]), { empty: 'No payments recorded.' })}
-      ${operator && people.length ? form('payment.record', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${usd ? paymentEntryFields() : paymentEntryFields(desk.currency)}`, 'Record payment', { layout: 'columns' }) : ''}</section></div>`
+      ${operator && people.length ? form('payment.record', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${people.some((c: any) => c.currency !== desk.currency) ? paymentEntryFields('in the customer’s currency') : usd ? paymentEntryFields() : paymentEntryFields(desk.currency)}`, 'Record payment', { layout: 'columns' }) : ''}</section></div>`
   return page('Receivables', actor, h`<div class="desk${panel.html ? '' : ' alone'}">${main}${panel}${rest}</div>`, { current: '/app/receivables', url })
 }

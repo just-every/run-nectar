@@ -16,6 +16,7 @@ import { paymentMode } from '../payment-mode'
 import { paymentFacts, paymentTotals } from '../payment-matching'
 import { UNALLOCATED_SQL } from '../receivables'
 import { lastCharge } from './last-charge'
+import { noFigure } from './no-figure'
 
 export const billingScopes = ['read.customers', 'read.subscriptions', 'read.invoices', 'read.payments'] as const
 
@@ -112,8 +113,8 @@ async function payments(env: Bindings, customer: string) {
   }) }
 }
 
-const closed = (properties: Record<string, JsonSchema>) => ({
-  type: 'object' as const, properties, required: Object.keys(properties), additionalProperties: false,
+const closed = (properties: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => ({
+  type: 'object' as const, properties: { ...properties, ...optional }, required: Object.keys(properties), additionalProperties: false,
 })
 const money = { date: { type: 'string', format: 'date' }, amountCents: { type: 'integer' }, currency: { type: 'string' } }
 const split = { beforeTaxCents: { type: 'integer' }, taxCents: { type: 'integer' } }
@@ -146,13 +147,13 @@ export const customerBilling = (env: Bindings) => defineTool({
       refunds: { type: 'array', items: closed({ kind: { enum: ['refund', 'reversal', 'return'] }, date: money.date, amountCents: money.amountCents }) },
     }) },
     olderPayments: { type: 'boolean' },
-  }),
+  }, { reason: { type: 'string' }, next: { type: 'string' } }),
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],
   async run({ customer, external_id }, { person, scopes }) {
     const actor = billingReader(person, scopes)
     if (!actor) throw new ToolRefusal('forbidden', 'The sponsor lacks the current permissions for this billing read.')
     const row = await visible(env, customer, external_id)
-    const unavailable = { result: { available: false, subscriptions: [], lastCharge: null, payments: [], olderPayments: false } }
+    const unavailable = { result: { ...noFigure('no_live_billing'), subscriptions: [], lastCharge: null, payments: [], olderPayments: false } }
     if (!row) return unavailable
     const { id } = row
     const { timezone } = await requireBusiness(env)

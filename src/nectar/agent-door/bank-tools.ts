@@ -64,7 +64,7 @@ async function agentActor(env: Bindings, ctx: ToolContext, scope: BillingScope):
 }
 
 /** One native transaction, fenced by the admission or the approval that let this call run. */
-function fenced(env: Bindings, ctx: ToolContext): Bindings {
+export function fenced(env: Bindings, ctx: ToolContext): Bindings {
   const DB = new Proxy(env.DB, { get(db, name) {
     if (name !== 'batch') { const value = Reflect.get(db, name); return typeof value === 'function' ? value.bind(db) : value }
     return async (statements: D1PreparedStatement[]) => {

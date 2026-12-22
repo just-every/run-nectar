@@ -2,6 +2,7 @@ import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
 import type { Bindings } from '../../auth.server'
 import { requireBillingRead } from './billing-access'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
+import { billingStart } from '../billing-start'
 import { countsRealMoneyOnly, testPayments } from '../payment-mode'
 import { appliedPayments } from '../company-numbers'
 import { collectionRefunds, observedRefunds } from '../processor-reports'
@@ -52,12 +53,11 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
     // match. Check every evidence instant for missing or inconsistent dates
     // before relying on the single elected record for totals. A success
     // notice alone cannot establish a zero refund.
-    const { results } = await db.prepare(`WITH refunds AS (${collectionRefunds}), intake AS (
+    const [start, { results }] = await Promise.all([billingStart(db), db.prepare(`WITH refunds AS (${collectionRefunds}), intake AS (
       SELECT account_ref,object_ref,min(received_at) AS received FROM nc_processor_events
       WHERE status='applied' AND event_type IN ('refund.created','refund.updated') GROUP BY account_ref,object_ref
     ), coverage AS (
-      SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS begun,
-        EXISTS(SELECT 1 FROM nc_cash_refund_evidence e LEFT JOIN refunds r
+      SELECT EXISTS(SELECT 1 FROM nc_cash_refund_evidence e LEFT JOIN refunds r
             ON r.account_ref=e.account_ref AND r.refund_ref=e.refund_ref
           WHERE e.at>=?1 AND e.at<?2 AND (r.effective_at IS NULL OR NOT r.consistent)
             AND (e.native_id IS NULL OR e.native_id NOT IN (${observedRefunds}))
@@ -82,14 +82,14 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
       FROM movements m ${joined ? sourceJoin : ''} GROUP BY m.currency,basis,origin,via
     )
     SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency,basis,origin,via`).bind(window.from, window.to, window.asOf)
-      .all<CollectionTotal & SourceLabel & { begun: number | null; incomplete: number; ambiguous: number }>()
-    const { begun, incomplete, ambiguous } = results[0]
+      .all<CollectionTotal & SourceLabel & { incomplete: number; ambiguous: number }>()])
+    const { incomplete, ambiguous } = results[0]
     const reasons: Reason[] = []
-    if (begun === null || begun >= window.to) {
+    if (!start || start.at >= window.to) {
       reasons.push({ code: 'billing_not_started', detail: 'No invoice was dated before the window ended.' })
       if (!results[0].currency && !incomplete && !ambiguous) return { ...testMode, coverage: 'no_source', amounts: null, ...unsplit, reasons }
-    } else if (begun > window.from) {
-      reasons.push({ code: 'billing_started', detail: 'The first issued invoice is dated within this window.' })
+    } else if (start.at > window.from) {
+      reasons.push({ code: 'billing_started', detail: `The first issued invoice is dated ${start.date}, within this window; cash received before that day is not here.${results[0].currency ? '' : ' No payment is recorded in the window yet.'}` })
     }
     if (ambiguous) {
       reasons.push({ code: 'refund_date_unknown', detail: 'An older refund has two possible instants. Include both instants in the window to count it once.' })
@@ -214,7 +214,7 @@ export const billingSummary = (env: Bindings) => defineTool({
     const window = billingWindow(args, now())
     const realOnly = await countsRealMoneyOnly(env)
     const aggregate = metric === 'confirmed_collections' ? await confirmedCollections(db, window, 'currency', realOnly)
-      : metric === 'net_recoveries' ? await recoveries(db, window) : { testPayments: realOnly ? 'excluded' : 'included', ...await paidAccounts(db, metric, window, realOnly ? testPayments : '') }
+      : metric === 'net_recoveries' ? await recoveries(db, window) : { testPayments: realOnly ? 'excluded' : 'included', ...await paidAccounts(db, metric, window, billingStart(db), realOnly ? testPayments : '') }
     return { result: { metric, from, to, asOf, ...definitions[metric], available: aggregate.coverage === 'complete', ...aggregate } }
   },
 })

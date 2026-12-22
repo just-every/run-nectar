@@ -6,9 +6,8 @@ import { cents, h, table } from './html'
 
 const subscriptionState = (s: Row, today: string) => s.billing_mode === 'shadow' ? 'Shadow' : s.end_date && s.end_date <= today ? 'Ended' : s.intervals?.some((i: Row) => i.from <= today && (!i.to || i.to > today)) ? 'Paused' : s.trial_end && s.trial_end > today ? 'Trial' : 'Active'
 
-export function customerChildRecordsSection(customer: Row, actor: Actor) {
+export function customerChildRecordsSection(customer: Row, actor: Actor, today: string) {
   if (!customer.childAccounts?.length) return ''
-  const today = new Date().toISOString().slice(0, 10)
   const subscriptions = canRead(actor, 'subscriptions'), invoices = canRead(actor, 'invoices'), payments = invoices && canRead(actor, 'payments')
   return h`<section class="card"><h2>Child accounts</h2>
     ${customer.childAccounts.map(({ relationship, record: child }: Row) => {

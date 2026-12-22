@@ -21,6 +21,7 @@ Nectar is an invoicing engine. These are its limits.
   NZD. Nectar never adds or converts two currencies in one record, and a parent
   account and its divisions share one currency.
 - A company that uses one currency gets every money report in it. With several,
+  **Receivables** and its ageing show who owes what in each currency by itself.
   AR, recurring, unbilled, credit-balance and revenue reports are refused,
   because Nectar never adds two currencies; the others convert with the daily USD
   rates you record.

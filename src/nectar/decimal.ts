@@ -62,6 +62,9 @@ export function money(cents: number | bigint, currency = 'USD'): string {
   return `${sign}${currency.toUpperCase()==='USD'?'$':currency.toUpperCase()+' '}${whole}.${(absolute % 100n).toString().padStart(2, '0')}`
 }
 
+/** Money with its currency code always written out, for a page where "$" alone could be read as another dollar. */
+export const namedMoney = (cents: number | bigint, currency = 'USD') => currency.toUpperCase() === 'USD' ? money(cents).replace('$', 'USD ') : money(cents, currency)
+
 export const plainMoney = (cents: number | bigint) => {
   const value = BigInt(cents), sign = value < 0n ? '-' : '', absolute = value < 0n ? -value : value
   return `${sign}${absolute / 100n}.${(absolute % 100n).toString().padStart(2, '0')}`

@@ -6,6 +6,7 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { existingCustomerFlow } from './existing-customer.mjs'
+import { brisbaneFirstBill } from './first-bill.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
 import { paidAndReturnedFlow } from './paid-and-returned.mjs'
@@ -227,7 +228,7 @@ export async function firstCustomerFlow(h, owner) {
   const paid = await buyer.finish(), bought = await link(workshop.id)
   assert.deepEqual([bought.status, bought.signups[0].payment], ['full', paid.payment])
   assert.deepEqual([(await status()).firstPaymentRecorded, (await status()).next], [true, []])
-  const day = { from: '2026-10-26T00:00:00Z', to: '2026-10-27T00:00:00Z', asOf: '2026-10-27T00:00:00Z' }
+  const day = { from: '2026-10-26T07:00:00Z', to: '2026-10-27T00:00:00Z', asOf: '2026-10-27T00:00:00Z' }
   assert.deepEqual((await read('nectar.customer.billing', { customer: paid.customer })).lastCharge, { mode: 'test', date: '2026-10-26', amountCents: 5000, currency: 'USD', adjustments: [] })
 
   // The agent prepares the refund; a person authorizes the money.
@@ -255,6 +256,9 @@ export async function firstCustomerFlow(h, owner) {
   const requests = await read('nectar.refund.status', { invoice: paid.invoice })
   assert.match(JSON.stringify(requests), /completed/)
   assert.deepEqual((await read('nectar.customer.billing', { customer: paid.customer })).lastCharge.adjustments, [{ kind: 'refund', date: '2026-10-26', amountCents: 2000 }])
+  // The company's 26 October, and with it billing here, begins at 07:00 UTC.
+  const beforeDay = await read('nectar.billing.summary', { metric: 'confirmed_collections', ...day, from: '2026-10-26T00:00:00Z' })
+  assert.deepEqual([beforeDay.coverage, beforeDay.reasons.map(row => row.code), /2026-10-26/.test(beforeDay.reasons[0].detail)], ['partial', ['billing_started'], true])
   const cash = await read('nectar.billing.summary', { metric: 'confirmed_collections', ...day })
   assert.equal(cash.coverage, 'complete', JSON.stringify(cash))
   assert.match(JSON.stringify(cash), /"grossCents":5000/); assert.match(JSON.stringify(cash), /"netCents":3000/)
@@ -306,5 +310,6 @@ export async function firstCustomerFlow(h, owner) {
   await own('credential.revoke', { key: issued.id ?? (await own('credentials')).find(row => row.name === 'First customer agent').id })
   assert.equal((await propose(plan, 401)).error, 'invalid_credential')
   assert.equal(edge.writes.length, 4 + moved.length)
+  await brisbaneFirstBill()
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

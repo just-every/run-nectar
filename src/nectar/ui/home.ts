@@ -11,7 +11,9 @@ import { LATEST_VERSION, VERSIONS } from '../api-versions'
 import { canRead, CUSTOM_CAPABILITIES, ROLE_LABELS, ROLE_NAMES, SCOPES, can, type Actor, type Capability } from '../actor'
 import { business, taxReady, type Business } from '../business'
 import { COUNTRY_OPTIONS, EU_VAT_COUNTRIES, US_STATES, countryName } from '../regions'
+import { clockInstant } from '../clock'
 import { BILLING_CURRENCIES } from '../currency'
+import { localDate } from '../dates'
 import { all, one, parseJson } from '../core'
 import { money } from '../decimal'
 import { canScheduleReceivablesExport } from '../receivables-export'
@@ -43,8 +45,8 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
   const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs WHERE status = 'draft'")
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
-  const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<date('now') AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`)
-  const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' + ')}
+  const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
+  const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' and ')}
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = ([
     pending && { icon: 'proposals', label: `${pending} proposal${pending === 1 ? '' : 's'} waiting for a decision`, href: '/app/proposals' },
@@ -95,7 +97,7 @@ export async function settingsPage(env: Bindings, actor: Actor, url: URL) {
     ${b.tax_registration ? h`<p>Registration number on invoices: ${b.tax_registration}</p>` : ''}
     ${b.tax_reverse_charge ? h`<p>EU reverse charge: invoices to a business customer in another EU member state with a VAT number carry no VAT and say the customer accounts for it.</p>` : ''}
     ${b.tax_note ? h`<p class="hint">${b.tax_note}</p>` : ''}
-    <p class="hint">Nectar adds the one rate you declare to taxable, tax-exclusive lines, and the owner reviews the policy before issuing invoices or after a change. It does not determine which tax applies, validate VAT numbers or file returns: have your accountant confirm the declaration. AUD and NZD invoices take manually recorded payments only.</p>
+    <p class="hint">Nectar adds the one rate you declare to taxable, tax-exclusive lines, and the owner reviews the policy before issuing invoices or after a change. An owner who is the only approver prepares it here, then reviews and confirms it in one step under Policy changes. Nectar does not determine which tax applies, validate VAT numbers or file returns: have your accountant confirm the declaration. AUD and NZD invoices take manually recorded payments only.</p>
     ${owner ? h`${form('tax.declare', '/app/settings', h`${select('Tax country', 'tax_country', COUNTRY_OPTIONS, b.tax_country, { blank: 'Choose a country' })}
       ${select('US state (United States only)', 'tax_jurisdiction', US_STATES.map(value => ({ value, label: value })), b.tax_country === 'US' ? b.tax_jurisdiction : '', { blank: 'Not in the United States', required: false })}
       ${select('Tax profile', 'tax_mode', TAX_PROFILES, b.tax_mode === 'undeclared' ? '' : taxProfile(b), { blank: 'Choose a profile' })}

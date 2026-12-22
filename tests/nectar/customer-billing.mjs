@@ -56,9 +56,11 @@ export async function customerBillingFlow(h, owner) {
     external_id: code, name: 'Synthetic ' + code, billing_email: code + '@example.test',
   })).id
   const a = await create('lab-a'), b = await create(a)
-  const unavailable = { available: false, subscriptions: [], lastCharge: null }
+  const empty = { subscriptions: [], lastCharge: null }
+  const unavailable = { available: false, ...empty, reason: 'no_live_billing', next: (await read(randomUUID())).next }
+  assert.ok(unavailable.next, 'a missing account says what to check')
   assert.deepEqual(await read(randomUUID()), unavailable)
-  assert.deepEqual(await read(a), { ...unavailable, available: true })
+  assert.deepEqual(await read(a), { ...empty, available: true })
   assert.deepEqual(await external('lab-a'), unavailable, 'no live billing yet')
   for (const args of [{}, { customer: a, external_id: 'lab-a' }, { email: 'lab-a@example.test' },
     ...['', ' lab-a', 'lab-a@example.test', 'Synthetic lab-a', 'lab%', 'x'.repeat(81), ['lab-a']].map(external_id => ({ external_id }))]) {

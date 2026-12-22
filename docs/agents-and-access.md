@@ -74,15 +74,21 @@ members back at enrollment, with the reason shown on Sign-in security.
 Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
-an answered company policy. The eleven book reads use `sensitive`. Billing
-summary keeps its existing `standard` policy and separate grant. One tool
-writes: [`nectar.books.send`](#keep-the-books-in-pantry-right) records new
-sales in Pantry and changes nothing in Nectar’s own billing.
+an answered company policy. Setup status, customer billing and billing summary
+use `standard`.
+The other reads use `sensitive`. The tools that write are
+[`nectar.bills.propose`](#bill-a-signed-offer), which prepares a bill for a
+person to approve, [`nectar.books.send`](#keep-the-books-in-pantry-right) and
+the two that [record a bank statement](#record-a-bank-statement).
+
+`tools/list` shows only the tools the grant opens. If it opens none, the list
+is empty and `result._meta["com.runeditrun/notice"]` names Nectar's scopes.
+Ask the owner for the ones the work needs, `setup:read` first.
 
 ### Link an existing staff member
 
-The installation owner can sponsor all twelve reads. Setup and customer
-billing still require the owner. Hosted Business currently signs the owner
+The installation owner can sponsor every tool. `nectar.setup.status` and
+`nectar.customer.billing` require the owner. Hosted Business currently signs the owner
 as the grant subject and the executor as the actor. Signed settings identify
 the installation and owner with `team: null`. The owner needs no roster.
 
@@ -157,6 +163,8 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
+| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. |
+| `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans and last charge, with its refunds. |
 | `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
@@ -178,6 +186,13 @@ take and still answers. The answer names what was left out, in `_notice` in
 the structured result or in a second text item. Check for it before using
 the figures, because they do not reflect that argument.
 
+An answer with `available: false` has no figure. `reason` says why and `next`
+says what to do: for example, `not_yet_due` for a customer whose bill is not
+overdue, or `not_found` for an ID that names nothing readable. A billing
+summary gives its `reasons` instead, such as `billing_not_started`. An invoice
+date is a day in the company's own timezone, so billing starts at that day's
+midnight there. In UTC that can be the day before.
+
 An autonomous read runs immediately. Review returns the figures with a
 linked review in `/agents`. The owner handles reviews and the approval queue.
 Use an explicit `role:owner` rule for staff-sponsored approvals except for
@@ -186,6 +201,53 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Bill a signed offer
+
+`nectar.bills.propose` prepares one bill for an amount a customer signed. It
+uses the grant `prepare.bills`. The person behind the agent must be allowed to
+keep billing records in Nectar: an owner or finance member. It needs no agent
+credential and no Stripe key.
+
+It gives no right to issue, send or collect. It makes a proposal. A person
+approves it at `approve_at`, and that approval issues the invoice the same day.
+The company's agent policy can also hold or block the call.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.bills.propose","arguments":{"idempotency_key":"REPLACE_WITH_A_NEW_UUID","reference":"OFFER-9/1/deposit","source":{"agreement":"OFFER-9","revision":1,"stage":"Deposit","title":"Rebrand","signed_on":"2026-06-09"},"customer":{"external_id":"crm-77","name":"Birch","billing_email":"ap@example.test"},"currency":"USD","lines":[{"description":"Rebrand: deposit","amount":"315.00","taxable":false}],"total":"315.00","due_date":"2026-12-31"}}}
+```
+
+| Field | Use |
+| --- | --- |
+| `reference` | Required. A lasting ID for this one amount, such as one instalment of one revision. It is billed once. |
+| `source` | Required. `agreement` and `revision`, a whole number. Optional `stage`, `title`, `signed_on` and `changes`, the agreement this one changes. |
+| `customer` | Required. `external_id`, `name` and `billing_email`. Approval adds the customer if Nectar does not have it. |
+| `currency` | Required. As signed. |
+| `lines` | Required. 1 to 20 of `description`, `amount` without tax, and `taxable`. |
+| `tax` | `rate`, `amount` and optional `label`, as signed. Leave it out when the offer states none. |
+| `total` | Required. Lines plus tax, as signed. |
+| `due_date` | Required. Today or later. |
+| `service_date` | Today or earlier. The default is today. |
+
+1. **Send the offer's own figures.** Nectar works out the tax itself. If its
+   total differs from the signed one, it refuses the bill and shows both.
+   Whether a line is taxable is the company's decision, so ask.
+2. **Give a person the link** in `approve_at`. The page names the currency.
+   When it is not the company's own, `currency_note` and the page say so.
+   Nectar converts nothing, and a customer keeps one currency.
+3. **Read what became of it** by sending the same bill with a new
+   `idempotency_key`. `status` is `pending`, `approved` or `rejected`, and
+   `invoice` gives the number, due date and balance. Nothing is made twice.
+4. **After a refusal**, follow `next`. For `customer_may_exist` send
+   `customer.id`, or `customer.create: true` when the buyer is new. After a
+   rejection send `replaces` with the rejected proposal's ID.
+
+**Several instalments.** Prepare only the amounts due now. Approval issues each
+bill the same day, and a future `service_date` is refused. Nectar does not
+bring a later instalment up by itself. Today a person can add a follow-up task
+under **Receivables**, with the customer and the day. It then shows on Home
+until it is done. Keep the signed offer in the tool that holds it, and prepare
+the next bill with its own `reference` when its day comes.
 
 ### Keep the books in Pantry right
 
@@ -307,8 +369,8 @@ in another.
 A payment already sent to the company's books cannot be moved
 (`payment_in_company_books`). Correct wrong invoices first, then send.
 
-Statements name customers. Erasing any customer deletes every saved call,
-approval and review of these three tools.
+Statements and bills name customers. Erasing any customer deletes every saved
+call, approval and review of these three tools and of `nectar.bills.propose`.
 
 ### When a monthly revenue read fails
 
@@ -723,8 +785,8 @@ Only a complete traversal ending with `coverage: complete` covers the
 eligible queue. It includes active, unerased customers' native issued
 invoices with a positive current balance. It excludes imported history,
 drafts, settled balances and future or current due dates. Every row names its
-`currency`. The page `currency` is null when its rows hold several; never add
-them together. Never infer zero from partial or unavailable evidence. Discovery grants no contact, retry,
+`currency`. The page `currency` is null when its rows hold several or there are
+no rows; never add currencies together. Never infer zero from partial or unavailable evidence. Discovery grants no contact, retry,
 scheduling, payment, refund or change authority.
 
 #### Reconcile five records in a local lab
@@ -1076,8 +1138,15 @@ commit the company.
    list names each remaining step in order, who takes it, where, and how. A
    refused API request carries a `next` sentence for the same purpose.
 2. **The owner sets the ground.** At **Business and tax** the owner enters the
-   billing identity, declares the tax policy and reviews it. Under **Access**
-   the owner issues the agent a `prepare` credential.
+   billing identity and the tax treatment and presses **Prepare tax policy**.
+   Under **Policy changes** an only approver ticks that they have reviewed it
+   and presses **Confirm single-approver change**. Otherwise another owner or
+   finance member presses **Approve policy change**, and the owner then
+   presses **I have reviewed this tax policy**. An agent never declares it.
+   **To bill something already signed, stop here** and
+   [bill the signed offer](#bill-a-signed-offer): it needs no credential and no
+   Stripe. For a payment link, the owner also issues the agent a `prepare`
+   credential under **Access**.
 3. **The owner connects Stripe.** The owner saves a secret key from the
    company's own Stripe account as the installation secret
    `STRIPE_BILLING_SECRET`, through the private setup answers or
@@ -1127,8 +1196,10 @@ With `prepare`, an agent proposes:
 - **A one-off invoice** for something sold in another tool, with its customer,
   lines and due date. [One lasting reference](https://github.com/just-every/run-nectar/blob/main/API.md#propose-a-one-off-invoice)
   per sale prevents a second charge.
-- **Bills for what a buyer signed in another tool**, several at once, with the
-  signed total and tax. [Nectar says so](https://github.com/just-every/run-nectar/blob/main/API.md#bill-what-was-signed-in-another-tool)
+- **Bills for what a buyer signed in another tool**, with the signed total and
+  tax. Several can go together, but approval issues each the same day, so send
+  only what is due now. An agent at the door
+  [prepares one without a credential](#bill-a-signed-offer). [Nectar says so](https://github.com/just-every/run-nectar/blob/main/API.md#bill-what-was-signed-in-another-tool)
   if its own total would differ, and gives back what was paid, credited or
   refunded on each.
 - **Contract terms** from a signed agreement, quoting each clause and flagging

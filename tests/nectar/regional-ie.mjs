@@ -37,9 +37,8 @@ export async function irishSetup(h, owner, page, capture, submit) {
   await control(tax, 'tax_reverse_charge').check()
   await control(tax, 'tax_note').fill('Synthetic standard rate for this test business')
   await submit(form(tax))
-  const confirmation = form('policy.decide').filter({ has: page.locator('input[value="approved"]') })
-  await confirmation.locator('[name=confirm_single]').check()
-  await submit(confirmation)
+  // Applied without a review, as after a second person's approval: the owner reviews it on the page later.
+  await api('policy.decide', { request: (await api('policies')).find(row => row.status === 'pending').id, decision: 'approved', confirm_single: true })
   const declared = await api('business')
   assert.deepEqual([declared.tax_country, declared.tax_jurisdiction, declared.tax_label, declared.tax_rate, declared.tax_registration, declared.tax_reverse_charge, declared.taxReady],
     ['IE', 'IE', 'VAT', '23.00', 'IE1234567T', 1, false])

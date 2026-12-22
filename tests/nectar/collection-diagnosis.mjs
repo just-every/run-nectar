@@ -218,7 +218,9 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   assert.equal(observed.invoice_id, null, 'The dispute belongs to the customer without an invoice join')
   const externalRow = async () => (await reminder('due', {})).invoices.find(row => row.invoice === externalInvoice.id)
   assert.equal((await externalRow()).hold, 'account_disputed')
-  assert.deepEqual(await reminder('plan', { customer: externalCustomer }), { available: false })
+  const { next: disputeNext, ...disputed } = await reminder('plan', { customer: externalCustomer })
+  assert.deepEqual(disputed, { available: false, reason: 'collection_account_disputed' })
+  assert.match(disputeNext, /dispute/)
   const beforeExternalHold = [await api('proposals'), await api('notices'), await api('tasks'), await api(`invoices/${externalInvoice.id}`), await api('payments'), writes(), h.mails.length]
   const refusedPreparation = await h.raw('/api/nectar/proposal.create', { ...agent, body: { kind: 'collection', title: 'Disputed external payment', payload: { customer: externalCustomer } } })
   const refusedDownload = await h.raw(download, { cookie: owner })

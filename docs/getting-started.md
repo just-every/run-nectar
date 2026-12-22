@@ -47,7 +47,12 @@ Before anything else, Nectar opens **Business and tax**:
 - **Tax policy:** choose your state and either **No sales tax applies to what
   we sell** or **Charge one flat rate on taxable lines**, with the rate and the
   basis for the declaration (for example, who advised it and when). Press
-  **Declare tax policy**, then **I have reviewed this tax policy**.
+  **Prepare tax policy**. It then waits under **Policy changes** on the same
+  page. If you are the only owner or finance member, tick **I have reviewed
+  this exact tax policy and confirm it as the single approver** and press
+  **Confirm single-approver change**. Otherwise another owner or finance
+  member presses **Approve policy change**, and you press **I have reviewed
+  this tax policy**.
 
 Nectar applies the policy you declare; it does not work out where you owe tax
 or file returns. Invoices cannot be finalized until the owner has reviewed the

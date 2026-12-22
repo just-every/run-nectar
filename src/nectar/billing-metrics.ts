@@ -1,4 +1,6 @@
 // Internal evidence only. No source, linkage or completeness flags come from MCP.
+import type { BillingStart } from './billing-start'
+
 export interface BillingWindow { from: number; to: number; asOf: number }
 export interface Recovery {
   allocation: string
@@ -71,32 +73,32 @@ export function netRecoveries(window: BillingWindow, evidence: RecoveryEvidence)
 export interface Reason { code: string; detail: string }
 export interface SourceRow { source: string | null; medium: string | null; campaign: string | null; via: 'join_link' | 'other'; numerator: number; denominator: number | null }
 
-export async function paidAccounts(db: D1Database, metric: 'paid_starts' | 'paid_conversion', window: BillingWindow, testPayments = '') {
+export async function paidAccounts(db: D1Database, metric: 'paid_starts' | 'paid_conversion', window: BillingWindow, start: Promise<BillingStart | null>, testPayments = '') {
   const unavailable = (coverage: 'no_source' | 'read_failure', reasons: Reason[] = []) => ({ coverage, numerator: null, denominator: null, bySource: null, reasons })
-  let paid: { account: string; paidAt: number; imported: number }[], joins: { account: string; joinedAt: number; source: string | null }[], started: { billing: number | null; links: number | null }
+  let paid: { account: string; paidAt: number; imported: number }[], joins: { account: string; joinedAt: number; source: string | null }[], links: number | null, billing: BillingStart | null
   try {
-    const [first, joined, since] = await db.batch([
+    const [[first, joined, since], began] = await Promise.all([db.batch([
       db.prepare(`SELECT i.customer_id AS account,MIN(al.allocated_at) AS paidAt,MAX(c.origin='import') AS imported
         FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL AND i.total_cents>0
         JOIN nc_customers c ON c.id=i.customer_id WHERE al.allocated_at<=? ${testPayments ? `AND al.payment_id NOT IN (${testPayments})` : ''} GROUP BY i.customer_id`).bind(window.asOf),
       db.prepare(`SELECT customer_id AS account,completed_at AS joinedAt,join_source_json AS source FROM nc_payment_link_attempts
         WHERE status='complete' AND customer_id IS NOT NULL AND completed_at<=?
         ${testPayments ? "AND link_id IN (SELECT id FROM nc_payment_links WHERE json_extract(terms_json,'$.livemode')=1)" : ''}`).bind(window.asOf),
-      db.prepare(`SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS billing,(SELECT MIN(created_at) FROM nc_payment_links) AS links`),
-    ])
-    paid = first.results as typeof paid; joins = joined.results as typeof joins; started = since.results[0] as typeof started
+      db.prepare('SELECT MIN(created_at) AS links FROM nc_payment_links'),
+    ]), start])
+    paid = first.results as typeof paid; joins = joined.results as typeof joins; links = (since.results[0] as { links: number | null }).links; billing = began
   } catch {
     return unavailable('read_failure')
   }
   const conversion = metric === 'paid_conversion'
-  const begun = conversion ? started.links : started.billing
+  const begun = conversion ? links : billing?.at ?? null
   if (begun === null || begun >= window.to) return unavailable('no_source', [conversion
     ? { code: 'no_join_links', detail: 'No payment link existed before the window ended, so no join could be counted. Create one and put it behind the site\'s join buttons.' }
     : { code: 'billing_not_started', detail: 'Nectar has no invoice dated before the window ended, so no paid start could be recorded here.' }])
   const reasons: Reason[] = []
   if (begun > window.from) reasons.push(conversion
     ? { code: 'join_links_started', detail: `The first payment link was created ${new Date(begun).toISOString()}; joins before it are not here.` }
-    : { code: 'billing_started', detail: `Nectar's first issued invoice is dated ${new Date(begun).toISOString().slice(0, 10)}; payments before it are not here.` })
+    : { code: 'billing_started', detail: `Nectar's first issued invoice is dated ${billing!.date}; payments before it are not here.` })
 
   const joinOf = new Map(joins.map(row => [row.account, row]))
   const label = (account: string) => {

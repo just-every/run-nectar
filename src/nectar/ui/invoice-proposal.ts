@@ -1,6 +1,7 @@
 import type { Row } from '../core'
+import { foreignBill } from '../currency'
 import { formatDate } from '../dates'
-import { money } from '../decimal'
+import { money, namedMoney } from '../decimal'
 import type { DeliveryState } from '../invoice-delivery-status'
 import { h, table } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
@@ -14,10 +15,13 @@ function signedNote(sale: Row, amount: (cents: number) => string) {
     ${others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting:</p>${table(['Why', 'Reference', 'Status', 'Total$'], others.map(row => [row.why, h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, money(row.total_cents, row.currency)]))}` : ''}`
 }
 
-export function invoiceProposalBody(p: Row) {
+/** `own` is the company's currency. Beside it another currency always names itself, so "$" cannot be read as the wrong dollar. */
+export function invoiceProposalBody(p: Row, own: string) {
   const sale = p.impact.invoice, made = p.payload.new_customer as Row | undefined, issued = p.invoiceState as Row | null | undefined
-  const amount = (cents: number) => money(cents, sale.currency)
+  const foreign = foreignBill(sale.currency, own)
+  const amount = (cents: number) => foreign ? namedMoney(cents, sale.currency) : money(cents, sale.currency)
   return h`<h2>One-off invoice</h2>
+    <p>${foreign ? h`<strong>${foreign}</strong>` : `All amounts are in ${sale.currency}.`}</p>
     <p>${sale.customer.new ? h`Approval adds the customer ${sale.customer.name} (${sale.customer.external_id}), billed at ${sale.customer.billing_email}.${made?.address ? h` Address: ${made.address}.` : ''}${made?.tax_exempt ? h` Recorded as tax exempt, reference ${made.tax_exempt_ref}.` : ''}`
       : h`For <a href="/app/customers/${sale.customer.id}">${sale.customer.name}</a> (${sale.customer.external_id}), billed at ${sale.customer.billing_email}.`}</p>
     ${table(['Item', 'Quantity', 'Amount$', 'Taxable'], sale.lines.map((line: Row) => [line.description, line.quantity, amount(line.amountCents), line.taxable ? 'Yes' : 'No']))}

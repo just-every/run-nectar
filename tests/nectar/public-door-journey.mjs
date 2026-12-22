@@ -82,9 +82,9 @@ async function cycle(page) {
   await tax.getByLabel('Basis for this declaration', { exact: true }).fill('Advised by our CPA, September 2026')
   await submit(page, tax, 'Prepare tax policy')
   const confirmation = form(page, 'policy.decide').filter({ has: page.locator('input[value="approved"]') })
-  await confirmation.getByLabel('I confirm this exact policy change as the single approver').check()
+  await confirmation.getByLabel('I have reviewed this exact tax policy and confirm it as the single approver').check()
   await submit(page, confirmation, 'Confirm single-approver change')
-  await submit(page, form(page, 'tax.review'), 'I have reviewed this tax policy')
+  assert.equal(await form(page, 'tax.review').count(), 0, 'the one person who decides reviews and confirms once')
 
   // Catalog: products, price versions and a meter.
   await page.goto(`${origin}/app/catalog`)

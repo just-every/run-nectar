@@ -3,6 +3,7 @@ import { defineTool, type JsonSchema } from '../../modules/agent-door/index.ts'
 import { one } from '../core'
 import { SAVED_CARD_STATES, savedCardState } from '../saved-card'
 import { requireBillingRead } from './billing-access'
+import { noFigure, noFigureSchema } from './no-figure'
 
 export const cardScope = 'read.customer_card' as const
 const text: JsonSchema = { type: 'string' }, label: JsonSchema = { type: ['string', 'null'] }
@@ -14,7 +15,7 @@ export const customerCard = (env: Bindings) => defineTool({
   scope: cardScope, readOnly: true, classes: ['sensitive'], clauses: ['CUS-001', 'PAY-004'],
   inputSchema: { type: 'object', additionalProperties: false, required: ['customer'], properties: { customer: { type: 'string', format: 'uuid', description: 'Customer UUID from an approved lookup' } } },
   outputSchema: { type: 'object', oneOf: [
-    { type: 'object', additionalProperties: false, required: ['available'], properties: { available: { const: false } } },
+    noFigureSchema,
     { type: 'object', additionalProperties: false, required: ['available', 'state', 'brand', 'last4', 'next'],
       properties: { available: { const: true }, state: { enum: [...SAVED_CARD_STATES] }, brand: label, last4: label, next: text } },
   ] },
@@ -22,6 +23,6 @@ export const customerCard = (env: Bindings) => defineTool({
   async run({ customer }, ctx) {
     await requireBillingRead(env, ctx, cardScope)
     const known = await one(env, 'SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)', customer)
-    return { result: known ? { available: true, ...await savedCardState(env, customer as string) } : { available: false } }
+    return { result: known ? { available: true, ...await savedCardState(env, customer as string) } : noFigure('not_found') }
   },
 })

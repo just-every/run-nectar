@@ -13,7 +13,10 @@ import { countsRealMoneyOnly } from '../payment-mode'
 import { collectionPlan } from '../proposals'
 import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
+import { reminderBasis } from '../collections'
+import { openInvoices } from '../receivables'
 import { billingWindow, confirmedCollections, windowInputs } from './billing-summary'
+import { isNoFigure, noFigure, noFigureSchema } from './no-figure'
 import { reminderDue, pageSize, MAX_PAGE } from './reminder-due'
 import { figures, outcomes, reminderRecovery } from './reminder-recovery'
 
@@ -25,10 +28,10 @@ const uuid = { ...text, format: 'uuid' }, date = { ...text, format: 'date' }
 const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
 const currency = { enum: [...BILLING_CURRENCIES] }
 const list = (items: JsonSchema) => ({ type: 'array', items })
-const unavailable = { available: false }
+const notFound = noFigure('not_found')
 const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
   const known = closed({ available: { const: true }, ...fields })
-  return { type: 'object', oneOf: [closed({ available: { const: false } }), { ...known, properties: { ...known.properties, ...optional } }] }
+  return { type: 'object', oneOf: [noFigureSchema, { ...known, properties: { ...known.properties, ...optional } }] }
 }
 
 // A new grant authorizes only the named projection. Check the sponsor's
@@ -49,10 +52,7 @@ function bookRead<Args extends Record<string, unknown> = Record<string, string>>
         return { result: await read(args as Args, actor, ctx) }
       } catch (error) {
         if (error instanceof ToolRefusal) throw error
-        if (error instanceof NectarError && ['business_not_configured', 'subscription_not_in_period',
-          'previous_biller_period', 'billing_window_not_due', 'usd_report_requires_currency_report', 'mixed_currency_report_requires_currency_report'].includes(error.code)) {
-          return { result: unavailable }
-        }
+        if (error instanceof NectarError && isNoFigure(error.code)) return { result: noFigure(error.code) }
         throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify this billing result.', { next: 'Check the source records in Nectar before quoting any figure.' })
       }
     },
@@ -74,21 +74,21 @@ export function bookReads(env: Bindings) {
         WHERE s.id=? AND s.billing_mode='live' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (s.id,c.id))`, subscription)
       const customer = await visible()
-      if (!customer) return unavailable
+      if (!customer) return notFound
       const view = await upcoming(env, actor, subscription, period)
       const invoices = ('invoices' in view ? view.invoices : [view]).map(row => ({
         state: row.state, start: row.period.start, end: row.period.end, billingDate: row.billingDueDate,
         subtotalCents: row.calculation.subtotalCents, taxCents: row.calculation.taxCents,
         totalCents: row.calculation.totalCents, exceptions: row.calculation.exceptions.map((e: { code: string }) => e.code),
       }))
-      if ((await visible())?.currency !== customer.currency) return unavailable
+      if ((await visible())?.currency !== customer.currency) return notFound
       return { available: true, currency: customer.currency, invoices }
     }),
 
     defineTool({
       ...reminderDue(env),
       name: 'nectar.reminder.due', title: 'Find overdue invoices for review', clauses: ['NEC-12', 'AR-001', 'AGENT-003'],
-      description: 'Page through active accounts by overdue invoice, oldest first, each in its own currency. Never add rows in different currencies; the page currency is null when it holds several. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
+      description: 'Page through active accounts by overdue invoice, oldest first, each in its own currency. Never add rows in different currencies; the page currency is null when it holds several, or no row. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {
         limit: { ...integer, minimum: 1, maximum: MAX_PAGE, default: pageSize({}) },
         cursor: { ...text, pattern: '^v1[.][0-9a-f-]{36}[.][0-9a-f]{64}$', maxLength: 104 },
@@ -109,7 +109,7 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],
-      description: 'Check an active customer for overdue balances, in the customer’s own currency, after promises and account disputes. Internal planning only. No recipient, message, approval, contact permission or send.',
+      description: 'Check an active customer for overdue balances, in the customer’s own currency, after promises and account disputes. When there is nothing to plan, reason and next say why. Internal planning only. No recipient, message, approval, contact permission or send.',
       inputSchema: closed({ customer: uuid }),
       outputSchema: projection({ currency, balanceCents: integer, overdue: list(closed({
         dueDate: date, daysOverdue: integer, balanceCents: integer, cause: { enum: ['expired_card', 'missing_po', 'unknown'] },
@@ -124,9 +124,12 @@ export function bookReads(env: Bindings) {
           ({ dueDate, daysOverdue, balanceCents, cause: impact.diagnoses[index].cause }))
         return { available: true, currency: impact.currency, balanceCents: impact.balanceCents, overdue }
       } catch (error) {
-        if (error instanceof NectarError && ['customer_not_found', 'nothing_overdue', 'collection_account_disputed',
-          'invalid_recipient'].includes(error.code)) return unavailable
-        throw error
+        if (!(error instanceof NectarError)) throw error
+        if (error.code === 'customer_not_found') return notFound
+        if (error.code !== 'nothing_overdue') throw error
+        const { day } = await reminderBasis(env, customer), open = await openInvoices(env, customer)
+        if (!open.length) return noFigure('nothing_owed')
+        return open.every(row => row.due_date >= day) ? noFigure('not_yet_due', `The first unpaid bill is due on ${open[0].due_date}.`) : noFigure('nothing_overdue')
       }
     }),
 
@@ -150,7 +153,7 @@ export function bookReads(env: Bindings) {
         LEFT JOIN nc_tasks t ON t.id=bounced.task_id AND t.invoice_id=i.id AND t.customer_id=c.id
         WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,d.id,bounced.task_id))`, stage, invoice)
-      if (!row) return unavailable
+      if (!row) return notFound
       if (row.bounced !== null) {
         const followUp = ['open', 'done'].includes(row.follow_up) ? row.follow_up : 'unknown'
         return { available: true, status: row.delivered !== null ? 'delivered_and_bounced' : 'bounced', followUp }
@@ -174,9 +177,9 @@ export function bookReads(env: Bindings) {
       const visible = () => one(env, `SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
         WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
-      if (!await visible()) return unavailable
+      if (!await visible()) return notFound
       const delivery = await invoiceDeliveryStatus(env, invoice)
-      return await visible() ? { available: true, ...delivery } : unavailable
+      return await visible() ? { available: true, ...delivery } : notFound
     }),
 
     bookRead(env, recoveryScopes[0], {
@@ -210,10 +213,10 @@ export function bookReads(env: Bindings) {
         WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
       const issued = await visible()
-      if (!issued) return unavailable
+      if (!issued) return notFound
       const requests = (await invoiceRefunds(env, actor, invoice)).map(({ status, mode, destination, amountCents, delivery, completedAt }) =>
         ({ status, mode, destination, amountCents, delivery, completedAt: completedAt ? new Date(completedAt).toISOString() : null }))
-      return await visible() ? { available: true, currency: issued.currency, requests } : unavailable
+      return await visible() ? { available: true, currency: issued.currency, requests } : notFound
     }),
 
     bookRead(env, 'read.collection_detail', {

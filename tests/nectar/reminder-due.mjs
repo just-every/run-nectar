@@ -74,7 +74,7 @@ export async function reminderDueFlow(h, owner) {
     const old = await call()
     assert.deepEqual([old.status, errorCode(old)], [400, 'tool_not_found'])
   }
-  const empty = { available: true, currency: 'USD', coverage: 'complete', reasons: [], invoices: [], nextCursor: null }
+  const empty = { available: true, currency: null, coverage: 'complete', reasons: [], invoices: [], nextCursor: null }
   assert.deepEqual(await page(), { ...empty, asOf: '2026-09-01' })
   await agent.adopt(heldPolicy())
   const emptyHold = await hold(agent, call, { limit: 1 }, 0)
@@ -96,7 +96,7 @@ export async function reminderDueFlow(h, owner) {
   // At 06:59 UTC the other accounts are due today in Los Angeles.
   const first = { customer: partial.customer, invoice: partial.id, dueDate: '2026-09-30', currency: 'USD', daysOverdue: 1,
     balanceCents: 7499, stage: 1, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }
-  assert.deepEqual(await page(), { ...empty, asOf: '2026-10-01', invoices: [first] })
+  assert.deepEqual(await page(), { ...empty, currency: 'USD', asOf: '2026-10-01', invoices: [first] })
   await agent.adopt(heldPolicy())
   const growing = await hold(agent, call, {}, 1)
   const approved = await hold(agent, call, {}, 1)
@@ -121,12 +121,16 @@ export async function reminderDueFlow(h, owner) {
     hold: row === recorded ? null : row === promise ? 'promise' : 'account_disputed',
     promisedThrough: row === promise ? '2026-10-02' : null,
   })).sort((a, b) => a.invoice.localeCompare(b.invoice))]
-  assert.deepEqual(await page(), { ...empty, asOf: '2026-10-02', invoices: expected })
+  assert.deepEqual(await page(), { ...empty, currency: 'USD', asOf: '2026-10-02', invoices: expected })
   const ages = (await api('ageing')).invoices
   for (const row of expected) {
     const native = ages.find(entry => entry.id === row.invoice)
     assert.deepEqual([native.customer_id, native.balance_cents, native.daysOverdue], [row.customer, row.balanceCents, row.daysOverdue])
-    if (row.hold) assert.deepEqual(await plan(row.customer), { available: false })
+    if (row.hold) {
+      const { next, ...held } = await plan(row.customer)
+      assert.deepEqual(held, { available: false, reason: row.hold === 'promise' ? 'nothing_overdue' : 'collection_account_disputed' })
+      assert.ok(next)
+    }
     else assert.equal((await plan(row.customer)).balanceCents, row.balanceCents)
     assert.equal((await delivery(row.invoice, row.recordedStage ?? row.stage)).status, row.recordedStage ? 'not_attempted' : 'no_record')
   }
@@ -171,7 +175,7 @@ export async function reminderDueFlow(h, owner) {
   assert.equal(stale.result.structuredContent, undefined)
   assert.deepEqual(await snapshot(), settled)
   await agent.adopt(autonomousPolicy())
-  assert.deepEqual(await plan(partial.customer), { available: false })
+  assert.deepEqual((({ available, reason }) => ({ available, reason }))(await plan(partial.customer)), { available: false, reason: 'nothing_owed' })
   assert.equal(errorCode(await call({ ...args, cursor: nextCursor })), 'cursor_stale')
   assert.deepEqual((await page()).invoices, expected.slice(1))
   const resumed = await page(args)

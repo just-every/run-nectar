@@ -9,7 +9,7 @@ import { BALANCE_SQL } from './balance-sql'
 import { requireBusiness, taxReady, type Business } from './business'
 import { clockInstant } from './clock'
 import { fingerprint, guard, insist, NectarError, newId, now, one, parseJson, stmt, type Audit, type Row } from './core'
-import { assertSameCurrency, billingCurrency, customerCurrencyGuard } from './currency'
+import { assertSameCurrency, billingCurrency, customerCurrencyGuard, foreignBill } from './currency'
 import { customerAudit, customerStatement, newCustomer } from './customers'
 import { requireDate, today } from './dates'
 import { Input } from './input'
@@ -137,7 +137,7 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
     ...(party!.name !== customer.name || party!.billing_email !== customer.billing_email ? { customer: party } : {}) }
   return { normalized: invoice, impact: { invoice: { reference: invoice.reference,
       customer: { id: customer.id, external_id: customer.external_id, name: customer.name, billing_email: customer.billing_email, new: !!invoice.new_customer },
-      currency: invoice.currency, serviceDate: invoice.service_date, dueDate: invoice.due_date,
+      currency: invoice.currency, ...(foreignBill(invoice.currency, business.currency) ? { currencyNote: foreignBill(invoice.currency, business.currency) } : {}), serviceDate: invoice.service_date, dueDate: invoice.due_date,
       lines: rating.lines.map(line => ({ description: line.description, quantity: line.quantity, unitAmount: line.unitAmount, amountCents: line.amountCents, taxable: line.taxable })),
       subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents, tax: rating.tax, emailTo: email, ...(agreed ? { signed: agreed } : {}) },
       approval: 'One person with approval reads this proposal and approves it. Nectar then creates the records and issues the invoice that day. Nothing is created, sent or charged before that.' },

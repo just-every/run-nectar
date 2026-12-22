@@ -38,10 +38,14 @@ const EARLIER = `SELECT c.currency,c.id AS customer_id FROM nc_customers c JOIN 
 const mixedCode = (currency: BillingCurrency) => currency === 'USD' ? 'usd_report_requires_currency_report' : 'mixed_currency_report_requires_currency_report'
 export const workspaceCurrency = async (env: Bindings) => billingCurrency((await one(env, 'SELECT currency FROM nc_business WHERE singleton=1'))?.currency)
 
-/** Use before a total that adds amounts without converting them: every live record is in `currency`, or the
- * caller refuses and the daily-rate currency report is the place to read them. */
-export async function requireReportingCurrency(env: Bindings, currency: BillingCurrency) {
-  insist(!await one(env, `SELECT 1 FROM (${RECORDED}) WHERE currency<>? LIMIT 1`, currency), mixedCode(currency), 409)
+/** Said on a bill that is not in the company's own currency. Information for whoever approves it, never a block. */
+export const foreignBill = (currency: string, own: string) => currency === own ? null
+  : `This bill is in ${currency}. The company’s own currency is ${own}. Nectar does not convert it: the customer owes and pays ${currency}, and is billed in ${currency} from now on.`
+
+/** The currencies these records use, the company's own first; its own alone when there are no records. */
+export function currenciesOf(rows: { currency?: unknown }[], own: BillingCurrency): BillingCurrency[] {
+  const used = new Set(rows.map(row => billingCurrency(row.currency)))
+  return used.size ? [...used].sort((a, b) => Number(b === own) - Number(a === own) || a.localeCompare(b)) : [own]
 }
 
 /** The one currency every record in scope already uses: the workspace currency, or USD. Null when a total would

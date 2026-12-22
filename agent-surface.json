@@ -169,6 +169,17 @@
       ]
     },
     {
+      "name": "nectar.bills.propose",
+      "scope": "prepare.bills",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "NEC-14"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -534,6 +545,42 @@
           "class": "commitment",
           "facts": {
             "counterparty": "known"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bills-propose",
+      "tool": "nectar.bills.propose",
+      "args": {
+        "reference": "OFFER-1/1/USD/0",
+        "source": {
+          "agreement": "OFFER-1",
+          "revision": 1,
+          "stage": "Deposit",
+          "title": "Signage"
+        },
+        "customer": {
+          "external_id": "harbor-dental",
+          "name": "Harbor Dental",
+          "billing_email": "harbor@example.test"
+        },
+        "currency": "USD",
+        "lines": [
+          {
+            "description": "Signage: deposit",
+            "amount": "50.00",
+            "taxable": false
+          }
+        ],
+        "total": "50.00",
+        "due_date": "2099-12-31"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
           }
         }
       ]

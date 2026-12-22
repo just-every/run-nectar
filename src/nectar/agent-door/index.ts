@@ -14,6 +14,19 @@ import { billingSponsor, permitsBillingRead, recoveryScopes, sponsorCapabilities
 import { billingSummary } from './billing-summary.ts'
 import { booksTools, permitsBooks } from './books.ts'
 import { bankTools } from './bank-tools.ts'
+import { billTool } from './bill-tools.ts'
+
+/** A grant that opens no tool lists none. Say so, with the published scopes, instead of an empty answer that looks like an empty Nectar. */
+async function explainEmptyList(response: Response, tools: AgentDoorOptions['tools']): Promise<Response> {
+  const body = await response.clone().json().catch(() => null) as { result?: { tools?: unknown[]; _meta?: Record<string, unknown> } } | null
+  if (!Array.isArray(body?.result?.tools) || body.result.tools.length) return response
+  body.result._meta = { ...body.result._meta, 'com.runeditrun/notice': {
+    message: 'This grant opens no Nectar tool: it names none of the scopes below, or the person behind it may not use them.',
+    next: 'Ask the owner, through Business, for the scopes the work needs. Start with setup:read for nectar.setup.status.',
+    scopes: [...new Set(tools.map(tool => tool.scope))].sort(),
+  } }
+  return Response.json(body, response)
+}
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
   const { pathname } = new URL(request.url)
@@ -36,14 +49,15 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   const billing = customerBilling(env)
   const trials = trialOutcomes(env)
   let staffCall: Pick<Request, 'json'> | undefined
+  let open: string[] | undefined
   const options: AgentDoorOptions = {
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. Use only granted billing reads. To mark bills paid from a bank statement, give nectar.statement.record the bank’s own export: it records the clear lines and returns the rest as questions for a person. nectar.statement.match shows the same without recording. nectar.payment.move corrects a payment on the wrong bill. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names. Verify account association independently before answering customers. Before you promise a card charge, call nectar.customer.card. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, customerCard(env), ...bookReads(env), retentionMonth(env), ...booksTools(env), ...bankTools(env)],
+    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. An empty tool list means the grant names no Nectar scope: ask the owner for setup:read first. Use only granted billing reads. To bill what a customer signed, call nectar.bills.propose for each amount due now; a person approves it in Nectar, and only that issues it. To mark bills paid from a bank statement, give nectar.statement.record the bank’s own export: it records the clear lines and returns the rest as questions for a person. nectar.statement.match shows the same without recording. nectar.payment.move corrects a payment on the wrong bill. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names. Verify account association independently before answering customers. Before you promise a card charge, call nectar.customer.card. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, customerCard(env), ...bookReads(env), retentionMonth(env), ...booksTools(env), ...bankTools(env), billTool(env)],
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
-      if (!held) return []
-      return scopes.filter(scope => {
+      if (!held) return open = []
+      return open = scopes.filter(scope => {
         const books = permitsBooks(held, scope)
         if (books !== undefined) return books
         if (scope === retentionScope || scope === trialScope) return source === 'business' && !!consent && permitsBillingRead(held, scope, scopes)
@@ -84,6 +98,7 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
     return Response.json(metadata, response)
   }
   if (pathname !== '/mcp' || !response) return response
+  if (response.ok && open && !options.tools.some(tool => open!.includes(tool.scope))) return explainEmptyList(response, options.tools)
   const challenge = response.headers.get('www-authenticate')
   for (const required of [billingScopes, recoveryScopes]) {
     const primary = `scope="${required[0]}"`

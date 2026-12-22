@@ -128,6 +128,11 @@ records their role does not read.
 
 Customer detail, child accounts and customer exports project invoice facts only with `read.invoices`. Customer-context payment references and `GET /api/nectar/customers/{id}/balance` require both `read.invoices` and `read.payments`; `read.customers` continues to open the customer record. Financial notes, metadata search and retained anonymized invoice facts follow the same gates.
 
+`ageing` lists who owes what: every open invoice and customer row names its
+`currency`, and `byCurrency` totals each currency by itself. `totals` and
+`currency` are null when open invoices use more than one, because Nectar never
+adds two currencies.
+
 ### Keep another tool in step
 
 `GET /api/nectar/changes` returns what changed, oldest first, in one read for
@@ -347,6 +352,15 @@ curl -X POST "$ORIGIN/api/nectar/bills.propose" \
 approve, or `refused` with `detail` and `next`. One refused bill does not hold
 back the others. A repeat returns the same proposal with `replayed: true`.
 
+An agent paired through Business prepares one bill at a time with the same
+fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bill-a-signed-offer).
+
+- **Currency.** The bill is in the currency you send. When it is not the
+  company's own, `currency_note` says so here and on the approval page. That is
+  information, and the bill can still be approved.
+- **Instalments.** Approval issues each bill the same day, and a `service_date`
+  in the future is refused with `service_date_in_future`. Send only the amounts
+  due now, and each later one when its day comes.
 - **Customer.** Nectar uses the customer with that `external_id`, or adds it
   once however many bills wait for it. If another customer has the same email
   or name, `customer_may_exist` lists them. Send `customer.id` for the right
@@ -769,7 +783,7 @@ For a member-prepared `price_change` proposal, `proposal.decide` requires a diff
 
 `GOV-002` also applies to `price_override` amendments through `amendment.decide`, subscription-creation exceptions and member-prepared amendment proposals, and to `change.decide` when `new_price_id` differs from the original item price. The saved preparer cannot approve; another authorized person must. Rejection/discard is still available to the preparer. A legacy pending override or switch without a saved identity refuses approval (`price_override_needs_preparation` / `price_switch_needs_preparation`, 409); prepare it again. Quantity-only changes keep their existing single-person approval. Catalogue revision approval is described below.
 
-Policy preparation doors `credit.policy`, `certificate.policy` and `tax.declare` now return `{request,status:"pending",kind,payload}` without changing active settings. Read `policies` for pending requests and history, and `policies/current` for current credit/reminder settings. POST `policy.decide` with `request` and `decision` (`approved` or `rejected`). A different active owner or finance approver applies the exact stored values. A changed policy revision refuses (`policy_changed`, 409). The preparing owner can confirm alone only when no other active owner/finance approver exists, using a second request with `confirm_single:true`; history and audit record `single-approver`. Without that flag it refuses (`single_confirmation_required`, 409); if another approver exists, self-confirmation refuses even with the flag. Applying a tax declaration clears its owner review; `tax.review` remains the separate owner attestation required before invoice finalisation.
+Policy preparation doors `credit.policy`, `certificate.policy` and `tax.declare` now return `{request,status:"pending",kind,payload}` without changing active settings. Read `policies` for pending requests and history, and `policies/current` for current credit/reminder settings. POST `policy.decide` with `request` and `decision` (`approved` or `rejected`). A different active owner or finance approver applies the exact stored values. A changed policy revision refuses (`policy_changed`, 409). The preparing owner can confirm alone only when no other active owner/finance approver exists, using a second request with `confirm_single:true`; history and audit record `single-approver`. Without that flag it refuses (`single_confirmation_required`, 409); if another approver exists, self-confirmation refuses even with the flag. Applying a tax declaration clears its owner review; `tax.review` is the owner attestation required before invoice finalisation. An owner who confirms alone can give it in the same request with `tax_reviewed:true`, which is recorded as its own `tax.review` audit entry; the settings page does this. With another approver, or for another kind of policy, the flag is refused (`unexpected_input`, 400).
 
 `price.create` publishes a product's first price (v1) and returns `{id,version}`. Later versions return `{request,status:"pending",version}` without creating an active price. `catalog.priceRequests` contains the exact normalized terms, status, stale flag and `singleAllowed` for each saved request. POST `price.decide` with `request` and `decision` (`approved` or `rejected`) to publish or reject. A different active owner/finance approver publishes; if no other active approver exists, the preparing owner must send a separate explicit `confirm_single:true`. Approval returns the new price `id`, `version` and recorded `mode`. A published competing version refuses (`price_request_stale`, 409), and repeat decisions refuse (`price_already_decided`, 409). Caller-supplied replacement terms cannot change the saved request. Both modes record immutable history and audit; pending requests protect imported products/meters from move-in undo.
 
