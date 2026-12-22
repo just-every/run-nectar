@@ -6,6 +6,14 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.40 to 0.1.41
+
+From a signed sale an agent can set up the first bill and every later one; one person approves once and Nectar issues each on its day. **Imports of real books stay on hold.**
+
+Apply `0193_planned_bills.sql` once, then switch the whole Worker. No other migration is new, and no record changes. Keep the minute schedule running: it issues planned bills. List the tools again afterwards. Give an agent `prepare.bills` or `read.planned_bills` only if it should use those tools. Save your payment details under **How customers pay you** so that bills say how to pay. Read the known money faults in [the changelog](CHANGELOG.md).
+
+To undo, restore the signed v0.1.40 on the same stores and keep the migration. **Planned bills silently stop there.** Before you undo, look at Planned bills, cancel each amount you must bill in the meantime and bill it there under a new reference. Do not approve or reject a plan still waiting. The changelog says what else the older version does with newer records.
+
 ## Moving from 0.1.39 to 0.1.40
 
 An agent can check whether a customer's card may be charged before it promises a charge, and an existing customer can pay one bill on a page. **Imports of real books stay on hold.**

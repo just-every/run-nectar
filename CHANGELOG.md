@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.1.41 — 2026-12-22
+
+From a signed sale an agent can set up the first bill and every later one in one call. A person approves once, and Nectar issues each bill on its day. **Imports of real books stay on hold.**
+
+**Two new agent tools, two new grants.** `nectar.bills.propose` needs `prepare.bills`, and the person behind the agent needs the `records` permission and can read customers and invoices. `nectar.bills.planned` needs `read.planned_bills`, and the person needs to read customers and invoices. **No existing grant gains either.** The owner gives them to the agents that should have them. Lists of tools and several descriptions changed: clients should list the tools again. Over HTTP nothing new is granted, and a `prepare` credential that could propose bills can now give them a later day too.
+
+**One approval covers every bill of a plan.** Send every amount of the sale in one call: the first bill and up to 19 in `later`, or up to 20 `bills` over HTTP. A person sees every day, amount, tax, total and recipient and approves once. Nectar then issues each bill on its day, and emails it if issued-invoice email is on. Nobody is asked again. A bill dated today is issued at once. Approval gives no permission to charge a card. A person can move or cancel what is not issued yet under **Billing tools → Planned bills**. See [plan the later bills of a sale](API.md#plan-the-later-bills-of-a-sale).
+
+**What makes a planned bill wait.** It goes out on its day in the company's calendar, from the hour set for automatic invoices (06:00 unless changed). If the schedule was down, it goes out once at the next run with that day's date. It is held, not dropped, when the company's tax now gives another total, the tax policy waits for the owner's review, a required fact such as a purchase order number is missing, the customer is archived, is now billed with a parent or is billed in another currency, or a person discarded the invoice prepared for it. Planned bills shows the reason and the next step, and Home counts them. Nectar tries again every minute. Only another amount, currency or customer needs a new approval. A planned bill is in no balance, ageing or revenue figure until it is issued.
+
+**How the customer can pay.** The owner saves payment details in Settings under **How customers pay you**. Setup status says when bills would not show them, `nectar.bills.propose` answers with `payment_note`, and the approval page shows the exact text to be printed or says there is none. A planned bill prints the details saved on the day it goes out, so adding, changing or removing them needs no new approval. Adding them while a one-off bill waits no longer makes it stale.
+
+**Ageing with more than one currency.** Ageing and the Receivables page show each currency by itself instead of refusing. When more than one currency is owed, `currency` and `totals` are `null`: read `byCurrency`, and never add them.
+
+**Also changed.** Billing now starts at midnight in the company's timezone, not at midnight UTC. A proposal and its approval page name the currency and say when it is not the company's own. A read with no figure gives its reason and the next step. An owner who is the only approver reviews and confirms the tax policy in one press.
+
+**Known money faults, and what to do about each.**
+
+- A planned amount that is also billed by hand, by another tool or under another reference goes out twice. Keep one reference for each amount, and look at Planned bills before you bill a customer who has a plan. If later amounts are on a follow-up task or a calendar, send them as a plan and delete the task.
+- A person can still type a payment, credit note or write-off on a bill while its pay page is taking the money. The card money is recorded once, and what the bill no longer owes stays on the customer, unallocated. Look for a signup in progress at `proposals/ID` first, and afterwards refund the extra in Stripe.
+- Confirming an uploaded remittance does not check for the same money typed in or recorded from a statement, and can record it twice. Look at the customer's payments before you confirm.
+- A statement recognises a payment somebody typed only within five days of the bank's date. Type the bank's date, or record that money from the statement only.
+- Typing a payment that a statement already recorded is refused only when the bank's words, the amount and the day are all the same. Look at the customer's payments before you type one.
+- When a bill was already paid by hand or from a statement, a charge of a saved card for more than is still owed is not recorded; it shows as a failed processor event. Check the card company for a second charge and refund it.
+- A written-off bill reads back to the offer tool as issued with nothing owed and no payment. Check write-offs in Nectar before you tell a buyer it is paid.
+- A credit note issued before 0.1.38 saved no tax, so that month's tax report is too high by that note's tax. Adjust the filing by hand.
+- Customers and prices that contract setup made before 0.1.38 are still in US dollars. In a company that bills in another currency, end their plans, void or credit the wrong invoices, and set them up again under a new customer ID.
+- The books get a write-off and its recovery with VAT or GST inside the amount. File from Nectar's tax report, or post the relief in your books by hand.
+- If the processor fails a refund that is already in the books and you then refund a different amount, the books show both. Reverse the failed one there.
+- A usage correction on an unpaid invoice that already has a manual credit note can give credit for money never paid. Collect the invoice, or check the carried credit, before you correct it.
+- The paid-without-access check treats any payment as paying all the unused service. Compare the amount with what was paid before you grant goodwill.
+- The email for an invoice that held money partly paid names the total, not what is left. The attached PDF shows what is owed.
+- The earlier faults listed under 0.1.40, from the 0.1.37 notes, are still there.
+
+**Other limits.** A plan holds up to 20 bills in one currency. Up to ten planned bills go out each minute. The payment details are one text for every currency: if you sell in another currency, check that the account can take it, or say in the text how to pay in each. The pay page still takes US dollars only. Once a bill in a second currency is issued, the AR, recurring, unbilled, credit-balance and revenue reports are refused, as before. A Business Stop with planned bills waiting was not tried, and neither was a full run of ten bills against Cloudflare's database limits.
+
+**Upgrade and undo.** The only new migration is `0193_planned_bills.sql`. Follow [the upgrade steps](UPGRADING.md#moving-from-0140-to-0141). To undo, restore the signed 0.1.40 on the same stores and keep the migration. It was tried there and back once with a plan half issued, a held bill, a cancelled bill, a plan waiting for approval and changed payment details:
+
+- **Planned bills silently stop.** Nothing is issued there, held bills stay held, and no screen, warning or read shows them: `planned-bills` answers not found, and `billed` leaves out approved bills that are not issued yet and cancelled ones.
+- Invoices already issued, balances and ageing read the same.
+- Proposing a planned or cancelled amount again under its reference answers `approved`, though no invoice exists. It does not bill it.
+- **Before you undo, look at Planned bills.** For each amount you must bill while on 0.1.40, cancel it first, then bill it there under a new reference. Leave the others planned, and bill nothing for them there. Settle other waiting agent requests too.
+- A plan still waiting for approval reads **Stale** there and could not be approved. Do not approve or reject it; leave it waiting.
+- After moving forward again, the held bill went out at the first run because its cause was gone, and each bill whose day had passed went out once, dated that day, with the payment details then saved. The waiting plan could be approved. The cancelled bill stayed cancelled.
+
 ## 0.1.40 — 2026-12-22
 
 An agent can check whether a customer's card may be charged before it promises a charge, and an existing customer can pay one bill on a page. **Imports of real books stay on hold.**

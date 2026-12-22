@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "3a2871573fc0abd4c584644bc6f26eaaa37b4d77b410a269dc7fd192f6312c0f",
+      "sha256": "784e00da6677371367ea73c826cf5e2ef5060d019530fbbf853b5f27fd428142",
       "executable": false
     },
     "CONTRACT.md": {
@@ -1286,7 +1286,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "7f203dad70f37f9494011c7f7cab3323bef0f93dd27da095e2c697dc7b97d224",
+      "sha256": "a5a19bc1427bbc75a58314a5f1284b89d295e71fe920a0633a5a139b41a25b79",
       "executable": false
     },
     "packaging.json": {
@@ -1462,7 +1462,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "a1266a9b6f6f9442210c357385b2bc4e3ab0c72193c468d099837172d1ec32f4",
+      "sha256": "4cd5fa7c370d59437d982586bf364b86fe58e4dafb821ecfc915c6b298cc74f6",
       "executable": false
     },
     "rer-project.json": {
@@ -2290,7 +2290,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "ac7bdb82a2983f8df9dd1ff57898364009b538ac56332178c1501dcea6b9f23a",
+      "sha256": "b6eb30666cdf5abb329e644de2c3e372bc0da7b4e67dc14e0cdf2f38b4a5983f",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -8629,14 +8629,6 @@
       "sha256": "39f711a462889c3c86459b3264555b78c66d225ccce000326dbfe430e0ab3dbe",
       "executable": false
     },
-    "tests/nectar/zz-crossed-scratch.mjs": {
-      "sha256": "c95e1dca45126bf251c5b3cce7cf2e756688f6dd08d1e7fa23b6765d5dc06694",
-      "executable": false
-    },
-    "tests/nectar/zz-undo-scratch.mjs": {
-      "sha256": "fbd87caaf5001cd2056e9c5bf465f05e2d59dc080be6e293b0fe135a5dfad30f",
-      "executable": false
-    },
     "tests/runtime.mjs": {
       "sha256": "3e7ac1e68e9aab6ef102716795c66e9417b50e0334ee920c4824b8fed5a7ea49",
       "executable": false
@@ -8650,7 +8642,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "81cc4cffa6f0811013eb734bc114d121e93b3ce495aea357acdc5ef5fe3b4390",
+      "sha256": "eaa2e2137c706fb7706e95563d539bc19474d38c76da9351b8cf8ab66e97fd87",
       "executable": false
     },
     "verification.json": {
