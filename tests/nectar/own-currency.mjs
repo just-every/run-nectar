@@ -96,9 +96,11 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
   await h.api('policy.decide', finance, { request: policy.request, decision: 'approved' })
 
   await clock('2026-10-01T10:00:00Z')
+  let meteredInvoice
   await part('usage correction', async () => {
     const run = await api('billrun.prepare', { period: '2026-09' }), draft = (await api(`runs/${run.id}`)).invoices.find(row => row.customer_id === metered)
     const billed = await issue(draft.id, '2026-10-01')
+    meteredInvoice = billed.id
     assert.deepEqual(facts(billed), ledger.usage)
     // The agent works out and prepares the correction; a person signs it.
     const change = { subscription: use, from_period: '2026-09', through_period: '2026-09', void_event_ids: ['counted-twice'], add_event_ids: [] }
@@ -155,6 +157,10 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
     toReturn = { payment, invoice: paid.id }
     await api('payment.allocate', { payment, invoice: paid.id, amount: units(paid.total_cents) })
     await api('balance.return', { customer: over, payment, amount: ledger.back[0], reason: 'Paid too much', reference: 'SENT-BACK-1' })
+    // The same transfer submitted again, after a lost answer, records nothing.
+    const again = await api('balance.return', { customer: over, payment, amount: '10.00', reason: 'Paid too much', reference: 'SENT-BACK-1' }, 409)
+    assert.equal(again.error, 'return_reference_exists')
+    assert.match(again.next, /do not record it again/)
     await api('balance.goodwill', { customer: over, amount: '25.00', reason: 'Late delivery' })
     let balance = await h.api(`customers/${over}/balance`, agent)
     assert.deepEqual([balance.cashCents, balance.goodwillCents], [ledger.over - ledger.back[1], 2500])
@@ -218,6 +224,40 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
   await part('November tax', async () => {
     if (currency !== 'USD') await api('currency.rate.record', { currency, rate_date: '2026-11-03', usd_per_unit: '1.00', source: 'Synthetic worksheet' })
     assert.deepEqual([reported(await api('reports/tax?period=2026-10')), reported(await api('reports/tax?period=2026-11'))],[ledger.octoberTax, ledger.novemberTax])
+  })
+  // Money written off was never paid, so no credit may hand it back. This runs after the tax totals above.
+  await part('a written-off invoice earns no credit', async () => {
+    await applyPolicy(h, owner, 'credit.policy', { two_person_above: '' })
+    const who = await customer(11, 'Never paid'), subscription = (await api('subscription.create', { customer: who, start_date: '2026-11-01', price: [large] })).id
+    const run = await api('billrun.prepare', { period: '2026-11' }), draft = (await api(`runs/${run.id}`)).invoices.find(row => row.customer_id === who)
+    const bill = await issue(draft.id, '2026-11-03'), item = (await api(`subscriptions/${subscription}`)).items[0].id
+    const cancel = async (mode, status) => await api('subscription.cancel', { subscription, revision: (await api(`subscriptions/${subscription}`)).revision, mode, reason: 'Not paying' }, status)
+    const change = (mode, status) => api('plan.change.prepare', { subscription, item, price: small, mode }, status)
+    const pending = await cancel('immediate')
+    assert.deepEqual(pending.credits.map(c => c.carriedCents), [0], 'unused days only reduce what is still owed')
+    const { writeOff } = await api('writeoff.issue', { invoice: bill.id, amount: units(bill.total_cents), reason: 'Never paid' })
+    assert.equal((await h.api('subscription.cancel.decide', finance, { cancellation: pending.cancellation, decision: 'approved' }, 409)).error, 'cancellation_source_written_off')
+    await h.api('subscription.cancel.decide', finance, { cancellation: pending.cancellation, decision: 'rejected' })
+    const half = Math.floor(bill.total_cents / 2), recover = async (cents, reference) => await api('writeoff.recover', { write_off: writeOff, payment: await receive(who, units(cents), '2026-11-03', reference), amount: units(cents) })
+    await recover(half, 'PART-BACK')
+    const refused = await cancel('immediate', 409)
+    assert.equal(refused.error, 'cancellation_source_written_off', 'a part recovery is not enough')
+    assert.match(refused.next, /term_end/)
+    const smaller = await change('immediate', 409)
+    assert.equal(smaller.error, 'plan_change_source_written_off')
+    assert.match(smaller.next, /period_end/)
+    assert.equal((await change('period_end')).quote.delta.totalCents, 0)
+    const ended = await cancel('term_end')
+    assert.deepEqual([ended.endDate, ended.cancellation], ['2027-11-01', undefined])
+    assert.equal((await api(`customers/${who}/balance`)).carriedCents, 0)
+    await recover(bill.total_cents - half, 'REST-BACK')
+    assert.ok((await change('immediate')).quote.delta.totalCents < 0, 'a recovered invoice can be credited again')
+
+    await api('writeoff.issue', { invoice: meteredInvoice, amount: units((await api(`invoices/${meteredInvoice}`)).balanceCents), reason: 'Never paid' })
+    const carried = (await api(`customers/${metered}/balance`)).carriedCents
+    const correction = await api('usage.correction.prepare', { subscription: use, from_period: '2026-09', through_period: '2026-09', void_event_ids: ['right'], add_event_ids: [], reason: 'Not used', explanation: 'These calls were not made.' }, 409)
+    assert.equal(correction.error, 'correction_source_written_off')
+    assert.equal((await api(`customers/${metered}/balance`)).carriedCents, carried)
   })
 }
 export const studioMonthFlow = (h, owner) => ownCurrencyMonth(h, owner, STUDIO)

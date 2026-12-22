@@ -73,6 +73,7 @@ export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
 
 // ---- governed grants and returns -------------------------------------------------
 type Kind = 'goodwill' | 'return'
+const RETURN_RECORDED = `EXISTS(SELECT 1 FROM nc_balance_requests WHERE kind='return' AND status='executed' AND payment_id=? AND reference=?)`
 async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   requireMember(actor, 'approve')
   await requireFreshFactor(env, actor)
@@ -85,8 +86,10 @@ async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   if (kind === 'return') {
     payment = await one(env, `SELECT p.*,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.id=? AND p.customer_id=?`, input.text('payment', { max: 100 }), customer.id)
     insist(payment, 'payment_not_found', 404)
-    insist(amount <= payment.unallocated, 'exceeds_balance', 409)
     reference = input.text('reference', { max: 120 })
+    // The bank reference names one transfer. Only a recorded return counts, never the pending request being approved.
+    insist(!await one(env, `SELECT 1 WHERE ${RETURN_RECORDED}`, payment.id, reference), 'return_reference_exists', 409)
+    insist(amount <= payment.unallocated, 'exceeds_balance', 409)
     available = payment.unallocated
   }
   const policy = await creditPolicy(env)
@@ -96,7 +99,9 @@ async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
 type Source = Awaited<ReturnType<typeof source>>
 const activeMember = (env: Bindings, id: string) => guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", id)
 const policyGuard = (env: Bindings, policy: Row) => guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision)
-const cashGuard = (env: Bindings, s: Source) => s.payment ? [guard(env, 'balance_stale', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)=?`, s.payment.id, s.available)] : []
+const cashGuard = (env: Bindings, s: Source) => s.payment ? [
+  guard(env, 'return_reference_exists', `NOT ${RETURN_RECORDED}`, s.payment.id, s.reference),
+  guard(env, 'balance_stale', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)=?`, s.payment.id, s.available)] : []
 
 function entryStatement(env: Bindings, s: Source, requestId: string, by: string, at: number) {
   return s.kind === 'goodwill'

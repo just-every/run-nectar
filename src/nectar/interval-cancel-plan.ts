@@ -6,7 +6,7 @@ import { rate, rateIntervalService, type Line, type RatingInput } from './rating
 import { expandBillingWindows } from './interval-rating'
 import { billingServiceWindows, composeBillingWindows } from './billing-composition'
 import { refundUnconfirmed, returnedInFull, type ReturnedInvoice } from './invoice-returned'
-import { BALANCE_SQL } from './receivables'
+import { BALANCE_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
 import { uncreditedRefunds } from './refund-credits'
 import { recognitionForLine } from './revenue-allocation'
 
@@ -31,7 +31,7 @@ function revenueDeltas(before: Line[], after: Line[], input: RatingInput) {
 }
 
 export async function cancellationPlan(env: Bindings, subscription: string, date: string, transition: string, creditUnused: boolean, { allowAdjusted = false } = {}) {
-  const invoices = await all(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents FROM nc_invoices i WHERE i.subscription_id=? AND i.status='issued' AND i.period_end>? ORDER BY i.period_start,i.id`, subscription, date)
+  const invoices = await all(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents,${WRITE_OFF_NET_SQL} AS written_off_cents FROM nc_invoices i WHERE i.subscription_id=? AND i.status='issued' AND i.period_end>? ORDER BY i.period_start,i.id`, subscription, date)
   const credits = [], returned: ReturnedInvoice[] = []
   for (const invoice of invoices) {
     const saved = parseJson<Row>(invoice.calculation_json, {}), input = saved.inputs as RatingInput
@@ -81,6 +81,9 @@ export async function cancellationPlan(env: Bindings, subscription: string, date
     const amountCents = subtotalCents + taxCents
     insist([subtotalCents, taxCents, amountCents].every(Number.isSafeInteger) && subtotalCents >= 0 && taxCents >= 0, 'cancellation_credit_invalid', 409)
     if (!amountCents) continue
+    // A write-off lowers the balance without money, so the part above it is not money paid.
+    // The paid-access detector (allowAdjusted) only reads, and compares payments itself.
+    insist(allowAdjusted || invoice.written_off_cents <= 0, 'cancellation_source_written_off', 409)
     credits.push({ invoice: invoice.id, number: invoice.number, originalFingerprint: invoice.source_fingerprint,
       balanceCents: invoice.balance_cents, subtotalCents, taxCents, amountCents,
       appliedCents: Math.min(amountCents, Math.max(0, invoice.balance_cents)),

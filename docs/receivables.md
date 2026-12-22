@@ -47,6 +47,16 @@ and the amount (never more than the payment's unallocated amount or the
 write-off still outstanding). The payment is allocated to the invoice, the
 write-off's net amount falls, and the ledger receives the reversing entry.
 
+While any part of an invoice's write-off is unrecovered, Nectar gives no credit
+for that invoice's service, not even for a part that was paid, because the
+credit could otherwise be money the customer never paid. Ending a plan with a
+credit for unused days (`cancellation_source_written_off`), a change to a
+smaller plan inside the billed period (`plan_change_source_written_off`) and a
+usage correction that lowers that invoice (`correction_source_written_off`) are
+refused and change nothing. End the plan at the end of its term (`term_end`,
+no credit) or make the change at period end (`period_end`). Once the write-off
+is fully recovered, the credit is available again.
+
 Write-offs are in the invoice's own currency. When the invoice carries VAT or
 GST, the write-off shows the tax inside it: the tax reports fall by that tax in
 the month of the write-off and rise again in the month of a recovery. A country
@@ -75,8 +85,10 @@ A customer's **Credit balance** (customer record) is their unallocated cash
 (overpayments), goodwill credit and carried correction credit, with its own
 ledger. **Grant goodwill credit** adds goodwill; **Record return of balance**
 returns the unallocated cash of a payment and records the wire or check
-reference of the money the business sent back (Nectar sends none). The balance
-is kept in the customer's own currency. The owner's
+reference of the money the business sent back (Nectar sends none). One return
+is recorded for each payment and reference: a second is refused as
+`return_reference_exists`, so another transfer needs the bank's own reference.
+The balance is kept in the customer's own currency. The owner's
 second-person threshold applies: above it, **Prepare for a second approver** and
 a different approver executes the saved request. The balance applies to an
 invoice when an approver runs `balance.apply`, or automatically when it issues

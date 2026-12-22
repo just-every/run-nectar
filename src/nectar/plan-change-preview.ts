@@ -6,7 +6,7 @@ import { replacementDiscountScope,rate,rateIntervalInvoiceService,type RatingInp
 import { expandBillingWindows } from './interval-rating'
 import { pricesById } from './inputs'
 import { billingPeriodContaining,billingAnchor,dueBillingWindows } from './billing-calendar'
-import { BALANCE_SQL } from './receivables'
+import { BALANCE_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
 import { recognitionForLine } from './revenue-allocation'
 import { addDays } from './dates'
 import { planChangeHistory } from './plan-change-history'
@@ -41,6 +41,8 @@ export async function planChangeQuote(env: Bindings, sub: Row, item: Row, target
   const delta={subtotalCents:after.subtotalCents-before.subtotalCents,taxCents:after.taxCents-before.taxCents,totalCents:after.totalCents-before.totalCents}
   const actual=mode==='period_end'||policy==='none'?{subtotalCents:0,taxCents:0,totalCents:0}:delta
   insist([actual.subtotalCents,actual.taxCents,actual.totalCents].every(Number.isSafeInteger)&&Math.sign(actual.subtotalCents)===Math.sign(actual.totalCents)&&actual.subtotalCents*actual.taxCents>=0,'unsupported_plan_change_tax_delta',409)
+  // A credit rests on the source invoice and any upgrade billed after it; none of it may be written off.
+  if(actual.totalCents<0)insist(!await one(env,`SELECT 1 FROM nc_invoices i WHERE i.id IN (SELECT value FROM json_each(?)) AND ${WRITE_OFF_NET_SQL}>0`,JSON.stringify([invoice.id,...history.flatMap((h:Row)=>h.debit?[h.debit.id]:[])])),'plan_change_source_written_off',409)
   const amounts=new Map<string,number>()
   for(const [lines,sign]of [[before.lines,-1],[after.lines,1]] as const)for(const [index,line]of lines.entries())for(const e of recognitionForLine(line,original,`plan-change:${sign}:${index}`).entries)amounts.set(e.period,(amounts.get(e.period)??0)+sign*e.amountCents)
   const revenue=[...amounts].filter(([,n])=>n!==0).sort(([a],[b])=>a.localeCompare(b)).map(([period,amountCents])=>({period,amountCents,basis:{method:'issued-advance-plan-before-after',sourceInvoice:invoice.id}}))

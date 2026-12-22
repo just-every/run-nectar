@@ -20,7 +20,7 @@ import { replayUsageDisposition } from './usage-replay'
 import { recognitionForRating } from './revenue-allocation'
 import { revenuePeriodDeltas, revenuePreview } from './draft-correction-plan'
 import { rate, type Line, type RatingInput } from './rating'
-import { BALANCE_SQL } from './receivables'
+import { BALANCE_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
 import { invoiceContent } from './invoice-content'
 import { deliverUsageCorrectionMail } from './usage-disposition-mail'
 import { carriedUsageCredits } from './usage-correction-records'
@@ -74,6 +74,8 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
     ])
     const revenue= revenuePeriodDeltas(beforeRevenue,afterRevenue,await closedPeriods(env))
     insist(revenue.reduce((n,e)=>n+e.deltaCents,0)===p.deltaSubtotalCents,'correction_revenue_mismatch',409)
+    // A credit rests on this invoice and any invoice that carried an earlier upward correction of it.
+    insist(p.deltaTotalCents>=0 || !await one(env,`SELECT 1 FROM nc_invoices i WHERE (i.id=? OR i.id IN (SELECT invoice_id FROM nc_usage_adjustments WHERE original_invoice_id=?)) AND ${WRITE_OFF_NET_SQL}>0`,p.invoice,p.invoice),'correction_source_written_off',409)
     const creditCents=Math.max(0,-p.deltaTotalCents),appliedCents=policy.disposition==='next_invoice'?0:Math.min(creditCents,Math.max(0,balance!.value))
     periods.push({invoice:p.invoice,number:p.number,period:p.period,version:p.version,originalFingerprint:p.originalFingerprint,fingerprint:p.fingerprint,
       before:{subtotalCents:p.before.subtotalCents,taxCents:p.before.taxCents,totalCents:p.before.totalCents},

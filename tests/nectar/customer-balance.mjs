@@ -89,6 +89,22 @@ export async function customerBalanceFlow(h, owner) {
   const nine = await pay('900.00', 'INV006-NINE')
   await h.submit('balance.return', people.finance, { customer, payment: nine, amount: '900.00', reason: 'Small return', reference: 'WIRE-OUT-3' }, `/app/customers/${customer}`)
   await parity([0, 0, 0])
+  // One return for each payment and bank reference: sent twice at once, or approved after it was recorded.
+  const twice = await pay('300.00', 'INV006-TWICE')
+  const sendBack = { customer, payment: twice, amount: '100.00', reason: 'Sent back', reference: 'WIRE-OUT-TWICE' }
+  const waiting = (await h.api('balance.prepare', people.finance, { kind: 'return', ...sendBack })).request
+  const both = await Promise.all([0, 1].map(async () => {
+    const response = await h.raw('/api/nectar/balance.return', { cookie: owner, body: sendBack })
+    return [response.status, (await response.json()).error]
+  }))
+  assert.deepEqual(both.sort(), [[200, undefined], [409, 'return_reference_exists']])
+  for (const [action, body] of [['balance.return', sendBack], ['balance.prepare', { kind: 'return', ...sendBack }], ['balance.approve', { request: waiting }]]) {
+    assert.equal((await api(action, body, 409)).error, 'return_reference_exists')
+  }
+  await parity([20000, 0, 20000])
+  // Another transfer has its own reference.
+  await api('balance.return', { ...sendBack, amount: '200.00', reference: 'WIRE-OUT-TWICE-2' })
+  await parity([0, 0, 0])
   // A changed policy leaves a saved request stale and moves nothing.
   const stale = await pay('1200.00', 'INV006-STALE')
   const pending = (await h.api('balance.prepare', people.finance, { kind: 'return', customer, payment: stale, amount: '1100.00', reason: 'Prepared before the policy changed', reference: 'WIRE-OUT-4' })).request
