@@ -5,6 +5,7 @@ import { revenueCreditStatements } from './revenue-records'
 import { clockInstant } from './clock'
 import { documentNumberAllocation } from './invoice-numbering'
 import { withMetadata } from './metadata'
+import { paymentMode } from './payment-mode'
 import { metadataFilter,metadataPredicate } from './metadata-query'
 import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
@@ -24,6 +25,8 @@ import { Input } from './input'
 import { assertSameCurrency, billingCurrency, customerCurrencyGuard, requireReportingCurrency } from './currency'
 import { currencyRecord } from './currency-rates'
 import { localDate } from './dates'
+import { loadPage } from './list-cursor'
+import { paymentFacts, paymentTotals } from './payment-matching'
 
 export { BALANCE_SQL, CARRIED_APPLICATION_SQL, GOODWILL_APPLIED_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
 const balanceOf = (id: string) => [`(SELECT ${BALANCE_SQL} FROM nc_invoices i WHERE i.id = ?)`, id] as const
@@ -184,13 +187,23 @@ export async function allocate(env: Bindings, actor: Actor, input: Input) {
 
 export async function payments(env: Bindings, actor: Actor, customerId?: string,url?:URL) {
   requireRead(actor, 'payments')
-  return await paymentRows(env, customerId, url)
+  if (!url) return await paymentRows(env, customerId)
+  // Page through every payment; without paging the newest 200 return, as before.
+  const customer = url.searchParams.get('customer'), filter = metadataPredicate('payment', 'p.id', metadataFilter(url))
+  const ids = await all(env, `SELECT p.id FROM nc_payments p WHERE ${filter.sql} ${customer ? 'AND p.customer_id=?' : ''} ORDER BY p.received_on DESC,p.recorded_at DESC,p.id`, ...filter.params, ...(customer ? [customer] : []))
+  return await loadPage(ids, url, 'payments', 200, async page => {
+    const rows = await paymentRows(env, undefined, undefined, page.map(row => row.id))
+    // Which invoice a payment settled, and its tax, are invoice facts.
+    if (!canRead(actor, 'invoices')) return rows
+    const facts = await paymentFacts(env, rows.map(row => row.id as string))
+    return rows.map(row => ({ ...row, ...paymentTotals(facts.get(row.id)!), ...facts.get(row.id)! }))
+  })
 }
 
 /** Callers authorize first: the payments door, or a customer record's own ledger (GOV-001). */
-async function paymentRows(env: Bindings, customerId?: string,url?:URL) {
+async function paymentRows(env: Bindings, customerId?: string,url?:URL,ids?:string[]) {
   const filter=metadataPredicate('payment','p.id',url?metadataFilter(url):null)
-  const rows = await all(env, `SELECT p.*, (SELECT r.id FROM nc_remittances r WHERE r.payment_id=p.id) AS remittance_id, c.name AS customer_name, ${UNALLOCATED_SQL} AS unallocated_cents FROM nc_payments p JOIN nc_customers c ON c.id = p.customer_id WHERE ${filter.sql} ${customerId ? 'AND p.customer_id = ?' : ''} ORDER BY p.received_on DESC, p.recorded_at DESC ${customerId ? '' : 'LIMIT 200'}`, ...filter.params,...(customerId ? [customerId] : []))
+  const rows = await all(env, `SELECT p.*, (SELECT r.id FROM nc_remittances r WHERE r.payment_id=p.id) AS remittance_id, c.name AS customer_name, ${paymentMode('p.id')} AS mode, ${UNALLOCATED_SQL} AS unallocated_cents FROM nc_payments p JOIN nc_customers c ON c.id = p.customer_id WHERE ${filter.sql} ${customerId ? 'AND p.customer_id = ?' : ''} ${ids ? 'AND p.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY p.received_on DESC, p.recorded_at DESC, p.id ${customerId ? '' : 'LIMIT 200'}`, ...filter.params,...(customerId ? [customerId] : []),...(ids ? [JSON.stringify(ids)] : []))
   return withMetadata(env, 'payment', await Promise.all(rows.map(row => currencyRecord(env, row, row.amount_cents, row.received_on))))
 }
 

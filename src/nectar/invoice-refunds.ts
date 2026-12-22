@@ -6,6 +6,7 @@ import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { modeOf } from './live-payment-links'
 import { creditPolicy } from './credit-policy'
 import { documentNumberAllocation } from './invoice-numbering'
 import { cardCapture, previewInvoiceRefund } from './invoice-refund-preview'
@@ -25,7 +26,8 @@ export const REFUND_DELIVERY = ['not_sent','unconfirmed','sent','credited','fail
 /** What the records prove about the money. "sent" never means the customer's bank posted it. */
 const delivery = (r: Row): typeof REFUND_DELIVERY[number] => r.status==='failed'||['failed','canceled'].includes(r.processor_status)?'failed'
   :r.status==='completed'?r.destination==='balance'?'credited':'sent':['claimed','uncertain'].includes(r.status)?'unconfirmed':'not_sent'
-const view = (r: Row) => ({ id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'?-r.amount_cents:0,destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,delivery:delivery(r),processor:r.processor_status?{status:r.processor_status,code:r.processor_code,observedAt:r.processor_observed_at}:null,error:r.error_code,source:`/app/invoices/${r.invoice_id}#recv` })
+// Money a person already sent back outside Nectar has no card mode, and a second person has yet to confirm it.
+const view = (r: Row) => { const { proof, paymentReturn } = parseJson<Row>(r.quote_json,{}); return { id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,mode:paymentReturn?null:modeOf(proof),amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'?-r.amount_cents:0,destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,delivery:paymentReturn&&r.status==='pending'?'unconfirmed':delivery(r),processor:r.processor_status?{status:r.processor_status,code:r.processor_code,observedAt:r.processor_observed_at}:null,error:r.error_code,...(paymentReturn?{paymentReturn}:{}),source:`/app/invoices/${r.invoice_id}#recv` } }
 async function stored(env: Bindings, id: string) {
   const r = await one(env, `${REFUND_SQL} JOIN nc_customers c ON c.id=r.customer_id WHERE r.id=? AND c.erased_at IS NULL`, id)
   insist(r, 'invoice_refund_not_found', 404); return r
@@ -173,5 +175,5 @@ export async function invoiceRefunds(env: Bindings, actor: Actor, invoice: strin
 /** The saved request behind one refund proposal, with its current money outcome. */
 export async function proposalRefund(env: Bindings, proposal: string) {
   const r = await one(env, `${REFUND_SQL} WHERE json_extract(r.quote_json,'$.correction.proposal.id')=? ORDER BY r.prepared_at DESC LIMIT 1`, proposal)
-  return r && { id:r.id,prepared_by_id:r.prepared_by_id,status:r.status,refund_ref:r.refund_ref,credit_id:r.credit_id,completed_at:r.completed_at,error_code:r.error_code,delivery:delivery(r) }
+  return r && { id:r.id,mode:modeOf(parseJson<Row>(r.quote_json,{}).proof),prepared_by_id:r.prepared_by_id,status:r.status,refund_ref:r.refund_ref,credit_id:r.credit_id,completed_at:r.completed_at,error_code:r.error_code,delivery:delivery(r) }
 }

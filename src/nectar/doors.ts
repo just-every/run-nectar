@@ -62,6 +62,7 @@ export const API_DOORS: [string, string][] = [
   ['^notifications$', 'notifications'],
   ['^notes/([\\w-]+/[\\w-]+)$', 'notes'], ['^note-members$', 'noteMembers'],
   ['^me$', 'me'], ['^business$', 'business'], ['^customers$', 'customers'], ['^customers/([\\w-]+)$', 'customer'], ['^catalog$', 'catalog'],
+  ['^changes$', 'changes'], ['^subscriptions$', 'subscriptions'],
   ['^subscriptions/([\\w-]+)/upcoming$', 'upcoming'],
   ['^subscriptions/([\\w-]+)$', 'subscription'], ['^usage/batches$', 'batches'], ['^usage/inspect$', 'inspect'], ['^runs$', 'runs'], ['^runs/([\\w-]+)$', 'run'],
   ['^invoices$', 'invoices'], ['^invoices/([\\w-]+)$', 'invoice'], ['^ageing$', 'ageing'], ['^payments$', 'payments'], ['^notices$', 'notices'], ['^tasks$', 'tasks'],
@@ -71,7 +72,7 @@ export const API_DOORS: [string, string][] = [
 ]
 
 /** API doors whose rows page by cursor (DEV-002, list-cursor.ts); `invoices` keeps its own issuance-journal snapshot. */
-export const LIST_DOORS = ['orbitDrafts','invoicePartialPayments','ssoLinks','remittances','paymentLinks','automaticCollections','assuranceCases','assuranceRuns','currencyRates','trialCollections','prepaidRefunds','prepaidTopupAuthorizations','prepaidTopupClaims','nativeCollections', 'usageCorrections', 'erasures', 'noteMembers', 'customers', 'batches', 'runs', 'payments', 'notices', 'tasks', 'policies', 'proposals', 'imports', 'shadow', 'members', 'roles', 'credentials', 'audit', 'metadataObjects', 'notes']
+export const LIST_DOORS = ['orbitDrafts','invoicePartialPayments','ssoLinks','remittances','paymentLinks','automaticCollections','assuranceCases','assuranceRuns','currencyRates','trialCollections','prepaidRefunds','prepaidTopupAuthorizations','prepaidTopupClaims','nativeCollections', 'usageCorrections', 'erasures', 'noteMembers', 'customers', 'subscriptions', 'changes', 'batches', 'runs', 'payments', 'notices', 'tasks', 'policies', 'proposals', 'imports', 'shadow', 'members', 'roles', 'credentials', 'audit', 'metadataObjects', 'notes']
 
 export const PAGE_DOORS: [string, string][] = [
   ['^/app/pantry$', 'pantrySync'],
@@ -102,7 +103,7 @@ export const PAGE_DOORS: [string, string][] = [
   ['^/app/erasures/([\\w-]+)/evidence$','erasureEvidence'],
   ['^/app/exports/revenue-journal\\.csv$','revenueJournalCsv'],
   ['^/app/revenue$','revenue'], ['^/app/revenue/([\\w-]+)$','revenueSource'], ['^/app/exports/revenue\\.csv$','revenueCsv'],
-  ['^/app/payment-links$','paymentLinks'],
+  ['^/app/payment-links$','paymentLinks'], ['^/app/payment-links/live$','livePaymentLinks'],
   ['^/app/settings/dunning$', 'dunning'],
   ['^/app/cadences$', 'cadences'],
   ['^/app/answers$', 'billingAnswers'],

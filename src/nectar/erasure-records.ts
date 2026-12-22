@@ -31,6 +31,8 @@ const sharedLabel = (table: string, column: string) =>
 const reserved = new Set(['nc_billing_links','nc_remittance_source_keys','nc_incumbent_revenue','nc_erased_records','nc_guard','nc_privacy_generation','nc_privacy_context','nc_erasure_requests','nc_erasure_financial','nc_business','nc_members','nc_agent_keys'])
 const keyed = (value: unknown, ids: Set<string>): boolean => typeof value === 'string' ? ids.has(value) : Array.isArray(value) ? value.some(v => keyed(v, ids)) : !!value && typeof value === 'object' && Object.values(value).some(v => keyed(v, ids))
 const json = (text: unknown) => { try { return JSON.parse(String(text)) } catch { return null } }
+// A one-off invoice proposal can describe this customer before it has the customer's ID.
+const proposesCustomer = (payload: Row | null, customer: Row) => [customer.external_id, customer.billing_email].some(value => value && [payload?.new_customer?.external_id, payload?.new_customer?.billing_email].includes(value))
 const blankJson = (value: string) => Array.isArray(json(value)) ? '[]' : '{}'
 interface Image { table: string; row: Row; key: Row; required: Set<string>; foreignKeys: Set<string>; scoped: boolean }
 export interface ErasurePlan { generation:number; personalValues:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
@@ -51,7 +53,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
     changed = false
     for (const image of images) {
       if (image.table === 'nc_audit' || image.table === 'nc_bill_runs' || image.table === 'nc_report_deliveries') continue
-      const owns = image.scoped || (image.table==='nc_remittances' && keyed(json(image.row.source_json),new Set([...ids,customer.external_id,customer.provider_ref,customer.billing_email].filter(Boolean)))) || Object.entries(image.row).some(([k,v]) => relation.has(k) && typeof v === 'string' && ids.has(v)) || (image.table === 'nc_proposals' && keyed(json(image.row.payload_json),ids))
+      const owns = image.scoped || (image.table==='nc_remittances' && keyed(json(image.row.source_json),new Set([...ids,customer.external_id,customer.provider_ref,customer.billing_email].filter(Boolean)))) || Object.entries(image.row).some(([k,v]) => relation.has(k) && typeof v === 'string' && ids.has(v)) || (image.table === 'nc_proposals' && (keyed(json(image.row.payload_json),ids) || proposesCustomer(json(image.row.payload_json),customer)))
       if (!owns) continue
       if (!image.scoped) { image.scoped = true; changed = true }
       if (image.row.id && !ids.has(image.row.id)) { ids.add(image.row.id); changed = true }

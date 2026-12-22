@@ -27,7 +27,7 @@ function revenueEffect(periods:Row[],policy:string){
 
 export function refundCorrectionBody(p:Row){
   const r=p.impact.refund,m=p.impact.mail
-  return h`<h2>Invoice refund simulation</h2><p><a href="${r.source}">Original invoice</a> · ${r.destination==='original'?'Original payment method':'Customer balance'}</p>
+  return h`<h2>Invoice refund simulation</h2><p><a href="${r.source}">Original invoice</a> · ${r.destination==='original'?'Original payment method':'Customer balance'} · ${r.mode==='live'?'Live payment: real money':'Test payment: no real money'}</p>
     ${table(['Measure','Original$','Reversing$'],[['Subtotal',cents(r.original.subtotalCents),cents(r.reversing.subtotalCents)],['Tax',cents(r.original.taxCents),cents(r.reversing.taxCents)],['Total',cents(r.original.totalCents),cents(r.reversing.totalCents)]])}
     ${table(['Effect','Change$'],[['Cash',cents(r.effects.cashCents)],['Customer balance',cents(r.effects.customerBalanceCents)],['Revenue',cents(r.effects.revenueCents)]])}
     <p>Issued originals remain unchanged. ${r.executionAvailable?'The saved request requires human approval.':'Provider tax reversal is unavailable; execution is refused.'}</p>

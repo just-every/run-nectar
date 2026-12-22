@@ -4,7 +4,7 @@ import { insist } from '../core'
 import { providerReference, type StripeClient } from './stripe'
 
 type Method = 'card' | 'us_bank_account'
-interface SetupIdentity { id: string; customerRef: string; method: Method }
+interface SetupIdentity { id: string; customerRef: string; method: Method; livemode?: boolean }
 export interface HostedSetupMethod {
   methodRef: string; setupIntentRef: string | null; kind: Method; brand: string | null; last4: string
   expMonth: number | null; expYear: number | null; bankName: string | null
@@ -39,7 +39,7 @@ export async function createHostedSetup(stripe: StripeClient, input: SetupIdenti
     body.set('payment_method_options[us_bank_account][verification_method]', 'automatic')
   }
   const session = await stripe('/checkout/sessions', body, `nectar-hosted-setup-${input.id}`)
-  insist(session.object === 'checkout.session' && session.mode === 'setup' && session.livemode === false && providerReference(session.customer) === input.customerRef
+  insist(session.object === 'checkout.session' && session.mode === 'setup' && session.livemode === (input.livemode ?? false) && providerReference(session.customer) === input.customerRef
     && session.metadata?.nectar_setup_id === input.id, mismatch, 409)
   let redirect: URL
   try { redirect = new URL(session.url) } catch { insist(false, 'invalid_hosted_setup_redirect', 409) }
@@ -101,21 +101,21 @@ export async function readHostedSetup(stripe: StripeClient, input: SetupIdentity
 export async function expiredHostedSetup(stripe: StripeClient, input: SetupIdentity & {sessionRef:string}) {
   identity(input)
   const sessionRef=providerReference(input.sessionRef),session=await stripe(`/checkout/sessions/${encodeURIComponent(sessionRef)}`)
-  insist(session.object==='checkout.session' && session.id===sessionRef && session.mode==='setup' && session.livemode===false
+  insist(session.object==='checkout.session' && session.id===sessionRef && session.mode==='setup' && session.livemode===(input.livemode??false)
     && providerReference(session.customer)===input.customerRef && session.metadata?.nectar_setup_id===input.id
     && Array.isArray(session.payment_method_types) && session.payment_method_types.length===1 && session.payment_method_types[0]===input.method,mismatch,409)
   if(session.status!=='expired')return false
   if(!session.setup_intent)return true
   const setupRef=providerReference(session.setup_intent),setup=await stripe(`/setup_intents/${encodeURIComponent(setupRef)}`)
-  insist(setup.object==='setup_intent' && setup.id===setupRef && setup.livemode===false && providerReference(setup.customer)===input.customerRef
+  insist(setup.object==='setup_intent' && setup.id===setupRef && setup.livemode===(input.livemode??false) && providerReference(setup.customer)===input.customerRef
     && setup.metadata?.nectar_setup_id===input.id,mismatch,409)
   return setup.status==='canceled' && !setup.payment_method
 }
 
-export async function setHostedDefault(stripe: StripeClient, customerRef: string, methodRef: string, id: string): Promise<void> {
+export async function setHostedDefault(stripe: StripeClient, customerRef: string, methodRef: string, id: string, livemode = false): Promise<void> {
   providerReference(customerRef); providerReference(methodRef); providerReference(id)
   const customer = await stripe(`/customers/${encodeURIComponent(customerRef)}`,
     new URLSearchParams({ 'invoice_settings[default_payment_method]': methodRef }), `nectar-hosted-default-${id}`)
-  insist(customer.object === 'customer' && customer.id === customerRef && customer.deleted !== true && customer.livemode===false
+  insist(customer.object === 'customer' && customer.id === customerRef && customer.deleted !== true && customer.livemode===livemode
     && providerReference(customer.invoice_settings?.default_payment_method) === methodRef, mismatch, 409)
 }

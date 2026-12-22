@@ -3,11 +3,13 @@ import { defineTool } from '../../modules/agent-door/index.ts'
 import { firstPayment } from '../first-payment'
 
 const text = { type: 'string' }
+const step = { type: 'object', additionalProperties: false, required: ['step', 'who', 'where', 'how'],
+  properties: { step: text, who: { enum: ['owner', 'approver', 'agent', 'buyer'] }, where: text, how: text } }
 
 export const setupStatus = (env: Bindings) => defineTool({
   name: 'nectar.setup.status',
   title: 'Nectar setup status',
-  description: 'Read which setup steps are complete and what remains before the first paid invoice. next lists the remaining steps in order: who takes each one, where, and how. paymentLinkUrl is a link a buyer can open now. paymentProviderKey reports only whether a Stripe key is saved and its mode. firstPaymentRecorded means a payment is applied to an issued invoice.',
+  description: 'Read which setup steps are complete and what remains before the first paid invoice. next lists the remaining steps in order: who takes each one, where, and how. paymentLinkUrl is a link a buyer can open now. paymentProviderKey reports only whether a Stripe key is saved and its mode. livePaymentLinks says whether links take real money: on, the Stripe account that receives it, and what is missing; only the owner turns it on. firstPaymentRecorded means a payment is applied to an issued invoice; on a live key test payments do not count.',
   scope: 'setup:read',
   readOnly: true,
   classes: ['standard'],
@@ -20,13 +22,14 @@ export const setupStatus = (env: Bindings) => defineTool({
       billingIdentityConfigured: { type: 'boolean' },
       taxPolicyReviewed: { type: 'boolean' },
       paymentProviderKey: { enum: ['missing', 'test_mode', 'live_mode', 'unrecognized'] },
+      livePaymentLinks: { type: 'object', additionalProperties: false, required: ['on', 'account', 'missing'], properties: {
+        on: { type: 'boolean' }, account: { anyOf: [text, { type: 'null' }] }, missing: { type: 'array', items: step } } },
       offerAwaitingApproval: { type: 'boolean' },
       paymentLinkUrl: { anyOf: [text, { type: 'null' }] },
       firstPaymentRecorded: { type: 'boolean' },
-      next: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['step', 'who', 'where', 'how'],
-        properties: { step: text, who: { enum: ['owner', 'approver', 'agent', 'buyer'] }, where: text, how: text } } },
+      next: { type: 'array', items: step },
     },
-    required: ['ownerConfirmed', 'billingIdentityConfigured', 'taxPolicyReviewed', 'paymentProviderKey', 'offerAwaitingApproval', 'paymentLinkUrl', 'firstPaymentRecorded', 'next'],
+    required: ['ownerConfirmed', 'billingIdentityConfigured', 'taxPolicyReviewed', 'paymentProviderKey', 'livePaymentLinks', 'offerAwaitingApproval', 'paymentLinkUrl', 'firstPaymentRecorded', 'next'],
     additionalProperties: false,
   },
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],

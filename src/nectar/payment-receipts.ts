@@ -1,6 +1,7 @@
 import type { Bindings } from '../auth.server'
 import { requireRead, type Actor } from './actor'
 import { all, insist, one, type Row } from './core'
+import { paymentMode } from './payment-mode'
 import { UNALLOCATED_SQL } from './receivables'
 
 export const paymentReceiptPath = (payment: string) => `/app/payments/${encodeURIComponent(payment)}/receipt`
@@ -34,7 +35,7 @@ export async function readCustomerInvoiceReceipts(env: Bindings, customer: strin
 export async function readPaymentReceipts(env: Bindings, actor: Actor, customer: string, payment: string | null = null) {
   requireRead(actor, 'payments'); requireRead(actor, 'invoices')
   insist(/^[\w-]{1,100}$/.test(customer), 'invalid_customer')
-  const rows = await all(env, `SELECT r.id,r.number,r.sequence,p.customer_id,p.amount_cents,p.currency,p.received_on,p.method,p.recorded_at,${UNALLOCATED_SQL} AS unallocated_cents,
+  const rows = await all(env, `SELECT r.id,r.number,r.sequence,p.customer_id,p.amount_cents,p.currency,p.received_on,p.method,p.recorded_at,${paymentMode('p.id')} AS mode,${UNALLOCATED_SQL} AS unallocated_cents,
     c.erased_at,EXISTS(SELECT 1 FROM nc_erased_records e WHERE e.record_id IN(p.id,c.id)) AS erased
     FROM nc_payment_receipts r JOIN nc_payments p ON p.id=r.payment_id JOIN nc_customers c ON c.id=p.customer_id
     WHERE p.customer_id=? AND (? IS NULL OR p.id=?) ORDER BY r.sequence`, customer, payment, payment)
@@ -73,7 +74,7 @@ export async function readPaymentReceipts(env: Bindings, actor: Actor, customer:
       amountCents: a.amount_cents, currency: a.currency, allocatedAt: a.allocated_at, sourcePath: `/app/invoices/${encodeURIComponent(a.invoice_id)}` }))
     const provenance = erased ? [] : (provenanceByPayment.get(row.id) ?? [])
     return { id: row.id, number: row.number, sequence: row.sequence, payment: row.id, customer: row.customer_id,
-      amountCents: row.amount_cents, currency: row.currency, receivedOn: row.received_on, method: row.method,
+      amountCents: row.amount_cents, currency: row.currency, receivedOn: row.received_on, method: row.method, mode: row.mode,
       recordedAt: row.recorded_at, allocatedCents, returnedCents: row.amount_cents - allocatedCents - row.unallocated_cents, unallocatedCents: row.unallocated_cents,
       allocations: allocationFacts, recordedSources: erased ? [] : (sourcesByPayment.get(row.id) ?? []).map(s => ({ kind: s.kind, reference: s.source_reference, confirmedAt: s.confirmed_at, confirmedBy: s.confirmed_by })), erased, custody: 'recorded_cash' as const,
       provenance: provenance.map(p => ({ id: p.id, kind: p.kind, invoice: p.invoice_id,

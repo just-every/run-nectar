@@ -6,6 +6,7 @@ import { all, fingerprint, insist, one, parseJson, type Row } from './core'
 import { creditPolicy } from './credit-policy'
 import { cents } from './decimal'
 import type { Input } from './input'
+import { modeOf } from './live-payment-links'
 
 export async function previewInvoiceRefund(env: Bindings, actor: Actor, input: Input) {
   requireRead(actor, 'invoices')
@@ -31,7 +32,7 @@ export async function invoiceRefundQuote(env: Bindings, input: Input) {
   insist(allocations.length === 1 && allocations[0].method === 'card_external' && allocations[0].amount_cents === invoice.total_cents, 'original_card_capture_required', 409)
   const receipt = await cardCapture(env, allocations[0].payment_id, invoice.id)
   const proof = parseJson<Row>(receipt?.proof_json, {})
-  insist(proof.proof === 'succeeded-payment-intent-and-captured-charge' && proof.amountCents === invoice.total_cents && proof.currency === 'usd' && proof.livemode === false, 'verified_test_card_capture_required', 409)
+  insist(proof.proof === 'succeeded-payment-intent-and-captured-charge' && proof.amountCents === invoice.total_cents && proof.currency === 'usd' && typeof proof.livemode === 'boolean', 'verified_card_capture_required', 409)
   const credits = await all(env, 'SELECT id,amount_cents,subtotal_cents,tax_cents,issued_at FROM nc_credit_notes WHERE invoice_id=? ORDER BY issued_at,id', invoice.id)
   // An unattributed credit cannot acquire invented historical tax evidence.
   insist(credits.every(row => Number.isSafeInteger(row.subtotal_cents) && Number.isSafeInteger(row.tax_cents) && row.subtotal_cents + row.tax_cents === row.amount_cents), 'refund_tax_attribution_required', 409)
@@ -45,7 +46,7 @@ export async function invoiceRefundQuote(env: Bindings, input: Input) {
   const basis = await fingerprint({ invoice: invoice.id, source: invoice.source_fingerprint, allocations, credits, receipt: receipt!.id, proof, policyRevision: policy.revision, threshold: policy.two_person_above_cents, amountCents, destination })
   return {
     invoice: invoice.id, customer: invoice.customer_id, source: `/app/invoices/${invoice.id}`,
-    basis, currency: 'USD', amountCents, destination,
+    basis, mode: modeOf(proof), currency: 'USD', amountCents, destination,
     original: { totalCents: invoice.total_cents, subtotalCents: invoice.subtotal_cents, taxCents: invoice.tax_cents, payment: allocations[0].payment_id, capture: proof.chargeRef },
     prior: { creditCents: reversedCents, taxCents: reversedTaxCents },
     reversing: { subtotalCents: amountCents - taxCents, taxCents, totalCents: amountCents },

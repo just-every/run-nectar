@@ -54,6 +54,6 @@ export async function lastCharge(env: Bindings, actor: Actor, customer: string, 
       WHERE r.customer_id=?1 AND a.payment_id=?2
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (a.id,r.id,r.invoice_id))
     ORDER BY 3,2`, customer, receipt.payment, receipt.currency)
-  return { date: receipt.receivedOn, amountCents: receipt.amountCents, currency: receipt.currency,
+  return { mode: receipt.mode, date: receipt.receivedOn, amountCents: receipt.amountCents, currency: receipt.currency,
     adjustments: rows.map(row => ({ kind: row.kind, date: row.day ?? localDate(row.at, timezone), amountCents: row.amount_cents })) }
 }

@@ -86,16 +86,16 @@ export async function processorImportedCash(env:Bindings,stripe:StripeClient,bin
  return observeImportedCashPayment(env,stripe,binding,charge,intent,requireKnown)
 }
 /** Attribution observes existing native records; a payout never creates cash or invoices. */
-export async function payoutAttribution(env:Bindings,stripe:StripeClient,account:string,transaction:Row) {
+export async function payoutAttribution(env:Bindings,stripe:StripeClient,account:string,transaction:Row,livemode:boolean) {
  const expanded=transaction.source
  if(!expanded||typeof expanded!=='object'||!['charge','payment_intent','refund','dispute'].includes(expanded.object))return {}
  const paths:Record<string,string>={charge:'charges',payment_intent:'payment_intents',refund:'refunds',dispute:'disputes'},path=paths[expanded.object]
  const source=await stripe(`/${path}/${encodeURIComponent(providerReference(expanded.id))}`)
- insist(source.object===expanded.object&&source.id===expanded.id&&(source.object==='refund'?source.livemode!==true:source.livemode===false),'processor_payout_source_mismatch',409)
+ insist(source.object===expanded.object&&source.id===expanded.id&&(source.object==='refund'&&source.livemode===undefined||source.livemode===livemode),'processor_payout_source_mismatch',409)
  const chargeRef=source.object==='charge'?source.id:source.object==='payment_intent'?ref(source.latest_charge):ref(source.charge)
  if(!chargeRef)return {}
  const charge=source.object==='charge'?source:await stripe(`/charges/${encodeURIComponent(providerReference(chargeRef))}`)
- insist(charge.object==='charge'&&charge.id===chargeRef&&charge.livemode===false&&charge.currency===transaction.currency,'processor_payout_source_mismatch',409)
+ insist(charge.object==='charge'&&charge.id===chargeRef&&charge.livemode===livemode&&charge.currency===transaction.currency,'processor_payout_source_mismatch',409)
  const linked=source.object==='refund'?ref(source.balance_transaction)===transaction.id&&transaction.amount===-integer(source.amount)
   :source.object==='dispute'?(source.balance_transactions??[]).some((row:unknown)=>ref(row)===transaction.id)
   :ref(charge.balance_transaction)===transaction.id&&transaction.amount===integer(charge.amount)
@@ -108,7 +108,7 @@ export async function payoutAttribution(env:Bindings,stripe:StripeClient,account
   if(source.status!=='succeeded')return {}
  }
  const intent=ref(charge.payment_intent)?await stripe(`/payment_intents/${encodeURIComponent(providerReference(ref(charge.payment_intent)))}`):null
- if(intent)insist(intent.object==='payment_intent'&&intent.id===ref(charge.payment_intent)&&ref(intent.customer)===binding.stripe_customer_ref&&intent.currency===charge.currency&&intent.livemode===false,'processor_intent_mismatch',409)
+ if(intent)insist(intent.object==='payment_intent'&&intent.id===ref(charge.payment_intent)&&ref(intent.customer)===binding.stripe_customer_ref&&intent.currency===charge.currency&&intent.livemode===livemode,'processor_intent_mismatch',409)
  if(await processorImportedCash(env,stripe,binding,charge,intent,false))return {customer:binding.customer_id}
  const payment=await knownPayment(env,account,charge,intent,binding)
  if(payment)insist(payment.customer_id===binding.customer_id&&payment.amount_cents===charge.amount&&payment.currency.toLowerCase()===charge.currency,'processor_payment_mismatch',409)

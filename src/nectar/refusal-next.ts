@@ -3,6 +3,8 @@
 import type { Actor } from './actor'
 import { OFFER_HOW } from './first-payment'
 
+const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer.'
+
 const NEXT: Record<string, string> = {
   authentication_required: 'Send Authorization: Bearer with a key the owner issued at /app/access, or use a signed-in session.',
   invalid_credential: 'This key was withdrawn, expired or mistyped. Ask the owner to issue another at /app/access.',
@@ -11,8 +13,9 @@ const NEXT: Record<string, string> = {
   mfa_step_up_required: 'Confirm a second factor at /app/security, then repeat this request within 15 minutes.',
   mfa_required: 'Confirm a second factor at /app/security, then repeat this request.',
   mfa_enrollment_required: 'Enroll a second factor at /app/security, then repeat this request.',
-  stripe_secret_required: 'The owner sets the installation secret STRIPE_BILLING_SECRET to a test-mode key (sk_test_) from the company’s own Stripe account. Nothing was created.',
-  payment_link_test_mode_required: 'Payment links accept only a Stripe test-mode key in this release. The owner replaces STRIPE_BILLING_SECRET with an sk_test_ key. Nothing was created or charged.',
+  stripe_secret_required: 'The owner sets the installation secret STRIPE_BILLING_SECRET to a key from the company’s own Stripe account: a test-mode key (sk_test_) to rehearse. Nothing was created.',
+  payment_link_test_mode_required: 'This installation holds a live Stripe key and live payment links are off. Only the owner can turn them on, at /app/payment-links/live after a fresh second factor. To rehearse without real money, the owner replaces STRIPE_BILLING_SECRET with an sk_test_ key. Nothing was created or charged.',
+  payment_link_mode_changed: 'This offer or link was prepared for the other Stripe mode or another account, and never changes with the key. Prepare it again with proposal.create. Nothing was created or charged.',
   payment_link_currency_unsupported: 'Payment links are in US dollars. Bill other currencies through subscriptions and invoices.',
   payment_link_price_unsupported: 'Choose an active US dollar price that is flat or per seat, simple and billed monthly. GET /api/nectar/catalog lists prices.',
   payment_link_payment_pending: 'No payment is confirmed yet. The buyer can return to the Stripe page and try the card again. Read the attempt again later; do not start another.',
@@ -26,21 +29,37 @@ const NEXT: Record<string, string> = {
   invoice_already_settled: 'This invoice has no unpaid balance. To return money, use proposal.create with kind "amendment" and payload.invoice_refund true.',
   invoice_refund_needs_preparation: 'This refund is above the owner’s one-person limit. One person prepares it with invoice.refund.prepare, then a different person approves the proposal.',
   cancellation_credit_needs_person: 'This cancellation would credit service already invoiced. A signed-in owner or finance member starts it from the subscription.',
+  invoice_blocked: 'This invoice cannot be issued yet; detail names what is missing. A person records it on the customer, then the same request is sent again.',
+  reference_in_use: 'This reference already names another sale; detail names it. Read proposals/ID. After a rejection, propose again with the same reference and payload.revises set to the rejected proposal’s ID. For a different sale use a new reference.',
+  customer_or_new_customer_required: 'Send either customer (its ID or external_id, from GET /api/nectar/customers) or new_customer {"external_id","name","billing_email"}.',
+  missing_taxable: 'State taxable true or false for this amount. Ask the company if it has not decided; do not assume.',
+  quoted_clause_required: `A change to signed terms quotes them in evidence.clauses. ${INVOICE_HOW}`,
+  due_date_before_issue: 'The approved due date is before the issue date. A person issues it with an earlier issue_date, no earlier than its service date.',
+  exceeds_returnable_amount: 'detail.returnableCents is what this payment still holds on this invoice after earlier returns and credits.',
+  processor_refund_required: 'A payment processor collected this payment. Refund it with invoice.refund.preview and invoice.refund.execute, or in the processor.',
+  payment_not_allocated: 'GET /api/nectar/payments lists each payment with its invoices. Unallocated money goes back with balance.return.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
 
+// The same words answer the refused write, the wrong kind and a terms change without a quote.
+const SALE_ACTIONS = ['customer.create', 'charge.add', 'invoice.manual', 'invoice.approve', 'invoice.finalise']
 const OFFER_ACTIONS = ['product.create', 'price.create', 'payment_link.create']
 
 export function refusalNext(code: string, actor: Actor | null, path: string): string | undefined {
   if (actor?.kind === 'agent' && (code === 'forbidden' || code === 'owner_required')) {
     if (!actor.capabilities.has('propose')) return 'This credential’s scope does not cover this. The owner issues scopes at /app/access.'
     if (OFFER_ACTIONS.includes(path)) return `A prepare credential proposes; the owner approves. ${OFFER_HOW}`
+    if (SALE_ACTIONS.includes(path)) return `A prepare credential proposes; one person approves. ${INVOICE_HOW}`
     if (path === 'payment-links') return 'Read proposals/ID for the link an approved proposal created. A signed-in approver sees every link at /app/payment-links.'
     if (path === 'invoice.refund.prepare' || path === 'invoice.refund.execute') return 'Prepare a refund with proposal.create: kind "amendment" and payload.invoice_refund true. Within the owner’s one-person limit one approval at /app/proposals sends it; above it one person prepares it there and a different person approves.'
     if (path === 'change.prepare') return 'Prepare a plan or seat change with proposal.create: kind "amendment" and payload.subscription_change true. One approval at /app/proposals applies it.'
     if (path === 'subscription.cancel') return 'Prepare a cancellation with proposal.create: kind "amendment" and payload.subscription_cancel true. One approval at /app/proposals ends the subscription.'
     return 'A prepare credential reads billing and proposes; a signed-in person does the rest. API.md lists the caller for each action, and proposal.create carries work for approval.'
   }
-  if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A new offer, a refund, a credit, a plan or seat change, a cancellation or a contract setup is kind "amendment" with payment_link, invoice_refund, invoice_credit, subscription_change, subscription_cancel or setup set to true in payload.'
+  if ((path === 'credit.issue' || path === 'balance.return') && code === 'exceeds_balance') return 'To record money sent back from a wire or check already applied to an invoice, a person uses payment.return with payment, invoice, amount, returned_on, reference and reason.'
+  if (path === 'payment.return' && code === 'reference_in_use') return 'This payment already has a return under this reference with other terms. Use the bank’s own reference for each return.'
+  if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A one-off invoice, a new offer, a refund, a credit, a plan or seat change, a cancellation or a contract setup is kind "amendment" with one_off_invoice, payment_link, invoice_refund, invoice_credit, subscription_change, subscription_cancel or setup set to true in payload.'
+  if (path === 'proposal.create' && code === 'external_id_in_use') return 'That customer already exists. Send its external_id as payload.customer instead of new_customer.'
+  if (path === 'proposal.create' && code === 'invalid_payload') return `payload is a JSON object. ${INVOICE_HOW}`
   return Object.hasOwn(NEXT, code) ? NEXT[code] : undefined
 }

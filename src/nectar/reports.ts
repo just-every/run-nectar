@@ -22,7 +22,7 @@ export interface ReportEntry extends ReportCurrencyEvidence {
   // invoiceId is the report source id; collections use the payment id here
   // for the shared detail route and identify it explicitly with sourceKind.
   sourcePath?: string
-  sourceProvider?: string; sourceReference?: string
+  sourceProvider?: string; sourceReference?: string; date?: string
   invoiceId: string; number: string; customerId: string; customerName: string; amountCents: number; href: string
   sourceKind?: 'invoice' | 'payment' | 'customer_balance' | 'credit_note' | 'subscription_period' | 'prepaid_grant' | 'prepaid_refund' | 'invoice_refund' | 'processor_payment' | 'processor_settlement' | 'processor_refund'; paymentId?: string
   processor?: ProcessorReportEvidence

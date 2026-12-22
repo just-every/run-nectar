@@ -396,6 +396,7 @@
   "paymentLink.language": "Langue",
   "paymentLink.chooseLanguage": "Choisir la langue",
   "paymentLink.termsHeading": "Conditions",
+  "paymentLink.testMode": "Ceci est un lien de test. Aucune carte réelle n’est débitée.",
   "paymentLink.advance": "facturé d’avance",
   "paymentLink.arrears": "facturé à terme échu",
   "paymentLink.monthlySubtotal": "Sous-total mensuel complet avant promotion",

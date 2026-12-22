@@ -265,6 +265,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "effective_date": "text",
     "price": "text",
     "quantity": "text",
+    "reference": "text",
     "subscription": "text",
     "taxable": "flag"
   },
@@ -617,6 +618,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "invoice.manual": {
     "charges": "list",
     "customer": "text",
+    "due_date": "text",
     "service_date": "text"
   },
   "invoice.partial.confirm": {
@@ -907,6 +909,13 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "link": "text",
     "revision": "text"
   },
+  "payment_link.live.disable": {
+    "confirm": "flag"
+  },
+  "payment_link.live.enable": {
+    "account_ref": "text",
+    "confirm": "flag"
+  },
   "payment_link.pricing": {
     "decision": "text",
     "link": "text",
@@ -931,6 +940,15 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "method": "text",
     "received_on": "text",
     "reference": "text"
+  },
+  "payment.return": {
+    "amount": "text",
+    "invoice": "text",
+    "payment": "text",
+    "reason": "text",
+    "reference": "text",
+    "refund": "text",
+    "returned_on": "text"
   },
   "plan.change.credit.prepare": {
     "change": "text"

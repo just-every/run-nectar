@@ -147,7 +147,7 @@ export async function bookReconciliationFlow(h, owner) {
     assert.equal((await intake()).replayed, true)
     await h.restart(to)
     assert.equal((await api('invoice.refund.reconcile', { refund: claim.id })).status, 'completed')
-    assert.deepEqual((await status()).requests, [{ status: 'completed', destination: 'original', amountCents: 1000,
+    assert.deepEqual((await status()).requests, [{ status: 'completed', mode: 'test', destination: 'original', amountCents: 1000,
       delivery: 'sent', completedAt: new Date(refund.created * 1000).toISOString() }])
     await tick()
     assert.equal(relay.effects.size, 3)

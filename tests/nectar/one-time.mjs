@@ -1,5 +1,6 @@
 import { totp } from './mfa.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+import { publishPrice } from './price-helper.mjs'
 import assert from 'node:assert/strict'
 
 export async function oneTimeBilling(h, owner) {
@@ -276,5 +277,76 @@ export async function invoiceVoidFlow(h, owner, { onState = async () => {} } = {
   await api('invoice.approve', { invoice: single.id, acknowledge: true }, 409)
   assert.equal((await api(`invoices/${high.id}`)).voidedBy.void_replacement_id, replacement.id)
   console.log('INV-005 unpaid invoice void and ordinary governed reissue: exact originals, independent threshold approval, one-person low amount, stale, duplicate, paid and partial refusal passed')
+  await soldElsewhere(h, owner, finance, agent, api)
   return { original: high.id, replacement: replacement.id }
+}
+
+// A tool that sold something bills it, finds what changed and matches the
+// payment through its own prepare credential; one person decides.
+async function soldElsewhere(h, owner, finance, agent, api) {
+  const read = path => h.api(path, agent)
+  const { next_since: since } = await read('changes')
+  const sale = { kind: 'amendment', title: 'Synthetic onboarding', payload: { one_off_invoice: true, reference: 'synthetic-deal-1',
+    new_customer: { external_id: 'synthetic-nectar-sold-1', name: 'Synthetic sold customer', billing_email: 'synthetic-nectar-sold-1@example.test' },
+    lines: [{ description: 'Synthetic onboarding', amount: '500', taxable: true }], due_date: '2026-06-25' } }
+  const proposals = await Promise.all([1, 2, 3].map(() => h.api('proposal.create', agent, sale)))
+  assert.equal(new Set(proposals.map(p => p.id)).size, 1, 'One reference makes one proposal, even at the same moment')
+  const [{ id }] = proposals
+  assert.equal((await h.api('proposal.create', agent, { ...sale, payload: { ...sale.payload, due_date: '2026-06-26' } }, 409)).error, 'reference_in_use')
+  await h.api('proposal.decide', agent, { proposal: id, decision: 'approved' }, 403)
+  assert.equal((await api('customers')).some(c => c.external_id === 'synthetic-nectar-sold-1'), false, 'A proposal writes no customer')
+  const approved = await api('proposal.decide', { proposal: id, decision: 'approved' })
+  assert.equal((await h.api('proposal.create', agent, sale)).id, id, 'A repeat after approval charges nothing')
+  const invoice = await read(`invoices/${approved.invoice}`)
+  assert.deepEqual([invoice.status, invoice.due_date, invoice.subtotal_cents, invoice.tax_cents, invoice.total_cents], ['issued', '2026-06-25', 50000, 10000, 60000])
+  assert.equal((await api(`customers/${invoice.customer_id}`)).ledger.invoicedCents, 60000)
+
+  const wire = (await api('payment.record', { customer: invoice.customer_id, amount: '600', received_on: '2026-06-10', method: 'bank_transfer', reference: 'SYNTHETIC-WIRE-9',
+    evidence: JSON.stringify({ kind: 'verified_processor_capture', livemode: true }) })).payment
+  await api('payment.allocate', { payment: wire, invoice: invoice.id, amount: '600' })
+  assert.equal((await read(`payments?customer=${invoice.customer_id}`))[0].mode, null, 'Evidence a person types never makes a payment live')
+  const processed = (await api('payment.record', { customer: invoice.customer_id, amount: '1', received_on: '2026-06-10', method: 'bank_transfer', reference: 'stripe:acct_synthetic:pi_synthetic' })).payment
+  const small = await h.api('proposal.create', agent, { ...sale, payload: { one_off_invoice: true, reference: 'synthetic-deal-2', customer: invoice.customer_id, lines: [{ description: 'Synthetic extra', amount: '1', taxable: false }], due_date: '2026-06-25' } })
+  const extra = (await api('proposal.decide', { proposal: small.id, decision: 'approved' })).invoice
+  await api('payment.allocate', { payment: processed, invoice: extra, amount: '1' })
+  assert.equal((await api('payment.return', { payment: processed, amount: '1', returned_on: '2026-06-10', reference: 'SYNTHETIC-RETURN-1', reason: 'Refunded there' }, 409)).error, 'processor_refund_required')
+  const matched = async () => { const row = (await read(`payments?customer=${invoice.customer_id}`)).find(entry => entry.id === wire); return [row.id, row.method, row.before_tax_cents, row.tax_cents, row.allocations.map(a => a.invoice_number), row.refunds] }
+  assert.deepEqual(await matched(), [wire, 'bank_transfer', 50000, 10000, [invoice.number], []])
+
+  const back = { payment: wire, amount: '120', returned_on: '2026-06-10', reference: 'SYNTHETIC-RETURN-9', reason: 'Synthetic partial return' }
+  await h.api('payment.return', agent, back, 403)
+  const taxBefore = (await api('reports/tax?period=2026-06')).totalCents
+  const returned = await api('payment.return', back)
+  assert.deepEqual([returned.status, returned.taxCents, (await api('payment.return', back)).id], ['completed', 2000, returned.id])
+  assert.equal((await api('payment.return', { ...back, reference: 'SYNTHETIC-RETURN-10', amount: '480.01' }, 409)).detail.returnableCents, 48000)
+  assert.equal((await read(`invoices/${invoice.id}`)).balanceCents, 0, 'The paid invoice stays settled')
+  assert.deepEqual((await matched())[5], [{ kind: 'refund', invoice: invoice.id, reference: 'SYNTHETIC-RETURN-9', date: '2026-06-10', amount_cents: 12000 }])
+  const refunds = (await read(`reports/refunds?period=2026-06&customer=${invoice.customer_id}`)).entries
+  assert.deepEqual(refunds.map(e => [e.amountCents, e.date, e.sourceReference]), [[-12000, '2026-06-10', 'SYNTHETIC-RETURN-9']])
+  assert.equal((await api('reports/tax?period=2026-06')).totalCents, taxBefore - 2000)
+  const limit = await api('credit.policy', { two_person_above: '100' })
+  await h.api('policy.decide', finance, { request: limit.request, decision: 'approved' })
+  const large = await api('payment.return', { ...back, reference: 'SYNTHETIC-RETURN-11', amount: '480' })
+  assert.equal(large.status, 'pending')
+  assert.deepEqual((await read(`invoices/${invoice.id}`)).refunds.map(row => [row.mode, row.delivery]), [[null, 'sent'], [null, 'unconfirmed']])
+  await api('payment.return', { refund: large.id }, 409)
+  assert.equal((await h.api('payment.return', finance, { refund: large.id })).status, 'completed')
+
+  const product = (await api('product.create', { code: 'synthetic-sold-seats', name: 'Synthetic team' })).id
+  const price = (await publishPrice(h, owner, { product, kind: 'seat', unit_amount: '20', taxable: false })).id
+  const subscription = (await api('subscription.create', { customer: invoice.customer_id, external_id: 'synthetic-sub-9', price: [price], quantity: ['5'], start_date: '2026-06-10', anchor_day: 1 })).id
+  await api('change.prepare', { subscription, item: (await api(`subscriptions/${subscription}`)).items[0].id, quantity: 8, effective_date: '2026-06-20' })
+  await api('change.decide', { change: (await api(`subscriptions/${subscription}`)).changes[0].id, decision: 'approved' })
+  await api('subscription.cancel', { subscription, revision: (await api(`subscriptions/${subscription}`)).revision, mode: 'immediate', effective_date: '2026-07-01', reason: 'Synthetic end' })
+  const listed = (await read('subscriptions')).find(row => row.id === subscription)
+  assert.deepEqual([listed.external_id, listed.customer_external_id, listed.status, listed.cancels_on, listed.items[0].quantity],
+    ['synthetic-sub-9', 'synthetic-nectar-sold-1', 'cancellation_scheduled', '2026-07-01', 5])
+  assert.equal(listed.mode, null, 'A subscription a person created has no card mode')
+  assert.equal(listed.revision, (await api(`subscriptions/${subscription}`)).revision)
+  const seen = []
+  let page = await read(`changes?since=${since}&limit=2`)
+  for (;;) { seen.push(...page.data); if (!page.next_cursor) break; page = await read(`changes?since=${since}&limit=2&cursor=${encodeURIComponent(page.next_cursor)}`) }
+  assert.deepEqual(seen.map(row => [row.type, row.subscription, row.from?.quantity, row.to?.quantity]),
+    [['subscription_created', subscription, undefined, undefined], ['seat_change', subscription, 5, 8], ['cancellation', subscription, undefined, undefined]])
+  assert.deepEqual((await read(`changes?since=${page.next_since}`)).data, [])
 }

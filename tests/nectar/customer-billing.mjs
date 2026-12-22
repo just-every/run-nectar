@@ -17,7 +17,7 @@ const name = 'nectar.customer.billing'
 const scopes = ['read.customers', 'read.subscriptions', 'read.invoices', 'read.payments']
 const localTime = '2026-10-22T18:00:00Z'
 export const businessTimezone = 'UTC'
-let edge, bank
+let edge, bank, received
 export function harnessOptions() {
   bank = null
   edge = prepaidRefundEdge()
@@ -44,9 +44,11 @@ export async function customerBillingFlow(h, owner) {
     const counts = [edge.calls.length, edge.native.calls.length, bank?.calls.length, h.mails.length]
     const response = await agent.tool(name, args, full)
     assert.equal(errorCode(response), null)
-    const result = response.result.structuredContent
-    assert.deepEqual(schemaErrors(tool.outputSchema, result), [])
-    assert.doesNotMatch(JSON.stringify(result), /@|synthetic|4242|stripe|card|secret|reference|customer/i)
+    const { payments, olderPayments, ...result } = response.result.structuredContent
+    assert.deepEqual(schemaErrors(tool.outputSchema, response.result.structuredContent), [])
+    assert.equal(olderPayments, false)
+    received = payments
+    assert.doesNotMatch(JSON.stringify(response.result.structuredContent), /@|synthetic|4242|stripe|card|secret|reference|customer/i)
     assert.deepEqual([edge.calls.length, edge.native.calls.length, bank?.calls.length, h.mails.length], counts)
     return result
   }
@@ -98,7 +100,7 @@ export async function customerBillingFlow(h, owner) {
   const invoice = await collect(a, first, 1, false)
   const declined = await collect(b, second, 3, true)
   const estimate = amountCents => ({ kind: 'estimated', date: '2026-11-01', amountCents, currency: 'USD' })
-  const charge = { date: '2026-10-22', amountCents: 4500, currency: 'USD', adjustments: [] }
+  const charge = { mode: 'test', date: '2026-10-22', amountCents: 4500, currency: 'USD', adjustments: [] }
   assert.deepEqual(await read(a), { available: true, lastCharge: charge,
     subscriptions: [{ plans: ['basic'], status: 'active', nextInvoice: estimate(4500) }] })
   assert.deepEqual(await read(b), { available: true, lastCharge: null,
@@ -130,6 +132,11 @@ export async function customerBillingFlow(h, owner) {
   const after = await read(a)
   assert.deepEqual(await api('audit'), before)
   assert.deepEqual(after.lastCharge, charge)
+  // Both were recorded at the same instant, so only their IDs order them.
+  assert.deepEqual(received.toSorted((a, b) => a.amountCents - b.amountCents).map(p => [p.id === manual.payment, p.amountCents, p.method, p.beforeTaxCents, p.taxCents, p.unallocatedCents, p.invoices.map(i => i.id), p.refunds]), [
+    [true, 1200, 'payment_processor', 1200, 0, 0, [issued], []],
+    [false, 4500, 'payment_processor', 4500, 0, 0, [invoice], [{ kind: 'refund', date: '2026-10-22', amountCents: 1000 }]],
+  ])
   assert.deepEqual(after.subscriptions, [
     { plans: ['basic'], status: 'ended', nextInvoice: null },
     { plans: ['extra'], status: 'active', nextInvoice: { kind: 'issued', date: '2026-10-03', amountCents: 15000, currency: 'USD' } },
@@ -182,7 +189,7 @@ export async function customerBillingFlow(h, owner) {
   source.charge.customer = source.intent.customer = 'synthetic-nectar-native-customer-3'
   source.charge.payment_method_details.type = 'us_bank_account'
   await consume('charge.succeeded', source.charge)
-  const paid = { date: '2026-10-22', amountCents: 9000, currency: 'USD', adjustments: [] }
+  const paid = { mode: 'test', date: '2026-10-22', amountCents: 9000, currency: 'USD', adjustments: [] }
   assert.deepEqual((await read(b)).lastCharge, paid)
   Object.assign(source.charge, { status: 'failed', paid: false, captured: false, amount_captured: 0 })
   await consume('charge.failed', source.charge)

@@ -5,11 +5,12 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
+import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
 import { paymentLinksEdge } from './payment-links.mjs'
 
 const localTime = '2026-10-26T10:00:00Z', instant = Date.parse(localTime), created = instant / 1000
-let edge
+let edge, live
 
 /** Off-session charges and refunds beside the hosted checkout edge. */
 function firstCustomerEdge() {
@@ -58,8 +59,8 @@ function firstCustomerEdge() {
 }
 
 export const harnessOptions = () => {
-  edge = firstCustomerEdge()
-  return { stripeFetch: edge.fetch, stripeSecret: 'synthetic-nectar-1', localTime }
+  edge = firstCustomerEdge(); live = liveStripe(edge.fetch)
+  return { stripeFetch: live.fetch, stripeSecret: 'synthetic-nectar-1', localTime }
 }
 
 export async function firstCustomerFlow(h, owner) {
@@ -84,7 +85,7 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal(missing.paymentProviderKey, 'missing')
   assert.match(missing.next.find(step => step.step === 'connect_stripe').how, /STRIPE_BILLING_SECRET.*sk_test_/)
   await h.setBindings({ STRIPE_BILLING_SECRET: 'sk_live_synthetic' })
-  assert.deepEqual([(await status()).paymentProviderKey, (await steps())[0]], ['live_mode', ['connect_stripe', 'owner']])
+  assert.deepEqual([(await status()).paymentProviderKey, (await steps())[0]], ['live_mode', ['turn_on_live_links', 'owner']])
   await h.setBindings({ STRIPE_BILLING_SECRET: 'synthetic-nectar-1' })
 
   const issued = await own('credential.issue', { name: 'First customer agent', scopes: ['prepare'] })
@@ -180,6 +181,10 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal((await api(`invoices/${invoice}`)).balanceCents, 4900)
   assert.deepEqual([edge.writes, (await status()).firstPaymentRecorded], [[['charge', 4900]], false])
 
+  // The reads another tool keeps in step say that this is a rehearsal.
+  assert.deepEqual((await api('subscriptions')).map(row => [row.id, row.mode]), [[joined.subscription, 'test']])
+  assert.deepEqual((await api('changes')).data.map(row => [row.type, row.mode]), [['subscription_created', 'test'], ['payment_failed', 'test']])
+
   // The offer flag is exactly true, so other work can never be shown to the approver as an offer.
   for (const flag of ['subscription_change', 'subscription_cancel']) assert.equal((await propose({ ...plan, [flag]: true }, 400)).error, 'one_request_per_proposal')
   for (const flag of [1, 'yes']) assert.equal((await api('proposal.create', { kind: 'amendment', title: 'Discount', evidence: { clauses: [{ quote: 'Ten percent off' }] },
@@ -212,7 +217,7 @@ export async function firstCustomerFlow(h, owner) {
   assert.deepEqual([bought.status, bought.signups[0].payment], ['full', paid.payment])
   assert.deepEqual([(await status()).firstPaymentRecorded, (await status()).next], [true, []])
   const day = { from: '2026-10-26T00:00:00Z', to: '2026-10-27T00:00:00Z', asOf: '2026-10-27T00:00:00Z' }
-  assert.deepEqual((await read('nectar.customer.billing', { customer: paid.customer })).lastCharge, { date: '2026-10-26', amountCents: 5000, currency: 'USD', adjustments: [] })
+  assert.deepEqual((await read('nectar.customer.billing', { customer: paid.customer })).lastCharge, { mode: 'test', date: '2026-10-26', amountCents: 5000, currency: 'USD', adjustments: [] })
 
   // The agent prepares the refund; a person authorizes the money.
   const line = (await api(`invoices/${paid.invoice}`)).lines[0]
@@ -282,6 +287,7 @@ export async function firstCustomerFlow(h, owner) {
   await own('price.retire', { price: approved.price })
   assert.equal((await decide(stale.id, {}, 409)).error, 'proposal_stale')
   assert.equal((await link(offer.id)).status, 'terms_changed', 'A link that buyers cannot use is not reported as open')
+  await liveLinksFlow(h, owner, { stripe: live, agent: issued.key, finance, factor, status, read, testLink: { id: sale.link, proposal: workshop.id }, testPayment: paid.payment })
   await own('credential.revoke', { key: issued.id ?? (await own('credentials')).find(row => row.name === 'First customer agent').id })
   assert.equal((await propose(plan, 401)).error, 'invalid_credential')
   assert.equal(edge.writes.length, 4)

@@ -4,38 +4,41 @@
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { b64url } from './mfa-crypto'
+import { countsRealMoneyOnly, testPayments } from './payment-mode'
 import { collectionRefunds } from './processor-reports'
 
 type Fact = { source: string; body: string }
 type Candidate = { source: string; id: string; at: number; legacy: number; amount: number; currency: string }
 const BATCH = 30
 
+// Once the company takes real money (payment-mode.ts), test payments are no longer reported.
 // Count the first application to a positive issued invoice once per
 // non-imported account, even when the payment that wins a tie changes.
-const starts = `SELECT 'start:'||payment AS source,account AS id,at,prior_status IS NOT NULL AS reserved
-  FROM nc_company_paid_starts WHERE at>?1 AND coalesce(prior_status,0)=0 AND NOT frozen`
+const starts = (real: boolean) => `SELECT 'start:'||payment AS source,account AS id,at,prior_status IS NOT NULL AS reserved
+  FROM nc_company_paid_starts WHERE at>?1 AND coalesce(prior_status,0)=0 AND NOT frozen ${real ? `AND payment NOT IN (${testPayments})` : ''}`
 // First application dates the entire payment. Further allocations, including
 // recovery allocations, do not create another receipt.
 export const appliedPayments = `SELECT p.id,p.amount_cents AS amount,p.currency,MIN(a.allocated_at) AS at
   FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id GROUP BY p.id`
-const payments = `SELECT 'payment:'||id AS source,id,amount,currency,at,0 AS reserved FROM (${appliedPayments}) WHERE at>?1`
+const payments = (real: boolean) => `SELECT 'payment:'||id AS source,id,amount,currency,at,0 AS reserved FROM (${appliedPayments}) WHERE at>?1 ${real ? `AND id NOT IN (${testPayments})` : ''}`
 // Use the account/refund identity as the local fence in both arrival
 // orders. Wire keys still use the native ID unless 0173 already reserved
 // the processor identity. Respect acknowledgements under either name.
-const refunds = `SELECT 'refund:'||r.id AS source,
+const refunds = (real: boolean) => `SELECT 'refund:'||r.id AS source,
   CASE WHEN p.source IS NULL THEN coalesce(r.native_id,r.id) ELSE r.id END AS id,
   r.native_id,r.amount,r.currency,r.effective_at AS at,p.source IS NOT NULL AS reserved
   FROM (${collectionRefunds}) r
   LEFT JOIN nc_company_number_reports p ON p.source='pending-refund:'||r.id
   WHERE r.consistent AND (r.effective_at>?1 OR p.source IS NOT NULL)
-  AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='refund:'||r.native_id)`
+  AND NOT EXISTS(SELECT 1 FROM nc_company_number_reports WHERE source='refund:'||r.native_id)
+  ${real ? `AND (r.payment_id IS NULL OR r.payment_id NOT IN (${testPayments}))` : ''}`
 
 // Before the first upgraded tick any outstanding 0173 candidate could
 // already have reached Business. Mark the whole backlog, even beyond one
 // batch. Processor-only retries always have their own explicit reservation.
 async function preserveLegacy(db: D1Database, since: number, now: number) {
   await db.batch([
-    ...[starts, payments, `SELECT * FROM (${refunds}) WHERE native_id IS NOT NULL`].map(query =>
+    ...[starts(false), payments(false), `SELECT * FROM (${refunds(false)}) WHERE native_id IS NOT NULL`].map(query =>
       db.prepare(`INSERT OR IGNORE INTO nc_company_number_reports(source,http_status,reported_at)
         SELECT source,0,?2 FROM (${query}) WHERE (SELECT legacy_pending FROM nc_company_number_start WHERE id=1)`).bind(since, now)),
     db.prepare('UPDATE nc_company_number_start SET legacy_pending=0 WHERE id=1'),
@@ -52,7 +55,7 @@ async function key(prefix: string, id: string) {
   return `${prefix}-${b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))))}`
 }
 
-async function facts(db: D1Database, since: number, now: number): Promise<Fact[]> {
+async function facts(db: D1Database, since: number, now: number, real: boolean): Promise<Fact[]> {
   const day = new Date(now).toISOString().slice(0, 10)
   const pending = db.prepare(`SELECT source,pending_body AS body FROM nc_company_number_reports
     WHERE http_status=0 AND pending_body IS NOT NULL AND coalesce(json_extract(pending_body,'$.source_day'),'')<=?
@@ -63,7 +66,7 @@ async function facts(db: D1Database, since: number, now: number): Promise<Fact[]
 
   const results = await db.batch<Candidate>(reports.map(({ query }) => db.prepare(`
     SELECT f.*,(p.source IS NOT NULL OR f.reserved) AS legacy
-    FROM (${query}) f LEFT JOIN nc_company_number_reports p ON p.source=f.source
+    FROM (${query(real)}) f LEFT JOIN nc_company_number_reports p ON p.source=f.source
     WHERE f.at<=?2 AND (p.source IS NULL OR (p.http_status=0 AND p.pending_body IS NULL))
     ORDER BY f.at,f.id LIMIT ${BATCH}`).bind(since, now)))
   const list: Fact[] = []
@@ -109,7 +112,7 @@ export async function reportCompanyNumbers(env: Bindings) {
     .first<{ started_at: number; legacy_pending: number }>())!
   if (state.legacy_pending) await preserveLegacy(db, state.started_at, now)
   let reported = 0
-  for (const fact of await facts(db, state.started_at, now)) {
+  for (const fact of await facts(db, state.started_at, now, await countsRealMoneyOnly(env))) {
     if (await stopped()) break
     let response: Response
     try {

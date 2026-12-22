@@ -243,7 +243,7 @@ export async function currentFingerprint(env: Bindings, business: Business, invo
       const current={...saved,usageCredits:await carriedUsageCredits(env,invoice.customer_id),invoiceContent:await invoiceContent(env,business,invoice.customer_id)}
       return correctionFingerprint(current)
     }
-    return (await manualCalculation(env, business, invoice.customer_id, saved.charges.map((c: Row) => c.id), saved.date)).fingerprint
+    return (await manualCalculation(env, business, invoice.customer_id, saved.charges.map((c: Row) => c.id), saved.date, saved.dueDate)).fingerprint
   }
   return (await reconciledRating(env, business, invoice.subscription_id, { start: invoice.period_start, end: invoice.period_end },await currentBillingWindow(env,invoice))).fingerprint
 }
@@ -332,7 +332,9 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
       refused.push({ invoice: invoice.id, reason: 'source_changed' }); continue
     }
     insist(!content?.poRequired || content.poNumber, 'po_required', 409)
-    const due = addDays(issueDate, content?.paymentTermsDays ?? business.payment_terms_days)
+    // A standalone invoice may carry its own approved due date.
+    const due = calculation.inputs?.dueDate ?? addDays(issueDate, content?.paymentTermsDays ?? business.payment_terms_days)
+    insist(due >= issueDate, 'due_date_before_issue', 409)
     await commit(env, [
       ...(authority?[authority()]:[]),
       ...(trial && trialAuthorization ? [trial.trialCollectionGuard(env, trialAuthorization)] : []),

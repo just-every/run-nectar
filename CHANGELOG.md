@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.34 — 2026-12-22
+
+An agent can now bill something sold once, see what changed and match a payment to its invoices. The owner can also let payment links take real cards.
+
+**One-off invoices.** An agent with a `prepare` credential can propose an invoice for a new or existing customer. One approval adds the customer, issues the numbered invoice and sends it. Every request carries a lasting `reference`, such as a deal ID, so a repeat makes no second invoice.
+
+**What changed.** `changes` returns new subscriptions, plan and seat changes, cancellations, failed payments and recovered payments in one read, and says where to continue. `subscriptions` lists every subscription. `payments` and `nectar.customer.billing` show which invoices a wire, check or card payment paid, with its amount before tax and its tax. These reads and refund requests show `mode`: `live`, `test`, or null where Nectar verified no card.
+
+**Returned wires and checks.** A person can record money already sent back with `payment.return`. Nectar sends nothing. The invoice stays settled, so if the customer still owes, bill again under a new reference.
+
+**Live payment links are off until the owner turns them on.** The owner saves the live Stripe key, confirms a second factor and opens **Payment links**, **Live payments**. That page names the Stripe account that receives the money. No agent, credential or finance member can turn them on. A test link never becomes live.
+
+**This has been proven only against a simulated Stripe. No real card has been charged.** Before sharing a live link, the owner should buy one small item through one, check it in Stripe and in Nectar, and refund it.
+
+**Before you change the key or undo.** Turn live links off first. That refuses new payments at once and closes the Stripe pages still open. With the old key gone, Nectar cannot close them, and a buyer can still pay on one. A database rewind can bring the switch back, so remove `STRIPE_BILLING_SECRET` before a rewind.
+
+**Add a live-mode Stripe webhook.** Without it, Nectar does not see disputes or refunds made in Stripe.
+
+**What stays in test mode.** Automatic collection, card changes by customers, part payments and bank transfers. The switch covers payment links only. A live subscription link saves a real card. If someone then separately confirms a collection, trial charge or prepaid top-up on that card, it takes real money, even with live links off. Refunds cover only untaxed US dollar invoices paid in full by one verified card payment.
+
+The limits on revenue reads and closed books in the 0.1.31 notes still stand, unchanged. Keep imports paused and keep the Finance hold.
+
+Keep rer 0.2.262 and frozen dependencies. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy. On signed v0.1.33 with migrations through 0182, apply 0183_live_payment_links.sql once, then switch the whole Worker. The migration adds one empty table and changes no existing record. No new permission is needed. Do not turn on live payment links for the owner or ask for the Stripe key.
+
+Before an undo, turn live payment links off while their key is still saved, and wait until `unfinishedCheckouts` is 0. Decide every open one-off invoice proposal, and settle every open refund and pending payment return. Then restore only signed v0.1.33 with its original bindings on the same stores, and keep migration 0183. Version 0.1.33 refuses live links, does not record a live payment made on a page left open, and ignores the switch, so a switch left on is on again after the next upgrade. It can reject one-off invoice proposals through the API but cannot approve them or open their pages, even decided ones. Invoices, payment returns and payments already recorded stay as ordinary records, and money already taken or sent stays so. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## 0.1.33 — 2026-12-22
 
 An agent can now get a refund, a plan or seat change and a cancellation decided with one approval each, and can report what happened to the money.

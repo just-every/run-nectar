@@ -71,16 +71,17 @@ export function netRecoveries(window: BillingWindow, evidence: RecoveryEvidence)
 export interface Reason { code: string; detail: string }
 export interface SourceRow { source: string | null; medium: string | null; campaign: string | null; via: 'join_link' | 'other'; numerator: number; denominator: number | null }
 
-export async function paidAccounts(db: D1Database, metric: 'paid_starts' | 'paid_conversion', window: BillingWindow) {
+export async function paidAccounts(db: D1Database, metric: 'paid_starts' | 'paid_conversion', window: BillingWindow, testPayments = '') {
   const unavailable = (coverage: 'no_source' | 'read_failure', reasons: Reason[] = []) => ({ coverage, numerator: null, denominator: null, bySource: null, reasons })
   let paid: { account: string; paidAt: number; imported: number }[], joins: { account: string; joinedAt: number; source: string | null }[], started: { billing: number | null; links: number | null }
   try {
     const [first, joined, since] = await db.batch([
       db.prepare(`SELECT i.customer_id AS account,MIN(al.allocated_at) AS paidAt,MAX(c.origin='import') AS imported
         FROM nc_allocations al JOIN nc_invoices i ON i.id=al.invoice_id AND i.issued_at IS NOT NULL AND i.total_cents>0
-        JOIN nc_customers c ON c.id=i.customer_id WHERE al.allocated_at<=? GROUP BY i.customer_id`).bind(window.asOf),
+        JOIN nc_customers c ON c.id=i.customer_id WHERE al.allocated_at<=? ${testPayments ? `AND al.payment_id NOT IN (${testPayments})` : ''} GROUP BY i.customer_id`).bind(window.asOf),
       db.prepare(`SELECT customer_id AS account,completed_at AS joinedAt,join_source_json AS source FROM nc_payment_link_attempts
-        WHERE status='complete' AND customer_id IS NOT NULL AND completed_at<=?`).bind(window.asOf),
+        WHERE status='complete' AND customer_id IS NOT NULL AND completed_at<=?
+        ${testPayments ? "AND link_id IN (SELECT id FROM nc_payment_links WHERE json_extract(terms_json,'$.livemode')=1)" : ''}`).bind(window.asOf),
       db.prepare(`SELECT (SELECT unixepoch(MIN(issue_date))*1000 FROM nc_invoices WHERE issued_at IS NOT NULL) AS billing,(SELECT MIN(created_at) FROM nc_payment_links) AS links`),
     ])
     paid = first.results as typeof paid; joins = joined.results as typeof joins; started = since.results[0] as typeof started

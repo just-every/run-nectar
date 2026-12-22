@@ -89,6 +89,24 @@ Managed mail uses the assigned relay URL and private installation credential. As
 
 With `MAIL_PROVIDER=rer`, Nectar also reports company numbers to the relay's events URL (`events` beside `MAIL_RELAY_URL`, same key) each minute: a customer's first paid start, each applied payment and each refund to the original method, as amounts in the payment's currency with hashed retry keys and no names, addresses or ids. It reports what happens after its first run, never earlier history. A paused Business, a rate limit or a failed call leaves the exact request body for retry. A signed Business Stop blocks delivery. Any other provider sends nothing.
 
+### Live payment links
+
+Turn live links off at `/app/payment-links/live` before you replace
+`STRIPE_BILLING_SECRET`, roll the Worker back or erase the installation. Nectar
+then closes the Stripe pages that are still open; a page left open stays payable
+at Stripe until it expires. A Worker from before migration 0183 ignores the
+switch and refuses live links. It records no payment made on a live page left open.
+
+Portable archives leave the switch out, so a restored installation starts with
+live links off. A D1 Time Travel rewind restores the database as it was,
+including the switch. Remove `STRIPE_BILLING_SECRET` before a rewind, and after
+it turn live links off before saving the key again.
+
+Before sharing the first live link, the owner makes one small real payment
+through one and refunds it. Live links have been proven only against a simulated
+Stripe. Add a live-mode webhook to `/api/nectar/stripe/payment-events`, or
+Nectar does not see disputes and refunds made in Stripe.
+
 ### Managed numbers across an upgrade
 
 New reports carry `type`, `idempotency_key` and the UTC event date in

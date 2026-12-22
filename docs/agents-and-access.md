@@ -140,7 +140,7 @@ disclosing customer information.
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
-| `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
+| `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire or check a person recorded. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
@@ -896,9 +896,15 @@ commit the company.
 3. **The owner connects Stripe.** The owner saves a secret key from the
    company's own Stripe account as the installation secret
    `STRIPE_BILLING_SECRET`, through the private setup answers or
-   `rer deploy --set-secret STRIPE_BILLING_SECRET --env-file FILE`. Payment
-   links need a test-mode key (`sk_test_`) and refuse a live key, so a link
-   takes no real money in this release. Never give the key to an agent.
+   `rer deploy --set-secret STRIPE_BILLING_SECRET --env-file FILE`. A
+   test-mode key (`sk_test_`) rehearses with test cards and takes no real
+   money. With a live key (`sk_live_`), payment links stay closed until the
+   owner turns them on under **Payment links**, **Live payments**, on a page
+   that names the Stripe account receiving the money. An agent cannot do this;
+   it reads `livePaymentLinks` in `nectar.setup.status`. Offers keep the mode
+   they were prepared in, so prepare them again after a rehearsal. Before
+   sharing the first live link, the owner buys one small item through one and
+   refunds it. Never give the key to an agent.
 4. **The agent prepares the offer** with `proposal.create`
    ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
    It can hold a new product and its first monthly price, or a one-time
@@ -914,7 +920,7 @@ commit the company.
 7. **Money.** A one-time link takes the payment on Stripe's page and issues
    the invoice and receipt. A subscription link saves a card and takes nothing:
    prepare, approve and finalize the bill run, then collect the invoice from
-   its page. With `billing_timing: "advance"` the first period can be billed
+   its page. On a live link that card is real and collecting charges it. With `billing_timing: "advance"` the first period can be billed
    on the day the customer joins.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
    again by itself unless the owner has set a retry policy. The owner reviews
@@ -932,6 +938,9 @@ commit the company.
 With `prepare`, an agent proposes:
 
 - **A new offer** and the payment link a buyer opens.
+- **A one-off invoice** for something sold in another tool, with its customer,
+  lines and due date. [One lasting reference](https://github.com/just-every/run-nectar/blob/main/API.md#propose-a-one-off-invoice)
+  per sale prevents a second charge.
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
 - **A plan or seat change** one customer asked for, showing the affected
@@ -942,6 +951,9 @@ With `prepare`, an agent proposes:
 - **A price change** for selected subscriptions from an exact date.
 - **A usage correction** to a draft bill run, with its sources.
 - **A collections reminder.**
+
+With the same credential the agent reads [what changed, every subscription and
+each payment's invoice, tax and refunds](https://github.com/just-every/run-nectar/blob/main/API.md#keep-another-tool-in-step).
 
 Nectar computes each proposal's effect on invoices itself. Open **More →
 Proposals** to read it, then **Approve** or **Reject**. A proposal whose

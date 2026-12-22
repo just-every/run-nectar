@@ -32,6 +32,7 @@ import { configureSso } from './sso-config'
 import { withdrawCheckoutAttribution } from './checkout-orders'
 import { approvePaymentLink } from './payment-links-approval'
 import { createPaymentLink,deactivatePaymentLink,activatePaymentLink,setPaymentLinkPricing } from './payment-links'
+import { disableLivePaymentLinks, enableLivePaymentLinks } from './live-payment-links'
 import { configureRetryPolicy } from './retry-policy'
 import { prepareAutomaticCollection,decideAutomaticCollection,revokeAutomaticCollection } from './automatic-collection'
 import { checkAutomaticCollection,consumeAutomaticEvent } from './automatic-collection-events'
@@ -113,6 +114,7 @@ import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-a
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decide, propose } from './proposals'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
+import { returnPayment } from './payment-returns'
 import { createSubscription, decideAmendment, decideChange, endSubscription, prepareChange, proposeAmendment } from './subscriptions'
 import { acknowledgeControl, recordControl } from './reconciliation'
 import { decidePrice } from './price-versions'
@@ -194,6 +196,8 @@ export const actions: Record<string, Handler> = {
   'payment_link.activate': activatePaymentLink,
   'payment_link.create': createPaymentLink,
   'payment_link.deactivate': deactivatePaymentLink,
+  'payment_link.live.disable': disableLivePaymentLinks,
+  'payment_link.live.enable': enableLivePaymentLinks,
   'payment_link.pricing': setPaymentLinkPricing,
   'billing.notice.configure': configureBillingNotice,
   'billing.notice.prepare': prepareBillingNotice,
@@ -414,6 +418,7 @@ export const actions: Record<string, Handler> = {
   'remittance.allocate.preview': previewRemittanceAllocation,
   'remittance.allocate': allocateRemittance,
   'payment.record': recordPayment,
+  'payment.return': returnPayment,
   'payment.allocate': allocate,
   'reminder.prepare': prepareReminder,
   'reminder.approve': approveReminder,

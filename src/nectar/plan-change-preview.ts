@@ -49,6 +49,10 @@ export async function planChangeQuote(env: Bindings, sub: Row, item: Row, target
   const quote={sourceInvoice:invoice.id,sourceFingerprint:invoice.source_fingerprint,sourceBalance:invoice.balance_cents,history,effectiveDate:effective,period,policy,mode,before:{subtotalCents:before.subtotalCents,taxCents:before.taxCents,totalCents:before.totalCents},after:{subtotalCents:after.subtotalCents,taxCents:after.taxCents,totalCents:after.totalCents},delta:actual,waivedDelta:policy==='none'?delta:null,revenue,windows,originalTax:original.tax,targetPrice:price}
   return {...quote,basis:await fingerprint(quote)}
 }
-export function planChangeLine(change: Row, quote: Row):Line {
-  return {kind:'plan_change',description:'Prorated plan change',quantity:'1',unitAmount:'',amountCents:quote.delta.subtotalCents,taxable:quote.targetPrice.taxable,priceId:change.new_price_id,meterId:null,periodStart:quote.effectiveDate,periodEnd:quote.period.end,evidence:{rule:'saved issued-service after minus before; original invoice unchanged',change:change.id,sourceInvoice:quote.sourceInvoice,taxDeltaCents:quote.delta.taxCents,revenueEntries:quote.revenue}}
+export async function planChangeLine(env: Bindings, change: Row, quote: Row):Promise<Line> {
+  const row=(await one(env,`SELECT old.name AS old_name,i.quantity AS old_quantity,next.name AS new_name,op.nickname AS old_price,np.nickname AS new_price,op.kind AS kind FROM nc_items i
+    JOIN nc_prices op ON op.id=i.price_id JOIN nc_products old ON old.id=op.product_id JOIN nc_prices np ON np.id=? JOIN nc_products next ON next.id=np.product_id WHERE i.id=?`,change.new_price_id,change.item_id))!
+  // Two prices of one product carry their own names; seats show the count.
+  const named=(product:string,price:string,quantity:number)=>`${product}${row.old_name===row.new_name&&row.old_price!==row.new_price&&price?` ${price}`:''}${row.kind==='seat'||row.old_quantity!==change.new_quantity?` × ${quantity}`:''}`
+  return {kind:'plan_change',description:`Prorated plan change: ${named(row.old_name,row.old_price,row.old_quantity)} to ${named(row.new_name,row.new_price,change.new_quantity)}`,quantity:'1',unitAmount:'',amountCents:quote.delta.subtotalCents,taxable:quote.targetPrice.taxable,priceId:change.new_price_id,meterId:null,periodStart:quote.effectiveDate,periodEnd:quote.period.end,evidence:{rule:'saved issued-service after minus before; original invoice unchanged',change:change.id,sourceInvoice:quote.sourceInvoice,taxDeltaCents:quote.delta.taxCents,revenueEntries:quote.revenue}}
 }

@@ -13,11 +13,11 @@ export const processorActor:Actor={id:'system:processor',kind:'member',name:'Ver
 
 export async function chargeFacts(env:Bindings,stripe:StripeClient,account:string,chargeRef:string,event:Row) {
  const charge=await stripe(`/charges/${encodeURIComponent(providerReference(chargeRef))}`)
- insist(charge.object==='charge'&&charge.id===chargeRef&&charge.livemode===false,'processor_charge_invalid',409)
+ insist(charge.object==='charge'&&charge.id===chargeRef&&charge.livemode===event.livemode,'processor_charge_invalid',409)
  const binding=await chargeBinding(env,account,charge)
  insist(binding,'processor_customer_binding_required',409)
  const intent=ref(charge.payment_intent)?await stripe(`/payment_intents/${encodeURIComponent(providerReference(ref(charge.payment_intent)))}`):null
- if(intent)insist(intent.object==='payment_intent'&&ref(intent.customer)===binding.stripe_customer_ref&&intent.livemode===false,'processor_intent_mismatch',409)
+ if(intent)insist(intent.object==='payment_intent'&&ref(intent.customer)===binding.stripe_customer_ref&&intent.livemode===event.livemode,'processor_intent_mismatch',409)
  let invoice=await processorInvoice(env,binding,charge,intent)
  let payment=await knownPayment(env,account,charge,intent,binding)
  if(payment){
@@ -44,7 +44,7 @@ export async function chargeFacts(env:Bindings,stripe:StripeClient,account:strin
   payment={id,customer_id:binding.customer_id,amount_cents:amount,currency:charge.currency}
   statements.push(guard(env,'processor_payment_exists','NOT EXISTS(SELECT 1 FROM nc_payments WHERE customer_id=? AND reference=?)',binding.customer_id,reference),
    paymentFactStatement(env,processorActor,{paymentId:id,customerId:binding.customer_id,amountCents:amount,currency:charge.currency,receivedOn:localDate(instant(charge.created),(await requireBusiness(env)).timezone),
-    method:charge.payment_method_details?.type==='us_bank_account'?'bank_transfer':'card_external',reference,evidence:canonical({kind:'verified_processor_capture',accountRef:account,chargeRef:charge.id,paymentIntentRef:intent?.id??null})}),
+    method:charge.payment_method_details?.type==='us_bank_account'?'bank_transfer':'card_external',reference,evidence:canonical({kind:'verified_processor_capture',accountRef:account,chargeRef:charge.id,paymentIntentRef:intent?.id??null,...(charge.livemode?{livemode:true}:{})})}),
    ...allocationFactStatements(env,processorActor,id,invoice,amount,newId()))
  }
  if(ref(charge.balance_transaction)) {
@@ -75,7 +75,7 @@ export async function chargeFacts(env:Bindings,stripe:StripeClient,account:strin
 
 export async function refundFacts(env:Bindings,stripe:StripeClient,account:string,refundRef:string,event:Row,chargeContext?:Awaited<ReturnType<typeof chargeFacts>>) {
  const refund=await stripe(`/refunds/${encodeURIComponent(providerReference(refundRef))}`)
- insist(refund.object==='refund'&&refund.id===refundRef&&refund.livemode!==true,'processor_refund_invalid',409)
+ insist(refund.object==='refund'&&refund.id===refundRef&&(refund.livemode===undefined||refund.livemode===event.livemode),'processor_refund_invalid',409)
  const facts=chargeContext?{...chargeContext,statements:[] as D1PreparedStatement[]}:await chargeFacts(env,stripe,account,providerReference(ref(refund.charge)),event)
  insist(ref(refund.charge)===facts.charge.id&&(!ref(refund.payment_intent)||ref(refund.payment_intent)===ref(facts.charge.payment_intent))
   &&refund.currency===facts.charge.currency&&integer(refund.amount)>0&&refund.amount<=facts.charge.amount,'processor_refund_mismatch',409)
@@ -94,7 +94,7 @@ export async function refundFacts(env:Bindings,stripe:StripeClient,account:strin
 }
 export async function disputeFacts(env:Bindings,stripe:StripeClient,account:string,disputeRef:string,event:Row) {
  const dispute=await stripe(`/disputes/${encodeURIComponent(providerReference(disputeRef))}`)
- insist(dispute.object==='dispute'&&dispute.id===disputeRef&&dispute.livemode===false,'processor_dispute_invalid',409)
+ insist(dispute.object==='dispute'&&dispute.id===disputeRef&&dispute.livemode===event.livemode,'processor_dispute_invalid',409)
  const facts=await chargeFacts(env,stripe,account,providerReference(ref(dispute.charge)),event)
  for(const candidate of dispute.balance_transactions??[]) {
   const transaction=await stripe(`/balance_transactions/${encodeURIComponent(providerReference(ref(candidate)))}`)
@@ -113,7 +113,7 @@ export async function disputeFacts(env:Bindings,stripe:StripeClient,account:stri
 }
 export async function failureFacts(env:Bindings,stripe:StripeClient,account:string,event:Row) {
  const intent=await stripe(`/payment_intents/${encodeURIComponent(providerReference(event.data.object.id))}`)
- insist(intent.object==='payment_intent'&&intent.livemode===false,'processor_intent_mismatch',409)
+ insist(intent.object==='payment_intent'&&intent.livemode===event.livemode,'processor_intent_mismatch',409)
  const binding=await processorBinding(env,account,providerReference(ref(intent.customer))),invoice=await processorInvoice(env,binding,intent)
  insist(invoice,'processor_invoice_required',409)
  insist(!await one(env,"SELECT 1 FROM nc_invoice_lines WHERE invoice_id=? AND kind='prepaid_purchase' UNION ALL SELECT 1 FROM nc_trial_collections WHERE invoice_id=? UNION ALL SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?",invoice.id,invoice.id,invoice.id),'processor_recovery_source_excluded',409)
@@ -133,9 +133,9 @@ export async function failureFacts(env:Bindings,stripe:StripeClient,account:stri
   objectStatement(env,account,intent,'payment_intent',binding.customer_id,invoice.id,intent.status,code,clockInstant(env))]
  return {statements,customer:binding.customer_id,invoice:invoice.id}
 }
-export async function payoutFacts(env:Bindings,stripe:StripeClient,account:string,payoutRef:string) {
+export async function payoutFacts(env:Bindings,stripe:StripeClient,account:string,payoutRef:string,event:Row) {
  const payout=await stripe(`/payouts/${encodeURIComponent(providerReference(payoutRef))}`)
- insist(payout.object==='payout'&&payout.id===payoutRef&&payout.livemode===false,'processor_payout_invalid',409)
+ insist(payout.object==='payout'&&payout.id===payoutRef&&payout.livemode===event.livemode,'processor_payout_invalid',409)
  const transaction=await stripe(`/balance_transactions/${encodeURIComponent(providerReference(ref(payout.balance_transaction)))}`)
  insist(ref(transaction.source)===payout.id&&transaction.amount===-payout.amount&&transaction.currency===payout.currency,'processor_payout_transaction_mismatch',409)
  const statements=[await transactionStatement(env,account,transaction,{payout:payout.id}),objectStatement(env,account,payout,'payout',null,null,payout.status,payout.automatic===true?null:'manual_payout_constituents_unavailable',clockInstant(env))]
@@ -146,7 +146,7 @@ export async function payoutFacts(env:Bindings,stripe:StripeClient,account:strin
   const members=(await completeList(stripe,'/balance_transactions',{payout:payout.id,'expand[]':'data.source'})).filter(row=>row.id!==transaction.id)
   insist(members.length>0&&members.every(row=>row.currency===payout.currency)&&members.reduce((sum,row)=>sum+integer(row.net),0)===payout.amount,'processor_payout_does_not_reconcile',409)
   for(const member of members){
-   statements.push(await transactionStatement(env,account,member,{...await payoutAttribution(env,stripe,account,member),payout:payout.id}))
+   statements.push(await transactionStatement(env,account,member,{...await payoutAttribution(env,stripe,account,member,event.livemode),payout:payout.id}))
   }
  }
  return {statements,customer:null,invoice:null}

@@ -49,7 +49,7 @@ export async function checkoutOrder(env: Bindings, actor: Actor, path: string) {
   const [link, attempt] = path.split('/')
   const rows = await all(env, `WITH purchase AS (
     SELECT a.order_id,a.checkout_attribution_json,a.customer_id,a.invoice_id,a.payment_id,n.account_ref,
-      p.amount_cents,p.currency,json_extract(a.proof_json,'$.capturedAt') AS captured_at,
+      p.amount_cents,p.currency,json_extract(a.proof_json,'$.capturedAt') AS captured_at,json_extract(a.proof_json,'$.livemode') AS livemode,
       al.id AS allocation_id,al.allocated_at,al.payment_id=(
         SELECT f.payment_id FROM nc_allocations f JOIN nc_invoices i ON i.id=f.invoice_id
         WHERE i.customer_id=a.customer_id AND i.issued_at IS NOT NULL AND i.total_cents>0
@@ -64,7 +64,7 @@ export async function checkoutOrder(env: Bindings, actor: Actor, path: string) {
     JOIN nc_allocations al ON al.payment_id=p.id AND al.invoice_id=i.id AND al.amount_cents=p.amount_cents
     WHERE a.link_id=? AND a.id=? AND a.status='complete' AND a.order_id IS NOT NULL AND a.subscription_id IS NULL
       AND json_extract(a.consent_json,'$.kind')='one_time'
-      AND p.method='card_external' AND json_extract(a.proof_json,'$.livemode')=0
+      AND p.method='card_external' AND json_type(a.proof_json,'$.livemode') IN ('true','false')
       AND json_extract(a.proof_json,'$.proof')='succeeded-payment-intent-and-captured-charge'
       AND json_extract(a.proof_json,'$.amountCents')=p.amount_cents AND upper(json_extract(a.proof_json,'$.currency'))=p.currency
       AND json_extract(a.proof_json,'$.accountRef')=n.account_ref AND json_extract(a.proof_json,'$.chargeRef')=n.charge_ref
@@ -96,7 +96,7 @@ export async function checkoutOrder(env: Bindings, actor: Actor, path: string) {
     Number.isSafeInteger(order.allocated_at) && order.allocated_at >= order.captured_at,
     'checkout_time_conflict', 409)
   return {
-    orderId: order.order_id, purchasedAt: new Date(order.captured_at).toISOString(),
+    orderId: order.order_id, mode: order.livemode === 1 ? 'live' : 'test', purchasedAt: new Date(order.captured_at).toISOString(),
     currency: order.currency, amountMinor: order.amount_cents, refundedMinor,
     paidStart: order.first_paid ? {
       eventId: await fingerprint({ kind: 'paid_start', allocation: order.allocation_id }),

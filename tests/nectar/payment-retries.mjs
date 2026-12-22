@@ -66,6 +66,8 @@ export async function paymentRetriesFlow(h,owner,{onState=async()=>{},prepareCol
  await tick(first+4*3600000);await tick(first+4*3600000)
  assert.equal(edge.writes.length,count+1);assert.equal((await api(`invoices/${processing.id}`)).balanceCents,0)
  assert.equal((await api(`invoices/${processing.id}`)).allocations.length,1)
+ const moved=(await api('changes?since=0')).data.filter(row=>row.invoice===processing.id)
+ assert.deepEqual(moved.map(row=>[row.type,row.amount_cents,row.reason??row.method]),[['payment_failed',10000,'processing_error'],['payment_recovered',10000,'card_external']],'A failed payment and its recovery each appear once')
  await fresh()
  await onState({state:'billing-notice',...await sendBillingNoticeAssertions(h,owner,processing.id,{paid:true})})
  await onState({state:'recovered',...processing})
