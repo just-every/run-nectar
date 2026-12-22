@@ -136,11 +136,40 @@ its whole total. The estimate returns the issued original tax, the independently
 allocated reversing tax and pretax amount, the cash or customer-balance effect,
 the owner's second-approver requirement and a source-bound `basis`.
 
-The response always says `executionAvailable: false` and
-`providerOutcome: "not-attempted"`. It creates no refund, tax-provider transaction,
-credit, approval, balance entry or customer message. Processor refund execution,
-provider tax reversal and cancellation-refund integration remain unfinished.
+`executionAvailable` is true when the invoice carries no tax. Taxed invoices are
+estimated only, because provider tax reversal is unfinished. The response always
+says `providerOutcome: "not-attempted"`: it creates no refund, tax-provider
+transaction, credit, approval, balance entry or customer message.
 
+### Answer a refund request from a support ticket
+
+This works from any help desk. An agent with a **prepare** credential carries the
+facts between the two tools:
+
+1. Find the account with `customers?search=` and the sender's email address. An
+   invoice number or the last four card digits also work. Similar names are
+   different customers. An address typed into a form proves nothing. Until the help
+   desk or a person verifies the sender, keep billing details out of the reply. An
+   original-method refund always returns to the card that paid, and Nectar's message
+   goes to the recorded billing address. Never change either from a ticket.
+2. Open `customers/ID`, then `invoices/ID` for each charge in question. Compare
+   lines, dates and `allocations`. Check the invoice's `refunds` and
+   the pending rows for that `invoice` in `proposals`, so a request is not repeated.
+3. Send `proposal.create` with `invoice_refund: true` ([example](https://github.com/just-every/run-nectar/blob/main/API.md#proposals-the-agent-prepares-a-person-approves)).
+   Put the ticket reference in `evidence`. Give the approver `/app/proposals/ID`.
+4. Read `proposals/ID` before replying. `status` is the decision. For the money, use
+   `refundRequest.delivery`, also shown as `delivery` in `invoices/ID` refunds:
+
+| `delivery` | What you can tell the customer |
+| --- | --- |
+| No request, or `not_sent` | The refund is awaiting approval. No money has moved. |
+| `unconfirmed` | It was approved and the processor's answer is not confirmed. An owner or finance member opens the proposal and selects **Check existing refund** (`invoice.refund.reconcile`). Never propose another. |
+| `sent` | The processor accepted it on the completion date. Nectar cannot see when the customer's bank posts it, so never say it has arrived. |
+| `credited` | It was added to the customer's balance. No cash was returned. |
+| `failed` | The processor reported that the refund failed, even if it was first recorded as completed. A person must arrange another way to pay the customer. |
+
+A failure after completion is known only once Nectar receives the processor's event.
+The credit note and cash record stay as first recorded, so tell finance.
 
 ### Review an agent's invoice refund correction
 
@@ -152,8 +181,10 @@ change, and revenue amount. The recipient is the customer's current billing
 address; the reviewed message is sent exactly as authored in that customer's
 language. Preparation moves no money and reserves no message.
 
-A human prepares the saved proposal through `invoice.refund.prepare` with its
-`proposal` identifier. Approval uses `proposal.decide`; the ordinary amount
+Up to the owner's second-approver limit, one owner or finance member approves the
+proposal with `proposal.decide` and Nectar prepares and executes it in that step.
+Above the limit, one person prepares it through `invoice.refund.prepare` with its
+`proposal` identifier and a different person approves. The ordinary amount
 limit, fresh factor and different-approver rule still apply. The saved request
 cannot execute through the standalone refund door. Changed financial sources,
 policy, customer record or recipient require a new proposal. Rejection sends

@@ -76,6 +76,9 @@ export async function invoicePaginationFlow(h, owner) {
   await h.api(`${base}&limit=100&cursor=${encodeURIComponent(first.next_cursor + 'tampered')}`, owner, undefined, 400)
   await h.api(`${base}&limit=50&cursor=${encodeURIComponent(first.next_cursor)}`, owner, undefined, 400)
   await h.api(`invoices?customer=${encodeURIComponent(other)}&limit=100&cursor=${encodeURIComponent(first.next_cursor)}`, owner, undefined, 400)
+  const [quoted] = first.data
+  const found = await h.api(`invoices?search=${quoted.number.toLowerCase()}`, owner)
+  assert.deepEqual(found.data.map(row => row.id), [quoted.id], 'A quoted invoice number finds only that invoice')
   await h.api(`invoices?limit=100&cursor=${encodeURIComponent(first.next_cursor)}`, owner, undefined, 400)
   await h.api(`${base}&limit=100`, undefined, undefined, 401)
   await h.api(secondPath, undefined, undefined, 401)

@@ -18,9 +18,16 @@ import { revenueCreditStatements } from './revenue-records'
 
 const ref = (v: unknown): string => typeof v === 'string' ? v : v && typeof v === 'object' ? (v as Row).id : ''
 const chargeQuote = (proof: Row, originalAmountCents: number, amountCents: number) => ({ accountRef:proof.accountRef,customerRef:proof.customerRef,paymentMethodRef:proof.paymentMethodRef,paymentIntentRef:proof.paymentIntentRef,chargeRef:proof.chargeRef,livemode:proof.livemode,originalAmountCents,amountCents })
-const view = (r: Row) => ({ id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'?-r.amount_cents:0,destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,error:r.error_code,source:`/app/invoices/${r.invoice_id}#recv` })
+// A later processor failure stays visible beside the completed local record.
+const REFUND_SQL = `SELECT r.*,o.status AS processor_status,o.code AS processor_code,o.observed_at AS processor_observed_at FROM nc_invoice_refunds r
+  LEFT JOIN nc_processor_objects o ON o.kind='refund' AND o.object_ref=r.refund_ref AND o.account_ref=json_extract(r.quote_json,'$.proof.accountRef')`
+export const REFUND_DELIVERY = ['not_sent','unconfirmed','sent','credited','failed'] as const
+/** What the records prove about the money. "sent" never means the customer's bank posted it. */
+const delivery = (r: Row): typeof REFUND_DELIVERY[number] => r.status==='failed'||['failed','canceled'].includes(r.processor_status)?'failed'
+  :r.status==='completed'?r.destination==='balance'?'credited':'sent':['claimed','uncertain'].includes(r.status)?'unconfirmed':'not_sent'
+const view = (r: Row) => ({ id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'?-r.amount_cents:0,destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,delivery:delivery(r),processor:r.processor_status?{status:r.processor_status,code:r.processor_code,observedAt:r.processor_observed_at}:null,error:r.error_code,source:`/app/invoices/${r.invoice_id}#recv` })
 async function stored(env: Bindings, id: string) {
-  const r = await one(env, 'SELECT r.* FROM nc_invoice_refunds r JOIN nc_customers c ON c.id=r.customer_id WHERE r.id=? AND c.erased_at IS NULL', id)
+  const r = await one(env, `${REFUND_SQL} JOIN nc_customers c ON c.id=r.customer_id WHERE r.id=? AND c.erased_at IS NULL`, id)
   insist(r, 'invoice_refund_not_found', 404); return r
 }
 async function authority(env: Bindings, actor: Actor) { requireMember(actor,'approve'); await requireFreshFactor(env,actor); refundActorGuard(env,actor) }
@@ -161,5 +168,10 @@ export async function reconcileInvoiceRefund(env: Bindings, actor: Actor, input:
 }
 export async function invoiceRefunds(env: Bindings, actor: Actor, invoice: string) {
   requireRead(actor,'invoices');requireRead(actor,'payments')
-  return (await all(env,'SELECT * FROM nc_invoice_refunds WHERE invoice_id=? ORDER BY prepared_at,id',invoice)).map(view)
+  return (await all(env,`${REFUND_SQL} WHERE r.invoice_id=? ORDER BY r.prepared_at,r.id`,invoice)).map(view)
+}
+/** The saved request behind one refund proposal, with its current money outcome. */
+export async function proposalRefund(env: Bindings, proposal: string) {
+  const r = await one(env, `${REFUND_SQL} WHERE json_extract(r.quote_json,'$.correction.proposal.id')=? ORDER BY r.prepared_at DESC LIMIT 1`, proposal)
+  return r && { id:r.id,prepared_by_id:r.prepared_by_id,status:r.status,refund_ref:r.refund_ref,credit_id:r.credit_id,completed_at:r.completed_at,error_code:r.error_code,delivery:delivery(r) }
 }
