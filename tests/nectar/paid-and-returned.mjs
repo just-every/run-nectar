@@ -19,7 +19,8 @@ export async function paidAndReturnedFlow(h, owner, { agent, edge, link, visit, 
 
   const buyers = {}
   for (const name of ['copy', 'leaver', 'stayer']) {
-    const buyer = await visit(link, `${name}@example.test`)
+    // Each buyer ticks the default-card box, so the owner can later charge the saved card.
+    const buyer = await visit(link, `${name}@example.test`, { make_default: true })
     edge.complete(buyer.attempt)
     buyers[name] = await buyer.finish()
   }
