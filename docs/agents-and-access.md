@@ -210,6 +210,13 @@ settings.
 3. Call `nectar.books.check` for the month. The month is right only when
    `agrees` is true. Otherwise settle each entry in `differences`.
 
+When customers pay by bank transfer, give the bank file to
+`nectar.statement.record` before the send. Then import the same file in Pantry
+with `pantry.statement.import` and call `pantry.match.record` with its
+`statementId`. Each payment is sent with the bank's own words, or with Stripe's
+payment ID, so Pantry finds it on its bank line or inside its card payout and
+books it once. Do not enter these payments in Pantry by hand.
+
 Repeating a send is safe. Pantry knows each entry by its ID and records it
 once, so send again after a lost answer. A send uses `standard` for the number
 of new entries and `commitment` for their total in the currency of the books.

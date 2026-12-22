@@ -9,7 +9,8 @@ import { SHAPE, SOURCE, type SalesEntry } from './sales-shape'
 export const RECORD_LIMIT = 20
 export const CHECK_LIMIT = 5000
 
-export interface BookAccount { id: string; code: string | null; name: string }
+/** `clearing` marks an account for money a card processor still holds. */
+export interface BookAccount { id: string; code: string | null; name: string; clearing?: boolean }
 export interface Books {
   currency: string; booksStart: string; closedMonths: string[]
   incomeAccounts: BookAccount[]; bankAccounts: BookAccount[]; badDebtAccounts: BookAccount[]
@@ -47,7 +48,7 @@ export async function salesClient(env: Bindings) {
     mapping,
     async books(): Promise<Books> {
       const answer = await call('sales-ledger')
-      const accounts = (value: unknown) => rows(value, row => ({ id: text(row.id), code: optional(row.code) ?? null, name: text(row.name) }))
+      const accounts = (value: unknown) => rows(value, row => ({ id: text(row.id), code: optional(row.code) ?? null, name: text(row.name), clearing: row.clearing === true }))
       return { currency: text(answer.currency), booksStart: text(answer.booksStart),
         closedMonths: Array.isArray(answer.closedMonths) ? answer.closedMonths.map(String) : [],
         incomeAccounts: accounts(answer.incomeAccounts), bankAccounts: accounts(answer.bankAccounts), badDebtAccounts: accounts(answer.badDebtAccounts) }

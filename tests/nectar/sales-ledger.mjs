@@ -28,7 +28,7 @@ let edge, stripe
 export function pantryEdge(credential) {
   const book = new Map(), posts = []
   const state = { currency: 'GBP', booksStart: '2026-11-01', incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
-    bankAccounts: [{ id: 'bank', code: '1000', name: 'Bank' }], badDebtAccounts: [{ id: 'bad', code: '6000', name: 'Bad debts' }] }
+    bankAccounts: [{ id: 'bank', code: '1000', name: 'Bank' }, { id: 'payouts', code: '1050', name: 'Stripe payouts', clearing: true }], badDebtAccounts: [{ id: 'bad', code: '6000', name: 'Bad debts' }] }
   let lose = false, turnAway = false, onRecord = null
   const status = entry => !book.has(entry.id) ? 'missing' : JSON.stringify(book.get(entry.id)) === JSON.stringify(entry) ? 'recorded' : 'changed'
   const record = entry => {

@@ -2,6 +2,7 @@
 // posted one Pantry payment for each allocation, with its own reference. Such a
 // receipt keeps those pieces, so that Pantry recognises them, plus the rest.
 import type { Row } from '../core'
+import { moneyReference } from '../bank-reference'
 import { localDate } from '../dates'
 import type { SalesRecords } from './sales-records'
 import type { Applied } from './sales-shape'
@@ -14,7 +15,7 @@ const latest = (...dates: string[]) => dates.reduce((a, b) => a > b ? a : b)
 /** `billed` names the entry an allocation settles, or null when its invoice is not sent as one. */
 export function paymentPieces(records: SalesRecords, payment: Row, timezone: string, billed: (allocation: Row) => { id: string; date: string } | null) {
   const later: LaterApplication[] = [], pieces: PaymentPiece[] = []
-  const own: PaymentPiece = { id: `payment:${payment.id}`, reference: payment.reference, amount: payment.amount_cents, applied: [], left: 0 }
+  const own: PaymentPiece = { id: `payment:${payment.id}`, reference: moneyReference(payment.reference), amount: payment.amount_cents, applied: [], left: 0 }
   // What Pantry was already told stays as it was: an allocation made after a
   // send that included this payment is a later application, even on the same day.
   const told = records.sends.find(at => at >= payment.recorded_at) ?? Infinity

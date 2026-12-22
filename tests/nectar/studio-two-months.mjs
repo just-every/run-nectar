@@ -113,6 +113,8 @@ export async function studioTwoMonthsFlow(h, owner) {
   const november = await books('send', {})
   assert.deepEqual([november.recorded, november.attention, november.other], [NOVEMBER.length, [], []], JSON.stringify(november))
   assert.deepEqual(held(), sorted(NOVEMBER))
+  // The books see the same bank file. Each transfer carries the bank's own words and day, so its line is found there.
+  assert.deepEqual([...edge.book.values()].filter(entry => entry.kind === 'payment').map(entry => `${entry.date} ${entry.reference}`).toSorted(), ['2026-11-04 MARLOW BAKERY REBRAND', '2026-11-05 TERN ARCHITECTS SEATS'])
   const checkedNovember = await books('check', { from: '2026-11-01', to: '2026-11-30' })
   assert.deepEqual([checkedNovember.agrees, checkedNovember.differences], [true, []], JSON.stringify(checkedNovember))
   for (const [name, expected] of Object.entries(AFTER_NOVEMBER)) assert.deepEqual([checkedNovember.figures[name].tool, checkedNovember.figures[name].pantry], [expected, expected], name)
