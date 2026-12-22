@@ -2,7 +2,8 @@ import type { Bindings } from '../../auth.server'
 import { can, type Actor } from '../actor'
 import { clockInstant } from '../clock'
 import type { Row } from '../core'
-import { invoiceDeliverySettings, invoiceDeliveryTransportAvailable, invoiceResendOptions, relaysInvoices } from '../invoice-delivery'
+import { INVOICE_LINK_LIFETIME } from '../invoice-link'
+import { invoiceAgainRecipients, invoiceDeliverySettings, invoiceDeliveryTransportAvailable, invoiceResendOptions, relaysInvoices } from '../invoice-delivery'
 import { deliveryNext, deliveryState, NOT_TAKEN, type DeliveryOutcome, type DeliveryState } from '../invoice-delivery-status'
 import { check, field, form, h, hidden, select, table, tag } from './html'
 
@@ -12,8 +13,8 @@ export async function invoiceDeliveryPolicy(env: Bindings, actor: Actor) {
   return h`<section class="card" aria-labelledby="invoice-delivery"><h2 id="invoice-delivery">Invoice email delivery</h2>
     <p>Send newly issued invoices to the customer’s billing email and contacts with the <strong>billing</strong> role.
       Contacts with the <strong>billing_cc</strong> role receive a copy. ${relaysInvoices(env)
-        ? h`The Business relay takes no attachments, so each recipient gets their own email with a private 30-day link to the invoice and its PDF, and the memo, remit-to and transfer details the invoice prints. Set those under <a href="/app/settings">Settings</a>.`
-        : 'Each email includes the PDF and a 30-day invoice link.'}</p>
+        ? h`The Business relay takes no attachments, so each recipient gets their own email with a private link to the invoice and its PDF, and the memo, remit-to and transfer details the invoice prints. Set those under <a href="/app/settings">Settings</a>.`
+        : 'Each email includes the PDF and a private invoice link.'} A link works while the invoice is owed and for ${INVOICE_LINK_LIFETIME / 86400_000} days after it is settled. It ends sooner when the address it went to is no longer on the customer’s record, or the customer is archived or erased.</p>
     <p>Status: ${tag(settings.sender === 'nectar' ? 'Enabled' : 'Off')}. <a href="/app/settings#policy-changes">Review delivery policy changes</a></p>
     ${!invoiceDeliveryTransportAvailable(env) ? h`<p>Configure Resend, SendGrid or Cloudflare with a verified sender, or the Business relay, to enable invoice email.</p>` : ''}
     ${actor.role === 'owner' ? form('billing.notice.configure','/app/billing#invoice-delivery',h`${hidden('kind','invoice_issued')}${hidden('revision',settings.revision)}
@@ -35,6 +36,7 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
   if (invoice.status !== 'issued' || actor.kind !== 'member' || !can(actor, 'approve')) return ''
   const history: Row[] = invoice.emailDeliveries
   const { prepared, prior, refused, corrected } = invoiceResendOptions(history, invoice.paidInFull)
+  const again = invoiceAgainRecipients(history, clockInstant(env))
   const back = `/app/invoices/${invoice.id}#invoice-email`
   return h`<section class="card" aria-labelledby="invoice-email"><h2 id="invoice-email">Invoice email</h2>
     ${table(['Send','Recipient','Outcome'],history.flatMap(row=>(row.outcomes as DeliveryOutcome[]).map((item,index)=>{
@@ -51,8 +53,10 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
     ${invoice.paidInFull ? h`<p>This invoice is paid. A copy says so, asks for no payment and starts no reminder.</p>` : ''}
     ${(prior || invoice.paidInFull) && (corrected || refused.length) ? form('invoice.delivery.prepare',back,h`
       ${hidden('invoice',invoice.id)}${field(corrected ? 'Billing address' : 'Refused address to try again','recipient',{type:'email',value:prepared?.recipient ?? refused[0]})}`,prepared?'Refresh resend review':invoice.paidInFull?'Review paid copy':'Review resend',{secondary:true}) : ''}
+    ${again.length ? h`<h3 id="send-again">Send it again</h3><p>${invoice.billedTo?.corrected ? 'The bill was corrected, so the customer may need the corrected one. ' : ''}Use this when the customer lost the email or the bill was corrected. Each press reviews one more email.</p>
+      ${form('invoice.delivery.prepare',back,h`${hidden('invoice',invoice.id)}${hidden('again','yes')}${select('Send again to','recipient',again.map(email=>({value:email,label:email})),again[0])}`,'Review sending again',{secondary:true})}` : ''}
     ${prepared?.localAuthority ? prepared.expires_at > clockInstant(env) ? h`<article><h3>Review resend</h3>
-      <p><strong>${prepared.subject}</strong></p><p>${prepared.body}</p><p>${relaysInvoices(env) ? `A new private invoice link${invoice.paidInFull ? ' and its PDF link' : ', its PDF link and the payment details printed on the invoice'}` : 'The invoice PDF and a new invoice link'} will be included.</p>
+      <p><strong>${prepared.subject}</strong></p><p>${prepared.body}</p><p>${relaysInvoices(env) ? `A new private invoice link${invoice.paidInFull ? ' and its PDF link' : ', its PDF link and the payment details printed on the invoice'}` : 'The invoice PDF and a new invoice link'} will be included. Links already sent keep working while their address is on the customer’s record. If an earlier address was wrong, correct it on the customer.</p>
       ${form('invoice.delivery.approve',back,h`${hidden('notice',prepared.id)}${hidden('basis_hash',prepared.basis_hash)}
         ${check('Approve this message, invoice and recipient','confirm')}`,'Approve and send',{secondary:true})}</article>` :
       h`<p>The resend review expired.</p>` : ''}

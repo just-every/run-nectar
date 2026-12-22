@@ -6,12 +6,20 @@ import { customerText } from './locale'
 import { jpegSize } from './invoice-branding'
 import type { CustomerInvoiceReceipt } from './payment-receipts'
 import { customerTaxLines } from './invoice-tax-facts'
+import type { BilledTo } from './bill-to'
+import { correctedText } from './portal-page'
+
+const EXTRA:Record<string,number>={'€':128,'‘':145,'’':146,'“':147,'”':148,'–':150,'—':151,'…':133,'™':153,'œ':156,'Œ':140,'Ÿ':159}
+/** Whether the PDF's font has every character. */
+export const printable = (text: string) => Array.from(text.replace(/\s/g,' '),c=>EXTRA[c]??c.codePointAt(0)!).every(code=>code>=32&&code<=255)
 
 export function invoicePdf(data: Row): Uint8Array {
   const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language)
   const money=(cents:number)=>L.money(cents,row.currency??'USD')
   // A paid invoice asks for nothing, so it says so and leaves out how to pay.
-  const rows=[row.number,data.merchant.legal_name,data.customer.name,row.paid_in_full?L.t('invoice.paidInFull'):'',
+  // An address the font cannot print stays on the page and off the PDF; it never stops the bill.
+  const {name,address,corrected}:BilledTo=data.billedTo
+  const rows=[row.number,data.merchant.legal_name,name,printable(address)?address:'',corrected?correctedText(corrected,L):'',row.paid_in_full?L.t('invoice.paidInFull'):'',
     `${L.t('portal.issued')}: ${L.day(row.issue_date)}`,`${L.t('portal.due')}: ${L.day(row.due_date)}`,
     content.paymentTermsDays?`${L.t('invoice.terms')}: Net ${content.paymentTermsDays}`:'',
     content.poNumber?`${L.t('invoice.po')}: ${content.poNumber}`:'',content.memo,
@@ -45,8 +53,7 @@ function customerPdf(rows: string[], brand: { color: string; logo: string }): Ui
     return [...wrapped,current]
   }
   const lines=rows.filter(Boolean).flatMap(value=>String(value).split(/\r?\n/).flatMap(wrap))
-  const extra:Record<string,number>={'€':128,'‘':145,'’':146,'“':147,'”':148,'–':150,'—':151,'…':133,'™':153,'œ':156,'Œ':140,'Ÿ':159}
-  const encode=(text:string)=>Array.from(text,c=>{const code=extra[c]??c.codePointAt(0)!;insist(code>=32&&code<=255,'invoice_pdf_character_unsupported',409);return code}).map(c=>c.toString(16).padStart(2,'0')).join('')
+  const encode=(text:string)=>Array.from(text,c=>{const code=EXTRA[c]??c.codePointAt(0)!;insist(code>=32&&code<=255,'invoice_pdf_character_unsupported',409);return code}).map(c=>c.toString(16).padStart(2,'0')).join('')
   const objects:string[]=[],add=(value:string)=>{objects.push(value);return objects.length}
   const catalog=add(''),pages=add(''),font=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
   let image=0,dimensions={width:1,height:1}

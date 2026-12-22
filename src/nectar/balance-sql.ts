@@ -10,3 +10,11 @@ export const BALANCE_SQL = `(i.total_cents - COALESCE((SELECT SUM(COALESCE(appli
 export const PAID_SQL = `(${BALANCE_SQL}<=0 AND COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)>${PROCESSOR_REVERSED_SQL}
   AND NOT EXISTS(SELECT 1 FROM nc_write_offs WHERE invoice_id=i.id AND status='executed'))`
 export const CARRIED_APPLICATION_SQL = `COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0)`
+/** What the customer has with the company and could still use on this invoice, in its currency: money received and not applied, and goodwill. A remittance awaiting review is not counted. */
+export const HELD_CREDIT_SQL = `(COALESCE((SELECT SUM(MAX(0,p.amount_cents-COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=p.id),0)-COALESCE((SELECT SUM(amount_cents) FROM nc_balance_entries WHERE kind='return' AND payment_id=p.id),0)))
+  FROM nc_payments p WHERE p.customer_id=i.customer_id AND p.currency=i.currency AND NOT EXISTS(SELECT 1 FROM nc_remittances r WHERE r.payment_id=p.id)),0)
+  +COALESCE((SELECT SUM(g.amount_cents-COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0)) FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=i.customer_id AND g.currency=i.currency),0))`
+/** When an invoice that owes nothing came to owe nothing: its last payment, credit or write-off. Null when there is none. */
+export const SETTLED_AT_SQL = `(SELECT MAX(at) FROM (SELECT allocated_at AS at FROM nc_allocations WHERE invoice_id=?1
+  UNION ALL SELECT issued_at FROM nc_credit_notes WHERE invoice_id=?1 UNION ALL SELECT applied_at FROM nc_usage_credit_applications WHERE invoice_id=?1
+  UNION ALL SELECT created_at FROM nc_balance_entries WHERE invoice_id=?1 UNION ALL SELECT approved_at FROM nc_write_offs WHERE invoice_id=?1 AND status='executed'))`

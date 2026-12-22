@@ -20,6 +20,7 @@ import { chargeCalculation, manualInvoiceStatements } from './manual-invoices'
 import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type ChargeRecord } from './one-time-charges'
 import { CANCELLED } from './planned-bill-sql'
 import { billCustomer, comparedTotal, relatedBills, signedBill, type SignedBill } from './signed-bill'
+import { heldCreditNote } from './held-credit'
 import { issuedPaymentNote, plannedWayToPay } from './way-to-pay'
 
 const FIELDS = ['one_off_invoice', 'reference', 'customer', 'new_customer', 'lines', 'due_date', 'service_date', 'currency', 'revises']
@@ -140,7 +141,8 @@ export async function billImpactNow(env: Bindings, status: string, payload: Row,
   const business = await requireBusiness(env)
   try {
     const { customer, created } = await billedCustomer(env, payload, status === 'planned')
-    return { ...impact, invoice: { ...impact.invoice, ...await plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned') } }
+    const credit = created ? null : await heldCreditNote(env, customer.id, impact.invoice.currency, false)
+    return { ...impact, invoice: { ...impact.invoice, ...await plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned'), ...(credit ? { creditNote: credit } : {}) } }
   } catch (error) {
     // The customer has gone since. Approval refuses this bill, and its reader is told that instead.
     if (error instanceof NectarError && error.status < 500) return impact
@@ -224,9 +226,10 @@ export async function deliverOneOffInvoice(env: Bindings, actor: Actor, invoice:
 
 /** What the approved invoice is now, for the agent that proposed it. */
 export async function oneOffInvoiceState(env: Bindings, id: string) {
-  const row = await one(env, `SELECT i.id,i.number,i.status,i.issue_date,i.due_date,i.total_cents,i.currency,i.calculation_json,(SELECT currency FROM nc_business WHERE singleton=1) AS own_currency,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents
+  const row = await one(env, `SELECT i.id,i.number,i.status,i.customer_id,i.issue_date,i.due_date,i.total_cents,i.currency,i.calculation_json,(SELECT currency FROM nc_business WHERE singleton=1) AS own_currency,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents
     FROM nc_invoices i WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id)`, id)
   const note = row && await issuedPaymentNote(env, row.own_currency, row)
+  const credit = row && row.balance_cents > 0 && await heldCreditNote(env, row.customer_id, row.currency, true)
   return { invoiceState: row && { id: row.id, number: row.number, status: row.status, issueDate: row.issue_date, dueDate: row.due_date, totalCents: row.total_cents, balanceCents: row.balance_cents, currency: row.currency,
-    ...(note ? { paymentNote: note } : {}), delivery: row.status === 'issued' ? await invoiceDeliveryStatus(env, id) : null, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
+    ...(note ? { paymentNote: note } : {}), ...(credit ? { creditNote: credit } : {}), delivery: row.status === 'issued' ? await invoiceDeliveryStatus(env, id) : null, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
 }

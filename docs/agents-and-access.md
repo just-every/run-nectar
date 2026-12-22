@@ -253,6 +253,10 @@ hold or block the call.
    bill of a plan also `planned` or `cancelled`. `invoice` gives the number,
    due date and balance. `invoice.paymentNote` says when an unpaid bill went
    out without payment details. Nothing is made twice.
+   `credit_note`, or `invoice.creditNote` once the bill is issued, says that
+   Nectar already holds the customer's own money in this currency and how much.
+   The bill still asks for its full amount until a person applies that money.
+   Tell the company; do not lower the bill yourself.
 4. **After a refusal**, follow `next`. For `customer_may_exist` send
    `customer.id`, or `customer.create: true` when the buyer is new. After a
    rejection send `replaces` with the rejected proposal's ID.
@@ -265,6 +269,29 @@ each bill on its day, so do not prepare it again then and keep no follow-up task
 for it. Read `nectar.bills.planned` (grant `read.planned_bills`) to see what
 went out and what is held. The rules of a plan are in
 [Plan the later bills of a sale](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
+
+### Correct the name on a bill
+
+A customer who has a bill may ask for another name on it, such as the full
+company name. `nectar.bill.correct` prepares that. It uses the same grant,
+`prepare.bills`, and changes nothing until a person approves it once at
+`approve_at`.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.bill.correct","arguments":{"idempotency_key":"REPLACE_WITH_A_NEW_UUID","invoice":"INV-0007","name":"Birch Trading Pty Ltd","reason":"The customer asked for the full company name by email."}}}
+```
+
+- `invoice` is the number the customer sees, or the ID. `name` and `reason` are
+  required. Leave `address` out to keep the address the bill has.
+- `update_customer: true` puts the same name and address on the customer's
+  record, for later bills.
+- After approval the page and PDF print the new name and say that the bill was
+  corrected and when. The amount, the tax and the number stay. The link the
+  customer already has shows the corrected bill.
+- Nothing is mailed. To mail it, a person opens `invoice_at` and uses **Send it
+  again**, also to the same address.
+- For a wrong amount, line or tax, a person issues a credit note on the bill. Then
+  prepare a new bill.
 
 ### Keep the books in Pantry right
 
@@ -912,7 +939,8 @@ its own grant: no earlier grant includes it, and it cannot send or resend.
   `business_mail_recipient_did_not_ask` mean the person must never be written to
   again, by any route, and there is no resend. A new code is shown as it is.
 - `unknown` includes a send in progress and a lost answer. It may have gone, and
-  Nectar will not send it to that address again.
+  Nectar will not send it again by itself. Ask the customer; if it did not
+  arrive, a person can send it again on the invoice.
 - `waiting` has not been sent. A Business Stop holds mail that goes through the
   Business relay. `not_sent` means nothing went out. With
   `business_mail_recipient_forbidden`, the owner has not turned on mail to

@@ -17,6 +17,7 @@ import { prepareImportedCashTakeover, confirmImportedCashTakeover } from './proc
 import { previewProcessorCashReturn, prepareProcessorCashReturn, executeProcessorCashReturn, reconcileProcessorCashReturn } from './processor-cash-return'
 import { prepareInvoiceRefund, executeInvoiceRefund, reconcileInvoiceRefund } from './invoice-refunds'
 import { currentInvoiceRefundPreview } from './invoice-refund-preview'
+import { correctBill } from './bill-to'
 import { prepareInvoiceVoid, voidInvoice } from './invoice-voids'
 import { configureBillingNotice, prepareBillingNotice, sendBillingNotice } from './billing-notices'
 import { createDunningPolicy, enrollDunning } from './dunning-policy'
@@ -388,6 +389,7 @@ export const actions: Record<string, Handler> = {
   'invoice.refund.reconcile': reconcileInvoiceRefund,
   'invoice.purse.submit': submitPurseInvoice,
   'invoice.purse.refresh': refreshPurseInvoice,
+  'invoice.correct': correctBill,
   'invoice.void.prepare': prepareInvoiceVoid,
   'invoice.void': voidInvoice,
   'invoice.approve': approve,

@@ -121,6 +121,24 @@ export async function brisbaneFirstBill() {
     assert.doesNotMatch(receivables, /535\.00/)
     const month = await read('revenue.month', { period: '2026-12' })
     assert.deepEqual([month.available, month.reason], [false, 'mixed_currency_report_requires_currency_report'])
+
+    // The customer asks for its full name. The agent prepares that once; a person approves it, and only the name moves.
+    const wish = { invoice: billed.number, name: 'Synthetic Offer One Pty Ltd', address: '5 Wattle Lane\nBrisbane QLD 4000', reason: 'The customer asked for its full company name' }
+    const correct = () => call('bill.correct', { ...wish, idempotency_key: randomUUID() }), asked = (await correct()).result.structuredContent
+    assert.deepEqual([asked.status, asked.from.name, asked.to.name, asked.invoice.totalCents, (await correct()).result.structuredContent.proposal], ['pending', first.customer.name, wish.name, 31500, asked.proposal])
+    assert.equal((await api(`invoices/${billed.id}`)).billedTo.name, first.customer.name)
+    assert.match(await h.page(`/app/proposals/${asked.proposal}`, owner), /Synthetic Offer One Pty Ltd[\s\S]*full company name[\s\S]*Approve and correct the bill/)
+    await api('proposal.decide', { proposal: asked.proposal, decision: 'approved' })
+    const right = await api(`invoices/${billed.id}`)
+    assert.deepEqual([right.billedTo.name, right.billedTo.corrected.from.name, right.number, right.total_cents, right.customer_name], [wish.name, first.customer.name, billed.number, 31500, first.customer.name])
+    assert.equal(errorCode(await correct()), 'invoice_details_unchanged')
+    // Money the customer already has here is named before the next bill is approved, and after.
+    await api('payment.record', { customer, currency: 'USD', amount: '40.00', received_on: '2026-12-23', method: 'bank_transfer', reference: 'synthetic-early' })
+    const next2 = { ...offer('OFFER-5', 'USD', '100.00', null, '100.00'), customer: first.customer }, credited = (await propose(next2)).result.structuredContent
+    assert.match(credited.credit_note, /holds USD 40\.00 of credit/); assert.match(credited.next, /credit_note/)
+    await api('proposal.decide', { proposal: credited.proposal, decision: 'approved' })
+    const owing = (await propose(next2)).result.structuredContent
+    assert.match(owing.invoice.creditNote, /holds USD 40\.00 of credit/); assert.equal(owing.invoice.balanceCents, 10000)
     console.log('NEC-14 first bill in Brisbane: prepared at the agent door in USD, approved by a person, and true reports a minute later passed')
   } finally { await h.close() }
 }

@@ -1,4 +1,6 @@
 import { invoiceDeliveryPolicy, invoiceDeliverySection } from './invoice-delivery'
+import { billedToSection } from './bill-to'
+import { voidSection } from './invoice-void'
 import { purseInvoiceSection } from './purse-invoices'
 import { canReviewPantry } from '../ledger/pantry-sync'
 import { invoicePartialSection } from './invoice-partial-payments'
@@ -165,15 +167,19 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${table(['Carried correction credit','Applied$'],i.carriedApplications.map((a:any)=>[a.number,cents(a.amount_cents)]),{empty:'No carried correction credit applied.'})}
       ${canRead(actor,'payments')?h`${table(['Payment', 'Received', 'Allocated$'], i.allocations.map((a: any) => [a.reference, formatDate(a.received_on), cents(a.amount_cents)]), { empty: 'No payments allocated.' })}${i.paymentMoves.length ? table(['Payment moved away', 'Amount$', 'Now on', 'Moved'], i.paymentMoves.map((m: any) => [m.reference, cents(m.amount_cents), `${m.now_on ?? 'Credit'}${m.changed_customer ? ` (${m.to_customer})` : ''}`, formatDate(new Date(m.moved_at).toISOString().slice(0, 10))])) : ''}<p class="hint">Uploaded remittance funds are reviewed and confirmed on <a href="/app/receivables#remittances">Receivables</a>.</p>`:''}
       <p>Invoiced ${importedCents(i.total_cents,i.currency)} = credited ${cents(i.creditedCents)} + paid ${cents(i.paidCents)}${i.writtenOffCents ? ` + written off ${cents(i.writtenOffCents)}` : ''} + owed ${cents(i.balanceCents)}.</p>
-      ${approver && i.balanceCents > 0 && (i.currency === 'USD' || !aboveTwoPersonLimit(i.creditPolicy, 1, i.currency)) ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field(`Credit amount (${i.currency==='USD'?'$':i.currency})`, 'amount')}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
+      ${i.heldCreditCents > 0 && i.balanceCents > 0 ? h`<h3 id="held-credit">Credit held</h3><p>You hold ${cents(i.heldCreditCents)} for this customer that is not used on a bill: money received, or goodwill. The customer’s page of this bill says so. It is not used here until a person decides it.</p>
+        ${approver ? form('balance.apply', `/app/invoices/${i.id}`, hidden('invoice', i.id), `Use this credit: ${cents(Math.min(i.heldCreditCents, i.balanceCents))}`, { secondary: true }) : ''}` : ''}
+      ${approver && i.balanceCents > 0 && (i.currency === 'USD' ||!aboveTwoPersonLimit(i.creditPolicy, 1, i.currency)) ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field(`Credit amount (${i.currency==='USD'?'$':i.currency})`, 'amount')}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.currency === 'USD' && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `Support credits go up to ${money(supportLimitCents(i.creditPolicy))}, the limit the owner set.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
       ${pays.length && i.balanceCents > 0 ? form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference} — ${cents(p.unallocated_cents)} unallocated` })), pays[0].id)}${field(`Amount (${i.currency==='USD'?'$':i.currency})`, 'amount')}`, 'Allocate payment', { layout: 'columns', secondary: true }) : ''}
       ${i.allocations.length && can(actor, 'receivables') ? form('payment.move', '/app/invoices/{id}', h`${hidden('from', i.id)}${select('Payment', 'payment', i.allocations.map((a: any) => ({ value: a.payment_id, label: `${a.reference} — ${cents(a.amount_cents)}` })), i.allocations[0].payment_id)}${field('Right invoice number', 'invoice')}${field('Reason', 'reason')}`, 'Move payment', { layout: 'columns', secondary: true }) : ''}</section>` : ''}
     ${i.currency !== 'USD' && i.status === 'issued' && i.balanceCents > 0 && !i.retainedFinancial && can(actor, 'receivables') ? h`<section class="card"><h2>Record payment</h2><p>Record ${i.currency} received outside Nectar, then allocate the payment to this invoice.</p>
       ${form('payment.record', `/app/invoices/${i.id}`, h`${hidden('customer', i.customer_id)}${hidden('currency', i.currency)}${paymentEntryFields(i.currency)}`, 'Record payment', { layout: 'columns' })}</section>` : ''}
+    ${billedToSection(actor, i)}
     ${invoiceDeliverySection(env,actor,original)}
     ${!MANUAL_ONLY_CURRENCIES.includes(i.currency) ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
     ${await apRejectionSection(env, actor, i, url.searchParams.get('ap_rejection'))}
+    ${voidSection(actor, i)}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}
     ${i.status === 'issued' ? writeOffSection(i, actor, pays) : ''}
     ${i.status === 'issued' ? await invoiceDisputes(env,actor,i) : ''}

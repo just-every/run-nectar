@@ -104,6 +104,12 @@ if the owner sets `balance_application` to `automatic` through `credit.policy`;
 goodwill applies first, then the oldest cash. The credit balances report, its
 source pages, CSV and scheduled snapshots equal this ledger.
 
+An unpaid bill of a customer whose money you hold shows **Credit held** with the
+amount. **Use this credit** applies it to that bill. Until someone does, the bill
+asks for its full amount, and its email and the customer's page say what is held.
+**Issue credit note** is something else: it lowers what the bill asks for and
+leaves the customer's money unused.
+
 ## Payments
 
 Open **Receivables → Payments received** and **Record payment**: the customer,
@@ -152,12 +158,40 @@ the cadence page and `cadence.enroll` say so, and the owner can prepare a rule.
 Approving a reminder opens a dated follow-up task. Close it with what happened
 (for example, "Ada confirmed payment run").
 
+## Correct the name or address on an issued invoice
+
+An issued invoice keeps the name and address it was issued with. Changing the
+customer's record changes later bills only. When a customer asks for another
+name on a bill they have, such as the full company name, open the bill and use
+**Billed to**: the name, the address and the reason. Tick the box to change the
+customer's record too. An agent can prepare the same correction with
+[`nectar.bill.correct`](/docs/agents-and-access#correct-the-name-on-a-bill) or an
+`invoice_correction` proposal, and one person approves it.
+
+The page and PDF then print the new name and say that the bill was corrected and
+when. The bill shows you who changed what and why. The amount, the tax and the
+number never change. The customer's earlier link shows the corrected bill. To
+mail it, use **Send it again** under **Invoice email**, to the same address if
+you like. Each press sends one message, and an address that opted out is refused.
+
+Bills issued before Nectar kept the address print their issued name and no
+address. A correction can add one.
 
 ## Void and reissue an unpaid invoice
 
-The authenticated JSON action `/api/nectar/invoice.void` supports ordinary
-zero-tax invoices that remain wholly unpaid and have no credit notes. It requires
-an owner or finance person with approval capability and any required fresh factor.
+When an unpaid bill has to go out again under a new number, for example with new
+payment details or a later due date, open it and use **Void and reissue**. It is
+there for an owner or finance person with approval while the bill is wholly
+unpaid and has no credit notes. Above the owner's credit threshold it reads **Ask
+another approver to void**, and a different approver confirms it on the same page.
+The replacement draft has the same lines, amount and tax, which cannot be edited.
+Review and issue it like any other. The void mails nothing; the replacement is
+mailed as any new bill is.
+
+If the lines, amount or tax are wrong, issue a credit note for the whole bill
+instead and prepare a new one.
+
+The same action is `/api/nectar/invoice.void`, with any required fresh factor.
 Send `invoice`, its `source_fingerprint` as `basis`, a `reason` and `confirm: true`.
 The operation creates one numbered full credit and one linked replacement draft
 atomically with the audit. It preserves every original issued field, line and
@@ -189,8 +223,9 @@ A definitive no-capture refusal leaves ordinary unpaid correction available.
 Review the replacement through the ordinary `invoice.approve` and
 `invoice.finalise` actions. Its copied service lines retain their original source
 evidence and receive a new invoice number. Issuing it does not consume the
-original sources again or reopen their recurring billing period. Taxed invoices,
-funding lines and credit-consumption lines are refused by this door.
+original sources again or reopen their recurring billing period. An invoice whose
+tax is neither none nor a flat rate, and one with credit-consumption lines, is
+refused.
 
 ## Read-only refund estimates
 

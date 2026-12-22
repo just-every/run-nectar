@@ -217,6 +217,83 @@ export async function invoiceDeliveryFlow(h, owner) {
   assert.equal(released.status, 'accepted')
   assert.equal(released.next_attempt_at, null)
   await relayDelivery(h, owner, finance, () => tick(Date.parse(afterHold)))
+  await billStaysOpen(h, owner, finance, support, () => tick(Date.parse(afterHold)))
+}
+
+/** INV-002 and INV-005: a customer who owes can open the bill they were sent, it keeps saying what it said, and a
+ * corrected one reaches the same address. */
+async function billStaysOpen(h, owner, finance, support, tick) {
+  const api = (path, body, status) => h.api(path, owner, body, status), email = 'accounts@fern.example'
+  const { id: customer } = await api('customer.create', { external_id: 'fern', name: 'Fern', billing_email: email, address: '1 Old Road', language: 'en' })
+  const change = async fields => { const { name, billing_email, address, language, revision } = await api(`customers/${customer}`); await api('customer.update', { customer, name, billing_email, address, language, revision, ...fields }) }
+  const mails = () => h.mails.filter(mail => mail.to?.[0] === email), linkOf = mail => { const url = new URL(mail.html.match(/href="([^"]+)"/)[1]); return url.pathname + url.search }
+  const pdfOf = async link => Buffer.from(await (await h.raw(`${link}&format=pdf`)).arrayBuffer()), says = (pdf, words) => pdf.toString().includes(Buffer.from(words).toString('hex'))
+  await api('payment.record', { customer, amount: '72.50', received_on: '2026-10-15', method: 'bank_transfer', reference: 'fern-early' })
+  const bill = await issueDeliveryInvoice(h, owner, customer, 'Fern service'), screen = `/app/invoices/${bill.id}`
+  await tick()
+  const link = linkOf(mails()[0]), issued = await pdfOf(link)
+  // The customer's own money is named wherever the full amount is, and spent by nobody.
+  assert.match(mails()[0].text, /USD 1,234\.56.*holds USD 72\.50 of credit for you/s)
+  assert.match(await h.page(link), /holds USD 72\.50 of credit for you/)
+  assert.match(await h.page(screen, finance), /Use this credit: \$72\.50/)
+  assert.equal((await api(`invoices/${bill.id}`)).balanceCents, 123456)
+
+  // An ordinary change leaves the link and the issued bill as they are.
+  await change({ name: 'Fern Holdings Limited', address: '2 New Street' })
+  const page = await h.page(link)
+  assert.match(page, /Fern\b(?! Holdings)[\s\S]*1 Old Road/); assert.doesNotMatch(page, /Fern Holdings|2 New Street/)
+  assert.deepEqual(await pdfOf(link), issued, 'Two PDFs with one number are the same document')
+
+  // A person corrects the name in one step, and the bill says so. Nothing else moves.
+  const terms = { invoice: bill.id, name: 'Fern Holdings Limited', address: '2 New Street', reason: 'The customer asked for its full name' }
+  await h.api('invoice.correct', support, { ...terms, confirm: true }, 403)
+  assert.equal((await h.submit('invoice.correct', finance, { ...terms, confirm: 'yes' }, screen)).searchParams.get('notice'), 'Saved.')
+  assert.equal((await h.api('invoice.correct', finance, { ...terms, confirm: true }, 409)).error, 'invoice_details_unchanged')
+  const facts = ({ number, subtotal_cents, tax_cents, total_cents, balanceCents, issue_date, due_date }) => [number, subtotal_cents, tax_cents, total_cents, balanceCents, issue_date, due_date]
+  assert.deepEqual(facts(await api(`invoices/${bill.id}`)), facts(bill))
+  assert.match(await h.page(link), /Fern Holdings Limited[\s\S]*2 New Street[\s\S]*corrected on October 2\d, 2026[\s\S]*first issued to Fern\./)
+  const pdf = await pdfOf(link)
+  assert.ok(says(pdf, 'Fern Holdings Limited') && !says(issued, 'Fern Holdings Limited'))
+  assert.match(await h.page(screen, finance), /Corrected on Oct 2\d, 2026 by[\s\S]*Reason: The customer asked for its full name/)
+
+  // The corrected bill goes to the same address, once for each deliberate press.
+  await h.api('invoice.delivery.prepare', finance, { invoice: bill.id, recipient: email }, 409)
+  assert.match(await h.page(screen, finance), /Send it again/)
+  const again = async () => { const { id, basis } = await h.api('invoice.delivery.prepare', finance, { invoice: bill.id, recipient: email, again: true }); return { notice: id, basis_hash: basis, confirm: true } }
+  const first = await again(), second = await again()
+  assert.equal(second.notice, first.notice, 'A double press reviews one mail')
+  const press = () => h.raw('/api/nectar/invoice.delivery.approve', { cookie: finance, body: second })
+  assert.deepEqual((await Promise.all([press(), press()])).map(answer => answer.status).toSorted(), [200, 409])
+  await tick()
+  assert.equal(mails().length, 2, 'A double press and a retry send one mail')
+  assert.match(mails()[1].text, /name and address were corrected on/)
+  assert.deepEqual(Buffer.from(mails()[1].attachments[0].content, 'base64'), pdf)
+  await h.api('invoice.delivery.approve', finance, await again())
+  assert.equal(mails().length, 3)
+  assert.equal((await h.raw(link)).status, 200, 'The first link still opens')
+
+  // Somebody who said stop is refused however the send is asked for.
+  const { id: closed } = await api('customer.create', { external_id: 'closed', name: 'Closed', billing_email: 'ap@relay-out.example' })
+  await h.api('invoice.delivery.prepare', finance, { invoice: bill.id, recipient: 'ap@relay-out.example', again: true }, 409)
+  assert.ok(closed)
+
+  // A link ends when the address it went to was wrong, and then shows nothing of the bill.
+  await change({ billing_email: 'right@fern.example' })
+  const over = await h.page(link, undefined, 404)
+  assert.match(over, /no longer opens an invoice[\s\S]*Ask /)
+  for (const fact of [bill.number, 'Fern', '1,234.56', '72.50']) assert.ok(!over.includes(fact), `An ended link shows ${fact}`)
+  await change({ billing_email: email })
+
+  // It outlives the old thirty days while money is owed, and leaves time to fetch the receipt.
+  await h.advanceClock('2027-02-01T12:00:00Z')
+  assert.equal((await h.raw(link)).status, 200, 'Money is still owed')
+  await api('balance.apply', { invoice: bill.id })
+  const { payment } = await api('payment.record', { customer, amount: '1162.06', received_on: '2027-02-01', method: 'bank_transfer', reference: 'fern-rest' })
+  await api('payment.allocate', { payment, invoice: bill.id, amount: '1162.06' })
+  await h.advanceClock('2027-04-20T12:00:00Z')
+  assert.equal((await h.raw(link)).status, 200)
+  await h.advanceClock('2027-05-20T12:00:00Z')
+  assert.equal((await h.raw(link)).status, 404)
 }
 
 /** INV-002 through the Business relay, which refuses attachments, copies and some recipients. */

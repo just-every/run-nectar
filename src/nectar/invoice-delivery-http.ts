@@ -4,20 +4,31 @@ import type { Bindings } from '../auth.server'
 import { verifyWebhook } from '../modules/mail/src/events/verify.mjs'
 import { boundedBody } from './card-lifecycle-webhook'
 import { clockInstant } from './clock'
-import { commit, guard, NectarError, newId, one, sha256Hex, stmt, type Row } from './core'
+import { commit, guard, NectarError, newId, one, stmt, type Row } from './core'
 import { customerLineFacts } from './customer-invoice'
 import { today } from './dates'
-import { INVOICE_LINK_LIFETIME } from './invoice-delivery'
+import { invoiceLink } from './invoice-link'
 import { invoicePdf } from './invoice-pdf'
 import { customerTaxLines } from './invoice-tax-facts'
 import { customerText } from './locale'
 import { portalData } from './portal-data'
-import { howToPay, portalHeaders, portalPage, portalStyle } from './portal-page'
+import { billedToLines, heldCredit, howToPay, portalHeaders, portalPage, portalStyle } from './portal-page'
 import { transferInstructionFacts } from './transfer-instruction-presentation'
 import { h } from './ui/html'
 
 const headers = { ...portalHeaders, 'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'" }
 const absent = () => new Response(null, { status: 404, headers })
+
+/** A link that opens nothing says so and whom to ask, and names no invoice, customer or reason.
+ * Only the holder of a key we made also gets the company's billing address, in their language. */
+async function over(env: Bindings, request: Request, notice?: Row) {
+  const business = await one(env, 'SELECT legal_name,billing_email FROM nc_business WHERE singleton=1')
+  if (!business) return absent()
+  const L = customerText(notice?.language), merchant = business.legal_name
+  const response = portalPage(L.t('invoice.link.over'), h`<h1>${L.t('invoice.link.over')}</h1><section class="card"><p>${L.t('invoice.link.ask', { merchant })}</p>
+    ${notice && business.billing_email ? h`<p>${L.t('invoice.link.write', { email: business.billing_email })}</p>` : ''}</section>`, { lang: L.tag, name: merchant, status: 404 })
+  return new Response(request.method === 'HEAD' ? null : response.body, { status: 404, headers: { ...Object.fromEntries(response.headers), ...headers } })
+}
 
 export async function invoiceDeliveryLink(request: Request, env: Bindings) {
   const url = new URL(request.url)
@@ -25,21 +36,10 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
   if (!id) return null
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
   const key = url.searchParams.get('key'), at = clockInstant(env)
-  if (url.origin !== env.AUTH_ORIGIN || url.searchParams.getAll('key').length !== 1 || !key || !/^[\w-]{43}$/.test(key)) return absent()
-  const notice = await one(env, `SELECT n.invoice_id,n.customer_id,a.basis_json,n.kind,c.revision
-    FROM nc_billing_notices n JOIN nc_billing_notice_authority a ON a.id=n.id JOIN nc_customers c ON c.id=n.customer_id
-    WHERE n.id=? AND n.kind IN ('invoice_issued','invoice_resend') AND a.delivery_key_hash=?
-      AND (n.status IN ('sending','accepted','uncertain') OR EXISTS(SELECT 1 FROM json_each(n.invoice_message_json,'$.outcomes')
-        WHERE json_extract(value,'$.status') IN ('accepted','uncertain'))) AND n.bounced_at IS NULL AND n.claimed_at BETWEEN ? AND ?
-      AND c.status='active' AND c.erased_at IS NULL
-      AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.invoice_id,n.customer_id))
-      AND NOT EXISTS(SELECT 1 FROM nc_billing_notices r JOIN nc_billing_notices o ON o.invoice_id=r.invoice_id AND o.kind='invoice_issued'
-        WHERE r.invoice_id=n.invoice_id AND r.kind='invoice_resend' AND r.claimed_at IS NOT NULL AND r.rowid>n.rowid AND json_extract(r.invoice_message_json,'$.paid') IS NULL
-        AND NOT EXISTS(SELECT 1 FROM json_each(o.invoice_message_json,'$.outcomes') WHERE json_extract(value,'$.email')=r.recipient))`,
-  id, await sha256Hex(key), at - INVOICE_LINK_LIFETIME + 1, at)
-  if (!notice) return absent()
-  const basis = JSON.parse(notice.basis_json), message = notice.kind === 'invoice_issued' ? basis : basis.message
-  if (message.customerRevision !== notice.revision || message.origin !== url.origin) return absent()
+  if (url.origin !== env.AUTH_ORIGIN) return absent()
+  const found = url.searchParams.getAll('key').length === 1 && key && /^[\w-]{43}$/.test(key) ? await invoiceLink(env, id, key, at) : null
+  if (!found?.open || found.message.origin !== url.origin) return await over(env, request, found?.notice)
+  const { notice } = found
   try {
     const data = await portalData(env, { customer: notice.customer_id }, notice.invoice_id)
     const row = data.invoices[0], L = customerText(data.customer.language, row.currency)
@@ -54,7 +54,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
     if (format) return absent()
     const link = (format: string) => `${url.pathname}?key=${key}&format=${format}`
     const content = data.content!
-    const response = portalPage(row.number, h`<h1>${row.number}</h1><p>${data.customer.name}</p>${row.paid_in_full ? h`<p><strong>${L.t('invoice.paidInFull')}</strong></p>` : ''}
+    const response = portalPage(row.number, h`<h1>${row.number}</h1>${billedToLines(data.billedTo!, L)}${row.paid_in_full ? h`<p><strong>${L.t('invoice.paidInFull')}</strong></p>` : ''}
       <section class="card">
       ${content.branding.logo ? h`<img src="${link('logo')}" alt="${data.merchant?.legal_name}" width="96">` : ''}
       <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd><dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>
@@ -65,7 +65,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
       <dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd>
       <dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd>
       ${row.refunded_cents ? h`<dt>${L.t('invoice.refunded')}</dt><dd>${L.money(row.refunded_cents)}</dd>` : ''}
-      <dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>${customerTaxLines(data.tax,L.t).map(line=>h`<p>${line}</p>`)}
+      <dt>${L.t('portal.owed')}</dt><dd>${L.money(row.balance_cents)}</dd></dl>${heldCredit(row, data.merchant?.legal_name, L)}${customerTaxLines(data.tax,L.t).map(line=>h`<p>${line}</p>`)}
       ${row.transferInstructions && !row.paid_in_full ? h`<section><h2>${L.t('transfer.heading')}</h2><p>${L.t('transfer.testMode')}</p>
         <dl>${transferInstructionFacts(row.transferInstructions, L).map(([label, value]) => h`<dt>${label}</dt><dd>${value}</dd>`)}</dl></section>` : ''}
       <h2>${L.t('portal.lines')}</h2><ul>${data.lines?.map(line => h`<li>${line.description} · ${L.money(line.amount_cents)}

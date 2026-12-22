@@ -34,7 +34,7 @@ function prepared({ reference }: Stated, made: Row) {
     // Once approved, a later bill has its own day and state, which a person can have changed since.
     ...(made.plan ? { plan: made.plan, issue_on: planned?.issue_on ?? invoice.serviceDate } : {}), ...(planned ? { planned: planned.status } : {}),
     ...(planned?.status === 'held' ? { held: planned.reason, next: heldNext(planned.reason) } : {}),
-    currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}),
+    currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), ...(invoice.creditNote ? { credit_note: invoice.creditNote } : {}),
     total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: planned?.due_on ?? invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
     ...(['rejected', 'cancelled'].includes(made.status) ? { next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
 }
