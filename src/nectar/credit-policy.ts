@@ -15,6 +15,11 @@ export async function creditPolicy(env: Bindings) {
 /** GOV-001: the most a support credit may be, zero until the owner sets one. */
 export const supportLimitCents = (policy: Row) => Number(policy.support_limit_cents ?? 0)
 
+/** The owner writes these limits in US dollars. Other money is never measured
+ * against them: where a limit is set, a second person decides instead. */
+export const aboveTwoPersonLimit = (policy: Row, amountCents: number, currency: string) =>
+  policy.two_person_above_cents !== null && amountCents > (currency === 'USD' ? policy.two_person_above_cents : 0)
+
 export async function configureCreditPolicy(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor)
   const text = input.text('two_person_above', { max: 20, optional: true })
@@ -67,11 +72,12 @@ export async function authorizeCredit(env: Bindings, actor: Actor, input: Input,
   if (bounded) {
     requireAny(actor, ['credits.limited'])
     insist(!input.has('request') && !proposalId, 'forbidden', 403)
+    insist(invoice.currency === 'USD', 'support_credit_currency_unsupported', 403)
     insist(amount <= supportLimitCents(policy), 'exceeds_support_limit', 403)
   }
   // GOV-007: credits above the support limit ask for a fresh factor.
-  if (amount > supportLimitCents(policy)) await requireFreshFactor(env, actor)
-  const above = policy.two_person_above_cents !== null && amount > policy.two_person_above_cents
+  if (invoice.currency !== 'USD' || amount > supportLimitCents(policy)) await requireFreshFactor(env, actor)
+  const above = aboveTwoPersonLimit(policy, amount, invoice.currency)
   const request = input.has('request') ? await one(env, 'SELECT * FROM nc_credit_requests WHERE id=?', input.text('request', { max: 100 })) : null
   insist(!input.has('request') || request, 'credit_request_not_found', 404)
   insist(!above || request, 'second_approver_required', 409)

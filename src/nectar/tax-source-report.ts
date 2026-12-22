@@ -3,10 +3,11 @@ import { requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, insist, one, parseJson, type Row } from './core'
+import { nativeReportingCurrency } from './currency'
 import { localDate, today, zonedStart } from './dates'
 import { attributedCreditTax } from './financial-reports'
 
-export const TAX_SOURCE_DEFINITION = 'Read-only USD source report. Invoices and credits count in their own issue quarter in the business billing timezone. The jurisdiction is the original invoice’s frozen tax declaration. Net bases include full voids and credits with exact saved line evidence. Credits with missing base evidence stay flagged and are excluded from net bases. Known tax uses saved, source-attributed credit tax. Use provider records for reconciliation and filing.'
+const definition = (currency: string) => `Read-only ${currency} source report. ` + 'Invoices and credits count in their own issue quarter in the business billing timezone. The jurisdiction is the original invoice’s frozen tax declaration. Net bases include full voids and credits with exact saved line evidence. An ordinary credit lowers the one base every line of its invoice shares. Credits with missing base evidence stay flagged and are excluded from net bases. Known tax uses saved, source-attributed credit tax. Use provider records for reconciliation and filing.'
 export interface TaxSourceAmounts {
   taxableBaseCents: number
   exemptBaseCents: number
@@ -31,7 +32,7 @@ export interface TaxSourceEntry extends TaxSourceAmounts {
   customerName: string
   date: string
   jurisdiction: string | null
-  baseState: 'frozen_lines' | 'void_frozen_lines' | 'saved_credit_allocation' | 'unknown' | 'credit_not_allocated'
+  baseState: 'frozen_lines' | 'void_frozen_lines' | 'saved_credit_allocation' | 'uniform_lines' | 'unknown' | 'credit_not_allocated'
   taxState: 'original' | 'attributed_credit' | 'unknown_credit'
   amountCents: number
   href: string
@@ -41,7 +42,7 @@ interface LineBases {
   taxableMarkedCents: number
 }
 interface CreditAllocation {
-  baseState: 'void_frozen_lines' | 'saved_credit_allocation'
+  baseState: 'void_frozen_lines' | 'saved_credit_allocation' | 'uniform_lines'
   before: LineBases
   after: LineBases
 }
@@ -134,6 +135,13 @@ async function creditAllocation(env: Bindings, credit: Row, invoice: Row, basis:
     }
     return null
   }
+  if (!credit.cancellation_id && !credit.correction_id) {
+    // An ordinary credit names no lines. Its base is known only when every line had the same tax treatment.
+    const taxable = original.taxableMarkedCents === original.subtotalCents
+    if (!taxable && original.taxableMarkedCents !== 0) return null
+    const subtotalCents = original.subtotalCents - credit.subtotal_cents
+    return { baseState: 'uniform_lines', before: original, after: { subtotalCents, taxableMarkedCents: taxable ? subtotalCents : 0 } }
+  }
   const allocation = await savedCreditLines(env, credit, invoice, original)
   if (!allocation?.before || !allocation.after
       || allocation.before.subtotalCents - allocation.after.subtotalCents !== credit.subtotal_cents
@@ -143,6 +151,7 @@ async function creditAllocation(env: Bindings, credit: Row, invoice: Row, basis:
 
 async function sources(env: Bindings, url: URL) {
   const { business, period, start, end, customer } = await selection(env, url)
+  const currency = await nativeReportingCurrency(env, customer) ?? 'USD'
   const startInstant = zonedStart(start, business.timezone), endInstant = zonedStart(end, business.timezone)
   const invoices = await all(env, `SELECT i.*, c.name AS customer_name, c.erased_at FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
     WHERE i.status='issued' AND ((i.issue_date>=? AND i.issue_date<?) OR EXISTS(SELECT 1 FROM nc_credit_notes n WHERE n.invoice_id=i.id AND n.customer_id=i.customer_id AND n.issued_at>=? AND n.issued_at<?))
@@ -152,8 +161,8 @@ async function sources(env: Bindings, url: URL) {
   for (const invoice of invoices) {
     const lines = await all(env, 'SELECT id,seq,kind,amount_cents,taxable FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq', invoice.id)
     const saved = parseJson<Row>(invoice.calculation_json, {})
-    if (invoice.currency !== 'USD' || lines.some(line => line.kind === 'prepaid_purchase') || saved.inputs?.prepaidPurchase) {
-      unsupported.push({ id: invoice.id, number: invoice.number, currency: invoice.currency, reason: invoice.currency !== 'USD' ? 'unsupported_currency' : 'prepaid_funding' })
+    if (invoice.currency !== currency || lines.some(line => line.kind === 'prepaid_purchase') || saved.inputs?.prepaidPurchase) {
+      unsupported.push({ id: invoice.id, number: invoice.number, currency: invoice.currency, reason: invoice.currency !== currency ? 'unsupported_currency' : 'prepaid_funding' })
       continue
     }
     const basis = frozen(invoice, lines)
@@ -188,7 +197,7 @@ async function sources(env: Bindings, url: URL) {
     add(group, entry)
     group.sourceIds.push(entry.id)
   }
-  return { report: { metric: 'tax-sources', title: 'Declared tax sources', definition: TAX_SOURCE_DEFINITION, period, start, end, timezone: business.timezone,
+  return { report: { metric: 'tax-sources', title: 'Declared tax sources', currency, definition: definition(currency), period, start, end, timezone: business.timezone,
     totals, groups: [...groups.values()].sort((a, b) => (a.jurisdiction ?? '').localeCompare(b.jurisdiction ?? '')), entries, unsupported,
     coverage: { providerReconciliation: 'not_covered', filingFormat: 'not_covered', importedHistory: 'not_covered', creditBaseAllocation: 'partial' } }, evidence }
 }
@@ -201,5 +210,5 @@ export async function taxSourceDetail(env: Bindings, actor: Actor, id: string, u
   requireRead(actor, 'reports')
   const { report, evidence } = await sources(env, url), entry = report.entries.find(row => row.id === id)
   insist(entry, 'report_source_not_found', 404)
-  return { period: report.period, definition: report.definition, entry, evidence: evidence.get(id) }
+  return { period: report.period, currency: report.currency, definition: report.definition, entry, evidence: evidence.get(id) }
 }

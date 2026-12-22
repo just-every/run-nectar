@@ -346,7 +346,7 @@ async function auditSubscriptionWrites(h,owner,door,write,customer,external,pric
 // Real import and undo, including storage failure at the audit insert boundary.
 async function auditImportWrites(h,owner) {
   const files=await stripeFiles(),baseline=await h.api('customers',owner)
-  const expected={meter:1,product:4,price:3,customer:3,subscription:2,invoice:3}
+  const expected={meter:1,product:4,price:4,customer:3,subscription:2,invoice:3}
   const preview=await h.api('import.preview',owner,files)
   assert.deepEqual(preview.create,expected)
   const original=await h.api('audit',owner)
@@ -370,7 +370,7 @@ async function auditImportWrites(h,owner) {
     }
     const ended=Date.now(),after=await h.api('audit',owner),added=after.filter(r=>!before.some(old=>old.seq===r.seq))
     const records=added.filter(r=>r.action==='import.record.write'),summary=added.find(r=>r.action==='import.apply')
-    assert.equal(records.length,16);assert.equal(added.length,17);assert.ok(summary)
+    assert.equal(records.length,17);assert.equal(added.length,18);assert.ok(summary)
     const byKind=Object.fromEntries(Object.keys(expected).map(kind=>[kind,records.filter(r=>JSON.parse(r.detail).kind===kind).length]))
     assert.deepEqual(byKind,expected)
     const customers=(await h.api('customers',owner)).filter(r=>r.origin==='import'),catalog=await h.api('catalog',owner)
@@ -408,7 +408,7 @@ async function auditImportWrites(h,owner) {
     if(door==='api')await h.api('import.job',owner,{job:summary.subject,action:'undo'})
     else assert.equal((await h.submit('import.job',owner,{job:summary.subject,action:'undo'},'/app/import')).searchParams.get('error'),null)
     const undone=await h.api('audit',owner),removed=undone.filter(r=>r.seq>repeated[0].seq)
-    assert.equal(removed.length,17)
+    assert.equal(removed.length,18)
     for(const event of removed) {
       assert.equal(event.actor,'owner@example.test');assert.ok(event.at>=undoStart&&event.at<=Date.now())
       if(event.action==='import.undo'){assert.equal(event.subject,summary.subject);assert.deepEqual(JSON.parse(event.detail),{state:'undone'});continue}
@@ -418,7 +418,7 @@ async function auditImportWrites(h,owner) {
     assert.deepEqual(await h.api('customers',owner),baseline)
     assert.deepEqual(undone.filter(r=>r.seq<=repeated[0].seq),repeated,'undo retains prior audit entries')
   }
-  console.log('GOV-004 auditImportWrites passed: API and form import and undo, 16 typed targets each, atomic audit-storage refusal')
+  console.log('GOV-004 auditImportWrites passed: API and form import and undo, 17 typed targets each, atomic audit-storage refusal')
 }
 
 // Observe the audit through its public read door immediately around each write.
@@ -945,13 +945,15 @@ try {
     assert.equal(refused.error, 'capture_incomplete')
     const customersBefore = (await h.api('customers', cookie.owner)).length
     const preview = await h.api('import.preview', cookie.finance, files)
-    assert.deepEqual(preview.create, { meter: 1, product: 4, price: 3, customer: 3, subscription: 2, invoice: 3 })
-    for (const pattern of [/tiered pricing/, /every 1 year/, /status "incomplete"/, /draft invoices/]) assert.ok(preview.rejected.some(r => pattern.test(r.reason)), String(pattern))
+    assert.deepEqual(preview.create, { meter: 1, product: 4, price: 4, customer: 3, subscription: 2, invoice: 3 })
+    for (const pattern of [/tiered pricing/, /status "incomplete"/, /draft invoices/]) assert.ok(preview.rejected.some(r => pattern.test(r.reason)), String(pattern))
     assert.equal((await h.api('customers', cookie.owner)).length, customersBefore, 'the preview writes nothing')
     await h.api('import.apply', cookie.owner, { ...files, fingerprint: '0'.repeat(64) }, 409)
     const applied = await h.api('import.apply', cookie.finance, { ...files, fingerprint: preview.fingerprint })
     assert.equal(applied.state, 'completed')
     assert.equal((await h.api('customers', cookie.owner)).length, customersBefore + 3)
+    const yearly = (await h.api('catalog', cookie.owner)).prices.find(p => p.provider_ref === 'price_NcPlatformYearly')
+    assert.deepEqual([yearly.interval_unit, yearly.interval_count, yearly.billing_timing], ['month', 12, 'advance'], 'a yearly Stripe price is billed for the year ahead')
     const repeat = await h.api('import.apply', cookie.finance, { ...files, fingerprint: preview.fingerprint })
     assert.equal(repeat.job, applied.job, 're-import adds nothing')
     // Undo an untouched move, then move in again as a new job.
@@ -980,7 +982,7 @@ try {
     const harborShadow = detail.invoices.find(i => i.customer_name === 'Harbor Analytics LLC')
     assert.equal(harborShadow.comparison.incumbent.reconciled, false)
     await h.api('invoice.approve', cookie.owner, { invoice: atlasShadow.id }, 409)
-    await usage(cookie.owner, [['hb-0820', 'cus_NcHarborAnalytics02', 'api_calls', '1250000', '2026-08-20T12:00:00-07:00']])
+    await usage(cookie.owner, [['hb-0720', 'cus_NcHarborAnalytics02', 'api_calls', '1250000', '2026-07-20T12:00:00-07:00']])
     detail = await h.api(`runs/${(await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })).id}`, cookie.owner)
     assert.equal(detail.invoices.find(i => i.customer_name === 'Harbor Analytics LLC').comparison.incumbent.reconciled, true)
     // Cutover: never a period Stripe already billed.

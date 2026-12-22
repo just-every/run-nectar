@@ -1,4 +1,4 @@
-import { requireUsdReporting } from './currency'
+import { reportCurrency } from './currency'
 import { cashRefunds, processorReportSources, processorReportSource } from './processor-reports'
 import { processorCashReturnSources, processorCashReturnSource } from './processor-cash-return-report'
 import { translateReportAmount, translateReportComponents, invoiceTaxReporting, creditTaxReporting, reportingTotal } from './currency-report-translation'
@@ -11,8 +11,12 @@ import { historicalContributions, historicalReportSource } from './movein/histor
 import type { Bindings } from '../auth.server'
 import { canRead, requireRead, type Actor } from './actor'
 import { requireBusiness, type Business } from './business'
+import { billingAnchor, billingPeriodContaining, dueBillingWindows, MONTHLY_ARREARS, type BillingWindow } from './billing-calendar'
+import { unissuedBillingWindows } from './billing-components'
+import { selectBillingComponents } from './billing-composition'
+import { subscriptionCalendar } from './billing-plan'
 import { all, fingerprint, insist, one, parseJson, type Row } from './core'
-import { addMonths, isMonth, localDate, periodStartingIn, today, zonedStart } from './dates'
+import { addDays, addMonths, isMonth, localDate, periodStartingIn, today, zonedStart } from './dates'
 import { ratingInputs } from './inputs'
 import { rate, type EventIn, type Exception, type Line, type RatingInput } from './rating'
 import { prepaidFinancialSources, type PrepaidReportBalance } from './financial-prepaid'
@@ -65,15 +69,15 @@ export interface FinancialReportSource extends Omit<ReportInvoice, 'metric' | 's
 
 const USAGE = new Set(['usage', 'overage', 'metric_usage', 'late_usage', 'trial_usage', 'paused_usage'])
 const DEFINITIONS: Record<FinancialReportMetric, { title: string; definition: string }> = {
-  'credit-balances': {title:'Customer credit balances',definition:'Current USD monetary available credits, including purchased and promotional prepaid money, plus unconsumed paid unit consideration and carried numbered correction/cancellation credits less actual applications. Unit quantities remain separately typed by meter and are never added as USD; promotional units carry zero paid liability. Only purchased prepaid value is a contract liability. The snapshot uses the current business date across source issue dates; the selected month labels its export, not historical month-end balances. Expired money is unavailable without mutating its ledger; unpaid expiry liability and pending settlement remain explicit in source evidence. Cash overpayments (the unallocated amount of a payment) and goodwill grants less their applications and returns are included; cash refunds of prepaid credit are reported separately.'},
-  refunds: { title: 'Cash refunds', definition: 'Verified successful original-card invoice refunds, returns of wires and checks that a person recorded, and refunds of unused purchased prepaid value, shown as negative USD outflows by their actual refund date in the business billing timezone. Original invoices and gross receipts remain unchanged. Each invoice refund cites its payment, processor refund or bank reference, and numbered credit; each prepaid refund additionally cites its zero-revenue liability reversal. Processor-only successful refund balance transactions contribute once by processor refund reference. Successful returns of unapplied customer cash contribute by the first verified success observation, with that date identified in their source evidence. Pending, uncertain and failed refund results and balance credits are excluded. Revenue changes with the numbered credit, not with this cash: the revenue journal lists every refund and marks each one that has no credit yet.' },
+  'credit-balances': {title:'Customer credit balances',definition:'Current monetary available credits, including purchased and promotional prepaid money, plus unconsumed paid unit consideration and carried numbered correction/cancellation credits less actual applications. Unit quantities remain separately typed by meter and are never added as money; promotional units carry zero paid liability. Only purchased prepaid value is a contract liability. The snapshot uses the current business date across source issue dates; the selected month labels its export, not historical month-end balances. Expired money is unavailable without mutating its ledger; unpaid expiry liability and pending settlement remain explicit in source evidence. Cash overpayments (the unallocated amount of a payment) and goodwill grants less their applications and returns are included; cash refunds of prepaid credit are reported separately.'},
+  refunds: { title: 'Cash refunds', definition: 'Verified successful original-card invoice refunds, returns of wires and checks that a person recorded, and refunds of unused purchased prepaid value, shown as negative outflows by their actual refund date in the business billing timezone. Original invoices and gross receipts remain unchanged. Each invoice refund cites its payment, processor refund or bank reference, and numbered credit; each prepaid refund additionally cites its zero-revenue liability reversal. Processor-only successful refund balance transactions contribute once by processor refund reference. Successful returns of unapplied customer cash contribute by the first verified success observation, with that date identified in their source evidence. Pending, uncertain and failed refund results and balance credits are excluded. Revenue changes with the numbered credit, not with this cash: the revenue journal lists every refund and marks each one that has no credit yet.' },
   credits: {
     title: 'Issued credit notes',
-    definition: 'Actual numbered credit notes created in the selected month in the business billing timezone, shown as positive credited amounts against their original invoices. Historical usage notes separately retain applied and carried customer credit and saved tax attribution; other notes reduce only amounts owed and have no tax attribution. Prepaid liability credits for cash refunds appear separately in the cash refunds report. These are not cash refunds.',
+    definition: 'Actual numbered credit notes created in the selected month in the business billing timezone, shown as positive credited amounts against their original invoices. Each note saves its amount before tax and the tax it gives back; an older ordinary note without saved tax changes no tax figure. Historical usage notes separately retain applied and carried customer credit. Prepaid liability credits for cash refunds appear separately in the cash refunds report. These are not cash refunds.',
   },
   tax: {
     title: 'Invoiced tax and attributed corrections',
-    definition: 'Original tax amounts on invoices issued in the selected issue-date month, less historical usage credit notes with exact saved tax attribution issued that month. Other credit notes have no tax attribution and do not adjust this total. This is not net tax due, a filing calculation, or evidence of cash collection or tax remittance.',
+    definition: 'Original tax amounts on invoices issued in the selected issue-date month, less the tax saved on credit notes issued that month. An ordinary credit note gives back tax in the ratio of its invoice. Older credit notes without saved tax do not adjust this total. This is not net tax due, a filing calculation, or evidence of cash collection or tax remittance.',
   },
   unbilled: {
     title: 'Unbilled rated usage',
@@ -101,20 +105,38 @@ function sourceHref(metric: FinancialReportMetric, id: string, month: string, cu
 
 const stringIds = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
 
+/** The usage periods that start in a month: the anchored month, or each metered price's own interval. */
+async function usagePeriods(env: Bindings, sub: Row, month: string): Promise<{ period: { start: string; end: string }; window?: BillingWindow }[]> {
+  const { basis, enabled } = await subscriptionCalendar(env, sub)
+  if (!enabled) return [{ period: periodStartingIn(sub.anchor_day, month) }]
+  const metered = new Set(basis.items.filter(item => basis.prices[item.priceId].kind === 'unit').map(item => item.id)), ends = new Set<string>()
+  const from = `${month}-01`, to = addMonths(from, 1), last = basis.subscription.endDate ?? basis.subscription.contractEndDate ?? '9999-12-31'
+  for (const item of basis.items) if (metered.has(item.id)) {
+    const terms = basis.prices[item.priceId].billing ?? MONTHLY_ARREARS, anchor = billingAnchor(basis)
+    for (let period = billingPeriodContaining(anchor, terms, from); period.start < to; period = billingPeriodContaining(anchor, terms, period.end))
+      if (period.start >= from) ends.add(period.end < last ? period.end : last)
+  }
+  return [...ends].sort().flatMap(end => dueBillingWindows(basis, end, addDays(end, 1))).flatMap(due => {
+    const window = selectBillingComponents(due, new Set(due.components.filter(component => metered.has(component.itemId)).map(component => component.key)))
+    return window ? [{ period: window.period, window }] : []
+  })
+}
+
 async function unbilledSources(env: Bindings, business: Business, month: string, customer: string | null) {
   const day = today(business.timezone), generatedAt = Date.now()
   const subs = await all(env, `SELECT s.*, c.name AS customer_name FROM nc_subscriptions s
     JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
   const sources = new Map<string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }>()
-  for (const sub of subs) {
-    const period = periodStartingIn(sub.anchor_day, month)
+  for (const sub of subs) for (const { period, window } of await usagePeriods(env, sub, month)) {
     if (period.start > day || sub.start_date > day || sub.start_date >= period.end
       || sub.end_date && sub.end_date <= period.start
       || sub.cutover_start && (period.end <= sub.cutover_start || sub.cutover_start > day)) continue
-    const issued = () => one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)
+    const issued = async () => window
+      ? !(await unissuedBillingWindows(env, sub.id, [window])).length
+      : one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)
     if (await issued()) continue
-    const inputs = await ratingInputs(env, business, sub.id, period)
+    const inputs = await ratingInputs(env, business, sub.id, period, undefined, window)
     const result = rate(inputs)
     // Issuance during the input reads must not return a second contribution.
     if (await issued()) continue
@@ -144,12 +166,12 @@ async function unbilledSources(env: Bindings, business: Business, month: string,
 }
 
 async function contributions(env: Bindings, metric: string, url: URL) {
-  const selected = await selection(env, metric, url)
+  const currency = await reportCurrency(env, metric, url.searchParams.get('customer')), selected = await selection(env, metric, url)
   const { month, customer, business } = selected
   const unbilled = selected.metric === 'unbilled' ? await unbilledSources(env, business, month, customer) : null
   const prepaid = selected.metric === 'credit-balances' ? await prepaidFinancialSources(env, today(business.timezone, clockInstant(env)), customer, id => sourceHref(selected.metric, id, month, customer)) : null
   const refunds = selected.metric === 'refunds' ? await prepaidRefundFinancialSources(env, month, customer, today(business.timezone, clockInstant(env)), business.timezone, id => sourceHref('refunds', id, month, customer)) : null
-  const cashReturns=selected.metric==='refunds'?await processorCashReturnSources(env,month,customer,today(business.timezone,clockInstant(env)),business.timezone):null
+  const cashReturns=selected.metric==='refunds'?await processorCashReturnSources(env,month,customer,today(business.timezone,clockInstant(env)),business.timezone,currency):null
   let entries: FinancialReportEntry[]
   if (refunds) {
     entries = [...refunds.values()].map(source => source.entry)
@@ -158,12 +180,15 @@ async function contributions(env: Bindings, metric: string, url: URL) {
       JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id
       WHERE r.completed_at>=? AND r.completed_at<? ${customer?'AND r.customer_id=?':''} ORDER BY r.completed_at,r.id`,
       zonedStart(`${month}-01`,business.timezone),zonedStart(addMonths(`${month}-01`,1),business.timezone),...(customer?[customer]:[]))
-    entries.push(...await Promise.all(native.map(async row=>({invoiceId:row.id,number:`Refund ${row.number}`,customerId:row.customer_id,customerName:row.erased_at?'Erased customer':row.customer_name,...await translateReportAmount(env,row.currency,-row.amount_cents,localDate(row.completed_at,business.timezone)),sourceKind:'invoice_refund' as const,sourceReference:row.refund_ref,date:localDate(row.completed_at,business.timezone),href:sourceHref('refunds',row.id,month,customer)}))))
-    const processor = await processorReportSources(env, 'refunds', month, customer, today(business.timezone, clockInstant(env)), business.timezone)
+    entries.push(...await Promise.all(native.map(async row=>{
+      const date=localDate(row.completed_at,business.timezone)
+      return {invoiceId:row.id,number:`Refund ${row.number}`,customerId:row.customer_id,customerName:row.erased_at?'Erased customer':row.customer_name,...await translateReportAmount(env,row.currency,-row.amount_cents,date,currency),sourceKind:'invoice_refund' as const,sourceReference:row.refund_ref,date,href:sourceHref('refunds',row.id,month,customer)}
+    })))
+    const processor = await processorReportSources(env, 'refunds', month, customer, today(business.timezone, clockInstant(env)), business.timezone, currency)
     for (const entry of entries) {
       const evidence = processor.refunds.get(entry.invoiceId)
       if (!evidence) continue
-      insist(entry.amountCents === evidence.grossCents && evidence.currency === 'usd', 'processor_refund_source_changed', 409)
+      insist((entry.nativeAmountCents ?? entry.amountCents) === evidence.grossCents && evidence.currency === (entry.nativeCurrency ?? currency).toLowerCase(),'processor_refund_source_changed', 409)
       entry.processor = evidence
     }
     entries.push(...processor.entries)
@@ -189,33 +214,31 @@ async function contributions(env: Bindings, metric: string, url: URL) {
           FROM nc_invoices i JOIN nc_customers c ON c.id = i.customer_id
           WHERE i.status = 'issued' AND substr(i.issue_date, 1, 7) = ? ${customer ? 'AND i.customer_id = ?' : ''}
           ORDER BY c.name, i.number`, month, ...(customer ? [customer] : []))
-    if(selected.metric==='tax')rows.push(...(await all(env,`SELECT n.id,n.number,n.customer_id,-n.tax_cents AS amount_cents,n.currency,n.issued_at,n.amount_cents AS credit_amount_cents,n.tax_cents,c.name AS customer_name FROM nc_credit_notes n JOIN nc_customers c ON c.id=n.customer_id WHERE (n.correction_id IS NOT NULL OR n.cancellation_id IS NOT NULL OR n.void_replacement_id IS NOT NULL OR n.invoice_refund_id IS NOT NULL) AND n.tax_cents<>0 AND n.issued_at>=? AND n.issued_at<? ${customer?'AND n.customer_id=?':''} ORDER BY n.issued_at,n.id`,zonedStart(`${month}-01`,business.timezone),zonedStart(addMonths(`${month}-01`,1),business.timezone),...(customer?[customer]:[]))).map(r=>({...r,attributedCredit:true})))
+    if(selected.metric==='tax')rows.push(...(await all(env,`SELECT n.id,n.number,n.customer_id,-n.tax_cents AS amount_cents,n.currency,n.issued_at,n.amount_cents AS credit_amount_cents,n.tax_cents,c.name AS customer_name FROM nc_credit_notes n JOIN nc_customers c ON c.id=n.customer_id WHERE n.tax_cents<>0 AND n.subtotal_cents+n.tax_cents=n.amount_cents AND n.issued_at>=? AND n.issued_at<? ${customer?'AND n.customer_id=?':''} ORDER BY n.issued_at,n.id`,zonedStart(`${month}-01`,business.timezone),zonedStart(addMonths(`${month}-01`,1),business.timezone),...(customer?[customer]:[]))).map(r=>({...r,attributedCredit:true})))
     entries = await Promise.all(rows.map(async row => ({ invoiceId: row.id, number: row.number, customerId: row.customer_id,
       customerName: row.customer_name, ...(credits
-        ? await translateReportAmount(env, row.currency, row.amount_cents, localDate(row.issued_at, business.timezone))
-        : row.attributedCredit ? await creditTaxReporting(env, { ...row, amount_cents: row.credit_amount_cents }, localDate(row.issued_at, business.timezone))
-        : await invoiceTaxReporting(env, row)),
+        ? await translateReportAmount(env, row.currency, row.amount_cents, localDate(row.issued_at, business.timezone), currency)
+        : row.attributedCredit ? await creditTaxReporting(env, { ...row, amount_cents: row.credit_amount_cents }, localDate(row.issued_at, business.timezone), currency)
+        : await invoiceTaxReporting(env, row, currency)),
       href: sourceHref(selected.metric, row.id, month, customer), sourceKind: credits||row.attributedCredit ? 'credit_note' : 'invoice',
       ...(credits||row.attributedCredit ? { creditId: row.id } : {}) })))
   }
-  const historical=selected.metric === 'refunds' ? [] : await historicalContributions(env,selected.metric,month,customer,today(business.timezone))
+  const historical=selected.metric === 'refunds' ? [] : await historicalContributions(env,selected.metric,month,customer,today(business.timezone),currency)
   entries.push(...historical.map(source=>source.entry as FinancialReportEntry))
   const report: FinancialReport = { metric: selected.metric, ...DEFINITIONS[selected.metric], period: month,
-    totalCents: reportingTotal(entries), entries, ...(entries.some(entry => entry.reporting) ? { reportingCurrency: 'USD' as const } : {}) }
+    totalCents: reportingTotal(entries), entries, ...(currency !== 'USD' || entries.some(entry => entry.reporting) ? { reportingCurrency: currency } : {}) }
   return { report, unbilled, prepaid, refunds, cashReturns, business }
 }
 
 /** Every contribution is sourced from actual ledger rows or exact rated usage lines. */
 export async function financialReport(env: Bindings, actor: Actor, metric: string, url: URL): Promise<FinancialReport> {
   requireRead(actor, 'reports')
-  if (metric === 'unbilled' || metric === 'credit-balances') await requireUsdReporting(env,url.searchParams.get('customer'))
   return (await contributions(env, metric, url)).report
 }
 
 /** Source membership and its components are read together; filtered-out sources refuse. */
 export async function financialReportSource(env: Bindings, actor: Actor, metric: string, sourceId: string, url: URL): Promise<FinancialReportSource> {
   requireRead(actor, 'reports')
-  if (metric === 'unbilled' || metric === 'credit-balances') await requireUsdReporting(env,url.searchParams.get('customer'))
   const { report, unbilled, prepaid, refunds, cashReturns, business } = await contributions(env, metric, url)
   const entry = report.entries.find(row => row.invoiceId === sourceId)
   insist(entry, 'report_invoice_not_found', 404)
@@ -278,10 +301,8 @@ export async function financialReportSource(env: Bindings, actor: Actor, metric:
         version: saved.version ?? invoice.calc_version, tax: saved.tax } }) }
 }
 
-/** A saved tax component is authoritative only for a typed source correction.
- * Ordinary credits have no tax attribution even when default columns are zero. */
+/** The tax a credit saved when it was issued. Older ordinary credits saved none, so theirs stays unknown. */
 export function attributedCreditTax(credit: Row): number | null {
-  return (credit.correction_id || credit.cancellation_id || credit.void_replacement_id || credit.invoice_refund_id)
-    && Number.isSafeInteger(credit.subtotal_cents) && Number.isSafeInteger(credit.tax_cents)
+  return Number.isSafeInteger(credit.subtotal_cents) && Number.isSafeInteger(credit.tax_cents)
     && credit.subtotal_cents + credit.tax_cents === credit.amount_cents ? credit.tax_cents : null
 }

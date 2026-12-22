@@ -82,6 +82,7 @@ export async function upcoming(env:Bindings,actor:Actor,subscriptionId:string,mo
   if(!calendar.enabled)return {...await upcomingOne(env,actor,subscriptionId,month),prepaid}
   const selected=month??asOf.slice(0,7),from=`${selected}-01`
   const windows=composeBillingWindows(dueBillingWindows(calendar.basis,from,addMonths(from,1)))
+  insist(windows.length||!sub.cutover_start||addMonths(from,1)>sub.cutover_start,'previous_biller_period',409)
   insist(windows.length,'billing_window_not_due',409)
   const invoices=await Promise.all(windows.map(async window=>({...await upcomingOne(env,actor,subscriptionId,selected,window),prepaid})))
   return {...invoices[0],invoices}

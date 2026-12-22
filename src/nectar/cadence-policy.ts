@@ -1,9 +1,14 @@
 import type { Bindings } from '../auth.server'
 import { requireAny, actorLabel, requireMember, requireOwner, type Actor } from './actor'
 import { all, commit, guard, insist, newId, now, one, stmt, type Row } from './core'
+import { billingCurrency, workspaceCurrency, type BillingCurrency } from './currency'
 import type { Input } from './input'
 
-export interface CadenceRule { segment: string; minimum_cents: number; subject: string; body: string }
+export interface CadenceRule { segment: string; minimum_cents: number; currency?: BillingCurrency; subject: string; body: string }
+/** A minimum is money in one currency and is never compared with another. A rule saved without a currency is in
+ * US dollars; with no minimum there is nothing to compare, so it covers every invoice. */
+export const ruleInCurrency = (rule: CadenceRule, currency: unknown) =>
+  rule.currency ? rule.currency === currency : currency === 'USD' || rule.minimum_cents === 0
 export interface CadencePolicy { enabled: boolean; require_human: boolean; rules: CadenceRule[]; revision: number }
 const REVISION = 'COALESCE((SELECT revision FROM nc_cadence_policy WHERE singleton=1),0)'
 const OTHER = "SELECT 1 FROM nc_members WHERE status='active' AND role IN ('owner','finance') AND id<>?"
@@ -29,12 +34,14 @@ export async function prepareCadencePolicy(env: Bindings, actor: Actor, input: I
   requireOwner(actor)
   const raw = input.json('rules')
   insist(Array.isArray(raw) && raw.length <= 40, 'invalid_cadence_rules')
+  const workspace = await workspaceCurrency(env)
   const rules: CadenceRule[] = raw.map(row => {
     insist(row && typeof row === 'object' && !Array.isArray(row), 'invalid_cadence_rule')
-    insist(Object.keys(row).every(key => ['segment','minimum_cents','subject','body'].includes(key)), 'invalid_cadence_rule')
+    insist(Object.keys(row).every(key => ['segment','minimum_cents','currency','subject','body'].includes(key)), 'invalid_cadence_rule')
     insist(typeof row.segment === 'string' && row.segment.trim().length > 0 && row.segment.length <= 80, 'invalid_segment')
     insist(Number.isSafeInteger(row.minimum_cents) && row.minimum_cents >= 0 && row.minimum_cents <= 9_000_000_000_000, 'invalid_minimum_cents')
-    return { segment: row.segment.trim(), minimum_cents: row.minimum_cents, subject: template(row.subject,200,true), body: template(row.body,8000) }
+    const currency = row.currency ? billingCurrency(row.currency) : workspace === 'USD' ? null : workspace
+    return { segment: row.segment.trim(), minimum_cents: row.minimum_cents, ...(currency ? { currency } : {}), subject: template(row.subject,200,true), body: template(row.body,8000) }
   })
   const payload = { enabled: input.flag('enabled'), require_human: input.flag('require_human'), rules }
   insist(!payload.enabled || rules.length > 0, 'cadence_rules_required')

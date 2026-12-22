@@ -23,16 +23,17 @@ const CHARGE_LABELS: Record<string, string> = {
   late_usage: 'Late usage', discount: 'Discount', credit: 'Contract credit', cancellation_credit: 'Cancellation credit',
   commitment_trueup: 'Minimum commitment true-up', one_time: 'One-time charge',
 }
-const recordedValue = (value: string | number, unit: string) => unit === 'cents' ? money(Number(value))
-  : unit === 'percent' ? `${value}%` : unit === 'dollars' ? `$${value}`
-  : unit === 'dollars per unit' ? `$${value} per unit` : ['seats', 'units', 'raw units'].includes(unit) ? `${value} ${unit}` : String(value)
+const recordedValue = (value: string | number, unit: string, currency: string) => unit === 'cents' ? money(Number(value), currency)
+  : unit === 'percent' ? `${value}%` : unit === 'dollars' ? `${currency === 'USD' ? '$' : `${currency} `}${value}`
+  : unit === 'dollars per unit' ? `${currency === 'USD' ? '$' : `${currency} `}${value} per unit` : ['seats', 'units', 'raw units'].includes(unit) ? `${value} ${unit}` : String(value)
 
 export async function billingAnswersPage(env: Bindings, actor: Actor, url: URL, input?: Input) {
   requireAnswerRead(actor)
   const customers = await all(env, 'SELECT id,name,external_id FROM nc_customers ORDER BY name,id')
   const customer = input?.text('customer', { optional: true }) || url.searchParams.get('customer') || customers[0]?.id || ''
-  const invoices = await all(env, "SELECT id,number,period_start FROM nc_invoices WHERE customer_id=? AND status='issued' ORDER BY period_start DESC,issued_at DESC,id", customer)
+  const invoices = await all(env, "SELECT id,number,period_start,currency FROM nc_invoices WHERE customer_id=? AND status='issued' ORDER BY period_start DESC,issued_at DESC,id", customer)
   const invoice = input?.text('invoice', { optional: true }) || url.searchParams.get('invoice') || invoices[0]?.id || ''
+  const currency = invoices.find(row => row.id === invoice)?.currency ?? 'USD'
   const question = input?.text('question', { optional: true, max: 1000 }) || ''
   const topic = input?.text('topic', { optional: true }) || ''
   let answer: Awaited<ReturnType<typeof billingAnswer>> | undefined
@@ -50,10 +51,10 @@ export async function billingAnswersPage(env: Bindings, actor: Actor, url: URL, 
   const result = answer ? h`<section class="card" aria-labelledby="answer"><h2 id="answer">${TOPIC_LABELS[answer.topic]}</h2>
     <p>${answer.summary}</p><p class="hint">Interpreted as: ${TOPIC_LABELS[answer.topic]}. Figures come from the linked saved records; differences are calculated from those figures.</p>
     ${table(['Figure', 'Recorded value', 'Source'], answer.figures.map(figure => [FIGURE_LABELS[figure.label] || figure.label.replaceAll('_', ' '),
-      recordedValue(figure.value, figure.unit),
+      recordedValue(figure.value, figure.unit, currency),
       h`<a href="${figure.source.replace('/api/nectar/', '/app/')}">View calculation evidence</a>`]))}
-    ${answer.comparison ? h`<p>Change in total: ${money(answer.comparison.totalDeltaCents)}.</p>
-      ${table(['Charge', 'Earlier', 'This invoice', 'Difference'], answer.comparison.lineDeltas.map(line => [CHARGE_LABELS[line.kind] || line.kind.replaceAll('_', ' '), money(line.beforeCents), money(line.afterCents), money(line.deltaCents)]))}` : ''}
+    ${answer.comparison ? h`<p>Change in total: ${money(answer.comparison.totalDeltaCents, currency)}.</p>
+      ${table(['Charge', 'Earlier', 'This invoice', 'Difference'], answer.comparison.lineDeltas.map(line => [CHARGE_LABELS[line.kind] || line.kind.replaceAll('_', ' '), money(line.beforeCents, currency), money(line.afterCents, currency), money(line.deltaCents, currency)]))}` : ''}
     <ul>${answer.details.map(detail => h`<li>${detail}</li>`)}</ul>
     <h3>Calculation evidence</h3><ul>${answer.citations.map(citation => h`<li><a href="${citation.href}">${citation.label}</a></li>`)}</ul>
     <p class="hint">This answer changes no records. It does not establish that a charge is incorrect.</p>

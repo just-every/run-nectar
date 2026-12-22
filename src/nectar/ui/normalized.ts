@@ -1,16 +1,18 @@
 import { canRead, type Actor } from '../actor'
 import type { ReportInvoice } from '../reports'
 import type { NormalizedCorrection } from '../normalized-metrics'
-import { cents, details, h, table } from './html'
+import { cents as centsIn, details, h, table } from './html'
 
-export function normalizedEffectBody(value: NormalizedCorrection) {
+export function normalizedEffectBody(value: NormalizedCorrection, currency = 'USD') {
+  const cents = (value: number | null | undefined) => centsIn(value, currency)
   return h`<h3>Normalized subscription run rate</h3><p>${value.policyVersion} · month-end fixed and seat terms. Metered usage and one-time credits have no effect.</p>
     ${table(['As of','MRR before$','MRR after$','MRR change$','ARR before$','ARR after$'],value.periods.filter(effect=>effect.before.supported&&effect.after.supported).map(effect=>[
       effect.before.asOf, cents(effect.before.mrrCents), cents(effect.after.mrrCents), cents(effect.deltaMrrCents), cents(effect.before.arrCents), cents(effect.after.arrCents)]))}
     ${value.periods.some(effect=>!effect.before.supported||!effect.after.supported)?h`<p>The retained contract inputs do not establish a supported normalized run rate. No normalized metric is claimed.</p>`:''}`
 }
 
-export function normalizedSourceBody(value: NonNullable<ReportInvoice['normalized']>, actor: Actor) {
+export function normalizedSourceBody(value: NonNullable<ReportInvoice['normalized']>, actor: Actor, currency = 'USD') {
+  const cents = (value: number | null | undefined) => centsIn(value, currency)
   const snapshot = value.snapshot
   return h`<section class="card"><h2>Month-end contract evidence</h2><p>As of ${snapshot.asOf} · ${value.policyVersion} · ${value.source.provider}.</p>
     <p>${snapshot.active?'The contract is active at month end.':'The contract is in trial, paused, canceled or outside its service dates at month end.'}</p>
@@ -24,7 +26,8 @@ export function normalizedSourceBody(value: NonNullable<ReportInvoice['normalize
 }
 
 // Reuse the report's existing cards and tables for the calculated analytics.
-export function saasBody(value: import('../saas-metrics').SaasMetrics) {
+export function saasBody(value: import('../saas-metrics').SaasMetrics, currency = 'USD') {
+  const cents = (value: number | null | undefined) => centsIn(value, currency)
   const current = value.months.at(-1)
   if (!current) return ''
   const percent = (ratio: import('../saas-metrics').MetricRatio) => ratio.value === null ? 'No opening basis' : `${(ratio.value * 100).toFixed(2)}%`

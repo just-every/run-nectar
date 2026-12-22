@@ -23,7 +23,8 @@ interface KitFile { filename: string; bytes: Uint8Array }
 
 async function kitFile(input: Input, name: string, optional: boolean): Promise<KitFile | null> {
   if (input.has(`${name}_b64`)) {
-    const base64 = input.text(`${name}_b64`, { max: 9_000_000 })
+    const base64 = input.text(`${name}_b64`, { max: Infinity })
+    insist(base64.length <= Math.ceil(FILE_BYTES / 3) * 4, 'file_size', 400, { file: name, bytes: Math.floor(base64.length * 3 / 4), limitBytes: FILE_BYTES })
     insist(/^[A-Za-z0-9+/]*={0,2}$/.test(base64), 'invalid_base64')
     let bytes: Buffer
     try { bytes = Buffer.from(atob(base64), 'latin1') }

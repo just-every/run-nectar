@@ -1,7 +1,7 @@
 // Reporting is a projection: native transactions and calculation evidence stay untouched.
 import type { Bindings } from '../auth.server'
 import { all, insist, type Row } from './core'
-import { billingCurrency } from './currency'
+import { billingCurrency, type BillingCurrency } from './currency'
 import type { usdReportingValue } from './currency-rates'
 import { micros, SCALE } from './decimal'
 
@@ -25,9 +25,12 @@ export function reportingTotal(rows: { amountCents: number }[]) {
   }, 0n))
 }
 
-export async function translateReportAmount(env: Bindings, currencyValue: unknown, amountCents: number, date: string): Promise<{ amountCents: number } & ReportCurrencyEvidence> {
+/** A report in the company's own currency adds its amounts as they are. Daily rates
+ * are recorded in USD only, so any other pair of currencies is refused. */
+export async function translateReportAmount(env: Bindings, currencyValue: unknown, amountCents: number, date: string, reportCurrency: BillingCurrency): Promise<{ amountCents: number } & ReportCurrencyEvidence> {
   const currency = billingCurrency(currencyValue)
-  if (currency === 'USD') return { amountCents }
+  if (currency === reportCurrency) return { amountCents }
+  insist(reportCurrency === 'USD', 'mixed_currency_report_requires_currency_report', 409)
   const reporting = await (await import('./currency-rates')).usdReportingValue(env, currency, amountCents, date)
   return { amountCents: reporting.amountCents, nativeCurrency: currency, nativeAmountCents: amountCents,
     reporting: { ...reporting, transactionAmountCents: amountCents, transactionReportingAmountCents: reporting.amountCents } }
@@ -57,18 +60,18 @@ export function translateReportComponents<T extends { amountCents: number }>(ent
 }
 
 /** Tax is the same allocated component seen in billings, at the invoice issue date. */
-export async function invoiceTaxReporting(env: Bindings, invoice: Row) {
-  if (billingCurrency(invoice.currency) === 'USD') return { amountCents: invoice.tax_cents }
+export async function invoiceTaxReporting(env: Bindings, invoice: Row, reportCurrency: BillingCurrency) {
+  if (billingCurrency(invoice.currency) === reportCurrency) return { amountCents: invoice.tax_cents }
   const lines = await all(env, 'SELECT amount_cents FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq', invoice.id)
-  const transaction = await translateReportAmount(env, invoice.currency, invoice.total_cents, invoice.issue_date)
+  const transaction = await translateReportAmount(env, invoice.currency, invoice.total_cents, invoice.issue_date, reportCurrency)
   const components = translateReportComponents(transaction, [...lines.map(line => ({ amountCents: line.amount_cents })), { amountCents: invoice.tax_cents }])
   return components[components.length - 1]
 }
 
 /** An attributed credit tax reversal shares the once-converted gross credit. */
-export async function creditTaxReporting(env: Bindings, credit: Row, issuedOn: string) {
-  if (billingCurrency(credit.currency) === 'USD') return { amountCents: -credit.tax_cents }
-  const transaction = await translateReportAmount(env, credit.currency, credit.amount_cents, issuedOn)
+export async function creditTaxReporting(env: Bindings, credit: Row, issuedOn: string, reportCurrency: BillingCurrency) {
+  if (billingCurrency(credit.currency) === reportCurrency) return { amountCents: -credit.tax_cents }
+  const transaction = await translateReportAmount(env, credit.currency, credit.amount_cents, issuedOn, reportCurrency)
   const tax = translateReportComponents(transaction, [{ amountCents: credit.amount_cents - credit.tax_cents }, { amountCents: credit.tax_cents }])[1]
   return { ...tax, amountCents: -tax.amountCents, nativeAmountCents: -credit.tax_cents,
     reporting: { ...tax.reporting!, amountCents: -tax.amountCents } }

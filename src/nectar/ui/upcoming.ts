@@ -10,10 +10,10 @@ import { insist, type Row } from '../core'
 import { isMonth, periodContaining, periodStartingIn, today, formatPeriod } from '../dates'
 import { decimalText, quantityText } from '../decimal'
 import { upcoming } from '../upcoming'
-import { cents, details, field, h, table, tag, when } from './html'
+import { cents as amountText, details, field, h, table, tag, when } from './html'
 
 export async function upcomingSection(env: Bindings, actor: Actor, sub: Row, url: URL) {
-  const id=sub.id
+  const id=sub.id,cents=(value:number)=>amountText(value,sub.currency)
   const month=url.searchParams.get('preview_period')
   insist(month===null || isMonth(month),'invalid_period')
   const business=await requireBusiness(env)

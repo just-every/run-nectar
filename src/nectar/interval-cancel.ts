@@ -4,7 +4,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
-import { authorizeCredit, creditBasis, creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, authorizeCredit, creditBasis, creditPolicy } from './credit-policy'
 import { clockInstant } from './clock'
 import { localDate } from './dates'
 import { Input } from './input'
@@ -75,10 +75,9 @@ export async function decideIntervalCancellation(env: Bindings, actor: Actor, in
   insist(sub.revision === saved.subscriptionRevision && (term?.revision ?? null) === saved.termRevision && lifecycle.revision === saved.transition.policy.revision && policy.revision === saved.creditPolicyRevision, 'cancellation_stale', 409)
   const plan = await cancellationPlan(env, sub.id, row.effective_date, row.transition_id, saved.transition.policy.creditUnused)
   insist(plan.fingerprint === row.basis, 'cancellation_stale', 409)
-  const above = policy.two_person_above_cents !== null && plan.amountCents > policy.two_person_above_cents
-  insist(!above || row.prepared_by !== actor.id, 'second_approver_required', 409)
   const business = await requireBusiness(env), customer = await one(env, 'SELECT * FROM nc_customers WHERE id=? AND erased_at IS NULL', row.customer_id)
   insist(customer, 'customer_not_found', 404)
+  insist(!aboveTwoPersonLimit(policy, plan.amountCents, customer.currency) || row.prepared_by !== actor.id, 'second_approver_required', 409)
   const bindings = await all(env, 'SELECT * FROM nc_interval_cancel_requests WHERE cancellation_id=?', id)
   insist(bindings.length === plan.credits.length, 'cancellation_stale', 409)
   const statements = [pending,
@@ -97,7 +96,7 @@ export async function decideIntervalCancellation(env: Bindings, actor: Actor, in
     const creditId = newId(), issuedAt = clockInstant(env), issueMonth = localDate(issuedAt, business.timezone).slice(0, 7)
     statements.push(...authorization.guards, ...allocation.statements,
       guard(env, 'cancellation_stale', '(SELECT COUNT(*) FROM nc_credit_notes WHERE invoice_id=?)=0', invoice.id),
-      stmt(env, 'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,cancellation_id,billing_entity_id,billing_route_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', creditId, allocation.number, invoice.id, row.customer_id, credit.amountCents, row.reason, actorLabel(actor), issuedAt, credit.appliedCents, credit.subtotalCents, credit.taxCents, id, allocation.entityId, allocation.routeJson),
+      stmt(env, 'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,currency,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,cancellation_id,billing_entity_id,billing_route_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', creditId, allocation.number, invoice.id, row.customer_id, credit.amountCents, invoice.currency, row.reason, actorLabel(actor), issuedAt, credit.appliedCents, credit.subtotalCents, credit.taxCents, id, allocation.entityId, allocation.routeJson),
       stmt(env, 'INSERT INTO nc_revenue_credits(id,credit_id,invoice_id,customer_id,recognition_date,amount_cents,policy_version,basis_json) VALUES(?,?,?,?,?,?,?,?)', creditId, creditId, invoice.id, row.customer_id, `${issueMonth}-01`, -credit.subtotalCents, REVENUE_POLICY_VERSION, JSON.stringify({ method: 'unused-advance-service-credit', cancellation: id, originalInvoice: invoice.id, originalTaxUnchanged: true, taxDeltaCents: -credit.taxCents, servicePeriodDeltas: credit.revenue, original: credit.original, earned: credit.earned, calendar: credit.calendar })),
       stmt(env, "UPDATE nc_credit_requests SET status='issued',approved_by=?,approved_at=?,credit_id=? WHERE id=?", actorLabel(actor), now(), creditId, binding.request_id))
     if (customer.credit_prefix !== null && customer.credit_prefix !== undefined) customer.next_credit_number++

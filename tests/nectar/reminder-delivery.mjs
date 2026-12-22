@@ -95,7 +95,7 @@ export async function reminderDeliveryFlow(h, owner) {
     const token = await accessToken(agent, { scope: 'read.reminder_due' })
     const { invoices } = (await agent.tool('nectar.reminder.due', {}, { token })).result.structuredContent
     const row = invoices.find(row => row.invoice === first.id)
-    assert.deepEqual(row, { invoice: first.id, customer: first.customer, balanceCents: first.total_cents,
+    assert.deepEqual(row, { invoice: first.id, customer: first.customer, currency: 'USD', balanceCents: first.total_cents,
       dueDate: first.due_date, daysOverdue: 1, stage: 1, recordedStage: stage, next: 'check_delivery', hold: null, promisedThrough: null })
     return { invoice: row.invoice, stage: row.recordedStage }
   }

@@ -61,7 +61,7 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
   }
   const id = newId(), at = clockInstant(env)
   // Both snapshot tables advance the generation guarded in the close batch.
-  const packet = { issueWitness: await issueWitness(env, id), period, closedAt: at, closedBy: actorLabel(actor), policyVersion: overall.policyVersion, rollforward: { openingCents: month.openingCents, billingsCents: month.billingsCents, creditsCents: month.creditsCents, netBillingsCents: month.netBillingsCents, recognizedCents: month.recognizedCents, closingCents: month.closingCents, accruedContractAssetCents: month.accruedContractAssetCents, deferredLiabilityCents: month.deferredLiabilityCents },
+  const packet = { issueWitness: await issueWitness(env, id), period, closedAt: at, closedBy: actorLabel(actor), policyVersion: overall.policyVersion, currency: overall.currency, rollforward: { openingCents: month.openingCents, billingsCents: month.billingsCents, creditsCents: month.creditsCents, netBillingsCents: month.netBillingsCents, recognizedCents: month.recognizedCents, closingCents: month.closingCents, accruedContractAssetCents: month.accruedContractAssetCents, deferredLiabilityCents: month.deferredLiabilityCents },
     journals: books.map(({ key, name, entries, debitCents, creditCents }) => ({ book: key, name, entries, debitCents, creditCents })), reports, contributions: keys.length }
   insist(BigInt(month.openingCents) + BigInt(month.netBillingsCents) - BigInt(month.recognizedCents) === BigInt(month.closingCents), 'revenue_rollforward_mismatch', 409)
   const date = addDays(addMonths(`${period}-01`, 1), -1)

@@ -1,4 +1,4 @@
-import { requireUsdReporting } from './currency'
+import { requireNativeReporting, type BillingCurrency } from './currency'
 import type { Bindings } from '../auth.server'
 import { requireRead, requireCapability, type Actor } from './actor'
 import { requireBusiness } from './business'
@@ -50,6 +50,8 @@ export interface RevenueMonth {
   closed: boolean
 }
 export interface RevenueReport extends RevenueRefunds {
+  /** The one currency every record uses. Nothing here is converted. */
+  currency: BillingCurrency
   policyVersion: string
   historicalPolicyVersion?: string
   definition: string
@@ -143,8 +145,7 @@ export async function nativeRevenueContributions(env: Bindings) {
 
 export async function revenueReport(env: Bindings, actor: Actor, url: URL, options: { nativeActiveOnly?: boolean; firstClose?: boolean } = {}): Promise<RevenueReport> {
   requireRead(actor, 'reports')
-  await requireUsdReporting(env)
-  const business = await requireBusiness(env)
+  const currency = await requireNativeReporting(env), business = await requireBusiness(env)
   const { from, to, customer, entity } = filters(url, localDate(clockInstant(env), business.timezone).slice(0, 7))
   const entities = await entitySelection(env, entity)
   const search = `?${revenueQuery({ from, to, customerId: customer, entityId: entity })}`
@@ -179,7 +180,7 @@ export async function revenueReport(env: Bindings, actor: Actor, url: URL, optio
   }
   const contributions = rows.filter(row => row.period >= from && row.period <= to).sort((a, b) => a.period.localeCompare(b.period) || a.invoiceId.localeCompare(b.invoiceId) || a.kind.localeCompare(b.kind) || (a.lineId ?? a.creditId ?? '').localeCompare(b.lineId ?? b.creditId ?? ''))
   const historicalPolicyVersion = records.find(record => record.source)?.source?.policyVersion
-  return { policyVersion: REVENUE_POLICY_VERSION, ...(historicalPolicyVersion ? { historicalPolicyVersion } : {}), definition: REVENUE_DEFINITION, from, to, customerId: customer,
+  return { currency, policyVersion: REVENUE_POLICY_VERSION, ...(historicalPolicyVersion ? { historicalPolicyVersion } : {}), definition: REVENUE_DEFINITION, from, to, customerId: customer,
     entityId: entity, entities, entityDefinition: REVENUE_ENTITY_DEFINITION, months, contributions,
     openingCents: months[0].openingCents, netBillingsCents: total(contributions, isBilling), recognizedCents: total(contributions, row => !isBilling(row)),
     closingCents: months.at(-1)!.closingCents, accruedContractAssetCents: months.at(-1)!.accruedContractAssetCents, deferredLiabilityCents: months.at(-1)!.deferredLiabilityCents,
@@ -188,7 +189,7 @@ export async function revenueReport(env: Bindings, actor: Actor, url: URL, optio
 
 export async function revenueSource(env: Bindings, actor: Actor, invoiceId: string, url: URL) {
   requireRead(actor, 'reports')
-  await requireUsdReporting(env)
+  const currency = await requireNativeReporting(env)
   const record = await revenueInvoice(env, invoiceId)
   const { from, to, customer, entity } = filters(url, record.invoice.issue_date.slice(0, 7))
   await entitySelection(env, entity)
@@ -196,7 +197,7 @@ export async function revenueSource(env: Bindings, actor: Actor, invoiceId: stri
   const attribution = revenueEntity(record)
   insist(entity === null || (entity === 'imported' ? attribution.custody === 'imported-unassigned' : entity === 'business' ? attribution.custody === 'installation-business' : attribution.id === entity), 'revenue_invoice_not_found', 404)
   const search = `?${revenueQuery({ from, to, customerId: customer, entityId: entity })}`
-  return { policyVersion: record.source?.policyVersion ?? REVENUE_POLICY_VERSION, definition: REVENUE_DEFINITION, custody: record.custody,
+  return { currency, policyVersion: record.source?.policyVersion ?? REVENUE_POLICY_VERSION, definition: REVENUE_DEFINITION, custody: record.custody,
     entity: attribution, entityDefinition: REVENUE_ENTITY_DEFINITION,
     ...(record.source ? { source: record.source } : {}),
     invoice: { id: record.invoice.id, number: record.invoice.number, customerId: record.invoice.customer_id, customerName: record.invoice.customer_name, issueDate: record.invoice.issue_date, subtotalCents: record.invoice.subtotal_cents, taxCents: record.invoice.tax_cents, totalCents: record.invoice.total_cents, sourceFingerprint: record.invoice.source_fingerprint },
@@ -210,11 +211,11 @@ const csvCell = (value: unknown) => {
 export async function revenueCsv(env: Bindings, actor: Actor, url: URL) {
   requireCapability(actor, 'export')
   requireRead(actor, 'reports')
-  await requireUsdReporting(env)
   const report = await revenueReport(env, actor, url)
-  const rows: unknown[][] = [['row_kind', 'period', 'invoice', 'customer', 'line_id', 'credit_id', 'policy', 'custody', 'opening', 'net_billings', 'recognized', 'closing', 'accrued_contract_assets', 'deferred_liabilities', 'signed_contribution', 'source_path','source_provider','source_reference','entity_id','entity_name','entity_custody']]
+  const rows: unknown[][] = [['row_kind', 'period', 'invoice', 'customer', 'line_id', 'credit_id', 'policy', 'custody', 'opening', 'net_billings', 'recognized', 'closing', 'accrued_contract_assets', 'deferred_liabilities', 'signed_contribution', 'source_path','source_provider','source_reference','entity_id','entity_name','entity_custody','currency']]
   for (const month of report.months) rows.push(['rollforward', month.period, '', '', '', '', REVENUE_POLICY_VERSION, '', ...[month.openingCents, month.netBillingsCents, month.recognizedCents, month.closingCents, month.accruedContractAssetCents, month.deferredLiabilityCents].map(plainMoney), '', '', '', '', report.entityId ?? 'all', '', ''])
   for (const row of report.contributions) rows.push([row.kind, row.period, row.number, row.customerName, row.lineId, row.creditId, row.policy, row.custody, '', '', '', '', '', '', plainMoney(row.amountCents), row.href,row.source?.provider??'nectar',row.source?.providerRef??row.invoiceId,row.entityId,row.entityName,row.entityCustody])
   for (const row of notCreditedIn(report)) rows.push(['refund-not-credited', row.revenuePeriod, row.number, row.customerName, '', '', '', '', '', '', '', '', '', '', '', row.invoiceId ? `/app/invoices/${row.invoiceId}#refund-credits` : '', '', row.reference, '', '', ''])
+  for (const row of rows.slice(1)) row.push(report.currency)
   return csvResponse(rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', 'nectar-revenue')
 }

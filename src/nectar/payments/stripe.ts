@@ -58,7 +58,9 @@ export async function stripeForAccount(env: StripeBindings, expectedAccount: str
 export async function savedCard(stripe: StripeClient, customerRef: string) {
   const customer = await stripe(`/customers/${encodeURIComponent(customerRef)}`)
   insist(customer.object === 'customer' && customer.id === customerRef && customer.deleted !== true && typeof customer.livemode === 'boolean', 'stripe_customer_evidence_invalid', 409)
-  const methodRef = providerReference(customer.invoice_settings?.default_payment_method)
+  // Saving a card at signup authorizes no charge; only a default the customer chose can be reviewed.
+  insist(customer.invoice_settings?.default_payment_method, 'stripe_saved_card_required', 409)
+  const methodRef = providerReference(customer.invoice_settings.default_payment_method)
   const method = await stripe(`/payment_methods/${encodeURIComponent(methodRef)}`)
   insist(method.object === 'payment_method' && method.id === methodRef && method.type === 'card' && ref(method.customer) === customerRef
     && method.livemode === customer.livemode && method.card && /^\d{4}$/.test(method.card.last4) && typeof method.card.brand === 'string'

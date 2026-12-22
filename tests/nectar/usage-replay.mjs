@@ -153,6 +153,8 @@ export async function usageDispositionFlow(h,owner,ctx) {
   assert.equal(saved.mail.status,'accepted')
   assert.ok(saved.mail.body===negative.plan.message.body,'USE-004 approved wording and exact calculated tax/revenue citations are preserved')
   assert.ok(h.mails.at(-1).text===saved.mail.body,'USE-004 actual network-edge message equals the frozen approved reservation')
+  assert.doesNotMatch(saved.mail.body,/revenue|Replay|liability|\/app\//i,'The customer reads no revenue postings or replay fingerprints')
+  assert.ok(negative.plan.periods.every(p=>saved.plan.message.approverNote.includes(p.fingerprint))&&/revenue postings/.test(saved.plan.message.approverNote),'The approver and the record keep them')
   for(const invoice of ctx.issued)assert.deepEqual(issuedEvidence(await read(invoice.id)),issuedEvidence(invoice),'USE-004 all original versions, inputs, tax and issued lines remain immutable')
   const issueMonth=negative.plan.issueDate.slice(0,7)
   const taxCredits=await api(`reports/tax?period=${issueMonth}&customer=${ctx.customer}`)

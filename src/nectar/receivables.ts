@@ -26,7 +26,7 @@ import { assertSameCurrency, billingCurrency, customerCurrencyGuard, requireRepo
 import { currencyRecord } from './currency-rates'
 import { localDate } from './dates'
 import { loadPage } from './list-cursor'
-import { paymentFacts, paymentTotals } from './payment-matching'
+import { paymentFacts, paymentTotals, reversingTax } from './payment-matching'
 import { approveRefundCredit, creditRefund, prepareRefundCredit, refundToCredit, uncreditedRefunds } from './refund-credits'
 
 export { BALANCE_SQL, CARRIED_APPLICATION_SQL, GOODWILL_APPLIED_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
@@ -47,15 +47,12 @@ export async function creditNoteStatements(env: Bindings, actor: Actor, input: I
   const business = await requireBusiness(env)
   const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
   assertSameCurrency(invoice.currency, input.text('currency', { max: 3, optional: true }) || invoice.currency)
-  if (billingCurrency(invoice.currency) !== 'USD') {
-    requireMember(actor, 'approve')
-    insist(!await one(env, 'SELECT 1 FROM nc_credit_policy WHERE singleton=1 AND two_person_above_cents IS NOT NULL'), 'currency_credit_policy_not_supported', 409)
-  }
   const amount = cents(input.text('amount', { max: 20 }))
   insist(amount > 0, 'invalid_amount')
   insist(amount <= invoice.balance_cents, 'exceeds_balance', 409)
   const reason = input.text('reason', { max: 500 })
   const authorization = await authorizeCredit(env, actor, input, invoice, amount, reason, proposalId)
+  const credited = await creditedOn(env, invoice.id), tax = creditTax(invoice, credited, amount)
   const customer = await one(env, 'SELECT * FROM nc_customers WHERE id=?', invoice.customer_id)
   insist(customer && !customer.erased_at, 'customer_not_found', 404)
   const allocation = await documentNumberAllocation(env, business, customer, 'credit-note')
@@ -67,11 +64,20 @@ export async function creditNoteStatements(env: Bindings, actor: Actor, input: I
     ...authorization.guards,
     ...allocation.statements,
     guard(env, 'exceeds_balance', `${balanceSql} >= ?`, balanceParam, amount),
-    stmt(env, 'INSERT INTO nc_credit_notes (id, number, invoice_id, customer_id, amount_cents, currency, reason, proposal_id, issued_by, issued_at,billing_entity_id,billing_route_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)', id, number, invoice.id, invoice.customer_id, amount, billingCurrency(invoice.currency), reason, proposalId ?? null, actorLabel(actor), issuedAt,allocation.entityId,allocation.routeJson),
-    ...await revenueCreditStatements(env,{id,invoice:invoice.id,customer:invoice.customer_id,amountCents:amount,issuedAt}),
+    guard(env, 'credit_basis_changed', `(SELECT COUNT(*) FROM nc_credit_notes WHERE invoice_id=?)=?`, invoice.id, credited.count),
+    stmt(env, 'INSERT INTO nc_credit_notes (id, number, invoice_id, customer_id, amount_cents, currency, reason, proposal_id, issued_by, issued_at,subtotal_cents,tax_cents,billing_entity_id,billing_route_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?,?)', id, number, invoice.id, invoice.customer_id, amount, billingCurrency(invoice.currency), reason, proposalId ?? null, actorLabel(actor), issuedAt,amount-tax,tax,allocation.entityId,allocation.routeJson),
+    ...await revenueCreditStatements(env,{id,invoice:invoice.id,customer:invoice.customer_id,amountCents:amount,subtotalCents:amount-tax,issuedAt}),
     ...(authorization.request ? [stmt(env, "UPDATE nc_credit_requests SET status='issued',approved_by=?,approved_at=?,credit_id=? WHERE id=?", actorLabel(actor), now(), id, authorization.request.id)] : []),
-  ], audits: [{ actor: actorLabel(actor), action: 'credit.issue', subject: id, detail: { number, invoice: invoice.number, amount, reason, request: authorization.request?.id ?? null, preparedBy: authorization.request?.prepared_name ?? actorLabel(actor) } }], result: { id: invoice.id, credit: id, number } }
+  ], audits: [{ actor: actorLabel(actor), action: 'credit.issue', subject: id, detail: { number, invoice: invoice.number, amount, tax, reason, request: authorization.request?.id ?? null, preparedBy: authorization.request?.prepared_name ?? actorLabel(actor) } }], result: { id: invoice.id, credit: id, number, beforeTaxCents: amount - tax, taxCents: tax } }
 }
+
+/** Earlier credits on an invoice: what they took off, and the tax each saved. */
+export async function creditedOn(env: Bindings, invoiceId: string) {
+  return (await one<{ count: number; amount: number; tax: number }>(env, 'SELECT COUNT(*) AS count,COALESCE(SUM(amount_cents),0) AS amount,COALESCE(SUM(tax_cents),0) AS tax FROM nc_credit_notes WHERE invoice_id=?', invoiceId))!
+}
+/** The tax a new credit gives back, in the invoice's own ratio. */
+export const creditTax = (invoice: Row, credited: { amount: number; tax: number }, amount: number) =>
+  reversingTax({ total: invoice.total_cents, tax: invoice.tax_cents }, credited, amount)
 
 export async function issueCreditNote(env: Bindings, actor: Actor, input: Input) {
   requireAny(actor, ['approve', 'credits.limited'])

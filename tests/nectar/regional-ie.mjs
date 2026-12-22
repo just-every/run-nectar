@@ -3,6 +3,7 @@
 // to a German business with a VAT number, a payment recorded against the VAT invoice, and half of it sent back.
 import assert from 'node:assert/strict'
 import { applyPolicy } from './policy-helper.mjs'
+import { oneCurrencyMonth } from './one-currency-month.mjs'
 
 export async function irishSetup(h, owner, page, capture, submit) {
   const form = action => page.locator(`form[action="/app/do/${action}"]`)
@@ -109,11 +110,16 @@ export async function irishSetup(h, owner, page, capture, submit) {
   assert.match(await page.locator('main').innerText(), /Your VAT number: DE123456789[\s\S]*Reverse charge: VAT to be accounted for by the customer/)
 
   await go(vatPath)
-  await control('payment.record', 'amount').fill('221.40')
+  await control('credit.issue', 'amount').fill('20.00')
+  await control('credit.issue', 'reason').fill('Synthetic missed visit')
+  await submit(form('credit.issue'))
+  const [credit] = (await api(vatPath.slice('/app/'.length))).credits
+  assert.deepEqual([credit.amount_cents, credit.subtotal_cents, credit.tax_cents], [2000, 1626, 374])
+  await control('payment.record', 'amount').fill('201.40')
   await control('payment.record', 'received_on').fill(serviceDate)
   await control('payment.record', 'reference').fill('SYNTHETIC-IE-TRANSFER')
   await submit(form('payment.record'))
-  await control('payment.allocate', 'amount').fill('221.40')
+  await control('payment.allocate', 'amount').fill('201.40')
   await submit(form('payment.allocate'))
   const paid = await api(vatPath.slice('/app/'.length))
   assert.equal(paid.balanceCents, 0)
@@ -128,25 +134,29 @@ export async function irishSetup(h, owner, page, capture, submit) {
   for (const [name, value] of Object.entries({ amount: '110.70', returned_on: serviceDate, reference: 'SYNTHETIC-IE-RETURN-1', reason: back.reason })) await control(returning, name).fill(value)
   await submit(form(returning))
   const returned = await api(vatPath.slice('/app/'.length))
-  assert.deepEqual(returned.credits.map(row => [row.currency, row.amount_cents, row.subtotal_cents, row.tax_cents, row.applied_cents]), [['EUR', 11070, 9000, 2070, 0]])
+  assert.deepEqual(returned.credits.map(row => [row.currency, row.amount_cents, row.subtotal_cents, row.tax_cents, row.applied_cents]), [['EUR', 2000, 1626, 374, null], ['EUR', 11070, 9000, 2070, 0]])
   assert.deepEqual([returned.balanceCents, returned.refunds.map(row => [row.status, row.amountCents])], [0, [['completed', 11070]]])
-  assert.equal((await api('payment.return', { ...back, amount: '110.71', reference: 'SYNTHETIC-IE-RETURN-2' }, 409)).detail.returnableCents, 11070)
+  assert.equal((await api('payment.return', { ...back, amount: '90.71', reference: 'SYNTHETIC-IE-RETURN-2' }, 409)).detail.returnableCents, 9070)
   await capture('ie-vat-invoice-returned', vatPath)
   assert.match(await page.locator('main').innerText(), /Returned Oct 22, 2026\s+EUR 110\.70/)
   await go(`/app/customers/${hotel}`)
   assert.match(await page.locator('main').innerText(), /completed\s+EUR 110\.70\s+SYNTHETIC-IE-RETURN-1/)
 
-  // Reports are in USD at each day's recorded rate: the return on its own day, its credit and VAT on the credit's day.
+  // The company bills in one currency, so its reports are in euros without a rate, and the return lowers the month's VAT.
   const period = `period=${serviceDate.slice(0, 7)}`
-  assert.equal((await api(`reports/refunds?${period}`, undefined, 409)).error, 'daily_rate_required')
-  for (const [rate_date, usd_per_unit] of [[serviceDate, '1.10'], ['2026-10-23', '1.20']]) await api('currency.rate.record', { currency: 'EUR', rate_date, usd_per_unit, source: 'Synthetic worksheet' })
   const refunds = await api(`reports/refunds?${period}`)
-  assert.deepEqual([refunds.totalCents, refunds.entries.map(row => [row.nativeCurrency, row.nativeAmountCents, row.amountCents])], [-12177, [['EUR', -11070, -12177]]])
-  await capture('ie-return-usd-source', refunds.entries[0].href)
-  assert.match(await page.locator('main').innerText(), /Original transaction \S*EUR 110\.70; reporting value \S*121\.77 USD/)
-  assert.deepEqual((await api(`reports/tax?${period}`)).entries.filter(row => row.amountCents).map(row => [row.nativeAmountCents, row.amountCents]), [[4140, 4554], [-2070, -2484]])
+  assert.deepEqual([refunds.reportingCurrency, refunds.totalCents, refunds.entries.map(row => row.amountCents)], ['EUR', -11070, [-11070]])
+  assert.equal((await api(`reports/refunds/${refunds.entries[0].invoiceId}?${period}`)).components[0].amountCents, -11070)
+  await capture('ie-return-source', refunds.entries[0].href)
+  assert.match(await page.locator('main').innerText(), /EUR 110\.70/)
 
-  // The second-approver limit is a USD amount, so while one is set a return in euros is refused, as a credit is.
+  // The second-approver limit is a USD amount, so while one is set a second person decides a return in euros, as a credit.
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000' })
-  assert.equal((await api('payment.return', { ...back, amount: '110.70', reference: 'SYNTHETIC-IE-RETURN-2' }, 409)).error, 'currency_credit_policy_not_supported')
+  const waiting = await api('payment.return', { ...back, amount: '90.70', reference: 'SYNTHETIC-IE-RETURN-2' })
+  assert.deepEqual([waiting.status, waiting.needsSecondApprover], ['pending', true])
+  assert.equal((await api('payment.return', { refund: waiting.id }, 409)).error, 'second_approver_required')
+  assert.equal((await api(`reports/refunds?${period}`)).totalCents, -11070, 'A return that waits has moved nothing')
+  await capture('ie-tax-report', '/app/reports/tax?period=2026-10')
+  await oneCurrencyMonth(h, owner, { currency: 'EUR', month: '2026-10', today: '2026-11-08T10:00:00Z', late: berlin,
+    ledger: { reports: { billings: 40140, tax: 1696, credits: 13070, collections: 20140 }, beforeTaxCents: 25374, owedCents: 18000 } })
 }

@@ -93,18 +93,26 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
   const summary={prepaid,availableCredits,timezone:b.timezone,subscription:sub.id,customer:customer.id,recipient:customer.billing_email,language:customer.language,disposition:policy.disposition,policyRevision:policy.revision,
     creditPolicyRevision:credit.revision,thresholdCents:credit.two_person_above_cents,issueDate,reason,explanation,periods,delta:replay.delta,
     creditCents,carriedCents:periods.reduce((n,p)=>n+p.carriedCents,0),needsSecondApprover:credit.two_person_above_cents!==null&&creditCents>credit.two_person_above_cents,
-    // These are the exact authored words, followed by machine-calculated source
-    // citations. The author writes in the customer's language; no translation.
+    // These are the exact authored words, followed by the calculated changes to
+    // each invoice. The author writes in the customer's language; no translation.
+    // Revenue postings and replay fingerprints stay in approverNote, never in the mail.
     message:{recipient:customer.billing_email,subject:L.t('usageCorrection.subject'),body:explanation+'\n\n'+periods.map(p=>L.t('usageCorrection.period',{
       number:p.number,from:L.day(p.period.start),to:L.day(p.period.end),subtotal:L.money(p.subtotalCents),tax:L.money(p.taxCents),total:L.money(p.totalCents),
-      source:`/portal/invoices/${p.invoice}`,fingerprint:p.fingerprint,revenue:p.postingRevenue.map(r=>`${r.period}: ${L.money(r.amountCents)} (${L.t(r.method==='credit-contra-issue-month'?'usageCorrection.creditRevenue':'usageCorrection.replayRevenue')})`).join(', ')
-    })).join('\n')+'\n'+L.t('usageCorrection.footer',{policy:L.t('usageCorrection.'+policy.disposition),receipt:`/portal/corrections/${payload.correction_id}`})}}
+      source:`/portal/invoices/${p.invoice}`
+    })).join('\n')+'\n'+L.t('usageCorrection.footer',{policy:L.t('usageCorrection.'+policy.disposition),receipt:`/portal/corrections/${payload.correction_id}`}),
+    approverNote:periods.map(p=>L.t('usageCorrection.postings',{number:p.number,fingerprint:p.fingerprint,
+      revenue:p.postingRevenue.map(r=>`${r.period}: ${L.money(r.amountCents)} (${L.t(r.method==='credit-contra-issue-month'?'usageCorrection.creditRevenue':'usageCorrection.replayRevenue')})`).join(', ')})).join('\n')}}
 
-  if(prepaidPlan)summary.message.body+='\n'+prepaidPlan.deltas.map((entry,index)=>{const grant=prepaidCurrent!.grants.find(grant=>grant.id===entry.grantId)!;return L.t('usageCorrection.prepaid',{quantity:grant.kind==='money'?L.money(entry.amountN):decimalText(BigInt(entry.amountN)),kind:grant.kind,liability:L.money(entry.liabilityCents),revenue:L.money(entry.recognitionCents),date:L.day(entry.serviceDate),source:`/app/prepaid/${sub.id}/entries/${payload.correction_id}-${index}`})}).join('\n')
-  const basis=await fingerprint({summary,subRevision:sub.revision,customerRevision:customer.revision,invoiceSettings:customer.invoice_settings_json,
-    credit,policy,replayFingerprint:replay.fingerprint})
+  for(const [index,entry] of (prepaidPlan?.deltas??[]).entries()){
+    const grant=prepaidCurrent!.grants.find(grant=>grant.id===entry.grantId)!
+    const moved={quantity:grant.kind==='money'?L.money(entry.amountN):decimalText(BigInt(entry.amountN)),kind:grant.kind,date:L.day(entry.serviceDate)}
+    summary.message.body+='\n'+L.t('usageCorrection.prepaid',moved)
+    summary.message.approverNote+='\n'+L.t('usageCorrection.prepaidLedger',{...moved,liability:L.money(entry.liabilityCents),revenue:L.money(entry.recognitionCents),source:`/app/prepaid/${sub.id}/entries/${payload.correction_id}-${index}`})
+  }
+  const basisWith=(message: unknown)=>fingerprint({summary:{...summary,message},subRevision:sub.revision,customerRevision:customer.revision,invoiceSettings:customer.invoice_settings_json,
+    credit,policy,replayFingerprint:replay.fingerprint}),basis=await basisWith(summary.message)
   insist(await sequence(env)===seq,'correction_source_changed',409)
-  return {seq,normalized,summary,basis,replay,customer,business:b,prepaidPlan,prepaidPeriods}
+  return {seq,normalized,summary,basis,basisWith,replay,customer,business:b,prepaidPlan,prepaidPeriods}
 }
 
 export async function prepareUsageCorrection(env: Bindings, actor: Actor, input: Input) {
@@ -122,7 +130,8 @@ async function checked(env: Bindings, actor: Actor, id: string) {
   const row=await one(env,'SELECT * FROM nc_usage_corrections WHERE id=?',id)
   insist(row,'correction_not_found',404);insist(row.status==='pending','correction_already_decided',409)
   const p=await plan(env,actor,parseJson<Row>(row.payload_json,{}))
-  insist(p.basis===row.basis,'correction_stale',409)
+  // A correction prepared by v0.1.36 holds when only Nectar's wording of its message differs.
+  insist(p.basis===row.basis || await p.basisWith(parseJson<Row>(row.plan_json,{}).message)===row.basis,'correction_stale',409)
   return {row,p}
 }
 async function financialPreparer(env: Bindings, row: Row) {
@@ -216,7 +225,15 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
   return {id,status:'approved',documents,invoice,carriedCents:s.carriedCents}
 }
 
+/** A correction waiting from v0.1.36 has no approverNote: the approver reads the message this version will send. */
+async function shownPlan(env: Bindings, actor: Actor, row: Row) {
+  const saved=parseJson<Row>(row.plan_json,{})
+  if(row.status!=='pending'||saved.message?.approverNote!==undefined)return saved
+  const current=await checked(env,actor,row.id).catch(()=>null)
+  return current?{...saved,message:current.p.summary.message}:saved
+}
+
 export async function usageCorrections(env: Bindings, actor: Actor, subscription: string): Promise<Row[]> {
   requireCapability(actor,'read')
-  return await Promise.all((await all(env,'SELECT * FROM nc_usage_corrections WHERE subscription_id=? AND NOT EXISTS(SELECT 1 FROM nc_customers c WHERE c.id=customer_id AND c.erased_at IS NOT NULL) ORDER BY prepared_at DESC,id',subscription)).map(async row=>({...row,mail:await one(env,'SELECT recipient,subject,body,status,provider_ref FROM nc_usage_correction_mail WHERE correction_id=?',row.id),needsCreditAuthorization:!await financialPreparer(env,row),documents:[...(await all(env,"SELECT id,number,'credit_note' AS kind,'issued' AS status,amount_cents AS amountCents,invoice_id AS invoice FROM nc_credit_notes WHERE correction_id=?",row.id)),...(await all(env,"SELECT DISTINCT i.id,i.number,CASE WHEN i.invoice_kind='recurring' THEN 'next_invoice' ELSE 'correcting_invoice' END AS kind,i.status,i.total_cents AS amountCents,i.id AS invoice FROM nc_usage_adjustments a JOIN nc_invoices i ON i.id=COALESCE(a.invoice_id,a.target_invoice_id) WHERE a.correction_id=?",row.id))],plan:parseJson<Row>(row.plan_json,{}),payload:parseJson<Row>(row.payload_json,{}),plan_json:undefined,payload_json:undefined})))
+  return await Promise.all((await all(env,'SELECT * FROM nc_usage_corrections WHERE subscription_id=? AND NOT EXISTS(SELECT 1 FROM nc_customers c WHERE c.id=customer_id AND c.erased_at IS NOT NULL) ORDER BY prepared_at DESC,id',subscription)).map(async row=>({...row,mail:await one(env,'SELECT recipient,subject,body,status,provider_ref FROM nc_usage_correction_mail WHERE correction_id=?',row.id),needsCreditAuthorization:!await financialPreparer(env,row),documents:[...(await all(env,"SELECT id,number,'credit_note' AS kind,'issued' AS status,amount_cents AS amountCents,invoice_id AS invoice FROM nc_credit_notes WHERE correction_id=?",row.id)),...(await all(env,"SELECT DISTINCT i.id,i.number,CASE WHEN i.invoice_kind='recurring' THEN 'next_invoice' ELSE 'correcting_invoice' END AS kind,i.status,i.total_cents AS amountCents,i.id AS invoice FROM nc_usage_adjustments a JOIN nc_invoices i ON i.id=COALESCE(a.invoice_id,a.target_invoice_id) WHERE a.correction_id=?",row.id))],plan:await shownPlan(env,actor,row),payload:parseJson<Row>(row.payload_json,{}),plan_json:undefined,payload_json:undefined})))
 }

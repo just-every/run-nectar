@@ -81,12 +81,12 @@ export async function collectionPlan(env: Bindings, payload: Row) {
   insist(payload.subject === undefined || payload.subject === draft.subject, 'collection_wording_changed', 409)
   insist(payload.body === undefined || payload.body === draft.body, 'collection_wording_changed', 409)
   const source = { balances: basisKey(basis), customer: basis.customer, diagnoses, recentPayments: basis.recentPayments }
-  return { normalized, impact: { overdue: basis.overdue, balanceCents: basis.balanceCents, recentPayments: basis.recentPayments, diagnoses,
+  return { normalized, impact: { currency: basis.currency, overdue: basis.overdue, balanceCents: basis.balanceCents, recentPayments: basis.recentPayments, diagnoses,
     boundary: 'Human-approved downloadable reminder only. No message send, hosted recovery or debit authority.' },
     basis: { ...source, collectionKey: await fingerprint({ normalized, source }) } }
 }
 
-async function plan(env: Bindings, kind: Kind, payload: Row, saved = false):Promise<{normalized:Row;impact:any;basis:Row}> {
+async function plan(env: Bindings, kind: Kind, payload: Row, saved = false):Promise<{normalized:Row;impact:any;basis:Row;sameFacts?:(row:Row)=>Promise<boolean>}> {
   if (kind === 'amendment' && payload.ramp_catchup === true) return await rampCatchUpPlan(env, payload.case)
   const business = await requireBusiness(env)
   if (kind === 'amendment' && payload.invoice_refund === true) return planInvoiceRefundCorrection(env,payload)
@@ -102,9 +102,11 @@ async function plan(env: Bindings, kind: Kind, payload: Row, saved = false):Prom
   return await collectionPlan(env, payload)
 }
 
-/** Reads the current value of everything a proposal was prepared against. */
-async function currentBasis(env: Bindings, kind: Kind, payload: Row) {
-  return (await plan(env, kind, payload, true)).basis
+/** Rereads everything a proposal was prepared against. Null when any of it changed; `restated` when only this version's wording of a correction differs. */
+async function currentPlan(env: Bindings, row: Row, payload: Row) {
+  const prepared = await plan(env, row.kind, payload, true)
+  if (canonical(prepared.basis) === canonical(parseJson(row.basis_json, {}))) return { ...prepared, restated: false }
+  return await prepared.sameFacts?.(row) ? { ...prepared, restated: true } : null
 }
 
 /** The proposal door reads across every record family, so it needs full read (GOV-001). */
@@ -206,10 +208,16 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   requireCapability(actor, 'read')
   const row = await one(env, 'SELECT * FROM nc_proposals WHERE id = ?', id)
   insist(row, 'proposal_not_found', 404)
-  const payload = parseJson<Row>(row.payload_json, {})
+  let payload = parseJson<Row>(row.payload_json, {}), impact = parseJson<any>(row.impact_json, {})
   let stale = false
   if (row.status === 'pending' || (row.status === 'approved' && row.kind === 'collection' && payload.invoice)) {
-    try { if (row.kind === 'collection') await collectionProposerGuards(env, row); stale = canonical(await currentBasis(env, row.kind, payload)) !== canonical(parseJson(row.basis_json, {})) } catch { stale = true }
+    try {
+      if (row.kind === 'collection') await collectionProposerGuards(env, row)
+      const current = await currentPlan(env, row, payload)
+      stale = !current
+      // The approver reads what approval will do and send now, not an earlier version's wording.
+      if (current?.restated) { payload = current.normalized; impact = current.impact }
+    } catch { stale = true }
   }
   const assurance = parseJson<Row>(row.evidence_json, {}).assurance
   if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
@@ -224,12 +232,12 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   const refundRequest=payload.invoice_refund===true?await proposalRefund(env,id):null
   const needsRefundPreparation=payload.invoice_refund===true&&!!parseJson<Row>(row.impact_json,{}).refund?.needsSecondApprover&&!refundRequest
   if(payload.invoice_refund===true&&parseJson<Row>(row.impact_json,{}).refund?.needsSecondApprover&&refundRequest?.prepared_by_id===actor.id)needsOtherApprover=true
-  const needsCreditPreparation=payload.invoice_credit===true && parseJson<Row>(row.impact_json,{}).credit?.needsSecondApprover && !binding
-  needsOtherApprover=needsOtherApprover || payload.invoice_credit===true && parseJson<Row>(row.impact_json,{}).credit?.needsSecondApprover && binding?.prepared_by===actor.id
+  const needsCreditPreparation=payload.invoice_credit===true && impact.credit?.needsSecondApprover && !binding
+  needsOtherApprover=needsOtherApprover || payload.invoice_credit===true && impact.credit?.needsSecondApprover && binding?.prepared_by===actor.id
   const result = parseJson<Row | null>(row.result_json, null)
   const offer = payload.payment_link === true && result?.link ? { paymentLink: await offerState(env, result.link) }
     : payload.one_off_invoice === true && result?.invoice ? await oneOffInvoiceState(env, result.invoice) : {}
-  return { ...row, ...offer, needsRefundPreparation,refundRequest, needsCreditPreparation,correctionMail,creditRequest:binding?.request_id??null,customerMessages,needsPreparation, needsOtherApprover, payload, evidence: parseJson(row.evidence_json, {}), impact: parseJson(row.impact_json, {}), basis: parseJson(row.basis_json, {}), result, stale, payload_json: undefined, evidence_json: undefined, impact_json: undefined, basis_json: undefined, result_json: undefined }
+  return { ...row, ...offer, needsRefundPreparation,refundRequest, needsCreditPreparation,correctionMail,creditRequest:binding?.request_id??null,customerMessages,needsPreparation, needsOtherApprover, payload, evidence: parseJson(row.evidence_json, {}), impact, basis: parseJson(row.basis_json, {}), result, stale, payload_json: undefined, evidence_json: undefined, impact_json: undefined, basis_json: undefined, result_json: undefined }
 }
 
 /** A person approves or rejects. Approval re-reads the basis and applies the typed change through the normal records. */
@@ -281,9 +289,8 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     insist(row.prepared_by_id, 'price_proposal_needs_preparation', 409)
     insist(row.prepared_by_id !== actor.id, 'second_approver_required', 409)
   }
-  let basis: unknown
-  try { basis = await currentBasis(env, row.kind, payload) } catch { basis = null }
-  insist(canonical(basis) === canonical(parseJson(row.basis_json, {})), 'proposal_stale', 409)
+  const current = await currentPlan(env, row, payload).catch(() => null)
+  insist(current, 'proposal_stale', 409)
   if(payload.setup===true)insist(!(parseJson<Row>(row.impact_json,{}).unresolvedAmbiguities??[]).length,'setup_ambiguities_unresolved',409)
   const audit = { actor: by, action: 'proposal.approve', subject: row.id, detail: { kind: row.kind, note } }
   const authorityGuards=await assuranceProposalGuards(env,parseJson<Row>(row.evidence_json,{}).assurance??null)
@@ -324,7 +331,7 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   }
   if (row.kind === 'amendment') {
     const amendment = newId()
-    await commit(env, [...basisGuards, ...draftCorrectionMailStatements(env,row,payload),notIssuedGuard(env, payload.subscription, payload.effective_from), ...close({ amendment }),
+    await commit(env, [...basisGuards, ...draftCorrectionMailStatements(env,row,payload,current.normalized.noticeDrafts),notIssuedGuard(env, payload.subscription, payload.effective_from), ...close({ amendment }),
       stmt(env, "INSERT INTO nc_amendments (id, subscription_id, kind, value, price_id, effective_from, effective_to, note, clause, status, origin, proposal_id, created_by, created_at, decided_by, decided_at, prepared_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 'proposal', ?, ?, ?, ?, ?, ?)",
         amendment, payload.subscription, payload.kind, payload.value, payload.price, payload.effective_from, payload.effective_to, String(payload.note ?? ''), JSON.stringify(parseJson<Row>(row.evidence_json, {}).clauses ?? []), row.id, row.created_by, row.created_at, by, at, row.prepared_by_id),
       stmt(env, 'UPDATE nc_subscriptions SET revision = ?, updated_at = ? WHERE id = ?', newId(), at, payload.subscription)], audit)
@@ -364,7 +371,7 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     const write = adds.length ? ingestStatements(env, actor, await screen(env, adds), { kind: 'correction' }) : null
     const statements = [...basisGuards, ...(payload.void as Row[]).map(entry => stmt(env, "UPDATE nc_usage_events SET status = 'voided', void_reason = ? WHERE event_id = ? AND status = 'active' AND invoice_id IS NULL", `${entry.reason} (proposal ${row.id})`, entry.event_id)), ...(write?.statements ?? [])]
     const result = { voided: (payload.void as Row[]).length, added: adds.length, batch: write?.batch ?? null }
-    await commit(env, [...statements,...draftCorrectionMailStatements(env,row,payload), ...close(result)], write ? [audit, write.audit] : audit)
+    await commit(env, [...statements,...draftCorrectionMailStatements(env,row,payload,current.normalized.noticeDrafts), ...close(result)], write ? [audit, write.audit] : audit)
     let rerun = null
     if (payload.run && await one(env, "SELECT 1 FROM nc_bill_runs WHERE id = ? AND status = 'draft'", payload.run)) {
       rerun = await prepareRun(env, actor, Input.of({ period: payload.period }))

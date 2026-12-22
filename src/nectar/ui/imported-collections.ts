@@ -5,7 +5,7 @@ import { cents,check,details,form,h,hidden,select,tag } from './html'
 export function importedCollectionsSection(customer:any,actor:Actor) {
   if (!canRead(actor,'invoices') || !canRead(actor,'payments')) return ''
   const requests=customer.importedCollections??[],owner=actor.kind==='member'&&actor.role==='owner'
-  const sources=customer.incumbentHistory.documents.filter((row:any)=>row.provider==='stripe'&&row.document_kind==='invoice'&&row.status==='open'&&row.remaining_cents>0&&!requests.some((request:any)=>request.invoice_id===row.id))
+  const sources=customer.incumbentHistory.documents.filter((row:any)=>row.provider==='stripe'&&row.document_kind==='invoice'&&row.status==='open'&&row.currency==='usd'&&row.remaining_cents>0&&!requests.some((request:any)=>request.invoice_id===row.id))
   if(!requests.length&&!sources.length)return ''
   return h`<section class="card"><h2>Collect original Stripe invoices</h2><p>Choose and confirm each original open invoice. Nectar stops Stripe’s automatic collection before making one Nectar payment attempt, then waits for your separate confirmation to mark the original paid out of band. Paid and void invoices cannot be collected here. An uncertain result can only be checked with Stripe.</p>
     ${owner&&sources.length?(customer.importedCollectionConfigured?form('imported.collection.prepare',`/app/customers/${customer.id}`,h`${select('Original open invoice','invoice',sources.map((row:any)=>({value:row.id,label:`${row.number} · ${cents(row.remaining_cents)}`})))}`,'Review original invoice') :h`<p>Stripe collection is not configured for this installation.</p>`):''}

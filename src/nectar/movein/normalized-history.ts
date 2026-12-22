@@ -1,6 +1,7 @@
 // Subscription events, rather than paid invoice amounts, retain source run rates.
 import type { Row } from '../core'
 import { insist, parseJson } from '../core'
+import { BILLING_CURRENCIES } from '../currency-codes'
 import { localDate, zonedStart } from '../dates'
 import { decimalText } from '../decimal'
 import type { RatingInput, PriceIn, AmendmentIn } from '../rating'
@@ -27,7 +28,7 @@ export function capturedNormalizedInput(sub: Row, events: Row[], through: string
   insist(start, 'normalized_history_evidence_required', 409)
   for (const item of source.items.data) {
     const price = item.price
-    insist(price && typeof price === 'object' && price.currency === 'usd' && price.recurring, 'normalized_source_price_unsupported', 409)
+    insist(price && typeof price === 'object' && price.currency === source.items.data[0].price.currency && BILLING_CURRENCIES.includes(price.currency?.toUpperCase()) && price.recurring,'normalized_source_price_unsupported', 409)
     const priceId = ref(price)
     insist(typeof priceId === 'string', 'normalized_history_evidence_required', 409)
     // Membership includes usage prices even though usage contributes no run rate.
@@ -73,7 +74,8 @@ export function capturedNormalizedInput(sub: Row, events: Row[], through: string
   const inactive = !['active', 'past_due'].includes(source.status)
   const ended = day(source.ended_at, zone) ?? (inactive ? row.occurred_on : null)
   const cancelAt = day(source.cancel_at ?? (source.cancel_at_period_end ? source.current_period_end : null), zone)
-  const input: RatingInput = { version: 'nectar-rating-1', timezone: zone, tax: { mode: 'no_tax', rate: '0', jurisdiction: '', exempt: false, exemptRef: '' },
+  const currency = source.items.data[0]?.price.currency.toUpperCase() ?? 'USD'
+  const input: RatingInput = { version: 'nectar-rating-1', ...(currency === 'USD' ? {} : { currency }), timezone: zone, tax: { mode: 'no_tax', rate: '0', jurisdiction: '', exempt: false, exemptRef: '' },
     subscription: { id: sub.id, anchorDay: sub.anchor_day, startDate: start, trialEnd: day(source.trial_end, zone),
       endDate: [ended, cancelAt].filter((value): value is string => !!value).sort()[0] ?? null, billFrom: null },
     period: { start: asOf, end: through }, items, prices, amendments, events: [] }

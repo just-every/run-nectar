@@ -136,14 +136,14 @@ disclosing customer information.
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
-| `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue USD invoices and check holds before opening a plan or delivery record. |
-| `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
+| `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
+| `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire or check a person recorded. A refund made in the processor is listed once a person prepares or issues its credit. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
-| `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. When `refundsNotCreditedCents` is present, that much cash was refunded and no credit has taken it out of this revenue yet, so the month is not final. |
+| `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local pretax opening position, in the company's one `currency`, plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. When `refundsNotCreditedCents` is present, that much cash was refunded and no credit has taken it out of this revenue yet, so the month is not final. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
 | [`nectar.trials.outcomes`](/docs/saas-metrics#compare-trial-outcomes-with-payments) | `read.trial_outcomes` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to` | Compare recorded outcomes with applied payments, retries, refunds and reversals for trials due in the window. |
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
@@ -569,12 +569,11 @@ sensitive reads can use the same daily allowance.
    ```
 
 Only a complete traversal ending with `coverage: complete` covers the
-eligible queue. It includes active, unerased customers' native issued USD
+eligible queue. It includes active, unerased customers' native issued
 invoices with a positive current balance. It excludes imported history,
-drafts, settled balances and future or current due dates. With
-`unsupported_currency`, coverage stays partial even on the last page.
-Use the native currency report for other currencies. Never infer zero from
-partial or unavailable evidence. Discovery grants no contact, retry,
+drafts, settled balances and future or current due dates. Every row names its
+`currency`. The page `currency` is null when its rows hold several; never add
+them together. Never infer zero from partial or unavailable evidence. Discovery grants no contact, retry,
 scheduling, payment, refund or change authority.
 
 #### Reconcile five records in a local lab
@@ -785,7 +784,7 @@ The last compares the installation's separate cash report.
 **How to read the figures**
 
 - Use UTC instants with `from < to ≤ asOf ≤ now`. The group contains issued
-  USD invoices on currently active, unerased accounts with a native cadence
+  invoices in the company's own currency (`currency`) on currently active, unerased accounts with a native cadence
   send claim in `[from,to)`. Paid invoices stay in the group even after they
   leave `reminder.due`. An enrollment, manual download or due date gives no
   send time. Promises and disputes can prevent an attempt.

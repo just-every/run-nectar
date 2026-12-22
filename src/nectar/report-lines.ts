@@ -8,7 +8,7 @@ import type { CustomerSession } from './portal-session'
 import type { EventIn } from './rating'
 
 export interface ReportLine {
-  invoiceId: string; number: string; customerId: string; line: Row
+  invoiceId: string; number: string; customerId: string; currency: string; line: Row
   calculation: { inputs: Row; fingerprint: string; version: string }
   events: EventIn[]; eventIds: string[]; quantity: string; relatedLines: { lineId: string; label: string; href: string }[]
 }
@@ -26,7 +26,7 @@ export async function customerReportLine(env: Bindings, session: CustomerSession
 }
 
 async function savedReportLine(env: Bindings, invoiceId: string, lineId: string): Promise<ReportLine> {
-  const invoice = await one(env, "SELECT id, number, customer_id, subscription_id, calculation_json, calc_version, source_fingerprint FROM nc_invoices WHERE id = ? AND status = 'issued'", invoiceId)
+  const invoice = await one(env, "SELECT id, number, customer_id, currency, subscription_id, calculation_json, calc_version, source_fingerprint FROM nc_invoices WHERE id = ? AND status = 'issued'", invoiceId)
   insist(invoice, 'invoice_not_found', 404)
   const [line, metered] = await Promise.all([
     one(env, 'SELECT * FROM nc_invoice_lines WHERE invoice_id = ? AND id = ?', invoiceId, lineId),
@@ -52,7 +52,7 @@ async function savedReportLine(env: Bindings, invoiceId: string, lineId: string)
     .map(event => ({ eventId: event.eventId, meterId: event.meterId, quantity: event.quantity, occurredAt: event.occurredAt,...(event.properties?{properties:event.properties}:{}) }))
   const quantity = decimalText(events.reduce((sum, event) => sum + micros(event.quantity, 'quantity'), 0n))
   return {
-    invoiceId: invoice.id, number: invoice.number, customerId: invoice.customer_id,
+    invoiceId: invoice.id, number: invoice.number, customerId: invoice.customer_id, currency: invoice.currency,
     line: { ...line, evidence, evidence_json: undefined },
     calculation: { inputs, fingerprint: calculation.fingerprint ?? invoice.source_fingerprint,
       version: calculation.version ?? invoice.calc_version },

@@ -1,4 +1,4 @@
-import { creditCorrectionBody, refundCorrectionBody, correctionImpactRows, draftCorrectionMessages } from './credit-correction'
+import { creditCorrectionBody, refundCorrectionBody, correctionCurrency, correctionImpactRows, draftCorrectionMessages } from './credit-correction'
 import { contractSetupBody } from './contract-setup'
 import { invoiceProposalBody } from './invoice-proposal'
 import { offerBody } from './offer'
@@ -15,7 +15,8 @@ import { business } from '../business'
 import { one, type Row } from '../core'
 import { formatDate, formatPeriod } from '../dates'
 import type { Input } from '../input'
-import { importJobs, importSourceName, previewImport, shadowSubscriptions, type Preview } from '../movein/import'
+import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
+import { cutoverCheck, shadowSubscriptions } from '../movein/cutover'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { moveSourceName } from '../movein/sources'
 import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
@@ -58,15 +59,16 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
   const zone = (await business(env))!.timezone
   const decider = p.status === 'pending' && actor.kind === 'member' && can(actor, 'approve')
   const evidence = p.evidence as any, impact = p.impact as any, payload = p.payload as any
-  const body = payload.subscription_change ? subscriptionChangeBody(p) : payload.subscription_cancel ? subscriptionCancelBody(p) : payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.payment_link ? offerBody(p) : payload.one_off_invoice ? invoiceProposalBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `$${payload.value} one-time credit` : `contract price $${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
+  const currency = correctionCurrency(payload, payload.subscription), unit = currency === 'USD' ? '$' : `${currency} `
+  const body = payload.subscription_change ? subscriptionChangeBody(p) : payload.subscription_cancel ? subscriptionCancelBody(p) : payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.payment_link ? offerBody(p) : payload.one_off_invoice ? invoiceProposalBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `${unit}${payload.value} one-time credit` : `contract price ${unit}${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
       <h3>Quoted clauses</h3><ul class="quotes">${(evidence.clauses ?? []).map((c: any) => h`<li><blockquote>${c.quote}</blockquote>${c.reference ? h`<span class="sub">${c.reference}</span>` : ''}</li>`)}</ul>
       ${evidence.ambiguities?.length ? h`<h3>Flagged ambiguities</h3><ul class="flags">${evidence.ambiguities.map((a: string) => h`<li>${a}</li>`)}</ul>` : ''}
-      <h3>Effect on invoices (computed by Nectar)</h3>${correctionImpactRows(impact)}`
+      <h3>Effect on invoices (computed by Nectar)</h3>${correctionImpactRows(impact, currency)}`
     : p.kind === 'price_change' && payload.simulation ? pricingSimulationBody(impact)
     : p.kind === 'price_change' ? h`<p>${payload.target_price ? 'Move to the selected catalogue price' : `New ${payload.kind} price $${payload.unit_amount}`} ${payload.timing === 'renewal' ? 'at each subscription’s first renewal on or after' : 'from'} ${formatDate(payload.effective_date)} for ${impact.length} subscription(s). Unselected subscriptions retain their existing prices.</p>
       ${impact.map((s: any) => h`<h3><a href="/app/subscriptions/${s.subscription}">${s.customer} — ${s.subscriptionLabel ?? s.subscription}</a> (× ${s.quantity})</h3><p>Effective ${formatDate(s.effective_date ?? payload.effective_date)}</p>${impactRows(s.periods)}`)}`
     : p.kind === 'usage_correction' ? h`<h3>Corrections</h3>${table(['Action', 'Event', 'Quantity$', 'Occurred', 'Reason'], impact.rows.map((r: any) => [r.action === 'void' ? 'Void' : 'Add', r.event, r.quantity, r.occurredAt, r.reason]))}
-      ${impact.invoices.length ? h`<h3>Effect on invoices (computed by Nectar)</h3>${impact.invoices.map((s: any) => h`<h4>${s.customer}</h4>${correctionImpactRows([s])}`)}` : ''}
+      ${impact.invoices.length ? h`<h3>Effect on invoices (computed by Nectar)</h3>${impact.invoices.map((s: any) => h`<h4>${s.customer}</h4>${correctionImpactRows([s], correctionCurrency(payload, s.subscription))}`)}` : ''}
       <h3>Sources</h3><ul>${(evidence.sources ?? []).map((s: string) => h`<li>${s}</li>`)}</ul>${payload.run ? h`<p class="hint">Approving re-prepares the draft bill run; its invoices still need their own approval.</p>` : ''}`
     : h`<p>Overdue: ${cents(impact.balanceCents)} across ${impact.overdue.length} invoice(s).</p>
       <h3>Payment cause review</h3>${(impact.diagnoses ?? []).map(collectionCause)}
@@ -94,17 +96,26 @@ function collectionCause(diagnosis: Row) {
 
 const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Lists each captured file with its object count and has_more: false.' })}
   ${fileField('Customers (GET /v1/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Products (GET /v1/products)', 'products', { required: true, accept: '.json' })}
-  ${fileField('Prices (GET /v1/prices)', 'prices', { required: true, accept: '.json' })}${fileField('Subscriptions (GET /v1/subscriptions?status=all)', 'subscriptions', { required: true, accept: '.json' })}
-  ${fileField('Invoices (GET /v1/invoices), for shadow comparison', 'invoices', { accept: '.json' })}${fileField('Credit notes (GET /v1/credit_notes), optional numbered history', 'credit_notes', { accept: '.json' })}${fileField('Billing meters (GET /v1/billing/meters), for metered prices', 'meters', { accept: '.json' })}${fileField('Payments (GET /v1/charges), read-only history', 'payments', { accept: '.json' })}${fileField('Refunds (GET /v1/refunds), read-only history', 'refunds', { accept: '.json' })}${fileField('Disputes (GET /v1/disputes), read-only history', 'disputes', { accept: '.json' })}${fileField('Subscription events (GET /v1/events), read-only history', 'subscription_events', { accept: '.json' })}`
+  ${fileField('Prices (GET /v1/prices)', 'prices', { required: true, accept: '.json' })}${fileField('Coupons (GET /v1/coupons?expand[]=data.applies_to), when any subscription has a discount', 'coupons', { accept: '.json' })}${fileField('Subscriptions (GET /v1/subscriptions?status=all&expand[]=data.discounts)', 'subscriptions', { required: true, accept: '.json' })}
+  ${fileField('Invoices (GET /v1/invoices), for shadow comparison', 'invoices', { accept: '.json' })}${fileField('Credit notes (GET /v1/credit_notes), optional numbered history', 'credit_notes', { accept: '.json' })}${fileField('Billing meters (GET /v1/billing/meters), for metered prices', 'meters', { accept: '.json' })}${fileField('Payments (GET /v1/charges), read-only history', 'payments', { accept: '.json' })}${fileField('Refunds (GET /v1/refunds), read-only history', 'refunds', { accept: '.json' })}${fileField('Disputes (GET /v1/disputes), read-only history', 'disputes', { accept: '.json' })}${fileField('Subscription events (GET /v1/events), read-only history', 'subscription_events', { accept: '.json' })}${field('Why customers Stripe does not tax are not taxed (optional)', 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, for example: no duty to collect tax where this customer is.' })}`
 
 const chargebeeFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Include source: chargebee, the Chargebee site name, and each file’s count and has_more: false.' })}
   ${fileField('Customers (GET /api/v2/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Item prices (GET /api/v2/item_prices)', 'item_prices', { required: true, accept: '.json' })}
   ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}`
 
+/** What the check found, and the owner's one decision for everything that is ready. */
+const readiness = (check: Awaited<ReturnType<typeof cutoverCheck>>, owner: boolean) => h`<dl class="figures"><div><dt>Ready to start here</dt><dd>${check.summary.ready}</dd></div><div><dt>Held</dt><dd>${check.summary.held}</dd></div><div><dt>Ending in Stripe</dt><dd>${check.summary.endingInStripe}</dd></div></dl>
+  ${Object.keys(check.summary.firstInvoices).length ? table(['First invoices due', 'Subscriptions$', 'Total$'], Object.entries(check.summary.firstInvoices).sort().map(([month, row]) => [month, row.subscriptions, cents(row.totalCents, check.currency)])) : ''}
+  ${check.held.length ? h`<h3>Held</h3>${table(['Customer', 'Why'], check.held.map(row => [row.customer, row.reasons.join(' ')]))}` : ''}
+  ${check.ready.length ? h`<h3>Ready</h3>${table(['Customer', 'Stop in Stripe before', 'First invoice here', 'Total$'], check.ready.map(row => [row.customer, formatDate(row.cutover), row.firstInvoice ? formatDate(row.firstInvoice.due) : '—', row.firstInvoice ? cents(row.firstInvoice.totalCents, check.currency) : '—']))}
+    <p class="hint">Starting them here does not stop Stripe. Set each one to cancel at the end of its period in Stripe before the date shown.</p>
+    ${owner ? form('subscription.adopt', '/app/import', hidden('plan', check.plan), `Start all ${check.summary.ready} here`) : ''}` : ''}`
+
 export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const jobs = await importJobs(env, actor)
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
+  const ready = shadow.length && url.searchParams.has('check') ? await cutoverCheck(env, actor) : null
   const zone = (await business(env))!.timezone
   const chargebee = url.searchParams.get('source') === 'chargebee'
   const jobAction = (job: string, action: string, label: string) =>
@@ -132,8 +143,9 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       return [when(j.appliedAt, zone), j.source === 'chargebee' ? 'Chargebee' : j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.source === 'Chargebee' && j.originalFiles.length ? h`<p>Move ID <code>${j.id}</code></p>` : ''}${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
     }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner can adopt Stripe subscriptions from a new period. Chargebee subscriptions stay in shadow.</p>
-      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.source === 'chargebee' ? '—' : formatDate(s.earliestCutover), tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
-        owner && s.source === 'stripe' ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
+      ${ready ? readiness(ready, owner) : shadow.some(row => row.source === 'stripe') ? h`<p><a class="button" href="/app/import?check=yes#shadow">Check what can start here</a></p>` : ''}
+      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.source === 'chargebee' ? '—' : s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in Stripe on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
+        owner && s.source === 'stripe' && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {
@@ -159,7 +171,7 @@ export async function previewPage(env: Bindings, actor: Actor, input: Input, url
     ${preview.rejected.length ? h`<section class="card"><h2>Not moved</h2>${table(['Record', 'Reason'], preview.rejected.map(r => [r.location, r.reason]))}</section>` : ''}
     ${preview.attention.length ? h`<section class="card"><h2>Check after the move</h2>${table(['Record', 'Note'], preview.attention.map(r => [r.location, r.reason]))}</section>` : ''}
     <section class="card"><h2>Before you apply</h2><ul>${preview.gaps.map(g => h`<li>${g}</li>`)}</ul>
-      <form method="post" action="/app/do/import.apply">${hidden('returnTo', back)}${hidden('source', source)}${hidden('fingerprint', preview.fingerprint)}${Object.entries(preview.carry).map(([name, value]) => hidden(name, value))}<button type="submit">Apply this exact move</button></form>
+      <form method="post" action="/app/do/import.apply">${hidden('returnTo', back)}${hidden('source', source)}${hidden('fingerprint', preview.fingerprint)}${input.has('untaxed_reference') ? hidden('untaxed_reference', input.text('untaxed_reference', { max: 120, optional: true })) : ''}${Object.entries(preview.carry).map(([name, value]) => hidden(name, value))}<button type="submit">Apply this exact move</button></form>
       ${details({ Fingerprint: preview.fingerprint, Counts: preview.counts })}</section>`, { current: '/app/import', url })
 }
 

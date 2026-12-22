@@ -219,7 +219,7 @@ async function cycle(page) {
 
   // Move in from Stripe: preview, apply.
   await page.goto(`${origin}/app/import`)
-  for (const [label, name] of [['Manifest (manifest.json)', 'manifest'], ['Customers (GET /v1/customers)', 'customers'], ['Products (GET /v1/products)', 'products'], ['Prices (GET /v1/prices)', 'prices'], ['Subscriptions (GET /v1/subscriptions?status=all)', 'subscriptions'], ['Invoices (GET /v1/invoices), for shadow comparison', 'invoices'], ['Billing meters (GET /v1/billing/meters), for metered prices', 'meters']]) {
+  for (const [label, name] of [['Manifest (manifest.json)', 'manifest'], ['Customers (GET /v1/customers)', 'customers'], ['Products (GET /v1/products)', 'products'], ['Prices (GET /v1/prices)', 'prices'], ['Subscriptions (GET /v1/subscriptions?status=all&expand[]=data.discounts)', 'subscriptions'], ['Invoices (GET /v1/invoices), for shadow comparison', 'invoices'], ['Billing meters (GET /v1/billing/meters), for metered prices', 'meters']]) {
     await page.getByLabel(label).setInputFiles(new URL(`${name}.json`, fixtures).pathname)
   }
   await page.getByRole('button', { name: 'Preview the move' }).click()

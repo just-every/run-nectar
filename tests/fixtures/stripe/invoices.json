@@ -172,8 +172,8 @@
               "object": "price"
             },
             "period": {
-              "start": 1786777200,
-              "end": 1789455600
+              "start": 1784098800,
+              "end": 1786777200
             },
             "proration": false
           }

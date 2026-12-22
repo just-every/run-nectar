@@ -115,7 +115,7 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal(expected[retention].netRetention.value, null)
   assert.deepEqual(expected[delivery], { available: true, status: 'no_record', followUp: 'none' })
   assert.equal(expected[plan].balanceCents, 3000)
-  assert.deepEqual(expected[due].invoices, [{ customer, invoice, dueDate: '2026-10-31', daysOverdue: 21,
+  assert.deepEqual(expected[due].invoices, [{ customer, invoice, dueDate: '2026-10-31', currency: 'USD', daysOverdue: 21,
     balanceCents: 3000, stage: 15, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }])
   assert.equal(expected[preview].invoices[0].totalCents, 3000)
   assert.deepEqual(expected[refunds].requests, [])

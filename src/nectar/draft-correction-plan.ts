@@ -78,11 +78,13 @@ export async function amendmentPlan(env: Bindings, business: Business, payload: 
   if (priceId) insist(await one(env, 'SELECT 1 FROM nc_items WHERE subscription_id = ? AND price_id = ?', sub.id, priceId), 'override_price_not_on_subscription')
   insist(!await startsInIssuedPeriod(env, sub.id, payload.effective_from), 'period_already_invoiced', 409)
   const amendment: AmendmentIn = { id: 'proposed', kind: kind as AmendmentIn['kind'], value, priceId, from: payload.effective_from, to: payload.effective_to || null, note: String(payload.note ?? '').slice(0, 200) }
-  const impact = [], closed = await closedPeriods(env)
+  const impact: Row[] = [], closed = await closedPeriods(env)
   for (const inputs of await amendmentCorrectionInputs(env,business,sub,amendment.from)) {
     const period=inputs.period
     const [before, after] = await Promise.all([total(inputs), total({ ...inputs, amendments: [...inputs.amendments, amendment] })])
-    impact.push({ period, ...(inputs.billing?{billingWindow:inputs.billing}:{}), before, after, normalizedMrr: await normalizedCorrection(env, business, inputs, { ...inputs, amendments: [...inputs.amendments, amendment] }), revenueDeltas: revenuePeriodDeltas(before.revenue, after.revenue, closed) })
+    // The run rate starts with the change, also in months the previous biller still billed.
+    const source: RatingInput = inputs.billing && !impact.length && sub.cutover_start && amendment.from < sub.cutover_start ? { ...inputs, period: { ...period, start: amendment.from } } : inputs
+    impact.push({ period, ...(inputs.billing?{billingWindow:inputs.billing}:{}), before, after, normalizedMrr: await normalizedCorrection(env, business, source, { ...inputs, amendments: [...inputs.amendments, amendment] }), revenueDeltas: revenuePeriodDeltas(before.revenue, after.revenue, closed) })
   }
   return { normalized: { ...payload, subscription: sub.id, kind, value, price: priceId, effective_to: payload.effective_to || null }, impact, basis: { subscription: [sub.id, sub.revision], revenuePolicy: REVENUE_POLICY_VERSION } }
 }

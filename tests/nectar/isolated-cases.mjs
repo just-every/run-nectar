@@ -56,4 +56,9 @@ export const isolatedJourneys = [
   { file: 'reminder-due-budget', name: 'reminderPairsFlow', load: () => import('./reminder-due-budget.mjs') },
   { file: 'reminder-due-budget', name: 'reminderSinglesFlow', load: () => import('./reminder-due-budget.mjs') },
   { file: 'reminder-due-budget', name: 'reminderFiveFlow', load: () => import('./reminder-due-budget.mjs') },
+  { file: 'move-company', name: 'moveCompanyFlow', load: () => import('./move-company.mjs') },
+  { file: 'move-euro-company', name: 'moveEuroCompanyFlow', load: () => import('./move-euro-company.mjs') },
+  { file: 'correction-mail', name: 'correctionMailFlow', load: () => import('./correction-mail.mjs') },
+  { file: 'move-edges', name: 'moveEdgesFlow', load: () => import('./move-edges.mjs') },
+  { file: 'refund-credits-euro', name: 'euroRefundCreditFlow', load: () => import('./refund-credits-euro.mjs') },
 ]

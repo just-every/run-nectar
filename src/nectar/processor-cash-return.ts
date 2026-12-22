@@ -2,6 +2,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireRead, type Actor } from './actor'
 import { clockInstant } from './clock'
 import { all, canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { aboveTwoPersonLimit } from './credit-policy'
 import { cents } from './decimal'
 import type { Input } from './input'
 import { providerReference, stripeForAccount, type StripeClient } from './payments/stripe'
@@ -15,7 +16,7 @@ function sourceInput(input:Input) {
  return [input.text('customer',{max:100}),providerReference(input.text('account_ref',{max:255})),currency,cents(input.text('amount',{max:20}))] as const
 }
 const publicQuote=(source:Awaited<ReturnType<typeof cashReturnSource>>)=>({basis:source.basis,customer:source.quote.customer,accountRef:source.quote.accountRef,customerRef:source.quote.customerRef,currency:source.quote.currency,
- amountCents:source.quote.amountCents,availableCents:source.quote.availableCents,needsSecondApprover:source.quote.thresholdCents!==null&&source.quote.amountCents>source.quote.thresholdCents,providerOutcome:'not-attempted'})
+ amountCents:source.quote.amountCents,availableCents:source.quote.availableCents,needsSecondApprover:aboveTwoPersonLimit({two_person_above_cents:source.quote.thresholdCents},source.quote.amountCents,source.quote.currency.toUpperCase()),providerOutcome:'not-attempted'})
 
 export async function previewProcessorCashReturn(env:Bindings,actor:Actor,input:Input) {
  await cashReturnAuthority(env,actor,true);input.only(fields)

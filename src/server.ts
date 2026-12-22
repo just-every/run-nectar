@@ -1,6 +1,7 @@
 import { runInvoiceDelivery } from './nectar/invoice-delivery'
 import { invoiceDeliveryLink, invoiceMailEvent } from './nectar/invoice-delivery-http'
 import { agentResponse } from './nectar/agent-door/index.ts'
+import { expireReplayCalls } from './modules/agent-door/index.ts'
 import { runScheduledJobs } from './nectar/job-runs'
 import { processorWebhook } from './nectar/processor-http'
 import { escalateProcessorCash } from './nectar/processor-cash-queue'
@@ -83,6 +84,7 @@ export default withDemo(withFirstRun({
       { name: 'tax-nexus-alerts', run: () => deliverNexusAlerts(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ...(controller.cron === '* * * * *' ? [] : [
+        { name: 'agent-call-cleanup', run: () => expireReplayCalls({ options: { db: runtimeBindings(env).DB }, now: Date.now }) },
         { name: 'financial-retention', run: () => removeExpiredFinancialRecords(runtimeBindings(env)) },
         { name: 'processor-cash-escalation', run: () => escalateProcessorCash(runtimeBindings(env),controller.scheduledTime) },
         { name: 'prepaid-settlement', run: () => runPrepaidSettlement(runtimeBindings(env)) },

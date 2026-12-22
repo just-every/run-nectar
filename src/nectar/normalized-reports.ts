@@ -3,6 +3,7 @@ import { canRead, requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { all, insist, one, parseJson, type Row } from './core'
 import { clockInstant } from './clock'
+import { nativeReportingCurrency } from './currency'
 import { addDays, addMonths, isMonth, localDate, today } from './dates'
 import { ratingInputs } from './inputs'
 import { metadataPredicate } from './metadata-query'
@@ -47,7 +48,7 @@ async function sources(env: Bindings, through: string, selected: ReturnType<type
   const native = new Map(await Promise.all(subs.filter(s => s.origin !== 'import' || s.cutover_start).map(async sub =>
     [sub.id, await ratingInputs(env, business, sub.id, { start: addMonths(through, -1), end: through })] as const)))
   const priceAliases = new Map((await all(env, 'SELECT id,provider_ref FROM nc_prices WHERE provider_ref IS NOT NULL')).map(row => [row.id, row.provider_ref]))
-  return { business, subs, history, native, priceAliases, selected }
+  return { business, subs, history, native, priceAliases, selected, currency: await nativeReportingCurrency(env) ?? 'USD' as const }
 }
 
 async function contributions(data: Awaited<ReturnType<typeof sources>>, month: string): Promise<Contribution[]> {
@@ -61,7 +62,7 @@ async function contributions(data: Awaited<ReturnType<typeof sources>>, month: s
     const planPrices = captured?.planPriceIds ?? input.items.filter(item => item.from <= asOf && (!item.to || asOf < item.to)).map(item => item.priceId)
     if (data.selected.plan && !planPrices.some(price => [price, data.priceAliases.get(price)].includes(data.selected.plan!)
       || data.priceAliases.get(data.selected.plan!) === price)) continue
-    const snapshot = await normalizedSnapshot(input, asOf)
+    const snapshot = await normalizedSnapshot(input, asOf, data.currency)
     insist(snapshot.supported, 'normalized_instrument_unsupported', 409, { subscription: sub.id, exclusions: snapshot.exclusions })
     const source: Source = captured?.source ?? { provider: 'nectar', reference: sub.id, href: `/app/subscriptions/${sub.id}` }
     // Zero-rate trials and cancellations remain drillable, with their operands.
@@ -125,7 +126,7 @@ export async function normalizedReport(env: Bindings, actor: Actor, metric: Norm
   const entities = canRead(actor,'customers') ? await all(env, 'SELECT id,legal_name FROM nc_billing_entities ORDER BY legal_name,id') : []
   const filterOptions = { plans: plans.map(row => ({ value: row.id, label: `${row.name}${row.nickname ? ' — '+row.nickname : ''} (v${row.version})` })),
     segments: segments.map(row => ({ value: row.label, label: row.label })), entities: entities.map(row => ({ value: row.id, label: row.legal_name })) }
-  return { filterOptions, metric, title: title(metric), definition: NORMALIZED_DEFINITION, period: month, totalCents, entries, series, saas: saasMetrics(history), filters: { customer: selected.customer, plan: selected.plan, segment: selected.segment, entity: selected.entity } }
+  return { filterOptions, metric, title: title(metric), definition: NORMALIZED_DEFINITION, period: month, totalCents, entries, ...(data.currency === 'USD' ? {} : { reportingCurrency: data.currency }), series, saas: saasMetrics(history), filters: { customer: selected.customer, plan: selected.plan, segment: selected.segment, entity: selected.entity } }
 }
 
 export async function normalizedReportSource(env: Bindings, actor: Actor, metric: NormalizedMetric, id: string, url: URL): Promise<ReportInvoice> {

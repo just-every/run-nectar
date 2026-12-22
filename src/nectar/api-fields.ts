@@ -197,6 +197,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "enabled": "flag",
     "require_human": "flag",
     "rule_body": "list",
+    "rule_currency": "list",
     "rule_minimum": "list",
     "rule_segment": "list",
     "rule_subject": "list",
@@ -556,7 +557,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "chargebee_customers": "file",
     "fingerprint": "text",
     "recurly_accounts": "file",
-    "source": "text"
+    "source": "text",
+    "untaxed_reference": "text"
   },
   "import.job": {
     "action": "text",
@@ -567,7 +569,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "chargebee_customers": "file",
     "fingerprint": "has",
     "recurly_accounts": "file",
-    "source": "text"
+    "source": "text",
+    "untaxed_reference": "text"
   },
   "imported.collection.execute": {
     "basis_hash": "text",
@@ -1354,6 +1357,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "shadow.app.reconcile": {
     "change": "text"
   },
+  "shadow.handover": {
+    "subscriptions": "file"
+  },
   "sso.configure": {
     "certificate": "text",
     "entry_point": "text",
@@ -1374,6 +1380,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "subscription.adopt": {
     "acknowledge_unreconciled": "flag",
     "cutover_start": "text",
+    "plan": "text",
     "subscription": "text"
   },
   "subscription.cancel": {

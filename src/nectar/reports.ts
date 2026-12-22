@@ -1,5 +1,5 @@
 import { isNormalizedMetric, normalizedReport, normalizedReportSource } from './normalized-reports'
-import { requireUsdReporting } from './currency'
+import { reportCurrency, type BillingCurrency } from './currency'
 import { processorReportSources, processorReportSource, type ProcessorReportEvidence } from './processor-reports'
 import { translateReportAmount, translateReportComponents, reportingTotal, type ReportCurrencyEvidence } from './currency-report-translation'
 import { intervalRecurringEntries } from './interval-reports'
@@ -33,7 +33,8 @@ export interface Report {
   filterOptions?: { plans: { value: string; label: string }[]; segments: { value: string; label: string }[]; entities: { value: string; label: string }[] }
   saas?: import('./saas-metrics').SaasMetrics
   filters?: { customer: string | null; plan: string | null; segment: string | null; entity: string | null }
-  reportingCurrency?: 'USD'
+  /** The currency of every amount here. Absent where a USD company's records needed no conversion. */
+  reportingCurrency?: BillingCurrency
   metric: ReportMetric; title: string; definition: string; period: string; totalCents: number; entries: ReportEntry[]; series?:HistoricalMrrMonth[]
 }
 export interface ReportComponent extends ReportCurrencyEvidence { kind: string; label: string; amountCents: number; lineId?: string; href?: string }
@@ -46,6 +47,7 @@ export interface ReportInvoice extends ReportEntry {
   historical?: {provider:string;reference:string;href:string;original:Row}
   unbilled?: UnbilledReportEvidence
   credit?: {id:string;number:string;invoiceId:string;amountCents:number;reason:string;issuedAt:number;issuedOn:string;issuedBy:string}
+  reportingCurrency?: BillingCurrency
   metric: ReportMetric; title: string; definition: string; period: string; totalCents: number; components: ReportComponent[]
   payment?: ReportPayment
   invoice: {
@@ -101,7 +103,7 @@ export async function report(env: Bindings, actor: Actor, metric: string, url: U
   requireRead(actor, 'reports')
   if (isNormalizedMetric(metric)) return await normalizedReport(env, actor, metric, url)
   if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReport(env,actor,metric,url)
-  if (metric === 'ar' || metric === 'mrr') await requireUsdReporting(env,url.searchParams.get('customer'))
+  const currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
   const selected = filters(metric, url)
   const business = await requireBusiness(env)
   const day = today(business.timezone, clockInstant(env))
@@ -142,30 +144,34 @@ export async function report(env: Bindings, actor: Actor, metric: string, url: U
   const entries: ReportEntry[] = await Promise.all(rows.map(async row => ({
     invoiceId: row.id, number: row.number, customerId: row.customer_id, customerName: row.customer_name,
     ...(selected.metric === 'billings' || selected.metric === 'collections'
-      ? await translateReportAmount(env, row.currency, row.amount_cents, selected.metric === 'billings' ? row.issue_date : row.received_on)
+      ? await translateReportAmount(env, row.currency, row.amount_cents, selected.metric === 'billings' ? row.issue_date : row.received_on, currency)
       : { amountCents: row.amount_cents }), href: `/app/reports/${selected.metric}/${encodeURIComponent(row.id)}?${query}`,
     ...(selected.metric === 'collections' ? { sourceKind: 'payment' as const, paymentId: row.id } : {}),
   })))
   if (selected.metric === 'collections' || selected.metric === 'settlements') {
-    const processor = await processorReportSources(env, selected.metric, month, selected.customer, day, business.timezone)
+    const processor = await processorReportSources(env, selected.metric, month, selected.customer, day, business.timezone, currency)
     for (const entry of entries) {
       const evidence = processor.receipts.get(entry.invoiceId)
       if (!evidence) continue
-      insist((entry.nativeAmountCents ?? entry.amountCents) === evidence.grossCents && (entry.nativeCurrency ?? 'USD').toLowerCase() === evidence.currency, 'processor_receipt_source_changed', 409)
+      insist((entry.nativeAmountCents ?? entry.amountCents) === evidence.grossCents && (entry.nativeCurrency ?? currency).toLowerCase() === evidence.currency, 'processor_receipt_source_changed', 409)
       entry.processor = evidence
     }
     entries.push(...processor.entries)
   }
   if (selected.metric !== 'settlements') {
-    const historical=await historicalContributions(env,selected.metric,month,selected.customer,day,selected.bucket)
+    const historical=await historicalContributions(env,selected.metric,month,selected.customer,day,currency,selected.bucket)
     entries.push(...historical.map(source=>source.entry))
   }
   return { metric: selected.metric, ...DEFINITIONS[selected.metric as keyof typeof DEFINITIONS], period: selected.metric === 'ar' ? day : month,
-    totalCents: reportingTotal(entries), entries, ...(entries.some(entry => entry.reporting) ? { reportingCurrency: 'USD' as const } : {}), ...(selected.metric==='mrr'?{series:await historicalMrrSeries(env,month,selected.customer)}:{}) }
+    totalCents: reportingTotal(entries), entries, ...(currency !== 'USD' || entries.some(entry => entry.reporting) ? { reportingCurrency: currency } : {}), ...(selected.metric==='mrr'?{series:await historicalMrrSeries(env,month,selected.customer)}:{}) }
 }
 
 /** Original line and settlement components tie exactly to the selected invoice contribution. */
 export async function reportInvoice(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL): Promise<ReportInvoice> {
+  const source = await reportSource(env, actor, metric, invoiceId, url), currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
+  return currency === 'USD' ? source : { ...source, reportingCurrency: currency }
+}
+async function reportSource(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL): Promise<ReportInvoice> {
   requireRead(actor, 'reports')
   if (isNormalizedMetric(metric)) return await normalizedReportSource(env, actor, metric, invoiceId, url)
   if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReportSource(env,actor,metric,invoiceId,url)
@@ -194,7 +200,7 @@ export async function reportInvoice(env: Bindings, actor: Actor, metric: string,
       totalCents: reportingTotal(components), components, invoice: null,
       payment: { id: payment.id, reference: payment.reference, number: payment.reference, receivedOn: payment.received_on,
         method: payment.method, evidence: payment.evidence, customerId: payment.customer_id, customerName: entry.customerName,
-        amountCents: payment.amount_cents, ...(entry.reporting ? { currency: payment.currency } : {}), recordedAt: payment.recorded_at, recordedBy: payment.recorded_by } }
+        amountCents: payment.amount_cents, ...(payment.currency !== 'USD' ? { currency: payment.currency } : {}), recordedAt: payment.recorded_at, recordedBy: payment.recorded_by } }
   }
   const invoice = await invoiceRecord(env, actor, invoiceId)
   const intervalLines=metric==='mrr'&&invoice.billing_key!=='legacy-monthly-arrears'?await intervalRecurringEntries(env,view.period.slice(0,7),invoice.customer_id,invoiceId):null

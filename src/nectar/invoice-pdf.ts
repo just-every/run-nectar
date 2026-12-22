@@ -18,7 +18,7 @@ export function invoicePdf(data: Row): Uint8Array {
     ...(row.transferInstructions?[L.t('transfer.heading'),L.t('transfer.testMode'),...transferInstructionFacts(row.transferInstructions,L).map(([label,value])=>`${label}: ${value}`)]:[]),
     L.t('portal.lines'),...data.lines.flatMap((line:Row)=>[`${line.description}: ${money(line.amount_cents)}`,...customerLineFacts(line,L,row.currency)]),
     `${L.t('portal.subtotal')}: ${money(row.subtotal_cents)}`,`${L.t('portal.tax')}: ${money(row.tax_cents)}`,`${L.t('portal.total')}: ${money(row.total_cents)}`,...customerTaxLines(data.tax,L.t),
-    ...data.credits.map((credit:Row)=>`${credit.number}: ${money(credit.amount_cents)}`),
+    ...data.credits.map((credit:Row)=>`${credit.number}: ${money(credit.amount_cents)}${credit.subtotal_cents===null||credit.tax_cents===null?'':` · ${L.t('portal.subtotal')}: ${money(credit.subtotal_cents)} · ${L.t('portal.tax')}: ${money(credit.tax_cents)}`}`),
     ...data.payments.map((payment:Row)=>`${L.t('portal.payment')} ${L.day(payment.received_on)}: ${money(payment.amount_cents)}`),
     `${L.t('portal.credited')}: ${money(row.credited_cents)}`,`${L.t('portal.paid')}: ${money(row.paid_cents)}`,`${L.t('portal.owed')}: ${money(row.balance_cents)}`,brand.footer]
   return customerPdf(rows, brand)

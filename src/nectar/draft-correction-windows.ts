@@ -33,7 +33,9 @@ export async function amendmentCorrectionInputs(env:Bindings,business:Business,s
   })
   if(!ends.length)return []
   const to=addDays(ends.sort().at(-1)!,1)
-  const windows=(await unissuedBillingWindows(env,sub.id,dueBillingWindows(calendar.basis,date,to))).slice(0,2)
+  const windows=(await unissuedBillingWindows(env,sub.id,dueBillingWindows(calendar.basis,date,to)))
+    // Before a cutover the previous biller owns the period a change starts in, so one Nectar bill follows it.
+    .slice(0,sub.cutover_start&&date<sub.cutover_start?1:2)
   return Promise.all(windows.map(window=>ratingInputs(env,business,sub.id,window.period,undefined,window)))
 }
 export async function usageCorrectionInputs(env:Bindings,business:Business,sub:Row,events:CorrectionEvent[],run:Row|null):Promise<RatingInput[]> {

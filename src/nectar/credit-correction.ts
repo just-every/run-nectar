@@ -7,12 +7,12 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
 import { requireBusiness, type Business } from './business'
 import { all, canonical, commit, fingerprint, guard, insist, now, one, parseJson, stmt, type Row } from './core'
-import { creditPolicy, creditRequestStatements } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy, creditRequestStatements } from './credit-policy'
 import { cents, plainMoney } from './decimal'
 import { Input } from './input'
 import { invoiceTotals } from './invoice-tax'
 import type { Line } from './rating'
-import { BALANCE_SQL, creditNoteStatements, issuedInvoice } from './receivables'
+import { BALANCE_SQL, creditNoteStatements, creditTax, issuedInvoice } from './receivables'
 import { clockInstant } from './clock'
 import { addMonths, localDate, zonedStart } from './dates'
 import { customerText } from './locale'
@@ -73,7 +73,7 @@ async function invoiceCreditPlan(env: Bindings, business: Business, payload: Row
     one(env, 'SELECT id,billing_email,language FROM nc_customers WHERE id=?', invoice.customer_id),
     all(env, 'SELECT * FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq,id', invoice.id),
     creditPolicy(env),
-    all(env, 'SELECT id,invoice_id,amount_cents,subtotal_cents,issued_at FROM nc_credit_notes WHERE invoice_id=? ORDER BY issued_at,id', invoice.id),
+    all(env, 'SELECT id,invoice_id,amount_cents,subtotal_cents,tax_cents,issued_at FROM nc_credit_notes WHERE invoice_id=? ORDER BY issued_at,id', invoice.id),
   ])
   insist(customer && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.billing_email), 'customer_billing_email_required', 409)
   const recipient = customer.billing_email
@@ -100,18 +100,24 @@ async function invoiceCreditPlan(env: Bindings, business: Business, payload: Row
   const issueMonth = localDate(clockInstant(env), business.timezone).slice(0, 7)
   insist(payload.revenueIssueMonth === undefined || payload.revenueIssueMonth === issueMonth, 'proposal_stale', 409)
   const prepaidBillings = computed.subtotalCents - creditHistory.reduce((sum, credit) => sum + (credit.subtotal_cents ?? credit.amount_cents), 0)
+  const taxCents = creditTax(invoice, { amount: creditHistory.reduce((sum, credit) => sum + credit.amount_cents, 0), tax: creditHistory.reduce((sum, credit) => sum + (credit.tax_cents ?? 0), 0) }, amount)
+  const beforeTax = amount - taxCents
   const beforeRevenue = await revenuePreview([...originalSchedules, ...historicalAdjustments])
-  const adjustment = creditRevenueSchedule(invoice.id, 'proposed', amount, issueMonth, prepaid)
+  const adjustment = creditRevenueSchedule(invoice.id, 'proposed', beforeTax, issueMonth, prepaid)
   const afterRevenue = await revenuePreview([...originalSchedules, ...historicalAdjustments, adjustment])
   const revenueDeltas = revenuePeriodDeltas(beforeRevenue, afterRevenue)
-  insist(revenueDeltas.reduce((sum, entry) => sum + BigInt(entry.deltaCents), 0n) === (prepaid ? 0n : -BigInt(amount))
+  insist(revenueDeltas.reduce((sum, entry) => sum + BigInt(entry.deltaCents), 0n) === (prepaid ? 0n : -BigInt(beforeTax))
     && revenueDeltas.every(entry => entry.period === issueMonth || entry.deltaCents === 0), 'invoice_credit_revenue_mismatch', 409)
   const contractInput = invoice.subscription_id ? await ratingInputs(env, business, invoice.subscription_id, { start: invoice.period_start, end: invoice.period_end }) : null
   const normalizedMrr = contractInput ? await normalizedCorrection(env, business, contractInput, contractInput) : { policyVersion: NORMALIZED_POLICY, periods: [] }
-  const L = customerText(customer.language)
+  const L = customerText(customer.language, invoice.currency)
   const creditText = prepaid ? 'correction.revenue.prepaidCredit' : 'correction.revenue.credit'
+  // What the customer reads after the author's words. Revenue and run-rate effects stay with the approver and the record.
+  const creditFacts = [L.t('correction.credit.invoice', { invoice: invoice.number, amount: L.money(amount) }),
+    ...(taxCents ? [L.t('correction.credit.tax', { total: L.money(amount), subtotal: L.money(beforeTax), tax: L.money(taxCents) })] : []),
+    L.t('correction.credit.reason', { reason }), L.t('correction.credit.owed', { invoice: invoice.number, balance: L.money(invoice.balance_cents - amount) })].join('\n')
   const revenueExplanation = [L.t('correction.revenue.heading'), L.t('correction.revenue.policy', { policy: REVENUE_POLICY_VERSION }),
-    L.t(creditText, { amount: L.money(amount), from: L.day(`${issueMonth}-01`) }),
+    L.t(creditText, { amount: L.money(beforeTax), from: L.day(`${issueMonth}-01`) }),
     ...revenueDeltas.map(entry => L.t('correction.revenue.period', { from: L.day(`${entry.period}-01`), before: L.money(entry.beforeCents), after: L.money(entry.afterCents), change: L.money(entry.deltaCents) }))].join('\n')
   const invoiceSource = `/app/invoices/${encodeURIComponent(invoice.id)}`
   const revenueCitations: Row[] = originalSchedules.flatMap((schedule, index) => schedule.entries.map((entry, entryIndex) => ({
@@ -128,12 +134,11 @@ async function invoiceCreditPlan(env: Bindings, business: Business, payload: Row
   revenueCitations.push({ source: invoiceSource, quote: L.t('correction.revenue.policy', { policy: REVENUE_POLICY_VERSION }),
     policyVersion: REVENUE_POLICY_VERSION, fingerprint: beforeRevenue.fingerprint, recordPath: '/revenue/policyVersion' })
   historicalAdjustments.forEach((schedule, index) => revenueCitations.push({ source: invoiceSource, credit_id: creditHistory[index].id,
-    quote: L.t(creditText, { amount: L.money(creditHistory[index].amount_cents), from: L.day(`${schedule.entries[0].period}-01`) }),
+    quote: L.t(creditText, { amount: L.money(creditHistory[index].subtotal_cents ?? creditHistory[index].amount_cents), from: L.day(`${schedule.entries[0].period}-01`) }),
     policyVersion: REVENUE_POLICY_VERSION, fingerprint: beforeRevenue.fingerprint, recordPath: `/revenue/before/schedules/${originalSchedules.length + index}` }))
-  revenueCitations.push({ source: invoiceSource, quote: L.t(creditText, { amount: L.money(amount), from: L.day(`${issueMonth}-01`) }),
-    policyVersion: REVENUE_POLICY_VERSION, fingerprint: afterRevenue.fingerprint, recordPath: '/revenue/adjustment', amountCents: prepaid ? 0 : -amount, period: issueMonth })
+  revenueCitations.push({ source: invoiceSource, quote: L.t(creditText, { amount: L.money(beforeTax), from: L.day(`${issueMonth}-01`) }),
+    policyVersion: REVENUE_POLICY_VERSION, fingerprint: afterRevenue.fingerprint, recordPath: '/revenue/adjustment', amountCents: prepaid ? 0 : -beforeTax, period: issueMonth })
   const mrrExplanation = normalizedCorrectionText(normalizedMrr, L)
-  const mailBody = `${body}\n\n${revenueExplanation}\n\n${mrrExplanation}`, mailExplanation = `${explanation}\n\n${revenueExplanation}\n\n${mrrExplanation}`
   const mrrCitations = normalizedMrr.periods.flatMap((effect, index) => (['before', 'after'] as const).map(side => ({
     source: `/app/subscriptions/${invoice.subscription_id}`, quote: mrrExplanation, policyVersion: NORMALIZED_POLICY,
     fingerprint: effect[side].fingerprint, recordPath: `/normalizedMrr/periods/${index}/${side}` })))
@@ -143,33 +148,44 @@ async function invoiceCreditPlan(env: Bindings, business: Business, payload: Row
   const impact = {
     invoice: { id: invoice.id, number: invoice.number, customer: invoice.customer_id, currency: invoice.currency,
       subtotalCents: computed.subtotalCents, taxCents: computed.taxCents, totalCents: computed.totalCents, balanceCents: invoice.balance_cents },
-    credit: { amountCents: amount, balanceBeforeCents: invoice.balance_cents, balanceAfterCents: invoice.balance_cents - amount,
-      needsSecondApprover: policy.two_person_above_cents !== null && amount > policy.two_person_above_cents },
+    credit: { amountCents: amount, subtotalCents: beforeTax, taxCents, balanceBeforeCents: invoice.balance_cents, balanceAfterCents: invoice.balance_cents - amount,
+      needsSecondApprover: aboveTwoPersonLimit(policy, amount, invoice.currency),
+      ...(invoice.currency !== 'USD' && policy.two_person_above_cents !== null ? { limit: `The owner set the credit limit in US dollars. It is not compared with ${invoice.currency}, so a second person decides this credit.` } : {}) },
     issuedInvoice: 'The issued invoice, its lines, subtotal, original tax and total remain unchanged. The credit note reduces only the amount owed.',
-    tax: 'Original invoice tax remains unchanged. This credit does not compute or record a tax reversal.',
+    tax: taxCents ? 'The credit note gives back tax in the ratio of the original invoice and lowers invoiced tax in the month it is issued. The issued invoice keeps its own tax.'
+      : 'This credit note gives back no tax. The issued invoice keeps its own tax.',
     futureInvoices: 'This credit note does not rewrite future invoices or change subscription pricing or contract terms.',
     revenue: { policyVersion: REVENUE_POLICY_VERSION, issueMonth, before: beforeRevenue, after: afterRevenue, periods: revenueDeltas,
       ...(prepaid ? { billings: { beforeCents: prepaidBillings, afterCents: prepaidBillings - amount, deltaCents: -amount },
         liability: { beforeCents: prepaidBillings, afterCents: prepaidBillings - amount, deltaCents: -amount } } : {}),
-      adjustment: { kind: prepaid ? 'prepaid-liability-reversal' : 'contra-revenue', amountCents: prepaid ? 0 : -amount, ...(prepaid ? { billingsDeltaCents: -amount, liabilityDeltaCents: -amount } : {}), period: issueMonth, invoiceId: invoice.id }, citations: revenueCitations },
+      adjustment: { kind: prepaid ? 'prepaid-liability-reversal' : 'contra-revenue', amountCents: prepaid ? 0 : -beforeTax, ...(prepaid ? { billingsDeltaCents: -amount, liabilityDeltaCents: -amount } : {}), period: issueMonth, invoiceId: invoice.id }, citations: revenueCitations },
     normalizedMrr,
     portal: 'No customer portal visibility or delivery is asserted by this proposal.',
-    mail: { recipient, subject, body: mailBody, explanation: mailExplanation, citations: mailCitations, outcome: 'Queued only after human approval; provider acceptance does not confirm mailbox delivery.',
+    mail: { recipient, subject, body: `${body}\n\n${creditFacts}`, explanation, citations: mailCitations, outcome: 'Queued only after human approval; provider acceptance does not confirm mailbox delivery.',
       // PORT-006: the author writes in the customer's language; Nectar never translates this text.
       language: customer.language, translation: 'Sent exactly as written; Nectar does not translate it.' },
   }
-  const basis = { invoiceCredit: await fingerprint({
+  const basisOf = (stated: Row) => fingerprint({
     invoice: { id: invoice.id, status: invoice.status, customer: invoice.customer_id, calculation: invoice.calculation_json,
       fingerprint: invoice.source_fingerprint, version: invoice.calc_version, subtotal: invoice.subtotal_cents,
       tax: invoice.tax_cents, total: invoice.total_cents, balance: invoice.balance_cents, currency: invoice.currency },
-    lines, policy, recipient, normalized, revenue: impact.revenue, normalizedMrr, creditHistory,
-  }) }
-  return { normalized, impact, basis, source: { invoice, lines, policy, creditHistory, generation: generation.value, issueMonth, timezone: business.timezone } }
+    lines, policy, recipient, ...stated,
+  })
+  const basis = { invoiceCredit: await basisOf({ normalized, revenue: impact.revenue, normalizedMrr, creditHistory }) }
+  /** True for a proposal saved by v0.1.36 when nothing it rests on has changed, only how Nectar words and splits the credit. */
+  const sameFacts = async (row: Row) => {
+    const saved = parseJson<Row>(row.impact_json, {})
+    return !!saved.revenue && canonical(saved.revenue.before) === canonical(impact.revenue.before)
+      && (invoice.currency !== 'USD' || canonical(saved.normalizedMrr) === canonical(normalizedMrr))
+      && await basisOf({ normalized: parseJson<Row>(row.payload_json, {}), revenue: saved.revenue, normalizedMrr: saved.normalizedMrr,
+        creditHistory: creditHistory.map(({ tax_cents: _tax, ...credit }) => credit) }) === parseJson<Row>(row.basis_json, {}).invoiceCredit
+  }
+  return { normalized, impact, basis, sameFacts, source: { invoice, lines, policy, creditHistory, generation: generation.value, issueMonth, timezone: business.timezone } }
 }
 
 export async function planInvoiceCredit(env: Bindings, business: Business, payload: Row, _saved = false) {
-  const { normalized, impact, basis } = await invoiceCreditPlan(env, business, payload)
-  return { normalized, impact, basis }
+  const { source: _source, ...plan } = await invoiceCreditPlan(env, business, payload)
+  return plan
 }
 
 /** Snapshot guards run in the credit/preparation batch, after the read-only plan. */
@@ -204,7 +220,7 @@ async function checkedPlan(env: Bindings, row: Row, payload: Row) {
   insist(row.kind === 'amendment' && row.status === 'pending', 'proposal_not_pending', 409)
   insist(canonical(payload) === canonical(parseJson(row.payload_json, null)), 'proposal_stale', 409)
   const plan = await invoiceCreditPlan(env, await requireBusiness(env), payload)
-  insist(canonical(plan.basis) === canonical(parseJson(row.basis_json, null)), 'proposal_stale', 409)
+  insist(canonical(plan.basis) === canonical(parseJson(row.basis_json, null)) || await plan.sameFacts(row), 'proposal_stale', 409)
   return plan
 }
 

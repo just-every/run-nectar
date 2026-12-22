@@ -14,6 +14,8 @@ export interface HistoryCapture {
   prices: Row[]
   customerTarget: (sourceId: string) => string | null
   zone: string
+  /** The company's own currency, as Stripe writes it ("eur"). */
+  currency: string
 }
 export interface IncumbentHistoryValue {
   provider: string
@@ -42,7 +44,10 @@ const cents = (value: unknown, name: string, signed = false): number => {
   check(Number.isSafeInteger(value) && (signed || (value as number) >= 0), `${name} must be integer cents${signed ? '' : ', at least zero'}`)
   return value as number
 }
-const currency = (value: unknown): string => { check(value === 'usd', 'Historical financial records require USD; currency conversion is not available'); return value }
+const currency = (value: unknown, own: string): string => { check(value === own, `Historical financial records require the company’s own currency, ${own.toUpperCase()}; currency conversion is not available`); return own }
+/** Where a price already includes its tax, Stripe's lines carry the tax and Nectar would add it again on top. */
+export const includesTax = (taxes: unknown) => Array.isArray(taxes) && taxes.some((tax: Row) => tax?.amount && (tax.inclusive === true || tax.tax_behavior === 'inclusive'))
+const TAX_INCLUDED = 'its amounts already include tax, which this move cannot separate; it stays in Stripe'
 export function stripeDate(value: unknown, zone: string): string {
   check(typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 253402300799, 'created/date must be a valid Unix timestamp in seconds')
   const date = localDate(value * 1000, zone)
@@ -78,7 +83,7 @@ function references(customerRef: string, invoiceRef: string, subscriptionRef: st
 function chargeDetails(charge: Row, context: HistoryCapture) {
   check(charge && charge.object === 'charge' && typeof charge.id === 'string' && charge.id.length > 0, 'payment needs a captured Stripe charge')
   check(['succeeded','pending','failed'].includes(charge.status), 'unsupported charge status')
-  const amount = cents(charge.amount, 'payment amount'), code = currency(charge.currency)
+  const amount = cents(charge.amount, 'payment amount'), code = currency(charge.currency, context.currency)
   if (charge.amount_refunded !== undefined) check(cents(charge.amount_refunded, 'refunded amount') <= amount, 'refunded amount exceeds the charge')
   stripeDate(charge.created, context.zone)
   const customerRef = stripeReference(charge.customer)
@@ -105,8 +110,9 @@ export function stripeHistoryValue(kind: HistorySourceKind, source: Row, context
       const invoiceRef = stripeReference(snapshot.latest_invoice)
       // A historical event snapshot can outlive the current subscription list.
       // Its own complete subscription object is retained, never made billable.
-      if (invoiceRef) references(customerRef, invoiceRef, '', context, snapshot.currency ? currency(snapshot.currency) : undefined)
-      return { ...common, kind: 'subscription-event', customerId, status: snapshot.status, amountCents: null, currency: snapshot.currency ? currency(snapshot.currency) : null, invoiceRef: invoiceRef || null, subscriptionRef: snapshot.id }
+      const code = snapshot.currency ? currency(snapshot.currency, context.currency) : null
+      if (invoiceRef) references(customerRef, invoiceRef, '', context, code ?? undefined)
+      return { ...common, kind: 'subscription-event', customerId, status: snapshot.status, amountCents: null, currency: code, invoiceRef: invoiceRef || null, subscriptionRef: snapshot.id }
     }
     if (kind === 'payment') {
       const details = chargeDetails(source, context)
@@ -116,7 +122,7 @@ export function stripeHistoryValue(kind: HistorySourceKind, source: Row, context
     const chargeRef = stripeReference(source.charge)
     const charge = context.payments.find(row => row.id === chargeRef) ?? (source.charge && typeof source.charge === 'object' ? source.charge : null)
     check(charge && chargeRef, `${kind} needs its captured charge in payments.json or expanded charge`)
-    const details = chargeDetails(charge, context), amount = cents(source.amount, `${kind} amount`), code = currency(source.currency)
+    const details = chargeDetails(charge, context), amount = cents(source.amount, `${kind} amount`), code = currency(source.currency, context.currency)
     check(source.created >= charge.created, `${kind} date precedes its charge`)
     check(code === details.currency && amount <= details.amount, `${kind} amount or currency differs from its charge`)
     if (source.customer) check(stripeReference(source.customer) === details.customerRef, `${kind} customer differs from its charge`)
@@ -128,14 +134,15 @@ export function stripeHistoryValue(kind: HistorySourceKind, source: Row, context
 }
 
 /** Additional evidence never changes the established shadow line amounts. */
-export function stripeInvoiceEvidence(invoice: Row, prices: Row[], zone: string): CaptureResult<{ sourceJson: string; issueDate: string | null; dueDate: string | null; currency: string; lines: Row[]; taxCents: number; discountCents: number }> {
+export function stripeInvoiceEvidence(invoice: Row, { prices, zone, currency: own }: Pick<HistoryCapture, 'prices' | 'zone' | 'currency'>): CaptureResult<{ sourceJson: string; issueDate: string | null; dueDate: string | null; currency: string; lines: Row[]; taxCents: number; discountCents: number }> {
   return capture(() => {
     check(['open','paid','uncollectible','void'].includes(invoice.status), 'unsupported invoice status')
-    const code = currency(invoice.currency)
+    const code = currency(invoice.currency, own)
     cents(invoice.total, 'invoice total', true)
     for (const field of ['amount_paid','amount_remaining']) cents(invoice[field], `invoice ${field}`)
     const taxes = invoice.total_tax_amounts ?? invoice.total_taxes
     check(taxes === undefined || Array.isArray(taxes), 'invoice tax amounts must be captured as an array')
+    check(!includesTax(taxes), TAX_INCLUDED)
     const taxTotal = (taxes ?? []).reduce((sum: number, item: Row) => sum + cents(item.amount, 'invoice tax amount', true), 0)
     check(Number.isSafeInteger(taxTotal), 'invoice tax exceeds supported cents')
     const taxCents = invoice.tax === undefined || invoice.tax === null ? taxTotal : cents(invoice.tax, 'invoice tax', true)
@@ -167,7 +174,7 @@ export function stripeInvoiceEvidence(invoice: Row, prices: Row[], zone: string)
       check(discounts === null || Number.isSafeInteger(discounts), 'line discount total exceeds supported cents')
       return {
         description: String(line.description ?? '').slice(0, 300), amount_cents: amount, quantity: line.quantity ?? null,
-        price_ref: priceRef || null, period_start: start, period_end: end, proration: !!line.proration,
+        price_ref: priceRef || null, period_start: start, period_end: end, proration: !!(line.proration ?? line.parent?.subscription_item_details?.proration ?? line.parent?.invoice_item_details?.proration),
         source_id: line.id, subscription_ref: stripeReference(line.subscription ?? line.parent?.subscription_item_details?.subscription) || subscriptionReference(invoice) || null,
         amount_excluding_tax_cents: line.amount_excluding_tax === null || line.amount_excluding_tax === undefined ? null : cents(line.amount_excluding_tax, 'line amount excluding tax', true),
         discount_amount_cents: discounts,
@@ -181,12 +188,12 @@ export function stripeInvoiceEvidence(invoice: Row, prices: Row[], zone: string)
   })
 }
 
-export function stripeCreditEvidence(source: Row, zone: string): CaptureResult<{ sourceJson: string; issueDate: string; dueDate: null; currency: string; taxCents: number }> {
+export function stripeCreditEvidence(source: Row, { zone, currency: own }: Pick<HistoryCapture, 'zone' | 'currency'>): CaptureResult<{ sourceJson: string; issueDate: string; dueDate: null; currency: string; taxCents: number }> {
   return capture(() => {
     const taxes = source.total_tax_amounts ?? source.total_taxes
     check(taxes === undefined || Array.isArray(taxes), 'credit tax amounts must be captured as an array')
     const taxCents = (taxes ?? []).reduce((sum: number, tax: Row) => sum + cents(tax.amount, 'credit tax amount'), 0)
     check(Number.isSafeInteger(taxCents) && taxCents <= cents(source.total, 'credit total'), 'credit tax exceeds its total')
-    return { sourceJson: JSON.stringify(source), issueDate: stripeDate(source.created, zone), dueDate: null, currency: currency(source.currency), taxCents }
+    return { sourceJson: JSON.stringify(source), issueDate: stripeDate(source.created, zone), dueDate: null, currency: currency(source.currency, own), taxCents }
   })
 }

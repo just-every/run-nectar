@@ -3,6 +3,7 @@
 import type { Bindings } from '../../auth.server'
 import { requireBusiness } from '../business'
 import { all, fingerprint, insist, newId, parseJson, type Row } from '../core'
+import { BILLING_CURRENCIES } from '../currency-codes'
 import { addDays, daysBetween, isDate, isMonth } from '../dates'
 import { roundHalfAway } from '../decimal'
 import { addRational, divideRational, multiplyRational, rational } from '../metric-plan'
@@ -116,7 +117,7 @@ function capturedLines(invoice: Row, raw: Row): Row[] {
 }
 
 export async function historicalRevenueRecord(invoice: Row, timezone: string): Promise<RevenueInvoiceRecord> {
-  insist(invoice.currency?.toLowerCase() === 'usd' && isDate(invoice.issue_date), 'history_revenue_invoice_evidence_required', 409, { invoice: invoice.id })
+  insist(BILLING_CURRENCIES.includes(invoice.currency?.toUpperCase()) && isDate(invoice.issue_date), 'history_revenue_invoice_evidence_required', 409, { invoice: invoice.id })
   const raw = parseJson<Row>(invoice.source_json, {})
   insist(object(raw), 'history_revenue_invoice_evidence_required', 409, { invoice: invoice.id })
   const lines = capturedLines(invoice, raw), subtotal = invoice.total_cents - invoice.tax_cents
@@ -202,7 +203,7 @@ export async function historicalRevenueInvoices(env: Bindings, invoice: string |
       const raw = parseJson<Row>(credit.source_json, {}), legacy = parseJson<Row>(credit.lines_json, {})
       if (credit.customer_id !== row.customer_id || idOf(raw.invoice ?? legacy.invoice) !== row.provider_ref) continue
       const amount = credit.total_cents - credit.tax_cents
-      insist(isDate(credit.issue_date) && credit.currency?.toLowerCase() === 'usd' && safe(amount) && amount >= 0, 'history_revenue_credit_evidence_required', 409, { credit: credit.id })
+      insist(isDate(credit.issue_date) && credit.currency?.toUpperCase() === row.currency.toUpperCase() && safe(amount) && amount >= 0, 'history_revenue_credit_evidence_required', 409, { credit: credit.id })
       record.credits.push({ id: credit.id, number: credit.number, period: credit.issue_date.slice(0, 7), amountCents: -amount,
         basis: { version: HISTORY_REVENUE_POLICY, method: 'captured-invoice-level-contra-revenue', custody: 'derived-imported-originals',
           provider: credit.provider, providerRef: credit.provider_ref, invoiceProviderRef: row.provider_ref, originalTaxUnchanged: true,

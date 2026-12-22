@@ -16,12 +16,15 @@ export type DraftCorrectionKind = 'amendment' | 'usage_correction'
 export interface DraftCorrectionCitation { source: string; quote: string; fingerprint?: string; policyVersion?: string; recordPath?: string }
 export interface DraftCorrectionNotice {
   customer: string; recipient: string; subject: string; body: string; citations: DraftCorrectionCitation[]
+  /** Revenue and run-rate effects for the approver and the record; never sent to the customer. */
+  approverNote?: string
+  currency?: string; subscriptions?: string[]
 }
 interface Prepared { normalized: Row; impact: any; basis: Row }
 interface EngineTotal { subtotalCents: number; taxCents: number; totalCents: number; fingerprint: string; lines: { description: string; amountCents: number }[]; revenue: RevenuePreview }
 interface PeriodImpact { subscription: string; customer?: string; period: { start: string; end: string }; before: EngineTotal; after: EngineTotal; revenueDeltas: RevenuePeriodDelta[]; normalizedMrr?: NormalizedCorrection }
 interface UsageSource { id: string; customer: string; meter: string; action: string; quantity: string; occurredAt: number }
-interface CustomerImpact { customer: Row; rows: PeriodImpact[]; subscriptions: Row[] }
+interface CustomerImpact { customer: Row; currency: string; rows: PeriodImpact[]; subscriptions: Row[] }
 
 const email = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
 const identifier = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,100}$/.test(value)
@@ -96,7 +99,11 @@ function periodExplanation(row: PeriodImpact, L: CustomerText) {
   return [L.t('correction.period', { subscription: row.subscription, from: L.day(row.period.start), to: L.day(row.period.end) }),
     figures('correction.before', row.before.subtotalCents, row.before.taxCents, row.before.totalCents), figures('correction.after', row.after.subtotalCents, row.after.taxCents, row.after.totalCents),
     figures('correction.change', row.after.subtotalCents - row.before.subtotalCents, row.after.taxCents - row.before.taxCents, row.after.totalCents - row.before.totalCents),
-    lineText('correction.before_lines', row.before), lineText('correction.after_lines', row.after),
+    lineText('correction.before_lines', row.before), lineText('correction.after_lines', row.after)].join('\n')
+}
+
+function periodApproverNote(row: PeriodImpact, L: CustomerText) {
+  return [L.t('correction.period', { subscription: row.subscription, from: L.day(row.period.start), to: L.day(row.period.end) }),
     ...(row.normalizedMrr ? [normalizedCorrectionText(row.normalizedMrr, L)] : []),
     L.t('correction.revenue.heading'), L.t('correction.revenue.policy', { policy: REVENUE_POLICY_VERSION }),
     ...row.revenueDeltas.map(entry => L.t('correction.revenue.period', { from: L.day(`${entry.period}-01`), before: L.money(entry.beforeCents), after: L.money(entry.afterCents), change: L.money(entry.deltaCents) }))].join('\n')
@@ -119,9 +126,10 @@ export async function draftCorrectionPlan(env: Bindings, kind: DraftCorrectionKi
   for (const impact of impacts) {
     await validatePeriod(env, impact)
     insist(identifier(impact.subscription), 'invalid_correction_subscription')
-    const sub = await one(env, `SELECT s.id,s.customer_id,s.revision,c.name,c.billing_email,c.address,c.language,c.revision AS customer_revision
+    const found = await one(env, `SELECT s.id,s.customer_id,s.revision,c.name,c.billing_email,c.address,c.language,c.revision AS customer_revision,c.currency
       FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=?`, impact.subscription)
-    insist(sub, 'subscription_not_found', 404)
+    insist(found, 'subscription_not_found', 404)
+    const { currency, ...sub } = found as Row
     insist(email(sub.billing_email), 'customer_billing_email_required', 409)
     insist(impact.customer === undefined || impact.customer === sub.name || impact.customer === sub.customer_id, 'correction_customer_mismatch')
     if (kind === 'usage_correction') {
@@ -129,7 +137,7 @@ export async function draftCorrectionPlan(env: Bindings, kind: DraftCorrectionKi
         JOIN nc_prices p ON p.id=i.price_id LEFT JOIN nc_meters m ON m.id=p.meter_id WHERE i.subscription_id=? AND p.meter_id IS NOT NULL`, sub.id)
       insist(sources.some(source => source.customer === sub.customer_id && meters.some(meter => meter.source === source.meter)), 'correction_customer_mismatch')
     }
-    const group: CustomerImpact = groups.get(sub.customer_id) ?? { customer: sub, rows: [], subscriptions: [] }
+    const group: CustomerImpact = groups.get(sub.customer_id) ?? { customer: sub, currency: currency ?? 'USD', rows: [], subscriptions: [] }
     insist(!group.rows.some(row => row.subscription === impact.subscription && row.period.start === impact.period.start), 'duplicate_correction_period')
     group.rows.push(impact); group.subscriptions.push(sub); groups.set(sub.customer_id, group)
   }
@@ -138,7 +146,7 @@ export async function draftCorrectionPlan(env: Bindings, kind: DraftCorrectionKi
   for (const [customer, group] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
     group.rows.sort((a, b) => a.period.start.localeCompare(b.period.start) || a.subscription.localeCompare(b.subscription))
     const ownSources = sources.filter(source => source.customer === customer)
-    const L = customerText(group.customer.language)
+    const L = customerText(group.customer.language, group.currency)
     const explanation = group.rows.map(row => periodExplanation(row, L)).join('\n\n')
     const citations: DraftCorrectionCitation[] = group.rows.flatMap(row => {
       const source = `/app/subscriptions/${encodeURIComponent(row.subscription)}?preview_period=${row.period.start.slice(0, 7)}#upcoming`
@@ -161,18 +169,31 @@ export async function draftCorrectionPlan(env: Bindings, kind: DraftCorrectionKi
       kind === 'amendment' ? amendmentTerms(normalized, L) : L.t('correction.sources', { sources: ownSources.map(source => `${L.t(`correction.action.${source.action}`)} ${source.id} (${source.quantity})`).join('; ') }),
       L.t('correction.next', { from: L.day(group.rows[0].period.start), to: L.day(group.rows[0].period.end) }), explanation,
       L.t('correction.engine')].join('\n\n')
-    noticeDrafts.push({ customer, recipient: group.customer.billing_email, subject: L.t('correction.subject'), body, citations })
+    noticeDrafts.push({ customer, recipient: group.customer.billing_email, subject: L.t('correction.subject'), body, citations,
+      approverNote: group.rows.map(row => periodApproverNote(row, L)).join('\n\n'), currency: group.currency, subscriptions: [...new Set(group.rows.map(row => row.subscription))] })
   }
-  const correctionState = await fingerprint({ kind, normalized, impact: prepared.impact, originalBasis, sources,
-    recipients: [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([customer, group]) => ({ customer, subscriptions: group.subscriptions })), noticeDrafts })
-  return { ...prepared, normalized: { ...normalized, noticeDrafts }, basis: { ...originalBasis, correctionState } }
+  const stateOf = (impact: unknown, drafts: unknown) => fingerprint({ kind, normalized, impact, originalBasis, sources,
+    recipients: [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([customer, group]) => ({ customer, subscriptions: group.subscriptions })), noticeDrafts: drafts })
+  /** True for a proposal saved by v0.1.36 when nothing it rests on has changed, only how Nectar words the notice. */
+  const sameFacts = async (row: Row) => {
+    const { noticeDrafts: savedDrafts } = parseJson<Row>(row.payload_json, {}), saved = parseJson<any>(row.impact_json, null)
+    const { correctionState: savedState, ...savedBasis } = parseJson<Row>(row.basis_json, {})
+    return canonical(savedBasis) === canonical(originalBasis) && canonical(withoutRunRate(saved)) === canonical(withoutRunRate(prepared.impact))
+      && await stateOf(saved, savedDrafts) === savedState
+  }
+  return { ...prepared, normalized: { ...normalized, noticeDrafts }, basis: { ...originalBasis, correctionState: await stateOf(prepared.impact, noticeDrafts) }, sameFacts }
+}
+
+/** Run rates are derived from the same inputs; v0.1.36 stated none for a currency other than US dollars. */
+function withoutRunRate(impact: any): unknown {
+  const strip = (rows: Row[]) => rows.map(({ normalizedMrr: _runRate, ...row }) => row)
+  return Array.isArray(impact) ? strip(impact) : Array.isArray(impact?.invoices) ? { ...impact, invoices: strip(impact.invoices) } : impact
 }
 
 /** Include these in the adjustment/proposal-close transaction; this sends nothing. */
-export function draftCorrectionMailStatements(env: Bindings, proposalRow: Row, payload: Row): D1PreparedStatement[] {
+export function draftCorrectionMailStatements(env: Bindings, proposalRow: Row, payload: Row, drafts = payload.noticeDrafts as DraftCorrectionNotice[]): D1PreparedStatement[] {
   insist(['amendment', 'usage_correction'].includes(proposalRow.kind) && proposalRow.status === 'pending', 'proposal_not_pending', 409)
   insist(canonical(payload) === canonical(parseJson(proposalRow.payload_json, null)), 'proposal_stale', 409)
-  const drafts = payload.noticeDrafts as DraftCorrectionNotice[]
   insist(Array.isArray(drafts) && drafts.length > 0 && typeof parseJson<Row>(proposalRow.basis_json, {}).correctionState === 'string', 'correction_mail_drafts_required', 409)
   const statements: D1PreparedStatement[] = [], customers = new Set<string>(), at = now()
   for (const draft of drafts) {

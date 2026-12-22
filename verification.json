@@ -83,7 +83,7 @@
       "name": "sanity-4",
       "browser": false,
       "commands": [
-        "node tests/nectar/sanity.mjs prepaidRefundFlow erasureFlow customerSearchFlow priceMigrations apiPlatformFlow nativeCollectionFlow cardExpiryNoticesFlow revenueFlow webhooks reconciliationFlow usageReplayFlow"
+        "node tests/nectar/sanity.mjs prepaidRefundFlow erasureFlow customerSearchFlow priceMigrations apiPlatformFlow nativeCollectionFlow cardExpiryNoticesFlow revenueFlow webhooks reconciliationFlow usageReplayFlow invoiceDeliveryFlow"
       ],
       "hosted": false
     },
@@ -104,7 +104,8 @@
       "name": "recovery",
       "browser": false,
       "commands": [
-        "node scripts/verify-checkout.mjs"
+        "node scripts/verify-checkout.mjs",
+        "node scripts/verify-checkout.mjs --invoice-delivery"
       ],
       "hosted": false
     },
@@ -405,15 +406,6 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/sanity.mjs portalUpgradeFlow"
-      ]
-    },
-    {
-      "name": "feat-nectar-1",
-      "browser": false,
-      "hosted": false,
-      "commands": [
-        "node tests/nectar/sanity.mjs invoiceDeliveryFlow",
-        "node scripts/verify-checkout.mjs --invoice-delivery"
       ]
     },
     {

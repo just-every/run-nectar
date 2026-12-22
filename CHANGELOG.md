@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.1.37 — 2026-12-22
+
+A company can move in from Stripe Billing in its own currency, and its credits, reports and reminders stay in that currency. **Imports of real books stay on hold.**
+
+**Moving in from Stripe Billing.** Daily, weekly, monthly and yearly prices keep their interval, renewal date, trial, coupon and quantity. `shadow/check` compares the last bill Stripe sent for each subscription with what Nectar would bill, and says what is ready, what is held and why, and what ends in Stripe. The owner starts everything that is ready with one decision. `shadow.handover` then names every subscription that both sides would bill, or neither. The move is in the currency the company is set up with. Records in another currency stay in Stripe, and nothing is converted.
+
+**The hold on real books.** The move was tested with invented Stripe companies, not with a real account. The hold can be lifted when all five of these are true:
+
+1. The revenue-history limits in the 0.1.31 notes are closed, or Finance has reconciled the full history independently.
+2. A capture from a real Stripe test account has gone through preview, apply, check, undo and apply again.
+3. One full month there equals Stripe's own upcoming invoices, customer by customer, with tax.
+4. The largest book you expect fits the limits of your Cloudflare plan.
+5. The owner has decided how each customer pays the first invoice here.
+
+**What stays in Stripe.** Cards stay in Stripe. So do paused, scheduled, tiered and one-time records, and prices or past invoices that already include tax. Nectar has one tax rate, so customers taxed at a second rate are held, and a trial that Stripe will tax at another rate stays there. A subscription with a fixed-amount coupon on a daily or weekly price stays too, unless the coupon applies once. A subscription cancelled on the day it started is not imported. One that renews on the day of the check is held, because Stripe may already have billed it. Purchase order numbers, requests not to be mailed and customer balances are listed, not carried.
+
+**Books imported before this version.** Undo that import, then import again before you start anything in it. Earlier versions billed its fixed prices after the period instead of before it.
+
+**Credits, refunds and returns in every currency.** A credit note saves the tax it gives back, and the tax report of its month falls by that amount. This now covers returned payments and refunds made in Stripe, in any currency. Credits issued earlier keep their unknown tax and lower no tax figure. The owner's limit for a second approver is a US dollar amount and is never compared with other money. While it is set, a second person decides every credit, refund and return in another currency. Version 0.1.36 refused them.
+
+**Reports and reminders in the company's own currency.** A company that bills in one currency reads its reports, revenue, tax and overdue invoices in it. With several currencies a report converts at the daily rates you recorded, or refuses and says why. It never adds two currencies.
+
+**What a customer reads when you correct a bill.** The mail for a credit note, a contract amendment or a usage correction now holds only what concerns the customer, in the invoice's currency. A credit note mail names the invoice, the amount, the tax given back, the reason and what is still owed. Earlier versions named US dollars for every customer and added the revenue schedule, the recurring revenue effect and internal references. That text and its sources stay on the approval page and in the record. Corrections already waiting from 0.1.36 can still be decided, and send the new text. Read the page again before you approve one: the customer now reads the reason the preparer wrote, and the credit gives back its tax. Mail approved before the update keeps its old text.
+
+**Still US dollars only.** Goodwill balances, recorded balance returns, write-offs, plan changes, corrections of usage already invoiced, customer hierarchies, Support credits, collecting an open imported invoice, `nectar.refund.status`, Pantry and Chargebee subscription captures. The cadence form cannot create a rule in a third currency; `cadence.policy.prepare` can. QuickBooks journals carry the currency only in the memo.
+
+**A card saved with the default box left empty.** Nectar still does not charge it, because the signup page tells the buyer that saving a card authorizes no charge. The refusal is now `stripe_saved_card_required` and gives the next step. It was `invalid_processor_reference`.
+
+**Agents.** A held call drops its arguments and personal summary fields once it can no longer run, and a scheduled job clears them on a quiet installation. An import file that is too large is refused with its name, its size and the limit. Clients should list the tools again, because several descriptions changed.
+
+Keep rer 0.2.262 and frozen dependencies. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy. On signed v0.1.36 with migrations through 0183, apply 0188_imported_price_intervals.sql once, then switch the whole Worker. It is the only migration; the numbers 0184 to 0187 are not used. It replaces one trigger, so that undoing an import can remove the interval of an imported price, and changes no record. No new permission is needed. List the tools again after the switch. If an import from an earlier version is waiting, undo it and import again before anything in it starts. Do not import real books, start subscriptions, change the credit limit or ask for the Stripe key yourself.
+
+Before an undo, settle every open refund, return, credit request and proposed correction, and undo in 0.1.37 any import that has not started. A correction proposed in 0.1.37 shows as stale in 0.1.36: reject it there and prepare it again. Then restore only signed v0.1.36 with its original bindings on the same stores, and keep migration 0188. Version 0.1.36 cannot undo an import made by 0.1.37: it answers `undo_blocked` with `edited since import`. It has no `shadow/check`. It keeps billing the subscriptions that were started, for the same periods and amounts, with one exception: it can draft a bill for a customer whose trial ended without a card if the run is prepared before the daily job, so do not approve that draft. A EUR credit note keeps its number, amount, tax and place on its invoice. The 0.1.36 reports refuse most EUR figures and show EUR collections and refunds as the same number of US dollars, so do not use them. Version 0.1.36 refuses credits and returns in other currencies while the limit is set. After the next upgrade the same reports are right again, and nobody is billed twice. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## 0.1.36 — 2026-12-22
 
 A payment link now takes a buyer's money once, whatever is retried, closed or late. Money sent back by hand can be recorded in any currency.

@@ -6,6 +6,8 @@ import { all, insist, parseJson, type Row } from '../core'
 import { daysBetween, isDate } from '../dates'
 import type { Report, ReportEntry, ReportInvoice, ReportMetric } from '../reports'
 import { importedCashCollections } from '../processor-cash-imported'
+import type { BillingCurrency } from '../currency'
+import { translateReportAmount, translateReportComponents } from '../currency-report-translation'
 
 export const historicalHref = (customer: string, id: string) => `/app/customers/${customer}#history-${id}`
 export async function customerHistory(env: Bindings, actor: Actor, customer: string) {
@@ -69,7 +71,14 @@ const sourceHref = (metric: string, id: string, month: string, customer: string 
 const bucketOf = (due: string, day: string) => {const days=daysBetween(due,day);return days<=0?'current':days<=30?'1-30':days<=60?'31-60':days<=90?'61-90':'90+'}
 interface HistoricalContribution { entry: ReportEntry; row: Row; components: ReportInvoice['components']; original: Row }
 
-export async function historicalContributions(env: Bindings, metric: ReportMetric, month: string, customer: string | null, day: string, bucket: string | null = null): Promise<HistoricalContribution[]> {
+/** Every imported contribution in the report's one currency: as captured, or at the recorded daily rate of its own date. */
+export async function historicalContributions(env: Bindings, metric: ReportMetric, month: string, customer: string | null, day: string, currency: BillingCurrency, bucket: string | null = null): Promise<HistoricalContribution[]> {
+  return Promise.all((await capturedContributions(env, metric, month, customer, day, bucket)).map(async source => {
+    const reported = await translateReportAmount(env, source.row.currency, source.entry.amountCents, source.row.issue_date ?? source.row.occurred_on ?? source.row.collected_on, currency)
+    return { ...source, entry: { ...source.entry, ...reported }, components: translateReportComponents(reported, source.components) }
+  }))
+}
+async function capturedContributions(env: Bindings, metric: ReportMetric, month: string, customer: string | null, day: string, bucket: string | null): Promise<HistoricalContribution[]> {
   if (['unbilled','credit-balances'].includes(metric)) return []
   const documents = await all(env, `SELECT i.*,c.name AS customer_name,c.erased_at FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE 1=1 ${customer?'AND i.customer_id=?':''} ORDER BY i.issue_date,i.id`, ...(customer?[customer]:[]))
   const result: HistoricalContribution[] = []
@@ -131,7 +140,7 @@ export async function historicalContributions(env: Bindings, metric: ReportMetri
 export async function historicalReportSource(env: Bindings, report: Report, id: string, url: URL, day: string): Promise<ReportInvoice | null> {
   const entry=report.entries.find(row=>row.invoiceId===id)
   if(!entry?.sourceProvider)return null
-  const sources=await historicalContributions(env,report.metric,report.period.slice(0,7),url.searchParams.get('customer'),day,url.searchParams.get('bucket'))
+  const sources=await historicalContributions(env,report.metric,report.period.slice(0,7),url.searchParams.get('customer'),day,report.reportingCurrency??'USD',url.searchParams.get('bucket'))
   const source=sources.find(row=>row.entry.invoiceId===id);insist(source,'report_invoice_not_found',404)
   const {row}=source
   return {...entry,metric:report.metric,title:report.title,definition:report.definition,period:report.period,totalCents:entry.amountCents,components:source.components,

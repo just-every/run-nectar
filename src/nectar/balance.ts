@@ -49,6 +49,8 @@ export function applicationStatements(env: Bindings, plan: ReturnType<typeof app
 
 /** Applied automatically when an invoice issues, if the owner's policy is automatic. */
 export async function issueApplicationStatements(env: Bindings, invoice: Row, carriedCents: number) {
+  // The balance ledger holds US dollars only; other money stays unallocated instead of blocking the invoice.
+  if (invoice.currency !== 'USD') return []
   if ((await creditPolicy(env)).balance_application !== 'automatic') return []
   const plan = applicationPlan(await balanceSources(env, invoice.customer_id), invoice.total_cents - carriedCents)
   return applicationStatements(env, plan, invoice as { id: string; customer_id: string }, 'balance:automatic', clockInstant(env))
