@@ -346,11 +346,13 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   if (row.kind === 'price_change') {
     const target = payload.target_price ? await requirePrice(env, payload.target_price) : null
     const priceId = target?.id ?? newId(), version = target?.version ?? parseJson<Row>(row.basis_json, {}).productVersion[1] + 1
+    // A new price is in the currency its subscriptions bill in (the plan refuses a mix).
+    const billed = target ? null : await one(env, 'SELECT c.currency FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=?', parseJson<Row[]>(row.impact_json, [])[0]?.subscription)
     const statements = [...basisGuards,
       guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_products WHERE id = ? AND status = 'active')", payload.product),
       ...(target ? [guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_prices WHERE id = ? AND product_id = ? AND status = 'active')", priceId, payload.product)] : [
-        stmt(env, "INSERT INTO nc_prices (id, product_id, version, kind, unit_amount, meter_id, taxable, nickname, origin, revision, created_by, created_at,dimensions_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?,?)",
-          priceId, payload.product, version, payload.kind, payload.unit_amount, payload.meter, payload.taxable ? 1 : 0, payload.nickname, newId(), by, at,canonical(payload.dimensions??{})),
+        stmt(env, "INSERT INTO nc_prices (id, product_id, version, kind, unit_amount, meter_id, taxable, nickname, origin, revision, created_by, created_at,dimensions_json,currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'native', ?, ?, ?,?,?)",
+          priceId, payload.product, version, payload.kind, payload.unit_amount, payload.meter, payload.taxable ? 1 : 0, payload.nickname, newId(), by, at,canonical(payload.dimensions??{}), billed?.currency ?? 'USD'),
       ]),
     ]
     for (const entry of parseJson<Row[]>(row.impact_json, [])) {

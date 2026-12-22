@@ -164,7 +164,10 @@ export async function pricingReplay(env: Bindings, business: Business, payload: 
   insist(sourceRow && prices[sourceId], 'price_not_found', 404, { price: sourceId })
   insist(targetRow && prices[targetId], 'price_not_found', 404, { price: targetId })
   insist(targetRow.status === 'active', 'price_retired', 409)
+  insist(targetRow.currency === sourceRow.currency, 'currency_mismatch', 409)
   const target = prices[targetId]
+  // Every replayed invoice bills the source price, so all figures are in its currency.
+  const amount = (cents: number) => money(cents, sourceRow.currency)
   compatiblePricingCadence(prices[sourceId], target)
   if (payload.quantity !== undefined) {
     insist(target.kind === 'seat', 'quantity_only_for_seat_target')
@@ -239,7 +242,7 @@ export async function pricingReplay(env: Bindings, business: Business, payload: 
     }
     const totals = sumTotals(periods.map(periodTotals))
     const citations = periods.map(period => ({ invoice: period.invoice, number: period.invoiceNumber }))
-    const explanation = `${sub.customer_name}: replacing ${prices[sourceId].label} with ${target.label} changes ${historyPeriods} issued periods' subtotal from ${money(totals.beforeSubtotalCents)} to ${money(totals.afterSubtotalCents)} (${money(totals.deltaSubtotalCents)}); total including saved tax treatment changes by ${money(totals.deltaTotalCents)}. Source invoices: ${citations.map(cite => `${cite.number} [${cite.invoice}]`).join(', ')}.`
+    const explanation = `${sub.customer_name}: replacing ${prices[sourceId].label} with ${target.label} changes ${historyPeriods} issued periods' subtotal from ${amount(totals.beforeSubtotalCents)} to ${amount(totals.afterSubtotalCents)} (${amount(totals.deltaSubtotalCents)}); total including saved tax treatment changes by ${amount(totals.deltaTotalCents)}. Source invoices: ${citations.map(cite => `${cite.number} [${cite.invoice}]`).join(', ')}.`
     const assumedCost = payload.cost_cents === undefined ? undefined : payload.cost_cents * historyPeriods
     insist(assumedCost === undefined || Number.isSafeInteger(assumedCost), 'simulation_amount_out_of_range')
     customers.push({ subscription: id, subscriptionLabel: sub.external_id || id, customerId: sub.customer_id,
@@ -262,7 +265,7 @@ export async function pricingReplay(env: Bindings, business: Business, payload: 
   const cost = payload.cost_cents === undefined ? undefined : payload.cost_cents * customers.reduce((n,c)=>n+c.periods.length,0)
   insist(cost === undefined || Number.isSafeInteger(cost), 'simulation_amount_out_of_range')
   return { normalized, impact: { customers, totals, highestAffectedCustomers, assumptions,
-    explanation: `${customers.length} subscription(s), ${customers.reduce((n,c)=>n+c.periods.length,0)} issued invoices: subtotal changes by ${money(totals.deltaSubtotalCents)} and total by ${money(totals.deltaTotalCents)}. ${customers.map(customer => customer.explanation).join(' ')}`,
+    explanation: `${customers.length} subscription(s), ${customers.reduce((n,c)=>n+c.periods.length,0)} issued invoices: subtotal changes by ${amount(totals.deltaSubtotalCents)} and total by ${amount(totals.deltaTotalCents)}.${customers.map(customer => customer.explanation).join(' ')}`,
     ...(cost === undefined ? {} : { costAssumption: { label: 'Estimated margins; assumed costs, not actual costs',
       costPerPeriodCents: payload.cost_cents as number, totalCostCents: cost,
       beforeMarginCents: totals.beforeSubtotalCents - cost, afterMarginCents: totals.afterSubtotalCents - cost } }),

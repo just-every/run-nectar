@@ -16,7 +16,7 @@ export async function dunningReport(env: Bindings,actor: Actor) {
   const row=await dunningSeries(env,entry.id),source=await dunningSource(env,row)
   const deliveries=await all(env,'SELECT * FROM nc_dunning_deliveries WHERE series_id=? ORDER BY step',row.id)
   const offsets=JSON.parse(row.offsets_json) as number[]
-  series.push({...row,status:source.invoice.balance_cents<=0?'settled':!row.authorized&&row.status==='active'?'historical':row.status,balanceCents:source.invoice.balance_cents,held:source.held,
+  series.push({...row,status:source.invoice.balance_cents<=0?'settled':!row.authorized&&row.status==='active'?'historical':row.status,balanceCents:source.invoice.balance_cents,...(source.invoice.currency==='USD'?{}:{currency:source.invoice.currency}),held:source.held,
    subscription:source.invoice.subscription_id,invoiceNumber:source.invoice.number,customerName:source.invoice.customer_name,
    steps:offsets.map((_,i)=>({step:i+1,due:dunningDue(row,i+1),dueToday:dunningDue(row,i+1)===source.day})),
    endDue:addDays(row.first_failed_date,row.end_day),day:source.day,

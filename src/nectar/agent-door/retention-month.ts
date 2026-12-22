@@ -3,6 +3,7 @@ import { defineTool, ToolRefusal, type JsonSchema, type ToolContext } from '../.
 import type { Actor } from '../actor'
 import { clockInstant } from '../clock'
 import { NectarError } from '../core'
+import { BILLING_CURRENCIES } from '../currency'
 import { today } from '../dates'
 import { NORMALIZED_POLICY } from '../normalized-metrics'
 import { normalizedReport } from '../normalized-reports'
@@ -27,7 +28,7 @@ const totals = {
   arpaCents: { type: ['integer', 'null'], minimum: 0 },
 } satisfies Partial<Record<keyof SaasMonth, JsonSchema>>
 const definition = [
-  'A paying customer has positive normalized USD MRR across their subscriptions at business-local month end.',
+  'A paying customer has positive normalized MRR, in the currency the answer names, across their subscriptions at business-local month end.',
   'First positive MRR is new. A return after a zero month is reactivation. Add all five movements to opening MRR.',
   'Contraction and churn are negative. Retention covers opening customers only. Null means no denominator.',
   'Contract run rate is independent of paid_starts, applied cash, collections and recognized revenue.',
@@ -62,7 +63,7 @@ async function readMonth(env: Bindings, actor: Actor, origin: string, period: st
   const report = await normalizedReport(env, actor, 'normalized-mrr', url)
   const month = report.saas?.months.find(row => row.period === period)
   if (!month) return { period, available: false, coverage: 'no_source', reason: 'no_contract_history' }
-  return { period, timezone, available: true, coverage: 'complete', currency: 'USD', definition, ...aggregate(month) }
+  return { period, timezone, available: true, coverage: 'complete', currency: report.reportingCurrency ?? 'USD', definition, ...aggregate(month) }
 }
 
 export const retentionMonth = (env: Bindings) => defineTool({
@@ -74,7 +75,7 @@ export const retentionMonth = (env: Bindings) => defineTool({
     closed({ period: periodSchema, available: { const: false }, coverage: { enum: ['no_source', 'partial'] },
       reason: { enum: ['business_not_configured', 'no_contract_history', 'month_not_ended'] } }),
     closed({ period: periodSchema, timezone: { type: 'string' }, available: { const: true }, coverage: { const: 'complete' },
-      currency: { const: 'USD' }, definition: { const: definition },
+      currency: { enum: [...BILLING_CURRENCIES] }, definition: { const: definition },
       ...totals, movementCustomers: closed(movementCounts) }),
   ] },
   async target({ period }, ctx) {
@@ -97,7 +98,7 @@ export const retentionMonth = (env: Bindings) => defineTool({
       if (error instanceof ToolRefusal) throw error
       // Native errors can carry a subscription ID and exclusion details.
       if (error instanceof NectarError && error.code.startsWith('normalized_')) {
-        throw new ToolRefusal(error.code, 'The normalized report cannot cover this month. Check USD pricing and retained contract history in Nectar.')
+        throw new ToolRefusal(error.code, 'The normalized report cannot cover this month. Check that each subscription has a supported price in the company’s one billing currency, and its retained contract history, in Nectar.')
       }
       throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify monthly retention.')
     }

@@ -13,7 +13,7 @@ import { requireCapability, canRead, can, type Actor } from '../actor'
 import { rampCatchUpCases } from '../assurance'
 import { runs } from '../billruns'
 import { business } from '../business'
-import { one, type Row } from '../core'
+import { all, one, type Row } from '../core'
 import { formatDate, formatPeriod } from '../dates'
 import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
@@ -42,7 +42,7 @@ export async function proposalsPage(env: Bindings, actor: Actor, url: URL) {
     <section class="card">${table(['Proposal', 'Kind', 'Prepared by', 'When', 'Status'], rows.map(p => [h`<a href="/app/proposals/${p.id}">${p.title}</a>`, proposalKind(p.kind,p), personName(actor, p.created_by), when(p.created_at, zone), tag(p.status === 'pending' ? 'Pending' : p.status === 'approved' ? 'Approved' : 'Rejected')]), { empty: 'No proposals. An agent with a "prepare" credential posts them to /api/nectar/proposal.create.', lead: true })}</section>`, { current: '/app/proposals', url })
 }
 
-const impactRows = (periods: any[]) => table(['Period', 'Before$', 'After$', 'Difference$'], periods.map((p: any) => [formatPeriod(p.period.start, p.period.end), cents(p.before.subtotalCents), cents(p.after.subtotalCents), cents(p.after.subtotalCents - p.before.subtotalCents)]))
+const impactRows = (periods: any[], currency?: string) => table(['Period', 'Before$', 'After$', 'Difference$'], periods.map((p: any) => [formatPeriod(p.period.start, p.period.end), cents(p.before.subtotalCents, currency), cents(p.after.subtotalCents, currency), cents(p.after.subtotalCents - p.before.subtotalCents, currency)]))
 
 function rampCatchUpBody(impact: { case: string; subscription: string; effectiveStep: string; expectedCents: number; netBilledCents: number; pendingCents: number; amountCents: number; currency: string; taxable: boolean }) {
   const money = (amount: number) => cents(amount, impact.currency)
@@ -61,17 +61,20 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
   const decider = p.status === 'pending' && actor.kind === 'member' && can(actor, 'approve')
   const evidence = p.evidence as any, impact = p.impact as any, payload = p.payload as any
   const currency = correctionCurrency(payload, payload.subscription), unit = currency === 'USD' ? '$' : `${currency} `
+  // A saved price impact holds amounts without their currency, so it is read from each subscription.
+  const priceCurrencies = new Map(p.kind === 'price_change' ? (await all(env, 'SELECT s.id, c.currency FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id IN (SELECT value FROM json_each(?))', JSON.stringify(impact.map((s: Row) => s.subscription)))).map(row => [row.id, row.currency as string]) : [])
+  const priceCurrency = priceCurrencies.values().next().value, priceUnit = priceCurrency && priceCurrency !== 'USD' ? `${priceCurrency} ` : '$'
   const body = payload.subscription_change ? subscriptionChangeBody(p) : payload.subscription_cancel ? subscriptionCancelBody(p) : payload.invoice_copy ? invoiceCopyBody(p) : payload.ramp_catchup === true ? rampCatchUpBody(impact.rampCatchUp) : payload.invoice_refund ? refundCorrectionBody(p) : payload.payment_link ? offerBody(p) : payload.one_off_invoice ? invoiceProposalBody(p) : payload.setup ? contractSetupBody(p,actor) : payload.invoice_credit ? creditCorrectionBody(p) : p.kind === 'amendment' ? h`<p>Proposed: ${payload.kind === 'discount_percent' ? `${payload.value}% discount` : payload.kind === 'fixed_credit' ? `${unit}${payload.value} one-time credit` : `contract price ${unit}${payload.value}`} from ${formatDate(payload.effective_from)}${payload.effective_to ? ` until ${formatDate(payload.effective_to)}` : ''} on <a href="/app/subscriptions/${payload.subscription}">the subscription</a>.</p>
       <h3>Quoted clauses</h3><ul class="quotes">${(evidence.clauses ?? []).map((c: any) => h`<li><blockquote>${c.quote}</blockquote>${c.reference ? h`<span class="sub">${c.reference}</span>` : ''}</li>`)}</ul>
       ${evidence.ambiguities?.length ? h`<h3>Flagged ambiguities</h3><ul class="flags">${evidence.ambiguities.map((a: string) => h`<li>${a}</li>`)}</ul>` : ''}
       <h3>Effect on invoices (computed by Nectar)</h3>${correctionImpactRows(impact, currency)}`
-    : p.kind === 'price_change' && payload.simulation ? pricingSimulationBody(impact)
-    : p.kind === 'price_change' ? h`<p>${payload.target_price ? 'Move to the selected catalogue price' : `New ${payload.kind} price $${payload.unit_amount}`} ${payload.timing === 'renewal' ? 'at each subscription’s first renewal on or after' : 'from'} ${formatDate(payload.effective_date)} for ${impact.length} subscription(s). Unselected subscriptions retain their existing prices.</p>
-      ${impact.map((s: any) => h`<h3><a href="/app/subscriptions/${s.subscription}">${s.customer} — ${s.subscriptionLabel ?? s.subscription}</a> (× ${s.quantity})</h3><p>Effective ${formatDate(s.effective_date ?? payload.effective_date)}</p>${impactRows(s.periods)}`)}`
+    : p.kind === 'price_change' && payload.simulation ? pricingSimulationBody(impact, priceCurrency)
+    : p.kind === 'price_change' ? h`<p>${payload.target_price ? 'Move to the selected catalogue price' : `New ${payload.kind} price ${priceUnit}${payload.unit_amount}`}${payload.timing === 'renewal' ? 'at each subscription’s first renewal on or after' : 'from'} ${formatDate(payload.effective_date)} for ${impact.length} subscription(s). Unselected subscriptions retain their existing prices.</p>
+      ${impact.map((s: any) => h`<h3><a href="/app/subscriptions/${s.subscription}">${s.customer} — ${s.subscriptionLabel ?? s.subscription}</a> (× ${s.quantity})</h3><p>Effective ${formatDate(s.effective_date ?? payload.effective_date)}</p>${impactRows(s.periods, priceCurrencies.get(s.subscription))}`)}`
     : p.kind === 'usage_correction' ? h`<h3>Corrections</h3>${table(['Action', 'Event', 'Quantity$', 'Occurred', 'Reason'], impact.rows.map((r: any) => [r.action === 'void' ? 'Void' : 'Add', r.event, r.quantity, r.occurredAt, r.reason]))}
       ${impact.invoices.length ? h`<h3>Effect on invoices (computed by Nectar)</h3>${impact.invoices.map((s: any) => h`<h4>${s.customer}</h4>${correctionImpactRows([s], correctionCurrency(payload, s.subscription))}`)}` : ''}
       <h3>Sources</h3><ul>${(evidence.sources ?? []).map((s: string) => h`<li>${s}</li>`)}</ul>${payload.run ? h`<p class="hint">Approving re-prepares the draft bill run; its invoices still need their own approval.</p>` : ''}`
-    : h`<p>Overdue: ${cents(impact.balanceCents)} across ${impact.overdue.length} invoice(s).</p>
+    : h`<p>Overdue: ${cents(impact.balanceCents, impact.currency)} across${impact.overdue.length} invoice(s).</p>
       <h3>Payment cause review</h3>${(impact.diagnoses ?? []).map(collectionCause)}
       <h3>${payload.invoice ? 'Purchase order request for review' : 'Exact reminder for review'}</h3><p>To: ${payload.recipient}</p><p><strong>${payload.subject}</strong></p><pre class="message">${payload.body}</pre><p>Approval creates a downloadable reminder for a person to send. No customer message or payment is sent automatically.</p>${p.status === 'approved' && p.result?.notice ? p.stale ? h`<p>The approved request is unavailable because its source records changed.</p>` : h`<p><a class="download" href="/app/notices/${p.result.notice}.txt">Download approved reminder</a></p>` : ''}`
   const offerPending = !!payload.payment_link && p.status === 'pending'

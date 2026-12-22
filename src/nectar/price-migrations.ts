@@ -30,6 +30,9 @@ export async function priceChangePlan(env: Bindings, business: Business, payload
     insist(savedDates && typeof savedDates === 'object' && !Array.isArray(savedDates), 'invalid_resolved_dates')
     insist(Object.keys(savedDates).length === ids.length && ids.every(id => Object.hasOwn(savedDates, id) && isDate(savedDates[id])), 'invalid_resolved_dates')
   }
+  // A price has one currency and Nectar never converts it, so one change covers one currency.
+  const billed = await all(env, 'SELECT DISTINCT c.currency FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id IN (SELECT value FROM json_each(?))', JSON.stringify(ids))
+  insist(billed.length <= 1 && billed.every(row => !selectedTarget || row.currency === selectedTarget.currency), 'currency_mismatch', 409)
   const version = ((await one<{ v: number }>(env, 'SELECT COALESCE(MAX(version), 0) AS v FROM nc_prices WHERE product_id = ?', product.id))!.v) + 1
   const targetId = String(payload.target_price ?? '')
   let virtual: PriceIn

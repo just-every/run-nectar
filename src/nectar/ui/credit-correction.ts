@@ -32,8 +32,8 @@ function revenueEffect(periods:Row[],policy:string,currency='USD'){
 export function refundCorrectionBody(p:Row){
   const r=p.impact.refund,m=p.impact.mail
   return h`<h2>Invoice refund simulation</h2><p><a href="${r.source}">Original invoice</a> · ${r.destination==='original'?'Original payment method':'Customer balance'} · ${r.mode==='live'?'Live payment: real money':'Test payment: no real money'}</p>
-    ${table(['Measure','Original$','Reversing$'],[['Subtotal',cents(r.original.subtotalCents),cents(r.reversing.subtotalCents)],['Tax',cents(r.original.taxCents),cents(r.reversing.taxCents)],['Total',cents(r.original.totalCents),cents(r.reversing.totalCents)]])}
-    ${table(['Effect','Change$'],[['Cash',cents(r.effects.cashCents)],['Customer balance',cents(r.effects.customerBalanceCents)],['Revenue',cents(r.effects.revenueCents)]])}
+    ${table(['Measure','Original$','Reversing$'],[['Subtotal',cents(r.original.subtotalCents,r.currency),cents(r.reversing.subtotalCents,r.currency)],['Tax',cents(r.original.taxCents,r.currency),cents(r.reversing.taxCents,r.currency)],['Total',cents(r.original.totalCents,r.currency),cents(r.reversing.totalCents,r.currency)]])}
+    ${table(['Effect','Change$'],[['Cash',cents(r.effects.cashCents,r.currency)],['Customer balance',cents(r.effects.customerBalanceCents,r.currency)],['Revenue',cents(r.effects.revenueCents,r.currency)]])}
     <p>Issued originals remain unchanged. ${r.executionAvailable?'The saved request requires human approval.':'Provider tax reversal is unavailable; execution is refused.'}</p>
     <h3>Cited source lines</h3><ul>${m.citations.map((c:Row)=>h`<li><a href="${c.source}">Source line</a><blockquote>${c.quote}</blockquote></li>`)}</ul>
     <h3>Customer explanation</h3><p>${m.explanation}</p><p>To: ${m.recipient}</p><p>Subject: ${m.subject}</p><pre class="message">${m.body}</pre><p>${m.outcome}</p>

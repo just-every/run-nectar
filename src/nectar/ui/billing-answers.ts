@@ -59,7 +59,7 @@ export async function billingAnswersPage(env: Bindings, actor: Actor, url: URL, 
     <h3>Calculation evidence</h3><ul>${answer.citations.map(citation => h`<li><a href="${citation.href}">${citation.label}</a></li>`)}</ul>
     <p class="hint">This answer changes no records. It does not establish that a charge is incorrect.</p>
     ${can(actor, 'propose') ? h`<details><summary>Request a credit proposal</summary><p>A requested credit is prepared for human review. No credit or customer message is issued here.</p>
-      ${form('answer.propose', '/app/proposals/{id}', h`${context}${field('Requested credit ($)', 'credit_amount')}${field('Reason for review', 'reason')}`, 'Prepare credit proposal')}
+      ${form('answer.propose', '/app/proposals/{id}', h`${context}${field(`Requested credit (${currency === 'USD' ? '$' : currency})`, 'credit_amount')}${field('Reason for review', 'reason')}`, 'Prepare credit proposal')}
     </details>` : ''}</section>` : ''
   return page('Billing answers', actor, h`<h1>Billing answers</h1>
     <p>Ask about an issued invoice. Answers use its saved calculation, usage and terms.</p>

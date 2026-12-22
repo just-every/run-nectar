@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import { applyPolicy } from './policy-helper.mjs'
 import { nativeCollectionEdge } from './native-collection.mjs'
 import { totp } from './mfa.mjs'
+import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { pairedAgent } from './billing-summary.mjs'
 
 const card = nativeCollectionEdge()
 let settled = 'usd'
@@ -258,6 +260,48 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
     const correction = await api('usage.correction.prepare', { subscription: use, from_period: '2026-09', through_period: '2026-09', void_event_ids: ['right'], add_event_ids: [], reason: 'Not used', explanation: 'These calls were not made.' }, 409)
     assert.equal(correction.error, 'correction_source_written_off')
     assert.equal((await api(`customers/${metered}/balance`)).carriedCents, carried)
+  })
+  if (currency === 'USD') return
+  const text = async path => (await h.page(path, owner)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  await part('the agent reads retention', async () => {
+    const paired = await pairedAgent(h, owner)
+    const answer = await paired.tool('nectar.retention.month', { period: '2026-10' }, { token: await accessToken(paired, { scope: 'read.retention_month' }) })
+    const { currency: answered, closingMrrCents, definition } = answer.result.structuredContent
+    assert.deepEqual([answered, closingMrrCents > 0], [currency, true])
+    assert.doesNotMatch(definition, /USD/)
+  })
+  await part('pages in the company currency', async () => {
+    const chase = await api('proposal.create', { kind: 'collection', title: 'Chase', payload: { customer: late } })
+    assert.match(await text(`/app/proposals/${chase.id}`), new RegExp(`Overdue: ${currency} \\d`))
+    const { subscription } = plans[up], { revision } = await api(`subscriptions/${subscription}`)
+    await api('subscription.cancel', { subscription, revision, mode: 'immediate', effective_date: '2026-11-03', reason: 'Synthetic end' })
+    const cancelled = await text(`/app/subscriptions/${subscription}`)
+    assert.match(cancelled, new RegExp(`Exact credit ${currency} \\d`))
+    assert.doesNotMatch(cancelled.slice(cancelled.indexOf('Unused advance-service cancellation'), cancelled.indexOf('Reactivation is allowed')), /\$/)
+  })
+  await part('a new price for a price change', async () => {
+    const product = (await api('product.create', { code: 'seatless', name: 'Desk hire' })).id
+    const price = (await api('price.create', { product, kind: 'flat', unit_amount: '100.00' })).id
+    const subscriptions = [(await api('subscription.create', { customer: buyer, start_date: '2026-11-01', price: [price] })).id]
+    const change = { product, kind: 'flat', unit_amount: '120.00', effective_date: '2026-12-01', subscriptions }
+    const proposal = await api('proposal.create', { kind: 'price_change', title: 'Raise desk hire', payload: change })
+    const shown = await text(`/app/proposals/${proposal.id}`)
+    assert.ok(shown.includes(`New flat price ${currency} 120`) && shown.includes(`${currency} 120.00`), shown)
+    assert.doesNotMatch(shown.slice(shown.indexOf('New flat price'), shown.indexOf('Unselected')), /\$/)
+    const { price: added } = await h.api('proposal.decide', finance, { proposal: proposal.id, decision: 'approved' })
+    assert.equal((await api('catalog')).prices.find(row => row.id === added).currency, currency)
+    const elsewhere = (await api('product.create', { code: 'elsewhere', name: 'Elsewhere' })).id
+    const abroad = (await api('price.create', { product: elsewhere, currency: other, kind: 'flat', unit_amount: '1.00' })).id
+    const stray = (await api('subscription.create', { customer: foreign, start_date: '2026-11-01', price: [abroad] })).id
+    assert.equal((await api('proposal.create', { kind: 'price_change', title: 'Both', payload: { ...change, subscriptions: [...subscriptions, stray] } }, 409)).error, 'currency_mismatch')
+  })
+  await part('a write-off in a second currency stays off the ledger', async () => {
+    const invoice = await work(foreign, '10.00', '2026-11-03')
+    const { request } = await api('writeoff.prepare', { invoice: invoice.id, amount: units(invoice.total_cents), reason: 'Gone' })
+    await h.api('writeoff.approve', finance, { request })
+    assert.match(await text(`/app/invoices/${invoice.id}`), /pending \(ledger_currency_mismatch\)\. Not sent/)
+    const [posting] = (await api(`invoices/${unpaid.id}`)).writeOffs[0].postings
+    assert.notEqual(posting.error, 'ledger_currency_mismatch')
   })
 }
 export const studioMonthFlow = (h, owner) => ownCurrencyMonth(h, owner, STUDIO)

@@ -35,10 +35,14 @@ export async function postLedgerEntry(env: Bindings, actor: Actor, id: string): 
   if (row.status === 'posted') return ledgerPostingView(row)
   const business = await requireBusiness(env)
   const customer = row.customer_id ? await one(env, 'SELECT name FROM nc_customers WHERE id=?', row.customer_id) : null
-  // The ledger reads these amounts in its own home currency, so other money is named in the memo for the reviewer.
-  const currency = row.invoice_id ? (await one(env, 'SELECT currency FROM nc_invoices WHERE id=?', row.invoice_id))?.currency : await workspaceCurrency(env)
+  // A journal carries no currency code and the ledger reads it in its home currency, so only the company's own
+  // currency is posted. The memo names it for the reviewer.
+  const home = await workspaceCurrency(env)
+  const currency = row.invoice_id ? (await one(env, 'SELECT currency FROM nc_invoices WHERE id=?', row.invoice_id))?.currency
+    : parseJson<Row>((await one(env, 'SELECT packet_json FROM nc_period_closes WHERE period=?', row.period))?.packet_json, {}).currency ?? home
   let outcome: { ref: string } | { error: string }
   try {
+    insist(currency === home, 'ledger_currency_mismatch', 409)
     const companyRef = row.company_ref ?? defaultCompany(env)
     insist(companyRef, 'ledger_company_missing', 409)
     outcome = { ref: await postJournalEntry(env, { companyRef, docNumber: row.doc_number, requestId: row.id, date: row.txn_date ?? localDate(row.created_at, business.timezone),
