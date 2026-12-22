@@ -40,7 +40,9 @@ async function boundaries(h, { agent, args, call, list, tool, grant, scope }, cu
   const extra = { ...args, subscription: randomUUID(), customer: randomUUID(), charge: true, asOf: '2026-09-16' }
   assert.ok(schemaErrors(tool.inputSchema, extra).length)
   const ignored = await call(extra)
-  assert.deepEqual(ignored.result.structuredContent, current)
+  const { _notice, ...answered } = ignored.result.structuredContent
+  assert.deepEqual(answered, current)
+  assert.match(_notice, /does not take asOf, charge, customer, subscription\./)
   const row = (await auditRows(agent)).rows.find(r => r.id === ignored.decision.id)
   assert.deepEqual(row.ignored_arguments, ['asOf', 'charge', 'customer', 'subscription'])
   assert.deepEqual(row.scopes, [scope])

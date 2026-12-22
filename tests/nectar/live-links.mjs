@@ -261,11 +261,22 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   assert.match(await h.page('/app/payment-links/live', owner), /Unfinished live checkouts: 1/)
   // Stripe refunds part of a payment before Nectar has recorded it.
   const refunded = await start(fair.id, 'refunded@example.test'), early = stripe.pay(sessionOf(refunded.body.url), later); early.close()
-  await stripe.fetch(new Request('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { authorization: `Bearer ${liveKeys.first}`, 'idempotency-key': 'dashboard-refund' }, body: new URLSearchParams({ charge: early.charge.id, amount: '1000' }) }))
+  const outside = await stripe.fetch(new Request('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { authorization: `Bearer ${liveKeys.first}`, 'idempotency-key': 'dashboard-refund' }, body: new URLSearchParams({ charge: early.charge.id, amount: '1000' }) }))
   assert.equal((await webhook(stripe.event('charge.refunded', early.charge), later / 1000)).status, 200)
   assert.equal((await signup(refunded.body.id)).status, 'complete')
   assert.deepEqual((await h.database.prepare('SELECT type,amount_cents FROM nc_processor_transactions WHERE invoice_id=? ORDER BY type').bind((await signup(refunded.body.id)).invoice_id).all()).results,
     [{ type: 'charge', amount_cents: 8000 }, { type: 'refund', amount_cents: -1000 }])
+  // Nectar never sends that refund again. A person credits it once, as live money, and only then can more go back.
+  const early80 = (await signup(refunded.body.id)).invoice_id, back = { invoice: early80, amount: '10.00', destination: 'original' }, reference = (await outside.json()).id
+  const again = await api('invoice.refund.preview', back, 409)
+  assert.equal(again.error, 'processor_refund_not_credited'); assert.deepEqual(again.detail.refundsNotCredited, [{ refund: reference, amountCents: 1000 }]); assert.match(again.next, /Do not send it again/)
+  assert.deepEqual((await api('revenue-journal?period=2026-10')).refunds.filter(row => row.reference === reference).map(row => [row.mode, row.credited, row.amountCents]), [['live', false, -1000]])
+  const credited = await own('credit.issue', { invoice: early80, amount: '10.00', refund: reference, reason: 'Refunded in Stripe' })
+  assert.equal((await own('credit.issue', { invoice: early80, amount: '10.00', refund: reference, reason: 'Refunded in Stripe' })).credit, credited.credit)
+  assert.equal((await webhook(stripe.event('charge.refunded', early.charge), later / 1000)).status, 200)
+  assert.deepEqual((await read('nectar.refund.status', { invoice: early80 })).requests.map(row => [row.status, row.mode, row.delivery, row.amountCents]), [['completed', 'live', 'sent', 1000]])
+  assert.equal((await api('invoice.refund.preview', { ...back, amount: '70.01' }, 409)).error, 'exceeds_refundable_amount')
+  assert.equal((await api('invoice.refund.preview', { ...back, amount: '70.00' })).prior.creditCents, 1000)
   // A buyer pays, closes the tab and starts again at once: the first payment is recorded and no second page opens.
   const hasty = await start(fair.id, 'hasty@example.test'), spare = await start(fair.id, 'hasty@example.test'); stripe.pay(sessionOf(hasty.body.url), later).close()
   const pages = stripe.store.sessions.size

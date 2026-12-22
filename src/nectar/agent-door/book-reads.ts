@@ -5,6 +5,8 @@ import { recoveryScopes, requireBillingRead, type BillingScope } from './billing
 import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
+import { invoiceDeliveryStatus } from '../invoice-delivery'
+import { DELIVERY_STATES } from '../invoice-delivery-status'
 import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
 import { countsRealMoneyOnly } from '../payment-mode'
 import { collectionPlan } from '../proposals'
@@ -22,9 +24,10 @@ const uuid = { ...text, format: 'uuid' }, date = { ...text, format: 'date' }
 const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
 const list = (items: JsonSchema) => ({ type: 'array', items })
 const unavailable = { available: false }
-const projection = (fields: Record<string, JsonSchema>) => ({
-  type: 'object', oneOf: [closed({ available: { const: false } }), closed({ available: { const: true }, ...fields })],
-})
+const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
+  const known = closed({ available: { const: true }, ...fields })
+  return { type: 'object', oneOf: [closed({ available: { const: false } }), { ...known, properties: { ...known.properties, ...optional } }] }
+}
 
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
@@ -157,6 +160,23 @@ export function bookReads(env: Bindings) {
       return { available: true, status, followUp: 'none' }
     }),
 
+    bookRead(env, 'read.invoice_delivery', {
+      name: 'nectar.invoice.delivery', title: 'Check an invoice email', clauses: ['INV-002'],
+      description: 'Did one issued invoice go by email? status covers the billing recipients, worst first; sends lists each address by role, never the address itself. accepted means the mail service took it, never that it was received, read or paid. not_sent means nothing went out; next says who settles it. refused carries the service’s reason. If the person opted out or did not ask, never write to them again. unknown may have gone. delivered and bounced are provider events for the whole message. next is the next step. No permission to send, resend or contact anyone.',
+      inputSchema: closed({ invoice: uuid }),
+      outputSchema: projection({ status: { enum: [...DELIVERY_STATES] }, next: text, sends: list(closed({
+        role: { enum: ['billing', 'copy', 'archive'] }, status: { enum: [...DELIVERY_STATES] }, reason: { type: ['string', 'null'] },
+        delivered: flag, bounced: flag, next: text,
+      })) }),
+    }, async ({ invoice }) => {
+      const visible = () => one(env, `SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
+        WHERE i.id=? AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
+      if (!await visible()) return unavailable
+      const delivery = await invoiceDeliveryStatus(env, invoice)
+      return await visible() ? { available: true, ...delivery } : unavailable
+    }),
+
     bookRead(env, recoveryScopes[0], {
       name: 'nectar.reminder.recovery', title: 'Measure applications after reminder attempts',
       clauses: ['AR-001', 'AGENT-003', 'RPT-002', 'PAY-004'],
@@ -176,7 +196,7 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],
-      description: 'Local USD invoice refund requests only. delivery sent means the processor accepted it at completedAt; it does not show the customer’s bank posted it. mode null is a returned wire or check a person recorded; the person sent that money. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
+      description: 'Local USD invoice refund requests only. delivery sent means the processor accepted it at completedAt; it does not show the customer’s bank posted it. mode null is a returned wire or check a person recorded; the person sent that money. A refund made in the processor is listed only once a person prepares or issues its credit; its money already went back. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
       inputSchema: closed({ invoice: uuid }),
       outputSchema: projection({ currency: { const: 'USD' }, requests: list(closed({
         status: { enum: ['pending', 'claimed', 'uncertain', 'completed', 'failed', 'stopped'] },
@@ -212,20 +232,21 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.revenue_month', {
       name: 'nectar.revenue.month', title: 'Reconcile monthly revenue', clauses: ['REV-001'],
-      description: 'Read the native USD pretax roll-forward for one business-local month. Opening plus net billings less recognition equals closing. No close, journal posting or sync.',
+      description: 'Read the native USD pretax roll-forward for one business-local month. Opening plus net billings less recognition equals closing. When refundsNotCreditedCents is present, the month is not final: that much cash was refunded, tax included, and no credit has taken it out of this revenue yet. No close, journal posting or sync.',
       inputSchema: closed({ period }),
       outputSchema: projection({ currency: { const: 'USD' }, period, closed: flag,
         openingCents: integer, billingsCents: integer, creditsCents: integer, netBillingsCents: integer,
         recognizedCents: integer, closingCents: integer, accruedContractAssetCents: integer, deferredLiabilityCents: integer,
-      }),
+      }, { refundsNotCreditedCents: integer }),
     }, async ({ period }, actor, { origin }) => {
       const url = new URL('/app/revenue', origin)
       url.searchParams.set('period', period)
-      const { months: [month] } = await revenueReport(env, actor, url)
+      const { months: [month], refundsNotCredited } = await revenueReport(env, actor, url)
       const { openingCents, billingsCents, creditsCents, netBillingsCents, recognizedCents, closingCents,
         accruedContractAssetCents, deferredLiabilityCents, closed } = month
       return { available: true, currency: 'USD', period, closed, openingCents, billingsCents, creditsCents,
-        netBillingsCents, recognizedCents, closingCents, accruedContractAssetCents, deferredLiabilityCents }
+        netBillingsCents, recognizedCents, closingCents, accruedContractAssetCents, deferredLiabilityCents,
+        ...(refundsNotCredited?.count ? { refundsNotCreditedCents: -refundsNotCredited.amountCents } : {}) }
     }),
   ]
 }

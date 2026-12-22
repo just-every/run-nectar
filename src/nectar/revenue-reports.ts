@@ -9,6 +9,7 @@ import { plainMoney } from './decimal'
 import { REVENUE_POLICY_VERSION } from './revenue-allocation'
 import { revenueEntity, revenueInvoice, revenueInvoices, type RevenueEntity, type RevenueInvoiceRecord } from './revenue-records'
 import { csvResponse } from './report-csv'
+import { notCreditedIn, refundsForRevenue, type RevenueRefunds } from './refund-credits'
 import { adjustForClosed, closedPeriods } from './period-close-keys'
 
 export const REVENUE_DEFINITION = 'Revenue excludes tax. Service fees, signed discounts and fixed service credits follow business-local service days; usage follows recorded consumption; one-time fees follow their service date; unused commitments follow settlement or expiry. Actual credit notes are invoice-level contra-revenue in their issue month without changing original tax or line schedules. Signed position equals cumulative net billings minus cumulative recognition: a negative balance is an accrued contract asset; a positive balance is deferred revenue. Opposite invoice positions are shown separately before netting. Native historical schedules are read-only policy-v1 projections from saved originals when no issue-time snapshot exists. Retained Stripe schedules use captured tax-exclusive service consideration: recurring month/year fees allocate equally over anchored service months, with calendar-day splits for partial months; other lines follow saved service days. Imported annual advance invoices therefore carry their original deferred revenue across cutover. Native interval invoices retain their exact service-month schedules. Prepaid purchases remain deferred on their original purchase source until append-only consumption or expiry earns their recorded purchase value. Promotional drawdown reduces service consideration and creates no purchased liability. Finance closes months: a closed month never changes its revenue, roll-forward or journal, and a record that arrives for it later is reported in the earliest open month with its original month shown.'
@@ -48,7 +49,7 @@ export interface RevenueMonth {
   deferredLiabilityCents: number
   closed: boolean
 }
-export interface RevenueReport {
+export interface RevenueReport extends RevenueRefunds {
   policyVersion: string
   historicalPolicyVersion?: string
   definition: string
@@ -181,7 +182,8 @@ export async function revenueReport(env: Bindings, actor: Actor, url: URL, optio
   return { policyVersion: REVENUE_POLICY_VERSION, ...(historicalPolicyVersion ? { historicalPolicyVersion } : {}), definition: REVENUE_DEFINITION, from, to, customerId: customer,
     entityId: entity, entities, entityDefinition: REVENUE_ENTITY_DEFINITION, months, contributions,
     openingCents: months[0].openingCents, netBillingsCents: total(contributions, isBilling), recognizedCents: total(contributions, row => !isBilling(row)),
-    closingCents: months.at(-1)!.closingCents, accruedContractAssetCents: months.at(-1)!.accruedContractAssetCents, deferredLiabilityCents: months.at(-1)!.deferredLiabilityCents }
+    closingCents: months.at(-1)!.closingCents, accruedContractAssetCents: months.at(-1)!.accruedContractAssetCents, deferredLiabilityCents: months.at(-1)!.deferredLiabilityCents,
+    ...await refundsForRevenue(env, { from, to, customer, entity }, closed, contributions) }
 }
 
 export async function revenueSource(env: Bindings, actor: Actor, invoiceId: string, url: URL) {
@@ -213,5 +215,6 @@ export async function revenueCsv(env: Bindings, actor: Actor, url: URL) {
   const rows: unknown[][] = [['row_kind', 'period', 'invoice', 'customer', 'line_id', 'credit_id', 'policy', 'custody', 'opening', 'net_billings', 'recognized', 'closing', 'accrued_contract_assets', 'deferred_liabilities', 'signed_contribution', 'source_path','source_provider','source_reference','entity_id','entity_name','entity_custody']]
   for (const month of report.months) rows.push(['rollforward', month.period, '', '', '', '', REVENUE_POLICY_VERSION, '', ...[month.openingCents, month.netBillingsCents, month.recognizedCents, month.closingCents, month.accruedContractAssetCents, month.deferredLiabilityCents].map(plainMoney), '', '', '', '', report.entityId ?? 'all', '', ''])
   for (const row of report.contributions) rows.push([row.kind, row.period, row.number, row.customerName, row.lineId, row.creditId, row.policy, row.custody, '', '', '', '', '', '', plainMoney(row.amountCents), row.href,row.source?.provider??'nectar',row.source?.providerRef??row.invoiceId,row.entityId,row.entityName,row.entityCustody])
+  for (const row of notCreditedIn(report)) rows.push(['refund-not-credited', row.revenuePeriod, row.number, row.customerName, '', '', '', '', '', '', '', '', '', '', '', row.invoiceId ? `/app/invoices/${row.invoiceId}#refund-credits` : '', '', row.reference, '', '', ''])
   return csvResponse(rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n', 'nectar-revenue')
 }

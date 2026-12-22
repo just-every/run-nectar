@@ -7,6 +7,7 @@ import { creditPolicy } from './credit-policy'
 import { cents } from './decimal'
 import type { Input } from './input'
 import { modeOf } from './live-payment-links'
+import { uncreditedRefunds } from './refund-credits'
 
 export async function previewInvoiceRefund(env: Bindings, actor: Actor, input: Input) {
   requireRead(actor, 'invoices')
@@ -33,6 +34,9 @@ export async function invoiceRefundQuote(env: Bindings, input: Input) {
   const receipt = await cardCapture(env, allocations[0].payment_id, invoice.id)
   const proof = parseJson<Row>(receipt?.proof_json, {})
   insist(proof.proof === 'succeeded-payment-intent-and-captured-charge' && proof.amountCents === invoice.total_cents && proof.currency === 'usd' && typeof proof.livemode === 'boolean', 'verified_card_capture_required', 409)
+  // The processor already sent this money back. Credit it first, so no request sends or credits it again.
+  const outside = (await uncreditedRefunds(env, invoice.id)).filter(row => !row.blocked)
+  insist(!outside.length, 'processor_refund_not_credited', 409, { refundsNotCredited: outside.map(row => ({ refund: row.reference, amountCents: row.amountCents })) })
   const credits = await all(env, 'SELECT id,amount_cents,subtotal_cents,tax_cents,issued_at FROM nc_credit_notes WHERE invoice_id=? ORDER BY issued_at,id', invoice.id)
   // An unattributed credit cannot acquire invented historical tax evidence.
   insist(credits.every(row => Number.isSafeInteger(row.subtotal_cents) && Number.isSafeInteger(row.tax_cents) && row.subtotal_cents + row.tax_cents === row.amount_cents), 'refund_tax_attribution_required', 409)

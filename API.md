@@ -214,9 +214,9 @@ page with `limit` and `next_cursor` to read all of them.
 | `billrun.prepare` | owner, finance | `period` (`YYYY-MM`) |
 | `invoice.approve` | a person with approval | `invoice` or `run`, `acknowledge` when exceptions are listed |
 | `invoice.finalise` | a person with approval | `invoice` or `run`, optional `issue_date` |
-| `credit.issue` | a person with approval | `invoice`, `amount`, `reason`; above the owner threshold, use a prepared request and a different approver |
+| `credit.issue` | a person with approval | `invoice`, `amount`, `reason`, and optional `refund` to credit [a refund the processor made](#refunds-made-in-the-processor-pay-004); above the owner threshold, use a prepared request and a different approver |
 | `credit.policy` | owner | `two_person_above` (decimal dollars; empty disables the threshold), optional `balance_application` (`manual` or `automatic`); prepares a policy request |
-| `credit.prepare` | a person with approval | `invoice`, `amount`, `reason`; returns `request` against the current balance and policy |
+| `credit.prepare` | a person with approval | `invoice`, `amount`, `reason`, optional `refund`; returns `request` against the current balance and policy |
 | `credit.approve` | a person with approval | `request`; above the threshold, the approver must differ from its preparer |
 | `writeoff.issue` | a person with approval | `invoice`, `amount`, `reason`; at or below the owner's `credit.policy` threshold one person executes, above it use `writeoff.prepare` and a different approver. Posts the bad-debt journal and returns `posting` |
 | `writeoff.prepare` | a person with approval | `invoice`, `amount`, `reason`; returns `request` saved with the exact balance, amount, reason, accounting effect and policy revision |
@@ -312,7 +312,7 @@ Repeating the same request returns the same proposal with `replayed: true`,
 before or after the decision. The same reference with other terms answers
 `409 reference_in_use`. Erasing the customer also erases the reference, so
 stop repeating a sale once its customer is erased. Read `proposals/ID` for `invoiceState`: the invoice's
-number, status, due date and balance. An issued invoice is not a paid one; see
+number, status, due date, balance and email [`delivery`](#issued-invoice-email). An issued invoice is not a paid one; see
 [`payments`](#keep-another-tool-in-step).
 
 ### Prepare an offer and its payment link
@@ -530,6 +530,49 @@ second person its `delivery` is `unconfirmed`, because the money has already lef
 When a check bounced and the customer still owes, record the return, then bill
 again with a new one-off invoice under a new reference. A recorded return is
 permanent, like the credit it issues.
+
+## Refunds made in the processor (`PAY-004`)
+
+A refund made in the processor, such as one on a taxed invoice, reaches Nectar
+as confirmed cash. `reports/refunds` shows it at once. Revenue and tax stay as
+issued until a person issues its credit, because a credit needs the company's
+approval.
+
+`GET /api/nectar/revenue-journal` and `GET /api/nectar/revenue` answer with
+the refunds that belong to the months read. When there are none, these fields
+are left out:
+
+| Field | Meaning |
+| --- | --- |
+| `refunds[]` | `reference`, `date`, `invoiceId`, `number`, `customerId`, `amountCents`, `beforeTaxCents`, `taxCents`, `mode` (`live`, `test`, or `null` when no card was verified), `credited`, `creditId`, `creditNumber` and `revenuePeriod`, the month the credit counts in. Amounts are negative. |
+| `refundsNotCredited` | `count`, `amountCents`, `beforeTaxCents` and `taxCents` of refunds that would still change these months. Above zero, their revenue is not final. |
+| `next` | On a refund without a credit: the exact request for a person with approval. |
+| `blocked` | Why a refund cannot take a credit yet; `next` then says what to settle first. Its split may be unknown (`null`). |
+
+`credit.issue` with the `invoice`, the refund's full `amount`, a `reason` and
+its `refund` reference issues one numbered credit. `refund` can be left out
+when the amount is more than the invoice owes and matches one refund. The
+credit takes its share of the invoice's tax, never more than was charged. It
+is dated the day the money went back. If that month is closed, the credit, its
+tax and its revenue belong to the first open month, with `adjustedFrom` naming
+the original. The invoice stays settled and no money is sent. Repeating the
+request with `refund` returns the same credit with `replayed: true`. Above the
+owner's credit limit, use `credit.prepare` with the same fields and
+`credit.approve` by another person.
+
+Refunds Nectar sent and returns recorded with `payment.return` already carry
+their credit, so they are listed as credited and cannot be credited again. If
+the processor fails a refund after its credit was issued, the cash leaves
+`reports/refunds`, the credit stays, and `blocked` reads
+`credited_refund_failed`: the customer is still owed that money. A later refund
+of the same amount on that invoice takes over the credit.
+
+Until that credit is issued, `invoice.refund.preview` and every refund request
+on the same invoice answer 409 `processor_refund_not_credited`, with the
+references in `detail.refundsNotCredited`. The money already went back: credit
+it, and request another refund only for more money. In `invoices/ID` and
+`nectar.refund.status` the refund appears once its credit is prepared or issued,
+with `delivery: sent`. Nectar knows of a refund only after Stripe reports it.
 
 ## One-time and standalone billing (`CAT-006`)
 
@@ -865,7 +908,9 @@ their legacy journal snapshot shape until a new capture supplies source evidence
 `from`/`to` (up to 120 months), and optional `customer` filter. Report readers
 receive exact-cent balanced monthly `entries` (account, debitCents, creditCents,
 sourcePath), `periods` with opening/closing accrued assets and deferred
-liabilities, and original `sources`.
+liabilities, and original `sources`. `refunds` and `refundsNotCredited` say
+[whether cash refunds are in revenue yet](#refunds-made-in-the-processor-pay-004);
+the CSV adds a zero `refund-not-credited` row for each that is not.
 `GET /app/exports/revenue-journal.csv` requires report-read and export authority;
 the Revenue schedules page links to it with the current filters.
 
@@ -1644,14 +1689,51 @@ Once enabled, the scheduled job can submit each newly issued invoice once. The c
 billing email and `billing` contacts receive it, and `billing_cc` contacts are
 copied. The localized PDF and a 30-day invoice-only link are included.
 
+With the Business relay (`MAIL_PROVIDER=rer`), which takes one recipient and no
+attachments, each recipient gets their own message. It carries a private link to
+the invoice, one to its PDF, and the memo, remit-to and transfer details the
+invoice prints. Both links stop after 30 days, or earlier when the customer
+record changes, the customer is erased or a corrected address replaces them. A
+Business Stop holds queued relay invoices. So does a signed policy that names a
+different installation from the paired Business settings, until they match. If a
+Stop lands while a message is going out, the recipients not yet sent to read
+`not_sent` with `invoice_delivery_stopped`, and a person can approve a resend.
+
 An owner or finance member can call `invoice.delivery.prepare` with `invoice`
 and a corrected `recipient`. The review returns its `id`, `basis` and the
 message. Call `invoice.delivery.approve` with that ID as `notice`, that basis
 as `basis_hash`, and `confirm: true`. The invoice read returns `emailDeliveries`
 for those members, including distinct provider submission and event outcomes.
-Finance can refresh a resend review before it is claimed. An unconfirmed
-submission cannot be retried. Restored history retains the recorded message
+Finance can refresh a resend review before it is claimed. An address whose mail
+was refused or never submitted can be reviewed again. An address that accepted
+it, said stop or gave no clear answer cannot. An unconfirmed submission cannot be
+retried. Restored history retains the recorded message
 and outcome, with `localAuthority: false` for old links and send approvals.
+
+Anyone who can read an issued invoice also gets `delivery`, and `proposals/ID`
+returns it in `invoiceState` for a one-off invoice. It names no addresses:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | The worst outcome among the billing recipients: `not_emailed`, `waiting`, `not_sent`, `accepted`, `refused`, `unknown` or `suppressed`. |
+| `sends` | One entry per recipient: `role` (`billing`, `copy`, `archive`), `status`, `reason`, `delivered`, `bounced` and `next`. |
+| `reason` | The mail service's own code for a refusal, or `http_403` and the like when it gives none. A code Nectar does not know is passed on as it is. |
+| `next` | The next step, and who takes it. |
+
+`accepted` means the mail service took the message. It never means received,
+read or paid. `unknown` may have gone, so Nectar does not send it again.
+
+The Business relay refuses some recipients. Nothing is sent to them:
+
+| `reason` | `status` | What to do |
+| --- | --- | --- |
+| `business_mail_recipient_forbidden` | `not_sent` | The owner has not turned on mail to customers. Once they do, a person can approve a resend. |
+| `business_mail_recipient_opted_out` | `refused` | The person said stop. Never write to them again. |
+| `business_mail_recipient_did_not_ask` | `refused` | The person used the "I did not ask for this" link. Never write to them again. |
+
+After either of the last two, Nectar offers no resend to that address and sends it
+no later invoice, whichever mail service the company uses. Other recipients still
+get theirs.
 
 
 ### Partial card payment on an issued invoice

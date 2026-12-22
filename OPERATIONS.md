@@ -70,12 +70,21 @@ In Billing, the owner can prepare invoice email settings for new issues after a
 recent security check. Approve the saved change under Business and tax → Policy
 changes. The usual separate-approver and explicit sole-owner rules apply. Add billing contacts on the customer record and use the
 `billing_cc` role for copies. Set the optional archive BCC on the Billing form.
-Use a verified sender on Resend, SendGrid or Cloudflare. With Resend, configure
+Use a verified sender on Resend, SendGrid or Cloudflare, or the Business relay
+(`MAIL_PROVIDER=rer`). The relay takes no attachments, so its mail carries private
+links to the invoice and its PDF and the payment details printed on the invoice.
+Fill in the remit-to details before you turn it on. With Resend, configure
 `POST /api/nectar/mail/resend-events` for `email.delivered`, `email.bounced` and
 `email.opened` (when open tracking is enabled), and supply that endpoint’s signing
-secret as the private `MAIL_RESEND_WEBHOOK_SECRET` binding. For SendGrid and
-Cloudflare, invoice history reports the submission result. Finance can review
-the delivery history and approve a corrected-address resend from the invoice.
+secret as the private `MAIL_RESEND_WEBHOOK_SECRET` binding. For SendGrid,
+Cloudflare and the relay, invoice history reports the submission result. Finance can review
+the delivery history and approve a resend from the invoice, to a corrected address
+or to one the service refused. The relay sends nothing to customers until the
+owner turns that on; such an invoice stays not sent and can be sent afterwards. A
+person who said stop, or did not ask for the mail, is never written to again. The
+invoice shows the reason and the next step.
+A Business Stop holds relay invoices, and so does a signed policy that does not
+match the paired Business settings.
 Bounces appear in Receivables → Follow-up tasks. After an archive restore, the
 invoice screen keeps the message history and recorded outcomes. Old links expire
 with their source installation, and restored queued or reviewed messages need a

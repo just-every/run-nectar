@@ -5,6 +5,7 @@ import type { Bindings } from '../auth.server'
 import { requireCapability, type Actor } from './actor'
 import { insist } from './core'
 import { plainMoney } from './decimal'
+import { notCreditedIn } from './refund-credits'
 import { revenueReport } from './revenue-reports'
 import { csvResponse } from './report-csv'
 
@@ -40,7 +41,8 @@ export async function revenueJournal(env: Bindings, actor: Actor, url: URL) {
     insist(debit === credit, 'revenue_journal_unbalanced', 409)
     return { ...month, debitCents: safe(debit), creditCents: safe(credit) }
   })
-  return { currency: 'USD', definition: JOURNAL_DEFINITION, policyVersion: report.policyVersion, from: report.from, to: report.to, customerId: report.customerId, entityId: report.entityId, periods, entries, sources: report.contributions }
+  return { currency: 'USD', definition: JOURNAL_DEFINITION, policyVersion: report.policyVersion, from: report.from, to: report.to, customerId: report.customerId, entityId: report.entityId, periods, entries, sources: report.contributions,
+    ...(report.refunds ? { refunds: report.refunds, refundsNotCredited: report.refundsNotCredited, refundsDefinition: report.refundsDefinition } : {}) }
 }
 
 const cell = (value: unknown) => {
@@ -52,5 +54,9 @@ export async function revenueJournalCsv(env: Bindings, actor: Actor, url: URL) {
   const journal = await revenueJournal(env, actor, url)
   const rows: unknown[][] = [['period', 'account', 'debit', 'credit', 'currency', 'basis', 'source_path']]
   for (const entry of journal.entries) rows.push([entry.period, entry.account, plainMoney(entry.debitCents), plainMoney(entry.creditCents), journal.currency, journal.definition, entry.sourcePath])
+  // A zero row keeps the journal balanced and says which month is not final yet.
+  for (const refund of notCreditedIn(journal)) rows.push([refund.revenuePeriod, 'refund-not-credited', '0.00', '0.00', journal.currency,
+    `Refund ${refund.reference} of ${plainMoney(-refund.amountCents)} on ${refund.date}${refund.number ? ` for invoice ${refund.number}` : ''} is not credited yet. Revenue for this month is not final${refund.beforeTaxCents === null ? '' : `: its credit would reverse ${plainMoney(-refund.beforeTaxCents)} of revenue and ${plainMoney(-refund.taxCents!)} of tax`}.`,
+    refund.invoiceId ? `/app/invoices/${refund.invoiceId}#refund-credits` : ''])
   return csvResponse(rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n', 'nectar-revenue-journal')
 }

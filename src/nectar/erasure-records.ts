@@ -103,6 +103,8 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (!affected && table === 'nc_pantry_postings' && column === 'body_json') continue
       const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.some(v=>value.includes(v)))
       if (!affected && !shared) continue
+      // The account ties a retained refund to its processor movement, so the two stay one cash refund.
+      if (affected && table === 'nc_invoice_refunds' && column === 'proof_json') { const { proof, accountRef } = json(String(value)) ?? {}; updates[column] = JSON.stringify({ proof, accountRef }); continue }
       if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal,table,column)); continue }
       if (column === 'csv') { updates[column] = affected ? '' : redactSnapshotCsv(String(value),personal); continue }
       if (!affected || typeof value !== 'string') continue

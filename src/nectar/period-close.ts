@@ -79,7 +79,9 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
   ], { actor: actorLabel(actor), action: 'revenue.close', subject: id, detail: { period, packetHash, contributions: keys.length, rollforward: packet.rollforward, journals: packet.journals.map(book => [book.book, book.debitCents]) } })
   const posted = []
   for (const seed of postings) posted.push(await postLedgerEntry(env, actor, seed.id))
-  return { id, period, rollforward: packet.rollforward, postings: posted.map(row => ({ id: row.id, entity: row.entity, status: row.status, error: row.error })) }
+  return { id, period, rollforward: packet.rollforward, postings: posted.map(row => ({ id: row.id, entity: row.entity, status: row.status, error: row.error })),
+    // Closing froze the month without these refunds; their credits now count in the next one.
+    ...(overall.refundsNotCredited?.count ? { refundsNotCredited: overall.refundsNotCredited } : {}) }
 }
 
 /** Closed months and their frozen packets; one month with `id` set to it. */

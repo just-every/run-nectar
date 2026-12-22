@@ -10,6 +10,15 @@ import { cashRefunds } from './processor-reports'
 export const shareCents = (value: number, part: number, whole: number) =>
   whole > 0 ? Number((2n * BigInt(value) * BigInt(part) + BigInt(whole)) / (2n * BigInt(whole))) : 0
 
+/** The tax inside money going back on an invoice, given its earlier credits. It
+ * follows the invoice's own ratio, never exceeds the tax still charged, and
+ * leaves no more than the invoice's own amount before tax to reverse. */
+export function reversingTax(invoice: { total: number; tax: number }, credited: { amount: number; tax: number }, amount: number) {
+  const share = shareCents(invoice.tax, credited.amount + amount, invoice.total) - shareCents(invoice.tax, credited.amount, invoice.total)
+  const subtotalLeft = invoice.total - invoice.tax - (credited.amount - credited.tax)
+  return Math.max(0, Math.min(Math.max(share, amount - subtotalLeft), invoice.tax - credited.tax, amount - 1))
+}
+
 export interface PaymentFacts {
   allocations: { invoice: string; invoice_number: string; amount_cents: number; before_tax_cents: number; tax_cents: number }[]
   refunds: { kind: 'refund' | 'reversal' | 'return'; invoice: string | null; reference: string | null; date: string; amount_cents: number }[]

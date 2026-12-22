@@ -97,6 +97,17 @@
       ]
     },
     {
+      "name": "nectar.invoice.delivery",
+      "scope": "read.invoice_delivery",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "INV-002"
+      ]
+    },
+    {
       "name": "nectar.reminder.recovery",
       "scope": "read.reminder_recovery",
       "readOnly": true,
@@ -308,6 +319,22 @@
           "class": "sensitive",
           "facts": {
             "kind": "reminder_delivery",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "invoice-delivery",
+      "tool": "nectar.invoice.delivery",
+      "args": {
+        "invoice": "00000000-0000-4000-8000-000000000001"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "invoice_delivery",
             "measure": 1
           }
         }

@@ -142,7 +142,8 @@ owner's second-approver requirement and a source-bound `basis`.
 are estimated only, because provider tax reversal is unfinished.
 `providerOutcome` is always `"not-attempted"`: the estimate creates no refund,
 tax-provider transaction, credit, approval, balance entry or customer message.
-A cancellation does not refund a card by itself.
+A cancellation does not refund a card by itself. A refund made in Stripe that has no
+credit yet refuses the estimate as `processor_refund_not_credited`.
 
 ### Answer a refund request from a support ticket
 
@@ -158,6 +159,9 @@ facts between the two tools:
 2. Open `customers/ID`, then `invoices/ID` for each charge in question. Compare
    lines, dates and `allocations`. Check the invoice's `refunds` and
    the pending rows for that `invoice` in `proposals`, so a request is not repeated.
+   If the estimate answers `processor_refund_not_credited`, someone already refunded
+   the customer in Stripe. Ask a person with approval to
+   [credit that refund](https://github.com/just-every/run-nectar/blob/main/API.md#refunds-made-in-the-processor-pay-004); do not request it again.
 3. Send `proposal.create` with `invoice_refund: true` ([example](https://github.com/just-every/run-nectar/blob/main/API.md#proposals-the-agent-prepares-a-person-approves)).
    Put the ticket reference in `evidence`. Give the approver `/app/proposals/ID`.
 4. Read `proposals/ID` before replying. `status` is the decision. For the money, use

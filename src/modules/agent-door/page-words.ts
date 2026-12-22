@@ -119,7 +119,7 @@ export function policyAnswer(document: PolicyDocument, cls: ClassId): string {
 const returned = 'Tool returned a result'
 const approved = 'Approved. Tool returned a result'
 const running = 'Approved. Tool call in progress'
-const uncertain = 'Approved. Tool outcome unknown. Check the record before retrying.'
+const uncertain = 'Approved. The action may have taken effect even without a receipt. Do not repeat it. Keep the original request, including its key and arguments. Check the app’s records and audit log.'
 const failed = 'Tool call failed. Check the record before retrying.'
 
 /** Owner status for an approval: what happened, in a few words. */

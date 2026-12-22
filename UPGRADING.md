@@ -6,6 +6,30 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.34 to 0.1.35
+
+A refund made in Stripe can now be credited once in Nectar, an invoice can be emailed by private link through the Business relay, and an agent can see what happened to that email.
+
+**Refunds made in Stripe.** Nectar shows the money leaving as soon as Stripe reports it. The refund stays marked as not credited until a person issues its credit, and until then the revenue for that month says it is not final. `revenue-journal` and `revenue` give the exact request to send. Only whole US dollar refunds of one invoice can be credited this way. The credit takes its share of the tax, is made once, never exceeds what the invoice charged and sends no money. While such a refund waits, Nectar refuses to send another refund on that invoice as `processor_refund_not_credited`.
+
+**Invoices sent by link.** The Business relay takes no attachments, so each recipient gets a private link to the invoice and its PDF for 30 days. The relay sends nothing to customers until the owner turns that on; those invoices stay not sent, and finance can send them afterwards. Finance can also send to a corrected address. A person who said stop, or did not ask for the mail, is never sent another invoice and gets no resend. Sent means the mail service accepted the message. It does not mean the customer received it. If the service's answer is lost, the result stays unknown and Nectar never sends to that address again.
+
+**What an agent can check.** `nectar.invoice.delivery` says whether an invoice email was accepted, refused, waiting or unknown, with the reason and next step. It names roles, never addresses, and cannot send. An agent limited to named reads needs the new `read.invoice_delivery` permission. Refused requests now name the wrong argument, and a read says which arguments it did not use. Clients should list the tools again.
+
+**Stop.** The signed policy must match the paired Business settings. If they name different installations, Nectar counts as stopped until they are reconciled. Stop and a mismatch both hold invoice mail through the relay.
+
+**What was not proven.** The relay was tested only as a fake, and no real mail, card or Stripe refund was used. A refund that covers several invoices, or that belongs to an imported, prepaid, usage-correction or plan-change invoice, cannot be credited this way. A credit already issued stays if Stripe later fails the refund. Nectar cannot see a refund until Stripe reports it, so add the live-mode Stripe webhook.
+
+The live payment limits in the 0.1.34 notes and the finance limits in the 0.1.31 notes still stand, unchanged. Keep imports paused and keep the Finance hold.
+
+For example, someone refunds 100.00 of a taxed 1,080.00 invoice in Stripe. Cash falls by 100.00 at once. An agent reads the refund in `revenue-journal` and hands the owner the request. After one approval revenue falls by 92.59 and tax by 7.41, and repeating the request changes nothing.
+Follow [how to credit a refund made in Stripe](API.md#refunds-made-in-the-processor-pay-004), [how invoice email works](API.md#issued-invoice-email)
+and [how an agent checks it](docs/agents-and-access.md#check-an-invoice-email).
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0183. This update needs no migration. Before replacing the Worker, confirm Stop is adopted, check that the signed policy and the paired Business settings name the same installation, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy. List the tools again after the switch. Ask the person who grants access to add `read.invoice_delivery` for agents limited to named reads; do not add it yourself. Invoices issued while invoice email was off are not sent later.
+
+Before an undo, issue every prepared credit for a Stripe refund, let queued invoices send, turn invoice email off, and remove `read.invoice_delivery` from grants. Then restore only signed v0.1.34 with its original bindings on the same stores, and keep migration 0183. A credit already issued stays, once, with its refund completed and sent. An invoice already mailed keeps its record and its link still opens. Version 0.1.34 has no `nectar.invoice.delivery` and does not mark uncredited refunds, so its revenue looks final when it is not. It shows a prepared credit for a Stripe refund as `not_sent` although the money went back, cannot approve it, and does not stop a second refund of that money: send no refund there on an invoice already refunded in Stripe. It cannot send invoice mail through the relay and marks a queued invoice blocked. After the next upgrade the unfinished credits can be issued, and a blocked invoice needs a person to review a resend. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## Moving from 0.1.33 to 0.1.34
 
 An agent can now bill something sold once, see what changed and match a payment to its invoices. The owner can also let payment links take real cards.

@@ -14,7 +14,7 @@ import { customerAudit, customerStatement, newCustomer } from './customers'
 import { requireDate, today } from './dates'
 import { Input } from './input'
 import { contentForSettings, invoiceContent, invoiceSettings } from './invoice-content'
-import { invoiceDeliverySettings } from './invoice-delivery'
+import { invoiceDeliverySettings, invoiceDeliveryStatus } from './invoice-delivery'
 import { chargeCalculation, manualInvoiceStatements } from './manual-invoices'
 import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type ChargeRecord } from './one-time-charges'
 
@@ -157,5 +157,6 @@ export async function deliverOneOffInvoice(env: Bindings, actor: Actor, invoice:
 export async function oneOffInvoiceState(env: Bindings, id: string) {
   const row = await one(env, `SELECT i.id,i.number,i.status,i.issue_date,i.due_date,i.total_cents,i.currency,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents
     FROM nc_invoices i WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id)`, id)
-  return { invoiceState: row && { id: row.id, number: row.number, status: row.status, issueDate: row.issue_date, dueDate: row.due_date, totalCents: row.total_cents, balanceCents: row.balance_cents, currency: row.currency, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
+  return { invoiceState: row && { id: row.id, number: row.number, status: row.status, issueDate: row.issue_date, dueDate: row.due_date, totalCents: row.total_cents, balanceCents: row.balance_cents, currency: row.currency,
+    delivery: row.status === 'issued' ? await invoiceDeliveryStatus(env, id) : null, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
 }

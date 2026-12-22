@@ -29,10 +29,13 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
   const notice = await one(env, `SELECT n.invoice_id,n.customer_id,a.basis_json,n.kind,c.revision
     FROM nc_billing_notices n JOIN nc_billing_notice_authority a ON a.id=n.id JOIN nc_customers c ON c.id=n.customer_id
     WHERE n.id=? AND n.kind IN ('invoice_issued','invoice_resend') AND a.delivery_key_hash=?
-      AND n.status IN ('sending','accepted','uncertain') AND n.bounced_at IS NULL AND n.claimed_at BETWEEN ? AND ?
+      AND (n.status IN ('sending','accepted','uncertain') OR EXISTS(SELECT 1 FROM json_each(n.invoice_message_json,'$.outcomes')
+        WHERE json_extract(value,'$.status') IN ('accepted','uncertain'))) AND n.bounced_at IS NULL AND n.claimed_at BETWEEN ? AND ?
       AND c.status='active' AND c.erased_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.invoice_id,n.customer_id))
-      AND NOT EXISTS(SELECT 1 FROM nc_billing_notices r WHERE r.kind='invoice_resend' AND r.event_key=n.id AND r.claimed_at IS NOT NULL)`,
+      AND NOT EXISTS(SELECT 1 FROM nc_billing_notices r JOIN nc_billing_notices o ON o.invoice_id=r.invoice_id AND o.kind='invoice_issued'
+        WHERE r.invoice_id=n.invoice_id AND r.kind='invoice_resend' AND r.claimed_at IS NOT NULL AND r.rowid>n.rowid
+        AND NOT EXISTS(SELECT 1 FROM json_each(o.invoice_message_json,'$.outcomes') WHERE json_extract(value,'$.email')=r.recipient))`,
   id, await sha256Hex(key), at - INVOICE_LINK_LIFETIME + 1, at)
   if (!notice) return absent()
   const basis = JSON.parse(notice.basis_json), message = notice.kind === 'invoice_issued' ? basis : basis.message

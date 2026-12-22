@@ -7,6 +7,7 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { modeOf } from './live-payment-links'
+import { paymentMode } from './payment-mode'
 import { creditPolicy } from './credit-policy'
 import { documentNumberAllocation } from './invoice-numbering'
 import { cardCapture, previewInvoiceRefund } from './invoice-refund-preview'
@@ -15,19 +16,23 @@ import { requireFreshFactor } from './mfa'
 import { providerReference, stripeForAccount, type StripeClient } from './payments/stripe'
 import { inspectRefundCharge } from './prepaid-refund-processor'
 import { refundActorGuard } from './prepaid-refund-records'
+import { cashRefunds, observedRefunds } from './processor-reports'
 import { revenueCreditStatements } from './revenue-records'
 
 const ref = (v: unknown): string => typeof v === 'string' ? v : v && typeof v === 'object' ? (v as Row).id : ''
 const chargeQuote = (proof: Row, originalAmountCents: number, amountCents: number) => ({ accountRef:proof.accountRef,customerRef:proof.customerRef,paymentMethodRef:proof.paymentMethodRef,paymentIntentRef:proof.paymentIntentRef,chargeRef:proof.chargeRef,livemode:proof.livemode,originalAmountCents,amountCents })
 // A later processor failure stays visible beside the completed local record.
-const REFUND_SQL = `SELECT r.*,o.status AS processor_status,o.code AS processor_code,o.observed_at AS processor_observed_at FROM nc_invoice_refunds r
-  LEFT JOIN nc_processor_objects o ON o.kind='refund' AND o.object_ref=r.refund_ref AND o.account_ref=json_extract(r.quote_json,'$.proof.accountRef')`
+const REFUND_SQL = `SELECT r.*,o.status AS processor_status,o.code AS processor_code,o.observed_at AS processor_observed_at,${paymentMode('r.payment_id')} AS payment_mode,
+  (r.id IN (${observedRefunds}) AND NOT EXISTS(SELECT 1 FROM (${cashRefunds}) c WHERE c.native_id=r.id)) AS cash_failed FROM nc_invoice_refunds r
+  LEFT JOIN nc_processor_objects o ON o.kind='refund' AND o.object_ref=COALESCE(r.refund_ref,json_extract(r.quote_json,'$.processorRefund.reference'))
+    AND o.account_ref=COALESCE(json_extract(r.quote_json,'$.proof.accountRef'),json_extract(r.quote_json,'$.processorRefund.accountRef'))`
 export const REFUND_DELIVERY = ['not_sent','unconfirmed','sent','credited','failed'] as const
 /** What the records prove about the money. "sent" never means the customer's bank posted it. */
-const delivery = (r: Row): typeof REFUND_DELIVERY[number] => r.status==='failed'||['failed','canceled'].includes(r.processor_status)?'failed'
+const delivery = (r: Row): typeof REFUND_DELIVERY[number] => r.status==='failed'||r.cash_failed||['failed','canceled'].includes(r.processor_status)?'failed'
   :r.status==='completed'?r.destination==='balance'?'credited':'sent':['claimed','uncertain'].includes(r.status)?'unconfirmed':'not_sent'
 // Money a person already sent back outside Nectar has no card mode, and a second person has yet to confirm it.
-const view = (r: Row) => { const { proof, paymentReturn } = parseJson<Row>(r.quote_json,{}); return { id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,mode:paymentReturn?null:modeOf(proof),amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'?-r.amount_cents:0,destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,delivery:paymentReturn&&r.status==='pending'?'unconfirmed':delivery(r),processor:r.processor_status?{status:r.processor_status,code:r.processor_code,observedAt:r.processor_observed_at}:null,error:r.error_code,...(paymentReturn?{paymentReturn}:{}),source:`/app/invoices/${r.invoice_id}#recv` } }
+// A refund the processor made is already sent while its credit waits, and has its payment's own mode.
+const view = (r: Row) => { const { proof, paymentReturn, processorRefund } = parseJson<Row>(r.quote_json,{}); return { id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,mode:paymentReturn?null:processorRefund?r.payment_mode:modeOf(proof),amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'&&!r.cash_failed?-r.amount_cents:0,...(r.cash_failed?{cashFailed:true}:{}),destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,delivery:paymentReturn&&r.status==='pending'?'unconfirmed':delivery(processorRefund&&r.status==='pending'?{...r,status:'completed'}:r),processor:r.processor_status?{status:r.processor_status,code:r.processor_code,observedAt:r.processor_observed_at}:null,error:r.error_code,...(paymentReturn?{paymentReturn}:{}),...(processorRefund?{processorRefund}:{}),source:`/app/invoices/${r.invoice_id}#recv` } }
 async function stored(env: Bindings, id: string) {
   const r = await one(env, `${REFUND_SQL} JOIN nc_customers c ON c.id=r.customer_id WHERE r.id=? AND c.erased_at IS NULL`, id)
   insist(r, 'invoice_refund_not_found', 404); return r
@@ -119,6 +124,8 @@ async function executeInvoiceRefundRequest(env: Bindings, actor: Actor, input: I
   }
   insist(r.status==='pending','invoice_refund_not_pending',409)
   const q=parseJson<Row>(r.quote_json,{})
+  // Money already sent back is credited or recorded elsewhere, never sent again.
+  insist(!q.processorRefund&&!q.paymentReturn,'invoice_refund_already_returned',409)
   insist(!q.correction || proposal?.id===q.correction.proposal.id,'invoice_refund_proposal_required',409)
   if(proposal) {
     const checked=await checkedRefundCorrection(env,proposal.id)

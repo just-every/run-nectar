@@ -371,6 +371,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "currency": "text",
     "invoice": "text",
     "reason": "text",
+    "refund": "text",
     "request": "text"
   },
   "credit.policy": {
@@ -381,7 +382,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "credit.prepare": {
     "amount": "text",
     "invoice": "text",
-    "reason": "text"
+    "reason": "text",
+    "refund": "text"
   },
   "currency.rate.record": {
     "currency": "text",

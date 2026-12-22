@@ -74,11 +74,13 @@ export async function reminderDeliveryFlow(h, owner) {
   for (const changes of [{ stage: 2 }, { stage: '1' }, { invoice: 'private' }, { stage: undefined }]) {
     assert.equal(errorCode(await call({ ...args, ...changes })), 'invalid_arguments')
   }
-  // The MCP door strips undeclared arguments before invoking a read and audits their names.
+  // The MCP door strips undeclared arguments before invoking a read, tells the caller and audits their names.
+  // This result has two closed forms, so the notice is a second text item.
   const injected = { ...args, send: true, recipient: 'private@example.test' }
   assert.ok(schemaErrors(tools[0].inputSchema, injected).length)
   const ignored = await call(injected)
   assert.deepEqual(ignored.result.structuredContent, { available: true, status: 'accepted', followUp: 'none' })
+  assert.match(ignored.result.content[1].text, /does not take recipient, send\..*The tool takes invoice, stage\./)
   const audit = (await auditRows(agent)).rows.find(row => row.id === ignored.decision.id)
   assert.deepEqual(audit.ignored_arguments, ['recipient', 'send'])
   assert.deepEqual(audit.scopes, [scope])

@@ -1,4 +1,4 @@
-import { invoiceEmailHistory, reserveIssuedInvoice } from './invoice-delivery'
+import { invoiceDeliveryStatus, invoiceEmailHistory, reserveIssuedInvoice } from './invoice-delivery'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
 import { currencyRecord } from './currency-rates'
@@ -196,7 +196,9 @@ export async function runDetail(env: Bindings, actor: Actor, id: string): Promis
 export async function invoiceDetail(env: Bindings, actor: Actor, id: string): Promise<Row> {
   requireRead(actor, 'invoices')
   const record = await invoiceRecord(env, actor, id)
-  return actor.kind === 'member' && can(actor, 'approve') && record.status === 'issued'
+  if (record.status !== 'issued') return record
+  record.delivery = await invoiceDeliveryStatus(env, id)
+  return actor.kind === 'member' && can(actor, 'approve')
     ? { ...record, emailDeliveries: await invoiceEmailHistory(env, id) }
     : record
 }

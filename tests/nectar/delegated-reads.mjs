@@ -23,6 +23,7 @@ const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
 const trials = 'nectar.trials.outcomes'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
+const emailed = 'nectar.invoice.delivery'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
 
 export async function delegatedReadsFlow(h, owner) {
@@ -41,7 +42,7 @@ export async function delegatedReadsFlow(h, owner) {
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
   const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
-    [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice } }
+    [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
   async function sponsor(role, businessRole = 'member') {
@@ -118,6 +119,7 @@ export async function delegatedReadsFlow(h, owner) {
     balanceCents: 3000, stage: 15, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }])
   assert.equal(expected[preview].invoices[0].totalCents, 3000)
   assert.deepEqual(expected[refunds].requests, [])
+  assert.deepEqual([expected[emailed].status, expected[emailed].sends], ['not_emailed', []])
   for (const tool of [summary, detail]) assert.deepEqual(expected[tool].amounts, [])
   const checkBase = async () => {
     await h.restart(undefined, process.env.NECTAR_DELEGATION_BASE)
@@ -153,7 +155,7 @@ export async function delegatedReadsFlow(h, owner) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
   await check(finance, tools)
-  await check(collections, [due, plan, delivery, refunds])
+  await check(collections, [due, plan, delivery, refunds, emailed])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -226,12 +228,12 @@ export async function delegatedReadsFlow(h, owner) {
   const records = ['read.customers', 'read.invoices']
   let revision = 4
   for (const [capabilities, permitted] of [
-    [records, []], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
-    [[...records, 'receivables'], [delivery]], [[...records, 'read.payments'], [plan, refunds]],
+    [records, [emailed]], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
+    [[...records, 'receivables'], [delivery, emailed]], [[...records, 'read.payments'], [plan, refunds, emailed]],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], []],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed]],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })
