@@ -23,9 +23,9 @@ export async function refreshCorrectingInvoice(env:Bindings,actor:Actor,input:In
     guard(env,'source_changed','(SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?',seq),
     guard(env,'unissued_correcting_invoice_required',"EXISTS(SELECT 1 FROM nc_invoices WHERE id=? AND status IN ('draft','approved'))",previous.id),
     stmt(env,"UPDATE nc_invoices SET status='discarded' WHERE id=?",previous.id),
-    stmt(env,`INSERT INTO nc_invoices(id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at)
-      VALUES(?,?,?,?,'manual',?,?,'draft',?,?,?,?,?,?,'{}',?,?)`,id,previous.bill_run_id,previous.customer_id,previous.subscription_id,previous.period_start,previous.period_end,r.subtotalCents,r.taxCents,r.totalCents,inputs.version,basis,
-      JSON.stringify({version:inputs.version,fingerprint:basis,tax:r.tax,consumedEvents:[],inputs}),JSON.stringify(r.exceptions),at),
+    stmt(env,`INSERT INTO nc_invoices(id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at,currency)
+      VALUES(?,?,?,?,'manual',?,?,'draft',?,?,?,?,?,?,'{}',?,?,?)`,id,previous.bill_run_id,previous.customer_id,previous.subscription_id,previous.period_start,previous.period_end,r.subtotalCents,r.taxCents,r.totalCents,inputs.version,basis,
+      JSON.stringify({version:inputs.version,fingerprint:basis,tax:r.tax,consumedEvents:[],inputs}),JSON.stringify(r.exceptions),at,previous.currency),
     ...r.lines.map((line,index)=>stmt(env,`INSERT INTO nc_invoice_lines(id,invoice_id,seq,kind,description,quantity,unit_amount,amount_cents,taxable,price_id,meter_id,period_start,period_end,evidence_json) VALUES(?,?,?,?,?,?,?,?,0,NULL,NULL,?,?,?)`,newId(),id,index+1,line.kind,line.description,line.quantity,line.unitAmount,line.amountCents,line.periodStart,line.periodEnd,JSON.stringify(line.evidence))),
     ...staged.map(a=>stmt(env,'UPDATE nc_usage_adjustments SET target_invoice_id=? WHERE id=? AND invoice_id IS NULL',id,a.id)),
   ],{actor:actorLabel(actor),action:'invoice.correction.refresh',subject:id,detail:{replaces:previous.id,correction:saved.usageCorrection,basis}})

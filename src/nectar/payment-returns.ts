@@ -7,7 +7,7 @@ import { actorLabel, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
-import { creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { MANUAL_ONLY_CURRENCIES } from './currency'
 import { cents } from './decimal'
 import { requireDate, today, zonedStart } from './dates'
@@ -75,9 +75,7 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
   const tax = reversingTax({ total: invoice.total_cents, tax: invoice.tax_cents }, { amount: facts.credited, tax: facts.creditedTax }, amount)
 
   const policy = await creditPolicy(env)
-  // The second-approver limit is a USD amount; another currency is never compared with it.
-  insist(invoice.currency === 'USD' || policy.two_person_above_cents === null, 'currency_credit_policy_not_supported', 409)
-  const needsSecond = policy.two_person_above_cents !== null && amount > policy.two_person_above_cents
+  const needsSecond = aboveTwoPersonLimit(policy, amount, invoice.currency)
   const id = saved?.id ?? newId(), revision = newId(), credit = newId()
   const quote = { paymentReturn: { reference, returnedOn, method: payment.method, paymentReference: payment.reference }, preparedName: by }
   const audit = (action: string, detail: Row = {}) => ({ actor: by, action, subject: id, detail: { invoice: invoiceId, payment: payment.id, amountCents: amount, returnedOn, refundRef: reference, ...detail } })

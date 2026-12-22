@@ -4,7 +4,7 @@ export const REFUND_CREDIT_BLOCKS = {
   customer_erased: 'This customer was erased, so no new credit can be issued. Finance records the difference outside Nectar.',
   processor_refund_source_changed: 'The records of this refund disagree. Compare it in the processor and at /app/processor-events before counting it.',
   refund_invoice_unknown: 'Nectar cannot tell which of its invoices this refund belongs to. For an imported invoice, look for a credit note in the imported history first.',
-  currency_refund_not_supported: 'Refund credits cover US dollar invoices only.',
+  currency_refund_not_supported: 'The processor recorded this refund in another currency than the invoice, so Nectar cannot tell how much of the invoice it returns. Finance compares both in the processor and records the difference outside Nectar.',
   invoice_refund_unresolved: 'A refund that Nectar sent for this invoice has no confirmed outcome yet. A person settles it with invoice.refund.reconcile first; that may be this same refund.',
   invoice_refund_source_not_supported: 'This invoice holds prepaid credit, a usage correction or a plan change, which have their own refund and credit steps.',
   refund_return_recorded: 'A person already recorded money returned from this payment, with its own credit. Check that it is not this same refund.',

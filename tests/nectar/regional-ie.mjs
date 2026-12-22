@@ -146,7 +146,10 @@ export async function irishSetup(h, owner, page, capture, submit) {
   assert.match(await page.locator('main').innerText(), /Original transaction \S*EUR 110\.70; reporting value \S*121\.77 USD/)
   assert.deepEqual((await api(`reports/tax?${period}`)).entries.filter(row => row.amountCents).map(row => [row.nativeAmountCents, row.amountCents]), [[4140, 4554], [-2070, -2484]])
 
-  // The second-approver limit is a USD amount, so while one is set a return in euros is refused, as a credit is.
+  // The second-approver limit is a USD amount and is never compared with euros: while one is set, another person approves a return.
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000' })
-  assert.equal((await api('payment.return', { ...back, amount: '110.70', reference: 'SYNTHETIC-IE-RETURN-2' }, 409)).error, 'currency_credit_policy_not_supported')
+  const waiting = await api('payment.return', { ...back, amount: '110.70', reference: 'SYNTHETIC-IE-RETURN-2' })
+  assert.deepEqual([waiting.status, waiting.needsSecondApprover], ['pending', true])
+  assert.equal((await api('payment.return', { refund: waiting.id }, 409)).error, 'second_approver_required')
+  assert.equal((await api(vatPath.slice('/app/'.length))).credits.length, 1)
 }

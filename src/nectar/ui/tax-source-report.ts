@@ -9,6 +9,7 @@ const baseEvidence: Record<TaxSourceEntry['baseState'], string> = {
   saved_credit_allocation: 'Saved credit line allocation',
   unknown: 'Unknown base',
   credit_not_allocated: 'Credit base not allocated',
+  as_invoiced: 'Base stays as invoiced',
 }
 
 const reportFacts = (amounts: TaxSourceAmounts, knownTaxLabel = 'Known tax after attributed adjustments') => [

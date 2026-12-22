@@ -24,7 +24,7 @@ export interface ReportEntry extends ReportCurrencyEvidence {
   sourcePath?: string
   sourceProvider?: string; sourceReference?: string; date?: string
   invoiceId: string; number: string; customerId: string; customerName: string; amountCents: number; href: string
-  sourceKind?: 'invoice' | 'payment' | 'customer_balance' | 'credit_note' | 'subscription_period' | 'prepaid_grant' | 'prepaid_refund' | 'invoice_refund' | 'processor_payment' | 'processor_settlement' | 'processor_refund'; paymentId?: string
+  sourceKind?: 'invoice' | 'payment' | 'customer_balance' | 'credit_note' | 'write_off' | 'write_off_recovery' | 'subscription_period' | 'prepaid_grant' | 'prepaid_refund' | 'invoice_refund' | 'processor_payment' | 'processor_settlement' | 'processor_refund'; paymentId?: string
   processor?: ProcessorReportEvidence
   prepaid?: import('./financial-prepaid').PrepaidReportBalance
   refund?: import('./financial-refunds').PrepaidReportRefund

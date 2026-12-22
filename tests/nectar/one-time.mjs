@@ -345,10 +345,14 @@ async function soldElsewhere(h, owner, finance, agent, api) {
 
   const limit = await api('credit.policy', { two_person_above: '100' })
   await h.api('policy.decide', finance, { request: limit.request, decision: 'approved' })
-  // The limit is a USD amount: 40.00 AUD is below its number and still refused, and nothing waits for a second person.
-  const barred = await api('payment.return', { payment: card, amount: '40', returned_on: '2026-06-10', reference: 'SYNTHETIC-TERMINAL-3', reason: 'Synthetic complaint' }, 409)
-  assert.equal(barred.error, 'currency_credit_policy_not_supported'); assert.match(barred.next, /US dollar amount/)
-  assert.equal((await read(`invoices/${desk}`)).refunds.length, 1)
+  // The limit is a USD amount: 40.00 AUD is below its number and still waits for a second person, and credits nothing until then.
+  const waiting = await api('payment.return', { payment: card, amount: '40', returned_on: '2026-06-10', reference: 'SYNTHETIC-TERMINAL-3', reason: 'Synthetic complaint' })
+  assert.deepEqual([waiting.status, waiting.credit], ['pending', null])
+  const alone = await api('payment.return', { refund: waiting.id }, 409)
+  assert.equal(alone.error, 'second_approver_required'); assert.match(alone.next, /not compared with other currencies/)
+  assert.equal((await read(`invoices/${desk}`)).credits.length, 1)
+  assert.equal((await h.api('payment.return', finance, { refund: waiting.id })).status, 'completed')
+  assert.deepEqual((await read(`invoices/${desk}`)).credits.map(c => [c.amount_cents, c.currency]).sort((a, b) => a[0] - b[0]), [[4000, 'AUD'], [10000, 'AUD']])
   const large = await api('payment.return', { ...back, reference: 'SYNTHETIC-RETURN-11', amount: '480' })
   assert.equal(large.status, 'pending')
   assert.deepEqual((await read(`invoices/${invoice.id}`)).refunds.map(row => [row.mode, row.delivery]), [[null, 'sent'], [null, 'unconfirmed']])

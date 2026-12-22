@@ -8,7 +8,7 @@ import { actorLabel, can, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
-import { creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { localDate, zonedStart } from './dates'
 import { cents, plainMoney } from './decimal'
 import type { Input } from './input'
@@ -54,7 +54,7 @@ async function refundRows(env: Bindings, filter: { invoice?: string; customer?: 
       UNION ALL SELECT o.account_ref,o.refund_ref,o.native_id,o.amount,o.currency,o.at,o.refunded_on,1,o.customer_id,o.payment_id,o.invoice_id,1 FROM nc_original_method_refunds o
         WHERE o.native_id IN (${observedRefunds}) AND NOT EXISTS(SELECT 1 FROM refunds WHERE native_id=o.native_id))
     SELECT r.account_ref,r.refund_ref,r.native_id,r.amount,r.currency,r.at,r.refunded_on,r.consistent,r.failed,r.customer_id,c.name AS customer_name,c.erased_at,
-      i.id AS invoice_id,i.number,i.status AS invoice_status,i.total_cents,i.tax_cents,i.billing_entity_id,
+      i.id AS invoice_id,i.number,i.status AS invoice_status,i.currency AS invoice_currency,i.total_cents,i.tax_cents,i.billing_entity_id,
       n.id AS credit_id,n.number AS credit_number,n.amount_cents AS credit_cents,n.tax_cents AS credit_tax,n.issued_at AS credit_at,v.recognition_date,v.amount_cents AS recognized,
       COALESCE(r.payment_id,(SELECT MIN(payment_id) FROM nc_allocations WHERE invoice_id=i.id HAVING COUNT(DISTINCT payment_id)=1)) AS payment_id,
       COALESCE((SELECT SUM(amount_cents) FROM nc_credit_notes WHERE invoice_id=i.id),0) AS credited_cents,
@@ -95,7 +95,7 @@ function blocked(row: Row): keyof typeof REFUND_CREDIT_BLOCKS | null {
   if (row.erased_at) return 'customer_erased'
   if (!row.consistent) return 'processor_refund_source_changed'
   if (!row.invoice_id || !row.payment_id || row.invoice_status !== 'issued') return 'refund_invoice_unknown'
-  if (row.currency !== 'USD') return 'currency_refund_not_supported'
+  if (row.currency !== row.invoice_currency) return 'currency_refund_not_supported'
   if (row.unresolved) return 'invoice_refund_unresolved'
   if (row.unsupported) return 'invoice_refund_source_not_supported'
   if (row.replaces_failed) return 'refund_replaces_failed'
@@ -155,7 +155,7 @@ const creditHow = (row: Row) => `A person with approval issues the credit at /ap
 export async function uncreditedRefunds(env: Bindings, invoice: string) {
   return (await refundRows(env, { invoice })).filter(row => !row.credit_id).map(row => {
     const block = blocked(row)
-    return { reference: row.refund_ref as string, at: row.at as number, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
+    return { reference: row.refund_ref as string, at: row.at as number, currency: row.currency as string, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
   })
 }
 const brief = (row: Row) => ({ refund: row.refund_ref, amountCents: row.amount })
@@ -223,7 +223,7 @@ export async function creditRefund(env: Bindings, actor: Actor, reason: string, 
   if (!saved && row.credit_id) return { id: row.invoice_id, credit: row.credit_id, number: row.credit_number, refund: row.refund_ref, replayed: true }
   insistCreditable(row)
   const policy = await creditPolicy(env)
-  if (policy.two_person_above_cents !== null && row.amount > policy.two_person_above_cents) insist(saved && saved.prepared_by_id !== actor.id, 'second_approver_required', 409)
+  if (aboveTwoPersonLimit(policy, row.amount, row.currency)) insist(saved && saved.prepared_by_id !== actor.id, 'second_approver_required', 409)
   const business = await requireBusiness(env), customer = (await one(env, 'SELECT * FROM nc_customers WHERE id=?', row.customer_id))!
   const number = await documentNumberAllocation(env, business, customer, 'credit-note')
   const id = saved?.id ?? newId(), credit = newId(), at = clockInstant(env), by = actorLabel(actor), tax = taxOf(row), subtotal = row.amount - tax

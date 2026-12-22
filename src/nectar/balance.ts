@@ -9,7 +9,7 @@ import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, newId, one, stmt, type Row } from './core'
-import { creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { cents } from './decimal'
 import { Input } from './input'
 import { requireFreshFactor } from './mfa'
@@ -37,13 +37,13 @@ export function applicationPlan(sources: Awaited<ReturnType<typeof balanceSource
   return { grants: take(sources.grants, 'remaining'), payments: take(sources.payments.filter(row => !row.remittance_id), 'unallocated') }
 }
 
-export function applicationStatements(env: Bindings, plan: ReturnType<typeof applicationPlan>, invoice: { id: string; customer_id: string }, by: string, at: number) {
+export function applicationStatements(env: Bindings, plan: ReturnType<typeof applicationPlan>, invoice: { id: string; customer_id: string; currency: string }, by: string, at: number) {
   return [
-    ...plan.grants.map(grant => stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,grant_id,invoice_id,mode,created_by,created_at) VALUES(?,?,'application',?,?,?,'goodwill',?,?)", newId(), invoice.customer_id, grant.amount, grant.id, invoice.id, by, at)),
+    ...plan.grants.map(grant => stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,grant_id,invoice_id,mode,created_by,created_at,currency) VALUES(?,?,'application',?,?,?,'goodwill',?,?,?)", newId(), invoice.customer_id, grant.amount, grant.id, invoice.id, by, at, invoice.currency)),
     ...plan.payments.flatMap(payment => { const allocation = newId(); return [
       guard(env, 'exceeds_payment', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)>=?`, payment.id, payment.amount),
       stmt(env, 'INSERT INTO nc_allocations(id,payment_id,invoice_id,amount_cents,allocated_by,allocated_at) VALUES(?,?,?,?,?,?)', allocation, payment.id, invoice.id, payment.amount, by, at),
-      stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,payment_id,invoice_id,mode,created_by,created_at) VALUES(?,?,'application',?,?,?,'cash',?,?)", newId(), invoice.customer_id, payment.amount, payment.id, invoice.id, by, at)] }),
+      stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,payment_id,invoice_id,mode,created_by,created_at,currency) VALUES(?,?,'application',?,?,?,'cash',?,?,?)", newId(), invoice.customer_id, payment.amount, payment.id, invoice.id, by, at, invoice.currency)] }),
   ]
 }
 
@@ -51,7 +51,7 @@ export function applicationStatements(env: Bindings, plan: ReturnType<typeof app
 export async function issueApplicationStatements(env: Bindings, invoice: Row, carriedCents: number) {
   if ((await creditPolicy(env)).balance_application !== 'automatic') return []
   const plan = applicationPlan(await balanceSources(env, invoice.customer_id), invoice.total_cents - carriedCents)
-  return applicationStatements(env, plan, invoice as { id: string; customer_id: string }, 'balance:automatic', clockInstant(env))
+  return applicationStatements(env, plan, invoice as { id: string; customer_id: string; currency: string }, 'balance:automatic', clockInstant(env))
 }
 
 /** The manual door: apply the available balance to one issued invoice. */
@@ -66,9 +66,9 @@ export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
   await commit(env, [
     guard(env, 'invoice_changed', `(SELECT ${BALANCE_SQL} FROM nc_invoices i WHERE i.id=?)=?`, invoice.id, invoice.balance_cents),
     ...(linked?.guards ?? []),
-    ...applicationStatements(env, plan, invoice as { id: string; customer_id: string }, actorLabel(actor), clockInstant(env)),
+    ...applicationStatements(env, plan, invoice as { id: string; customer_id: string; currency: string }, actorLabel(actor), clockInstant(env)),
   ], { actor: actorLabel(actor), action: 'balance.apply', subject: invoice.id, detail: { invoice: invoice.number, applied, goodwill: plan.grants.length, cash: plan.payments.length, ...(linked ? { assuranceCase: linked.case } : {}) } })
-  return { id: invoice.id, appliedCents: applied }
+  return { id: invoice.id, ...(invoice.currency === 'USD' ? {} : { currency: invoice.currency as string }), appliedCents: applied }
 }
 
 // ---- governed grants and returns -------------------------------------------------
@@ -90,10 +90,9 @@ async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
     available = payment.unallocated
   }
   const policy = await creditPolicy(env)
-  const basis = await fingerprint({ kind, customer: customer.id, amount, reason, payment: payment?.id ?? null, reference, available, policyRevision: policy.revision, threshold: policy.two_person_above_cents })
-  return { kind, customer, amount, reason, payment, reference, available, policy, basis }
+  const basis = await fingerprint({ kind, customer: customer.id, amount, reason, payment: payment?.id ?? null, reference, available, policyRevision: policy.revision, threshold: policy.two_person_above_cents, ...(customer.currency === 'USD' ? {} : { currency: customer.currency }) })
+  return { kind, customer, amount, reason, payment, reference, available, policy, basis, above: aboveTwoPersonLimit(policy, amount, customer.currency) }
 }
-const above = (policy: Row, amount: number) => policy.two_person_above_cents !== null && amount > policy.two_person_above_cents
 type Source = Awaited<ReturnType<typeof source>>
 const activeMember = (env: Bindings, id: string) => guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", id)
 const policyGuard = (env: Bindings, policy: Row) => guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision)
@@ -101,25 +100,25 @@ const cashGuard = (env: Bindings, s: Source) => s.payment ? [guard(env, 'balance
 
 function entryStatement(env: Bindings, s: Source, requestId: string, by: string, at: number) {
   return s.kind === 'goodwill'
-    ? stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,request_id,created_by,created_at) VALUES(?,?,'goodwill',?,?,?,?)", newId(), s.customer.id, s.amount, requestId, by, at)
-    : stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,payment_id,request_id,created_by,created_at) VALUES(?,?,'return',?,?,?,?,?)", newId(), s.customer.id, s.amount, s.payment!.id, requestId, by, at)
+    ? stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,request_id,created_by,created_at,currency) VALUES(?,?,'goodwill',?,?,?,?,?)", newId(), s.customer.id, s.amount, requestId, by, at, s.customer.currency)
+    : stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,payment_id,request_id,created_by,created_at,currency) VALUES(?,?,'return',?,?,?,?,?,?)", newId(), s.customer.id, s.amount, s.payment!.id, requestId, by, at, s.customer.currency)
 }
 const audit = (actor: Actor, id: string, s: Source, mode: string, preparedBy: string) => ({ actor: actorLabel(actor), action: `balance.${s.kind}`, subject: id,
-  detail: { customer: s.customer.id, amount: s.amount, reason: s.reason, payment: s.payment?.reference ?? null, reference: s.reference, approval: mode, preparedBy, approvedBy: actorLabel(actor) } })
+  detail: { customer: s.customer.id, amount: s.amount, currency: s.customer.currency, reason: s.reason, payment: s.payment?.reference ?? null, reference: s.reference, approval: mode, preparedBy, approvedBy: actorLabel(actor) } })
 
 async function direct(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   requireMember(actor, 'approve')
   const s = await source(env, actor, input, kind)
-  insist(!above(s.policy, s.amount), 'second_approver_required', 409)
+  insist(!s.above, 'second_approver_required', 409)
   // Only a single-person goodwill grant can name an assurance case: paid service that ended is credited back to the balance.
   insist(kind === 'goodwill' || !input.has('assurance_case'), 'assurance_fix_kind_unsupported', 409)
   const linked = kind === 'goodwill' ? await assuranceExecution(env, actor, input, PAID_KIND, proof => proof.customer === s.customer.id && s.amount <= proof.remainingCents) : null
   const id = newId(), at = clockInstant(env), by = actorLabel(actor)
   await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...(linked?.guards ?? []),
-    stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,approved_by_id,approved_name,approved_at,approval_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'executed',?,?,?,'single-person')",
-      id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, by, at, actor.id, by, at),
+    stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,approved_by_id,approved_name,approved_at,approval_mode,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'executed',?,?,?,'single-person',?)",
+      id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, by, at, actor.id, by, at, s.customer.currency),
     entryStatement(env, s, id, by, at)], linked ? { ...audit(actor, id, s, 'single-person', by), detail: { ...audit(actor, id, s, 'single-person', by).detail, assuranceCase: linked.case } } : audit(actor, id, s, 'single-person', by))
-  return { id: s.customer.id, request: id }
+  return { id: s.customer.id, request: id, currency: s.customer.currency, amountCents: s.amount }
 }
 export const grantGoodwill = (env: Bindings, actor: Actor, input: Input) => direct(env, actor, input, 'goodwill')
 export const returnBalance = (env: Bindings, actor: Actor, input: Input) => direct(env, actor, input, 'return')
@@ -132,10 +131,10 @@ export async function prepareBalanceRequest(env: Bindings, actor: Actor, input: 
   const s = await source(env, actor, input, kind)
   const id = newId()
   await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s),
-    stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'pending')",
-      id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, actorLabel(actor), clockInstant(env))],
-  { actor: actorLabel(actor), action: 'balance.prepare', subject: id, detail: { kind, customer: s.customer.id, amount: s.amount, payment: s.payment?.reference ?? null, reference: s.reference, basis: s.basis } })
-  return { id: s.customer.id, request: id }
+    stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)",
+      id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, actorLabel(actor), clockInstant(env), s.customer.currency)],
+  { actor: actorLabel(actor), action: 'balance.prepare', subject: id, detail: { kind, customer: s.customer.id, amount: s.amount, currency: s.customer.currency, payment: s.payment?.reference ?? null, reference: s.reference, basis: s.basis } })
+  return { id: s.customer.id, request: id, currency: s.customer.currency, amountCents: s.amount }
 }
 
 export async function approveBalanceRequest(env: Bindings, actor: Actor, input: Input) {
@@ -146,7 +145,7 @@ export async function approveBalanceRequest(env: Bindings, actor: Actor, input: 
   const s = await sourceFromRequest(env, actor, request)
   insist(s.basis === request.basis, 'balance_request_stale', 409)
   const different = request.prepared_by_id !== actor.id
-  insist(different || !above(s.policy, s.amount), 'second_approver_required', 409)
+  insist(different || !s.above, 'second_approver_required', 409)
   const mode = different ? 'two-person' : 'single-person', at = clockInstant(env), by = actorLabel(actor)
   await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s),
     guard(env, 'balance_request_already_executed', "EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND status='pending')", request.id),
@@ -164,7 +163,7 @@ async function sourceFromRequest(env: Bindings, actor: Actor, request: Row): Pro
 export async function balanceView(env: Bindings, actor: Actor, customerId: string) {
   requireRead(actor, 'invoices')
   requireRead(actor, 'payments')
-  const sources = await balanceSources(env, customerId)
+  const sources = await balanceSources(env, customerId), currency = (await one(env, 'SELECT currency FROM nc_customers WHERE id=?', customerId))?.currency ?? 'USD'
   const requests = await all(env, 'SELECT * FROM nc_balance_requests WHERE customer_id=? ORDER BY prepared_at,id', customerId)
   const entries = await all(env, "SELECT e.*,i.number AS invoice_number,p.reference AS payment_reference FROM nc_balance_entries e LEFT JOIN nc_invoices i ON i.id=e.invoice_id LEFT JOIN nc_payments p ON p.id=e.payment_id WHERE e.customer_id=? ORDER BY e.created_at,e.id", customerId)
   const receipts = await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)
@@ -175,7 +174,7 @@ export async function balanceView(env: Bindings, actor: Actor, customerId: strin
     ...entries.filter(e => !(e.kind === 'application' && e.mode === 'cash')).map(e => ({ at: e.created_at, kind: e.kind, amountCents: e.amount_cents, mode: e.mode, invoice: e.invoice_number, reference: e.payment_reference, id: e.id })),
   ]
   const { payments: _p, grants: _g, carried: _c, ...totals } = sources
-  return { customer: customerId, ...totals, payments: sources.payments.map(p => ({ id: p.id, reference: p.reference, unallocatedCents: p.unallocated })), grants: sources.grants.map(g => ({ id: g.id, remainingCents: g.remaining })), carriedCredits: sources.carried.map(c => ({ id: c.id, number: c.number, availableCents: c.availableCents })),
+  return { customer: customerId, currency: currency as string, ...totals, payments: sources.payments.map(p => ({ id: p.id, reference: p.reference, unallocatedCents: p.unallocated })), grants: sources.grants.map(g => ({ id: g.id, remainingCents: g.remaining })), carriedCredits: sources.carried.map(c => ({ id: c.id, number: c.number, availableCents: c.availableCents })),
     requests: requests.map(r => ({ id: r.id, kind: r.kind, amountCents: r.amount_cents, reason: r.reason, status: r.status, preparedBy: r.prepared_name, approvedBy: r.approved_name, approval: r.approval_mode, payment: r.payment_id, reference: r.reference, availableCents: r.available_cents })),
     entries: entries.map(e => ({ id: e.id, kind: e.kind, amountCents: e.amount_cents, mode: e.mode, invoice: e.invoice_id, payment: e.payment_id, grant: e.grant_id, request: e.request_id, createdBy: e.created_by })), ledger }
 }

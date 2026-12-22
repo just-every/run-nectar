@@ -16,7 +16,14 @@ Nectar is an invoicing engine. These are outside its first release.
 
 ## Billing shapes
 
-- US dollars only, one business.
+- One business. Each customer bills in one currency: USD, CAD, EUR, GBP, AUD or
+  NZD. Nectar never adds or converts two currencies in one record, and a parent
+  account and its divisions share one currency.
+- Prepaid credit, a card saved during a trial, payment links, partial and
+  scheduled payments, automatic collection and bank transfer instructions work in
+  US dollars only. AUD and NZD have no card collection.
+- Nectar sends a card refund only for an invoice without tax. Refund a taxed one
+  in the processor, then credit it in Nectar.
 - Monthly periods only, billed after each period ends; billing days 1–28.
 - No graduated or volume tiers, minimum commitments or prepaid wallets.
 - No revenue recognition.

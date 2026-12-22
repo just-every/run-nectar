@@ -9,6 +9,18 @@ export function taxFacts(tax: Row | undefined): TaxFacts {
   return { label, rate: tax?.reverseCharge ? null : tax?.rate ?? null, registration: tax?.registration ?? null, reverseCharge: tax?.reverseCharge ?? null }
 }
 
+/** VAT or GST by name, or null for a US sales tax and an undeclared one. A seller gives VAT and GST back when a
+ * customer never pays; a US state decides that for sales tax, and no invoice says how. */
+export function valueAddedTax(tax: Row | undefined): 'VAT' | 'GST' | null {
+  const { label } = taxFacts(tax)
+  return label === 'VAT' || label === 'GST' ? label : null
+}
+
+/** The declaration a document made from an earlier invoice repeats, so its copy names the same VAT or GST. */
+export const repeatedTaxFacts = (tax: Row | undefined): Row => valueAddedTax(tax)
+  ? Object.fromEntries(['mode', 'jurisdiction', 'label', 'registration', 'reverseCharge', ...(tax!.reverseCharge || tax!.exempt ? [] : ['rate'])]
+    .flatMap(key => tax![key] === undefined || tax![key] === null ? [] : [[key, tax![key]]])) : {}
+
 /** The totals row's heading: "VAT (23%)", "GST (10%)", "VAT (reverse charge)" or "Tax". */
 export function taxHeading(tax: Row | undefined) {
   const facts = taxFacts(tax)

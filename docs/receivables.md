@@ -38,6 +38,18 @@ and the amount (never more than the payment's unallocated amount or the
 write-off still outstanding). The payment is allocated to the invoice, the
 write-off's net amount falls, and the ledger receives the reversing entry.
 
+Write-offs are in the invoice's own currency. When the invoice carries VAT or
+GST, the write-off shows the tax inside it: the tax reports fall by that tax in
+the month of the write-off and rise again in the month of a recovery. A country
+may allow the relief only later. In the UK it is six months after payment was due
+and the supply was made, so check the date before a tax return uses the figure.
+The bad-debt journal carries the amount with tax; make its tax adjustment in the
+ledger.
+
+The second-person threshold is in US dollars and is never compared with other
+money. While one is set, a different person approves every write-off, goodwill
+credit and return in another currency.
+
 Each write-off and recovery saves its balanced journal entry in the same
 transaction and posts it to QuickBooks Online with the installation's
 `QUICKBOOKS_ACCESS_TOKEN`, `QUICKBOOKS_ENVIRONMENT` (`sandbox` or `production`)
@@ -54,7 +66,8 @@ A customer's **Credit balance** (customer record) is their unallocated cash
 (overpayments), goodwill credit and carried correction credit, with its own
 ledger. **Grant goodwill credit** adds goodwill; **Record return of balance**
 returns the unallocated cash of a payment and records the wire or check
-reference of the money the business sent back (Nectar sends none). The owner's
+reference of the money the business sent back (Nectar sends none). The balance
+is kept in the customer's own currency. The owner's
 second-person threshold applies: above it, **Prepare for a second approver** and
 a different approver executes the saved request. The balance applies to an
 invoice when an approver runs `balance.apply`, or automatically when it issues

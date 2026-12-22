@@ -4,6 +4,7 @@ import { processorCashReturnSources, processorCashReturnSource } from './process
 import { translateReportAmount, translateReportComponents, invoiceTaxReporting, creditTaxReporting, reportingTotal } from './currency-report-translation'
 import { balanceFinancialSources, balanceSourceComponents } from './financial-balance'
 import { sharedCreditNotes } from './shared-credit-custody'
+import { writeOffTaxEntries, writeOffTaxSource } from './write-off-tax'
 import { prepaidRefundFinancialSources, refundReportComponents, type PrepaidReportRefund } from './financial-refunds'
 import { historicalContributions, historicalReportSource } from './movein/history-reports'
 // Financial contributions use recorded ledger values or the real invoice engine.
@@ -21,7 +22,7 @@ import type { Report, ReportComponent, ReportEntry, ReportInvoice } from './repo
 
 export type FinancialReportMetric = 'credits' | 'tax' | 'unbilled' | 'credit-balances' | 'refunds'
 export interface FinancialReportEntry extends Omit<ReportEntry, 'sourceKind'> {
-  sourceKind: 'invoice' | 'credit_note' | 'customer_balance' | 'subscription_period' | 'prepaid_grant' | 'prepaid_refund' | 'invoice_refund' | 'processor_refund' | 'processor_payment' | 'processor_settlement'
+  sourceKind: 'invoice' | 'credit_note' | 'write_off' | 'write_off_recovery' | 'customer_balance' | 'subscription_period' | 'prepaid_grant' | 'prepaid_refund' | 'invoice_refund' | 'processor_refund' | 'processor_payment' | 'processor_settlement'
   grantId?: string
   prepaid?: PrepaidReportBalance
   creditId?: string
@@ -59,6 +60,7 @@ export interface FinancialReportSource extends Omit<ReportInvoice, 'metric' | 's
   unbilled?: UnbilledReportEvidence
   prepaid?: PrepaidReportBalance
   refund?: PrepaidReportRefund
+  writeOff?: { id: string; recovery?: string; amountCents: number; taxCents: number; recordedAt: number }
   invoiceRefund?: Row
   calculation?: { inputs: Row; fingerprint: string; version: string; tax: unknown }
 }
@@ -73,7 +75,7 @@ const DEFINITIONS: Record<FinancialReportMetric, { title: string; definition: st
   },
   tax: {
     title: 'Invoiced tax and attributed corrections',
-    definition: 'Original tax amounts on invoices issued in the selected issue-date month, less historical usage credit notes with exact saved tax attribution issued that month. Other credit notes have no tax attribution and do not adjust this total. This is not net tax due, a filing calculation, or evidence of cash collection or tax remittance.',
+    definition: 'Original tax amounts on invoices issued in the selected issue-date month, less historical usage credit notes with exact saved tax attribution issued that month. Other credit notes have no tax attribution and do not adjust this total. The VAT or GST in a bad-debt write-off lowers the month it was written off, and a recovery raises the month it was recorded; the law may allow that relief only later. This is not net tax due, a filing calculation, or evidence of cash collection or tax remittance.',
   },
   unbilled: {
     title: 'Unbilled rated usage',
@@ -163,7 +165,7 @@ async function contributions(env: Bindings, metric: string, url: URL) {
     for (const entry of entries) {
       const evidence = processor.refunds.get(entry.invoiceId)
       if (!evidence) continue
-      insist(entry.amountCents === evidence.grossCents && evidence.currency === 'usd', 'processor_refund_source_changed', 409)
+      insist((entry.nativeAmountCents ?? entry.amountCents) === evidence.grossCents && evidence.currency === (entry.nativeCurrency ?? 'USD').toLowerCase(), 'processor_refund_source_changed', 409)
       entry.processor = evidence
     }
     entries.push(...processor.entries)
@@ -198,6 +200,7 @@ async function contributions(env: Bindings, metric: string, url: URL) {
       href: sourceHref(selected.metric, row.id, month, customer), sourceKind: credits||row.attributedCredit ? 'credit_note' : 'invoice',
       ...(credits||row.attributedCredit ? { creditId: row.id } : {}) })))
   }
+  if (selected.metric === 'tax') entries.push(...await writeOffTaxEntries(env, { from: zonedStart(`${month}-01`, business.timezone), to: zonedStart(addMonths(`${month}-01`, 1), business.timezone), customer, timezone: business.timezone }, id => sourceHref('tax', id, month, customer)))
   const historical=selected.metric === 'refunds' ? [] : await historicalContributions(env,selected.metric,month,customer,today(business.timezone))
   entries.push(...historical.map(source=>source.entry as FinancialReportEntry))
   const report: FinancialReport = { metric: selected.metric, ...DEFINITIONS[selected.metric], period: month,
@@ -250,6 +253,14 @@ export async function financialReportSource(env: Bindings, actor: Actor, metric:
     const components: ReportComponent[] = evidence.lines.map(line => ({ kind: line.kind, label: line.description,
       amountCents: line.amountCents, lineId: line.lineId, href: line.href }))
     return { ...base, totalCents: entry.amountCents, components, invoice: null, unbilled: evidence }
+  }
+  if (entry.sourceKind === 'write_off' || entry.sourceKind === 'write_off_recovery') {
+    const { writeOff, invoice } = await writeOffTaxSource(env, sourceId)
+    return { ...base, totalCents: entry.amountCents, writeOff, invoice: { id: invoice.id, number: invoice.number, customerId: invoice.customer_id, customerName: entry.customerName,
+      subscriptionId: invoice.subscription_id, issueDate: invoice.issue_date, dueDate: invoice.due_date, periodStart: invoice.period_start, periodEnd: invoice.period_end,
+      currency: invoice.currency, status: invoice.status, totalCents: invoice.total_cents, taxCents: invoice.tax_cents },
+    components: [{ kind: entry.sourceKind, label: entry.sourceKind === 'write_off' ? `Tax in the write-off of invoice ${invoice.number}` : `Tax owed again on the recovery of invoice ${invoice.number}`,
+      amountCents: entry.amountCents, ...(entry.reporting ? { nativeCurrency: entry.nativeCurrency, nativeAmountCents: entry.nativeAmountCents, reporting: entry.reporting } : {}), href: `/app/invoices/${encodeURIComponent(invoice.id)}#write-offs` }] }
   }
   const credit = entry.creditId ? (await sharedCreditNotes(env,'n.id=? AND n.customer_id=?',sourceId,entry.customerId))[0] : null
   insist(!entry.creditId || credit, 'report_invoice_not_found', 404)

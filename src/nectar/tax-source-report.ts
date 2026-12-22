@@ -5,8 +5,9 @@ import { clockInstant } from './clock'
 import { all, insist, one, parseJson, type Row } from './core'
 import { localDate, today, zonedStart } from './dates'
 import { attributedCreditTax } from './financial-reports'
+import { writeOffTaxLabel, writeOffTaxMovements } from './write-off-tax'
 
-export const TAX_SOURCE_DEFINITION = 'Read-only USD source report. Invoices and credits count in their own issue quarter in the business billing timezone. The jurisdiction is the original invoice’s frozen tax declaration. Net bases include full voids and credits with exact saved line evidence. Credits with missing base evidence stay flagged and are excluded from net bases. Known tax uses saved, source-attributed credit tax. Use provider records for reconciliation and filing.'
+export const TAX_SOURCE_DEFINITION = 'Read-only USD source report. Invoices and credits count in their own issue quarter in the business billing timezone. The jurisdiction is the original invoice’s frozen tax declaration. Net bases include full voids and credits with exact saved line evidence. Credits with missing base evidence stay flagged and are excluded from net bases. Known tax uses saved, source-attributed credit tax. A bad-debt write-off lowers known tax by the VAT or GST in it, and a recovery raises it, each in the quarter it was recorded; the net bases stay as invoiced, and the law may allow that relief only later. Use provider records for reconciliation and filing.'
 export interface TaxSourceAmounts {
   taxableBaseCents: number
   exemptBaseCents: number
@@ -23,7 +24,7 @@ export interface TaxSourceAmounts {
 }
 export interface TaxSourceEntry extends TaxSourceAmounts {
   id: string
-  kind: 'invoice' | 'credit_note'
+  kind: 'invoice' | 'credit_note' | 'write_off' | 'write_off_recovery'
   number: string
   invoiceId: string
   invoiceNumber: string
@@ -31,8 +32,8 @@ export interface TaxSourceEntry extends TaxSourceAmounts {
   customerName: string
   date: string
   jurisdiction: string | null
-  baseState: 'frozen_lines' | 'void_frozen_lines' | 'saved_credit_allocation' | 'unknown' | 'credit_not_allocated'
-  taxState: 'original' | 'attributed_credit' | 'unknown_credit'
+  baseState: 'frozen_lines' | 'void_frozen_lines' | 'saved_credit_allocation' | 'unknown' | 'credit_not_allocated' | 'as_invoiced'
+  taxState: 'original' | 'attributed_credit' | 'unknown_credit' | 'write_off'
   amountCents: number
   href: string
 }
@@ -144,11 +145,13 @@ async function creditAllocation(env: Bindings, credit: Row, invoice: Row, basis:
 async function sources(env: Bindings, url: URL) {
   const { business, period, start, end, customer } = await selection(env, url)
   const startInstant = zonedStart(start, business.timezone), endInstant = zonedStart(end, business.timezone)
+  const writeOffs = await writeOffTaxMovements(env, startInstant, endInstant, customer)
   const invoices = await all(env, `SELECT i.*, c.name AS customer_name, c.erased_at FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
-    WHERE i.status='issued' AND ((i.issue_date>=? AND i.issue_date<?) OR EXISTS(SELECT 1 FROM nc_credit_notes n WHERE n.invoice_id=i.id AND n.customer_id=i.customer_id AND n.issued_at>=? AND n.issued_at<?))
-    ${customer ? 'AND i.customer_id=?' : ''} ORDER BY i.issue_date,i.id`, start, end, startInstant, endInstant, ...(customer ? [customer] : []))
+    WHERE i.status='issued' AND ((i.issue_date>=? AND i.issue_date<?) OR EXISTS(SELECT 1 FROM nc_credit_notes n WHERE n.invoice_id=i.id AND n.customer_id=i.customer_id AND n.issued_at>=? AND n.issued_at<?)
+      OR i.id IN (SELECT value FROM json_each(?)))
+    ${customer ? 'AND i.customer_id=?' : ''} ORDER BY i.issue_date,i.id`, start, end, startInstant, endInstant, JSON.stringify(writeOffs.map(row => row.invoice_id)), ...(customer ? [customer] : []))
   const entries: TaxSourceEntry[] = [], unsupported: { id: string; number: string; currency: string; reason: string }[] = []
-  const evidence = new Map<string, { original: Row; credit?: Row; allocation?: CreditAllocation | null }>()
+  const evidence = new Map<string, { original: Row; credit?: Row; writeOff?: Row; allocation?: CreditAllocation | null }>()
   for (const invoice of invoices) {
     const lines = await all(env, 'SELECT id,seq,kind,amount_cents,taxable FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq', invoice.id)
     const saved = parseJson<Row>(invoice.calculation_json, {})
@@ -164,6 +167,11 @@ async function sources(env: Bindings, url: URL) {
       const entry: TaxSourceEntry = { ...basis.base, ...common, id: invoice.id, kind: 'invoice', number: invoice.number, date: invoice.issue_date,
         baseState: basis.known ? 'frozen_lines' : 'unknown', taxState: 'original', originalTaxCents: invoice.tax_cents, knownTaxCents: invoice.tax_cents, amountCents: invoice.total_cents, href: href(invoice.id) }
       entries.push(entry); evidence.set(entry.id, { original })
+    }
+    for (const row of writeOffs.filter(row => row.invoice_id === invoice.id)) {
+      const entry: TaxSourceEntry = { ...amounts(), ...common, id: row.id, kind: row.kind, number: writeOffTaxLabel(row), date: localDate(row.at, business.timezone),
+        baseState: 'as_invoiced', taxState: 'write_off', amountCents: Math.abs(row.amount_cents), attributedTaxAdjustmentCents: -row.tax_cents, knownTaxCents: -row.tax_cents, href: href(row.id) }
+      entries.push(entry); evidence.set(entry.id, { original, writeOff: { id: row.write_off_id, amountCents: Math.abs(row.amount_cents), taxCents: Math.abs(row.tax_cents) } })
     }
     const credits = await all(env, 'SELECT * FROM nc_credit_notes WHERE invoice_id=? AND customer_id=? AND issued_at>=? AND issued_at<? ORDER BY issued_at,id',
       invoice.id, invoice.customer_id, startInstant, endInstant)

@@ -10,7 +10,7 @@ import { actorLabel, requireCapability, requireMember, requireOwner, type Actor 
 import { all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { documentNumberAllocation } from './invoice-numbering'
 import { addDays, localDate } from './dates'
 import { Input } from './input'
@@ -89,10 +89,10 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
   const prepaid=prepaidPlan?{subscription:prepaidPlan.subscription,revision:prepaidPlan.revision,date:prepaidPlan.date,originals:prepaidPlan.originals,deltas:prepaidPlan.deltas,basis:prepaidPlan.basis}:null
   const availableCredits=await carriedUsageCredits(env,customer.id)
   const creditCents=periods.reduce((n,p)=>n+p.creditCents,0)
-  const L=customerText(customer.language)
-  const summary={prepaid,availableCredits,timezone:b.timezone,subscription:sub.id,customer:customer.id,recipient:customer.billing_email,language:customer.language,disposition:policy.disposition,policyRevision:policy.revision,
+  const L=customerText(customer.language,customer.currency)
+  const summary={...(customer.currency==='USD'?{}:{currency:customer.currency as string}),prepaid,availableCredits,timezone:b.timezone,subscription:sub.id,customer:customer.id,recipient:customer.billing_email,language:customer.language,disposition:policy.disposition,policyRevision:policy.revision,
     creditPolicyRevision:credit.revision,thresholdCents:credit.two_person_above_cents,issueDate,reason,explanation,periods,delta:replay.delta,
-    creditCents,carriedCents:periods.reduce((n,p)=>n+p.carriedCents,0),needsSecondApprover:credit.two_person_above_cents!==null&&creditCents>credit.two_person_above_cents,
+    creditCents,carriedCents:periods.reduce((n,p)=>n+p.carriedCents,0),needsSecondApprover:aboveTwoPersonLimit(credit,creditCents,customer.currency),
     // These are the exact authored words, followed by machine-calculated source
     // citations. The author writes in the customer's language; no translation.
     message:{recipient:customer.billing_email,subject:L.t('usageCorrection.subject'),body:explanation+'\n\n'+periods.map(p=>L.t('usageCorrection.period',{
@@ -113,8 +113,8 @@ export async function prepareUsageCorrection(env: Bindings, actor: Actor, input:
   const payload={correction_id:id,subscription:input.text('subscription',{max:100}),from_period:input.text('from_period',{max:7}),through_period:input.text('through_period',{max:7}),
     void_event_ids:input.has('void_ids')?input.text('void_ids',{max:1500000}).split(/\s+/).filter(Boolean):input.list('void_event_ids'),add_event_ids:input.has('add_ids')?input.text('add_ids',{max:1500000}).split(/\s+/).filter(Boolean):input.list('add_event_ids'),reason:input.text('reason',{max:500}),explanation:input.text('explanation',{max:8000})}
   const p=await plan(env,actor,payload)
-  await commit(env,[sequenceGuard(env,p.seq),stmt(env,`INSERT INTO nc_usage_corrections(id,subscription_id,customer_id,payload_json,plan_json,basis,prepared_by_id,prepared_by_kind,prepared_by,prepared_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-    id,p.summary.subscription,p.summary.customer,JSON.stringify(p.normalized),JSON.stringify(p.summary),p.basis,actor.id,actor.kind,actorLabel(actor),now())],
+  await commit(env,[sequenceGuard(env,p.seq),stmt(env,`INSERT INTO nc_usage_corrections(id,subscription_id,customer_id,payload_json,plan_json,basis,prepared_by_id,prepared_by_kind,prepared_by,prepared_at,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    id,p.summary.subscription,p.summary.customer,JSON.stringify(p.normalized),JSON.stringify(p.summary),p.basis,actor.id,actor.kind,actorLabel(actor),now(),p.customer.currency)],
     {actor:actorLabel(actor),action:'usage.correction.prepare',subject:id,detail:{subscription:p.summary.subscription,basis:p.basis,delta:p.summary.delta,disposition:p.summary.disposition}})
   return {id,status:'pending',basis:p.basis,plan:p.summary}
 }
@@ -178,8 +178,8 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
   for(const period of s.periods){
     if(period.totalCents<0){
       const allocation=await documentNumberAllocation(env,business,p.customer,'credit-note',entitySequenceOffset++),credit=newId(),at=clockInstant(env)
-      statements.push(...allocation.statements,stmt(env,`INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,correction_id,billing_entity_id,billing_route_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        credit,allocation.number,period.invoice,s.customer,-period.totalCents,s.reason,actorLabel(actor),at,period.appliedCents,-period.subtotalCents,-period.taxCents,id,allocation.entityId,allocation.routeJson),
+      statements.push(...allocation.statements,stmt(env,`INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,correction_id,billing_entity_id,billing_route_json,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        credit,allocation.number,period.invoice,s.customer,-period.totalCents,s.reason,actorLabel(actor),at,period.appliedCents,-period.subtotalCents,-period.taxCents,id,allocation.entityId,allocation.routeJson,p.customer.currency),
         stmt(env,`INSERT INTO nc_revenue_credits(id,credit_id,invoice_id,customer_id,recognition_date,amount_cents,policy_version,basis_json) VALUES(?,?,?,?,?,?,?,?)`,
           credit,credit,period.invoice,s.customer,`${s.issueDate.slice(0,7)}-01`,period.subtotalCents,'nectar-revenue-1',JSON.stringify({method:'historical-usage-credit',correction:id,originalInvoice:period.invoice,originalTaxUnchanged:true,taxDeltaCents:period.taxCents,replayFingerprint:period.fingerprint,servicePeriodDeltas:period.revenue})))
       // The next reservation in this same batch compares against the counter
@@ -202,7 +202,7 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
     const r=rate(inputs),basis=await fingerprint(inputs)
     insist(r.totalCents>=0&&!r.exceptions.some(e=>e.code==='negative_total'),'negative_correcting_invoice',409)
     statements.push(stmt(env,`INSERT INTO nc_bill_runs(id,period,cutoff_at,calc_version,status,summary_json,created_by,created_at,kind) VALUES(?,?,?,?,'draft',?,?,?,'manual')`,run,s.issueDate.slice(0,7),now(),inputs.version,JSON.stringify({invoices:1,totals:{subtotal:r.subtotalCents,tax:r.taxCents,total:r.totalCents},correction:id}),actorLabel(actor),now()),
-      stmt(env,`INSERT INTO nc_invoices(id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at) VALUES(?,?,?,?,'manual',?,?,'draft',?,?,?,?,? ,?,'{}',?,?)`,invoice,run,s.customer,s.subscription,s.issueDate,addDays(s.issueDate,1),r.subtotalCents,r.taxCents,r.totalCents,inputs.version,basis,JSON.stringify({version:inputs.version,fingerprint:basis,tax:r.tax,consumedEvents:[],inputs}),JSON.stringify(r.exceptions),now()),
+      stmt(env,`INSERT INTO nc_invoices(id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at,currency) VALUES(?,?,?,?,'manual',?,?,'draft',?,?,?,?,? ,?,'{}',?,?,?)`,invoice,run,s.customer,s.subscription,s.issueDate,addDays(s.issueDate,1),r.subtotalCents,r.taxCents,r.totalCents,inputs.version,basis,JSON.stringify({version:inputs.version,fingerprint:basis,tax:r.tax,consumedEvents:[],inputs}),JSON.stringify(r.exceptions),now(),p.customer.currency),
       ...r.lines.map((line,index)=>stmt(env,`INSERT INTO nc_invoice_lines(id,invoice_id,seq,kind,description,quantity,unit_amount,amount_cents,taxable,price_id,meter_id,period_start,period_end,evidence_json) VALUES(?,?,?,?,?,?,?,?,0,NULL,NULL,?,?,?)`,newId(),invoice,index+1,line.kind,line.description,line.quantity,line.unitAmount,line.amountCents,line.periodStart,line.periodEnd,JSON.stringify(line.evidence))))
     // The dedicated invoice owns these staged adjustments; ordinary recurring
     // drafts must not also pick them up before it is issued.
