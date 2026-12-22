@@ -12,6 +12,7 @@ import { erasurePlan } from './erasure-records'
 import { eraseImportCopies } from './erasure-import'
 import { erasureInsertStatements } from './erasure-sql'
 import { importedCashCollections } from './processor-cash-imported'
+import { bankCallErasure } from './bank-calls'
 
 const sql = (sql: string, ...params: unknown[]): D1Sql => ({ sql, params })
 export async function approveErasure(env: Bindings, actor: Actor, input: Input) {
@@ -46,7 +47,10 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
     sql('UPDATE nc_erasure_requests SET approved_by=?,approved_at=? WHERE id=?',actorLabel(actor),at,id),
     sql('INSERT INTO nc_privacy_context(request_id) VALUES(?)',id),
     ...historyRevenue,
+    ...bankCallErasure.map(text => sql(text)),
     ...plan.statements,
+    // A payment moved between two customers keeps its facts, not the words, once either is erased.
+    sql("UPDATE nc_audit SET detail=json_remove(detail,'$.reason','$.reference') WHERE action='payment.move' AND ? IN (json_extract(detail,'$.fromCustomer'),json_extract(detail,'$.toCustomer'))", customer.id),
     ...erasureInsertStatements('nc_erased_records',['record_id','request_id'],plan.ids.map(record=>[record,id]),true),
   ]
   const retained: unknown[][]=[]

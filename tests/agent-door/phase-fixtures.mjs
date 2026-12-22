@@ -1,5 +1,6 @@
 // Each conformance phase issues one new $100 invoice through Nectar's own doors,
-// so sending to the books always has exactly one new entry.
+// so sending to the books always has exactly one new entry. The owner
+// initializer has already set up the company.
 import { randomUUID } from 'node:crypto'
 
 let customer
@@ -15,10 +16,6 @@ export default async function prepare({ request, origin, cookie, now, fixtures }
   const day = new Date(now - 86_400_000).toISOString().slice(0, 10)
   if (!customer) {
     await request(`${origin}/setup`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes', redirect: 'manual' })
-    await api('business.configure', { legal_name: 'Synthetic Studio', timezone: 'UTC', invoice_prefix: 'SYN', payment_terms_days: 30 })
-    const { request: policy } = await api('tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'no_tax', tax_note: 'Synthetic' })
-    await api('policy.decide', { request: policy, decision: 'approved', confirm_single: true })
-    await api('tax.review', { revision: (await api('business')).revision })
     customer = (await api('customer.create', { external_id: randomUUID(), name: 'Synthetic customer', billing_email: 'customer@example.test' })).id
   }
   const { charge } = await api('charge.add', { customer, amount: '100', description: 'Synthetic work', effective_date: day })

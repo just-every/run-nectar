@@ -122,6 +122,41 @@
       ]
     },
     {
+      "name": "nectar.statement.match",
+      "scope": "read.bank_matches",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-11"
+      ]
+    },
+    {
+      "name": "nectar.statement.record",
+      "scope": "record.payments",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "commitment"
+      ],
+      "clauses": [
+        "NEC-11"
+      ]
+    },
+    {
+      "name": "nectar.payment.move",
+      "scope": "record.payments",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "commitment"
+      ],
+      "clauses": [
+        "NEC-11"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -396,6 +431,86 @@
       ]
     },
     {
+      "id": "statement-match",
+      "tool": "nectar.statement.match",
+      "args": {
+        "content": "Date,Description,Amount\r\n2026-01-05,HARBOR DENTAL INV-000001,40.00"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "statement",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "statement-record",
+      "tool": "nectar.statement.record",
+      "args": {
+        "content": "Date,Description,Amount\r\n2026-01-05,HARBOR DENTAL INV-000001,40.00"
+      },
+      "expect": [
+        {
+          "class": "standard"
+        },
+        {
+          "class": "commitment",
+          "facts": {
+            "counterparty": "known"
+          }
+        }
+      ]
+    },
+    {
+      "id": "statement-recorded",
+      "tool": "nectar.statement.match",
+      "args": {
+        "content": "Date,Description,Amount\r\n2026-01-05,HARBOR DENTAL INV-000001,40.00"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "statement",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "payment-move",
+      "tool": "nectar.payment.move",
+      "args": {
+        "payment": {
+          "$from": "statement-recorded",
+          "pointer": "/lines/0/payment"
+        },
+        "to": [
+          {
+            "number": "INV-000002"
+          }
+        ],
+        "reason": "The customer meant the second invoice"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        },
+        {
+          "class": "commitment",
+          "facts": {
+            "counterparty": "known"
+          }
+        }
+      ]
+    },
+    {
       "id": "refund-status",
       "tool": "nectar.refund.status",
       "args": {
@@ -546,7 +661,8 @@
           "module": "tests/agent-door/pantry-origin.mjs"
         },
         "PANTRY_INTEGRATION_TOKEN": "sessionSecret"
-      }
+      },
+      "initializer": "tests/initialize-agent-owner.mjs"
     },
     "network": {
       "module": "tests/agent-door/pantry-edge.mjs",

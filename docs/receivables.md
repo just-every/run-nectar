@@ -117,6 +117,16 @@ amount, currency and day is the same money, so do not record it again.
 Then allocate it on the invoice with **Allocate payment**. An allocation never
 exceeds the payment's unallocated amount or the invoice's balance.
 
+An agent can do this from the bank's own export: see
+[Record a bank statement](/docs/agents-and-access#record-a-bank-statement).
+
+**On the wrong invoice?** Open that invoice and use **Move payment** with the
+right invoice's number and a reason. It may belong to another customer. The old
+invoice is owed again and still shows the payment that left, who moved it and
+when. Nectar refuses a payment that a processor or a remittance file recorded,
+that was partly returned, that recovered a write-off or that is already in the
+company's books.
+
 Every invoice shows the sum: invoiced = credited + paid + written off + owed.
 
 ## Ageing

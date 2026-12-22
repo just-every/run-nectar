@@ -731,6 +731,16 @@
     ]
   },
   {
+    "name": "bankStatementFlow",
+    "harness": "harnessOptions",
+    "steps": [
+      [
+        "bank-statement",
+        "bankStatementFlow"
+      ]
+    ]
+  },
+  {
     "name": "taxNexusFlow",
     "steps": [
       [

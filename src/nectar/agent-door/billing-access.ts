@@ -19,6 +19,8 @@ const families = {
   'read.trial_outcomes': ['customers', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.retention_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
+  'read.bank_matches': ['customers', 'invoices', 'payments'],
+  'record.payments': ['customers', 'invoices', 'payments'],
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
 
@@ -78,6 +80,8 @@ export async function sponsorCapabilities(env: Bindings, person: Sponsor, subjec
 export function permitsBillingRead(held: Set<Capability>, scope: string, scopes: readonly string[]) {
   if (!Object.hasOwn(families, scope)) return false
   if (scope === recoveryScopes[0] && !recoveryScopes.every(required => scopes.includes(required))) return false
+  // Recording is native receivables work. A read role never gains it.
+  if (scope === 'record.payments' && !held.has('receivables')) return false
   if (held.has('read')) return true
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false

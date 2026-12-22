@@ -27,6 +27,7 @@ import { currencyRecord } from './currency-rates'
 import { localDate } from './dates'
 import { loadPage } from './list-cursor'
 import { paymentFacts, paymentTotals, reversingTax } from './payment-matching'
+import { paymentMoves } from './payment-moves'
 import { approveRefundCredit, creditRefund, prepareRefundCredit, refundToCredit, uncreditedRefunds } from './refund-credits'
 
 export { BALANCE_SQL, CARRIED_APPLICATION_SQL, GOODWILL_APPLIED_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
@@ -242,7 +243,7 @@ export async function customerLedger(env: Bindings, actor: Actor, customerId: st
     const customer = await one(env, 'SELECT currency FROM nc_customers WHERE id=?', customerId)
     return {
       currency: billingCurrency(customer?.currency),
-      carriedUsageCredits: [], invoices: [], payments: [], credits: [],
+      carriedUsageCredits: [], paymentMoves: [], invoices: [], payments: [], credits: [],
       invoicedCents: null, creditedCents: null, paidCents: null,
       writtenOffCents: null, balanceCents: null, unallocatedCents: null,
     }
@@ -256,13 +257,14 @@ export async function customerLedger(env: Bindings, actor: Actor, customerId: st
   const pays = paymentEvidence ? await paymentRows(env, customerId) : []
   const credits = await sharedCreditNotes(env,'n.customer_id=?',customerId)
   const customer = await one(env, 'SELECT currency FROM nc_customers WHERE id=?', customerId)
+  const moves = paymentEvidence ? await paymentMoves(env, 'customer_id', customerId) : []
   const business = await requireBusiness(env)
   const reportedInvoices = await Promise.all(invoices.map(row => currencyRecord(env, row, row.total_cents, row.issue_date)))
   const reportedPayments = await Promise.all(pays.map(row => currencyRecord(env, row, row.amount_cents, row.received_on)))
   const reportedCredits = await Promise.all(credits.map(row => currencyRecord(env, row, row.amount_cents, localDate(row.issued_at, business.timezone))))
   return {
     currency: billingCurrency(customer?.currency),
-    carriedUsageCredits:await carriedUsageCredits(env,customerId),
+    carriedUsageCredits:await carriedUsageCredits(env,customerId),paymentMoves:moves,
     invoices:await withMetadata(env,'invoice',reportedInvoices), payments: reportedPayments, credits:await withMetadata(env,'credit-note',reportedCredits),
     invoicedCents: invoices.reduce((sum, row) => sum + row.total_cents, 0),
     creditedCents: invoices.reduce((sum, row) => sum + row.credited_cents, 0),

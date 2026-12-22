@@ -937,6 +937,13 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice": "text",
     "payment": "text"
   },
+  "payment.move": {
+    "amount": "text",
+    "from": "text",
+    "invoice": "text",
+    "payment": "text",
+    "reason": "text"
+  },
   "payment.record": {
     "amount": "text",
     "currency": "text",

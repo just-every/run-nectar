@@ -12,6 +12,7 @@ import { retentionMonth, retentionScope } from './retention-month.ts'
 import { billingSponsor, permitsBillingRead, recoveryScopes, sponsorCapabilities } from './billing-access.ts'
 import { billingSummary } from './billing-summary.ts'
 import { booksTools, permitsBooks } from './books.ts'
+import { bankTools } from './bank-tools.ts'
 
 export async function agentResponse(request: Request, bindings: Bindings): Promise<Response | null> {
   const { pathname } = new URL(request.url)
@@ -36,8 +37,8 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   let staffCall: Pick<Request, 'json'> | undefined
   const options: AgentDoorOptions = {
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. Use only granted billing reads. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names.Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, ...bookReads(env), retentionMonth(env), ...booksTools(env)],
+    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. Use only granted billing reads. To mark bills paid from a bank statement, give nectar.statement.record the bank’s own export: it records the clear lines and returns the rest as questions for a person. nectar.statement.match shows the same without recording. nectar.payment.move corrects a payment on the wrong bill. To keep the company’s books in Pantry right, call nectar.books.send, then nectar.books.check for the month, and settle every difference it names. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, ...bookReads(env), retentionMonth(env), ...booksTools(env), ...bankTools(env)],
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []
