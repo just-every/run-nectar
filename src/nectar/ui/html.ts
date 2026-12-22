@@ -54,6 +54,7 @@ type Destination = (typeof NAV)[number] & { about: string }
 const proposals: Destination = { href: '/app/proposals', label: 'Proposals', icon: 'proposals', about: 'Work an agent or a colleague prepared for your approval.', show: actor => can(actor, 'read') }
 const groups: { label: string; items: Destination[] }[] = [
   { label: 'Billing tools', items: [
+    { href: '/app/planned-bills', label: 'Planned bills', icon: 'clock', about: 'Approved bills with a later day: what goes out when, what is held and why.', show: actor => canRead(actor, 'invoices') && canRead(actor, 'customers') },
     { href: '/app/catalog', label: 'Catalog', icon: 'catalog', about: 'Products, versioned prices, meters and the features each product grants.', show: actor => canRead(actor, 'catalog') },
     { href: '/app/answers', label: 'Billing answers', icon: 'sparkle', about: 'Ask about saved invoice calculations, source events and billing terms.', show: actor => canRead(actor, 'customers') && canRead(actor, 'invoices') },
     { href: '/app/cadences', label: 'Collections cadences', icon: 'receivables', about: 'Transfer reminders, promise holds, disputed amounts and owner escalation.', show: actor => can(actor, 'read') || can(actor, 'receivables') },
@@ -328,8 +329,8 @@ export function marker(kind: 'done' | 'open' | 'alert' | 'plain') {
 
 const TONES: Record<string, 'good' | 'pending' | 'alert'> = {
   issued: 'good', approved: 'good', paid: 'good', active: 'good', live: 'good', done: 'good', exported: 'good', completed: 'good', reconciled: 'good', reviewed: 'good', allowed: 'good', finalised: 'good',
-  draft: 'pending', shadow: 'pending', proposed: 'pending', pending: 'pending', open: 'pending', trial: 'pending', trialing: 'pending', 'not reviewed': 'pending', 'partly paid': 'pending',
-  overdue: 'alert', 'needs review': 'alert', rejected: 'alert', stale: 'alert', 'not reconciled': 'alert', denied: 'alert', blocked: 'alert', ended: 'alert', revoked: 'alert',
+  draft: 'pending', shadow: 'pending', proposed: 'pending', pending: 'pending', open: 'pending', trial: 'pending', trialing: 'pending', 'not reviewed': 'pending', 'partly paid': 'pending', planned: 'pending', 'waiting for approval': 'pending',
+  overdue: 'alert', held: 'alert', 'needs review': 'alert', rejected: 'alert', stale: 'alert', 'not reconciled': 'alert', denied: 'alert', blocked: 'alert', ended: 'alert', revoked: 'alert',
 }
 /** A status chip, toned by its words; the words carry the meaning, the tone only supports them. */
 export const tag = (text: unknown) => { const tone = TONES[String(text ?? '').toLowerCase()]; return h`<span class="tag${tone ? ` tone-${tone}` : ''}">${text}</span>` }

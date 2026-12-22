@@ -5,6 +5,7 @@ import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
 import { business } from '../business'
 import { all, one } from '../core'
+import { ONE_PER_PLAN } from '../planned-bill-sql'
 
 export interface Shell { legalName: string; place: string; timezone: string; pending: number; lastUsage: number | null }
 
@@ -18,6 +19,7 @@ export function personName(actor: Actor, label: unknown) {
   const text = String(label ?? '')
   if (!text) return '—'
   if (text.startsWith('system:invoice-automation:')) return 'Automatic invoice policy'
+  if (text === 'system:planned-bills') return 'Planned bills'
   if (text.startsWith('agent:')) return `${text.slice(6)} (agent)`
   const name = people.get(actor)?.get(text.toLowerCase())?.trim()
   return name && name.toLowerCase() !== text.toLowerCase() ? name : text
@@ -34,7 +36,7 @@ export async function loadShell(env: Bindings, actor: Actor) {
   people.set(actor, new Map((await all<{ email: string; name: string }>(env, 'SELECT email, name FROM nc_members')).map(m => [m.email.toLowerCase(), m.name])))
   const b = await business(env)
   if (!b) return
-  const pending = await one<{ n: number }>(env, "SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending'")
+  const pending = await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`)
   const usage = await one<{ at: number | null }>(env, 'SELECT MAX(created_at) AS at FROM nc_usage_batches')
   shells.set(actor, { legalName: b.legal_name, place: placeOf(b.address ?? ''), timezone: b.timezone, pending: pending?.n ?? 0, lastUsage: usage?.at ?? null })
 }

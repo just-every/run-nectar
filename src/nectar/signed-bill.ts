@@ -6,8 +6,9 @@ import type { Business } from './business'
 import { all, fingerprint, insist, newId, one, parseJson, type Row } from './core'
 import { newCustomer } from './customers'
 import { requireDate } from './dates'
-import { cents } from './decimal'
+import { cents, micros, plainMoney, roundHalfAway, SCALE } from './decimal'
 import { Input } from './input'
+import { CANCELLED } from './planned-bill-sql'
 
 const BILL = ['reference', 'source', 'customer', 'currency', 'lines', 'tax', 'total', 'service_date', 'due_date', 'replaces', 'tax_on_top']
 const SOURCE = ['agreement', 'revision', 'stage', 'title', 'signed_on', 'changes', 'also_billed']
@@ -20,10 +21,21 @@ const object = (value: unknown, code: string, names: string[]) => {
   return input
 }
 
+/** Amounts that already contain tax at one rate, without it. The tax is taken out of the whole once, so nothing is lost to rounding. */
+function withoutTax(gross: number[], rate: string) {
+  const whole = gross.reduce((sum, amount) => sum + amount, 0), full = 100n * SCALE
+  const net = (amount: number) => Number(roundHalfAway(BigInt(amount) * full, full + micros(rate)))
+  const amounts = gross.map(net), subtotal = net(whole)
+  // The largest line takes the odd cents, so a very small one never turns to zero.
+  amounts[amounts.indexOf(Math.max(...amounts))] += subtotal - amounts.reduce((sum, amount) => sum + amount, 0)
+  return { amounts, taxCents: whole - subtotal }
+}
+
 /** The stated bill, checked against itself. A repeat is compared on the agreed facts, never on the dates or answers added to it. */
 export async function signedBill(stated: unknown) {
   const input = object(stated, 'invalid_bill', BILL)
-  const reference = input.text('reference', { max: 120 }), lines = input.json('lines')
+  const reference = input.text('reference', { max: 120 })
+  let lines = input.json('lines')
   insist(Array.isArray(lines) && lines.length > 0 && lines.length <= 20, 'invoice_lines_required')
   const from = object(input.json('source'), 'invalid_bill_source', SOURCE), revision = from.json('revision'), also = from.has('also_billed') ? from.json('also_billed') : []
   insist(Number.isSafeInteger(revision) && (revision as number) > 0, 'invalid_bill_source')
@@ -33,14 +45,24 @@ export async function signedBill(stated: unknown) {
   const party = object(input.json('customer'), 'invalid_new_customer', [...CUSTOMER, 'id', 'create'])
   const { id: _id, create: _create, ...facts } = input.json('customer') as Row
   const customer = { external_id: party.text('external_id', { max: 80 }), name: party.text('name', { max: 160 }), billing_email: party.text('billing_email', { max: 200 }).toLowerCase() }
-  const read = lines.map(line => object(line, 'invalid_invoice_line', ['description', 'amount', 'taxable']))
+  let read = lines.map(line => object(line, 'invalid_invoice_line', ['description', 'amount', 'taxable']))
   // Tax treatment is the company's fact. An agent states it; Nectar never assumes it.
   for (const line of read) { insist(line.has('taxable'), 'missing_taxable'); insist(typeof line.json('taxable') === 'boolean', 'invalid_taxable') }
   let tax: { label: string; rate: string; amountCents: number } | null = null
   if (input.has('tax')) {
-    const stated = object(input.json('tax'), 'invalid_bill_tax', ['label', 'rate', 'amount']), rate = stated.text('rate', { max: 12 }), amount = stated.text('amount', { max: 20 })
+    const stated = object(input.json('tax'), 'invalid_bill_tax', ['label', 'rate', 'amount', 'included']), rate = stated.text('rate', { max: 12 }), label = stated.text('label', { max: 60, optional: true })
     insist(/^\d{1,3}(\.\d{1,6})?$/.test(rate), 'invalid_bill_tax')
-    tax = { label: stated.text('label', { max: 60, optional: true }), rate, amountCents: /^0(\.0{1,2})?$/.test(amount) ? 0 : cents(amount) }
+    if (stated.has('included')) {
+      // The other tool knows only the amount with tax in it. Nectar takes the tax out at the stated rate; the total stays as signed.
+      insist(stated.json('included') === true && !stated.has('amount') && (lines as Row[]).every(line => line.taxable), 'invalid_bill_tax')
+      const split = withoutTax((lines as Row[]).map((_, index) => cents(read[index].text('amount', { max: 20 }))), rate)
+      lines = (lines as Row[]).map((line, index) => ({ ...line, amount: plainMoney(split.amounts[index]) }))
+      read = (lines as Row[]).map(line => Input.of(line))
+      tax = { label, rate, amountCents: split.taxCents }
+    } else {
+      const amount = stated.text('amount', { max: 20 })
+      tax = { label, rate, amountCents: /^0(\.0{1,2})?$/.test(amount) ? 0 : cents(amount) }
+    }
   }
   const subtotalCents = read.reduce((sum, line) => sum + cents(line.text('amount', { max: 20 })), 0), totalCents = cents(input.text('total', { max: 20 }))
   insist(subtotalCents + (tax?.amountCents ?? 0) === totalCents, 'bill_does_not_add_up', 400, { lines_cents: subtotalCents, tax_cents: tax?.amountCents ?? 0, total_cents: totalCents })
@@ -56,7 +78,7 @@ export async function signedBill(stated: unknown) {
 
 export type SignedBill = Awaited<ReturnType<typeof signedBill>>
 
-const BILLS = "nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND status<>'rejected'"
+const BILLS = `nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND status<>'rejected' AND NOT ${CANCELLED}`
 
 /** The one customer a bill is for: the one named, the one already known by this external ID or an earlier bill, or a new one nobody else could be. */
 export async function billCustomer(env: Bindings, business: Business, { request, party }: SignedBill): Promise<{ customer: Row; created: boolean }> {
@@ -87,7 +109,7 @@ export async function relatedBills(env: Bindings, { request, alsoBilled }: Signe
   const { source } = request.signed
   const rows = await all(env, `SELECT p.id AS proposal,json_extract(p.payload_json,'$.reference') AS reference,json_extract(p.payload_json,'$.signed.source.agreement') AS agreement,
       json_extract(p.payload_json,'$.signed.source.revision') AS revision,p.status,json_extract(p.payload_json,'$.signed.totalCents') AS total_cents,json_extract(p.payload_json,'$.currency') AS currency
-    FROM ${BILLS.replace('nc_proposals', 'nc_proposals p')} AND json_extract(p.payload_json,'$.signed.source.agreement') IN (?,?) ORDER BY p.created_at,p.id`, source.agreement, source.changes)
+    FROM ${BILLS.replaceAll('nc_proposals.', 'p.').replace('nc_proposals', 'nc_proposals p')} AND json_extract(p.payload_json,'$.signed.source.agreement') IN (?,?) ORDER BY p.created_at,p.id`, source.agreement, source.changes)
   const other = rows.filter(row => row.agreement === source.agreement && row.revision !== source.revision)
   insist(other.every(row => alsoBilled.includes(row.reference)), 'other_revision_billed', 409, { already_billed: other })
   return { otherRevision: other, original: rows.filter(row => row.agreement === source.changes) }

@@ -10,6 +10,7 @@ import { rateQuantityPrice, storedQuantityPrice } from './price-model'
 import type { ChargeIn } from './charge-lines'
 import { assertSameCurrency, billingCurrency, customerCurrencyGuard } from './currency'
 import { assuranceCharge } from './assurance'
+import { CANCELLED, RETIRED_CHARGE } from './planned-bill-sql'
 
 export interface ChargeRecord {
   id: string
@@ -50,8 +51,8 @@ export async function pendingCharges(env: Bindings, subscription: string, before
 }
 
 /** A caller's own lasting reference names one sale: a charge, or a proposed one-off invoice. */
-export const CHARGE_REFERENCE = "SELECT id FROM nc_charges WHERE json_extract(pricing_evidence_json,'$.callerReference')=?"
-export const INVOICE_REFERENCE = "SELECT id FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=? AND status<>'rejected'"
+export const CHARGE_REFERENCE = `SELECT id FROM nc_charges WHERE json_extract(pricing_evidence_json,'$.callerReference')=? AND NOT ${RETIRED_CHARGE}`
+export const INVOICE_REFERENCE = `SELECT id FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=? AND status<>'rejected' AND NOT ${CANCELLED}`
 
 /** The amount of one charge: an active catalogue price for a quantity, or a stated total. */
 export async function chargeTerms(env: Bindings, input: Input, currency: string) {

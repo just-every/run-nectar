@@ -3,6 +3,7 @@ import type { Bindings } from '../../auth.server'
 import { can, type Actor } from '../actor'
 import { revenueReport, revenueSource } from '../revenue-reports'
 import { periodCloseSection } from './period-close'
+import { plannedNote } from './planned-bills'
 import { revenueRefunds } from './refund-credits'
 import { cents as centsIn, details, h, hidden, page, select, table, tag } from './html'
 
@@ -15,7 +16,7 @@ export async function revenuePage(env: Bindings, actor: Actor, url: URL) {
   return page('Revenue schedules', actor, h`<p class="crumbs"><a href="/app/billing">Billing</a> · <a href="/app/reports/billings">Billings report</a></p>
     <p><a href="/app/close-tieout">Prepare native close packet</a></p><h1>Revenue schedules</h1><p class="lede">${report.from === report.to ? report.from : `${report.from} through ${report.to}`}</p>
     ${can(actor, 'export') ? h`<p><a href="/app/exports/revenue.csv${url.search}">Download revenue CSV</a> · <a href="/app/exports/revenue-journal.csv${url.search}">Download monthly journal CSV</a></p><p class="hint">The journal is a pretax export that excludes tax and cash entries. Closing a month below freezes it and posts its summarized journal to the connected ledger.</p>` : ''}
-    <section class="card"><h2>Report basis</h2><p>${report.definition}</p><p>${report.entityDefinition}</p>
+    <section class="card"><h2>Report basis</h2><p>${report.definition}</p><p>${report.entityDefinition}</p>${await plannedNote(env, actor)}
       <form method="get">${report.customerId ? hidden('customer', report.customerId) : ''}<label>From month <input type="month" name="from" value="${report.from}" required></label><label>Through month <input type="month" name="to" value="${report.to}" required></label>${select('Billing entity', 'entity', [{ value: 'all', label: 'Consolidated — all sources' }, ...report.entities.map(entity => ({ value: entity.id, label: entity.name })), { value: 'business', label: 'Installation business — native without entity' }, { value: 'imported', label: 'Imported sources — entity unassigned' }], report.entityId ?? 'all')}<button type="submit">Show months</button></form>
       <p>Opening signed position ${cents(report.openingCents)} + net billings ${cents(report.netBillingsCents)} − recognized revenue ${cents(report.recognizedCents)} = closing signed position <strong>${cents(report.closingCents)}</strong>.</p>
       <p>At the end of ${report.to}: accrued contract assets <strong>${cents(report.accruedContractAssetCents)}</strong>; deferred revenue liabilities <strong>${cents(report.deferredLiabilityCents)}</strong>. These show each invoice’s position before netting.</p>

@@ -61,7 +61,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const memberIds=new Map((await all(env,'SELECT id,email FROM nc_members')).map(r=>[r.email,r.id]))
   // AP references belong to their invoice and may be reused independently by another account.
-  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedLabel(table,column) && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
+  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedLabel(table,column) && !(table==='nc_planned_bills' && row.status==='held') && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
   const personal = [...new Set([...privateText,customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length))]
   const sandboxEventIds = new Map<string, Map<string, string>>()
   for (const { table, row } of images) {
@@ -130,6 +130,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (table==='nc_transfer_instructions') updates.status='erased'
       if (table==='nc_remittances') updates.status='erased'
       if (table==='nc_notices') updates.status='discarded'
+      if (table==='nc_planned_bills'&&row.status!=='issued') updates.status='cancelled'
       if (table==='nc_tasks') updates.status='done'
       if (table==='nc_renewal_terms') {updates.auto_renew=0;updates.token_hash=null;updates.status='ended'}
       if (table==='nc_prepaid_topup_authorizations') updates.status='revoked'

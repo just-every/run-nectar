@@ -16,6 +16,7 @@ import { runPaymentRetries } from './nectar/retry-jobs'
 import { runAutomaticCollections } from './nectar/automatic-collection-jobs'
 import { automaticCollectionResponse } from './nectar/automatic-collection-http'
 import { runInvoiceAutomation } from './nectar/invoice-automation'
+import { runPlannedBills } from './nectar/planned-bills'
 import { deliverPendingPrepaidRefundNotices } from './nectar/prepaid-refund-mail'
 import { dispatchWebhooks } from './nectar/webhooks'
 import { reportCompanyNumbers } from './nectar/company-numbers'
@@ -80,6 +81,7 @@ export default withDemo(withFirstRun({
       { name: 'automatic-collections', run: () => runAutomaticCollections(runtimeBindings(env)) },
       { name: 'payment-retries', run: () => runPaymentRetries(runtimeBindings(env)) },
       { name: 'invoice-automation', run: () => runInvoiceAutomation(runtimeBindings(env),controller.scheduledTime) },
+      { name: 'planned-bills', run: () => runPlannedBills(runtimeBindings(env)) },
       { name: 'invoice-delivery', run: () => runInvoiceDelivery(runtimeBindings(env)) },
       { name: 'tax-nexus-alerts', run: () => deliverNexusAlerts(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },

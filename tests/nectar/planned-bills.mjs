@@ -1,0 +1,187 @@
+// A signed sale with four billing days, approved once, in a Brisbane company and
+// a Los Angeles company. Each bill goes out on its own local day, once, for the
+// approved total, or stays in view with its reason.
+import assert from 'node:assert/strict'
+import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
+import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { listedDoor } from '../../src/modules/agent-door/conformance/discovery.mjs'
+import { pairedAgent } from './billing-summary.mjs'
+import { harness } from './harness.mjs'
+import { totp } from './mfa.mjs'
+import { applyPolicy } from './policy-helper.mjs'
+
+async function company(options, business, tax) {
+  const h = await harness(options)
+  assert.equal((await h.raw('/auth/bootstrap', { body: { token: h.vars.SETUP_TOKEN, displayName: 'Nectar Owner' } })).status, 303)
+  const owner = await h.signIn(h.vars.OWNER_EMAIL), api = (path, body, status) => h.api(path, owner, body, status)
+  await h.raw('/setup', { cookie: owner, form: new URLSearchParams({ confirm: 'yes' }) })
+  await api('business.configure', { payment_terms_days: 14, ...business })
+  const declare = async rate => { await applyPolicy(h, owner, 'tax.declare', { ...tax, tax_rate: rate }); await api('tax.review', { revision: (await api('business')).revision }) }
+  await declare(tax.tax_rate)
+  await api('notification.preferences', { billrun_exceptions: true })
+  const { factor, secret } = await api('mfa.totp.start', {})
+  await api('mfa.totp.confirm', { factor, code: totp(secret, Date.parse(options.localTime)) })
+  await applyPolicy(h, owner, 'billing.notice.configure', { kind: 'invoice_issued', sender: 'nectar', archive_email: '', confirm: 'yes', revision: (await api('billing-notices')).settings.find(row => row.kind === 'invoice_issued').revision })
+  const agent = { bearer: (await api('credential.issue', { name: 'Offer agent', scopes: ['prepare'] })).key }
+  const tick = async status => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(h.vars.NECTAR_LOCAL_TIME)}&cron=${encodeURIComponent('* * * * *')}`)).status, status ?? 200)
+  return { h, owner, api, agent, declare, tick, propose: async bills => (await h.api('bills.propose', agent, { bills })).results,
+    /** The schedule runs at this moment. */
+    at: async (instant, status) => { await h.advanceClock(instant); await tick(status) },
+    planned: async (query = '') => (await h.api(`planned-bills${query}`, agent)),
+    states: async plan => Object.fromEntries((await h.api(`planned-bills?plan=${plan}`, agent)).bills.map(bill => [bill.issue_on, bill.invoice ? `${bill.status} ${bill.invoice.issue_date} due ${bill.invoice.due_date}` : bill.status])),
+    issued: async () => (await api('invoices')).data.filter(row => row.status === 'issued'),
+    invoiceMails: () => h.mails.filter(mail => mail.attachments?.some(file => file.filename === 'invoice.pdf')).map(mail => [mail.to].flat()[0]) }
+}
+
+async function brisbane() {
+  const { h, owner, api, agent, declare, tick, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T01:00:00Z' },
+    { legal_name: 'Synthetic Jacaranda Fitouts Pty Ltd', address: '1 Test St, Brisbane QLD', address_country: 'AU', address_region: 'QLD', currency: 'AUD', timezone: 'Australia/Brisbane', invoice_prefix: 'JAC' },
+    { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
+  try {
+    // The offer tool states today's bill in full. For later stages it gives an amount with GST in it.
+    const offer = (stage, total, day, due, tax) => ({ reference: `offer-shop/1/AUD/${stage}`, source: { agreement: 'offer-shop', revision: 1, stage: stage ? `Stage ${stage}` : 'Deposit', title: 'Shop fit-out', signed_on: '2026-12-10' },
+      customer: { external_id: 'synthetic-shop', name: 'Synthetic Shop', billing_email: 'accounts@shop.example' }, currency: 'AUD',
+      lines: [{ description: `Shop fit-out: ${stage ? `stage ${stage}` : 'deposit'}`, amount: tax ? '2469.14' : total, taxable: true }], tax: { label: 'GST', rate: '10.00', ...(tax ? { amount: tax } : { included: true }) }, total, service_date: day, due_date: due })
+    const sale = [offer(0, '2716.05', '2026-12-10', '2026-12-10', '246.91'), offer(1, '3259.26', '2027-01-01', '2027-01-15'), offer(2, '2444.44', '2027-02-01', '2027-02-15'), offer(3, '2444.44', '2027-03-01', '2027-03-15')]
+    const broken = await propose([...sale.slice(0, 3), { ...sale[3], tax: { ...sale[3].tax, rate: '12' } }])
+    assert.deepEqual(broken.map(row => row.refused), ['plan_not_prepared', 'plan_not_prepared', 'plan_not_prepared', 'signed_total_differs'], 'A plan never leaves an amount out')
+    const unsound = await propose([...sale.slice(0, 3), { ...sale[3], tax: { label: 'GST', rate: '10', amount: '1.00' } }])
+    assert.deepEqual(unsound.map(row => row.refused), ['plan_not_prepared', 'plan_not_prepared', 'plan_not_prepared', 'bill_does_not_add_up'], 'Only the wrong bill is named')
+    assert.deepEqual(await api('proposals'), [])
+    const made = await propose(sale), [{ plan, proposal }] = made
+    assert.deepEqual(made.map(row => [row.status, row.plan, row.issue_on, row.currency, row.total_cents, row.tax_cents]), [['pending', plan, '2026-12-10', 'AUD', 271605, 24691], ['pending', plan, '2027-01-01', 'AUD', 325926, 29630], ['pending', plan, '2027-02-01', 'AUD', 244444, 22222], ['pending', plan, '2027-03-01', 'AUD', 244444, 22222]], JSON.stringify(made))
+    assert.deepEqual((await propose(sale)).map(row => [row.proposal, row.replayed]), made.map(row => [row.proposal, true]), 'A lost answer is asked for again and plans nothing twice')
+    assert.deepEqual((await api('proposals')).map(row => row.id), [proposal], 'One plan is one decision')
+    const review = await h.page(`/app/proposals/${proposal}`, owner)
+    for (const words of ['4 bills, one approval', 'Approve all 4 bills', 'AUD', '2,716.05', '3,259.26', '2,444.44', '246.91', '296.30', 'accounts@shop.example']) assert.ok(review.includes(words), words)
+    await h.api('proposal.decide', agent, { proposal, decision: 'approved' }, 403)
+    await at('2026-12-10T01:01:00Z')
+    assert.deepEqual([await issued(), invoiceMails()], [[], []], 'Nothing goes out before a person approves')
+
+    const approved = await api('proposal.decide', { proposal, decision: 'approved' })
+    assert.deepEqual(approved.bills.map(bill => bill.status), ['issued', 'planned', 'planned', 'planned'])
+    await tick()
+    assert.deepEqual(invoiceMails(), ['accounts@shop.example'])
+    const [deposit] = await issued()
+    const [totals, desk] = await Promise.all([api('ageing'), h.page('/app/receivables', owner)])
+    assert.equal(totals.totals.total, 271605)
+    assert.match(desk, /Not included: .*3 planned bills, .*8,148\.14/s, 'Reports say what they leave out')
+    const { payment } = await api('payment.record', { customer: approved.customer, amount: '2716.05', currency: 'AUD', method: 'bank_transfer', reference: 'JAC deposit', received_on: '2026-12-10' })
+    await api('payment.allocate', { payment, invoice: deposit.id, amount: '2716.05' })
+
+    // 1 January in Brisbane starts while Los Angeles and UTC still have 31 December. Bills go from 06:00.
+    await at('2026-12-31T19:59:00Z')
+    assert.equal((await issued()).length, 1)
+    await h.advanceClock('2026-12-31T20:00:00Z')
+    await Promise.all([tick(), tick(), tick()])
+    await tick()
+    assert.deepEqual(await states(plan), { '2026-12-10': 'issued 2026-12-10 due 2026-12-10', '2027-01-01': 'issued 2027-01-01 due 2027-01-15', '2027-02-01': 'planned', '2027-03-01': 'planned' })
+    assert.deepEqual([(await issued()).length, invoiceMails().length], [2, 2])
+
+    // Another tax rate would give another total, so the bill waits. Putting the rate right sends it.
+    await declare('12')
+    const alerts = () => h.mails.filter(mail => /exceptions waiting/i.test(mail.subject)).length, before = alerts()
+    await at('2027-01-31T20:00:00Z')
+    await at('2027-02-01T20:00:00Z')
+    const held = (await planned(`?plan=${plan}`)).bills[0]
+    assert.deepEqual([held.status, held.held.reason, held.held.detail.approved.total_cents, held.invoice, (await issued()).length], ['held', 'approved_total_differs', 244444, null, 2])
+    assert.equal(alerts(), before + 1, 'People hear of a held bill once')
+    assert.match(await h.page('/app', owner), /1 approved bill did not go out on its day/)
+    const door = await pairedAgent(h, owner)
+    await listedDoor(door)
+    const daily = await door.tool('nectar.bills.planned', { status: 'held' }, { token: await accessToken(door, { scope: 'read.planned_bills' }) })
+    assert.equal(errorCode(daily), null, JSON.stringify(daily.result ?? daily.body))
+    assert.deepEqual(schemaErrors(door.listed.get('nectar.bills.planned').outputSchema, daily.result.structuredContent), [])
+    assert.deepEqual(daily.result.structuredContent.bills.map(bill => [bill.reference, bill.reason, !!bill.next]), [['offer-shop/1/AUD/2', 'approved_total_differs', true]])
+    const billed = (await h.api('billed?reference=offer-shop/1/AUD/2', agent)).billed[0]
+    assert.deepEqual([billed.status, billed.planned_for, billed.held, billed.invoice], ['approved', '2027-02-01', 'approved_total_differs', null])
+    await declare('10')
+    await at('2027-02-02T20:00:00Z')
+    assert.equal((await states(plan))['2027-02-01'], 'issued 2027-02-03 due 2027-02-15', 'A late bill carries the day it really went out')
+
+    // The sale ends. What is not issued stops; what is issued stays.
+    await h.api('planned_bill.cancel', agent, { plan, reason: 'Sale ended' }, 403)
+    const cancelled = await api('planned_bill.cancel', { plan, reason: 'Sale ended' })
+    assert.deepEqual(cancelled.cancelled, [made[3].proposal])
+    await at('2027-02-28T20:00:00Z')
+    assert.deepEqual([(await states(plan))['2027-03-01'], (await issued()).length], ['cancelled', 3])
+    const again = await propose([sale[3]])
+    assert.deepEqual([again[0].status, !!again[0].next], ['cancelled', true])
+    assert.equal((await api('ageing')).totals.total, 325926 + 244444)
+    assert.doesNotMatch(await h.page('/app/receivables', owner), /Not included/)
+  } finally { await h.close() }
+}
+
+async function losAngeles() {
+  const { h, owner, api, agent, tick, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T18:00:00Z' },
+    { legal_name: 'Synthetic Palisade Studio LLC', address: '2 Test Ave, Los Angeles, CA', address_country: 'US', address_region: 'CA', currency: 'USD', timezone: 'America/Los_Angeles', invoice_prefix: 'PAL' },
+    { tax_country: 'US', tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '9.5', tax_note: 'Synthetic rate' })
+  try {
+    const customer = (await api('customer.create', { external_id: 'synthetic-clinic', name: 'Synthetic Clinic', billing_email: 'old@clinic.example' })).id
+    const bill = (part, amount, day, due) => ({ reference: `clinic-site/${part}`, customer: 'synthetic-clinic', lines: [{ description: `Website, part ${part}`, amount, taxable: false }], service_date: day, due_date: due })
+    const made = await propose([bill(0, '3000.00', '2026-12-10', '2026-12-24'), bill(1, '3600.00', '2027-01-01', '2027-01-15'), bill(2, '2700.00', '2027-02-01', '2027-02-15'), bill(3, '2700.00', '2027-03-01', '2027-03-15')]), [{ plan, proposal }] = made
+    assert.deepEqual(made.map(row => [row.status, row.total_cents]), [['pending', 300000], ['pending', 360000], ['pending', 270000], ['pending', 270000]], JSON.stringify(made))
+    await api('proposal.decide', { proposal, decision: 'approved' })
+    await tick()
+
+    // Nothing ran on 1 and 2 January. The next run bills once, dated the day it went out.
+    await at('2027-01-01T13:59:00Z')
+    assert.equal((await issued()).length, 1, '05:59 on 1 January in Los Angeles')
+    await h.advanceClock('2027-01-03T16:00:00Z')
+    assert.equal((await planned()).needs_attention, 1, 'A bill past its day is in view before the schedule runs again')
+    // The mail service refuses this one. The invoice stands, and stays in view until it is sent or paid.
+    h.mailResponses.push({ to: 'old@clinic.example', status: 422, body: { name: 'validation_error', message: 'Synthetic refusal' } })
+    await tick()
+    await tick()
+    const unsent = (await planned()).bills.filter(row => row.needs_attention)
+    assert.deepEqual(unsent.map(row => [row.reference, row.status, row.invoice.delivery.status, !!row.next]), [['clinic-site/1', 'issued', 'refused', true]])
+    assert.match(await h.page('/app', owner), /1 planned bill was issued, but the email did not go through/)
+    assert.deepEqual(await states(plan), { '2026-12-10': 'issued 2026-12-10 due 2026-12-24', '2027-01-01': 'issued 2027-01-03 due 2027-01-15', '2027-02-01': 'planned', '2027-03-01': 'planned' })
+
+    // A corrected address stops nothing. A run that breaks off halfway is finished by the next one.
+    const { revision } = await api(`customers/${customer}`)
+    await api('customer.update', { customer, revision, name: 'Synthetic Clinic Inc', billing_email: 'new@clinic.example', address: '3 Test Blvd, Los Angeles, CA' })
+    await h.rejectAudit('invoice.issue')
+    try { await at('2027-02-01T14:00:00Z', 500) } finally { await h.rejectAudit() }
+    assert.deepEqual([(await issued()).length, (await states(plan))['2027-02-01']], [2, 'planned'])
+    await tick(); await tick()
+    assert.deepEqual([(await issued()).length, (await states(plan))['2027-02-01'], invoiceMails()], [3, 'issued 2027-02-01 due 2027-02-15', ['old@clinic.example', 'old@clinic.example', 'new@clinic.example']])
+
+    // A person moves the last bill a month. It then waits for the customer's purchase order number, and goes when that is recorded.
+    assert.deepEqual((await api('planned_bill.move', { proposal: made[3].proposal, issue_on: '2027-04-01' })).moved, [{ proposal: made[3].proposal, from: '2027-03-01', issue_on: '2027-04-01', due_on: '2027-04-15' }])
+    await at('2027-03-02T16:00:00Z')
+    assert.equal((await issued()).length, 3)
+    const purchaseOrder = async settings => { const c = await api(`customers/${customer}`); await api('customer.update', { customer, revision: c.revision, name: c.name, billing_email: c.billing_email, address: c.address, invoice_settings: settings }) }
+    await purchaseOrder({ poRequired: true })
+    await at('2027-04-01T14:00:00Z')
+    const { needs_attention, bills: [held] } = await planned('?status=held')
+    assert.deepEqual([needs_attention, held.held.reason, held.held.detail[0].code], [1, 'invoice_blocked', 'po_required'])
+    await purchaseOrder({ poRequired: true, poNumber: 'PO-77' })
+    await tick()
+    assert.deepEqual([(await states(plan))['2027-04-01'], (await issued()).map(row => row.total_cents).sort()], ['issued 2027-04-01 due 2027-04-15', [270000, 270000, 300000, 360000]])
+    await api('planned_bill.cancel', { proposal: made[3].proposal, reason: 'Too late' }, 409)
+    assert.equal((await h.api('billed', agent)).billed.length, 4)
+
+    // Cancelled after a run broke off, sent again and approved while the schedule runs: still one invoice, for its own customer.
+    const later = bill(4, '500.00', '2027-05-01', '2027-05-15'), other = { ...bill(5, '80.00', '2027-05-01', '2027-05-15'), customer: undefined, new_customer: { external_id: 'synthetic-dentist', name: 'Synthetic Dentist', billing_email: 'pay@dentist.example' } }
+    const pair = await propose([later, other])
+    assert.deepEqual(pair.map(row => [row.customer.external_id, row.plan]), [['synthetic-clinic', pair[0].proposal], ['synthetic-dentist', pair[1].proposal]], 'Two customers are two plans')
+    await api('proposal.decide', { proposal: pair[0].proposal, decision: 'approved' })
+    await h.rejectAudit('invoice.issue')
+    try { await at('2027-05-01T14:00:00Z', 500) } finally { await h.rejectAudit() }
+    await api('planned_bill.cancel', { proposal: pair[0].proposal, reason: 'Wrong scope' })
+    const [again] = await propose([{ ...later, replaces: pair[0].proposal }])
+    assert.equal(again.status, 'pending', JSON.stringify(again))
+    await Promise.all([api('proposal.decide', { proposal: again.proposal, decision: 'approved' }), tick(), tick(), tick()])
+    await tick()
+    assert.deepEqual((await issued()).filter(row => row.total_cents === 50000).length, 1)
+    assert.deepEqual((await h.api('billed?reference=clinic-site/4', agent)).billed.map(row => [row.status, row.balance_cents, row.proposal]), [['issued', 50000, again.proposal]])
+  } finally { await h.close() }
+}
+
+export async function plannedBillsFlow() {
+  const failures = (await Promise.allSettled([brisbane(), losAngeles()])).flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+  if (failures.length) throw new AggregateError(failures, 'Planned bills')
+  console.log('NEC-14 planned bills: one approval, four local billing days, missed and broken runs, holds, a move and a cancelled sale passed')
+}

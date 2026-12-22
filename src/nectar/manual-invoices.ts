@@ -65,6 +65,9 @@ export async function prepareManualInvoice(env: Bindings, actor: Actor, input: I
   return { id: invoice, run: draft.run }
 }
 
+export const manualCalculationJson = ({ input, rating, fingerprint }: Awaited<ReturnType<typeof chargeCalculation>>) =>
+  JSON.stringify({ version: CHARGE_RATING_VERSION, fingerprint, tax: rating.tax, consumedEvents: [], inputs: input })
+
 /** The draft invoice and its own run. The charge and customer rows must exist by the time these statements run. */
 export function manualInvoiceStatements(env: Bindings, actor: Actor, calculation: Awaited<ReturnType<typeof manualCalculation>>, invoice: string) {
   const { rating, fingerprint: basis } = calculation, { customer, date } = calculation.input
@@ -72,7 +75,7 @@ export function manualInvoiceStatements(env: Bindings, actor: Actor, calculation
   const summary = { invoices: 1, shadow: 0, currency: calculation.input.currency, totals: { subtotal: rating.subtotalCents, tax: rating.taxCents, total: rating.totalCents }, exceptions: Object.fromEntries(rating.exceptions.map(e => [e.code, 1])), previous: null, skipped: [], open: [], manual: true }
   return { run, statements: [
     stmt(env, "INSERT INTO nc_bill_runs (id,period,cutoff_at,calc_version,status,summary_json,created_by,created_at,kind) VALUES (?,?,?,?,'draft',?,?,?,'manual')", run, date.slice(0, 7), at, CHARGE_RATING_VERSION, JSON.stringify(summary), actorLabel(actor), at),
-    stmt(env, "INSERT INTO nc_invoices (id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,currency,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at) VALUES (?,?,?,NULL,'manual',?,?,'draft',?,?,?,?,?,?,?,?, ?,?)", invoice, run, customer, date, addDays(date, 1), rating.subtotalCents, rating.taxCents, rating.totalCents, calculation.input.currency, CHARGE_RATING_VERSION, basis, JSON.stringify({ version: CHARGE_RATING_VERSION, fingerprint: basis, tax: rating.tax, consumedEvents: [], inputs: calculation.input }), '{}', JSON.stringify(rating.exceptions), at),
+    stmt(env, "INSERT INTO nc_invoices (id,bill_run_id,customer_id,subscription_id,invoice_kind,period_start,period_end,status,subtotal_cents,tax_cents,total_cents,currency,calc_version,source_fingerprint,calculation_json,comparison_json,exceptions_json,created_at) VALUES (?,?,?,NULL,'manual',?,?,'draft',?,?,?,?,?,?,?,?, ?,?)", invoice, run, customer, date, addDays(date, 1), rating.subtotalCents, rating.taxCents, rating.totalCents, calculation.input.currency, CHARGE_RATING_VERSION, basis, manualCalculationJson(calculation), '{}', JSON.stringify(rating.exceptions), at),
     ...rating.lines.map((line, index) => stmt(env, 'INSERT INTO nc_invoice_lines (id,invoice_id,seq,kind,description,quantity,unit_amount,amount_cents,taxable,price_id,meter_id,period_start,period_end,evidence_json) VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)', newId(), invoice, index + 1, line.kind, line.description, line.quantity, line.unitAmount, line.amountCents, line.taxable ? 1 : 0, line.priceId, line.periodStart, line.periodEnd, JSON.stringify(line.evidence))),
   ], audit: { actor: actorLabel(actor), action: 'invoice.manual', subject: invoice, detail: { customer, charges: calculation.input.charges.map(c => c.id), fingerprint: basis } } }
 }

@@ -4,33 +4,60 @@ import type { Bindings } from '../auth.server'
 import { requireCapability, requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
 import { requireBusiness } from './business'
-import { all, insist, NectarError, one, parseJson, type Row } from './core'
+import { billedLater, proposeBillPlan } from './bill-plans'
+import { all, canonical, insist, NectarError, one, parseJson, type Row } from './core'
 import { localDate, requireDate, zonedStart } from './dates'
 import { Input } from './input'
 import { cashRefunds } from './processor-reports'
 import { proposeDraft } from './proposals'
+import { CANCELLED } from './planned-bill-sql'
 import { refusalNext } from './refusal-next'
 
-/** Each bill is its own proposal with its own approval, so one that cannot be made never holds back the others. */
+type Stated = { bill: Row; reference: string | null; title: string; payload: Row }
+
+/** A bill another tool stated in full, or one in the shape of a single one-off invoice. */
+function stated(bill: Row): Stated {
+  const reference = typeof bill?.reference === 'string' ? bill.reference : null, plain = bill?.source === undefined && (typeof bill?.customer === 'string' || bill?.new_customer !== undefined)
+  const title = (plain ? [bill.lines?.[0]?.description] : [bill?.source?.title, bill?.source?.stage]).filter(part => typeof part === 'string' && part.trim()).join(': ').slice(0, 200) || `Bill ${reference ?? ''}`.trim().slice(0, 200)
+  if (!plain) return { bill, reference, title, payload: { one_off_invoice: true, bill } }
+  const { replaces, ...invoice } = bill
+  return { bill, reference, title, payload: { ...invoice, ...(replaces === undefined ? {} : { revises: replaces }), one_off_invoice: true } }
+}
+/** The bills of one sale: one customer, and one signed agreement when they name it. */
+const sale = ({ bill }: Stated) => canonical([bill?.source?.agreement ?? null, bill?.new_customer?.external_id ?? (typeof bill?.customer === 'string' ? bill.customer : [bill?.customer?.external_id ?? null, bill?.customer?.id ?? null])])
+
+function prepared({ reference }: Stated, made: Row) {
+  const { invoice } = made.impact as { invoice: Row }
+  return { reference, proposal: made.id, status: made.status ?? 'pending', replayed: !!made.replayed, ...(made.invoice ? { invoice: made.invoice } : {}), ...(made.plan ? { plan: made.plan, issue_on: invoice.serviceDate } : {}),
+    currency: invoice.currency, total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
+    ...(['rejected', 'cancelled'].includes(made.status) ? { next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
+}
+
+/** Each bill due today is its own proposal with its own approval, so one that cannot be made never holds back the others.
+ * When a sale also names later days, its bills become one plan with one approval: all of them or none. */
 export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'propose')
   input.only(['bills'])
-  const bills = input.json('bills')
-  insist(Array.isArray(bills) && bills.length > 0 && bills.length <= 20, 'bills_required')
-  const results = []
-  for (const bill of bills as Row[]) {
-    const reference = typeof bill?.reference === 'string' ? bill.reference : null
-    try {
-      const title = [bill?.source?.title, bill?.source?.stage].filter(part => typeof part === 'string' && part.trim()).join(': ').slice(0, 200) || `Bill ${reference ?? ''}`.trim().slice(0, 200)
-      const made = await proposeDraft(env, actor, Input.of({ kind: 'amendment', title, payload: { one_off_invoice: true, bill } })) as Row
-      const { invoice } = made.impact as { invoice: Row }
-      results.push({ reference, proposal: made.id, status: made.status ?? 'pending', replayed: !!made.replayed, ...(made.invoice ? { invoice: made.invoice } : {}),
-        currency: invoice.currency, total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
-        ...(made.status === 'rejected' ? { next: 'A person rejected this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.' } : {}) })
-    } catch (error) {
-      if (!(error instanceof NectarError) || error.status >= 500) throw error
-      const next = refusalNext(error.code, actor, 'bills.propose')
-      results.push({ reference, refused: error.code, ...(error.detail === undefined ? {} : { detail: error.detail }), ...(next ? { next } : {}) })
+  const list = input.json('bills')
+  insist(Array.isArray(list) && list.length > 0 && list.length <= 20, 'bills_required')
+  const bills = (list as Row[]).map(stated), results: Row[] = []
+  const refusal = (bill: Stated, error: unknown) => {
+    if (!(error instanceof NectarError) || error.status >= 500) throw error
+    const next = refusalNext(error.code, actor, 'bills.propose')
+    return { reference: bill.reference, refused: error.code, ...(error.detail === undefined ? {} : { detail: error.detail }), ...(next ? { next } : {}) }
+  }
+  for (const [index, bill] of bills.entries()) {
+    if (results[index]) continue
+    const group = bills.filter(other => sale(other) === sale(bill))
+    if (!await billedLater(env, group.map(entry => entry.payload))) {
+      try { results[index] = prepared(bill, await proposeDraft(env, actor, Input.of({ kind: 'amendment', title: bill.title, payload: bill.payload }))) } catch (error) { results[index] = refusal(bill, error) }
+      continue
+    }
+    const put = (entry: Stated, result: Row) => { results[bills.indexOf(entry)] = result }
+    try { (await proposeBillPlan(env, actor, group)).forEach((made, place) => put(group[place], prepared(group[place], made))) } catch (error) {
+      const at = error instanceof NectarError ? error.detail as { bill?: string; cause?: unknown } | undefined : undefined
+      for (const entry of group) put(entry, at?.bill === undefined ? refusal(entry, error) : entry.reference === at.bill ? refusal(entry, new NectarError((error as NectarError).code, (error as NectarError).status, at.cause ?? undefined))
+        : { reference: entry.reference, refused: 'plan_not_prepared', detail: { because_of: at.bill }, next: 'Nothing of this plan was prepared, so no amount can be missed. Correct the bill named in detail.because_of, then send all the bills again.' })
     }
   }
   return { results, approval: `${env.AUTH_ORIGIN}/app/proposals` }
@@ -43,7 +70,7 @@ const IN = 'IN (SELECT value FROM json_each(?))'
 // the invoice it became. A voided invoice hands its reference to its replacement.
 const BILLS = `sales AS (
     SELECT id AS proposal,status,json_extract(payload_json,'$.reference') AS reference,json_extract(result_json,'$.invoice') AS made,payload_json,impact_json,
-      row_number() OVER (PARTITION BY json_extract(payload_json,'$.reference') ORDER BY status='rejected',created_at DESC,rowid DESC) AS place
+      row_number() OVER (PARTITION BY json_extract(payload_json,'$.reference') ORDER BY (status='rejected' OR ${CANCELLED}),created_at DESC,rowid DESC) AS place
     FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference') IS NOT NULL),
   chain(proposal,invoice,step) AS (SELECT proposal,made,0 FROM sales WHERE place=1 AND made IS NOT NULL
     UNION ALL SELECT c.proposal,n.void_replacement_id,c.step+1 FROM chain c JOIN nc_credit_notes n ON n.invoice_id=c.invoice WHERE n.void_replacement_id IS NOT NULL),
@@ -75,8 +102,8 @@ export async function billed(env: Bindings, actor: Actor, url: URL) {
     : /^\d{1,15}$/.test(raw) ? Number(raw) : Number((await one(env, 'SELECT COALESCE(MAX(seq),0) seq FROM nc_audit WHERE at<?', zonedStart(requireDate(raw, 'since'), timezone)))!.seq)
   const found = await all(env, `WITH RECURSIVE ${BILLS},
       touched(id,seq) AS (SELECT subject,seq FROM nc_audit WHERE seq>? AND seq<=? UNION ALL SELECT j.atom,a.seq FROM nc_audit a,json_tree(a.detail) j WHERE a.seq>? AND a.seq<=? AND j.type='text')
-    SELECT s.proposal,s.reference,s.status,s.payload_json,s.impact_json,(SELECT invoice FROM chain c WHERE c.proposal=s.proposal ORDER BY step DESC LIMIT 1) AS invoice,MAX(t.seq) AS as_of
-    FROM sales s JOIN related r ON r.proposal=s.proposal JOIN touched t ON t.id=r.id
+    SELECT s.proposal,s.reference,s.status,s.payload_json,s.impact_json,b.status AS later,b.issue_on,b.reason,(SELECT invoice FROM chain c WHERE c.proposal=s.proposal ORDER BY step DESC LIMIT 1) AS invoice,MAX(t.seq) AS as_of
+    FROM sales s JOIN related r ON r.proposal=s.proposal JOIN touched t ON t.id=r.id LEFT JOIN nc_planned_bills b ON b.proposal_id=s.proposal
     WHERE s.place=1 ${references.length ? `AND s.reference ${IN}` : ''} AND NOT EXISTS(SELECT 1 FROM nc_erased_records e WHERE e.record_id IN (s.proposal,s.made))
     GROUP BY s.proposal ORDER BY as_of,s.reference LIMIT ${PAGE + 1}`, since, end, since, end, ...(references.length ? [JSON.stringify(references)] : []))
   // One change can touch several bills. Those stay on one page, so the next read misses none.
@@ -93,10 +120,12 @@ export async function billed(env: Bindings, actor: Actor, url: URL) {
   ])
   const bills = rows.flatMap(row => {
     const invoice = invoices.find(i => i.id === row.invoice), planned = parseJson<Row>(row.impact_json, {}).invoice, of = (entries: Row[]) => entries.filter(entry => entry.invoice_id === row.invoice)
-    if (row.invoice && (!invoice || invoice.erased_at)) return []
+    if (invoice ? invoice.erased_at : row.invoice && !row.later) return []
     const issued = invoice?.status === 'issued', total = invoice?.total_cents ?? planned.totalCents
     return [{
-      reference: row.reference, status: row.status === 'pending' ? 'proposed' : row.status === 'rejected' ? 'rejected' : issued ? 'issued' : 'approved', as_of: row.as_of,
+      reference: row.reference, status: row.status === 'pending' ? 'proposed' : row.status === 'rejected' || row.later === 'cancelled' ? 'rejected' : issued ? 'issued' : 'approved', as_of: row.as_of,
+      // An approved bill with a later day is not owed yet. Nectar issues it then.
+      ...(['planned', 'held'].includes(row.later) ? { planned_for: row.issue_on, held: row.later === 'held' ? row.reason : null } : {}),
       proposal: row.proposal, currency: invoice?.currency ?? planned.currency, total_cents: total, tax_cents: invoice?.tax_cents ?? planned.taxCents, balance_cents: issued ? invoice!.balance_cents : total,
       invoice: invoice ? { id: invoice.id, number: invoice.number, issue_date: invoice.issue_date, due_date: invoice.due_date, url: `${env.AUTH_ORIGIN}/app/invoices/${invoice.id}` } : null,
       payments: of(allocations).map(a => ({ id: a.id, payment: a.payment_id, method: a.method, reference: a.reference, received_on: a.received_on, amount_cents: a.amount_cents })),

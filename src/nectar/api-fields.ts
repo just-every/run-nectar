@@ -979,6 +979,18 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "quantity": "integer",
     "subscription": "text"
   },
+  "planned_bill.cancel": {
+    "*": "has",
+    "plan": "has",
+    "proposal": "has",
+    "reason": "text"
+  },
+  "planned_bill.move": {
+    "*": "has",
+    "issue_on": "text",
+    "plan": "has",
+    "proposal": "has"
+  },
   "policy.decide": {
     "confirm_single": "flag",
     "decision": "text",

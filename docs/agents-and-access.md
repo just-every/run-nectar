@@ -163,6 +163,7 @@ disclosing customer information.
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
+| `nectar.bills.planned` | `read.planned_bills` | Customers, invoices | Optional `status`, `customer` UUID and `plan` | Read it every day: which later bills go out when, what was issued and what is held. `needsAttention` counts the ones that need someone and `next` says who does what. A planned bill is not owed until it is issued. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Requests, destinations and states, in the invoice's currency. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire, check or card payment a person recorded. A refund made in the processor is listed once a person prepares or issues its credit. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
@@ -1131,6 +1132,11 @@ With `prepare`, an agent proposes:
   signed total and tax. [Nectar says so](https://github.com/just-every/run-nectar/blob/main/API.md#bill-what-was-signed-in-another-tool)
   if its own total would differ, and gives back what was paid, credited or
   refunded on each.
+- **All the bills of a signed offer with several dates**, such as a deposit now
+  and amounts on 1 January, 1 February and 1 March, [in one
+  plan](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
+  You approve it once. Nectar issues each bill on its day and holds one whose
+  total would differ from what you approved.
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
 - **A plan or seat change** one customer asked for, showing the affected

@@ -11,6 +11,7 @@ import { reportLine } from '../report-lines'
 import { cents as centsIn, details, h, hidden, page, select, table } from './html'
 import { quantityText } from '../decimal'
 import { linePricing } from './pricing'
+import { plannedNote } from './planned-bills'
 
 // GOV-001: a report reader opens line evidence; the invoice page itself needs invoice reads.
 const opens = (actor: Actor, href: string) => {
@@ -34,7 +35,7 @@ export async function reportPage(env: Bindings, actor: Actor, metric: string, ur
     ${metric === 'tax' ? h`<p><a href="/app/reports/tax-nexus">Economic nexus</a></p>` : ''}
     ${can(actor,'export') ? h`<p><a href="/app/exports/reports/${metric}.csv${url.search}">Download CSV</a> · ${actor.kind==='member'?h`<a href="/app/report-schedule">Your monthly email schedule</a>`:''}</p>` : ''}
     ${metric === 'ar' && canScheduleReceivablesExport(actor) ? h`<p><a href="/app/receivables-export">Scheduled receivables export</a></p>` : ''}
-    <section class="card"><h2>Report basis</h2><p>${r.definition}</p>${translated?h`<p>Reporting currency: USD. Original transactions use their recorded daily source and rate, with one conversion per transaction.</p>`:''}
+    <section class="card"><h2>Report basis</h2><p>${r.definition}</p>${translated?h`<p>Reporting currency: USD. Original transactions use their recorded daily source and rate, with one conversion per transaction.</p>`:''}${['ar','billings','unbilled'].includes(metric) ? await plannedNote(env, actor) : ''}
       ${!['ar','credit-balances'].includes(metric) ? h`<form method="get">${url.searchParams.has('customer')?hidden('customer',url.searchParams.get('customer')):''}<label>Month <input type="month" name="period" value="${r.period}" required></label>${r.filterOptions ? h`${select('Plan price','plan',r.filterOptions.plans,r.filters?.plan ?? '',{required:false,blank:'All plan prices'})}${canRead(actor,'customers')?select('Customer segment','segment',r.filterOptions.segments,r.filters?.segment ?? '',{required:false,blank:'All segments'}):''}${select('Billing entity','entity',r.filterOptions.entities,r.filters?.entity ?? '',{required:false,blank:'All entities'})}`:''}<button type="submit">Show month</button></form>` : ''}
       <p><a href="#contributions">Total ${cents(r.totalCents)}</a></p></section>
     ${r.saas ? saasBody(r.saas,r.reportingCurrency) : ''}
