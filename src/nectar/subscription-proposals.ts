@@ -5,7 +5,7 @@ import { actorLabel, type Actor } from './actor'
 import { all, guard, insist, newId, now, stmt, type Audit, type Row } from './core'
 import { Input } from './input'
 import { cancelApproved, cancellationTerms } from './lifecycle-cancel'
-import { changePlan, requireSubscription, subscriptionItemChangeStatements } from './subscriptions'
+import { changePlan, itemChangeReach, requireSubscription, subscriptionItemChangeStatements } from './subscriptions'
 
 const itemName = (row: Row) => `${row.product_name}${row.nickname ? ` ${row.nickname}` : ''} (v${row.version})`
 
@@ -30,12 +30,14 @@ export async function subscriptionChangePlan(env: Bindings, payload: Row) {
 
 export async function applySubscriptionChange(env: Bindings, actor: Actor, row: Row, payload: Row) {
   const { sub, item, price, quantity, date, preview } = await changePlan(env, Input.of(payload)), id = newId(), at = now(), by = actorLabel(actor)
+  const reach = itemChangeReach(env, sub, item, date)
   const audit: Audit = { actor: by, action: 'change.approve', subject: id, detail: { subscription: sub.id, effective: date, proposal: row.id, preview } }
   return { result: { change: id, subscription: sub.id }, audit, statements: [
+    ...reach.guards,
     guard(env, 'already_billed', "NOT EXISTS(SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND status = 'issued' AND period_end > ?)", sub.id, date),
     stmt(env, "INSERT INTO nc_changes (id, subscription_id, item_id, new_price_id, new_quantity, effective_date, subscription_revision, preview_json, status, created_by, created_at, decided_by, decided_at, prepared_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)",
       id, sub.id, item.id, price.id, quantity, date, sub.revision, JSON.stringify(preview), row.created_by, row.created_at, by, at, row.prepared_by_id),
-    ...subscriptionItemChangeStatements(env, { id, subscription: sub.id, item: item.id, price: price.id, quantity, from: date, to: item.effective_to, at }),
+    ...subscriptionItemChangeStatements(env, { id, subscription: sub.id, item: item.id, price: price.id, quantity, from: date, to: reach.to, at }),
   ] }
 }
 

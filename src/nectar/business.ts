@@ -48,7 +48,9 @@ export async function configureBusiness(env: Bindings, actor: Actor, input: Inpu
   const legalName = input.text('legal_name', { max: 160 })
   const timezone = input.text('timezone', { max: 60 })
   insist(validTimeZone(timezone), 'invalid_timezone')
-  const prefix = input.text('invoice_prefix', { max: 39 }).toUpperCase()
+  const typedPrefix = input.text('invoice_prefix', { max: 39 }).toUpperCase()
+  // Numbering adds its own dash. A series already running keeps its exact prefix.
+  const prefix = typedPrefix === current?.invoice_prefix ? typedPrefix : typedPrefix.replace(/-+$/, '')
   insist(/^[A-Z0-9-]{1,39}$/.test(prefix), 'invalid_invoice_prefix')
   const terms = input.integer('payment_terms_days', { min: 0, max: 120 })!
   const email = input.text('billing_email', { max: 200, optional: true }).toLowerCase()

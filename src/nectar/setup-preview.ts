@@ -12,6 +12,7 @@ import { metricEvents } from './meter-definitions'
 import { METRIC_RATING_VERSION } from './metric-rating'
 import { rate, type EventIn, type PriceIn, type RatingInput } from './rating'
 import { fields, quoted, rows } from './setup-source'
+import { afterRenewals, upcomingRenewals } from './renewal-outlook'
 import { RENEWAL_RATING_VERSION } from './renewal-rating'
 import { declaredTax, type TaxCustomer } from './tax-input'
 
@@ -70,6 +71,7 @@ export async function setupPreview(env: Bindings, business: Business, plan: Row,
     }
     assumptions.push({ kind: 'renewal', label: 'Future automatic renewals and quoted uplifts are hypothetical; approval creates the initial term, not future renewal events.', events: renewals, recorded: false })
   }
+  if (basis.renewalTerm) assumptions.push({ kind: 'renewal', label: 'The subscription renews by itself. Its coming renewals and their uplift are assumed; approval records the change, not the renewals.', events: upcomingRenewals(basis.subscription, basis.renewalTerm, plan.subscription.previewEnd), recorded: false })
   const version = billingWindows ? INTERVAL_RATING_VERSION : plan.renewal ? RENEWAL_RATING_VERSION : Object.values(prices).some(p => p.metric) ? METRIC_RATING_VERSION : CONTRACT_RATING_VERSION
   const additionalContracts: ContractBasis = { commitments: plan.contract.terms.commitments.map((w: Row) => ({ from: w.from, to: w.to, taxable: w.taxable, contract: plan.contract.id, minimumCents: cents(w.minimum) })), included: plan.contract.terms.included.map((w: Row) => ({ ...w, contract: plan.contract.id })), invoices: [] }
   const periods: Row[] = [], consumed = new Map<string, string>(), charged = new Set<string>(), credited = new Set<string>()
@@ -90,6 +92,7 @@ export async function setupPreview(env: Bindings, business: Business, plan: Row,
     }
     const metricSources = new Set(Object.values({ ...input.prices, ...prices }).flatMap(p => p.metric ? [p.metric.sourceId] : []))
     input = { ...input, ...(billing ? { billing } : {}), invoiceContent: plan.invoiceContent, version, ...(plan.renewal ? { renewals } : {}), prices: { ...input.prices, ...prices }, items, amendments: [...input.amendments, ...amendments].filter(a => a.kind !== 'fixed_credit' || !credited.has(a.id)), events: [...[...input.events, ...recorded.filter(e => !input.events.some(v => v.eventId === e.eventId) && e.occurredAt < zonedStart(period.end, business.timezone))].filter(e => !consumed.has(e.eventId) || !!e.invoiceId || metricSources.has(e.meterId)).map(e => consumed.has(e.eventId) && metricSources.has(e.meterId) ? { ...e, invoiceId: consumed.get(e.eventId)! } : e), ...scenarioEvents.filter(e => e.occurredAt < zonedStart(period.end, business.timezone) && !consumed.has(e.eventId))], charges: (input.charges ?? []).filter(c => !charged.has(c.id)), contracts: { commitments: [...(input.contracts?.commitments ?? []), ...additionalContracts.commitments], included: [...(input.contracts?.included ?? []), ...additionalContracts.included], invoices: [...(input.contracts?.invoices ?? []), ...projected] } }
+    if (basis.renewalTerm) input = afterRenewals(input, basis.subscription, basis.renewalTerm)
     const calculation = rate(input), digest = await fingerprint(input)
     const assumedIssueDate = billing?.dueDate ?? period.end
     periods.push({ period, ...(billing ? { billing } : {}), assumedIssueDate, dueDate: addDays(assumedIssueDate, plan.invoiceContent.paymentTermsDays), invoiceContent: plan.invoiceContent, inputs: input, calculation, fingerprint: digest })

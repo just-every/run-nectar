@@ -13,7 +13,7 @@ export async function processorSetup(edge=processorRecoveryEdge(processorEdge())
  await h.raw('/auth/bootstrap',{body:{token:h.vars.SETUP_TOKEN,displayName:'Nectar Owner'}})
  const owner=await h.signIn(h.vars.OWNER_EMAIL)
  await h.raw('/setup',{cookie:owner,form:new URLSearchParams({confirm:'yes'})})
- await h.api('business.configure',owner,{legal_name:'Cedar Finance',timezone,invoice_prefix:'PAY',payment_terms_days:30})
+ await h.api('business.configure',owner,{legal_name:'Cedar Finance',timezone,invoice_prefix:'PAY-',payment_terms_days:30})
  await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'no_tax',tax_note:'Synthetic processor reconciliation'})
  await h.api('tax.review',owner,{revision:(await h.api('business',owner)).revision})
  return {h,owner,edge}

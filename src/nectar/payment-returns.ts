@@ -8,7 +8,6 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
-import { MANUAL_ONLY_CURRENCIES } from './currency'
 import { cents } from './decimal'
 import { requireDate, today, zonedStart } from './dates'
 import type { Input } from './input'
@@ -16,11 +15,32 @@ import { documentNumberAllocation } from './invoice-numbering'
 import { requireFreshFactor } from './mfa'
 import { reversingTax } from './payment-matching'
 import { refundActorGuard } from './prepaid-refund-records'
+import { cashRefunds } from './processor-reports'
 import { revenueCreditStatements } from './revenue-records'
 
-/** Nectar collects nothing in a manual-only currency, so a person's record is the
- * only evidence of a payment there, a card taken on the desk terminal included. */
-export const processorHoldsCard = (method: string, currency: string) => method === 'card_external' && !MANUAL_ONLY_CURRENCIES.includes(currency)
+/** What a recorded return rests on, for whoever reads it later. */
+export const RETURN_EVIDENCE = { basis: 'person_record', note: 'A person recorded this from the reference they gave. The bank or card company had not confirmed it to Nectar then, and Nectar sent no money.' } as const
+
+/** Stripe's own references of a refund. */
+const PROVIDER_REFUND = /^(re|pyr)_[A-Za-z0-9_]+$/
+const PROCESSOR_REFUNDS = `SELECT r.refund_ref AS refund,r.amount AS amountCents,r.native_id FROM (${cashRefunds}) r WHERE r.processor_id IS NOT NULL AND r.invoice_id=?`
+
+/** A card refund can also reach Nectar from the card company, before or after a person records
+ * it. Before: the processor's evidence takes the credit instead. After: the shared account and
+ * reference make both one refund. Returns the account the reference belongs to, when known. */
+async function cardRefundAccount(env: Bindings, payment: Row, invoice: string, reference: string): Promise<string | null> {
+  const seen = await all(env, PROCESSOR_REFUNDS, invoice)
+  insist(!seen.some(row => row.refund === reference && row.native_id), 'refund_already_credited', 409, { refund: reference })
+  const open = seen.filter(row => !row.native_id).map(({ refund, amountCents }) => ({ refund, amountCents }))
+  insist(!open.length, 'processor_refund_not_credited', 409, { refundsNotCredited: open })
+  const started = await one(env, `SELECT account_ref FROM nc_native_collections WHERE invoice_id=?1 AND status IN ('claimed','uncertain','customer_action_required','collected')
+    UNION SELECT account_ref FROM nc_automatic_collections WHERE invoice_id=?1 AND claimed_at IS NOT NULL
+    UNION SELECT account_ref FROM nc_invoice_partial_payments WHERE invoice_id=?1 AND session_ref IS NOT NULL`, invoice)
+  // The card company will report a refund of a charge Nectar started, so only its own reference tells the two records are one.
+  insist(!started || PROVIDER_REFUND.test(reference), 'card_refund_reference_required', 409)
+  if (!PROVIDER_REFUND.test(reference)) return null
+  return started?.account_ref ?? (await one(env, 'SELECT account_ref FROM nc_stripe_customer_bindings WHERE customer_id=? ORDER BY created_at DESC,id LIMIT 1', payment.customer_id))?.account_ref ?? null
+}
 
 const RETURNED = `COALESCE((SELECT SUM(r.amount_cents) FROM nc_invoice_refunds r WHERE r.payment_id=? AND r.invoice_id=? AND r.destination='original' AND r.status IN ('claimed','uncertain','completed')),0)`
 const ALLOCATED = `COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=? AND invoice_id=?),0)`
@@ -29,7 +49,7 @@ const CREDITED_TAX = `COALESCE((SELECT SUM(tax_cents) FROM nc_credit_notes WHERE
 const view = (row: Row, extra: Row = {}) => {
   const quote = parseJson<Row>(row.quote_json, {})
   return { id: row.id, status: row.status, payment: row.payment_id, invoice: row.invoice_id, amountCents: row.amount_cents,
-    reference: quote.paymentReturn.reference, returnedOn: quote.paymentReturn.returnedOn, credit: row.credit_id, ...extra }
+    reference: quote.paymentReturn.reference, returnedOn: quote.paymentReturn.returnedOn, credit: row.credit_id, evidence: RETURN_EVIDENCE, ...extra }
 }
 const same = (row: Row, invoice: string, amount: number, returnedOn: string) =>
   row.invoice_id === invoice && row.amount_cents === amount && parseJson<Row>(row.quote_json, {}).paymentReturn.returnedOn === returnedOn
@@ -56,7 +76,8 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
   const invoice = (await one(env, 'SELECT * FROM nc_invoices WHERE id=?', invoiceId))!
   insist(invoice.status === 'issued', 'invoice_not_issued', 409)
   // A processor holds the evidence for money it collected; its own refund is the record.
-  insist(!processorHoldsCard(payment.method, invoice.currency) && !payment.reference.startsWith('stripe:') && !await one(env, `SELECT 1 FROM nc_processor_transactions WHERE payment_id=? UNION ALL SELECT 1 FROM nc_automatic_collections WHERE payment_id=?`, payment.id, payment.id), 'processor_refund_required', 409)
+  // A payment a person recorded has no such evidence, a card taken on the desk terminal included.
+  insist(!payment.reference.startsWith('stripe:') && !await one(env, `SELECT 1 FROM nc_processor_transactions WHERE payment_id=? UNION ALL SELECT 1 FROM nc_automatic_collections WHERE payment_id=?`, payment.id, payment.id), 'processor_refund_required', 409)
   insist(!await one(env, "SELECT 1 FROM nc_invoice_lines WHERE invoice_id=? AND kind IN ('prepaid_purchase','prepaid_drawdown','prepaid_credit','usage_correction','plan_change')", invoiceId), 'invoice_refund_source_not_supported', 409)
   const amount = saved?.amount_cents ?? cents(input.text('amount', { max: 20 }))
   insist(amount > 0, 'invalid_amount')
@@ -70,6 +91,9 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
     insist(same(prior, invoiceId, amount, returnedOn), 'reference_in_use', 409)
     return view(prior, { replayed: true })
   }
+  const card = payment.method === 'card_external', processorAccount = card ? await cardRefundAccount(env, payment, invoiceId, reference) : null
+  const accountRef = processorAccount ?? `payment:${payment.id}`
+  insist(!await one(env, 'SELECT 1 FROM nc_original_method_refunds WHERE account_ref=? AND refund_ref=?', accountRef, reference), 'reference_in_use', 409)
   const facts = (await one(env, `SELECT ${ALLOCATED} AS allocated,${RETURNED} AS returned,${CREDITED} AS credited,${CREDITED_TAX} AS creditedTax`, payment.id, invoiceId, payment.id, invoiceId, invoiceId, invoiceId))!
   insist(amount <= facts.allocated - facts.returned && amount <= invoice.total_cents - facts.credited, 'exceeds_returnable_amount', 409, { returnableCents: Math.min(facts.allocated - facts.returned, invoice.total_cents - facts.credited) })
   const tax = reversingTax({ total: invoice.total_cents, tax: invoice.tax_cents }, { amount: facts.credited, tax: facts.creditedTax }, amount)
@@ -93,9 +117,11 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
   const number = await documentNumberAllocation(env, business, customer, 'credit-note')
   // The return happened on the day the person states; its credit note is issued today.
   const completedAt = Math.min(zonedStart(returnedOn, business.timezone), at)
-  const proof = { proof: 'person-recorded-payment-return', accountRef: `payment:${payment.id}`, method: payment.method, reference, returnedOn, amountCents: amount, recordedBy: by }
+  const proof = { proof: 'person-recorded-payment-return', accountRef, method: payment.method, reference, returnedOn, amountCents: amount, recordedBy: by }
   await commit(env, [...shared,
     guard(env, 'exceeds_returnable_amount', `${ALLOCATED}-${RETURNED}>=? AND ${CREDITED}=?`, payment.id, invoiceId, payment.id, invoiceId, amount, invoiceId, facts.credited),
+    guard(env, 'reference_in_use', 'NOT EXISTS(SELECT 1 FROM nc_original_method_refunds WHERE account_ref=? AND refund_ref=?)', accountRef, reference),
+    ...(card ? [guard(env, 'processor_refund_not_credited', `NOT EXISTS(SELECT 1 FROM (${PROCESSOR_REFUNDS}) WHERE native_id IS NULL)`, invoiceId)] : []),
     stmt(env, "UPDATE nc_invoice_refunds SET status='claimed',approved_by_id=?,approved_at=?,claimed_at=? WHERE id=?", actor.id, at, at, id),
     ...number.statements,
     stmt(env, 'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,currency,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,billing_entity_id,billing_route_json,invoice_refund_id) VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)',

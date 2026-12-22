@@ -7,12 +7,13 @@ import { subscriptionCalendar } from './billing-plan'
 import { billingAnchor, billingPeriodContaining, dueBillingWindows, MONTHLY_ARREARS, type CalendarBasis } from './billing-calendar'
 import { addDays } from './dates'
 import { canonical, insist, type Row } from './core'
-import { pricesById, rated } from './inputs'
+import { pricesById } from './inputs'
 import type { ItemIn, Line } from './rating'
+import { ratedAfterRenewals } from './renewal-outlook'
 
 const recurring = (lines: Line[]) => lines.filter(line => ['flat','seat','discount'].includes(line.kind))
 
-export async function intervalChangePreview(env: Bindings, business: Business, sub: Row, original: ItemIn[], changed: ItemIn[], oldPrice: string, newPrice: string, date: string) {
+export async function intervalChangePreview(env: Bindings, business: Business, sub: Row, term: Row | null, original: ItemIn[], changed: ItemIn[], oldPrice: string, newPrice: string, date: string) {
   const { basis, enabled } = await subscriptionCalendar(env, sub)
   if (!enabled) return null
   const prices = await pricesById(env, [...new Set([...original, ...changed].map(item => item.priceId))])
@@ -24,7 +25,7 @@ export async function intervalChangePreview(env: Bindings, business: Business, s
     const windows = dueBillingWindows(input, span.start, addDays(span.end, 1)).filter(window => window.nominalStart === span.start && window.nominalEnd === span.end && canonical(window.terms) === canonical(terms))
     const calculations = []
     for (const window of windows) {
-      const result = await rated(env, business, sub.id, window.period, items, window)
+      const result = await ratedAfterRenewals(env, business, sub, term, window.period, items, window)
       calculations.push({ window, fingerprint: result.fingerprint, lines: recurring(result.rating.lines) })
     }
     const lines = calculations.flatMap(result => result.lines)
