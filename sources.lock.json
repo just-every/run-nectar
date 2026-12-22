@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "81b514adc1e6e08bb7bae7cee980421c1dd5ee3c2f4a3a1df00da38a4938a0c7",
+      "sha256": "874205a34f58c7e54158d3537ca8777c84e3cb30ab21013c45e88201567bcbf9",
       "executable": false
     },
     "CONTRACT.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "2847d537e76f481f7b7947e09b9d64b40c47a5901e20763b743881c2edb1cfea",
+      "sha256": "a49f0172db83fd58c1af8476627f318c7d791a57584ddb5437085b60a33e85c6",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -342,7 +342,7 @@
       "executable": false
     },
     "docs/saas-metrics.md": {
-      "sha256": "be1f73a0ca396311f36c69856f3d40399087ae65cadf583a4a993e7cb19259c7",
+      "sha256": "dfe833861d73e97735c688fec3dde902b77d2316f4a7f94e1d5c043b8860c857",
       "executable": false
     },
     "docs/site.json": {
@@ -1454,7 +1454,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "ba6462605f72686c69cb2da4de140642092118ebe41a3b76bd5f4e5bab71297c",
+      "sha256": "025ade92dacc4b7a9197734f420e53411d89b7b7d21eed6619036e7ddc447f82",
       "executable": false
     },
     "rer-project.json": {
@@ -4878,7 +4878,7 @@
       "executable": false
     },
     "src/nectar/agent-door/billing-evidence.ts": {
-      "sha256": "eb824ddee56a767e4871e5009b704b05696e8f9bd01a623c3cf3d5d381a29dfc",
+      "sha256": "dc830f7ff61a22c1cf5b5872533e11a9aed19d7a6a7932360be04fca04a34e15",
       "executable": false
     },
     "src/nectar/agent-door/billing-links.ts": {
@@ -4898,7 +4898,7 @@
       "executable": false
     },
     "src/nectar/agent-door/books.ts": {
-      "sha256": "53c1fa1cb0a1dcf1f8b42fd46ef5cba8a5cfb0a43c2a2f2d6ad58b0a1e9b137d",
+      "sha256": "a32043649d45e2241415ecc91ec75c5ffc044f4c84c70f2201baeff5775b8471",
       "executable": false
     },
     "src/nectar/agent-door/collections-by-source.ts": {
@@ -7397,6 +7397,10 @@
       "sha256": "195eb9fd75761fa1eb41fd0a8267f7252659190203bd47ae811ac3dd9a8648da",
       "executable": false
     },
+    "tests/nectar/books-wait.mjs": {
+      "sha256": "1c32c0e51b2b8685d3f3235f46659d9c9cd6d177cf2c33b64264a9eb500bd18e",
+      "executable": false
+    },
     "tests/nectar/cadence-erasure-archive.mjs": {
       "sha256": "2e0e944c5f2fad578735f53f3bceb3bb11975ca8e43e5ceaa9122d039b052ba4",
       "executable": false
@@ -8286,7 +8290,7 @@
       "executable": false
     },
     "tests/nectar/retention-authority.mjs": {
-      "sha256": "fa1ec708cc9d990a56cf6155db37fb12e2483e750ab1e64444d038ad7dbfcc04",
+      "sha256": "eca745ad2cc642fc5e958697c29ab7cded3c4fab932012ee17e75aad3705af7b",
       "executable": false
     },
     "tests/nectar/retention-month.mjs": {
@@ -8350,7 +8354,7 @@
       "executable": false
     },
     "tests/nectar/sales-ledger.mjs": {
-      "sha256": "b545833d4de5851684867a0a32811549cb482893427e63f99bd6fbd4e9857f86",
+      "sha256": "8c6984a4df0e3e8400135331651517cf4f68c07aa3289ecea1e0e582741b26eb",
       "executable": false
     },
     "tests/nectar/saml-fixture.mjs": {

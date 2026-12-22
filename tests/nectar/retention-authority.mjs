@@ -38,6 +38,11 @@ async function policy(h, { agent, call, args, read, scope }, march) {
   await agent.adopt({ ...autonomousPolicy(), rules: [{ id: 'standard', class: 'standard', do: 'autonomous' }] })
   refused(await call(), 'policy_unset')
   await agent.adopt(heldPolicy())
+  // The policy in force at the yes decides: a newer revision alone keeps the request.
+  const waiting = await call()
+  await agent.adopt(heldPolicy())
+  assert.equal((await agent.decideApproval(waiting)).body.approval.state, 'executed')
+  assert.deepEqual(await read(args.period, resume(waiting)), march)
   const before = await usage(h)
   const rejected = await call()
   assert.equal((await agent.decideApproval(rejected, 'reject')).body.approval.state, 'rejected')

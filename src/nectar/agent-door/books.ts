@@ -3,7 +3,7 @@
 import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type ClassAndFacts, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
 import { withMoneyDisplay } from '../../modules/agent-door/page-words.ts'
-import { NectarError } from '../core'
+import { fingerprint, NectarError } from '../core'
 import { checkBooks, requirePeriod } from '../ledger/books-check'
 import { booksRefusal } from '../ledger/books-messages'
 import { kindCounts, planMoney, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
@@ -70,8 +70,12 @@ function sendTool(env: Bindings) {
     async summary(args) {
       const plan = plans.get(args) ?? await refusing(() => planSend(env, args as SendChoices))
       const counts = Object.entries(kindCounts(plan.batch)).map(([kind, count]) => `${count} ${kind.replace('_', ' ')}${count === 1 ? '' : 's'}`)
+      // A yes can come weeks later. Name the exact entries, so another batch of the same size and total is not sent for it.
+      const dates = plan.batch.map(entry => entry.date).toSorted()
+      const which = plan.batch.length
+        ? [`Dated ${dates[0]} to ${dates.at(-1)}, batch ${(await fingerprint(plan.batch.map(entry => entry.id))).slice(0, 32)}`] : []
       return {
-        items: [`${plan.batch.length} new entries for Pantry${counts.length ? `: ${counts.join(', ')}` : ''}`,
+        items: [`${plan.batch.length} new entries for Pantry${counts.length ? `: ${counts.join(', ')}` : ''}`, ...which,
           ...(plan.more ? ['More entries wait for a later call'] : []),
           ...(plan.recordLateOn ? [`Entries dated in a closed month are recorded on ${plan.recordLateOn}`] : []),
           ...(plan.other.length ? [`${plan.other.length} amount${plan.other.length === 1 ? '' : 's'} not sent, to be handled by hand`] : [])],

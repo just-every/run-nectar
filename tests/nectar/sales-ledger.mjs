@@ -16,6 +16,7 @@ import { totp } from './mfa.mjs'
 import { prepaidRefundEdge } from './prepaid-refunds.mjs'
 import { deliverProcessorEvent, webhookSecret } from './processor-events.mjs'
 import { britishMonth } from './sales-ledger-month.mjs'
+import { booksLongWait } from './books-wait.mjs'
 
 const origin = 'https://pantry.example.test', prefix = '/api/pantry/integration/v1/sales-ledger'
 const month = { from: '2026-11-01', to: '2026-11-30' }
@@ -103,7 +104,7 @@ export function harnessOptions() {
   const persistence = mkdtempSync(join(tmpdir(), 'nectar-sales-ledger-'))
   process.once('exit', () => rmSync(persistence, { recursive: true, force: true }))
   return { persistence, localTime: '2026-11-02T09:00:00Z', settings: { PANTRY_ORIGIN: origin, PANTRY_INTEGRATION_TOKEN: credential }, pantryFetch: edge.fetch,
-    stripeFetch: stripe.fetch, stripeSecret: 'synthetic-nectar-1', stripeWebhookSecret: webhookSecret }
+    stripeFetch: stripe.fetch, stripeSecret: 'synthetic-nectar-1', stripeWebhookSecret: webhookSecret, movableClock: true }
 }
 
 /** A card refund that Nectar sends and Stripe later fails, then the same money refunded in Stripe. */
@@ -163,7 +164,7 @@ async function booksAgent(h, owner) {
   await listedDoor(agent)
   const call = async (name, args = {}, options = {}) => {
     const input = name === 'send' ? { ...args, idempotency_key: options.key ?? randomUUID() } : args
-    const answer = await agent.tool(`nectar.books.${name}`, input, { token: await accessToken(agent, { scope: `books:${name}` }) })
+    const answer = await agent.tool(`nectar.books.${name}`, input, { token: await accessToken(agent, { scope: `books:${name}`, ...options.claims }), requestState: options.requestState })
     if (errorCode(answer) === null && answer.result?.structuredContent?.currency) assert.deepEqual(schemaErrors(agent.listed.get(`nectar.books.${name}`).outputSchema, answer.result.structuredContent), [])
     return answer
   }
@@ -314,6 +315,7 @@ export async function salesLedgerFlow(h, owner) {
     [false, [[given.other[0].id, 'not_sent', 'GBP']], -1000])
 
   await britishMonth(h, owner, { api, customer, invoice, payment, allocate, on }, edge, { call, content, effect })
+  await booksLongWait(h, { agent, call }, studio, edge)
 
   await h.setBindings({ PANTRY_ORIGIN: '' })
   const missing = await call('send')

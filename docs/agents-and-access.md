@@ -217,6 +217,13 @@ every 20 entries.
 A payment that settles an invoice from before the books started needs that
 invoice in Pantry’s opening balances first.
 
+A company policy can hold a send for a person. The request shows the number and
+total of each kind, the dates and a batch reference. It waits as long as the
+policy says, so after the yes repeat the call with the same `idempotency_key`,
+its `requestState` and a current bearer. A yes covers only the entries shown.
+If a different set is due by then, the send is refused as
+`approval_evidence_changed`: call again with a new key and no `requestState`.
+
 #### What the books do not get
 
 The books keep one currency. A write-off, a recovery and a returned overpayment
@@ -631,11 +638,12 @@ sensitive reads can use the same daily allowance.
 
 5. If call 2 returns `input_required`, wait for the designated person in
    `/agents`. After approval, copy that result's `requestState` into the
-   request below with identical arguments and the same consent. Approval
-   covers the measured page. Nectar checks the source and authority again
-   before returning it. A settlement, a new invoice, a change of business
-   day or aging payment evidence can invalidate a pending or executed
-   approval, even when the row count stays the same. On
+   request below with identical arguments and a current bearer for the same
+   sponsor, agent and client. Approval covers the measured page. Nectar
+   checks the source and authority again before returning it. A settlement,
+   a new invoice, a change of business day or aging payment evidence can
+   invalidate a pending or executed approval, even when the row count stays
+   the same. On
    `approval_evidence_changed` or `cursor_stale`, discard the pages and
    start at call 2 without `cursor` or `requestState`. A replacement
    invoice needs a fresh decision.

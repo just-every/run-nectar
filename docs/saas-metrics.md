@@ -71,8 +71,9 @@ Use the native report for filters and drill-through.
 ```
 
 For `input_required`, wait for the designated person's decision in
-`/agents`. For an approved March request, resume with the same consent and
-arguments, replacing the placeholder with that request's `requestState`.
+`/agents`. For an approved March request, resume with the same arguments and a
+current bearer for the same sponsor, agent and client, replacing the
+placeholder with that request's `requestState`.
 
 ```json
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nectar.retention.month","arguments":{"period":"2026-03"},"requestState":"REPLACE_WITH_APPROVED_REQUEST_STATE"}}
