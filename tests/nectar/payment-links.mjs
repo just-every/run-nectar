@@ -71,6 +71,16 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
   return {fetch,calls,sessions,customers,setFault:value=>{fault=value},setLive:value=>{live=value},complete:attempt=>{const row=sessions.get(attempt);row.session.status='complete';if(row.session.mode==='payment')row.session.payment_status='paid'},expire:attempt=>{const row=sessions.get(attempt);row.session.status='expired';row.session.setup_intent=null}}
 }
 
+/** The sign-in mail is prepared after the answer, which never says whether the address is known. */
+async function expectSignIn(h,customer) {
+  for(let tries=0;tries<50;tries++) {
+    const rows=(await h.database.prepare('SELECT customer_id FROM nc_portal_sign_in_links').all()).results
+    if(rows.length)return assert.deepEqual(rows,[{customer_id:customer}])
+    await new Promise(done=>setTimeout(done,100))
+  }
+  assert.fail('The first customer lost the portal sign-in')
+}
+
 let edge
 export const harnessOptions=()=>{edge=paymentLinksEdge();return {stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',localTime:'2026-10-26T10:00:00Z'}}
 
@@ -185,6 +195,16 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   assert.equal(cashCustomer.billingRecord.paymentLinks.find(row=>row.invoice===paid.invoice).kind,'one_time')
   assert.deepEqual(await post(cash,'reconcile'),paid);assert.equal(edge.calls.length,cashWrites,'Cash recording and replay submit no additional provider mutation')
   await onState({h,owner,link:cashLink,signup:cash,completed:paid,customer:cashCustomer,invoice:cashInvoice,state:'one-time-complete'})
+  // An address that is already a customer starts like any other. A second signup ends only after a card is saved, sets
+  // no default and frees its place. A one-time purchase becomes its own record, and the first customer keeps the sign-in.
+  const taken=await create({max_uses:1}),known=await start(taken.id,'en','pay006-first@example.test')
+  assert.equal(known.body.status,'open');edge.complete(known.body.id);const defaults=edge.calls.filter(call=>call.operation==='default').length
+  assert.equal((await post(known,'finish',409)).error,'payment_link_existing_customer');assert.equal(edge.calls.filter(call=>call.operation==='default').length,defaults)
+  assert.equal((await post(known,'reconcile')).notCharged,'existing_customer');assert.ok((await getOffer(taken.id)).offerHash)
+  const bought=await start((await api('payment_link.create',{name:'Known buyer',kind:'one_time',amount:'10',description:'Known buyer',taxable:false,confirm:true})).id,'en','pay006-first@example.test',{make_default:false})
+  edge.complete(bought.body.id);const separate=await post(bought,'finish');assert.equal(separate.status,'complete');assert.notEqual(separate.customer,completed.customer)
+  await api('portal.configure',{hosts:[h.origin],parents:[]});assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:'pay006-first@example.test'})})).status,202)
+  await expectSignIn(h,completed.customer)
   // Interrupt allocation after captured cash and invoice issue. The original
   // capture remains owed to that invoice and cannot fund a void and reissue.
   const interruptedLink=await api('payment_link.create',{name:'Synthetic interrupted capture',kind:'one_time',amount:'100',description:'Synthetic service with saved capture',taxable:false,max_uses:1,confirm:true})

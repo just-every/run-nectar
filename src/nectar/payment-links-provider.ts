@@ -9,7 +9,7 @@ import { createHostedSetup, expiredHostedSetup, readHostedSetup, setHostedDefaul
 import { providerReference, type StripeClient } from './payments/stripe'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { modeOf } from './live-payment-links'
-import { checkPaymentLinkSession, createPaymentLinkCheckout, expiredPaymentLinkPayment, paymentLinkPaymentProof } from './payment-links-payment'
+import { checkPaymentLinkSession, createPaymentLinkCheckout, expiredPaymentLinkPayment, paymentLinkPaymentProof, releaseAttempt } from './payment-links-payment'
 import { preparePaymentLinkInvoice, recordPaymentLinkCash } from './payment-links-one-time'
 
 async function findOriginal(stripe: StripeClient, path: string, matches: (row: Row)=>boolean) {
@@ -101,12 +101,18 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
   }
   if(oneTime) {
     if(row.status==='open')row=await paymentLinkPaymentProof(env,link,row,stripe)
+    if(row.status==='expired')return paymentLinkAttemptView(row)
     row=await preparePaymentLinkInvoice(env,link,row)
     const {issueAuthorizedPaymentLinkInvoice}=await import('./billruns')
     await issueAuthorizedPaymentLinkInvoice(env,row.id)
     return recordPaymentLinkCash(env,link,row)
   }
-  const method=await readHostedSetup(stripe,identity),customer=await providerCustomer(stripe,row,livemode)
+  const method=await readHostedSetup(stripe,identity)
+  // Only a buyer who saved a card learns this, never someone who only typed an address.
+  if(await one(env,'SELECT 1 FROM nc_customers WHERE lower(billing_email)=?',row.billing_email)) {
+    await releaseAttempt(env,link,row,'existing_customer');insist(false,'payment_link_existing_customer',409)
+  }
+  const customer=await providerCustomer(stripe,row,livemode)
   if(row.default_choice) {
     if(row.status==='updating_default') {
       insist(operation==='reconcile'&&providerReference(customer.invoice_settings?.default_payment_method)===method.methodRef,'payment_link_uncertain',409)

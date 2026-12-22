@@ -93,8 +93,13 @@ With `MAIL_PROVIDER=rer`, Nectar also reports company numbers to the relay's eve
 
 Turn live links off at `/app/payment-links/live` before you replace
 `STRIPE_BILLING_SECRET`, roll the Worker back or erase the installation. Nectar
-then closes the Stripe pages that are still open; a page left open stays payable
-at Stripe until it expires. A Worker from before migration 0183 ignores the
+then closes the Stripe pages that are still open. If the key was replaced first,
+a page can still accept a card for up to 24 hours, but it only places a hold:
+without the old key Nectar takes no money on it, and the hold lapses after about
+seven days. Save the old key again until the page shows no unfinished checkouts
+to close the pages, record what was paid while links were on and release the
+other holds. Pages opened by v0.1.34 or earlier charge at once instead, until
+they expire. A Worker from before migration 0183 ignores the
 switch and refuses live links. It records no payment made on a live page left open.
 
 Portable archives leave the switch out, so a restored installation starts with

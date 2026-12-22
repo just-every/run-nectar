@@ -7,6 +7,7 @@ import { activeLinkGuard, currentLinkTerms, linkOwnerGuard, linkTermsGuards, pay
 import { checkoutAttribution, checkoutGuard } from './checkout-orders'
 import type { Input } from './input'
 import { modeOf } from './live-payment-links'
+import { releaseReason } from './payment-links-payment'
 
 export async function paymentLinkOffer(env: Bindings, link: Row, language: string) {
   const terms=await currentLinkTerms(env,link),L=customerText(languageInput(language))
@@ -47,7 +48,7 @@ export function attemptGuard(env: Bindings, row: Row) {
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(a.id,a.customer_id,a.subscription_id)))`,row.id,row.revision,row.status,row.token_hash,clockInstant(env))
 }
 export async function beginPaymentLink(env: Bindings, link: Row, input: Input, actor: Actor|null) {
-  input.only(['name','billing_email','address','language','offer_hash','attempt_token','confirm','make_default','attribution',...JOIN_SOURCE_FIELDS])
+  input.only(['name','billing_email','address','language','offer_hash','attempt_token','confirm','make_default','repeat','attribution',...JOIN_SOURCE_FIELDS])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
   const offer=await paymentLinkOffer(env,link,input.text('language',{max:35,optional:true}))
   insist(input.text('offer_hash',{max:100})===offer.hash,'payment_link_terms_changed',409)
@@ -58,20 +59,18 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input, a
   const tokenHash=await sha256Hex(token),existing=await one(env,'SELECT * FROM nc_payment_link_attempts WHERE token_hash=?',tokenHash)
   if(existing) {
     insist(existing.checkout_attribution_json===attribution&&existing.link_id===link.id&&existing.name===name&&existing.billing_email===email&&existing.address===address
-      &&existing.language===offer.language&&!!existing.default_choice===input.flag('make_default')&&existing.expires_at>clockInstant(env)
+      &&existing.language===offer.language&&!!existing.default_choice===input.flag('make_default')&&!!parseJson<Row>(existing.consent_json,{}).repeat===input.flag('repeat')&&existing.expires_at>clockInstant(env)
       && (!existing.customer_id||!!await one(env,"SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL AND status='active'",existing.customer_id)),'payment_link_state_changed',409)
     return {row:existing,token,replayed:true}
   }
-  const {settlePaymentLinkBuyer}=await import('./payment-links-expiry')
-  await settlePaymentLinkBuyer(env,link,email)
-  // Never guess an existing customer association from an anonymous email.
-  insist(!await one(env,'SELECT 1 FROM nc_customers WHERE lower(billing_email)=?',email),'payment_link_existing_customer',409)
+  // An anonymous address proves nothing, so what Nectar knows about it changes no answer here. A second payment is
+  // stopped when the card is held, a second signup when its card is saved.
   const id=newId(),at=clockInstant(env),source=joinSource(input)
-  const choice=input.flag('make_default'),consent={...offer.wording,defaultChoice:choice,acceptedAt:at},hash=await fingerprint(consent)
+  const choice=input.flag('make_default'),repeat=input.flag('repeat'),consent={...offer.wording,defaultChoice:choice,...(repeat?{repeat:true}:{}),acceptedAt:at},hash=await fingerprint(consent)
   insist(offer.terms.kind!=='one_time'||!choice,'payment_link_default_not_offered')
+  insist(offer.terms.kind==='one_time'||!repeat,'payment_link_repeat_not_offered')
   await commit(env,[...(attribution&&actor?[checkoutGuard(env,actor)]:[]),activeLinkGuard(env,link),linkOwnerGuard(env,link),...linkTermsGuards(env,offer.terms),
     guard(env,'payment_link_exhausted','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND (max_uses IS NULL OR used_count+reserved_count<max_uses))',link.id),
-    guard(env,'payment_link_existing_customer',"NOT EXISTS(SELECT 1 FROM nc_customers WHERE lower(billing_email)=?) AND NOT EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE billing_email=? AND status='captured')",email,email),
     stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count+1 WHERE id=?',link.id),
     stmt(env,`INSERT INTO nc_payment_link_attempts(id,link_id,status,name,billing_email,address,language,consent_json,consent_hash,token_hash,expires_at,start_date,trial_end,default_choice,created_at,revision,invoice_id,join_source_json,checkout_attribution_json)
       VALUES(?,?,'creating_customer',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.id,name,email,address,offer.language,canonical(consent),hash,tokenHash,at+86400000,offer.start,offer.trialEnd,choice?1:0,at,newId(),offer.terms.kind==='one_time'?newId():null,source&&canonical(source),attribution)],
@@ -87,7 +86,7 @@ export async function changePaymentLinkAttempt(env: Bindings, link: Row, row: Ro
 }
 /** The buyer's accepted terms name the mode. Expired attempts keep no terms, and took no money. */
 const attemptMode=(row:Row)=>{const consent=parseJson<Row>(row.consent_json,{});return consent.basis?{mode:modeOf(consent)}:{}}
-export const paymentLinkAttemptView=(row:Row)=>({id:row.id,...attemptMode(row),...(row.status==='complete'&&row.order_id?{orderId:row.order_id}:{}),status:row.status,language:row.language,customer:row.customer_id??null,subscription:row.subscription_id??null,invoice:row.invoice_id??null,payment:row.payment_id??null,defaultChoice:!!row.default_choice,method:row.method_json?parseJson(row.method_json,null):null,debitAuthority:false})
+export const paymentLinkAttemptView=(row:Row)=>({id:row.id,...attemptMode(row),...(row.status==='complete'&&row.order_id?{orderId:row.order_id}:{}),status:row.status,...(releaseReason(row)?{notCharged:releaseReason(row)}:{}),language:row.language,customer:row.customer_id??null,subscription:row.subscription_id??null,invoice:row.invoice_id??null,payment:row.payment_id??null,defaultChoice:!!row.default_choice,method:row.method_json?parseJson(row.method_json,null):null,debitAuthority:false})
 
 /** Family-scoped closed projection; customer and child record callers compose this. */
 export async function customerPaymentLinks(env: Bindings, actor: Actor, customer: string) {

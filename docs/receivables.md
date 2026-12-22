@@ -138,6 +138,12 @@ The estimate returns the issued original tax, the independently allocated
 reversing tax and pretax amount, the cash or customer-balance effect, the
 owner's second-approver requirement and a source-bound `basis`.
 
+Nectar also reads the charge at Stripe. `stripe` gives `refundedCents`,
+`refundableCents` and `disputed`, including refunds made in Stripe that no
+webhook reported. An amount above what is left answers
+`exceeds_refundable_amount` with both numbers in `detail`. `checked: false`
+means Stripe could not be read and the estimate uses Nectar's records alone.
+
 `executionAvailable` is true only when the invoice carries no tax. Taxed invoices
 are estimated only, because provider tax reversal is unfinished.
 `providerOutcome` is always `"not-attempted"`: the estimate creates no refund,

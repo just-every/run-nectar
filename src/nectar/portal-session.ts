@@ -39,9 +39,14 @@ export async function verifyPortalUpgradeQuote(env: Bindings, session: CustomerS
     await crypto.subtle.verify('HMAC', await signingKey(env), fromB64url(signature) as BufferSource, upgradeQuoteMessage(session, basis))
 }
 
-// A shared address is only eligible when it identifies exactly one customer.
+// A shared address is only eligible when it identifies exactly one customer. Anyone can type an address into a
+// payment link, so a one-time purchase never takes the sign-in away from the customer who had the address first.
+const laterPurchase = `EXISTS(SELECT 1 FROM nc_payment_link_attributions n WHERE n.customer_id=c.id AND n.subscription_id IS NULL
+    AND EXISTS(SELECT 1 FROM nc_customers first WHERE first.id<>c.id AND first.erased_at IS NULL
+      AND (first.created_at<c.created_at OR first.created_at=c.created_at AND first.rowid<c.rowid)
+      AND (first.billing_email=c.billing_email COLLATE NOCASE OR EXISTS(SELECT 1 FROM nc_contacts k WHERE k.customer_id=first.id AND k.role='billing' AND k.email=c.billing_email COLLATE NOCASE))))`
 const billingCustomer = (email: '?' | 'l.recipient') => `(SELECT CASE WHEN COUNT(*)=1 THEN MIN(id) END FROM (
-  SELECT id FROM nc_customers WHERE billing_email=${email} COLLATE NOCASE AND erased_at IS NULL
+  SELECT c.id FROM nc_customers c WHERE c.billing_email=${email} COLLATE NOCASE AND c.erased_at IS NULL AND NOT ${laterPurchase}
   UNION
   SELECT c.id FROM nc_contacts x JOIN nc_customers c ON c.id=x.customer_id
     WHERE x.email=${email} COLLATE NOCASE AND x.role='billing' AND c.erased_at IS NULL

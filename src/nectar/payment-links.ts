@@ -182,7 +182,9 @@ export async function deactivatePaymentLink(env: Bindings, actor: Actor, input: 
   input.only(['link','revision','returnTo'])
   const id=input.text('link',{max:100}),revision=input.text('revision',{max:100})
   await commit(env,[guard(env,'owner_required',"EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role='owner')",actor.id),guard(env,'stale',"EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND revision=? AND status='active')",id,revision),stmt(env,"UPDATE nc_payment_links SET status='inactive',deactivated_at=?,revision=? WHERE id=?",clockInstant(env),newId(),id),stmt(env,'DELETE FROM nc_payment_link_activations WHERE link_id=?',id)],{actor:actorLabel(actor),action:'payment_link.deactivate',subject:id})
-  return {id}
+  // No new payment starts from here on. Pages already open at Stripe are closed next.
+  const {closeLinkCheckouts}=await import('./payment-links-expiry')
+  return {id,unfinishedCheckouts:await closeLinkCheckouts(env,id)}
 }
 export async function activatePaymentLink(env:Bindings,actor:Actor,input:Input) {
   requireOwner(actor);const factor=await setupOwner(env,actor)

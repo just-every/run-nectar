@@ -8,7 +8,7 @@ import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
 import { providerReference, stripeForAccount } from './payments/stripe'
 import { chargeFacts, disputeFacts, failureFacts, payoutFacts, refundFacts } from './processor-facts'
-import { instant, processorBinding, ref } from './processor-source'
+import { foreignCustomer, instant, processorBinding, ref } from './processor-source'
 import { reconcileProcessorCash } from './processor-cash'
 import { paymentLinkDecline, settlePaymentLinkCustomer } from './payment-links-expiry'
 import { processorCashObservation, unmatchedProcessorCash } from './processor-cash-queue'
@@ -81,6 +81,8 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
  }catch(error) {
   if((await one(env,'SELECT status FROM nc_processor_events WHERE id=?',id))?.status==='applied')return {id,replayed:true}
   const code=error instanceof NectarError?error.code:'processor_provider_or_storage_failure'
+  // The same Stripe account can serve customers Nectar never had. Nothing here is Nectar's to record or fix.
+  if(code==='processor_customer_binding_required'&&await foreignCustomer(env,stripe,account,object))return {id,replayed:false,ignored:'not_a_nectar_customer' as const}
   // Stripe can announce a payment before its checkout page closes. It sends the event again.
   if(code==='payment_link_payment_pending')throw error
   await commit(env,[stmt(env,`INSERT INTO nc_processor_events(id,account_ref,event_ref,event_type,object_ref,customer_id,invoice_id,status,occurred_at,received_at,error_code) VALUES(?,?,?,?,?,?,?,'failed',?,?,?)

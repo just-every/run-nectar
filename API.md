@@ -383,6 +383,19 @@ that real cards will be charged. The same two owner-session actions exist as
   `payment_link_test_mode_required` and nothing reaches Stripe.
 - A link or offer from the other mode answers `payment_link_mode_changed` or
   `proposal_stale`. Changing the key never changes a link's mode.
+- Stripe's page places a hold on the buyer's card. Nectar takes the money when the
+  buyer returns, when Stripe's webhook arrives or at the next minute's job,
+  whichever is first. It takes one payment for each link and email address within
+  a day, and releases the hold of any other one. A payment made after the link or
+  the live switch was turned off is released too. A released attempt has status
+  `expired` and `notCharged`: `already_paid`, `link_off` or `released_at_stripe`.
+  A refused second subscription signup has `existing_customer`.
+  A hold that Nectar cannot reach for about seven days lapses and takes nothing.
+- A buyer who wants the same thing twice in a day sends `repeat` with
+  `/pay-links/ID/start`, or ticks the box on the page. An address that differs
+  counts as another buyer. A first payment that Nectar refunded in full does not count.
+- `payment_link.deactivate` closes the link's open Stripe pages and answers with
+  `unfinishedCheckouts` for that link.
 - Turning off closes every live link and expires its open Stripe pages, up to 200
   at once.
   `unfinishedCheckouts` counts pages Nectar could not confirm closed and
@@ -392,15 +405,19 @@ that real cards will be charged. The same two owner-session actions exist as
   activates each one.
 - A changed key or Stripe account turns live links off, and so does losing the
   owner who turned them on. Turn them off before you replace the key: an open
-  Stripe page can be closed only with the key that made it.
+  Stripe page can be closed, and its payment taken or released, only with a key of
+  that account and mode. With the old key gone, nothing is charged on it.
 - Links, signups, subscriptions, `changes`, receipts, payments, `lastCharge`,
   refunds and refund proposals carry `mode`.
   With a live key, or once a live payment exists, billing totals and reported
   company numbers leave test payments out, and `testPayments` says so.
-- A buyer whose email already belongs to a customer, for example from a test
-  purchase, is refused. Use another address. A buyer who has paid and starts
-  again is refused for the same reason: the first payment is recorded first.
-  Within a minute Nectar also closes any other payment page that buyer left open.
+- Starting a link answers the same for every email address, so it does not tell
+  who is a customer. A one-time purchase by an existing address becomes its own
+  customer record, and the first customer keeps the portal sign-in. A second
+  subscription signup with an existing address is refused with
+  `payment_link_existing_customer`, only after the buyer has saved a card.
+  Within a minute Nectar closes another page the same buyer left open for a link
+  they have paid.
 - An invoice keeps the tax and total the buyer accepted, also when the tax
   policy changes while they pay. A payment that was refunded or disputed before
   Nectar recorded it is recorded in full; its refund or dispute follows.
@@ -414,7 +431,9 @@ that real cards will be charged. The same two owner-session actions exist as
   Nectar, and refunds it.
 - Add a live-mode Stripe webhook to `/api/nectar/stripe/payment-events` and save
   its secret as `STRIPE_WEBHOOK_SECRET`. Nectar records link payments without
-  it, and learns of disputes and refunds made in Stripe only through it.
+  it, and learns of disputes and refunds made in Stripe only through it. An event
+  for a Stripe customer Nectar never had answers 200 with
+  `ignored: "not_a_nectar_customer"`, records nothing and alerts nobody.
 
 Example contract terms, with a `prepare` credential:
 

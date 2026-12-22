@@ -1,5 +1,6 @@
 // Bounded housekeeping reads the provider. Its one write there closes a
-// checkout page after live links are turned off, or after its buyer paid on another. Anonymous data is removed after
+// checkout page after its link is turned off, or after its buyer paid the same link. Settling a completed page
+// takes or releases the hold on its card. Anonymous data is removed after
 // a definitively expired checkout, never by assuming an unknown payment failed.
 // A buyer who pays and never comes back is settled here from the same evidence.
 // Unresolved claims keep capacity and the evidence needed to reconcile.
@@ -8,7 +9,7 @@ import { clockInstant } from './clock'
 import { all, commit, guard, NectarError, newId, one, stmt, type Row } from './core'
 import { currentLinkMode, linkModeSql, modeOf, retireLiveLinks } from './live-payment-links'
 import { linkTerms } from './payment-links'
-import { expiredPaymentLinkPayment } from './payment-links-payment'
+import { expiredPaymentLinkPayment, paidTwinSql, RELEASED } from './payment-links-payment'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { expiredHostedSetup } from './payments/hosted-setup'
 import { ref } from './processor-source'
@@ -20,6 +21,8 @@ async function settle(env:Bindings,row:Row) {
   const {operatePaymentLink}=await import('./payment-links-provider')
   await operatePaymentLink(env,link,row,new URL(env.AUTH_ORIGIN).origin,'finish')
 }
+/** The owner deactivated the link, or no live switch covers it. */
+const closedLink=(link:string)=>`(${link}.status<>'active' OR NOT ${linkModeSql(link)})`
 const unsettled=`status IN ('open','captured','recording_invoice') AND invoice_id IS NOT NULL AND session_ref IS NOT NULL
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_payment_link_attempts.id)`
 async function settleCurrent(env:Bindings,where:string,...values:string[]) {
@@ -36,18 +39,6 @@ async function settleCurrent(env:Bindings,where:string,...values:string[]) {
 /** Before a payment event is applied: the buyer may have paid and never returned. */
 export async function settlePaymentLinkCustomer(env:Bindings,account:string,customer:string) {
   if(customer)await settleCurrent(env,'customer_ref=? AND EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND l.account_ref=?)',customer,account)
-}
-/** Before a buyer starts again: a payment they already made is recorded first, so their card is not charged twice. */
-export async function settlePaymentLinkBuyer(env:Bindings,link:Row,email:string) {
-  for(const row of await all(env,`SELECT id FROM nc_payment_link_attempts WHERE billing_email=? AND ${unsettled}
-    AND EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND l.account_ref=? AND json_extract(l.terms_json,'$.livemode') IS ?)
-    ORDER BY created_at DESC LIMIT 10`,email,link.account_ref,modeOf(linkTerms(link))==='live'?1:null)) {
-    try{await settleCurrent(env,'id=?',row.id)}catch(error) {
-      // Not paid yet, or expired unpaid on a link that closed. Anything else is unknown, and an unknown payment
-      // never permits another one.
-      if(!(error instanceof NectarError&&['payment_link_payment_pending','payment_link_unavailable','payment_link_owner_unavailable'].includes(error.code)))throw error
-    }
-  }
 }
 /** A card declined on a checkout page takes no money and the page stays open for another card. */
 export async function paymentLinkDecline(env:Bindings,account:string,object:Row) {
@@ -70,10 +61,10 @@ export async function liveSavedCards(env:Bindings) {
     WHERE json_extract(l.terms_json,'$.livemode')=1 AND a.subscription_id IS NOT NULL`))!.n
 }
 
-/** Closes the open live pages no switch covers any more, and the other payment pages of a buyer who has paid, before the slower reads that account for them. */
+/** Closes the open pages of links that are off, and a page left open by a buyer who has paid the same link, before the slower reads that account for them. */
 async function closePages(env:Bindings,at:number) {
   const open=await all(env,`SELECT a.session_ref,l.* FROM nc_payment_link_attempts a JOIN nc_payment_links l ON l.id=a.link_id WHERE a.status='open' AND a.expires_at>? AND a.session_ref IS NOT NULL
-    AND (NOT ${linkModeSql('l')} OR a.invoice_id IS NOT NULL AND EXISTS(SELECT 1 FROM nc_payment_link_attempts paid WHERE paid.billing_email=a.billing_email AND paid.id<>a.id AND paid.payment_id IS NOT NULL))
+    AND (${closedLink('l')} OR a.invoice_id IS NOT NULL AND ${paidTwinSql('a')})
     ORDER BY random() LIMIT 200`,at)
   const origin=(row:Row)=>`${row.account_ref} ${modeOf(linkTerms(row))}`
   for(const key of new Set(open.map(origin))) {
@@ -85,11 +76,18 @@ async function closePages(env:Bindings,at:number) {
   }
 }
 
+const noMoney=(row:string)=>`(${row}.proof_json IS NULL OR json_extract(${row}.proof_json,'$.proof')='${RELEASED}')`
+/** After a link is switched off: closes its pages and says how many Stripe has not confirmed closed. */
+export async function closeLinkCheckouts(env:Bindings,link:string) {
+  await expirePaymentLinkAttempts(env)
+  return (await one<{n:number}>(env,"SELECT COUNT(*) AS n FROM nc_payment_link_attempts WHERE link_id=? AND status IN ('open','captured','recording_invoice')",link))!.n
+}
+
 export async function expirePaymentLinkAttempts(env:Bindings) {
   await retireLiveLinks(env)
   const at=clockInstant(env),expired:string[]=[],settled:string[]=[],removed:string[]=[]
   await closePages(env,at)
-  const candidates=await all(env,`SELECT * FROM nc_payment_link_attempts WHERE (expires_at<=? OR EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND NOT ${linkModeSql('l')})) AND status='open'
+  const candidates=await all(env,`SELECT * FROM nc_payment_link_attempts WHERE (expires_at<=? OR EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND ${closedLink('l')})) AND status='open'
     AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL AND session_ref IS NOT NULL ORDER BY random() LIMIT 20`,at)
   for(const row of candidates) {
     const link=await one(env,'SELECT * FROM nc_payment_links WHERE id=?',row.link_id)
@@ -116,10 +114,10 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
     try{await settle(env,row);settled.push(row.id)}catch{ /* keeps the original claim */ }
   }
   const terminal=await all(env,`SELECT a.id FROM nc_payment_link_attempts a WHERE a.status='expired' AND a.expires_at<=?
-    AND a.customer_id IS NULL AND a.subscription_id IS NULL AND a.payment_id IS NULL AND a.proof_json IS NULL
+    AND a.customer_id IS NULL AND a.subscription_id IS NULL AND a.payment_id IS NULL AND ${noMoney('a')}
     AND NOT EXISTS(SELECT 1 FROM nc_invoices WHERE id=a.invoice_id) ORDER BY a.expires_at,a.id LIMIT 100`,at)
   for(const row of terminal) {
-    await commit(env,[stmt(env,"DELETE FROM nc_payment_link_attempts WHERE id=? AND status='expired' AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL",row.id)],
+    await commit(env,[stmt(env,`DELETE FROM nc_payment_link_attempts WHERE id=? AND status='expired' AND customer_id IS NULL AND payment_id IS NULL AND ${noMoney('nc_payment_link_attempts')}`,row.id)],
       {actor:'system:payment-links',action:'payment_link.expired.remove',subject:row.id})
     removed.push(row.id)
   }

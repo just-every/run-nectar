@@ -1,5 +1,5 @@
 import type { Bindings } from '../auth.server'
-import { all, fingerprint, insist, one, stmt, type Row } from './core'
+import { all, canonical, fingerprint, insist, one, stmt, type Row } from './core'
 import { providerReference, type StripeClient } from './payments/stripe'
 
 export const ref=(value:unknown):string=>typeof value==='string'?value:value&&typeof value==='object'?String((value as Row).id??''):''
@@ -24,6 +24,28 @@ async function findProcessorBinding(env:Bindings,account:string,customer:string)
 export async function processorBinding(env:Bindings,account:string,customer:string) {
  const row=await findProcessorBinding(env,account,customer)
  insist(row,'processor_customer_binding_required',409);return row
+}
+/** True only when no record, saved reference or metadata of Nectar's names this Stripe customer or payment.
+ * An unreadable payment stays a failure. */
+export async function foreignCustomer(env:Bindings,stripe:StripeClient,account:string,object:Row) {
+ const read=async(path:string,value:string)=>value?stripe(`/${path}/${encodeURIComponent(providerReference(value))}`).catch(()=>null):undefined
+ const charge=object.object==='charge'?object:await read('charges',ref(object.charge)||(object.object==='payment_intent'?ref(object.latest_charge):''))
+ const intent=object.object==='payment_intent'?object:await read('payment_intents',ref(charge?.payment_intent)||ref(object.payment_intent))
+ if(charge===null||intent===null)return false
+ const sources=[object,charge,intent].filter((row):row is Row=>!!row)
+ const customers=[...new Set(sources.map(row=>ref(row.customer)).filter(Boolean))],payments=[...new Set(sources.map(row=>String(row.id??'')).filter(Boolean))]
+ // A hold Nectar released, or never took, names Nectar but moved no money.
+ const tookMoney=!!charge&&charge.captured===true||intent?.status==='succeeded'
+ if(tookMoney&&sources.some(row=>Object.keys(row.metadata??{}).some(key=>key.startsWith('nectar_'))))return false
+ const text=canonical(customers),paid=canonical(payments)
+ return !await one(env,`SELECT 1 WHERE EXISTS(SELECT 1 FROM nc_stripe_customer_bindings WHERE account_ref=?1 AND stripe_customer_ref IN (SELECT value FROM json_each(?2)))
+  OR EXISTS(SELECT 1 FROM nc_payment_link_attributions WHERE account_ref=?1 AND customer_ref IN (SELECT value FROM json_each(?2)))
+  OR EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE status<>'expired' AND customer_ref IN (SELECT value FROM json_each(?2)))
+  OR EXISTS(SELECT 1 FROM nc_hosted_setups WHERE customer_ref IN (SELECT value FROM json_each(?2)))
+  OR EXISTS(SELECT 1 FROM nc_customers WHERE external_id IN (SELECT value FROM json_each(?2)))
+  OR EXISTS(SELECT 1 FROM nc_payments WHERE reference IN (SELECT 'stripe:'||?1||':'||value FROM json_each(?3)))
+  OR EXISTS(SELECT 1 FROM nc_processor_objects WHERE account_ref=?1 AND object_ref IN (SELECT value FROM json_each(?3)))
+  OR EXISTS(SELECT 1 FROM nc_processor_transactions WHERE account_ref=?1 AND source_ref IN (SELECT value FROM json_each(?3)))`,account,text,paid)
 }
 // A one-time checkout proves just this charge. It does not bind the
 // processor customer for collections, saved methods or other invoices.
