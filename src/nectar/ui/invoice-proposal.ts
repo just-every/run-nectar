@@ -11,6 +11,10 @@ import { DELIVERY_LABELS } from './invoice-delivery'
 /** The card payment said with this bill leaves nothing to pay, so nobody is charged for it. */
 export const paidByCard = (p: Row) => p.cardPayment?.state === 'waiting' && p.cardPayment.amountCents >= p.impact.invoice.totalCents
 
+export const AUTOMATIC = 'If the customer agreed to automatic payment, a yes also charges them what the bill still asks for.'
+/** What is different since a bill was prepared. */
+export const billChanged = (p: Row) => `Changed after this bill was prepared: ${(p.changes as string[]).join(' ')}`
+
 /** Other bills for the same agreement. */
 export function otherBills(signed: Row) {
   const others = [...(signed.otherRevision ?? []).map((row: Row) => ({ ...row, why: `Revision ${row.revision} of the same agreement` })), ...(signed.original ?? []).map((row: Row) => ({ ...row, why: 'The agreement this one changes' }))]
@@ -48,5 +52,5 @@ export function invoiceProposalBody(p: Row, own: string) {
     <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}${sale.signed ? ', or the day of issue if that is later' : ''}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
     ${billCardNote(p, amount)}${payingNote(sale, issued)}
     ${issued ? h`<h3>Invoice</h3><p><a href="/app/invoices/${issued.id}">${issued.number ?? 'Not yet numbered'}</a>: ${issued.status === 'issued' ? h`issued ${formatDate(issued.issueDate)}, due ${formatDate(issued.dueDate)}, ${amount(issued.balanceCents)} unpaid` : 'approved but not issued. Open it to issue it.'}</p>${issued.delivery ? h`<p>${DELIVERY_LABELS[issued.delivery.status as DeliveryState]}. ${issued.delivery.next}</p>` : ''}`
-      : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}.${paidByCard(p) ? '' : ' A customer who already authorised automatic payment is charged under that authorisation.'}</p>` : ''}`
+      : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}.${paidByCard(p) ? '' : ` ${AUTOMATIC}`}</p>` : ''}`
 }

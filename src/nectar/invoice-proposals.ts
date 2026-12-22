@@ -13,12 +13,14 @@ import { canonical, fingerprint, guard, insist, NectarError, newId, now, one, pa
 import { assertSameCurrency, billingCurrency, customerCurrencyGuard, foreignBill } from './currency'
 import { customerAudit, customerStatement, newCustomer } from './customers'
 import { requireDate, today } from './dates'
+import { plainMoney } from './decimal'
 import { Input } from './input'
 import { contentForSettings, invoiceContent, invoiceSettings } from './invoice-content'
 import { invoiceDeliverySettings, invoiceDeliveryStatus } from './invoice-delivery'
 import { chargeCalculation, manualInvoiceStatements } from './manual-invoices'
 import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type ChargeRecord } from './one-time-charges'
 import { billCustomer, comparedTotal, relatedBills, signedBill, type SignedBill } from './signed-bill'
+import { setAsides, WHOLE } from './set-aside'
 import { issuedPaymentNote, plannedWayToPay } from './way-to-pay'
 
 const FIELDS = ['one_off_invoice', 'reference', 'customer', 'new_customer', 'lines', 'due_date', 'service_date', 'currency', 'revises']
@@ -61,7 +63,7 @@ export async function repeatedOneOffInvoice(env: Bindings, payload: Row) {
   const { request, key } = await readRequest(payload)
   const own = "SELECT id,kind,status,payload_json,impact_json,result_json,decision_note FROM nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND json_extract(payload_json,'$.reference')=?"
   const same = await one(env, `${own} AND json_extract(payload_json,'$.request')=?`, request.reference, key)
-  if (same) return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, same.status, parseJson(same.payload_json, {}), parseJson(same.impact_json, {})), invoice: parseJson<Row | null>(same.result_json, null)?.invoice ?? null, ...(same.status === 'rejected' && same.decision_note ? { why: same.decision_note as string } : {}), replayed: true }
+  if (same) return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, same.status, parseJson(same.payload_json, {}), parseJson(same.impact_json, {})), invoice: parseJson<Row | null>(same.result_json, null)?.invoice ?? null, ...(same.status === 'rejected' && same.decision_note ? { why: same.decision_note as string } : {}), ...(setAsides(same)[WHOLE] ? { setAside: true } : {}), replayed: true }
   const latest = await one(env, `${own} ORDER BY created_at DESC,rowid DESC LIMIT 1`, request.reference)
   const charge = await one(env, CHARGE_REFERENCE, request.reference)
   const replaces = latest?.status === 'rejected' && request.revises === latest.id
@@ -183,6 +185,21 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
     // A bill prepared without payment details stays good when the owner adds them, so the cure costs no second
     // preparation. Details that were changed or removed make it stale, like any other change.
     sameFacts: async (row: Row) => canonical(basis((await calculation(env, business, invoice, true)).result.fingerprint)) === canonical(parseJson(row.basis_json, {})) }
+}
+
+/** What is different since a waiting bill was prepared, for its approver: each fact as it was and as it is now. */
+export async function billChanges(env: Bindings, payload: Row, was: Row, basis: Row): Promise<string[]> {
+  try {
+    const plan = await oneOffInvoicePlan(env, await requireBusiness(env), payload, true), is: Row = plan.impact.invoice
+    const facts: [string, (sale: Row) => string][] = [['The customer’s name', sale => sale.customer.name], ['The customer’s email', sale => sale.customer.billing_email], ['The tax', sale => `${sale.currency} ${plainMoney(sale.taxCents)}`],
+      ['The total', sale => `${sale.currency} ${plainMoney(sale.totalCents)}`], ['The address this bill is emailed to', sale => sale.emailTo ?? 'none']]
+    const told = facts.filter(([, fact]) => fact(was) !== fact(is)).map(([name, fact]) => `${name} was ${fact(was)} and is now ${fact(is)}.`)
+    return told.length ? told : [plan.basis.customer !== basis.customer ? 'The customer’s record changed, for example the address or tax number. The amounts are the same.' : 'Your own company, tax or invoice settings changed, or a customer field this bill prints. The amounts are the same.']
+  } catch (error) {
+    if (!(error instanceof NectarError) || error.status >= 500) throw error
+    return [({ external_id_in_use: `A customer with the ID ${was.customer.external_id} was added since, so this bill cannot add them again.`, customer_not_found: 'The customer is no longer active.', price_retired: 'A price on this bill was retired.',
+      due_date_in_past: `The due date ${was.dueDate} has passed.`, tax_review_required: 'Your tax settings wait for a review.', consolidation_required: 'The customer is now billed together with others.' } as Record<string, string>)[error.code] ?? `It can no longer be issued as prepared (${error.code}).`]
+  }
 }
 
 export async function oneOffInvoiceStatements(env: Bindings, actor: Actor, saved: Row) {

@@ -215,11 +215,39 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   const pressed = { proposal: [...wait, split.waiting.proposal], line: ['', '', '', 'T-12'], seen: [...wait.map(seen), ''], answer: ['yes', 'no', 'yes', 'yes'], why: ['', 'Paid in cash', '', ''] }
   const presses = [...await Promise.all([0, 1].map(() => api('proposals.decide', pressed))), await api('proposals.decide', pressed)]
   for (const { results } of presses) assert.deepEqual(results.map(row => row.state), ['issued', 'rejected', 'stale', 'recorded'])
+  assert.match(presses[0].said, /1 changed after you opened this page.*LEO/)
+  assert.match(await h.page('/app/proposals/waiting', owner), /A customer with the ID crm-LEO was added since/, 'the page says what is different')
   assert.equal(new Set(presses.map(({ results }) => results[0].number)).size, 1)
   const told = await Promise.all(evening.map(async bill => structured(await propose(bill))))
   assert.deepEqual(told.map(row => [row.status, row.why, row.invoice?.balanceCents]), [['approved', undefined, 0], ['rejected', 'Paid in cash', undefined], ['pending', undefined, undefined]])
   const kept = (await api('payments')).map(row => row.reference).filter(reference => /^T-1[0-5]$/.test(reference)).toSorted()
   assert.deepEqual(kept, ['T-10', 'T-12', 'T-13'], 'only a yes is in the books, once')
+
+  // "Not now" stays through later saves and on a page opened before it. A line that does not add up never starts at yes.
+  const [mia, ned, oda] = [await issue(visit('MIA')), await issue(visit('NED')), await issue(visit('ODA'))]
+  const [{ proposal: mixed }] = await send(line(mia, 'T-16'), line(ned, 'T-17', { amount: '58.00' })), [shared] = await send(line(oda, 'T-17'))
+  assert.deepEqual(shared.same_reference.map(row => row.bill), [ned.invoice.number])
+  const starts = async () => { const html = await h.page('/app/proposals/waiting', owner); return Object.fromEntries([...html.matchAll(/name="line" value="(T-\d+)".*?name="answer".*?value="(\w+)" selected/gs)].map(([, reference, start]) => [reference, start])) }
+  const asked = await starts()
+  assert.ok(asked['T-16'] === 'yes' && asked['T-17'] === 'later', JSON.stringify(asked))
+  assert.match(await h.page('/app/proposals/waiting', owner), /The slip says[^.]*58\.00, the bill asks for[^.]*90\.00.*Receipt T-17 is also given for/s)
+  const press = (references, answer) => api('proposals.decide', { proposal: references.map(() => mixed), line: references, seen: references.map(() => ''), answer: references.map(() => answer), why: references.map(() => '') })
+  assert.deepEqual((await press(['T-16', 'T-17'], 'later')).results.map(row => row.state), ['waiting', 'waiting'])
+  await press(['T-16', 'T-17'], 'yes')
+  assert.deepEqual([(await starts())['T-16'], (await send(line(mia, 'T-16')))[0].set_aside, (await api('payments')).some(row => row.reference === 'T-16')], ['later', true, false])
+
+  // One read names who owes what and whose money is held. A transfer may go on the customer's own bill; card money waits for a person.
+  const [nedId, fayId] = await Promise.all([ned, over].map(async bill => (await api(`invoices/${bill.invoice.id}`)).customer_id))
+  const { payment: transfer } = await api('payment.record', { customer: nedId, amount: '100.00', received_on: '2026-12-22', method: 'bank_transfer', reference: 'NED EARLY' })
+  const owes = async customer => (await read('bills.open', { customer })).customers.map(row => [row.owedCents, row.heldCents, row.held.map(held => held.usedBy)])
+  assert.deepEqual([await owes(nedId), await owes(fayId)], [[[9000, 10000, ['nectar.payment.move']]], [[0, 1000, ['person']]]])
+  const everyone = await read('bills.open'), page = await read('bills.open', { limit: 1 })
+  assert.deepEqual([page.totals, page.customersLeft], [everyone.totals, everyone.customers.length - 1], 'the totals cover everyone, whatever the page')
+  assert.deepEqual(everyone.totals.map(row => [row.currency, row.owedCents]).toSorted(), (await api('ageing')).byCurrency.map(row => [row.currency, row.totals.total]).toSorted())
+  const use = (payment, bill) => call('payment.move', { payment, from: 'credit', to: [{ number: bill.invoice.number }], reason: 'Paid before the bill', idempotency_key: randomUUID() })
+  assert.equal(structured(await use(transfer, ned)).left, 1000)
+  assert.deepEqual(await owes(nedId), [[0, 1000, ['nectar.payment.move']]])
+  assert.equal(errorCode(await use((await api('payments')).find(row => row.reference === 'T-9').id, oda)), 'payment_from_processor')
 
   // The money reaching the bank is not counted again, and a named line asks.
   const bank = await read('statement.match', { content: 'Date,Description,Amount\n23/12/2026,TYRO SETTLEMENT,180.00\n23/12/2026,CARD SYNTHETIC BO,90.00\n23/12/2026,CARDPOINT SETTLEMENT 22-23 DEC,181.00' })

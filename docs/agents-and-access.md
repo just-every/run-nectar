@@ -170,6 +170,7 @@ disclosing customer information.
 | `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
+| [`nectar.bills.open`](#see-who-owes-what) | `read.open_bills` | Customers, invoices, payments | Optional `limit`, returned `cursor`, or one `customer` | Every open bill, due or not, and the money held for each customer, with totals per currency. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
@@ -259,10 +260,16 @@ The company's agent policy can also hold or block the call.
 `/app/proposals/waiting`. It shows up to 20 waiting proposals: each new bill
 with its card payment, and each list of card payments. A person answers every
 line with yes, no or not now, and saves once. Each bill is issued by itself
-under its own number. A bill that changed after the page was opened is not
-issued; it stays on the page to be read again. Pressing twice, or sending the
-answers again after a lost connection, issues and records nothing twice. The
-page then lists what became of each line in the last day.
+under its own number. A line left at **Not now** stays there for everyone until
+a person changes it, and a later save never records it. A line that does not
+add up also starts at **Not now**, with the reason in bold: the slip and the
+bill have different amounts, or the same receipt is given for another bill.
+**Card payments by day** gives the total and the number of slips for each day,
+to hold beside the card machine's own list. A bill that changed after the page
+was opened is not issued. The page names it and what is different, and it stays
+to be read again. Pressing twice, or sending the answers again after a lost
+connection, issues and records nothing twice. The page then lists what became
+of each line in the last day.
 
 **Several instalments.** Prepare only the amounts due now. Approval issues each
 bill the same day, and a future `service_date` is refused. Nectar does not
@@ -302,7 +309,7 @@ day. Tell the customer yourself if it matters.
 
 | `state` | What it means |
 | --- | --- |
-| `waiting` | A person has not answered yet, or left it for later. The bill still counts as unpaid. A payment left for later waits in a new list with its own link. |
+| `waiting` | A person has not answered yet, or left it for later. The bill still counts as unpaid. `set_aside` means a person left it at **Not now**: ask what they are waiting for. `same_reference` names another bill that waits with the same receipt: read the receipts again, because only one can be right. |
 | `recorded` | The money is on the bill. `payment` shows it. It may be one that a person typed in under another reference; `next` then says so, and what to do if the card was charged twice. |
 | `rejected` | A person said no to this payment, and `why` is their reason if they gave one. The other payments of the list go on. To bring it again, send `replaces` with that proposal's ID. |
 | `refused` | It does not fit. `next` says what to do. The other payments go on. |
@@ -329,10 +336,12 @@ recorded.
   receipt. The page shows the approver that this part stays as the customer's
   credit, and the yes covers exactly that part. If the bill owes another amount
   by then, nothing of this payment is recorded: send it again.
-- **That credit** is the one Nectar keeps for every customer. It pays another
-  bill only when a person applies it, unless the owner set the credit policy to
-  use credit automatically. The page says which. See
-  [customer balances](/docs/receivables).
+- **That credit** is the one Nectar keeps for every customer. Credit from a
+  card payment pays another bill only when a person opens that bill and chooses
+  **Use this customer's credit**, unless the owner set the credit policy to use
+  credit automatically. The page says which. Credit from a bank transfer you may
+  [put on that same customer's own open bill](#put-held-money-on-a-bill)
+  yourself. See [customer balances](/docs/receivables).
 - **The bank.** The card machine's payout on a statement is
   `not_customer_money`, because its payments are recorded one by one. A bank
   line that names a customer whose card payment of that amount is already in
@@ -343,7 +352,7 @@ recorded.
   confirmed by a card provider.
 - **A mistake.** A card payment cannot be moved to another bill. A person
   who approves can record money given back with **Record return** on the
-  invoice.
+  invoice. That makes the credit note too. Never ask for a second one.
 
 ### Keep the books in Pantry right
 
@@ -425,7 +434,7 @@ customer, invoice and payment reads and `receivables`.
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `nectar.statement.record` | `content`, optional `answers` | Records every clear line as a bank transfer in one transaction, at most 60 a call, and returns the rest. |
-| `nectar.payment.move` | `payment`, `to`, optional `from`, `reason` | Moves a payment to the right invoice, also another customer's. The old place stays visible. |
+| `nectar.payment.move` | `payment`, `to`, optional `from`, `reason` | Moves a payment to the right invoice, also another customer's. The old place stays visible. With `from: "credit"` it puts a customer's held money on that customer's own open bill. |
 
 Pass the bank's file unchanged as `content`. Nectar reads the columns and the
 date order from it, and asks for `dateOrder` or `columns` only when the file
@@ -442,7 +451,7 @@ Each line comes back with one status:
 - **`recorded`**: Nectar already has this money, from an earlier statement or
   typed in by hand.
 - **`money_back`**: money out to a customer. Nothing is recorded; a person
-  records the return.
+  records the return on the invoice, and Nectar makes its credit note itself.
 - **`not_customer_money`**: fees, interest, tax, card payouts and money out
   that names no customer.
 
@@ -465,9 +474,51 @@ in another.
 A payment already sent to the company's books cannot be moved
 (`payment_in_company_books`). Correct wrong invoices first, then send.
 
+#### Put held money on a bill
+
+A customer who paid too much, or before the bill, has money held on no bill.
+You may put it on that same customer's own open bill yourself:
+
+```json
+{"payment":"PAYMENT_ID","from":"credit","to":[{"number":"INV-000009"}],"reason":"Paid too much on INV-000006","idempotency_key":"NEW_UUID"}
+```
+
+`nectar.bills.open` lists held money. Use a payment whose `usedBy` is
+`nectar.payment.move`. The limits:
+
+- Only held money is used, up to what the bill owes. Bills that the payment
+  already pays stay paid. Without `from`, the whole payment leaves those bills.
+- It must be a bank transfer, a check or other money that a person or a
+  statement recorded. **Held card money stays with a person**, who opens the
+  bill and chooses **Use this customer's credit**.
+- It is refused once the payment was sent to the company's books, partly
+  returned or used from the credit balance, and for money from a processor or a
+  remittance file.
+- To undo it, call the tool again with `from` set to that bill and `customer`
+  set to the same customer. The money is then held again.
+
+### See who owes what
+
+`nectar.bills.open`, under the grant `read.open_bills`, answers in one call who
+owes what and whose money is held. No other grant includes it. It lists every
+customer with an open bill, due or not, and every customer with held money.
+
+- **`bills`**: what each open bill `billed`, and how much is paid, credited,
+  written off and still owed, with its due date. A card payment that waits for
+  a person's yes is not paid yet.
+- **`held`**: money received that is on no bill, and who may use it. Goodwill
+  and correction credit are not received money and are not listed.
+- **`totals`**: one row for each currency, over everyone and not only this
+  page. Never add two currencies.
+- **`customersLeft`**: how many customers follow. Call again with `nextCursor`
+  until it is null. `limit` is 50 customers, or up to 100.
+
+Reading it is no permission to contact anyone. For reminders use
+`nectar.reminder.due`, which respects promises and disputes.
+
 Statements and bills name customers. Erasing any customer deletes every saved
-call, approval and review of these three tools, of `nectar.bills.propose` and
-of `nectar.card_payments.propose`.
+call, approval and review of `nectar.bills.open`, of the three statement and
+payment tools, of `nectar.bills.propose` and of `nectar.card_payments.propose`.
 
 ### When a monthly revenue read fails
 

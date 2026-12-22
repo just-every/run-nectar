@@ -11,6 +11,7 @@ import { saidCardPayment } from './invoice-proposals'
 import { cashRefunds } from './processor-reports'
 import { proposeDraft } from './proposals'
 import { refusalNext } from './refusal-next'
+import { SET_ASIDE_NEXT } from './set-aside'
 
 /** Each bill is its own proposal with its own approval, so one that cannot be made never holds back the others. */
 export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
@@ -28,7 +29,8 @@ export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
       const card = await saidCardPayment(env, made.id, bill.card_payment)
       results.push({ reference, proposal: made.id, status: made.status ?? 'pending', replayed: !!made.replayed, ...(made.invoice ? { invoice: made.invoice } : {}),
         currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
-        ...(card ? { card_payment: { state: card.state, amount_cents: card.amountCents, ...(card.creditCents ? { credit_cents: card.creditCents } : {}), received_on: card.receivedOn, reference: card.reference, ...(card.payment ? { payment: { id: card.payment.id, reference: card.payment.reference, received_on: card.payment.receivedOn } } : {}), ...(card.code ? { refused: card.code } : {}), ...(card.detail ? { detail: card.detail } : {}), ...(card.next ? { next: card.next } : {}) } } : {}),
+        ...(card ? { card_payment: { state: card.state, amount_cents: card.amountCents, ...(card.creditCents ? { credit_cents: card.creditCents } : {}), received_on: card.receivedOn, reference: card.reference, ...(card.payment ? { payment: { id: card.payment.id, reference: card.payment.reference, received_on: card.payment.receivedOn } } : {}), ...(card.code ? { refused: card.code } : {}), ...(card.sharedReceipt ? { same_reference: card.sharedReceipt } : {}), ...(card.detail ? { detail: card.detail } : {}), ...(card.next ? { next: card.next } : {}) } } : {}),
+        ...(made.setAside ? { set_aside: true, next: SET_ASIDE_NEXT } : {}),
         ...(made.status === 'rejected' ? { ...(made.why ? { why: made.why } : {}), next: 'A person rejected this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.' } : {}) })
     } catch (error) {
       if (!(error instanceof NectarError) || error.status >= 500) throw error

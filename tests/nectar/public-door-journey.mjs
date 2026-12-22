@@ -185,7 +185,7 @@ async function cycle(page) {
   await page.goto(invoiceUrl)
   const allocate = form(page, 'payment.allocate')
   await allocate.getByLabel('Amount ($)', { exact: true }).fill('1000.00')
-  await submit(page, allocate, 'Allocate payment')
+  await submit(page, allocate, 'Use this customer’s credit')
   const credit = form(page, 'credit.issue')
   await credit.getByLabel('Credit amount ($)', { exact: true }).fill('500.00')
   await credit.getByLabel('Reason', { exact: true }).fill('Service credit for the 12 July outage')
