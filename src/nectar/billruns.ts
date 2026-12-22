@@ -1,6 +1,7 @@
 import { invoiceDeliveryStatus, invoiceEmailHistory, reserveIssuedInvoice } from './invoice-delivery'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
+import { paymentMoves } from './payment-moves'
 import { currencyRecord } from './currency-rates'
 import { planChangeInvoiceFingerprint } from './plan-changes'
 import { consolidationCalculation,hierarchyPreIssue,hierarchyIssueStatements } from './hierarchies'
@@ -222,7 +223,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],
     voidedBy:credits.find(row=>row.void_replacement_id)??null, reissuedFrom:parseJson<Row>(invoice.calculation_json,{}).inputs?.reissue??null,
-    processorReversals:canRead(actor,'payments')?processorReversals:[],carriedApplications, credits:await withMetadata(env,'credit-note',credits), allocations:canRead(actor,'payments')?allocations:[], balanceApplications, writeOffs, writtenOffCents: writtenOff, creditedCents: credited, paidCents: paid, balanceCents: invoice.status === 'issued' ? invoice.total_cents - credited - paid - writtenOff : null,
+    processorReversals:canRead(actor,'payments')?processorReversals:[],carriedApplications, credits:await withMetadata(env,'credit-note',credits), allocations:canRead(actor,'payments')?allocations:[], paymentMoves:canRead(actor,'payments')?await paymentMoves(env,'invoice_id',id):[], balanceApplications, writeOffs, writtenOffCents: writtenOff, creditedCents: credited, paidCents: paid, balanceCents: invoice.status === 'issued' ? invoice.total_cents - credited - paid - writtenOff : null,
   }
 }
 

@@ -141,6 +141,7 @@ disclosing customer information.
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
+| [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire or check a person recorded. A refund made in the processor is listed once a person prepares or issues its credit. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. When `refundsNotCreditedCents` is present, that much cash was refunded and no credit has taken it out of this revenue yet, so the month is not final. |
@@ -162,6 +163,43 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Record a bank statement
+
+Two tools write, both under the grant `record.payments`. The sponsor needs
+customer, invoice and payment reads and `receivables`.
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `nectar.statement.record` | `content`, optional `answers` | Records every clear line as a bank transfer in one transaction, at most 60 a call, and returns the rest. |
+| `nectar.payment.move` | `payment`, `to`, optional `from`, `reason` | Moves a payment to the right invoice, also another customer's. The old place stays visible. |
+
+Pass the bank's file unchanged as `content`. Nectar reads the columns and the
+date order from it, and asks for `dateOrder` or `columns` only when the file
+does not settle them. Name the bank `account` when there is more than one, and
+use the same name every time. Amounts are whole minor units.
+
+Each line comes back with one status:
+
+- **`clear`**: its words name the invoice or the customer, and the amount fits
+  one way. An amount alone never makes a line clear.
+- **`question`**: `why` says what is unclear, and `candidates` what speaks for
+  each choice. Ask a person, then send the same file with `answers`: `bills`,
+  a `customer` to keep money as credit, or `notCustomerMoney`.
+- **`recorded`**: Nectar already has this money, from an earlier statement or
+  typed in by hand.
+- **`money_back`**: money out to a customer. Nothing is recorded; a person
+  records the return.
+- **`not_customer_money`**: fees, interest, tax, card payouts and money out
+  that names no customer.
+
+A line is known by its account, currency, date, amount and words. Overlapping
+exports and repeated calls record it once. The class is `commitment`, with the
+total in one currency, so the policy can review or hold it. To undo a recorded
+line, move the payment; no agent tool deletes one.
+
+Statements name customers. Erasing any customer deletes every saved call,
+approval and review of these three tools.
 
 ### When a monthly revenue read fails
 

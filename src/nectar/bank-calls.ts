@@ -1,0 +1,12 @@
+/** The door tools whose saved calls can hold bank words about anyone on a statement. */
+export const BANK_TOOLS = ['nectar.statement.match', 'nectar.statement.record', 'nectar.payment.move']
+const names = BANK_TOOLS.map(name => `'${name}'`).join(',')
+
+/** One customer's erasure clears every saved bank call, approval and review, since
+ * each can name several customers. The audit keeps the decision without those words,
+ * and the bank-line keys still stop a second recording. */
+export const bankCallErasure = [
+  `DELETE FROM agent_door_calls WHERE decision_id IN (SELECT id FROM agent_door_audit WHERE json_extract(row,'$.tool') IN (${names}))`,
+  `DELETE FROM agent_door_approvals WHERE json_extract(saved,'$.tool') IN (${names})`,
+  `DELETE FROM agent_door_reviews WHERE json_extract(saved,'$.tool') IN (${names})`,
+]
