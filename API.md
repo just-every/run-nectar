@@ -353,8 +353,9 @@ curl -X POST "$ORIGIN/api/nectar/bills.propose" \
 approve, or `refused` with `detail` and `next`. One refused bill does not hold
 back the others. A repeat returns the same proposal with `replayed: true`.
 
-An agent paired through Business prepares one bill at a time with the same
-fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bill-a-signed-offer).
+An agent paired through Business sends one sale at a time with no credential:
+[`nectar.bills.propose`](docs/agents-and-access.md#bill-a-signed-offer). It
+takes these fields for the first bill and each later amount in `later`.
 
 - **Currency.** The bill is in the currency you send. When it is not the
   company's own, `currency_note` says so here and on the approval page. That is
@@ -365,9 +366,9 @@ fields and no credential: [`nectar.bills.propose`](docs/agents-and-access.md#bil
   waits. `proposals/ID` gives the same as `impact.invoice.paymentNote`, or the
   exact text to be printed as `impact.invoice.paymentDetails`. An unpaid bill
   issued without details has `invoiceState.paymentNote`.
-- **Instalments.** Approval issues each bill the same day, and a `service_date`
-  in the future is refused with `service_date_in_future`. Send only the amounts
-  due now, and each later one when its day comes.
+- **Instalments.** Send every amount of the sale in the same call, each later
+  one with its `service_date`, as [below](#plan-the-later-bills-of-a-sale). Do
+  not prepare a later amount again on its day.
 - **Customer.** Nectar uses the customer with that `external_id`, or adds it
   once however many bills wait for it. If another customer has the same email
   or name, `customer_may_exist` lists them. Send `customer.id` for the right
@@ -420,6 +421,11 @@ with the fields of [a one-off invoice](#propose-a-one-off-invoice) and no
   bill, says why and tries again every minute. Only another amount, currency or
   customer needs a new approval. A corrected address, email or name does not
   stop a bill; it goes out with the correction.
+- **How to pay.** Each bill prints the payment details saved on the day it goes
+  out. Details added, changed or removed while the plan waits or runs apply to
+  the bills still to go out, and need no new approval. An issued bill keeps what it was
+  issued with. `payment_note` says when bills still to go out would not say how
+  to pay.
 - **Not owed yet.** A planned bill is not an invoice. It is in no balance,
   ageing or revenue figure until it is issued.
 

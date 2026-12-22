@@ -37,6 +37,20 @@ An agent can check whether a customer's card may be charged before it promises a
 - A waiting pay page proposal cannot be approved there (`proposal_stale`). Leave it or reject it.
 - After moving forward again the data was intact. Deactivated pages stay off.
 
+**Also to know before you update**
+
+- **Waiting requests.** A request waits 30 days, or as long as the company's own policy says. Requests already waiting at the update keep their short deadline (this is the move from 0.1.36 or earlier): answered in time they run, and an expired one stays expired, so the agent asks again. A policy that was saved with a shorter wait keeps it until the owner changes it. To get 30 days, set the wait to `P30D` where the policy is managed and save it.
+- **After an undo, owners must not answer old requests.** On v0.1.39, do not answer requests an agent made on 0.1.40; have the agent ask again. A waiting pay page proposal is covered above: it cannot be approved there.
+- **Imports of real books stay paused, and the finance hold stays.**
+
+**Earlier known money faults, listed in the 0.1.37 notes, that this release does not fix:**
+
+- Payment links treat another email address as another buyer, and refuse a second subscription signup only after the buyer saved a card.
+- Live payment links have been proven only against a simulated Stripe. No real card has been charged.
+- Nectar sees a refund or dispute made in Stripe only when Stripe reports it, so add the live-mode webhook. A refund credit already issued stays if Stripe later fails the refund.
+- A page opened by 0.1.35 or earlier still charges at once until it expires, within 24 hours.
+- Revenue figures can be wrong for months closed on 0.1.30 or earlier, and changes to invoices or credits issued after the latest close are not detected. Keep imports paused and keep the finance hold.
+
 ## 0.1.39 — 2026-12-22
 
 An agent can read a bank statement and mark the right bills paid, move a payment off the wrong one, turn signed offers into bills and read back what became of them. Seat changes can start on the renewal day. **Imports of real books stay on hold.**

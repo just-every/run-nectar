@@ -140,7 +140,7 @@ export async function billImpactNow(env: Bindings, status: string, payload: Row,
   const business = await requireBusiness(env)
   try {
     const { customer, created } = await billedCustomer(env, payload, status === 'planned')
-    return { ...impact, invoice: { ...impact.invoice, ...await plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan) } }
+    return { ...impact, invoice: { ...impact.invoice, ...await plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned') } }
   } catch (error) {
     // The customer has gone since. Approval refuses this bill, and its reader is told that instead.
     if (error instanceof NectarError && error.status < 500) return impact
@@ -177,6 +177,7 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
     ...(party!.name !== customer.name || party!.billing_email !== customer.billing_email ? { customer: party } : {}) }
   // A waiting new customer that another signed bill has created since is the same customer, unchanged.
   const basis = (fingerprint: string) => ({ invoice: fingerprint, customer: signed && invoice.new_customer ? null : customer.revision ?? null, emailTo: email })
+  const undetailed = async () => (await calculation(env, business, invoice, { withoutDetails: true })).result.fingerprint
   return { normalized: invoice, impact: { invoice: { reference: invoice.reference,
       customer: { id: customer.id, external_id: customer.external_id, name: customer.name, billing_email: customer.billing_email, new: !!invoice.new_customer },
       currency: invoice.currency, ...(foreignBill(invoice.currency, business.currency) ? { currencyNote: foreignBill(invoice.currency, business.currency) } : {}), serviceDate: invoice.service_date, dueDate: invoice.due_date,
@@ -184,10 +185,11 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
       subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents, tax: rating.tax, emailTo: email, ...(agreed ? { signed: agreed } : {}) },
       approval: invoice.bill_plan ? 'One person with approval reads the whole plan and approves it once. Nectar then issues each bill on its serviceDate. Nothing is created, sent or charged before the approval.'
         : 'One person with approval reads this proposal and approves it. Nectar then creates the records and issues the invoice that day. Nothing is created, sent or charged before that.' },
-    basis: basis(result.fingerprint),
+    // A bill of a plan prints the details saved on its own day, so they are no part of what its approver agrees to.
+    basis: basis(invoice.bill_plan ? await undetailed() : result.fingerprint),
     // A bill prepared without payment details stays good when the owner adds them, so the cure costs no second
     // preparation. Details that were changed or removed make it stale, like any other change.
-    sameFacts: async (row: Row) => canonical(basis((await calculation(env, business, invoice, { withoutDetails: true })).result.fingerprint)) === canonical(parseJson(row.basis_json, {})) }
+    sameFacts: async (row: Row) => canonical(basis(await undetailed())) === canonical(parseJson(row.basis_json, {})) }
 }
 
 /** The records of one approved bill. `approver` is the person who approved it earlier as part of a plan, whose customer already exists. */

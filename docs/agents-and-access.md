@@ -205,14 +205,16 @@ on the agent's behalf. An unavailable result cannot establish a zero.
 
 ### Bill a signed offer
 
-`nectar.bills.propose` prepares one bill for an amount a customer signed. It
-uses the grant `prepare.bills`. The person behind the agent must be allowed to
-keep billing records in Nectar: an owner or finance member. It needs no agent
-credential and no Stripe key.
+`nectar.bills.propose` prepares the bills for what a customer signed: one amount
+due now, or every amount of a sale with several dates. It uses the grant
+`prepare.bills`. The person behind the agent must be allowed to keep billing
+records in Nectar: an owner or finance member. It needs no agent credential and
+no Stripe key.
 
-It gives no right to issue, send or collect. It makes a proposal. A person
-approves it at `approve_at`, and that approval issues the invoice the same day.
-The company's agent policy can also hold or block the call.
+It gives no right to issue, send or collect. It makes proposals. A person
+approves them once at `approve_at`. That issues a bill due now the same day, and
+Nectar issues each later bill on its day. The company's agent policy can also
+hold or block the call.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.bills.propose","arguments":{"idempotency_key":"REPLACE_WITH_A_NEW_UUID","reference":"OFFER-9/1/deposit","source":{"agreement":"OFFER-9","revision":1,"stage":"Deposit","title":"Rebrand","signed_on":"2026-06-09"},"customer":{"external_id":"crm-77","name":"Birch","billing_email":"ap@example.test"},"currency":"USD","lines":[{"description":"Rebrand: deposit","amount":"315.00","taxable":false}],"total":"315.00","due_date":"2026-12-31"}}}
@@ -228,7 +230,8 @@ The company's agent policy can also hold or block the call.
 | `tax` | `rate`, `amount` and optional `label`, as signed. Leave it out when the offer states none. |
 | `total` | Required. Lines plus tax, as signed. |
 | `due_date` | Required. Today or later. |
-| `service_date` | Today or earlier. The default is today. |
+| `service_date` | The day the bill goes out. The default is today. A later day plans it. |
+| `later` | 1 to 19 further amounts of the same sale. Each has `reference`, `stage`, `service_date`, `lines`, `total`, `due_date` and, if signed, `tax`, with `replaces` or `tax_on_top` where they apply. The customer, currency and agreement are those above. |
 
 1. **Send the offer's own figures.** Nectar works out the tax itself. If its
    total differs from the signed one, it refuses the bill and shows both.
@@ -242,23 +245,26 @@ The company's agent policy can also hold or block the call.
    **Business and tax**, and the bill that waits then prints them. An agent can
    ask for them but cannot save them. Nothing is held back: the bill can be
    approved without them when the customer pays in cash or already knows how.
-   If the owner changes details that a waiting bill already shows, prepare that
-   bill again.
-3. **Read what became of it** by sending the same bill with a new
-   `idempotency_key`. `status` is `pending`, `approved` or `rejected`, and
-   `invoice` gives the number, due date and balance. `invoice.paymentNote`
-   says when an unpaid bill went out without payment details. Nothing is made
-   twice.
+   If the owner changes or removes details that a waiting one-off bill already
+   shows, prepare that bill again. Each bill of a plan prints the details saved
+   on the day it goes out.
+3. **Read what became of it** by sending the same call with a new
+   `idempotency_key`. `status` is `pending`, `approved` or `rejected`, or for a
+   bill of a plan also `planned` or `cancelled`. `invoice` gives the number,
+   due date and balance. `invoice.paymentNote` says when an unpaid bill went
+   out without payment details. Nothing is made twice.
 4. **After a refusal**, follow `next`. For `customer_may_exist` send
    `customer.id`, or `customer.create: true` when the buyer is new. After a
    rejection send `replaces` with the rejected proposal's ID.
 
-**Several instalments.** Prepare only the amounts due now. Approval issues each
-bill the same day, and a future `service_date` is refused. Nectar does not
-bring a later instalment up by itself. Today a person can add a follow-up task
-under **Receivables**, with the customer and the day. It then shows on Home
-until it is done. Keep the signed offer in the tool that holds it, and prepare
-the next bill with its own `reference` when its day comes.
+**Several instalments.** Send every amount of the sale in one call: what is due
+now as the bill, and each later amount in `later` with the `service_date` it
+goes out on. Where nothing is due now, give the first amount its later
+`service_date` at the top level. A person approves the plan once. Nectar issues
+each bill on its day, so do not prepare it again then and keep no follow-up task
+for it. Read `nectar.bills.planned` (grant `read.planned_bills`) to see what
+went out and what is held. The rules of a plan are in
+[Plan the later bills of a sale](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
 
 ### Keep the books in Pantry right
 

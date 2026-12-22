@@ -121,7 +121,7 @@ export const billTool = (env: Bindings) => defineTool({
     // What still waits for a person speaks for the call, then what was approved.
     const waiting = answered.find(row => row.status === 'pending')
     const status = waiting ? 'pending' : answered.some(row => row.status === 'approved') ? 'approved' : made.status as string
-    const told = answered.some(row => row.payment_note) ? 'Tell the company what payment_note says before anyone approves. ' : ''
+    const told = answered.some(row => row.payment_note) ? `Tell the company what payment_note says${waiting ? ' before anyone approves' : ''}. ` : ''
     return { result: { ...made, ...(several ? { later: others } : {}), approve_at: `${env.AUTH_ORIGIN}/app/proposals/${(waiting ?? made).proposal}`,
       next: `${told}${(answered.some(row => row.plan) ? PLAN_NEXT : NEXT)[status]}${made.planned === 'held' ? ` This bill: ${own}` : ''}` } }
   },

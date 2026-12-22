@@ -26,13 +26,13 @@ const payPage = async (env: Bindings, currency: string, own: string, content: Pa
   currency === 'USD' && own === 'USD' && !content?.billingEntity && !!await liveLinks(env)
 
 /** For a bill not issued yet: the exact details it would carry today, or what is missing and who can add it.
- * `later` marks a bill of a plan, which prints what is saved on the day it goes out. */
-export async function plannedWayToPay(env: Bindings, business: Business, content: InvoiceContent, currency: string, totalCents: number, later = false): Promise<{ paymentDetails?: string; paymentNote?: string }> {
+ * `later` marks a bill of a plan, which prints what is saved on the day it goes out; `approved`, one no longer waiting for a person. */
+export async function plannedWayToPay(env: Bindings, business: Business, content: InvoiceContent, currency: string, totalCents: number, later = false, approved = false): Promise<{ paymentDetails?: string; paymentNote?: string }> {
   if (details(content)) return { paymentDetails: details(content) }
   if (totalCents <= 0) return {}
   const page = await payPage(env, currency, business.currency, content) ? ' Or once it is issued, an agent can prepare a page where the customer pays it by card.' : ''
   const when = later ? 'Each bill of a plan prints the details saved on the day it goes out, so details added before that day print on it' : 'Added before approval, they print on this bill'
-  return { paymentNote: `This bill does not tell the customer how to pay it, because the company has saved no payment details.${elsewhere(content)} ${ADD_DETAILS_HOW} ${when}; an issued bill does not change.${page} It can be approved without them if the customer pays in cash or already knows how to pay.` }
+  return { paymentNote: `This bill does not tell the customer how to pay it, because the company has saved no payment details.${elsewhere(content)} ${ADD_DETAILS_HOW} ${when}; an issued bill does not change.${page}${approved ? '' : ' It can be approved without them if the customer pays in cash or already knows how to pay.'}` }
 }
 
 /** For a draft invoice. It keeps what it was prepared with, so details added later need it prepared again. */

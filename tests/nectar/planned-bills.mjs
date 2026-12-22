@@ -2,6 +2,7 @@
 // a Los Angeles company. Each bill goes out on its own local day, once, for the
 // approved total, or stays in view with its reason.
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
@@ -180,8 +181,50 @@ async function losAngeles() {
   } finally { await h.close() }
 }
 
+/** An agent at the door with prepare.bills, a sale in another currency with nothing due today, and what it is told at each step. */
+async function doorSale() {
+  const { h, owner, api, agent, propose } = await company({ localTime: '2026-12-22T14:20:00Z' },
+    { legal_name: 'Synthetic Wattle Signs Pty Ltd', address: '1 Test St, Brisbane QLD', address_country: 'AU', address_region: 'QLD', currency: 'AUD', timezone: 'Australia/Brisbane', invoice_prefix: 'INV' },
+    { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
+  try {
+    const save = async remitTo => api('business.configure', { ...await api('business'), invoice_branding: { remitTo } })
+    const door = await pairedAgent(h, owner)
+    const call = async (tool, args = {}) => door.tool(`nectar.${tool}`, args, { token: await accessToken(door, { scope: door.resourceScopes.join(' ') }) })
+    const answer = async (tool, args) => { const made = await call(tool, args); assert.equal(errorCode(made), null, JSON.stringify(made.result ?? made.body)); return made.result.structuredContent }
+    const part = (n, day, total) => ({ reference: `OFFER-7/1/${n}`, service_date: day, lines: [{ description: `Sign: part ${n}`, amount: total, taxable: false }], total, due_date: day })
+    const sale = { ...part(0, '2027-01-01', '1000.00'), source: { agreement: 'OFFER-7', revision: 1 }, customer: { external_id: 'crm-7', name: 'Synthetic Birch', billing_email: 'ap@birch.example' }, currency: 'USD',
+      later: [part(1, '2027-02-01', '200.00'), part(2, '2027-03-01', '300.00')] }
+    const send = () => answer('bills.propose', { ...sale, idempotency_key: randomUUID() })
+
+    await save('Pay into account A')
+    const made = await send()
+    const page = await h.page(`/app/proposals/${made.proposal}`, owner)
+    assert.match(page, /USD 1,000\.00.*Pay into account A/s); assert.doesNotMatch(page, /\$1,000\.00/)
+    // Each bill prints the details of its own day, so changing them asks nobody to prepare or approve again.
+    await save('Pay into account B')
+    await api('proposal.decide', { proposal: made.proposal, decision: 'approved' })
+    assert.deepEqual((await answer('setup.status')).next.map(row => row.step), ['await_planned_bill'])
+    const [{ id: customer }] = await api('customers')
+    assert.match((await answer('customer.card', { customer })).next, /never bill those amounts again/)
+
+    await save('')
+    await api('planned_bill.move', { proposal: made.proposal, issue_on: '2027-01-05' })
+    const moved = await send()
+    assert.deepEqual([moved.issue_on, moved.due_date, moved.planned], ['2027-01-05', '2027-01-05', 'planned'])
+    assert.doesNotMatch(`${moved.payment_note} ${moved.next}`, /before anyone approves|can be approved/)
+    assert.match((await answer('bills.planned', {})).paymentNote, /do not say how to pay/)
+    await api('planned_bill.cancel', { plan: made.proposal, reason: 'Sale ended' })
+    assert.match((await send()).next, /cancelled/)
+    // A plan that stops on one bill says that only nothing new was made.
+    const bare = (n, extra) => ({ reference: `OFFER-8/1/${n}`, customer: 'crm-7', lines: [{ description: 'Extra', amount: '10.00', taxable: false }], service_date: '2027-04-01', due_date: '2027-04-01', ...extra })
+    const [kept] = await propose([bare(0)])
+    const [same, , broken] = await propose([bare(0), bare(1), bare(2, { due_date: '2027-03-01' })])
+    assert.deepEqual([same.proposal, broken.refused], [kept.proposal, 'due_date_before_service_date'], JSON.stringify([same, broken]))
+  } finally { await h.close() }
+}
+
 export async function plannedBillsFlow() {
-  const failures = (await Promise.allSettled([brisbane(), losAngeles()])).flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+  const failures = (await Promise.allSettled([brisbane(), losAngeles(), doorSale()])).flatMap(result => result.status === 'rejected' ? [result.reason] : [])
   if (failures.length) throw new AggregateError(failures, 'Planned bills')
   console.log('NEC-14 planned bills: one approval, four local billing days, missed and broken runs, holds, a move and a cancelled sale passed')
 }
