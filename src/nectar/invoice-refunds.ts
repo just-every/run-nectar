@@ -8,7 +8,7 @@ import { clockInstant } from './clock'
 import { all, canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { creditPolicy } from './credit-policy'
 import { documentNumberAllocation } from './invoice-numbering'
-import { previewInvoiceRefund } from './invoice-refund-preview'
+import { cardCapture, previewInvoiceRefund } from './invoice-refund-preview'
 import { Input } from './input'
 import { requireFreshFactor } from './mfa'
 import { providerReference, stripeForAccount, type StripeClient } from './payments/stripe'
@@ -31,7 +31,7 @@ async function current(env: Bindings, actor: Actor, input: Input) {
   insist(preview.original.taxCents === 0, 'invoice_refund_provider_tax_required', 409)
   insist(!await one(env,"SELECT 1 FROM nc_invoice_lines WHERE invoice_id=? AND kind IN ('prepaid_purchase','prepaid_drawdown','prepaid_credit','usage_correction','plan_change')",preview.invoice),'invoice_refund_source_not_supported',409)
   insist(!await one(env,"SELECT 1 FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL",preview.invoice),'invoice_refund_disputed',409)
-  const receipt = await one(env,"SELECT proof_json FROM nc_native_collections WHERE payment_id=? AND status='collected'",preview.original.payment)
+  const receipt = await cardCapture(env,preview.original.payment,preview.invoice)
   const proof = parseJson<Row>(receipt?.proof_json,{})
   const business = await requireBusiness(env), customer = await one(env,'SELECT * FROM nc_customers WHERE id=? AND erased_at IS NULL',preview.customer)
   insist(customer,'customer_not_found',404)

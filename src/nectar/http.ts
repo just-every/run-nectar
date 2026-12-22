@@ -18,6 +18,7 @@ import { h, page } from './ui/html'
 import { pages, postPages } from './ui/pages'
 import { loadShell } from './ui/shell'
 import { SELF_SERVICE, mfaHold } from './mfa'
+import { refusalNext } from './refusal-next'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers } })
 
@@ -48,14 +49,18 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
   if (request.method === 'POST' && !bearer && request.headers.get('origin') !== env.AUTH_ORIGIN) return await drained(request, api ? json({ error: 'invalid_origin' }, 403) : new Response('Forbidden', { status: 403 }))
   if (!api && request.headers.has('authorization')) return await drained(request, new Response('Forbidden', { status: 403 }))
   let actor: Actor | null = null
+  const refused = (code: string, status: number, detail?: unknown) => {
+    const next = refusalNext(code, actor, url.pathname.slice('/api/nectar/'.length))
+    return json({ error: code, ...(detail === undefined ? {} : { detail }), ...(next ? { next } : {}) }, status)
+  }
   try {
     actor = await currentActor(env, request)
-    if (!actor) return await drained(request, api ? json({ error: 'authentication_required' }, 401) : Response.redirect(`${env.AUTH_ORIGIN}/signin?returnTo=${encodeURIComponent(url.pathname)}`, 303))
+    if (!actor) return await drained(request, api ? refused('authentication_required', 401) : Response.redirect(`${env.AUTH_ORIGIN}/signin?returnTo=${encodeURIComponent(url.pathname)}`, 303))
     // GOV-007: a member whose role requires a second factor reaches nothing but
     // their own enrollment and check until a factor is enrolled and presented.
     const held = await mfaHold(env, actor)
     if (held && !heldMayUse(request, url, api)) {
-      if (api) return await drained(request, json({ error: held.code, ...(held.reason ? { detail: { reason: held.reason } } : {}) }, 403))
+      if (api) return await drained(request, refused(held.code, 403, held.reason ? { reason: held.reason } : undefined))
       const back = request.method === 'POST' ? `error=${held.code}` : `returnTo=${encodeURIComponent(url.pathname)}`
       return await drained(request, new Response(null, { status: 303, headers: { location: `/app/security?${back}`, 'cache-control': 'no-store' } }))
     }
@@ -64,7 +69,7 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
   } catch (error) {
     const { code, status, detail } = failure(error)
     if (request.body && !request.bodyUsed) await request.arrayBuffer().catch(() => null)
-    if (api) return json({ error: code, ...(detail === undefined ? {} : { detail }) }, status)
+    if (api) return refused(code, status, detail)
     if (status === 404) return page('Not found', actor, h`<h1>Not found</h1><p>There is nothing here you can open.</p><p><a class="button" href="/app">Back to your work</a></p>`, { status: 404 })
     return page('Something went wrong', actor, h`<h1>That did not work</h1><p>${code.replace(/_/g, ' ')}</p><p><a class="button" href="/app">Back to your work</a></p>`, { status })
   }

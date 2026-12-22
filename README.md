@@ -155,7 +155,10 @@ still reviews the terms and approves the subscription in Nectar.
 
 Pair Nectar through your Business using the installation owner. Connect the agent to
 `/mcp` at the installation origin with a Business-issued credential carrying
-`setup:read`. Call `nectar.setup.status` to see which setup steps are complete.
+`setup:read`. Call `nectar.setup.status` to see which setup steps are complete, and
+what remains before the first paid invoice, who takes each step and where.
+[From a new installation to the first paying customer](docs/agents-and-access.md#from-a-new-installation-to-the-first-paying-customer)
+walks through it.
 Review the policy and audit trail at `/agents` in an owner session.
 
 [Delegate billing reads](docs/agents-and-access.md#delegate-billing-reads)
@@ -323,6 +326,7 @@ unavailable. Never divide by a zero denominator.
   includes a processor debit first reported after `asOf`, even if a
   native completion later matches that debit. Before
   billing started there is no figure. A window spanning the start is partial.
+  `bySource` splits the same cash by join source, as described below.
 - `net_recoveries` groups cash by currency and dates recovery by allocation.
   Nectar can show partial gross cents from payments recorded against executed
   write-offs. Ordinary receipts do not qualify. Stripe is explicitly denied.
@@ -343,10 +347,30 @@ unavailable. Never divide by a zero denominator.
   invoice by the cutoff, as `numerator`. Before any payment link existed there
   is no figure (`no_join_links`); a window that starts before the first link is
   `partial` (`join_links_started`).
-- Both return `bySource`: one row per `source`, `medium` and `campaign` that the
+- `paid_starts` and `paid_conversion` return `bySource`: one row per `source`, `medium` and `campaign` that the
   join link carried, with `via: "join_link"`. `source: null` there means the
   link carried no source. `via: "other"` counts paid starts of accounts Nectar
   did not create through a join link (created by staff or the API).
+- `confirmed_collections` returns `bySource` rows with `source`, `medium`,
+  `campaign`, `via`, `currency`, `grossCents`, `refundedCents` and `netCents`.
+  A payment counts under the source on the paying account's join link, however
+  long after the join it was paid. A refund counts under the account whose
+  payment it returned, in the window the cash went back, so a row can be
+  negative. The source says which link the account joined through, not why it
+  bought.
+
+  Rows with `source: null` are unattributed cash. `via: "join_link"` means the
+  link carried no source. `via: "source_removed"` means the account joined
+  through a link, but its source record is gone: the customer was erased, or the
+  store was restored from an export, which leaves join records out. Cash moves to
+  this row after an erasure, so an earlier reading of a source can be higher.
+  `via: "other"` means no completed join link is recorded.
+
+  Add rows within one currency, never across currencies. Each currency lists up
+  to 100 rows, unattributed rows first and then the largest by cash moved. When
+  `bySourceComplete` is false, `bySourceRest` gives the count and totals of the
+  sources left out. `bySource` plus `bySourceRest` always equals `amounts`. Read
+  shorter windows to see more of them. When `amounts` is null, so is the split.
 
 To reconcile Business numbers, read `confirmed_collections` and `paid_starts`
 over the same UTC window. Compare only activity after the relay's first run.

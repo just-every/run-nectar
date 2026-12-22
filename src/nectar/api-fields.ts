@@ -1155,6 +1155,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "proposal.decide": {
     "body": "text",
+    "confirm_single": "flag",
     "decision": "text",
     "note": "text",
     "proposal": "text",

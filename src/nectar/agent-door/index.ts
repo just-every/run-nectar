@@ -35,8 +35,8 @@ export async function agentResponse(request: Request, bindings: Bindings): Promi
   let staffCall: Pick<Request, 'json'> | undefined
   const options: AgentDoorOptions = {
     seed: 'nectar', name: 'Nectar', specialist: 'billing-controller', db: env.DB, origin, trust,
-    instructions: 'Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
-    capabilities: CORE_CAPABILITIES, tools: [setupStatus, billingSummary(env), billing, ...bookReads(env), retentionMonth(env)],
+    instructions: 'On a new installation call nectar.setup.status first: next names the remaining steps to a first paid invoice and who takes each one. Use only granted billing reads. Verify account association independently before answering customers. Respect holds and no-send choices. Previews never authorize issue, contact, checkout, payment or refund. Stop on uncertain evidence.',
+    capabilities: CORE_CAPABILITIES, tools: [setupStatus(env), billingSummary(env), billing, ...bookReads(env), retentionMonth(env)],
     async currentScopes({ person, scopes, source, consent }) {
       const held = await sponsorCapabilities(env, person)
       if (!held) return []

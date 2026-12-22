@@ -4,11 +4,12 @@ import { requireBillingRead } from './billing-access'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
 import { appliedPayments } from '../company-numbers'
 import { collectionRefunds } from '../processor-reports'
+import { collectionsBySource, sourceColumns, sourceDefinition, sourceJoin, sourceOutputs, sourceRow, type SourceLabel } from './collections-by-source'
 
 const definitions = {
   confirmed_collections: {
-    source: 'Locally recorded applied payments and verified cash refunds',
-    definition: 'For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts and balance credits.',
+    source: 'Locally recorded applied payments and verified cash refunds; join links for the source',
+    definition: `For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts and balance credits. ${sourceDefinition}`,
     needs: 'Issued invoice history from before the window, payment allocations and verified refund evidence. This measures recorded cash activity, without querying a provider.',
   },
   net_recoveries: {
@@ -38,7 +39,11 @@ interface CollectionTotal {
   refundedCents: number
 }
 
+// Grouped by currency, the answer also splits each total by join source. Grouped by source, it splits by refund evidence.
 export async function confirmedCollections(db: D1Database, window: BillingWindow, group: 'currency' | 'source' = 'currency') {
+  const joined = group === 'currency'
+  // No total means no split. An empty list would read as a real zero.
+  const unsplit = joined ? { bySource: null, bySourceComplete: null, bySourceRest: null } : {}
   try {
     // A debit chosen first still needs intake through asOf after a native
     // match. Check every evidence instant for missing or inconsistent dates
@@ -61,21 +66,24 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
         EXISTS(SELECT 1 FROM refunds WHERE legacy_other_at IS NOT NULL
           AND (effective_at>=?1 AND effective_at<?2)<>(legacy_other_at>=?1 AND legacy_other_at<?2)) AS ambiguous
     ), movements AS (
-      SELECT currency,amount AS gross,NULL AS refunded,'application' AS source FROM (${appliedPayments}) WHERE at>=?1 AND at<?2
+      SELECT a.currency,a.amount AS gross,NULL AS refunded,'application' AS source,p.customer_id AS account
+      FROM (${appliedPayments}) a JOIN nc_payments p ON p.id=a.id WHERE a.at>=?1 AND a.at<?2
       UNION ALL
-      SELECT currency,NULL,amount,iif(legacy_other_at IS NULL,date_source,'legacy') FROM refunds WHERE effective_at>=?1 AND effective_at<?2
+      SELECT r.currency,NULL,r.amount,iif(r.legacy_other_at IS NULL,r.date_source,'legacy'),coalesce(p.customer_id,r.customer_id)
+      FROM refunds r LEFT JOIN nc_payments p ON p.id=r.payment_id WHERE r.effective_at>=?1 AND r.effective_at<?2
     ), totals AS (
-      SELECT currency,iif(?4,source,NULL) AS basis,count(gross) AS paymentCount,coalesce(sum(gross),0) AS grossCents,
-        count(refunded) AS refundCount,coalesce(sum(refunded),0) AS refundedCents
-      FROM movements GROUP BY currency,basis
+      SELECT m.currency,${joined ? `NULL AS basis,${sourceColumns}` : "m.source AS basis,NULL AS origin,'other' AS via"},
+        count(m.gross) AS paymentCount,coalesce(sum(m.gross),0) AS grossCents,
+        count(m.refunded) AS refundCount,coalesce(sum(m.refunded),0) AS refundedCents
+      FROM movements m ${joined ? sourceJoin : ''} GROUP BY m.currency,basis,origin,via
     )
-    SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency,basis`).bind(window.from, window.to, window.asOf, Number(group === 'source'))
-      .all<CollectionTotal & { begun: number | null; incomplete: number; ambiguous: number }>()
+    SELECT * FROM coverage LEFT JOIN totals ON true ORDER BY currency,basis,origin,via`).bind(window.from, window.to, window.asOf)
+      .all<CollectionTotal & SourceLabel & { begun: number | null; incomplete: number; ambiguous: number }>()
     const { begun, incomplete, ambiguous } = results[0]
     const reasons: Reason[] = []
     if (begun === null || begun >= window.to) {
       reasons.push({ code: 'billing_not_started', detail: 'No invoice was dated before the window ended.' })
-      if (!results[0].currency && !incomplete && !ambiguous) return { coverage: 'no_source', amounts: null, reasons }
+      if (!results[0].currency && !incomplete && !ambiguous) return { coverage: 'no_source', amounts: null, ...unsplit, reasons }
     } else if (begun > window.from) {
       reasons.push({ code: 'billing_started', detail: 'The first issued invoice is dated within this window.' })
     }
@@ -85,19 +93,30 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
     if (incomplete) {
       reasons.push({ code: 'refund_evidence_incomplete', detail: 'A refund lacks a verified date or confirmed debit through asOf, or has inconsistent processor evidence.' })
     }
-    if (incomplete || ambiguous) return { coverage: 'partial', amounts: null, reasons }
+    if (incomplete || ambiguous) return { coverage: 'partial', amounts: null, ...unsplit, reasons }
     // Splitting refunds by evidence must not make an unsafe currency total look usable.
-    const refundTotals = new Map<string | null, number>()
-    const amounts = results.filter(row => row.currency).map(({ currency, basis, paymentCount, grossCents, refundCount, refundedCents }) => {
-      const total = (refundTotals.get(currency) ?? 0) + refundedCents
-      if (!Number.isSafeInteger(grossCents) || !Number.isSafeInteger(total)) throw new Error('Invalid billing amount')
-      refundTotals.set(currency, total)
-      return { currency, ...(group === 'source' ? { basis } : {}), paymentCount, grossCents, refundCount, refundedCents, netCents: grossCents - refundedCents }
-    })
-    if (reasons.length) return { coverage: 'partial', amounts: amounts.length ? amounts : null, reasons }
-    return { coverage: 'complete', amounts, reasons }
+    const refundTotals = new Map<string, number>()
+    const totals = new Map<string, Omit<CollectionTotal, 'currency'> & { currency: string; netCents: number }>()
+    for (const { currency, basis, paymentCount, grossCents, refundCount, refundedCents } of results) {
+      if (!currency) continue
+      const key = JSON.stringify([currency, basis])
+      const total = totals.get(key) ?? { currency, basis, paymentCount: 0, grossCents: 0, refundCount: 0, refundedCents: 0, netCents: 0 }
+      total.paymentCount += paymentCount
+      total.grossCents += grossCents
+      total.refundCount += refundCount
+      total.refundedCents += refundedCents
+      total.netCents = total.grossCents - total.refundedCents
+      const refunded = (refundTotals.get(currency) ?? 0) + refundedCents
+      if (!Number.isSafeInteger(total.grossCents) || !Number.isSafeInteger(refunded)) throw new Error('Invalid billing amount')
+      refundTotals.set(currency, refunded)
+      totals.set(key, total)
+    }
+    const amounts = [...totals.values()].map(({ currency, basis, ...total }) => ({ currency, ...(joined ? {} : { basis }), ...total }))
+    const split = joined ? collectionsBySource(results) : {}
+    if (reasons.length) return amounts.length ? { coverage: 'partial', amounts, ...split, reasons } : { coverage: 'partial', amounts: null, ...unsplit, reasons }
+    return { coverage: 'complete', amounts, ...split, reasons }
   } catch {
-    return { coverage: 'read_failure', amounts: null, reasons: [{ code: 'read_failure', detail: 'Could not verify recorded cash activity.' }] }
+    return { coverage: 'read_failure', amounts: null, ...unsplit, reasons: [{ code: 'read_failure', detail: 'Could not verify recorded cash activity.' }] }
   }
 }
 
@@ -141,7 +160,7 @@ const scope = 'read.reports'
 export const billingSummary = (env: Bindings) => defineTool({
   name: 'nectar.billing.summary',
   title: 'Billing summary',
-  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts and paid_conversion give bySource for join links.',
+  description: 'Read one billing aggregate for [from,to) UTC and an inclusive asOf cutoff. confirmed_collections returns gross, refunds and net by currency, including recoveries once in gross. Only complete coverage establishes a real zero. Partial results give reasons. no_source and read_failure have no figure. paid_starts, paid_conversion and confirmed_collections give bySource: accounts, or cash by currency, by the source recorded on the join link. It is not why they bought.',
   scope,
   readOnly: true,
   classes: ['standard'],
@@ -155,13 +174,14 @@ export const billingSummary = (env: Bindings) => defineTool({
       available: { type: 'boolean' },
       coverage: { enum: ['complete', 'no_source', 'partial', 'denied', 'read_failure'] },
       numerator: count, denominator: count,
-      bySource: { type: ['array', 'null'], items: {
+      bySource: { type: ['array', 'null'], items: { oneOf: [{
         type: 'object', properties: {
           source: { type: ['string', 'null'] }, medium: { type: ['string', 'null'] }, campaign: { type: ['string', 'null'] },
           via: { enum: ['join_link', 'other'] }, numerator: { type: 'integer' }, denominator: count,
         },
         required: ['source', 'medium', 'campaign', 'via', 'numerator', 'denominator'], additionalProperties: false,
-      } },
+      }, sourceRow] } },
+      ...sourceOutputs,
       reasons: { type: 'array', items: {
         type: 'object', properties: { code: { type: 'string' }, detail: { type: 'string' } }, required: ['code', 'detail'], additionalProperties: false,
       } },

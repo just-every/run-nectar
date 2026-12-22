@@ -88,7 +88,7 @@
     {
       "name": "STRIPE_BILLING_SECRET",
       "label": "Stripe billing secret",
-      "help": "Optional. Enables owner-reviewed collection of retained open Stripe invoices. Kept in installation secrets and excluded from archives.",
+      "help": "Optional. The secret key from your own Stripe account. Payment links and buyer checkout need a test-mode key (sk_test_) and refuse a live one. The key also enables owner-reviewed card collection, refunds and collection of retained open Stripe invoices. Kept in installation secrets and excluded from archives.",
       "kind": "secret",
       "required": false,
       "ownerVisible": true,

@@ -206,9 +206,10 @@ invitation** under **More → Access** use the same action. Recover
 enterprise-managed identities through their provider.
 
 Amounts are decimal text (`"499.00"`, `"0.0004"`); money is answered in integer
-cents (`total_cents`). Errors answer `{ "error": "code", "detail": … }` with
+cents (`total_cents`). Errors answer `{ "error": "code", "detail": …, "next": "…" }` with
 400 (invalid input), 401, 403, 404 or 409 (a stale, already-decided or
-changed-since-approval record).
+changed-since-approval record). `next` appears where Nectar can name the door or
+person that takes the step; `error` stays the stable value to act on.
 
 ## Proposals: the agent prepares, a person approves
 
@@ -225,7 +226,54 @@ proposal (`proposal_stale`).
 
 `GET /api/nectar/customers/{id}/collection-diagnosis` requires full read and returns current invoice diagnoses, typed source citations and the current billing recipient. A recorded missing-PO rejection returns `missing_po` with an `ap_rejection` citation and the `apRecipient` for that invoice. An expired-card cause requires a definitive invoice-linked native payment refusal and the same card in a binding-valid provider observation, both at most fifteen minutes old, with the observation no older than the refusal. The card must actually be expired and agree with the frozen attempted method. Missing, uncertain, conflicting or stale evidence yields `unknown`. AGENT-003 still tracks automatic contact and verification of resolution.
 
-Example, with a `prepare` credential:
+### Prepare an offer and its payment link
+
+`proposal.create` with `kind: "amendment"` and `payload.payment_link: true`
+prepares something new to sell. It writes no product, price or link.
+
+| Field | Use |
+| --- | --- |
+| `name` | Required. The link's name in Nectar. |
+| `kind` | `subscription` (default) or `one_time`. |
+| `max_uses` | Optional limit on completed and in-progress signups. |
+| `new_product` | Subscription only. `code`, `name`, `kind` (`flat` or `seat`), `unit_amount`, `taxable`; optional `description`, `nickname` (`Monthly` by default), `quantity`, `features[]` and `billing_timing` (`arrears` by default, or `advance`). Monthly, in US dollars. |
+| `prices` | Subscription only, in place of `new_product`: `[{"price":"PRICE_ID","quantity":1}]` from `catalog`. |
+| `months`, `auto_renew`, `notice_days`, `uplift_percent` | Required for a subscription. The term length and what happens when it ends. |
+| `trial_days`, `promotion_code` | Optional for a subscription. |
+| `amount`, `description`, `taxable` | Required for `one_time`. |
+
+Nectar computes the subtotal, tax and total from the reviewed tax policy and
+refuses totals sent by the caller. Leaving out a tax or renewal choice is
+refused: ask the company, and do not assume one.
+
+```sh
+curl -X POST "$ORIGIN/api/nectar/proposal.create" \
+  -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
+  -d '{"kind":"amendment","title":"Pro plan at USD 49","payload":{"payment_link":true,"name":"Pro signup","new_product":{"code":"pro","name":"Pro","kind":"flat","unit_amount":"49.00","taxable":false,"features":["reports"]},"months":1,"auto_renew":true,"notice_days":7,"uplift_percent":"0"}}'
+```
+
+`payment_link` must be exactly `true` and only `amendment` takes it; anything
+else is refused as `invalid_payment_link`. Send an
+[`Idempotency-Key`](#openapi-idempotency-keys-versions-and-list-cursors-dev-002)
+so that a repeated request returns the first proposal. Without one, a repeat
+prepares a second proposal, and each would need its own approval.
+
+The owner approves with `proposal.decide` after a fresh second factor. A
+proposal is decided once: if the reply is lost, read `proposals/ID`. A repeat
+answers `already_decided` and creates nothing.
+Approval creates the product, its first price, the granted features and the
+link together, or nothing. A subscription offer needs `confirm_single` from a
+sole approver. When another owner or finance member exists, the link stays
+closed until that person approves it with `payment_link.approve` and the owner
+activates it. Links need a Stripe test-mode key and authorize no debit.
+
+Afterwards `proposals/ID` adds `paymentLink`: `url`, `status`, `uses` and up to
+20 recent `signups` with `customer`, `externalId`, `subscription`, `invoice`
+and `payment`. `status` is `active`, `pending_second_approval`, `rejected`,
+`inactive`, `full` or `terms_changed`. Only `active` opens for a buyer. A null
+`payment` means that signup has no confirmed payment.
+
+Example contract terms, with a `prepare` credential:
 
 ```sh
 curl -X POST "$ORIGIN/api/nectar/proposal.create" \

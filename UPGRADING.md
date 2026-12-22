@@ -6,6 +6,28 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.31 to 0.1.32
+
+An agent can now take a new installation to its first paid invoice in Stripe test mode, and can see what each ad or other source has earned.
+
+**First customer.** `nectar.setup.status` lists the remaining steps in order, who takes each one and where. An agent with a `prepare` credential can propose a new product with its first monthly price, existing prices or a one-time amount, together with the payment link a buyer opens. Nothing is created until the owner approves that exact offer with a fresh second factor. The proposal then returns the link, its state and its signups. Refused API requests can carry a `next` sentence. A one-time link payment can be refunded through the existing refund approval.
+
+**Money by source.** For `confirmed_collections`, `nectar.billing.summary` now splits gross, refunded and net cash by the source on each account's join link. The split adds up to the unchanged totals in each currency. It shows which link an account joined through, not why it bought.
+
+**This is not yet a first real payment.** Payment links refuse a live Stripe key. The owner still enters the Stripe key and the billing identity, and declares and reviews tax. Refunds on taxed invoices are still refused.
+
+When a customer is erased, or a store is restored from an export, that money moves from its source to `source_removed`. A source can then read lower than before. The totals do not move.
+
+The limits on revenue reads and closed books in the 0.1.31 notes still stand, unchanged. Keep imports paused and keep the Finance hold.
+
+For example, an agent proposes a 50.00 workshop and the owner approves it. A buyer who arrives through `utm_source=ads.example` pays, and 20.00 is refunded. The `ads.example` row then shows 5000 gross, 2000 refunded and 3000 net, in cents.
+Follow [the steps to a first paying customer](docs/agents-and-access.md#from-a-new-installation-to-the-first-paying-customer)
+and [how to prepare an offer](API.md#prepare-an-offer-and-its-payment-link).
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0182. This update needs no migration or new permission. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy.
+
+Before an undo, reject every open offer proposal and settle every open refund of a one-time link payment. Then restore only signed v0.1.31 with its original bindings on the same stores. Version 0.1.31 cannot approve offers or prepare these refunds, and it cannot open the page of any offer proposal, even a decided one. Products, prices and links already approved stay as ordinary records and keep working. Deactivate any link that should close. Money by source is only a read, so it leaves nothing to undo. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## Moving from 0.1.30 to 0.1.31
 
 Agents reading monthly revenue now get a refusal when the order of issues around the first close was swapped without leaving a gap, or when a counted invoice or credit was changed. Version 0.1.30 could return wrong figures in both cases. Each new close records how many invoices and credits it counted, with digests of their IDs, amounts, dates and links. Reports, journals, both CSVs and signed monthly reads check them, including reads collected on an earlier approval.

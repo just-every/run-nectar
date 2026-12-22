@@ -12,7 +12,7 @@ import { metricRequests } from './meter-definitions'
 import { storedQuantityPrice } from './price-model'
 import { storedBillingTerms } from './billing-calendar'
 
-const CODE = /^[a-z0-9][a-z0-9_.-]{0,59}$/
+export const CODE = /^[a-z0-9][a-z0-9_.-]{0,59}$/
 
 export async function catalog(env: Bindings, actor: Actor,url?:URL) {
   requireRead(actor, 'catalog')
@@ -32,6 +32,11 @@ export async function requirePrice(env: Bindings, id: string) {
   return price
 }
 
+export const productStatement = (env: Bindings, product: { id: string; code: string; name: string; description: string }) =>
+  stmt(env, "INSERT INTO nc_products (id, code, name, description, origin, revision, created_at) VALUES (?, ?, ?, ?, 'native', ?, ?)", product.id, product.code, product.name, product.description, newId(), now())
+export const featureStatement = (env: Bindings, actor: Actor, product: string, feature: string, note = '') =>
+  stmt(env, 'INSERT INTO nc_features (product_id, feature, note, created_by, created_at) VALUES (?, ?, ?, ?, ?)', product, feature, note, actorLabel(actor), now())
+
 export async function createProduct(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'records')
   const code = input.text('code', { max: 60 }).toLowerCase()
@@ -40,7 +45,7 @@ export async function createProduct(env: Bindings, actor: Actor, input: Input) {
   const description = input.text('description', { max: 500, optional: true })
   insist(!await one(env, 'SELECT 1 FROM nc_products WHERE code = ?', code), 'code_in_use', 409)
   const id = newId()
-  await commit(env, [stmt(env, "INSERT INTO nc_products (id, code, name, description, origin, revision, created_at) VALUES (?, ?, ?, ?, 'native', ?, ?)", id, code, name, description, newId(), now())],
+  await commit(env, [productStatement(env, { id, code, name, description })],
     { actor: actorLabel(actor), action: 'product.create', subject: id, detail: { code, name } })
   return { id, code }
 }
@@ -78,7 +83,7 @@ export async function grantFeature(env: Bindings, actor: Actor, input: Input) {
   insist(CODE.test(feature), 'invalid_feature')
   const note = input.text('note', { max: 200, optional: true })
   insist(!await one(env, 'SELECT 1 FROM nc_features WHERE product_id = ? AND feature = ?', product.id, feature), 'feature_exists', 409)
-  await commit(env, [stmt(env, 'INSERT INTO nc_features (product_id, feature, note, created_by, created_at) VALUES (?, ?, ?, ?, ?)', product.id, feature, note, actorLabel(actor), now())],
+  await commit(env, [featureStatement(env, actor, product.id, feature, note)],
     { actor: actorLabel(actor), action: 'feature.grant', subject: product.id, detail: { feature } })
   return { id: product.id, feature }
 }

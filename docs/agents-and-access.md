@@ -882,10 +882,54 @@ The key is shown once; Nectar keeps only its fingerprint. Send it as
 A credential never approves, finalizes, issues a credit, changes a record
 directly or manages access.
 
+## From a new installation to the first paying customer
+
+An agent does the preparing and reading. The owner keeps the decisions that
+commit the company.
+
+1. **Find the next step.** Call `nectar.setup.status` at `/mcp`. Its `next`
+   list names each remaining step in order, who takes it, where, and how. A
+   refused API request carries a `next` sentence for the same purpose.
+2. **The owner sets the ground.** At **Business and tax** the owner enters the
+   billing identity, declares the tax policy and reviews it. Under **Access**
+   the owner issues the agent a `prepare` credential.
+3. **The owner connects Stripe.** The owner saves a secret key from the
+   company's own Stripe account as the installation secret
+   `STRIPE_BILLING_SECRET`, through the private setup answers or
+   `rer deploy --set-secret STRIPE_BILLING_SECRET --env-file FILE`. Payment
+   links need a test-mode key (`sk_test_`) and refuse a live key, so a link
+   takes no real money in this release. Never give the key to an agent.
+4. **The agent prepares the offer** with `proposal.create`
+   ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
+   It can hold a new product and its first monthly price, or a one-time
+   amount. Nothing is created yet.
+5. **The owner approves** on the proposal page after confirming a second
+   factor at **Sign-in security**. Where another owner or finance member
+   exists, a subscription link also waits for that person under **Payment
+   links**, and the owner then activates it. Do not prepare the offer again
+   while `next` shows `second_approval` or `activate_link`.
+6. **The agent reads the link** from `proposals/ID` (`paymentLink.url`) and
+   the company sends it to the buyer. The same read lists each signup with its
+   customer, subscription, invoice and payment.
+7. **Money.** A one-time link takes the payment on Stripe's page and issues
+   the invoice and receipt. A subscription link saves a card and takes nothing:
+   prepare, approve and finalize the bill run, then collect the invoice from
+   its page. With `billing_timing: "advance"` the first period can be billed
+   on the day the customer joins.
+8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
+   again by itself unless the owner has set a retry policy. The owner reviews
+   the retained outcome on the invoice.
+9. **A refund** starts as an agent's proposal with `invoice_refund: true`. A
+   person prepares and approves it within the company's credit limit.
+10. **Read it back** with `nectar.customer.billing` for the customer,
+    `entitlements/CUSTOMER` for the access they hold, `nectar.refund.status`
+    for a refund and `nectar.billing.summary` for the company's totals.
+
 ## Proposals
 
 With `prepare`, an agent proposes:
 
+- **A new offer** and the payment link a buyer opens.
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
 - **A price change** for selected subscriptions from an exact date.

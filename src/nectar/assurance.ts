@@ -207,7 +207,7 @@ export async function assuranceProposal(env: Bindings, actor: Actor, input: Inpu
     insist(invoice?.customer_id===row.customer_id,'assurance_fix_customer_mismatch',409)
   }
   if(row.kind===MOVE_KIND) {
-    insist(kind==='amendment' && payload.setup!==true && payload.invoice_credit!==true,'assurance_fix_kind_unsupported',409)
+    insist(kind==='amendment' && payload.setup!==true && payload.payment_link!==true && payload.invoice_credit!==true,'assurance_fix_kind_unsupported',409)
     const proof=await current(env,actor,row)
     insist(proof.mismatch && proof.subscription===payload.subscription,'assurance_fix_source_mismatch',409)
     insist(proof.basis===row.basis_hash,'assurance_source_changed',409)
@@ -224,7 +224,7 @@ export async function assuranceProposal(env: Bindings, actor: Actor, input: Inpu
     insist(cents(String(payload.amount))<=limit,'assurance_fix_exceeds_difference',409)
     return {case:row.id,owner:row.owner_id,proposer:actor.id,kind:actor.kind}
   }
-  insist(kind==='amendment' && payload.setup!==true && payload.invoice_credit!==true,'assurance_fix_kind_unsupported',409)
+  insist(kind==='amendment' && payload.setup!==true && payload.payment_link!==true && payload.invoice_credit!==true,'assurance_fix_kind_unsupported',409)
   const target=await one(env,'SELECT customer_id FROM nc_subscriptions WHERE id=?',payload.subscription)
   insist(target?.customer_id===row.customer_id,'assurance_fix_customer_mismatch',409)
   return {case:row.id,owner:row.owner_id,proposer:actor.id,kind:actor.kind}

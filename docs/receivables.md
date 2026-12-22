@@ -132,14 +132,16 @@ funding lines and credit-consumption lines are refused by this door.
 `/api/nectar/invoice.refund.preview` requires permission to read invoices and
 payments. Send `invoice`, `amount` and `destination` (`original` or `balance`).
 The invoice must have one verified native Stripe test-mode card capture funding
-its whole total. The estimate returns the issued original tax, the independently
-allocated reversing tax and pretax amount, the cash or customer-balance effect,
-the owner's second-approver requirement and a source-bound `basis`.
+its whole total: a collection from the saved card, or a one-time payment link.
+The estimate returns the issued original tax, the independently allocated
+reversing tax and pretax amount, the cash or customer-balance effect, the
+owner's second-approver requirement and a source-bound `basis`.
 
-The response always says `executionAvailable: false` and
-`providerOutcome: "not-attempted"`. It creates no refund, tax-provider transaction,
-credit, approval, balance entry or customer message. Processor refund execution,
-provider tax reversal and cancellation-refund integration remain unfinished.
+`executionAvailable` is true only when the invoice carries no tax; a taxed refund
+cannot run yet. `providerOutcome` is always `"not-attempted"`. The estimate
+creates no refund, tax-provider transaction, credit, approval, balance entry or
+customer message. A person runs a refund separately. Provider tax reversal and
+cancellation-refund integration remain unfinished.
 
 
 ### Review an agent's invoice refund correction

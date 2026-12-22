@@ -108,13 +108,12 @@ export function linkTermsGuards(env: Bindings, terms: LinkTerms) {
     ...(terms.promotion?[paymentLinkPromotionGuard(env,terms.promotion)]:[])]
 }
 
-export async function createPaymentLink(env: Bindings, actor: Actor, input: Input) {
-  requireOwner(actor);const factor=await setupOwner(env,actor)
-  input.only(['name','kind','price','quantity','amount','description','taxable','trial_days','promotion_code','max_uses','confirm','confirm_single','months','auto_renew','notice_days','uplift_percent','returnTo'])
-  insist(input.flag('confirm'),'payment_link_confirmation_required')
-  const business=await requireBusiness(env);insist(taxReady(business),'tax_review_required',409)
-  const kind=input.text('kind',{max:20,optional:true})||'subscription';insist(kind==='subscription'||kind==='one_time','invalid_payment_link_kind')
-  const selections=input.list('price',{keepEmpty:true}),quantities=input.list('quantity',{keepEmpty:true}),prices=await paymentLinkPrices(env)
+/** What a person authorizes, or an agent prepares for them. Amounts and tax come
+ * from the catalog and the reviewed policy, never from the caller's totals. */
+export async function newLinkTerms(env: Bindings, business: Business, input: Input, prices: Row[]): Promise<LinkTerms> {
+  insist(taxReady(business),'tax_review_required',409)
+  const kind=input.text('kind',{max:20,optional:true})||'subscription';insist(kind==='subscription'||kind==='one_time','invalid_payment_link_kind',400,{kinds:['subscription','one_time']})
+  const selections=input.list('price',{keepEmpty:true}),quantities=input.list('quantity',{keepEmpty:true})
   const lines=selections.map((id,index)=>({id,quantity:quantities[index]})).filter(line=>line.id),ids=lines.map(line=>line.id)
   insist(kind==='one_time'?ids.length===0:ids.length>0 && ids.length<=20 && new Set(ids).size===ids.length,'items_required')
   const items: LinkItem[]=ids.map((id,index)=>{
@@ -134,21 +133,39 @@ export async function createPaymentLink(env: Bindings, actor: Actor, input: Inpu
   const promotionCode=promotion?.code??null
   const trialDays=input.integer('trial_days',{min:0,max:365,optional:true})??0
   insist(kind==='subscription'||trialDays===0&&!promotionCode&&subtotalCents>=50,'payment_link_one_time_terms_invalid')
-  const terms: LinkTerms={v:1,kind,merchant:business.legal_name,timezone:business.timezone,currency:'USD',items,oneTime,
+  return {v:1,kind,merchant:business.legal_name,timezone:business.timezone,currency:'USD',items,oneTime,
     trialDays,renewal:kind==='subscription'?paymentLinkRenewalSettings(input):null,promotionCode,promotion,
     tax:{mode:business.tax_mode,rate:business.tax_rate,jurisdiction:business.tax_jurisdiction,reviewedAt:business.tax_reviewed_at!},subtotalCents,taxCents,totalCents:subtotalCents+taxCents,debitAuthority:false}
+}
+
+/** An owner with a fresh factor authorizes exact terms. Subscription terms still
+ * wait for a second approver whenever the company has one. `catalog` installs
+ * prices the terms name before their guards read them. */
+export async function paymentLinkAuthorization(env: Bindings, actor: Actor, link: { name: string; terms: LinkTerms; maxUses: number|null; confirmSingle: boolean }, catalog: D1PreparedStatement[]=[]) {
+  const factor=await setupOwner(env,actor),{terms}=link
   const selected=await paymentLinkStripe(env,null),account=await selected.stripe('/account')
   insist(account.object==='account'&&account.id===selected.account,'stripe_account_evidence_invalid',409)
   const id=newId(),at=clockInstant(env),revision=newId(),basis=await fingerprint(terms)
-  const independent=kind==='subscription'&&!!await one(env,otherLinkApprover,actor.id)
-  if(kind==='subscription'&&!independent)insist(input.flag('confirm_single'),'single_confirmation_required',409)
+  const independent=terms.kind==='subscription'&&!!await one(env,otherLinkApprover,actor.id)
+  if(terms.kind==='subscription'&&!independent)insist(link.confirmSingle,'single_confirmation_required',409)
   const approved=!independent
-  await commit(env,[...setupOwnerFence(env,actor),...linkTermsGuards(env,terms),
-    ...(kind==='subscription'?[guard(env,'payment_link_approvers_changed',`${independent?'EXISTS':'NOT EXISTS'}(${otherLinkApprover})`,actor.id)]:[]),
-    stmt(env,`INSERT INTO nc_payment_links(id,name,status,terms_json,basis_hash,account_ref,max_uses,created_by,created_at,revision,approval_status,approved_by,approved_at,approval_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,input.text('name',{max:160}),approved?'active':'inactive',canonical(terms),basis,selected.account,input.integer('max_uses',{min:1,max:1000000,optional:true}),actor.id,at,revision,approved?'approved':'pending',approved?actor.id:null,approved?at:null,approved?(kind==='subscription'?'single-approver':'owner-policy'):null),
-    ...(approved?[stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?)',newId(),id,actor.id,factor.reference,at)]:[])],
-    {actor:actorLabel(actor),action:'payment_link.create',subject:id,detail:{basis,account:selected.account,testMode:true,debitAuthority:false,approval:approved?'approved':'pending'}})
-  return {id,path:`/pay-links/${id}`,revision}
+  const statements=[...setupOwnerFence(env,actor),...catalog,...linkTermsGuards(env,terms),
+    ...(terms.kind==='subscription'?[guard(env,'payment_link_approvers_changed',`${independent?'EXISTS':'NOT EXISTS'}(${otherLinkApprover})`,actor.id)]:[]),
+    stmt(env,`INSERT INTO nc_payment_links(id,name,status,terms_json,basis_hash,account_ref,max_uses,created_by,created_at,revision,approval_status,approved_by,approved_at,approval_mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,link.name,approved?'active':'inactive',canonical(terms),basis,selected.account,link.maxUses,actor.id,at,revision,approved?'approved':'pending',approved?actor.id:null,approved?at:null,approved?(terms.kind==='subscription'?'single-approver':'owner-policy'):null),
+    ...(approved?[stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?)',newId(),id,actor.id,factor.reference,at)]:[])]
+  return {id,path:`/pay-links/${id}`,revision,approved,statements,
+    audit:{actor:actorLabel(actor),action:'payment_link.create',subject:id,detail:{basis,account:selected.account,testMode:true,debitAuthority:false,approval:approved?'approved':'pending'}}}
+}
+
+export async function createPaymentLink(env: Bindings, actor: Actor, input: Input) {
+  requireOwner(actor);await setupOwner(env,actor)
+  input.only(['name','kind','price','quantity','amount','description','taxable','trial_days','promotion_code','max_uses','confirm','confirm_single','months','auto_renew','notice_days','uplift_percent','returnTo'])
+  insist(input.flag('confirm'),'payment_link_confirmation_required')
+  const terms=await newLinkTerms(env,await requireBusiness(env),input,await paymentLinkPrices(env))
+  const {id,path,revision,statements,audit}=await paymentLinkAuthorization(env,actor,{name:input.text('name',{max:160}),terms,
+    maxUses:input.integer('max_uses',{min:1,max:1000000,optional:true}),confirmSingle:input.flag('confirm_single')})
+  await commit(env,statements,audit)
+  return {id,path,revision}
 }
 export async function deactivatePaymentLink(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor)
