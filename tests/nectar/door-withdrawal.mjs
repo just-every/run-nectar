@@ -50,13 +50,11 @@ export async function withdrawals(h, agent, call, page) {
 
   const expiring = await grant(agent, 5)
   const brief = await call(1, expiring)
-  assert.equal(Date.parse((await view(brief)).expires_at), expiring.exp * 1000)
+  // The wait is the company's own PT1H, not what is left of the key that asked.
+  assert.ok(Date.parse((await view(brief)).expires_at) > Date.now() + 3500_000)
   await delay(Math.max(0, expiring.exp * 1000 - Date.now() + 50))
-  const expired = await agent.decideApproval(brief)
-  assert.deepEqual([expired.status, expired.body.code], [409, 'approval_expired'])
-  const late = await call(1, { ...other, ...resume(brief) })
-  assert.equal(errorCode(late), 'approval_expired')
-  withheld(late)
+  assert.equal((await agent.decideApproval(brief)).body.approval.state, 'executed')
+  assert.ok((await call(1, { ...other, ...resume(brief) })).result.structuredContent)
 
   const consent = randomUUID()
   const limited = { token: await accessToken(agent, { scope: 'read.reminder_due', consent }) }

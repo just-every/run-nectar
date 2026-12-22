@@ -3,11 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { accessToken, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { APPROVAL } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { billingAdmin } from './billing-link-admin.mjs'
-import { holdPolicy } from './billing-link-lifetime.mjs'
+import { holdPolicy, longWait } from './billing-link-lifetime.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { issued } from './cadences.mjs'
 import { totp } from './mfa.mjs'
-export { harnessOptions } from './reminder-delivery.mjs'
+import { harnessOptions as reminderOptions } from './reminder-delivery.mjs'
+export const harnessOptions = () => ({ ...reminderOptions(), movableClock: true })
 
 // The individual staff trial decision must never extend to reminder holds.
 export async function sponsorApprovalFlow(h, owner) {
@@ -64,4 +65,5 @@ export async function sponsorApprovalFlow(h, owner) {
   assert.equal(released.result._meta['com.runeditrun/receipt'].decision_id, ownerOnly.decision.id)
   assert.deepEqual(agent.points.filter(point => !point.ok), [])
   console.log('Sponsor-only approval returned staff 401 and owner 403. The role:owner control executed.')
+  await longWait(h, agent)
 }

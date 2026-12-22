@@ -32,7 +32,15 @@ Follow [how to keep the books](docs/agents-and-access.md), [how to move in](docs
 
 ## Moving from 0.1.36 to 0.1.37
 
-A held approval no longer ends after about five minutes. There is no migration.
+When an agent asks a person for a yes, the person now has 30 days to answer, or as long as the company's own policy says. Before this release the request ended with the agent's key, after about five minutes. [How long a request waits](docs/agents-and-access.md#how-long-a-request-waits-for-a-person) says what ends it early.
+
+**Check the wait in your policy.** A policy saved before this release keeps the wait written in it, and Nectar's policy form wrote one day. To get 30 days, set the wait to `P30D` where the company's policy is managed, in Business or in Nectar, and save it.
+
+**Requests already waiting at the update** keep their short deadline. Answered in time, they run. One that has expired stays expired: the agent asks again and then has the full wait.
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0183. This update needs no migration, setting, binding or new permission. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy. If you delete old `agent_door_events` rows, keep the first `policy.adopted` event of the current sequence. The paired Business reads the sign-in details again to issue longer keys.
+
+For an undo, restore only signed v0.1.36 with its original bindings on the same stores, and keep migration 0183. There is nothing to undo in the database. Then do not answer requests made on 0.1.37: a yes given after the asking key ended closes the request as `approval_authority_lost`. Nothing runs, and it stays closed after the next upgrade, so the agent must ask again. Requests nobody answered can be answered again after the upgrade. Version 0.1.36 accepts keys of at most 15 minutes, so the Business must issue short ones again. It collects an approved read only with the consent that asked. Never rewind, backfill, reissue, replay or rewrite a packet.
 
 ## Moving from 0.1.35 to 0.1.36
 

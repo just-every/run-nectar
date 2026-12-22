@@ -125,7 +125,8 @@ async function sponsorDecision(h, lab, held) {
   assert.deepEqual([done[0].sponsor.id, done[0].scopes, done[0].approval], [finance.operatorId, [scope], { id: held.id, by: [finance.operatorId] }])
   assert.deepEqual(await counts(h), { ...before, used: before.used + 1 })
   const changed = await accessToken(agent, { ...finance.claims, consent: randomUUID() })
-  assert.equal(errorCode(await held.resume({ token: changed })), 'approval_authority_lost')
+  // A later key carries a consent of its own and collects the same approved read.
+  assert.deepEqual((await held.resume({ token: changed })).result.structuredContent, expected)
   assert.equal(errorCode(await agent.tool(tool, { ...args, to: '2026-11-03' },
     { token: finance.token, requestState: held.answer.result.requestState })), 'invalid_arguments')
 }
