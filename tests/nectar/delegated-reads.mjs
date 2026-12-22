@@ -134,10 +134,12 @@ export async function delegatedReadsFlow(h, owner) {
     await h.restart(undefined, 'dist/server')
   }
   if (process.env.NECTAR_DELEGATION_BASE) await checkBase()
-  const check = async (who, permitted) => {
+  // Full read also lends the two books reads. Sending to the books needs a person who may approve.
+  const bookReads = ['nectar.books.check', 'nectar.books.entries'], bookSend = 'nectar.books.send'
+  const check = async (who, permitted, books = permitted === tools ? bookReads : []) => {
     const listed = await agent.mcp('tools/list', {}, { token: who.token })
     assert.equal(listed.status, 200)
-    assert.deepEqual(listed.result.tools.map(tool => tool.name), permitted.toSorted())
+    assert.deepEqual(listed.result.tools.map(tool => tool.name), [...permitted, ...books].toSorted())
     for (const tool of tools) {
       const answer = await call(who, tool)
       if (permitted.includes(tool)) {
@@ -154,7 +156,7 @@ export async function delegatedReadsFlow(h, owner) {
   if (process.env.NECTAR_DELEGATION_BASE) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
-  await check(finance, tools)
+  await check(finance, tools, [...bookReads, bookSend])
   await check(collections, [due, plan, delivery, refunds, emailed])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])

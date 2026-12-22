@@ -178,6 +178,43 @@
         "RPT-001",
         "NEC-11"
       ]
+    },
+    {
+      "name": "nectar.books.send",
+      "scope": "books:send",
+      "readOnly": false,
+      "classes": [
+        "standard",
+        "commitment"
+      ],
+      "clauses": [
+        "BOOK-001",
+        "AGENT-003"
+      ]
+    },
+    {
+      "name": "nectar.books.check",
+      "scope": "books:check",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "BOOK-001",
+        "AGENT-003"
+      ]
+    },
+    {
+      "name": "nectar.books.entries",
+      "scope": "books:entries",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "BOOK-001",
+        "AGENT-003"
+      ]
     }
   ],
   "notTools": [
@@ -440,6 +477,85 @@
           }
         }
       ]
+    },
+    {
+      "id": "books-send",
+      "tool": "nectar.books.send",
+      "args": {
+        "idempotency_key": {
+          "$fixture": "books",
+          "pointer": "/key"
+        }
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        },
+        {
+          "class": "commitment",
+          "facts": {
+            "measure": 10000,
+            "currency": "USD",
+            "counterparty": "internal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "books-check",
+      "tool": "nectar.books.check",
+      "args": {
+        "from": "2026-11-01",
+        "to": "2026-11-30"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "books",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "books-entries",
+      "tool": "nectar.books.entries",
+      "args": {
+        "from": "2026-11-01",
+        "to": "2026-11-30"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "books",
+            "measure": 1
+          }
+        }
+      ]
     }
-  ]
+  ],
+  "verification": {
+    "owner": {
+      "bindings": {
+        "PANTRY_ORIGIN": {
+          "module": "tests/agent-door/pantry-origin.mjs"
+        },
+        "PANTRY_INTEGRATION_TOKEN": "sessionSecret"
+      }
+    },
+    "network": {
+      "module": "tests/agent-door/pantry-edge.mjs",
+      "origins": [
+        "https://pantry.example.test"
+      ]
+    },
+    "fixtures": {
+      "module": "tests/agent-door/phase-fixtures.mjs"
+    }
+  }
 }

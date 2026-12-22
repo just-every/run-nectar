@@ -75,7 +75,9 @@ Pair the installation owner through Business. Obtain the owner's permission
 for each kind of work before granting it. Use signed MCP `tools/list` and
 `tools/call` at `/mcp`. Each tool needs its own grant, current consent and
 an answered company policy. The eleven book reads use `sensitive`. Billing
-summary keeps its existing `standard` policy and separate grant.
+summary keeps its existing `standard` policy and separate grant. One tool
+writes: [`nectar.books.send`](#keep-the-books-in-pantry-right) records new
+sales in Pantry and changes nothing in Nectar’s own billing.
 
 ### Link an existing staff member
 
@@ -162,6 +164,45 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Keep the books in Pantry right
+
+An agent keeps Nectar and [Pantry](https://run-pantry.com) equal with one send
+and one check. The owner first connects Pantry. In Pantry, create an
+integration credential with `contacts:write`, `invoices:write`,
+`payments:write` and `post`. Put Pantry’s address in `PANTRY_ORIGIN` and the
+credential in `PANTRY_INTEGRATION_TOKEN` in this installation’s private
+settings.
+
+| Tool | Grant | The person behind the agent | Arguments | What it does |
+| --- | --- | --- | --- | --- |
+| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `recordLateOn`, `after` | Records in Pantry every invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet. |
+| `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
+| `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
+
+1. Call `nectar.books.send` with only an `idempotency_key`. If Pantry has
+   several accounts of one kind, the refusal lists them. Ask the owner which
+   to use and call again with its ID.
+2. Follow `next` for each entry in `attention`. While `more` is true, call
+   again with `after`. Use a new key for each call.
+3. Call `nectar.books.check` for the month. The month is right only when
+   `agrees` is true. Otherwise settle each entry in `differences`.
+
+Repeating a send is safe. Pantry knows each entry by its ID and records it
+once, so send again after a lost answer. A send uses `standard` for the number
+of new entries and `commitment` for their total in the currency of the books.
+Pause, Stop, a policy change and withdrawn access are checked again before
+every 20 entries.
+
+The books keep one currency. An entry in another currency is named and never
+converted. Some amounts have no ordinary record in Pantry, such as goodwill
+credit, a prepaid purchase or a sale of a separate billing entity. They are
+listed in `other` with the reason, and the check always names them.
+A payment that settles an invoice from before the books started needs that
+invoice in Pantry’s opening balances first.
+
+Nectar itself records returned overpayments, write-offs and goodwill credit
+only for US dollar customers today.
 
 ### When a monthly revenue read fails
 

@@ -19,7 +19,7 @@ import { CREDIT_KIND } from './assurance-credits'
 import { PAID_KIND } from './assurance-paid-access'
 import { assuranceExecution } from './assurance'
 
-const GRANT_REMAINING_SQL = `g.amount_cents - COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0)`
+export const GRANT_REMAINING_SQL = `g.amount_cents - COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0)`
 
 export async function balanceSources(env: Bindings, customerId: string) {
   const payments = (await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,(SELECT r.id FROM nc_remittances r WHERE r.payment_id=p.id) AS remittance_id,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)).filter(row => row.unallocated > 0)

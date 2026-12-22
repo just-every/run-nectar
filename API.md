@@ -2030,6 +2030,18 @@ Pantry, create an integration credential with `contacts:read`, `invoices:write`,
   posting errors first. Add `?invoice=ID` for any eligible invoice. The report
   subtracts the last confirmed Pantry open balance from the current Nectar
   balance. Adjustments such as credits and write-offs can produce differences.
+  `notSentHere` is 1 when an invoice has a credit, refund, write-off or return,
+  which this per-invoice link never posts.
+
+**Send what is new** at `/app/pantry` sends sales in the currency the books
+keep, with credit notes, refunds, returned payments and write-offs. The month
+check on the same page names each difference. Agents use `nectar.books.send`,
+`nectar.books.check` and `nectar.books.entries`. See
+[Keep the books in Pantry right](docs/agents-and-access.md#keep-the-books-in-pantry-right).
+This needs a Pantry credential with `contacts:write`, `invoices:write`,
+`payments:write` and `post`. After the first send, `pantry.sync` is refused
+with `pantry_use_send`, so that no payment is recorded twice. Payments it
+already posted keep their references, and Pantry recognises them.
 
 Retry a failed posting from the same invoice. Nectar preserves the body and
 Pantry idempotency key across retries. Before rotating a credential, resolve

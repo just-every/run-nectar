@@ -22,6 +22,8 @@ interface Invoice {
   totalCents: number
   balanceCents: number
   pendingAllocations: number
+  /** 1 when a credit, refund, write-off or return exists that this per-invoice link never posts. */
+  notSentHere: number
 }
 type PostingKind = 'invoice' | 'payment'
 interface Posting {
@@ -38,7 +40,15 @@ const invoiceQuery = `
     i.total_cents AS totalCents,${BALANCE_SQL} AS balanceCents,
     (SELECT COUNT(*) FROM nc_allocations a
       WHERE a.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM nc_pantry_postings s WHERE s.id='nectar-payment-'||a.id AND s.remote_id IS NOT NULL)
-    ) AS pendingAllocations
+    ) AS pendingAllocations,
+    (EXISTS(SELECT 1 FROM nc_credit_notes n WHERE n.invoice_id=i.id)
+      OR EXISTS(SELECT 1 FROM nc_invoice_refunds r WHERE r.invoice_id=i.id AND r.status='completed')
+      OR i.id IN (SELECT r.invoice_id FROM nc_cash_refund_evidence r WHERE r.invoice_id IS NOT NULL UNION ALL
+        SELECT a.invoice_id FROM nc_cash_refund_evidence r JOIN nc_allocations a ON a.payment_id=r.payment_id)
+      OR EXISTS(SELECT 1 FROM nc_write_offs w WHERE w.invoice_id=i.id AND w.status='executed')
+      OR EXISTS(SELECT 1 FROM nc_processor_reversals r WHERE r.invoice_id=i.id)
+      OR EXISTS(SELECT 1 FROM nc_usage_credit_applications u WHERE u.invoice_id=i.id)
+      OR EXISTS(SELECT 1 FROM nc_balance_entries b WHERE b.invoice_id=i.id AND b.grant_id IS NOT NULL)) AS notSentHere
   FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
   LEFT JOIN nc_pantry_contacts pc ON pc.customer_id=i.customer_id
   WHERE i.status='issued' AND i.currency='USD' AND i.billing_entity_id IS NULL
@@ -143,6 +153,8 @@ async function refreshBalance(env: Bindings, client: Client, invoice: Invoice, r
 export async function syncPantry(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
   const invoice = await invoiceSource(env, input.text('invoice'))
+  // A whole receipt sent as one payment would be posted again here, once for each allocation.
+  insist(!await one(env, "SELECT 1 FROM nc_audit WHERE action='pantry.send' LIMIT 1"), 'pantry_use_send', 409)
   const client = pantryClient(env)
   const mapping = await pantryMapping(env)
   insist(mapping?.origin === client.origin, 'pantry_mapping_required', 409)

@@ -5,6 +5,7 @@ import { formatInstant } from '../dates'
 import { pantryAccounts } from '../ledger/pantry-mapping'
 import { pantrySyncView } from '../ledger/pantry-sync'
 import { cents, field, form, h, hidden, page, select, table } from './html'
+import { booksSection } from './pantry-books'
 import { shellOf } from './shell'
 
 const path = '/app/pantry'
@@ -23,6 +24,7 @@ const ERROR_LABELS: Record<string, string> = {
   pantry_tax_mapping_required: 'Choose a Pantry tax code before syncing a taxed invoice.',
   pantry_tax_basis_unsupported: 'This invoice’s frozen tax basis cannot be represented with one Pantry tax code.',
   pantry_draft_review_required: 'The Pantry draft matches. Review and issue it in Pantry, then sync again to post payments.',
+  pantry_use_send: 'Sales now go to Pantry with Send what is new on the Pantry page. Use that, so no payment is recorded twice.',
   pantry_unreachable: 'Pantry did not respond. Retry from this page.',
   pantry_invalid_response: 'Pantry returned an unreadable response.',
   pantry_retry_credential_changed: 'Restore the original Pantry credential before retrying this posting.',
@@ -69,14 +71,16 @@ export async function pantrySyncPage(env: Bindings, actor: Actor, url: URL) {
       : 'Ask the owner to configure this installation’s Pantry origin and integration credential.'}</p></section>` : ''}
     ${editor && (view.connected || (actor.role === 'owner' && view.canRefreshMapping)) ? h`<section class="card"><h2>Account mapping</h2>
       ${await mappingForm(env, back, view.mapping)}</section>` : ''}
+    ${view.connected && !selected ? await booksSection(env, actor, url) : ''}
     <section class="card"><h2>Outstanding balances</h2>
-      <p>Compare the installation business’s issued USD invoices. Pantry balances reflect the last sync. Differences are Nectar minus Pantry.</p>
+      <p>The earlier link for one USD invoice at a time. Pantry balances reflect the last sync. Differences are Nectar minus Pantry. It never sends credit notes, refunds, returned payments or write-offs. The month check covers those.</p>
       ${!selected ? h`<p>Showing up to 100 recent invoices, with posting errors first. Open an invoice to sync it or review its postings.</p>` : ''}
       ${table(['Invoice', 'Customer', 'Nectar open$', 'Pantry open$', 'Difference$', 'Status'], view.invoices.map(invoice => {
         const errors = invoice.postings.flatMap(posting => posting.error ? [posting.error] : [])
         if (invoice.balance?.error) errors.push(invoice.balance.error)
         const status = errors.length ? errors.map(code => h`<span class="sub">${errorLabel(code)}</span>`)
           : invoice.postings.some(posting => !posting.remoteId) ? 'Pending retry'
+          : invoice.balance && invoice.notSentHere ? 'Not compared: this link never sent its credits, refunds or write-offs'
           : invoice.balance ? invoice.differenceCents === 0 ? 'Matched' : 'Balance differs'
           : invoice.totalCents <= 0 ? 'Nonpositive total' : 'Awaiting sync'
         const pending = invoice.pendingAllocations
