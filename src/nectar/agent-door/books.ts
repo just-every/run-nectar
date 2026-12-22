@@ -112,7 +112,7 @@ export function booksTools(env: Bindings) {
       outputSchema: closed({
         message: text, from: date, to: date, currency: text, booksStart: date, agrees: { type: 'boolean' }, entries: integer,
         figures: closed({ customersOwe: figure, taxOnSales: figure, sales: figure, money: figure }),
-        differences: list(closed({ problem: text, id: maybe, kind: maybe, date: maybe, number: maybe, customer: maybe, amount: { type: ['integer', 'null'] }, message: text })),
+        differences: list(closed({ problem: text, id: maybe, kind: maybe, date: maybe, number: maybe, customer: maybe, amount: { type: ['integer', 'null'] }, currency: text, message: text })),
         elsewhere: list({ type: 'object' }), elsewhereCount: integer,
       }),
     }, async ({ from, to }) => {

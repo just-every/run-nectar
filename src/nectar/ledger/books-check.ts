@@ -12,7 +12,8 @@ import { salesEntries } from './sales-entries'
 
 const FIGURES = ['customersOwe', 'taxOnSales', 'sales', 'money'] as const
 export interface Figure { tool: number; pantry: number; elsewhere: number; difference: number }
-export interface Difference { problem: string; id: string | null; kind: string | null; date: string | null; number: string | null; customer: string | null; amount: number | null; message: string }
+/** `currency` is the record's own, which for a record in another currency is not the books'. */
+export interface Difference { problem: string; id: string | null; kind: string | null; date: string | null; number: string | null; customer: string | null; amount: number | null; currency: string; message: string }
 
 const whole = (value: unknown) => {
   insist(Number.isSafeInteger(value), 'pantry_invalid_response', 502)
@@ -38,6 +39,7 @@ export async function checkBooks(env: Bindings, from: string, to: string) {
   const answer = await client.check(from, to, { customersOwe: owe, customersOweBefore: before }, entries)
   insist(typeof answer.agrees === 'boolean' && Array.isArray(answer.differences) && Array.isArray(answer.elsewhere), 'pantry_invalid_response', 502)
   const figures = pantryRecord(answer.figures)
+  const own = new Map(entries.map(entry => [entry.id, entry.currency]))
   return {
     from, to, currency, booksStart, agrees: answer.agrees, entries: entries.length,
     figures: Object.fromEntries(FIGURES.map(name => {
@@ -47,7 +49,7 @@ export async function checkBooks(env: Bindings, from: string, to: string) {
     differences: answer.differences.map((value): Difference => {
       const row = pantryRecord(value)
       return { problem: text(row.problem) ?? 'unknown', id: text(row.id), kind: text(row.kind), date: text(row.date), number: text(row.number),
-        customer: named(row.customer), amount: amount(row.amount), message: text(row.message) ?? '' }
+        customer: named(row.customer), amount: amount(row.amount), currency: own.get(text(row.id) ?? '') ?? currency, message: text(row.message) ?? '' }
     }),
     // Records made in Pantry itself or by another tool, as Pantry describes them.
     elsewhere: answer.elsewhere.map(pantryRecord), elsewhereCount: amount(answer.elsewhereCount) ?? answer.elsewhere.length,

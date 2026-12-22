@@ -41,7 +41,7 @@ function checkResult(answer: CheckAnswer) {
     }))}
     ${answer.differences.length ? h`<h3>Differences</h3>${table(['Date', 'Record', 'Customer', 'Amount$', 'Problem'], answer.differences.map(row => [
       row.date ?? '—', h`${row.kind ? KINDS[row.kind] ?? row.kind : '—'}${row.number ? h`<span class="sub">${row.number}</span>` : ''}`, row.customer ?? '—',
-      cents(row.amount, currency), h`${PROBLEMS[row.problem] ?? row.problem.replaceAll('_', ' ')}<span class="sub">${row.message}</span>`]))}` : ''}`
+      cents(row.amount, row.currency), h`${PROBLEMS[row.problem] ?? row.problem.replaceAll('_', ' ')}<span class="sub">${row.message}</span>`]))}` : ''}`
 }
 
 function sendResult(answer: SendAnswer) {

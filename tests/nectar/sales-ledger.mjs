@@ -12,6 +12,7 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+import { britishMonth } from './sales-ledger-month.mjs'
 
 const origin = 'https://pantry.example.test', prefix = '/api/pantry/integration/v1/sales-ledger'
 const month = { from: '2026-11-01', to: '2026-11-30' }
@@ -146,12 +147,13 @@ export async function salesLedgerFlow(h, owner) {
   await allocate(over, second, '480')
   await on('2026-11-15')
   await api('payment.return', { payment: deposit, amount: '240', returned_on: '2026-11-15', reason: 'Synthetic part refund', reference: 'BIRCH-REFUND' })
-  // Nectar itself keeps these three to US dollars for now. dollarSalesFlow covers them.
-  for (const [action, body] of [['balance.return', { customer: birch, payment: over, amount: '120', reason: 'Synthetic', reference: 'BACK' }],
-    ['writeoff.issue', { invoice: unpaid, amount: '240', reason: 'Synthetic' }], ['balance.goodwill', { customer: birch, amount: '10', reason: 'Synthetic' }]]) {
-    assert.equal((await api(action, body, 409)).error, 'currency_path_not_supported')
-  }
+  // The overpaid part goes back, and a debt is written off with its VAT inside, all in pounds.
+  await api('balance.return', { customer: birch, payment: over, amount: '120', reason: 'Synthetic overpayment', reference: 'BIRCH-BACK' })
+  const { writeOff, taxCents } = await api('writeoff.issue', { invoice: unpaid, amount: '240', reason: 'Synthetic closed customer' })
+  assert.equal(taxCents, 4000)
   await on('2026-11-17')
+  const late = await payment(wren, '2026-11-17', '60', 'WREN-1')
+  await api('writeoff.recover', { write_off: writeOff, payment: late, amount: '60' })
   const early = await payment(birch, '2026-11-17', '100', 'BIRCH-3')
   await on('2026-11-18')
   await allocate(early, first, '100')
@@ -162,7 +164,14 @@ export async function salesLedgerFlow(h, owner) {
   // The plain entries add up to Nectar's own figure, which Pantry's check compares below.
   const listed = content(await call('entries', month)).entries
   const of = kind => listed.filter(entry => entry.kind === kind)
-  assert.deepEqual(['invoice', 'credit', 'payment', 'application', 'refund', 'bad_debt', 'recovery', 'other'].map(kind => of(kind).length), [16, 2, 3, 1, 1, 0, 0, 0])
+  assert.deepEqual(['invoice', 'credit', 'payment', 'application', 'refund', 'bad_debt', 'recovery', 'other'].map(kind => of(kind).length), [16, 2, 4, 2, 2, 1, 1, 0])
+  const pounds = (entry, ...facts) => { assert.equal(entry.currency, 'GBP'); return [entry.date, ...facts.map(name => entry[name])] }
+  const [debt] = of('bad_debt'), [regained] = of('recovery'), sentBack = of('refund').find(entry => entry.id.startsWith('return:'))
+  assert.deepEqual(pounds(debt, 'id', 'invoice', 'amount'), ['2026-11-15', `write-off:${writeOff}`, `invoice:${unpaid}`, 24000], 'the whole debt, VAT included')
+  assert.deepEqual(pounds(regained, 'invoice', 'amount'), ['2026-11-17', `invoice:${unpaid}`, 6000])
+  assert.deepEqual(pounds(sentBack, 'of', 'amount', 'invoice'), ['2026-11-15', `payment:${over}`, 12000, undefined])
+  assert.deepEqual(of('payment').find(entry => entry.id === `payment:${late}`).applied, [], 'money recovered is a receipt once')
+  assert.deepEqual(of('application').find(entry => entry.of === `payment:${late}`).applied, [{ invoice: regained.id, amount: 6000 }])
   const mixed = listed.find(entry => entry.id === `invoice:${second}`)
   assert.deepEqual(mixed.lines.map(line => [line.net, line.tax && line.tax.amount]), [[40000, 8000], [12000, null]])
   const part = of('credit').find(entry => entry.invoice === mixed.id)
@@ -171,12 +180,12 @@ export async function salesLedgerFlow(h, owner) {
   assert.deepEqual(of('payment').find(entry => entry.id === `payment:${over}`).applied, [{ invoice: mixed.id, amount: 48000 }], 'the overpaid part stays on account')
   assert.deepEqual(of('payment').find(entry => entry.id === `payment:${early}`).applied, [], 'a later allocation is an application')
   assert.equal(of('application').find(entry => entry.of === `payment:${early}`).date, '2026-11-18')
-  const [back] = of('refund'), afterBack = of('credit').find(entry => entry.invoice === `invoice:${first}`)
+  const back = of('refund').find(entry => entry.id.startsWith('refund:')), afterBack = of('credit').find(entry => entry.invoice === `invoice:${first}`)
   assert.deepEqual([back.of, back.amount, back.invoice], [`payment:${deposit}`, 24000, `invoice:${first}`])
   assert.ok(listed.indexOf(back) < listed.indexOf(afterBack), 'on a part-paid bill the refund opens it again before the credit closes that part')
-  // What Nectar itself shows as owed on each invoice, less the overpayment it holds.
+  // What Nectar itself shows as owed on each invoice. It holds no money on account now.
   const balances = await Promise.all(of('invoice').filter(entry => entry.currency === 'GBP').map(async entry => (await api(entry.id.replace('invoice:', 'invoices/'))).balanceCents))
-  assert.equal(sum(balances, value => value) - 12000, sum(listed.filter(entry => entry.currency === 'GBP'), effect))
+  assert.equal(sum(balances, value => value), sum(listed.filter(entry => entry.currency === 'GBP'), effect))
 
   // Before anything is sent, the check names all of it.
   const unsent = content(await call('check', month))
@@ -208,9 +217,9 @@ export async function salesLedgerFlow(h, owner) {
   assert.ok(edge.posts.every(post => post.startedBy === 'agent'))
 
   const checked = content(await call('check', month))
-  assert.deepEqual(checked.differences.map(row => [row.id, row.problem]), [[`invoice:${foreign}`, 'other_currency']])
+  assert.deepEqual(checked.differences.map(row => [row.id, row.problem, row.amount, row.currency]), [[`invoice:${foreign}`, 'other_currency', 12000, 'USD']], 'a dollar amount is never shown as pounds')
   for (const [name, figure] of Object.entries(checked.figures)) assert.equal(figure.difference, 0, name)
-  assert.equal(checked.figures.customersOwe.tool, sum(balances, value => value) - 12000)
+  assert.equal(checked.figures.customersOwe.tool, sum(balances, value => value))
 
   // Several banks need a choice, and an owner may hold a send for approval.
   await on('2026-12-02')
@@ -238,7 +247,17 @@ export async function salesLedgerFlow(h, owner) {
   assert.match(html, /1 recorded in Pantry/)
   assert.equal(edge.posts.at(-1).startedBy, 'person')
   assert.match(await h.page('/app/pantry?month=2026-12', owner), /Nectar and Pantry agree/)
-  assert.match(await h.page('/app/pantry?month=2026-11', owner), /Another currency/)
+  assert.match(await h.page('/app/pantry?month=2026-11', owner), />\$120\.00<[\s\S]*Another currency/)
+
+  // Goodwill in pounds has no kind in the ledger. It is named with its amount and never sent.
+  await api('balance.goodwill', { customer: birch, amount: '10', reason: 'Synthetic apology' })
+  const given = content(await call('send'))
+  assert.deepEqual([given.recorded, given.other.map(row => [row.customer, row.amount, row.currency, row.date])], [0, [['Birch', -1000, 'GBP', '2026-12-02']]])
+  const short = content(await call('check', { from: '2026-12-01', to: '2026-12-02' }))
+  assert.deepEqual([short.agrees, short.differences.map(row => [row.id, row.problem, row.currency]), short.figures.customersOwe.difference],
+    [false, [[given.other[0].id, 'not_sent', 'GBP']], -1000])
+
+  await britishMonth(h, owner, { api, customer, invoice, payment, allocate, on }, edge, { call, content, effect })
 
   await h.setBindings({ PANTRY_ORIGIN: '' })
   const missing = await call('send')
