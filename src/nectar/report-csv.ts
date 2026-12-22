@@ -10,7 +10,11 @@ const cell = (value: unknown) => {
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 export function reportsCsv(reports: Report[]) {
-  const translated = reports.some(report => report.entries.some(entry => entry.reporting))
+  const native = (report: Report) => report.reportingCurrency && report.reportingCurrency !== 'USD' ? report.reportingCurrency : null
+  const translated = reports.some(report => native(report) || report.entries.some(entry => entry.reporting))
+  // Money added in the company's own currency was never valued in USD, so its rate columns stay empty.
+  const evidence = (r: Report, e: Report['entries'][number]) => native(r) ? [native(r),native(r),plainMoney(e.amountCents),'','','','',plainMoney(e.amountCents),'']
+    : ['USD',e.nativeCurrency ?? 'USD',plainMoney(e.nativeAmountCents ?? e.amountCents),e.reporting?.rate ?? '1.00',e.reporting?.source ?? 'USD reporting currency',e.reporting?.rateDate,e.reporting?.rateId,plainMoney(e.reporting?.transactionAmountCents ?? e.amountCents),plainMoney(e.reporting?.transactionReportingAmountCents ?? e.amountCents)]
   const processor = reports.some(report => report.entries.some(entry => entry.processor))
   const processorFields = ['source_kind','processor_account','processor_transaction','processor_source','processor_type','processor_basis','processor_status','processor_currency','processor_gross','processor_fee','processor_net','processor_occurred_at','processor_available_at','processor_payout','processor_invoice','processor_receipt']
   const evidenceFields = ['reporting_currency','native_currency','native_amount','usd_per_unit','rate_source','rate_date','rate_record_id','native_transaction_amount','usd_transaction_amount']
@@ -18,9 +22,9 @@ export function reportsCsv(reports: Report[]) {
   if (translated) rows[0].push(...evidenceFields)
   if (processor) rows[0].push(...processorFields)
   for (const r of reports) {
-    rows.push([r.metric,r.period,r.definition,'TOTAL','',plainMoney(r.totalCents),'','','','','','','','','','','', ...(translated ? ['USD','','','','','','','',''] : []), ...(processor ? processorFields.map(() => '') : [])])
+    rows.push([r.metric,r.period,r.definition,'TOTAL','',plainMoney(r.totalCents),'','','','','','','','','','','', ...(translated ? [native(r) ?? 'USD','','','','','','','',''] : []), ...(processor ? processorFields.map(() => '') : [])])
     for (const e of r.entries) rows.push([r.metric,r.period,r.definition,e.number,e.customerName,plainMoney(e.amountCents),e.href,e.sourceProvider??'nectar',e.sourceReference??e.invoiceId,
-      e.prepaid?.grantId,e.prepaid?.kind,e.prepaid?.source,e.prepaid?.meterId,e.prepaid?.remainingQuantity,e.prepaid?.availableQuantity,e.prepaid?plainMoney(e.prepaid.liabilityCents):'',e.prepaid?.asOf, ...(translated ? ['USD',e.nativeCurrency ?? 'USD',plainMoney(e.nativeAmountCents ?? e.amountCents),e.reporting?.rate ?? '1.00',e.reporting?.source ?? 'USD reporting currency',e.reporting?.rateDate,e.reporting?.rateId,plainMoney(e.reporting?.transactionAmountCents ?? e.amountCents),plainMoney(e.reporting?.transactionReportingAmountCents ?? e.amountCents)] : []), ...(processor ? [e.sourceKind,e.processor?.accountRef,e.processor?.transactionRef,e.processor?.sourceRef,e.processor?.type,e.processor?.basis,e.processor?.status,e.processor?.currency,e.processor?plainMoney(e.processor.grossCents):'',e.processor?plainMoney(e.processor.feeCents):'',e.processor?plainMoney(e.processor.netCents):'',e.processor?new Date(e.processor.occurredAt).toISOString():'',e.processor?new Date(e.processor.availableAt).toISOString():'',e.processor?.payoutRef,e.processor?.invoiceId,e.processor?.paymentId] : [])])
+      e.prepaid?.grantId,e.prepaid?.kind,e.prepaid?.source,e.prepaid?.meterId,e.prepaid?.remainingQuantity,e.prepaid?.availableQuantity,e.prepaid?plainMoney(e.prepaid.liabilityCents):'',e.prepaid?.asOf, ...(translated ? evidence(r, e) : []), ...(processor ? [e.sourceKind,e.processor?.accountRef,e.processor?.transactionRef,e.processor?.sourceRef,e.processor?.type,e.processor?.basis,e.processor?.status,e.processor?.currency,e.processor?plainMoney(e.processor.grossCents):'',e.processor?plainMoney(e.processor.feeCents):'',e.processor?plainMoney(e.processor.netCents):'',e.processor?new Date(e.processor.occurredAt).toISOString():'',e.processor?new Date(e.processor.availableAt).toISOString():'',e.processor?.payoutRef,e.processor?.invoiceId,e.processor?.paymentId] : [])])
   }
   return rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
 }
@@ -34,9 +38,9 @@ export async function reportCsv(env: Bindings, actor: Actor, metric: string, url
     const r = await taxSourceReport(env, actor, url)
     const fields = Object.keys(r.totals) as (keyof typeof r.totals)[]
     const rows: unknown[][] = [['period','definition','source_kind','source','invoice','customer','date','frozen_jurisdiction','base_state','tax_state','currency','source_id','invoice_id','source_amount',...fields,'source_path']]
-    rows.push([r.period,r.definition,'total','TOTAL','','','','','','','USD','','','',...fields.map(key => plainMoney(r.totals[key])), ''])
-    for (const g of r.groups) rows.push([r.period,r.definition,'jurisdiction','','','','',g.jurisdiction ?? 'Missing declared jurisdiction','','','USD','','','',...fields.map(key => plainMoney(g[key])),''])
-    for (const e of r.entries) rows.push([r.period,r.definition,e.kind,e.number,e.invoiceNumber,e.customerName,e.date,e.jurisdiction ?? 'Missing declared jurisdiction',e.baseState,e.taxState,'USD',e.id,e.invoiceId,plainMoney(e.amountCents),...fields.map(key => plainMoney(e[key])),e.href])
+    rows.push([r.period,r.definition,'total','TOTAL','','','','','','',r.currency,'','','',...fields.map(key => plainMoney(r.totals[key])), ''])
+    for (const g of r.groups) rows.push([r.period,r.definition,'jurisdiction','','','','',g.jurisdiction ?? 'Missing declared jurisdiction','','',r.currency,'','','',...fields.map(key => plainMoney(g[key])),''])
+    for (const e of r.entries) rows.push([r.period,r.definition,e.kind,e.number,e.invoiceNumber,e.customerName,e.date,e.jurisdiction ?? 'Missing declared jurisdiction',e.baseState,e.taxState,r.currency,e.id,e.invoiceId,plainMoney(e.amountCents),...fields.map(key => plainMoney(e[key])),e.href])
     for (const e of r.unsupported) rows.push([r.period,r.definition,'excluded',e.number,'','','', '',e.reason,'not_covered',e.currency,e.id,'','',...fields.map(() => ''),''])
     return csvResponse(rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n', 'nectar-tax-sources')
   }

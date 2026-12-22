@@ -197,6 +197,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "enabled": "flag",
     "require_human": "flag",
     "rule_body": "list",
+    "rule_currency": "list",
     "rule_minimum": "list",
     "rule_segment": "list",
     "rule_subject": "list",

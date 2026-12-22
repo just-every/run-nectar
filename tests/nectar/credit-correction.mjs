@@ -62,7 +62,7 @@ export async function creditCorrectionFlow(h, owner, onState=async()=>{}) {
         : `${label}: a separately reviewed credit of $${amount} against the cited issued seat line.`
       return { invoice_credit: true, invoice: fixture.id, amount, reason: label, explanation,
         subject: `${label} for ${invoice.number}`,
-        body: `${explanation}\nA $${amount} credit reduces the amount owed from $${(invoice.balanceCents / 100).toFixed(2)} to $${((invoice.balanceCents - credit) / 100).toFixed(2)}. The original invoice and its $${(invoice.tax_cents / 100).toFixed(2)} tax remain unchanged. No tax reversal was calculated.`,
+        body: `${explanation}\nA $${amount} credit reduces the amount owed from $${(invoice.balanceCents / 100).toFixed(2)} to $${((invoice.balanceCents - credit) / 100).toFixed(2)}. The original invoice and its $${(invoice.tax_cents / 100).toFixed(2)} tax remain unchanged.`,
         citations: [{ line_id: fixture.line.id, source: `/app/invoices/${fixture.id}/lines/${fixture.line.id}`, quote: fixture.line.description },
           { line_id: fixture.line.id, source: `/app/invoices/${fixture.id}/lines/${fixture.line.id}#evidence`, quote: '"quantity":10' }] }
     }
@@ -93,7 +93,11 @@ export async function creditCorrectionFlow(h, owner, onState=async()=>{}) {
         assert.deepEqual([effect.deltaMrrCents,effect.deltaArrCents], [0,0])
         assert.ok(saved.payload.normalizedMrrNotice.citations.some(c=>c.fingerprint===effect.before.fingerprint))
       }
-      const amount = saved.impact.credit.amountCents
+      const { amountCents, subtotalCents: amount, taxCents } = saved.impact.credit
+      const earlier = (await read(fixture.id)).credits
+      const taxOn = cents => Math.round(cents * fixture.issued.tax_cents / fixture.issued.total_cents), total = key => earlier.reduce((sum, row) => sum + row[key], 0)
+      assert.equal(total('tax_cents') + taxCents, taxOn(total('amount_cents') + amountCents), 'credits together give back tax in the ratio of the invoice')
+      assert.equal(amount + taxCents, amountCents)
       assert.deepEqual(revenue.before.schedules.slice(0, source.schedules.length).sort((a, b) => a.lineId.localeCompare(b.lineId)), [...source.schedules].sort((a, b) => a.lineId.localeCompare(b.lineId)), 'REV-001 credit preview uses the immutable issued line schedules')
       assert.deepEqual(revenue.before.schedules.slice(source.schedules.length).map(row => [row.lineId, row.amountCents, row.entries.map(entry => [entry.period, entry.amountCents])]),
         source.credits.map(row => [`credit:${row.id}`, row.amountCents, [[row.period, row.amountCents]]]), 'REV-001 credit preview includes every actual earlier signed credit in its issue month')
@@ -128,7 +132,7 @@ export async function creditCorrectionFlow(h, owner, onState=async()=>{}) {
       assert.equal(booked.basis.invoiceId, fixture.id)
       const report = await api(`revenue?period=${revenue.issueMonth}&customer=${fixture.customer}`)
       assert.deepEqual(report.contributions.filter(row => row.creditId === credit.id).map(row => [row.kind, row.period, row.amountCents]).sort(),
-        [['credit-billing', revenue.issueMonth, -credit.amount_cents], ['credit-recognition', revenue.issueMonth, -credit.amount_cents]], 'REV-001 the issued credit is booked once as signed billings and recognition')
+        [['credit-billing', revenue.issueMonth, -credit.subtotal_cents], ['credit-recognition', revenue.issueMonth, -credit.subtotal_cents]], 'REV-001 the issued credit is booked once as signed billings and recognition')
     }
 
     const input = await payload(seats), beforeProposals = await api('proposals'), beforeMail = billingMails().length
@@ -334,7 +338,7 @@ async function annualAdvanceCorrection(h, owner, { finance, accountant, agent, c
   const payload = { invoice_credit: true, invoice: id, amount: '1500.00', reason: 'Synthetic annual platform overbilling',
     explanation: 'The original annual platform line billed $12,000 for January through December. The reviewed annual requirement was $10,500; the $1,500 excess is an invoice-level credit.',
     subject: `Reviewed annual correction for ${issued.number}`,
-    body: 'We reviewed a $1,500 invoice-level credit against the annual platform fee. The original $1,200 tax and the issued invoice remain unchanged; this credit computes no tax reversal. The amount owed falls from $13,200 to $11,700.',
+    body: 'We reviewed a $1,500 invoice-level credit against the annual platform fee. The original $1,200 tax and the issued invoice remain unchanged. The amount owed falls from $13,200 to $11,700.',
     citations: [{ line_id: line.id, source: `/app/invoices/${id}/lines/${line.id}`, quote: line.description },
       { line_id: line.id, source: `/app/invoices/${id}/lines/${line.id}#evidence`, quote: '"timing":"advance"' }] }
   const propose = () => h.api('proposal.create', agent, { kind: 'amendment', title: payload.reason, payload })
@@ -358,7 +362,7 @@ async function annualAdvanceCorrection(h, owner, { finance, accountant, agent, c
 
   const prepared = await propose(), saved = await readProposal(prepared.id)
   const preview = await checkRevenue(saved, fixture)
-  assert.deepEqual(preview.periods, months.map(period => ({ period, beforeCents: 100000, afterCents: period === '2026-07' ? -50000 : 100000, deltaCents: period === '2026-07' ? -150000 : 0 })), 'CAT-001 every annual service-month delta is reviewed, including eleven unchanged months')
+  assert.deepEqual(preview.periods, months.map(period => ({ period, beforeCents: 100000, afterCents: period === '2026-07' ? -36364 : 100000, deltaCents: period === '2026-07' ? -136364 : 0 })), 'CAT-001 every annual service-month delta is reviewed, including eleven unchanged months')
   assert.equal(saved.impact.credit.needsSecondApprover, true)
   for (const who of [agent, accountant]) await decide(prepared.id, who, 403)
   await decide(prepared.id, owner, 409)
@@ -383,11 +387,11 @@ async function annualAdvanceCorrection(h, owner, { finance, accountant, agent, c
   const query = `from=2026-01&to=2026-12&customer=${customer}`
   const actual = await api(`revenue?${query}`)
   assert.deepEqual(actual.months.map(month => [month.period, month.recognizedCents]), preview.after.periods.map(month => [month.period, month.amountCents]), 'CAT-001 actual recognition equals the exact approved annual correction preview in every month')
-  assert.deepEqual(actual.months.map((month, index) => [month.netBillingsCents, month.closingCents]), months.map((period, index) => [index === 0 ? 1200000 : period === '2026-07' ? -150000 : 0, (11 - index) * 100000]), 'CAT-001 original annual deferral and the separate correction reconcile across the whole service year')
-  assert.deepEqual([actual.netBillingsCents, actual.recognizedCents, actual.closingCents], [1050000, 1050000, 0])
+  assert.deepEqual(actual.months.map((month, index) => [month.netBillingsCents, month.closingCents]), months.map((period, index) => [index === 0 ? 1200000 : period === '2026-07' ? -136364 : 0, (11 - index) * 100000]), 'CAT-001 original annual deferral and the separate correction reconcile across the whole service year')
+  assert.deepEqual([actual.netBillingsCents, actual.recognizedCents, actual.closingCents], [1063636, 1063636, 0])
   const source = await api(`revenue/${id}?${query}`)
   assert.deepEqual(source.schedules, revenue.schedules)
-  assert.deepEqual(source.credits.map(row => [row.id, row.period, row.amountCents]), [[credit.id, '2026-07', -150000]])
+  assert.deepEqual(source.credits.map(row => [row.id, row.period, row.amountCents]), [[credit.id, '2026-07', -136364]])
   const drill = await api(`invoices/${id}/lines/${line.id}`)
   assert.equal(drill.line.id, line.id)
   assert.deepEqual(drill.line.evidence, line.evidence)
@@ -395,11 +399,11 @@ async function annualAdvanceCorrection(h, owner, { finance, accountant, agent, c
   assert.equal(csv.status, 200)
   const rows = csvRows(await csv.text()), cents = value => Math.round(Number(value.replace(/^'/, '')) * 100)
   assert.deepEqual(rows.filter(row => row.row_kind === 'recognition').map(row => [row.period, cents(row.signed_contribution)]), months.map(period => [period, 100000]))
-  assert.deepEqual(rows.filter(row => row.row_kind.startsWith('credit-')).map(row => [row.row_kind, row.period, row.credit_id, cents(row.signed_contribution)]).sort(), [['credit-billing', '2026-07', credit.id, -150000], ['credit-recognition', '2026-07', credit.id, -150000]])
+  assert.deepEqual(rows.filter(row => row.row_kind.startsWith('credit-')).map(row => [row.row_kind, row.period, row.credit_id, cents(row.signed_contribution)]).sort(), [['credit-billing', '2026-07', credit.id, -136364], ['credit-recognition', '2026-07', credit.id, -136364]])
   const journal = await api(`revenue-journal?${query}`)
   assert.deepEqual(journal.periods.map(month => [month.period, month.netBillingsCents, month.recognizedCents, month.closingCents]), actual.months.map(month => [month.period, month.netBillingsCents, month.recognizedCents, month.closingCents]))
   for (const period of journal.periods) assert.equal(period.debitCents, period.creditCents)
-  assert.deepEqual(journal.entries.filter(entry => entry.period === '2026-07').map(entry => [entry.account, entry.debitCents, entry.creditCents]).sort(), [['deferred-revenue', 100000, 0], ['pretax-billings-clearing', 0, 150000], ['recognized-revenue', 50000, 0]])
+  assert.deepEqual(journal.entries.filter(entry => entry.period === '2026-07').map(entry => [entry.account, entry.debitCents, entry.creditCents]).sort(), [['deferred-revenue', 100000, 0], ['pretax-billings-clearing', 0, 136364], ['recognized-revenue', 36364, 0]])
   const journalCsv = await h.raw(`/app/exports/revenue-journal.csv?${query}`, { cookie: owner })
   assert.equal(journalCsv.status, 200)
   assert.deepEqual(csvRows(await journalCsv.text()).map(row => [row.period, row.account, cents(row.debit), cents(row.credit)]), journal.entries.map(entry => [entry.period, entry.account, entry.debitCents, entry.creditCents]))

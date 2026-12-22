@@ -2,6 +2,7 @@
 // 23% VAT declared and reviewed before issue, one VAT invoice to an Irish customer and one EU reverse-charge invoice
 // to a German business with a VAT number, and a payment recorded against the VAT invoice.
 import assert from 'node:assert/strict'
+import { oneCurrencyMonth } from './one-currency-month.mjs'
 
 export async function irishSetup(h, owner, page, capture, submit) {
   const form = action => page.locator(`form[action="/app/do/${action}"]`)
@@ -108,14 +109,22 @@ export async function irishSetup(h, owner, page, capture, submit) {
   assert.match(await page.locator('main').innerText(), /Your VAT number: DE123456789[\s\S]*Reverse charge: VAT to be accounted for by the customer/)
 
   await go(vatPath)
-  await control('payment.record', 'amount').fill('221.40')
+  await control('credit.issue', 'amount').fill('20.00')
+  await control('credit.issue', 'reason').fill('Synthetic missed visit')
+  await submit(form('credit.issue'))
+  const [credit] = (await api(vatPath.slice('/app/'.length))).credits
+  assert.deepEqual([credit.amount_cents, credit.subtotal_cents, credit.tax_cents], [2000, 1626, 374])
+  await control('payment.record', 'amount').fill('201.40')
   await control('payment.record', 'received_on').fill(serviceDate)
   await control('payment.record', 'reference').fill('SYNTHETIC-IE-TRANSFER')
   await submit(form('payment.record'))
-  await control('payment.allocate', 'amount').fill('221.40')
+  await control('payment.allocate', 'amount').fill('201.40')
   await submit(form('payment.allocate'))
   const paid = await api(vatPath.slice('/app/'.length))
   assert.equal(paid.balanceCents, 0)
   assert.equal((await api(`customers/${hotel}`)).ledger.payments[0].currency, 'EUR')
   await capture('ie-vat-invoice-paid', vatPath)
+  await capture('ie-tax-report', '/app/reports/tax?period=2026-10')
+  await oneCurrencyMonth(h, owner, { currency: 'EUR', month: '2026-10', today: '2026-11-08T10:00:00Z', late: berlin,
+    ledger: { reports: { billings: 40140, tax: 3766, credits: 2000, collections: 20140 }, beforeTaxCents: 34374, owedCents: 18000 } })
 }

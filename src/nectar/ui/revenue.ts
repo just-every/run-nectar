@@ -4,14 +4,14 @@ import { can, type Actor } from '../actor'
 import { revenueReport, revenueSource } from '../revenue-reports'
 import { periodCloseSection } from './period-close'
 import { revenueRefunds } from './refund-credits'
-import { cents, details, h, hidden, page, select, table, tag } from './html'
+import { cents as centsIn, details, h, hidden, page, select, table, tag } from './html'
 
 const custody = (value: string) => value === 'issue-snapshot' ? 'Saved at issue' : value === 'derived-imported-originals' ? 'Read-only imported source' : 'Derived from saved originals; no records changed'
 const movements: Record<string, string> = { billing: 'Original line billed', recognition: 'Line revenue recognized', 'credit-billing': 'Credit note issued', 'credit-recognition': 'Contra-revenue recognized' }
 const kind = (value: string) => movements[value] ?? value
 
 export async function revenuePage(env: Bindings, actor: Actor, url: URL) {
-  const report = await revenueReport(env, actor, url)
+  const report = await revenueReport(env, actor, url), cents = (value: number | null | undefined) => centsIn(value, report.currency)
   return page('Revenue schedules', actor, h`<p class="crumbs"><a href="/app/billing">Billing</a> · <a href="/app/reports/billings">Billings report</a></p>
     <p><a href="/app/close-tieout">Prepare native close packet</a></p><h1>Revenue schedules</h1><p class="lede">${report.from === report.to ? report.from : `${report.from} through ${report.to}`}</p>
     ${can(actor, 'export') ? h`<p><a href="/app/exports/revenue.csv${url.search}">Download revenue CSV</a> · <a href="/app/exports/revenue-journal.csv${url.search}">Download monthly journal CSV</a></p><p class="hint">The journal is a pretax export that excludes tax and cash entries. Closing a month below freezes it and posts its summarized journal to the connected ledger.</p>` : ''}
@@ -33,7 +33,7 @@ export async function revenuePage(env: Bindings, actor: Actor, url: URL) {
 }
 
 export async function revenueSourcePage(env: Bindings, actor: Actor, invoice: string, url: URL) {
-  const source = await revenueSource(env, actor, invoice, url)
+  const source = await revenueSource(env, actor, invoice, url), cents = (value: number | null | undefined) => centsIn(value, source.currency)
   return page('Revenue source', actor, h`<p class="crumbs"><a href="/app/revenue${url.search}">Revenue schedules</a> · <a href="${source.source?.href??`/app/invoices/${source.invoice.id}`}">${source.source?`${source.source.provider} invoice`:'Invoice'} ${source.invoice.number || 'Retained document'}</a></p>
     <h1>Revenue source</h1><p class="lede">${source.invoice.customerName} · ${source.invoice.number || 'Retained document'}</p>
     <section class="card"><h2>Issued consideration</h2><p>Issued ${source.invoice.issueDate}. Revenue consideration ${cents(source.invoice.subtotalCents)}; original tax ${cents(source.invoice.taxCents)}; original invoice total ${cents(source.invoice.totalCents)}.</p>

@@ -81,7 +81,7 @@ export async function collectionPlan(env: Bindings, payload: Row) {
   insist(payload.subject === undefined || payload.subject === draft.subject, 'collection_wording_changed', 409)
   insist(payload.body === undefined || payload.body === draft.body, 'collection_wording_changed', 409)
   const source = { balances: basisKey(basis), customer: basis.customer, diagnoses, recentPayments: basis.recentPayments }
-  return { normalized, impact: { overdue: basis.overdue, balanceCents: basis.balanceCents, recentPayments: basis.recentPayments, diagnoses,
+  return { normalized, impact: { currency: basis.currency, overdue: basis.overdue, balanceCents: basis.balanceCents, recentPayments: basis.recentPayments, diagnoses,
     boundary: 'Human-approved downloadable reminder only. No message send, hosted recovery or debit authority.' },
     basis: { ...source, collectionKey: await fingerprint({ normalized, source }) } }
 }

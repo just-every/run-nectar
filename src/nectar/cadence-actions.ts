@@ -1,4 +1,3 @@
-import { requireUsdCurrency } from './currency'
 import type { Bindings } from '../auth.server'
 import { requireAny, actorLabel, canReviewDisputes, requireMember, type Actor } from './actor'
 import { clockInstant } from './clock'
@@ -7,19 +6,20 @@ import { requireDate } from './dates'
 import type { Input } from './input'
 import { collectibleInvoice } from './cadence-holds'
 import { cadenceBasis } from './cadence-basis'
-import { activeFinanceGuard, cadencePolicyRequests, cadenceSourceGuard, cadenceSourceSequence, currentCadencePolicy } from './cadence-policy'
+import { activeFinanceGuard, cadencePolicyRequests, cadenceSourceGuard, cadenceSourceSequence, currentCadencePolicy, ruleInCurrency } from './cadence-policy'
 
 export async function enrollCadence(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'receivables')
   const seq=await cadenceSourceSequence(env)
   const invoice=await collectibleInvoice(env,input.text('invoice',{max:100}))
-  await requireUsdCurrency(env,{invoiceId:invoice.id})
   insist(invoice.balance_cents>0,'nothing_owed',409)
   const segment=input.text('segment',{max:80}), terms=input.text('transfer_terms',{max:1000})
   await commit(env,[activeFinanceGuard(env,actor),cadenceSourceGuard(env,seq),
     stmt(env,'INSERT INTO nc_cadence_enrollments(invoice_id,segment,transfer_terms,recorded_by,recorded_at) VALUES (?,?,?,?,?)',invoice.id,segment,terms,actorLabel(actor),now())],
     {actor:actorLabel(actor),action:'cadence.enroll',subject:invoice.id,detail:{segment,transferTerms:terms,evidence:'operator-recorded transfer terms'}})
-  return {id:invoice.id,invoice:invoice.id,segment}
+  const rules=(await currentCadencePolicy(env)).rules.filter(rule=>rule.segment===segment)
+  return {id:invoice.id,invoice:invoice.id,segment,...(rules.length&&!rules.some(rule=>ruleInCurrency(rule,invoice.currency))
+    ?{next:`No cadence rule for this segment is in ${invoice.currency}, and a minimum in other money is never compared with it. No reminder goes out until the owner prepares a rule in ${invoice.currency}.`}:{})}
 }
 
 export async function recordPromise(env: Bindings, actor: Actor, input: Input) {

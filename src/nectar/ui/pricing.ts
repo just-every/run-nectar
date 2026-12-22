@@ -19,10 +19,10 @@ export function pricingTiers(pricing: Row) {
   return h`<details><summary>Pricing tiers</summary>${pricing.packageSize ? h`<p>Block size: ${pricing.packageSize} units, rounded up.</p>` : ''}${table(['From (exclusive)', 'Through (inclusive)', 'Unit price$', 'Flat fee$'], pricing.tiers.map((t: Row, i: number) => [i ? pricing.tiers[i - 1].upTo : '0', t.upTo ?? 'No limit', `$${t.unitAmount}`, `$${t.flatAmount}`]))}</details>`
 }
 
-export function linePricing(line: Row) {
-  const evidence = line.evidence
+export function linePricing(line: Row, currency = 'USD') {
+  const evidence = line.evidence, unit = currency === 'USD' ? '$' : `${currency} `
   if (!evidence.pricingModel) return ''
-  return h`<details><summary>Tier calculation</summary>${evidence.tiers.length ? h`<ul>${evidence.tiers.map((t: Row) => h`<li><strong>${t.upTo === null ? `Above ${t.fromExclusive} units` : `Above ${t.fromExclusive} through ${t.upTo} units`}</strong><p>${t.blocks ? `${t.blocks} blocks of ${t.packageSize}` : `${t.quantity} units`} × $${t.unitAmount}, plus $${t.flatAmount} fee = $${t.amountExact} exact.</p></li>`)}</ul>` : h`<p>Zero units: no band or fee activated.</p>`}<p>Exact amount before proration and line rounding: $${evidence.amountExact}. Billed ${evidence.days} of ${evidence.periodDays} days.</p></details>`
+  return h`<details><summary>Tier calculation</summary>${evidence.tiers.length ? h`<ul>${evidence.tiers.map((t: Row) => h`<li><strong>${t.upTo === null ? `Above ${t.fromExclusive} units` : `Above ${t.fromExclusive} through ${t.upTo} units`}</strong><p>${t.blocks ? `${t.blocks} blocks of ${t.packageSize}` : `${t.quantity} units`} × ${unit}${t.unitAmount}, plus ${unit}${t.flatAmount} fee = ${unit}${t.amountExact} exact.</p></li>`)}</ul>` : h`<p>Zero units: no band or fee activated.</p>`}<p>Exact amount before proration and line rounding: ${unit}${evidence.amountExact}. Billed ${evidence.days} of ${evidence.periodDays} days.</p></details>`
 }
 
 export function priceRate(price: Row) {

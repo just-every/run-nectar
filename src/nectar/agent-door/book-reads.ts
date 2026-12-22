@@ -5,6 +5,7 @@ import { recoveryScopes, requireBillingRead, type BillingScope } from './billing
 import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
+import { BILLING_CURRENCIES, workspaceCurrency } from '../currency'
 import { invoiceDeliveryStatus } from '../invoice-delivery'
 import { DELIVERY_STATES } from '../invoice-delivery-status'
 import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
@@ -22,6 +23,7 @@ const closed = (properties: Record<string, JsonSchema>) => ({
 const integer = { type: 'integer' }, text = { type: 'string' }, flag = { type: 'boolean' }
 const uuid = { ...text, format: 'uuid' }, date = { ...text, format: 'date' }
 const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+const currency = { enum: [...BILLING_CURRENCIES] }
 const list = (items: JsonSchema) => ({ type: 'array', items })
 const unavailable = { available: false }
 const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
@@ -48,7 +50,7 @@ function bookRead<Args extends Record<string, unknown> = Record<string, string>>
       } catch (error) {
         if (error instanceof ToolRefusal) throw error
         if (error instanceof NectarError && ['business_not_configured', 'subscription_not_in_period',
-          'previous_biller_period', 'billing_window_not_due', 'usd_report_requires_currency_report'].includes(error.code)) {
+          'previous_biller_period', 'billing_window_not_due', 'usd_report_requires_currency_report', 'mixed_currency_report_requires_currency_report'].includes(error.code)) {
           return { result: unavailable }
         }
         throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify this billing result.', { next: 'Check the source records in Nectar before quoting any figure.' })
@@ -86,17 +88,17 @@ export function bookReads(env: Bindings) {
     defineTool({
       ...reminderDue(env),
       name: 'nectar.reminder.due', title: 'Find overdue invoices for review', clauses: ['NEC-12', 'AR-001', 'AGENT-003'],
-      description: 'Page through active USD accounts by overdue invoice, oldest first. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
+      description: 'Page through active accounts by overdue invoice, oldest first, each in its own currency. Never add rows in different currencies; the page currency is null when it holds several. Use customer for nectar.reminder.plan and invoice with recordedStage or stage for nectar.reminder.delivery under separate grants. Respect holds. No permission to contact or retry.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {
         limit: { ...integer, minimum: 1, maximum: MAX_PAGE, default: pageSize({}) },
         cursor: { ...text, pattern: '^v1[.][0-9a-f-]{36}[.][0-9a-f]{64}$', maxLength: 104 },
       } },
       outputSchema: projection({
-        asOf: date, currency: { const: 'USD' }, coverage: { enum: ['complete', 'partial'] },
-        reasons: list({ enum: ['more_pages', 'unsupported_currency'] }), nextCursor: { type: ['string', 'null'] },
+        asOf: date, currency: { enum: [...BILLING_CURRENCIES, null] }, coverage: { enum: ['complete', 'partial'] },
+        reasons: list({ enum: ['more_pages'] }), nextCursor: { type: ['string', 'null'] },
         invoices: { ...list(closed({
           customer: uuid, invoice: uuid, dueDate: date, daysOverdue: { ...integer, minimum: 1 },
-          balanceCents: { ...integer, minimum: 1 }, stage: { enum: [...CADENCE_STAGES] },
+          currency, balanceCents: { ...integer, minimum: 1 }, stage: { enum: [...CADENCE_STAGES] },
           recordedStage: { enum: [...CADENCE_STAGES, null] },
           next: { enum: ['review_plan', 'check_delivery', 'review_stale_evidence', 'hold'] },
           hold: { enum: ['account_disputed', 'promise', 'plan_unavailable', null] },
@@ -107,9 +109,9 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],
-      description: 'Check an active USD customer for overdue balances after promises and account disputes. Internal planning only. No recipient, message, approval, contact permission or send.',
+      description: 'Check an active customer for overdue balances, in the customer’s own currency, after promises and account disputes. Internal planning only. No recipient, message, approval, contact permission or send.',
       inputSchema: closed({ customer: uuid }),
-      outputSchema: projection({ currency: { const: 'USD' }, balanceCents: integer, overdue: list(closed({
+      outputSchema: projection({ currency, balanceCents: integer, overdue: list(closed({
         dueDate: date, daysOverdue: integer, balanceCents: integer, cause: { enum: ['expired_card', 'missing_po', 'unknown'] },
       })) }),
     }, async ({ customer }) => {
@@ -120,10 +122,10 @@ export function bookReads(env: Bindings) {
         if (!Number.isSafeInteger(impact.balanceCents)) throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify this billing result.', { next: 'Check the source records in Nectar before quoting any figure.' })
         const overdue = impact.overdue.map(({ dueDate, daysOverdue, balanceCents }, index) =>
           ({ dueDate, daysOverdue, balanceCents, cause: impact.diagnoses[index].cause }))
-        return { available: true, currency: 'USD', balanceCents: impact.balanceCents, overdue }
+        return { available: true, currency: impact.currency, balanceCents: impact.balanceCents, overdue }
       } catch (error) {
         if (error instanceof NectarError && ['customer_not_found', 'nothing_overdue', 'collection_account_disputed',
-          'invalid_recipient', 'currency_path_not_supported'].includes(error.code)) return unavailable
+          'invalid_recipient'].includes(error.code)) return unavailable
         throw error
       }
     }),
@@ -180,10 +182,10 @@ export function bookReads(env: Bindings) {
     bookRead(env, recoveryScopes[0], {
       name: 'nectar.reminder.recovery', title: 'Measure applications after reminder attempts',
       clauses: ['AR-001', 'AGENT-003', 'RPT-002', 'PAY-004'],
-      description: `Requires ${recoveryScopes.join(', ')}. Count distinct USD invoices with newly recorded payments after the first cadence claim in [from,to) UTC through asOf. Check coverage and outcomes. No proof of causation, receipt or settlement. No contact or retry authority.`,
+      description: `Requires ${recoveryScopes.join(', ')}. Count distinct invoices in the company’s own currency with newly recorded payments after the first cadence claim in [from,to) UTC through asOf. Check coverage and outcomes. No proof of causation, receipt or settlement. No contact or retry authority.`,
       inputSchema: closed(windowInputs),
       outputSchema: closed({
-        ...windowInputs, currency: { const: 'USD' }, definition: text, timing: text, limits: text, available: flag,
+        ...windowInputs, currency, definition: text, timing: text, limits: text, available: flag,
         coverage: { enum: ['complete', 'partial', 'no_source', 'read_failure'] },
         reasons: list({ enum: ['no_dated_claims', 'attempt_date_unknown', 'refund_date_unknown', 'refund_evidence_incomplete', 'read_failure'] }),
         stages: { type: ['array', 'null'], items: closed({
@@ -192,7 +194,7 @@ export function bookReads(env: Bindings) {
         totals: { anyOf: [closed(figures), { type: 'null' }] },
         byFirstOutcome: { type: ['array', 'null'], items: closed({ outcome: { enum: [...outcomes] }, ...figures }) },
       }),
-    }, async (args, _actor, ctx) => ({ ...args, ...await reminderRecovery(ctx.db, billingWindow(args, ctx.now())) })),
+    }, async (args, _actor, ctx) => ({ ...args, ...await reminderRecovery(ctx.db, billingWindow(args, ctx.now()), await workspaceCurrency(env)) })),
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],
@@ -232,19 +234,19 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.revenue_month', {
       name: 'nectar.revenue.month', title: 'Reconcile monthly revenue', clauses: ['REV-001'],
-      description: 'Read the native USD pretax roll-forward for one business-local month. Opening plus net billings less recognition equals closing. When refundsNotCreditedCents is present, the month is not final: that much cash was refunded, tax included, and no credit has taken it out of this revenue yet. No close, journal posting or sync.',
+      description: 'Read the native pretax roll-forward for one business-local month, in the one currency the company uses. Unavailable when records use several currencies. Opening plus net billings less recognition equals closing. When refundsNotCreditedCents is present, the month is not final: that much cash was refunded, tax included, and no credit has taken it out of this revenue yet. No close, journal posting or sync.',
       inputSchema: closed({ period }),
-      outputSchema: projection({ currency: { const: 'USD' }, period, closed: flag,
+      outputSchema: projection({ currency, period, closed: flag,
         openingCents: integer, billingsCents: integer, creditsCents: integer, netBillingsCents: integer,
         recognizedCents: integer, closingCents: integer, accruedContractAssetCents: integer, deferredLiabilityCents: integer,
       }, { refundsNotCreditedCents: integer }),
     }, async ({ period }, actor, { origin }) => {
       const url = new URL('/app/revenue', origin)
       url.searchParams.set('period', period)
-      const { months: [month], refundsNotCredited } = await revenueReport(env, actor, url)
+      const { currency, months: [month], refundsNotCredited } = await revenueReport(env, actor, url)
       const { openingCents, billingsCents, creditsCents, netBillingsCents, recognizedCents, closingCents,
         accruedContractAssetCents, deferredLiabilityCents, closed } = month
-      return { available: true, currency: 'USD', period, closed, openingCents, billingsCents, creditsCents,
+      return { available: true, currency, period, closed, openingCents, billingsCents, creditsCents,
         netBillingsCents, recognizedCents, closingCents, accruedContractAssetCents, deferredLiabilityCents,
         ...(refundsNotCredited?.count ? { refundsNotCreditedCents: -refundsNotCredited.amountCents } : {}) }
     }),

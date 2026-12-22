@@ -63,7 +63,7 @@ export async function revenueCreditStatements(env: Bindings, credit: RevenueCred
     guard(env, 'revenue_credit_changed', `EXISTS(SELECT 1 FROM nc_credit_notes n JOIN nc_invoices i ON i.id=n.invoice_id WHERE n.id=? AND n.invoice_id=? AND n.customer_id=? AND n.amount_cents=? AND n.issued_at=? AND i.status='issued' AND i.customer_id=n.customer_id)`, credit.id, credit.invoice, credit.customer, credit.amountCents, credit.issuedAt),
     ...(credit.subtotalCents === undefined ? [] : [guard(env, 'revenue_credit_changed', 'EXISTS(SELECT 1 FROM nc_credit_notes WHERE id=? AND subtotal_cents=? AND tax_cents=amount_cents-subtotal_cents)', credit.id, subtotal)]),
     stmt(env, `INSERT INTO nc_revenue_credits(id,credit_id,invoice_id,customer_id,recognition_date,amount_cents,policy_version,basis_json) VALUES(?,?,?,?,?,?,?,?)`, credit.id, credit.id, credit.invoice, credit.customer, `${period}-01`, -subtotal, REVENUE_POLICY_VERSION,
-      JSON.stringify({ method: prepaid ? 'unfunded-prepaid-liability-reversal' : 'invoice-level-contra-revenue', ...(prepaid?{recognitionCents:0}:{}), creditId: credit.id, invoiceId: credit.invoice, issuedAt: credit.issuedAt, timezone: business.timezone, originalTaxUnchanged: true, lineAllocation: 'No attribution to original lines or tax is inferred.' })),
+      JSON.stringify({ method: prepaid ? 'unfunded-prepaid-liability-reversal' : 'invoice-level-contra-revenue', ...(prepaid?{recognitionCents:0}:{}), creditId: credit.id, invoiceId: credit.invoice, issuedAt: credit.issuedAt, timezone: business.timezone, originalTaxUnchanged: true, lineAllocation: 'No attribution to original lines is inferred.' })),
   ]
 }
 

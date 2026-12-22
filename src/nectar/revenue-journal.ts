@@ -1,4 +1,3 @@
-import { requireUsdReporting } from './currency'
 // A pretax monthly journal from the same saved source snapshot as the
 // roll-forward. Closing a period (period-close.ts) freezes and posts it.
 import type { Bindings } from '../auth.server'
@@ -9,7 +8,7 @@ import { notCreditedIn } from './refund-credits'
 import { revenueReport } from './revenue-reports'
 import { csvResponse } from './report-csv'
 
-export const JOURNAL_DEFINITION = 'USD pretax monthly journal; closing a period freezes it and posts it to the connected ledger. Debit billings clearing for net pretax billings; debit increases in accrued contract assets; credit increases in deferred revenue liabilities; credit recognized revenue. Negative movements reverse the debit or credit. Asset and liability positions are classified per invoice before aggregation. Tax, cash, collections and processor settlement entries are excluded; billings clearing is not the gross accounts-receivable balance. Map these staging account names to the business ledger before posting. Later records post to the open period and never change a closed one.'
+export const JOURNAL_DEFINITION = 'Pretax monthly journal in one currency; closing a period freezes it and posts it to the connected ledger. Debit billings clearing for net pretax billings; debit increases in accrued contract assets; credit increases in deferred revenue liabilities; credit recognized revenue. Negative movements reverse the debit or credit. Asset and liability positions are classified per invoice before aggregation. Tax, cash, collections and processor settlement entries are excluded; billings clearing is not the gross accounts-receivable balance. Map these staging account names to the business ledger before posting. Later records post to the open period and never change a closed one.'
 
 const safe = (value: bigint) => {
   insist(value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER), 'revenue_total_out_of_range', 409)
@@ -41,7 +40,7 @@ export async function revenueJournal(env: Bindings, actor: Actor, url: URL) {
     insist(debit === credit, 'revenue_journal_unbalanced', 409)
     return { ...month, debitCents: safe(debit), creditCents: safe(credit) }
   })
-  return { currency: 'USD', definition: JOURNAL_DEFINITION, policyVersion: report.policyVersion, from: report.from, to: report.to, customerId: report.customerId, entityId: report.entityId, periods, entries, sources: report.contributions,
+  return { currency: report.currency, definition: JOURNAL_DEFINITION, policyVersion: report.policyVersion, from: report.from, to: report.to, customerId: report.customerId, entityId: report.entityId, periods, entries, sources: report.contributions,
     ...(report.refunds ? { refunds: report.refunds, refundsNotCredited: report.refundsNotCredited, refundsDefinition: report.refundsDefinition } : {}) }
 }
 

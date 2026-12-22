@@ -6,6 +6,15 @@ mail provider; provider acceptance does not confirm mailbox delivery.
 
 On an issued invoice, **Issue credit note** with an amount and a reason. A
 credit note is numbered and can never exceed what the invoice still owes.
+The amount includes tax. Nectar gives tax back in the invoice's own ratio, saves
+the before-tax and tax parts on the note and shows both to the customer. The
+**Invoice tax** report falls by that tax in the month the note is issued. An
+ordinary credit note issued before Nectar saved this keeps its tax as unknown:
+it lowers no tax figure, so check those with your accountant.
+
+Limits the owner sets for credits are in US dollars. Nectar never compares them
+with other money. When a limit is set, a second person decides every credit in
+another currency. Support cannot issue credits in other currencies.
 
 Historical usage corrections have a separate governed path from the issued
 invoice's **Historical usage replay** link. Their numbered credit notes retain
@@ -83,6 +92,12 @@ Every invoice shows the sum: invoiced = credited + paid + written off + owed.
 and recent payments. A person checks the recipient and wording and presses
 **Approve recipient and wording**; if the balances change first, the draft must
 be prepared again. **Download message** saves it to send from your own mail.
+
+Reminders and cadences work in every billing currency, each in the customer's
+own money. A cadence rule's minimum is in one currency (the workspace currency
+unless the rule names another) and is never compared with a balance in another.
+An invoice whose segment has rules only in another currency gets no reminder;
+the cadence page and `cadence.enroll` say so, and the owner can prepare a rule.
 
 Approving a reminder opens a dated follow-up task. Close it with what happened
 (for example, "Ada confirmed payment run").

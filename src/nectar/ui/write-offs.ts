@@ -9,6 +9,7 @@ import { cents, field, form, h, hidden, select, table, tag, who } from './html'
 const posting = (rows: Row[]) => rows.length ? rows.map(p => h`${p.kind === 'bad_debt' ? 'Bad debt' : 'Recovery'} ${p.docNumber}: ${p.status === 'posted' ? h`posted, ledger entry ${p.ledgerRef}` : h`pending${p.error ? h` (${p.error})` : ''}`}`).map(x => h`<span class="sub">${x}</span>`) : '—'
 
 export function writeOffSection(i: Row, actor: Actor, pays: Row[]) {
+  if (i.currency !== 'USD') return h`<section class="card" aria-labelledby="write-offs"><h2 id="write-offs">Bad debt write-offs</h2><p>Write-offs are recorded for US dollar invoices only. This ${i.currency} balance stays owed until it is paid or credited.</p></section>`
   const back = `/app/invoices/${i.id}`, threshold = i.creditPolicy.two_person_above_cents, approver = can(actor, 'approve') && actor.kind === 'member'
   const rows: Row[] = i.writeOffs, requests = rows.filter(r => r.status === 'pending'), executed = rows.filter(r => r.status === 'executed')
   const stale = (r: Row) => r.balanceCents !== i.balanceCents

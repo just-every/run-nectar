@@ -4,6 +4,7 @@ import { requireBusiness } from './business'
 import { activeFinanceGuard, cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
 import { commit, insist, newId, one, stmt } from './core'
+import { assertSameCurrency } from './currency'
 import { today } from './dates'
 import type { Input } from './input'
 import { issuedInvoice } from './receivables'
@@ -33,7 +34,7 @@ export async function recordApRejection(env: Bindings, actor: Actor, input: Inpu
   const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
   const customer = await one(env, "SELECT id,currency FROM nc_customers WHERE id=? AND status='active' AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", invoice.customer_id)
   insist(customer, 'customer_not_found', 404)
-  insist(customer.currency === 'USD' && invoice.currency === 'USD', 'currency_path_not_supported', 409)
+  assertSameCurrency(customer.currency, invoice.currency)
   const instant = clockInstant(env)
   const business = await requireBusiness(env)
   insist(invoice.due_date < today(business.timezone, instant) && invoice.balance_cents > 0, 'nothing_overdue', 409)

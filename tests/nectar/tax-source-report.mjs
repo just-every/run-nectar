@@ -46,7 +46,10 @@ export async function taxSourceReportFlow(h, owner) {
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000' })
   const voidInvoice = invoice => api('invoice.void', { invoice: invoice.id, basis: invoice.source_fingerprint, reason: 'Reviewed full source correction', confirm: true })
   const replacement = await voidInvoice(reversed)
-  const credit = await api('credit.issue', { invoice: first.id, amount: '11', reason: 'Ordinary credit with unknown tax attribution' })
+  const credit = await api('credit.issue', { invoice: first.id, amount: '11', reason: 'Ordinary credit across taxable and non-taxable lines' })
+  // A note issued before credit notes saved their tax: its tax stays unknown, never guessed.
+  await h.database.prepare(`INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,currency,reason,issued_by,issued_at,billing_entity_id,billing_route_json)
+    SELECT 'synthetic-older-credit','SYN-OLD-CN-1',invoice_id,customer_id,200,currency,'Ordinary credit with unknown tax attribution',issued_by,issued_at,billing_entity_id,billing_route_json FROM nc_credit_notes WHERE id=?`).bind(credit.credit).run()
   await h.advanceClock('2026-10-01T07:00:00Z')
   await api('credit.issue', { invoice: outside.id, amount: '1', reason: 'Credit outside selected local quarter' })
   const path = 'reports/tax-sources?period=2026-Q3'
@@ -57,7 +60,7 @@ export async function taxSourceReportFlow(h, owner) {
   assert.deepEqual(await read(), before, 'Cross-quarter voids leave the original quarter unchanged')
   const creditQuarter = await api('reports/tax-sources?period=2026-Q4')
   assert.deepEqual(creditQuarter.groups.map(g => [g.jurisdiction, g.taxableBaseCents, g.exemptBaseCents, g.netTaxableBaseCents, g.netExemptBaseCents, g.knownTaxCents]),
-    [['NY', 1300, 0, -18700, 0, -1870], ['TX', 0, 0, 0, -5000, 0]])
+    [['NY', 1300, 0, -18700, 0, -1870], ['TX', 0, 0, -91, -5000, -9]])
   const crossQuarterCredits = creditQuarter.entries.filter(e => e.baseState === 'void_frozen_lines')
   assert.deepEqual(crossQuarterCredits.map(e => [e.id, e.netTaxableBaseCents, e.netExemptBaseCents]).sort(),
     [[taxableVoid.credit, -20000, 0], [exemptVoid.credit, 0, -5000]].sort())
@@ -75,15 +78,15 @@ export async function taxSourceReportFlow(h, owner) {
   })
   assert.equal(before.timezone, 'America/Los_Angeles')
   assert.deepEqual(before.groups.map(g => g.jurisdiction), ['NY', 'TX'])
-  // Independent values derive from the issued invoice lines above, with no
-  // proportional allocation of the 11-dollar ordinary credit.
-  assert.deepEqual(before.totals, { taxableBaseCents: 33000, exemptBaseCents: 5000, nonTaxableBaseCents: 2500, unknownBaseCents: 0, originalTaxCents: 3300, attributedTaxAdjustmentCents: -300, knownTaxCents: 3000, attributedCreditSubtotalCents: 3000, unattributedCreditCents: 1100, netTaxableBaseCents: 30000, netExemptBaseCents: 5000, unallocatedCreditSubtotalCents: 0 })
+  // Independent values derive from the issued invoice lines above. The 11-dollar credit gives back
+  // 11 x 10/130 = 0.85 tax; its 10.15 is not split between taxable and non-taxable lines.
+  assert.deepEqual(before.totals, { taxableBaseCents: 33000, exemptBaseCents: 5000, nonTaxableBaseCents: 2500, unknownBaseCents: 0, originalTaxCents: 3300, attributedTaxAdjustmentCents: -385, knownTaxCents: 2915, attributedCreditSubtotalCents: 4015, unattributedCreditCents: 200, netTaxableBaseCents: 30000, netExemptBaseCents: 5000, unallocatedCreditSubtotalCents: 1015 })
   const tx = before.groups.find(g => g.jurisdiction === 'TX'), ny = before.groups.find(g => g.jurisdiction === 'NY')
-  assert.deepEqual([tx.taxableBaseCents, tx.exemptBaseCents, tx.nonTaxableBaseCents, tx.knownTaxCents, ny.taxableBaseCents, ny.knownTaxCents], [13000,5000,2500,1000,20000,2000])
+  assert.deepEqual([tx.taxableBaseCents, tx.exemptBaseCents, tx.nonTaxableBaseCents, tx.knownTaxCents, ny.taxableBaseCents, ny.knownTaxCents], [13000,5000,2500,915,20000,2000])
   assert.deepEqual(before.entries.filter(e => e.kind === 'invoice').map(e => e.id).sort(), [first.id, certificateInvoice.id, reversed.id, last.id].sort())
   assert.ok(!before.entries.some(e => [draft.id, outside.id, next.id, replacement.id].includes(e.id)))
   const unknown = before.entries.find(e => e.taxState === 'unknown_credit')
-  assert.equal(unknown.amountCents, 1100); assert.equal(unknown.knownTaxCents, 0)
+  assert.equal(unknown.amountCents, 200); assert.equal(unknown.knownTaxCents, 0)
   assert.deepEqual([unknown.baseState, unknown.netTaxableBaseCents, unknown.netExemptBaseCents], ['credit_not_allocated', 0, 0])
   assert.equal(before.entries.find(e => e.id === replacement.credit).knownTaxCents, -300)
   assert.equal((await api('reports/tax-sources')).period, '2026-Q4', 'Default quarter uses the pinned installation clock')
@@ -175,7 +178,7 @@ export async function taxSourceReportFlow(h, owner) {
   const erased = await read(), missing = erased.groups.find(g => g.jurisdiction === null)
   assert.ok(missing, 'Erased frozen jurisdiction stays missing rather than being inferred from the current policy')
   assert.equal(missing.unknownBaseCents, 5500)
-  assert.equal(erased.totals.knownTaxCents, 3000)
+  assert.equal(erased.totals.knownTaxCents, 2915)
   const erasedEntry = erased.entries.find(e => e.id === certificateInvoice.id)
   assert.equal(erasedEntry.customerName, 'Erased customer'); assert.equal(erasedEntry.baseState, 'unknown')
   const erasedCredit = (await api('reports/tax-sources?period=2026-Q4')).entries.find(e => e.id === exemptVoid.credit)
@@ -224,10 +227,10 @@ async function browserProof(h, owner, sourcePath, state) {
       const total = exported.find(row => row.source_kind === 'total')
       const quarter = page.locator('section').filter({has:page.getByRole('heading', {name:'Quarter totals', exact:true})})
       assert.equal(displayCents(await displayed(quarter, 'Attributed credit subtotal')), csvCents(total.attributedCreditSubtotalCents))
-      assert.equal(csvCents(total.attributedCreditSubtotalCents), 25500)
-      const unallocated = exported.find(row => row.base_state === 'credit_not_allocated')
-      assert.deepEqual([csvCents(unallocated.netTaxableBaseCents), csvCents(unallocated.netExemptBaseCents)], [0, 0])
-      await page.getByRole('cell', {name:'Credit base not allocated', exact:true}).waitFor()
+      assert.equal(csvCents(total.attributedCreditSubtotalCents), 25591)
+      const uniform = exported.find(row => row.base_state === 'uniform_lines')
+      assert.deepEqual([csvCents(uniform.netTaxableBaseCents), csvCents(uniform.netExemptBaseCents)], [-91, 0])
+      await page.getByRole('cell', {name:'Allocated in one tax treatment: every invoice line shares it', exact:true}).waitFor()
       const exemptVoid = exported.find(row => row.base_state === 'void_frozen_lines' && row.frozen_jurisdiction === 'TX')
       await jurisdiction('TX').getByRole('link', {name:exemptVoid.source, exact:true}).click()
       const creditLine = page.getByRole('row').filter({has:page.getByRole('cell', {name:'Lines marked taxable', exact:true})})
@@ -244,8 +247,8 @@ async function browserProof(h, owner, sourcePath, state) {
           assert.equal(await displayed(tx,'Original taxable base'),'$130.00')
           assert.equal(await displayed(tx,'Original exempt base'),state==='known'?'$50.00':'$0.00')
           assert.equal(await displayed(tx,'Original non-taxable base'),state==='known'?'$25.00':'$20.00')
-          assert.equal(await displayed(tx,'Attributed credit tax adjustment'),'−$3.00')
-          assert.equal(await displayed(tx,'Unattributed credits, tax unknown'),'$11.00')
+          assert.equal(await displayed(tx,'Attributed credit tax adjustment'),'−$3.85')
+          assert.equal(await displayed(tx,'Unattributed credits, tax unknown'),'$2.00')
           assert.equal(await displayed(ny,'Original taxable base'),'$200.00')
           assert.equal(await displayed(ny,'Known tax after attributed adjustments'),'$20.00')
           if(state==='missing') {
@@ -254,7 +257,10 @@ async function browserProof(h, owner, sourcePath, state) {
           }
           const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link',{name:'Download source CSV'}).click()])
           const exported = csvRows(await readFile(await download.path(),'utf8'))
-          assert.equal(exported.find(row=>row.source==='TOTAL').knownTaxCents,'30.00')
+          assert.equal(exported.find(row=>row.source==='TOTAL').knownTaxCents,'29.15')
+          const unallocated = exported.filter(row => row.base_state === 'credit_not_allocated')
+          assert.deepEqual(unallocated.map(row => [csvCents(row.netTaxableBaseCents), csvCents(row.netExemptBaseCents)]), [[0, 0], [0, 0]])
+          assert.equal(await page.getByRole('cell', {name:'Credit base not allocated', exact:true}).count(), 2)
           assert.ok((await page.locator('main').innerText()).includes('Unknown, unnetted'))
         }
         if(name==='source') {

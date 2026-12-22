@@ -7,6 +7,7 @@ import { cadenceSourceSequence } from '../cadence-policy'
 import { clockInstant } from '../clock'
 import { MAX_OBSERVATION_AGE } from '../collection-diagnosis'
 import { all, fingerprint, insist, NectarError, one } from '../core'
+import { workspaceCurrency } from '../currency'
 import { daysBetween, today } from '../dates'
 import { collectionPlanFacts } from '../proposals'
 import { requireBillingRead } from './billing-access'
@@ -17,14 +18,13 @@ export const MAX_PAGE = 10
 export const pageSize = ({ limit = 5 }: DuePage) => limit
 
 type Invoice = {
-  customer: string; invoice: string; dueDate: string; balanceCents: number; recordedStage: number | null
+  customer: string; invoice: string; dueDate: string; currency: string; balanceCents: number; recordedStage: number | null
 }
 
 const overdue = `FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
   WHERE i.status='issued' AND i.due_date<? AND c.status='active' AND c.erased_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))
   AND ${BALANCE_SQL}>0`
-const usd = `i.currency='USD' AND c.currency='USD'`
 
 async function action(env: Bindings, row: Invoice) {
   try {
@@ -71,14 +71,14 @@ async function pageIndex(env: Bindings, args: DuePage, ctx: ToolContext) {
   const after = args.cursor?.split('.')[1] ?? ''
   if (args.cursor) {
     if (!asOf || args.cursor !== await cursorFor(after)
-      || !await one(env, `SELECT 1 ${overdue} AND ${usd} AND i.id=?`, asOf, after)) {
+      || !await one(env, `SELECT 1 ${overdue} AND i.id=?`, asOf, after)) {
       throw ctx.approvers.length ? changedApproval() : restart()
     }
   }
   const positions = !asOf ? [] : await all<{ position: number; expires: number | null }>(env, `
     SELECT i.rowid AS position,(SELECT MIN(reconciled_at)+? FROM nc_native_collections
       WHERE invoice_id=i.id AND status='declined' AND reconciled_at BETWEEN ? AND ?) AS expires
-    ${overdue} AND ${usd} AND (i.due_date,i.id)>(COALESCE((SELECT due_date FROM nc_invoices WHERE id=?),''),?)
+    ${overdue} AND (i.due_date,i.id)>(COALESCE((SELECT due_date FROM nc_invoices WHERE id=?),''),?)
     ORDER BY i.due_date,i.id LIMIT ?`,
     MAX_OBSERVATION_AGE, instant - MAX_OBSERVATION_AGE, instant, asOf, after, after, limit + 1)
   const page = positions.slice(0, limit), more = positions.length > limit
@@ -98,22 +98,24 @@ async function disclose(env: Bindings, index: PageIndex) {
   if (!asOf) return { available: false }
   // Never fill a vacated position from a new query. The lookahead is only
   // for cursor continuity and never enters the charged or disclosed set.
-  const rows = await all<Invoice>(env, `SELECT c.id AS customer,i.id AS invoice,i.due_date AS dueDate,
+  const rows = await all<Invoice>(env, `SELECT c.id AS customer,i.id AS invoice,i.due_date AS dueDate,i.currency,
     ${BALANCE_SQL} AS balanceCents,(SELECT MAX(d.stage) FROM nc_cadence_deliveries d
       WHERE d.invoice_id=i.id AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=d.id)) AS recordedStage
-    ${overdue} AND ${usd} AND i.rowid IN (SELECT value FROM json_each(?)) ORDER BY i.due_date,i.id`,
+    ${overdue} AND i.rowid IN (SELECT value FROM json_each(?)) ORDER BY i.due_date,i.id`,
     asOf, JSON.stringify(positions))
   if (rows.length !== positions.length) throw restart()
   const reasons = []
   if (more) reasons.push('more_pages')
-  if (await one(env, `SELECT 1 ${overdue} AND NOT (${usd}) LIMIT 1`, asOf)) reasons.push('unsupported_currency')
   const invoices = await Promise.all(rows.map(async row => {
     insist(Number.isSafeInteger(row.balanceCents), 'invalid_balance')
     return { ...row, daysOverdue: daysBetween(row.dueDate, asOf), stage: latestCadenceStage(row.dueDate, asOf),
       ...await action(env, row) }
   }))
   const nextCursor = more ? await cursorFor(rows[rows.length - 1].invoice) : null
-  return { available: true, asOf, currency: 'USD', coverage: reasons.length ? 'partial' : 'complete', reasons, nextCursor, invoices }
+  // One heading currency only when the whole page shares it; balances in several currencies are never added.
+  const currencies = new Set(rows.map(row => row.currency))
+  const currency = currencies.size > 1 ? null : rows[0]?.currency ?? await workspaceCurrency(env)
+  return { available: true, asOf, currency, coverage: reasons.length ? 'partial' : 'complete', reasons, nextCursor, invoices }
 }
 
 function unavailable(error: unknown): never {

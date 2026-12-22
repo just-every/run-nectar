@@ -2,6 +2,7 @@
 import type { Bindings } from '../auth.server'
 import { canRead, type Actor } from './actor'
 import { all, insist } from './core'
+import type { BillingCurrency } from './currency'
 import { addDays, addMonths, localDate, zonedStart } from './dates'
 import { reportingTotal, translateReportAmount, translateReportComponents } from './currency-report-translation'
 import type { Report, ReportComponent, ReportEntry, ReportInvoice } from './reports'
@@ -48,7 +49,7 @@ export const collectionRefunds = `SELECT r.*,d.effective_at,d.source AS date_sou
 
 /** Match actual source references globally, so differing receipt and refund dates do
  * not introduce a second cash movement in another month's report. */
-export async function processorReportSources(env: Bindings, metric: ProcessorMetric, month: string, customer: string | null, day: string, timezone: string) {
+export async function processorReportSources(env: Bindings, metric: ProcessorMetric, month: string, customer: string | null, day: string, timezone: string, reportCurrency: BillingCurrency) {
   const settlement = metric === 'settlements', refund = metric === 'refunds'
   const dateColumn = settlement ? 'available_at' : 'occurred_at'
   const start = zonedStart(`${month}-01`, timezone)
@@ -93,7 +94,7 @@ export async function processorReportSources(env: Bindings, metric: ProcessorMet
     if (customer) query.set('customer', customer)
     entries.push({ invoiceId: row.id, number: row.transaction_ref, customerId: row.customer_id,
       customerName: row.erased_at ? 'Erased customer' : row.customer_name,
-      ...await translateReportAmount(env, row.currency, settlement ? row.net_cents : row.amount_cents, localDate(row[dateColumn], timezone)),
+      ...await translateReportAmount(env, row.currency, settlement ? row.net_cents : row.amount_cents, localDate(row[dateColumn], timezone), reportCurrency),
       sourceKind: settlement ? 'processor_settlement' : refund ? 'processor_refund' : 'processor_payment',
       sourceProvider: 'stripe', sourceReference: row.transaction_ref, processor,
       href: `/app/reports/${metric}/${encodeURIComponent(row.id)}?${query}` })

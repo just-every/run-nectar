@@ -94,7 +94,7 @@ export async function reminderDueFlow(h, owner) {
     assert.deepEqual(await plan(partial.customer), before)
   }
   // At 06:59 UTC the other accounts are due today in Los Angeles.
-  const first = { customer: partial.customer, invoice: partial.id, dueDate: '2026-09-30', daysOverdue: 1,
+  const first = { customer: partial.customer, invoice: partial.id, dueDate: '2026-09-30', currency: 'USD', daysOverdue: 1,
     balanceCents: 7499, stage: 1, recordedStage: null, next: 'review_plan', hold: null, promisedThrough: null }
   assert.deepEqual(await page(), { ...empty, asOf: '2026-10-01', invoices: [first] })
   await agent.adopt(heldPolicy())
@@ -116,7 +116,7 @@ export async function reminderDueFlow(h, owner) {
   const unchanged = await snapshot()
   assert.equal(unchanged.cadences.deliveries.find(row => row.invoice_id === recorded.id && row.stage === 1).status, 'awaiting_approval')
   const expected = [{ ...first, daysOverdue: 2 }, ...[promise, dispute, sibling, recorded].map(row => ({
-    customer: row.customer, invoice: row.id, balanceCents: 15000, dueDate: '2026-10-01', daysOverdue: 1,
+    customer: row.customer, invoice: row.id, currency: 'USD', balanceCents: 15000, dueDate: '2026-10-01', daysOverdue: 1,
     stage: 1, recordedStage: row === recorded ? 1 : null, next: row === recorded ? 'check_delivery' : 'hold',
     hold: row === recorded ? null : row === promise ? 'promise' : 'account_disputed',
     promisedThrough: row === promise ? '2026-10-02' : null,
@@ -192,8 +192,14 @@ export async function reminderDueFlow(h, owner) {
   await agent.adopt(autonomousPolicy())
   const remaining = (await page()).invoices
   assert.deepEqual(remaining.map(row => row.invoice).sort(), [promise.id, recorded.id].sort())
-  await manual(api, 'foreign', '2026-09-01', 'CAD')
-  assert.deepEqual(await page(), { ...empty, asOf: '2026-10-03', invoices: remaining, coverage: 'partial', reasons: ['unsupported_currency'] })
+  // A late CAD invoice is listed like the others, in its own money; a page of two currencies has no single one.
+  const foreign = await manual(api, 'foreign', '2026-09-01', 'CAD')
+  const late = { ...first, customer: foreign.customer, invoice: foreign.id, currency: 'CAD', dueDate: '2026-10-01', daysOverdue: 2, balanceCents: 10000 }
+  assert.deepEqual(await page(), { ...empty, asOf: '2026-10-03', currency: null,
+    invoices: [...remaining, late].sort((a, b) => a.invoice.localeCompare(b.invoice)) })
+  assert.deepEqual(await plan(foreign.customer), { available: true, currency: 'CAD', balanceCents: 10000,
+    overdue: [{ dueDate: '2026-10-01', daysOverdue: 2, balanceCents: 10000, cause: 'unknown' }] })
+  await pay(foreign, '100', 'private-foreign-settlement')
   await agent.adopt(heldPolicy())
   const short = await hold(agent, call, {}, 2)
   const extra = await manual(api, 'growth', '2026-09-01')

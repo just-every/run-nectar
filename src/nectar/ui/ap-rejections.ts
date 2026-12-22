@@ -9,7 +9,7 @@ import { today } from '../dates'
 import { field, form, h, hidden, select } from './html'
 
 export async function apRejectionSection(env: Bindings, actor: Actor, invoice: Row, citedId: string | null) {
-  if (invoice.status !== 'issued' || invoice.currency !== 'USD' || invoice.retainedFinancial || (!can(actor, 'read') && !can(actor, 'receivables'))) return ''
+  if (invoice.status !== 'issued' || invoice.retainedFinancial || (!can(actor, 'read') && !can(actor, 'receivables'))) return ''
   const finance = actor.role === 'owner' || actor.role === 'finance'
   const rejection = await apRejection(env, invoice.customer_id, invoice.id)
   const cited = citedId !== null && citedId !== rejection?.id ? await apRejection(env, invoice.customer_id, invoice.id, citedId) : null
@@ -17,7 +17,7 @@ export async function apRejectionSection(env: Bindings, actor: Actor, invoice: R
   const business = await requireBusiness(env)
   const overdue = invoice.balanceCents > 0 && invoice.due_date < today(business.timezone, clockInstant(env))
   if (!overdue && !rejection) return ''
-  const canRecord = finance && overdue && !!await one(env, "SELECT id FROM nc_customers WHERE id=? AND status='active' AND currency='USD' AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", invoice.customer_id)
+  const canRecord = finance && overdue && !!await one(env, "SELECT id FROM nc_customers WHERE id=? AND status='active' AND currency=? AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", invoice.customer_id, invoice.currency)
   const contacts = canRecord ? await all(env, 'SELECT id,name,email FROM nc_contacts WHERE customer_id=? ORDER BY name,id', invoice.customer_id) : []
   const canDraft = rejection && canRecord && can(actor, 'read') && can(actor, 'propose')
     && !(await accountContactHold(env, invoice.customer_id)).held && !(await collectionHold(env, invoice.id)).paused

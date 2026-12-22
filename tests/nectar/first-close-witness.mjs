@@ -173,7 +173,7 @@ export async function lateCreditFlow(h, owner, version = 3) {
   const edit = async cents => {
     const db = h.database
     await fixture(db, ['nc_credit_notes_immutable', 'nc_partial_fence_nc_credit_notes_update', 'nc_revenue_credit_immutable'], [
-      db.prepare('UPDATE nc_credit_notes SET amount_cents=? WHERE id=?').bind(cents, audit[3].subject),
+      db.prepare('UPDATE nc_credit_notes SET amount_cents=?1,subtotal_cents=?1-tax_cents WHERE id=?2').bind(cents, audit[3].subject),
       db.prepare('UPDATE nc_revenue_credits SET amount_cents=? WHERE credit_id=?').bind(-cents, audit[3].subject),
     ])
   }

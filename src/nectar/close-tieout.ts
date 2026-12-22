@@ -6,7 +6,7 @@ import { BALANCE_SQL } from './balance-sql'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, fingerprint, insist, NectarError, one, type Row } from './core'
-import { requireUsdReporting } from './currency'
+import { requireNativeReporting } from './currency'
 import { isMonth, localDate } from './dates'
 import type { Input } from './input'
 import { UNALLOCATED_SQL } from './receivables'
@@ -16,7 +16,7 @@ import { saveAssuranceProofs } from './assurance'
 export const CLOSE_CASH_KIND = 'close_unapplied_cash'
 export const CLOSE_LEDGER_KIND = 'close_bad_debt_sync'
 export const CLOSE_KINDS = [CLOSE_CASH_KIND, CLOSE_LEDGER_KIND]
-export const CLOSE_DEFINITION = 'Current recorded native USD sources through the selected month, with their current allocations, credits, returns and posting outcomes. Later human fixes change this preparation basis. Erased customer sources are withdrawn; required anonymous financial custody remains in ordinary reports and archives. This is not a frozen historical balance, bank settlement, provider tax commitment or ledger balance certification. Cash and goodwill remain separate; cash applications are counted once from allocations. A scan only records review cases. Existing financial approval and period-close authority remain required.'
+export const CLOSE_DEFINITION = 'Current recorded native sources, all in one currency, through the selected month, with their current allocations, credits, returns and posting outcomes. Later human fixes change this preparation basis. Erased customer sources are withdrawn; required anonymous financial custody remains in ordinary reports and archives. This is not a frozen historical balance, bank settlement, provider tax commitment or ledger balance certification. Cash and goodwill remain separate; cash applications are counted once from allocations. A scan only records review cases. Existing financial approval and period-close authority remain required.'
 
 // Refuse a mixed snapshot if an ordinary writer commits while the packet is read.
 export const closeSequence = async (env: Bindings) => Number((await one(env, 'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq)
@@ -26,7 +26,7 @@ const sum = (rows: Row[], field: string) => {
   return Number(result)
 }
 
-async function payoutSources(env: Bindings, period: string, timezone: string) {
+async function payoutSources(env: Bindings, period: string, timezone: string, currency: string) {
   const end = new Date(`${period}-01T00:00:00Z`)
   const start = end.getTime()
   end.setUTCMonth(end.getUTCMonth() + 1)
@@ -38,7 +38,7 @@ async function payoutSources(env: Bindings, period: string, timezone: string) {
   ), payouts AS (
     SELECT p.*, COALESCE(d.debit_at,p.observed_at) AS payout_at
     FROM nc_processor_objects p LEFT JOIN debits d ON d.account_ref=p.account_ref AND d.source_ref=p.object_ref
-    WHERE p.kind='payout' AND p.currency='usd'
+    WHERE p.kind='payout' AND p.currency=?
   )
   SELECT p.account_ref,p.object_ref,p.amount_cents AS payout_cents,p.status AS payout_status,p.code,p.payout_at,
     t.id,t.transaction_ref,t.type,t.amount_cents,t.fee_cents,t.net_cents,t.currency,
@@ -49,7 +49,7 @@ async function payoutSources(env: Bindings, period: string, timezone: string) {
     AND (t.payout_ref=p.object_ref OR (t.payout_ref IS NOT NULL AND t.type='payout' AND t.source_ref=p.object_ref))
   LEFT JOIN nc_customers c ON c.id=t.customer_id
   WHERE p.payout_at>=? AND p.payout_at<?
-  ORDER BY p.payout_at,p.account_ref,p.object_ref,t.transaction_ref`, start - day, end.getTime() + day)
+  ORDER BY p.payout_at,p.account_ref,p.object_ref,t.transaction_ref`, currency, start - day, end.getTime() + day)
 
   // The UTC window includes both local month boundaries in any billing timezone.
   const groups = new Map<string, { payout: Row; date: string; transactions: Row[] }>()
@@ -63,10 +63,10 @@ async function payoutSources(env: Bindings, period: string, timezone: string) {
     const debits = transactions.filter(row => row.is_debit)
     const debit = debits.length === 1 && !debits[0].withdrawn ? debits[0] : undefined
     const itemizedRows = transactions.filter(row => !row.is_debit)
-    const members = itemizedRows.filter(row => !row.withdrawn && row.currency === 'usd')
+    const members = itemizedRows.filter(row => !row.withdrawn && row.currency === currency)
     const reviewReasons: string[] = []
     if (!debit) reviewReasons.push('A single payout debit could not be verified.')
-    else if (debit.currency !== 'usd' || debit.amount_cents !== -payout.payout_cents) reviewReasons.push('The recorded payout amount differs from its processor debit.')
+    else if (debit.currency !== currency || debit.amount_cents !== -payout.payout_cents) reviewReasons.push('The recorded payout amount differs from its processor debit.')
 
     const manual = payout.code === 'manual_payout_constituents_unavailable'
     const incomplete = members.length !== itemizedRows.length || !members.length
@@ -107,7 +107,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
   const configuration = await requireBusiness(env)
   const period = selectedPeriod ?? localDate(clockInstant(env), configuration.timezone).slice(0, 7)
   insist(isMonth(period), 'invalid_period')
-  await requireUsdReporting(env)
+  const currency = await requireNativeReporting(env)
   const seq = await closeSequence(env)
   const invoices = await all(env, `SELECT i.id,i.customer_id,i.number,i.issue_date,i.total_cents,i.subtotal_cents,i.tax_cents,i.source_fingerprint,
     ${BALANCE_SQL} AS balance_cents FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
@@ -168,7 +168,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
   const reported = (await revenueReport(env, actor, new URL(`https://nectar.invalid/?period=${period}`), { nativeActiveOnly: true })).months[0]
   const ledger = (await all(env, `SELECT l.id,l.kind,l.invoice_id,l.customer_id,l.amount_cents,l.status,l.error_code,l.external_ref,l.attempts,l.entries_json
     FROM nc_ledger_postings l JOIN nc_customers c ON c.id=l.customer_id WHERE c.erased_at IS NULL AND l.kind IN ('bad_debt','bad_debt_recovery') ORDER BY l.id`)).filter(row => invoiceIds.has(row.invoice_id))
-  const payouts = await payoutSources(env, period, configuration.timezone)
+  const payouts = await payoutSources(env, period, configuration.timezone, currency.toLowerCase())
   const proofs: Row[] = []
   for (const payment of payments) {
     const proof = { kind: CLOSE_CASH_KIND, source: `close:${period}:cash:${payment.id}`, period, customer: payment.customer_id,
@@ -198,9 +198,9 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
     { area: 'Revenue roll-forward', state: 'native_sources', detail: 'Active native issued schedules and credit contributions with existing closed-period adjustments. Imported and erased sources are excluded.' },
     { area: 'Bad-debt journal synchronization', state: 'limited', detail: 'Only existing bad-debt and recovery journal outcomes. No live ledger balance or credit-note synchronization qualification.' },
     { area: 'Erased customer sources', state: 'excluded', detail: 'Operational sources and cases are withdrawn. Required anonymous financial facts remain in ordinary retained reports and archives.' },
-    { area: 'Payouts and processor fees', state: 'limited', detail: 'Recorded USD payouts and linked processor transactions in the selected month. Review incomplete itemization and compare paid amounts with the bank statement.' },
+    { area: 'Payouts and processor fees', state: 'limited', detail: `Recorded ${currency} payouts and linked processor transactions in the selected month. Review incomplete itemization and compare paid amounts with the bank statement.` },
     { area: 'Provider tax commitments', state: 'not_covered', detail: 'Native declared tax is not provider commitment proof.' },
-    { area: 'Connectors, entities and currencies', state: 'limited', detail: 'USD native preparation only. Complete connector and entity qualification and other currencies remain required.' },
+    { area: 'Connectors, entities and currencies', state: 'limited', detail: `${currency} native preparation only. Complete connector and entity qualification and other currencies remain required.` },
   ]
   const invoiceLink = (row: Row) => ({ ...row, href: `/api/nectar/invoices/${row.invoice_id}` })
   const sources = {
@@ -213,7 +213,7 @@ export async function closeTieout(env: Bindings, actor: Actor, selectedPeriod?: 
     revenue: revenueSources.map(({ customerName: _name, entityName: _entity, ...row }) => row), ledger, payouts }
   const basis = await fingerprint({ period, definition: CLOSE_DEFINITION, sources, totals, coverage })
   insist(await closeSequence(env) === seq, 'close_source_changed', 409)
-  return { period, currency: 'USD', definition: CLOSE_DEFINITION, basis, totals, coverage, sources, proofs }
+  return { period, currency, definition: CLOSE_DEFINITION, basis, totals, coverage, sources, proofs }
 }
 
 export async function scanCloseTieout(env: Bindings, actor: Actor, input: Input) {

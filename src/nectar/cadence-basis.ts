@@ -3,7 +3,7 @@ import { canonical, one } from './core'
 import { daysBetween } from './dates'
 import { customerText } from './locale'
 import { collectibleInvoice } from './cadence-holds'
-import { currentCadencePolicy } from './cadence-policy'
+import { currentCadencePolicy, ruleInCurrency } from './cadence-policy'
 import { clockInstant } from './clock'
 
 export const CADENCE_STAGES = [-3,1,7,15] as const
@@ -15,14 +15,15 @@ export async function cadenceBasis(env: Bindings, invoiceId: string, stage: numb
   const invoice=await collectibleInvoice(env,invoiceId,instant)
   const enrollment=await one(env,'SELECT * FROM nc_cadence_enrollments WHERE invoice_id=?',invoiceId)
   const policy=await currentCadencePolicy(env)
-  const ruleIndex=policy.rules.findIndex(rule=>rule.segment===enrollment?.segment&&invoice.collectibleCents>=rule.minimum_cents)
+  const segment=policy.rules.filter(rule=>rule.segment===enrollment?.segment),otherCurrency=segment.length>0&&!segment.some(rule=>ruleInCurrency(rule,invoice.currency))
+  const ruleIndex=policy.rules.findIndex(rule=>segment.includes(rule)&&ruleInCurrency(rule,invoice.currency)&&invoice.collectibleCents>=rule.minimum_cents)
   const rule=policy.rules[ruleIndex]
   const latest=latestCadenceStage(invoice.due_date,invoice.day)
   const recipient=String(invoice.billing_email??'').trim().toLowerCase()
   const reason=!enrollment?'not_enrolled':!policy.enabled?'policy_disabled':invoice.hold??
-    (ruleIndex<0?'no_matching_rule':!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)?'invalid_recipient':latest!==stage?'stage_not_current':null)
+    (otherCurrency?'rule_in_other_currency':ruleIndex<0?'no_matching_rule':!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)?'invalid_recipient':latest!==stage?'stage_not_current':null)
   // Owner-authored rule text is sent as written; Nectar's own facts follow the customer's language.
-  const L=customerText(invoice.language)
+  const L=customerText(invoice.language,invoice.currency)
   const values: Record<string,string>={invoice:invoice.number,balance:L.money(invoice.collectibleCents),stage:String(stage),business:invoice.business.legal_name}
   const render=(text:string)=>text.replace(/\{(invoice|balance|stage|business)\}/g,(_,key:string)=>values[key])
   const subject=rule?render(rule.subject):''

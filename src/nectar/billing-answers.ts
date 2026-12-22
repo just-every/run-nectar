@@ -184,8 +184,9 @@ export async function billingAnswer(env: Bindings, actor: AnswerReader, input: I
     const reason = input.text('reason', { max: 500 })
     const line = (record.invoice.lines as Row[])[0]
     insist(line, 'invoice_credit_line_not_found', 409)
-    const L = isCustomerReader(actor) ? customerText(actor.language) : null
-    const explanation = L ? L.t('portal.answer.credit.explanation', { amount:L.money(amount),before:L.money(record.invoice.balanceCents),after:L.money(record.invoice.balanceCents-amount) }) : `A requested credit of $${plainMoney(amount)} would reduce the recorded outstanding balance from $${plainMoney(record.invoice.balanceCents)} to $${plainMoney(record.invoice.balanceCents - amount)}. This is a proposal for human review, not a finding that the billed charge was incorrect. Original invoice tax remains unchanged.`
+    const currency = record.invoice.currency ?? 'USD', unit = currency === 'USD' ? '$' : `${currency} `
+    const L = isCustomerReader(actor) ? customerText(actor.language, currency) : null
+    const explanation = L ? L.t('portal.answer.credit.explanation', { amount:L.money(amount),before:L.money(record.invoice.balanceCents),after:L.money(record.invoice.balanceCents-amount) }) : `A requested credit of ${unit}${plainMoney(amount)} would reduce the recorded outstanding balance from ${unit}${plainMoney(record.invoice.balanceCents)} to ${unit}${plainMoney(record.invoice.balanceCents - amount)}. This is a proposal for human review, not a finding that the billed charge was incorrect. The amount includes any tax it gives back. The issued invoice stays unchanged.`
     const payload = { invoice_credit: true, invoice: id, amount: plainMoney(amount), reason, explanation,
       subject: L ? L.t('portal.answer.credit.subject',{invoice:record.invoice.number}) : `Proposed credit for invoice ${record.invoice.number}`, body: explanation,
       citations: [{ line_id: line.id, source: `/app/invoices/${encodeURIComponent(id)}/lines/${encodeURIComponent(line.id)}`, quote: line.description }] }

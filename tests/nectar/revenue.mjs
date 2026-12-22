@@ -176,20 +176,20 @@ export async function revenueFlow(h, owner, { onState } = {}) {
   assert.deepEqual(frozen(credited), frozen(issued))
   const credit = afterCredit.credits[0]
   assert.equal(credit.id, credited.credits[0].id)
-  assert.equal(credit.amountCents, -500)
+  assert.equal(credit.amountCents, -455, 'the 5.00 credit is 4.55 before tax and 0.45 tax at 10%')
   const creditMonth = (await read(`period=${credit.period}&customer=${customer}`)).months[0]
-  assert.equal(creditMonth.creditsCents, -500)
-  assert.equal(creditMonth.recognizedCents, -500)
+  assert.equal(creditMonth.creditsCents, -455)
+  assert.equal(creditMonth.recognizedCents, -455)
   assert.equal(creditMonth.closingCents, 0)
   assert.equal(credit.basis.originalTaxUnchanged, true)
   assert.ok((await h.page(`/app/revenue/${issued.id}`, owner)).includes(`id="credit-${credit.id}"`))
 
   const creditJournal = await journal(`period=${credit.period}&customer=${customer}`)
   assert.deepEqual(compact(creditJournal.entries), [
-    [credit.period, 'pretax-billings-clearing', 0, 500], [credit.period, 'recognized-revenue', 500, 0],
+    [credit.period, 'pretax-billings-clearing', 0, 455], [credit.period, 'recognized-revenue', 455, 0],
   ], 'a negative credit reverses billings/revenue, never introduces a negative debit or credits original tax')
-  assert.equal(creditJournal.periods[0].debitCents, 500)
-  assert.equal(creditJournal.periods[0].creditCents, 500)
+  assert.equal(creditJournal.periods[0].debitCents, 455)
+  assert.equal(creditJournal.periods[0].creditCents, 455)
   assert.deepEqual(creditJournal.sources.map(row => row.creditId), [credit.id, credit.id])
   // Current manual doors refuse advance issue. Do not fabricate an annual
   // advance to exercise a future CAT-001 capability.

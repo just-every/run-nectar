@@ -4,8 +4,8 @@ import { retentionReport } from '../retention-offers'
 import { all,parseJson,type Row } from '../core'
 import { check,field,form,h,hidden,page,select,table } from './html'
 export async function retentionPage(env:Bindings,actor:Actor,url:URL) {
-  const catalog=await all(env,"SELECT p.id,p.version,p.kind,p.unit_amount,p.pricing_model,pr.name FROM nc_prices p JOIN nc_products pr ON pr.id=p.product_id WHERE p.status='active' ORDER BY pr.name,p.version")
-  const choices=catalog.map(p=>({value:p.id,label:`${p.name} v${p.version} (${p.pricing_model==='simple'?`USD ${p.unit_amount} ${p.kind}`:p.pricing_model})`}))
+  const catalog=await all(env,"SELECT p.id,p.version,p.kind,p.unit_amount,p.currency,p.pricing_model,pr.name FROM nc_prices p JOIN nc_products pr ON pr.id=p.product_id WHERE p.status='active' ORDER BY pr.name,p.version")
+  const choices=catalog.map(p=>({value:p.id,label:`${p.name} v${p.version} (${p.pricing_model==='simple'?`${p.currency} ${p.unit_amount} ${p.kind}`:p.pricing_model})`}))
   const priceName=(id:string)=>{const price=catalog.find(p=>p.id===id);return price?`${price.name} v${price.version}`:'Unavailable catalog price'}
   const description=(p:Row)=>p.save_kind==='pause'?`Pause charges and access for ${p.pause_months} invoice periods`:p.save_kind==='downgrade'?`Permanently move ${priceName(p.downgrade_source_price_id)} to ${priceName(p.downgrade_price_id)}`:`${p.save_percent}% off fixed and seat charges for ${p.save_months} invoice periods`
   const report=await retentionReport(env,actor),p=report.policy,back='/app/retention'

@@ -1,6 +1,6 @@
 import { collectionRefunds } from '../processor-reports'
 
-// Bindings throughout: ?1 inclusive start, ?2 exclusive end, ?3 inclusive cutoff.
+// Bindings throughout: ?1 inclusive start, ?2 exclusive end, ?3 inclusive cutoff, ?4 the one currency counted.
 // Unclaimed reservations are context only. A late callback can change the
 // outcome at its occurrence time, never the cohort or the money clock.
 const stages = `WITH stages AS (
@@ -17,7 +17,7 @@ const stages = `WITH stages AS (
   FROM nc_cadence_deliveries d JOIN nc_invoices i ON i.id=d.invoice_id JOIN nc_customers c ON c.id=i.customer_id
   LEFT JOIN nc_cadence_mail_events delivered ON delivered.delivery_id=d.id AND delivered.event='email.delivered'
   LEFT JOIN nc_cadence_mail_events bounced ON bounced.delivery_id=d.id AND bounced.event='email.bounced'
-  WHERE i.status='issued' AND i.currency='USD' AND c.status='active' AND c.erased_at IS NULL
+  WHERE i.status='issued' AND i.currency=?4 AND c.status='active' AND c.erased_at IS NULL
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,d.id,bounced.task_id))
     AND ((d.claimed_at>=?1 AND d.claimed_at<?2) OR
       ((d.claimed_at IS NULL OR d.claimed_at>?3) AND d.reserved_at>=?1 AND d.reserved_at<?2))
@@ -36,7 +36,7 @@ const applications = `${stages}, ranked AS (
 ), allocations AS (
   SELECT c.invoice_id,c.customer_id,c.claimed_at,a.id,a.payment_id,a.amount_cents,a.allocated_at,p.recorded_at
   FROM cohort c JOIN nc_allocations a ON a.invoice_id=c.invoice_id
-  JOIN nc_payments p ON p.id=a.payment_id AND p.customer_id=c.customer_id AND p.currency='USD'
+  JOIN nc_payments p ON p.id=a.payment_id AND p.customer_id=c.customer_id AND p.currency=?4
   WHERE a.allocated_at<=?3 AND p.recorded_at<=?3
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (a.id,p.id))
 ), applied AS (
@@ -73,7 +73,7 @@ const refunds = `refunds AS (${collectionRefunds}), intake AS (
         (r.effective_at>c.claimed_at AND r.effective_at<=?3)<>(r.legacy_other_at>c.claimed_at AND r.legacy_other_at<=?3))
         THEN 'unknown_date'
       WHEN r.effective_at<=c.claimed_at OR r.effective_at>?3 THEN NULL
-      WHEN NOT r.consistent OR r.currency<>'USD' OR p.payment_id IS NULL OR r.invoice_id IS NULL
+      WHEN NOT r.consistent OR upper(r.currency)<>?4 OR p.payment_id IS NULL OR r.invoice_id IS NULL
         OR ((r.date_source='processor' OR r.legacy_other_at IS NOT NULL) AND i.received>?3)
         OR x.refund_ref IS NOT NULL
         THEN 'unverified'

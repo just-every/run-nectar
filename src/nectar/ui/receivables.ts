@@ -61,7 +61,7 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
     const owed = desk.open.filter(r => ids.includes(r.id))
     const oldest = owed.reduce((worst: any, r: any) => !worst || r.daysOverdue > worst.daysOverdue ? r : worst, null)
     const contacts = await all(env, 'SELECT name, email, role FROM nc_contacts WHERE customer_id = ? ORDER BY created_at', notice.customer_id)
-    const customer = (await all(env, 'SELECT billing_email, address FROM nc_customers WHERE id = ?', notice.customer_id))[0] ?? {}
+    const customer = (await all(env, 'SELECT billing_email, address, currency FROM nc_customers WHERE id = ?', notice.customer_id))[0] ?? {}
     const options = [{ email: customer.billing_email, label: 'Billing email', from: 'on the customer record' }, ...contacts.filter(c => c.email !== customer.billing_email).map(c => ({ email: c.email, label: `${c.name}, ${c.role}`, from: 'billing contact' }))].filter(o => o.email)
     const known = options.some(o => o.email === notice.recipient)
     const choice = (value: string, label: string, sub: unknown, checked: boolean) => h`<label class="choice"><input type="radio" name="recipient" value="${value}"${checked ? raw(' checked') : ''}><span>${label}<span class="sub">${sub}</span></span></label>`
@@ -74,8 +74,8 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
     return {
       focus: notice.customer_id, shown: notice.id,
       panel: h`<aside class="decision" aria-labelledby="decide"><div class="decision-head"><div><h2 id="decide">${notice.customer_name}</h2><p class="sub">${placeOf(customer.address ?? '') || 'Reminder draft'}</p></div>${tooltipLink('/app/receivables?draft=none','Close the panel','close-reminder-panel',icon('close'),'Close panel')}</div>
-        <p class="banner">${icon('alert')}<span>Reminder drafted by ${personName(actor, notice.created_by)}: ${money(notice.balance_cents)} ${oldest ? `is ${plural(oldest.daysOverdue, 'day')} past due` : 'past due'}.</span></p>
-        ${factRows([['Invoice', owed.map(r => r.number).join(', ') || '—'], ['Amount', money(notice.balance_cents)], ['Due date', oldest ? dayText(oldest.due_date, true) : '—']])}
+        <p class="banner">${icon('alert')}<span>Reminder drafted by ${personName(actor, notice.created_by)}: ${money(notice.balance_cents, customer.currency)} ${oldest ? `is ${plural(oldest.daysOverdue, 'day')} past due` : 'past due'}.</span></p>
+        ${factRows([['Invoice', owed.map(r => r.number).join(', ') || '—'], ['Amount', money(notice.balance_cents, customer.currency)], ['Due date', oldest ? dayText(oldest.due_date, true) : '—']])}
         ${decide}<p class="hint panel-hint">Nectar exports the approved message for you to send from your own mail; it never sends it. Amounts and due dates stay as invoiced.</p></aside>`,
     }
   }
@@ -89,8 +89,8 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
     panel: h`<aside class="decision" aria-labelledby="decide"><div class="decision-head"><div><h2 id="decide">${worst.customer_name}</h2><p class="sub">${placeOf(worst.address ?? '') || 'Past due'}</p></div>${tooltipLink('/app/receivables?draft=none','Close the panel','close-overdue-panel',icon('close'),'Close panel')}</div>
       <p class="banner">${icon('alert')}<span>${money(total, desk.currency)} is ${plural(worst.daysOverdue, 'day')} past due on ${plural(theirs.length, 'invoice')}.</span></p>
       ${factRows([['Invoice', theirs.map(r => r.number).join(', ')], ['Amount', money(total, desk.currency)], ['Due date', dayText(worst.due_date, true)]])}
-      ${desk.currency === 'USD' ? h`<p class="hint">Nectar drafts the reminder from these balances; you approve the recipient and wording before anything is exported.</p>` : ''}
-      ${operator && desk.currency === 'USD' ? form('reminder.prepare', '/app/receivables', hidden('customer', worst.customer_id), 'Draft reminder', { primary: true }) : ''}</aside>`,
+      <p class="hint">Nectar drafts the reminder from these balances; you approve the recipient and wording before anything is exported.</p>
+      ${operator ? form('reminder.prepare', '/app/receivables', hidden('customer', worst.customer_id), 'Draft reminder', { primary: true }) : ''}</aside>`,
   }
 }
 
@@ -99,8 +99,8 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   const handles = can(actor, 'read') || can(actor, 'receivables')
   const [desk, age, pays, noticeList, todo, people] = await Promise.all([receivablesDesk(env, actor), ageing(env, actor), payments(env, actor), handles ? notices(env, actor) : [], handles ? tasks(env, actor) : [], customers(env, actor)])
   const operator = can(actor, 'receivables')
-  // Reports, reminder drafts and lockbox remittances still total in USD; another workspace currency reads its
-  // balances here in its own currency and its daily-rate USD values on the currency report.
+  // The desk refuses to open on mixed currencies, so its totals, reports and reminders are all in the workspace
+  // currency. Only lockbox remittances still need USD.
   const usd = desk.currency === 'USD', amount = (value: number | null | undefined) => cents(value, desk.currency)
   const transfers=await unmatchedProcessorCash(env,actor)
   const drafts = noticeList.filter((n: any) => n.status === 'draft')
@@ -112,20 +112,20 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   const subline = desk.issueMonth ? `${plural(desk.issued, `${monthText(desk.issueMonth)} invoice`)}, ${desk.paid} paid, ${desk.issued - desk.paid} open` : 'No invoices issued yet'
   const others = noticeList.filter((n: any) => n.status !== 'discarded' && n.id !== shown)
   // GOV-001: report and cadence links show only to members who can open them.
-  const toReport = (href: string, content: unknown) => usd && canRead(actor, 'reports') ? h`<a href="${href}">${content}</a>` : h`${content}`
-  const main = h`<div class="desk-main"><h1>Receivables</h1><p><a href="/app/processor-events">Processor reconciliation</a></p>${handles ? h`<p><a href="/app/cadences">Collections cadences and collection holds</a></p>` : ''}${usd && canRead(actor, 'reports') ? h`<p><a href="/app/reports/ar">Open AR report</a></p>` : ''}<p class="lede">${subline}</p>${strip}
+  const toReport = (href: string, content: unknown) => canRead(actor, 'reports') ? h`<a href="${href}">${content}</a>` : h`${content}`
+  const main = h`<div class="desk-main"><h1>Receivables</h1><p><a href="/app/processor-events">Processor reconciliation</a></p>${handles ? h`<p><a href="/app/cadences">Collections cadences and collection holds</a></p>` : ''}${canRead(actor, 'reports') ? h`<p><a href="/app/reports/ar">Open AR report</a></p>` : ''}<p class="lede">${subline}</p>${strip}
     <dl class="tiles"><div><dt>Owed</dt><dd>${toReport('/app/reports/ar', amount(desk.owedCents))}</dd></div><div${desk.overdueCents ? raw(' class="hot"') : ''}><dt>Overdue</dt><dd>${toReport('/app/reports/ar?bucket=overdue', amount(desk.overdueCents))}</dd></div><div><dt>Collected in ${monthText(desk.month)}</dt><dd>${toReport(`/app/reports/collections?period=${desk.month}`, amount(desk.collectedCents))}</dd></div></dl>
-    ${ledger(desk, focus, shown ? 'Review the reminder' : operator && usd ? 'Draft a reminder' : 'See what is past due')}
+    ${ledger(desk, focus, shown ? 'Review the reminder' : operator ? 'Draft a reminder' : 'See what is past due')}
     <section class="ask" aria-label="Agents">${icon('sparkle')}<p>Your own agent can draft reminders and proposals here through a <b>prepare</b> credential. A person approves each one.</p>${actor.role === 'owner' ? h`<a href="/app/access#agents">Agent credentials</a>` : ''}</section></div>`
-  const rest = h`<div class="desk-rest"><section class="card"><h2>Unapplied bank transfers</h2>${table(['Received','Sender','Reference','Amount',''],transfers.map(row=>[formatDate(new Date(row.occurred_at).toISOString().slice(0,10)),row.sender||'Not supplied',row.reference||'No reference',cents(row.amount_cents),h`<a href="/app/processor-events?customer=${row.customer_id}#${row.id}">Review transfer</a>`]))}</section><section class="card" aria-labelledby="ageing"><h2 id="ageing">Ageing on ${formatDate(age.asOf)}</h2>
+  const rest = h`<div class="desk-rest"><section class="card"><h2>Unapplied bank transfers</h2>${table(['Received','Sender','Reference','Amount',''],transfers.map(row=>[formatDate(new Date(row.occurred_at).toISOString().slice(0,10)),row.sender||'Not supplied',row.reference||'No reference',cents(row.amount_cents,row.currency),h`<a href="/app/processor-events?customer=${row.customer_id}#${row.id}">Review transfer</a>`]))}</section><section class="card" aria-labelledby="ageing"><h2 id="ageing">Ageing on ${formatDate(age.asOf)}</h2>
       ${table(['Customer', 'Not yet due$', '1–30 days$', '31–60 days$', '61–90 days$', 'Over 90$', 'Owed$', ''], age.customers.map((c: any) => [h`<a href="/app/customers/${c.customer}">${c.name}</a>`, ...BUCKETS.map(b => toReport(`/app/reports/ar?customer=${c.customer}&bucket=${encodeURIComponent(b)}`, amount(c[b]))), toReport(`/app/reports/ar?customer=${c.customer}`, amount(c.total)),
-        usd && operator && c.oldest > 0 ? form('reminder.prepare', '/app/receivables', hidden('customer', c.customer), 'Draft reminder', { secondary: true }) : '']), { empty: 'Nothing is owed.' })}
+        operator && c.oldest > 0 ? form('reminder.prepare', '/app/receivables', hidden('customer', c.customer), 'Draft reminder', { secondary: true }) : '']), { empty: 'Nothing is owed.' })}
       ${age.customers.length ? h`<p class="hint">Total owed ${toReport('/app/reports/ar', amount((age.totals as any).total))}, of which ${toReport('/app/reports/ar?bucket=overdue', amount((age.totals as any).total - (age.totals as any).current))} is past due.</p>` : ''}</section>
-    ${usd ? h`<section class="card" aria-labelledby="reminders"><h2 id="reminders">Reminders</h2><p class="hint">Nectar drafts reminders and exports approved ones for you to send from your own mail. It never sends them.</p>
-      ${others.length ? others.map((n: any) => h`<article class="notice"><h3>${n.customer_name} — ${cents(n.balance_cents)} ${tag(n.status === 'draft' ? 'Draft' : n.status === 'approved' ? 'Approved' : 'Exported')}</h3>
+    <section class="card" aria-labelledby="reminders"><h2 id="reminders">Reminders</h2><p class="hint">Nectar drafts reminders and exports approved ones for you to send from your own mail. It never sends them.</p>
+      ${others.length ? others.map((n: any) => h`<article class="notice"><h3>${n.customer_name} — ${cents(n.balance_cents, people.find((c: any) => c.id === n.customer_id)?.currency)} ${tag(n.status === 'draft' ? 'Draft' : n.status === 'approved' ? 'Approved' : 'Exported')}</h3>
         ${n.status === 'draft' ? h`<p><a class="go" href="/app/receivables?draft=${n.id}#decide">Review this draft</a></p>`
         : n.purchase_order_invoice ? h`<p>${can(actor, 'read') ? h`<a href="/app/proposals/${n.proposal_id}">Review purchase order request</a>` : 'Purchase order request'}</p>`
-        : h`<p><strong>To:</strong> ${addresses(n.recipient)}<br><strong>Subject:</strong> ${n.subject}</p><pre class="message">${n.body}</pre><p><a class="download" href="/app/notices/${n.id}.txt">Download message</a> <span class="sub">Approved by ${who(actor, n.approved_by)}</span></p>`}</article>`) : h`<p class="empty">No other reminders. Draft one from the ageing table when an invoice is past due.</p>`}</section>` : ''}
+        : h`<p><strong>To:</strong> ${addresses(n.recipient)}<br><strong>Subject:</strong> ${n.subject}</p><pre class="message">${n.body}</pre><p><a class="download" href="/app/notices/${n.id}.txt">Download message</a> <span class="sub">Approved by ${who(actor, n.approved_by)}</span></p>`}</article>`) : h`<p class="empty">No other reminders. Draft one from the ageing table when an invoice is past due.</p>`}</section>
     <section class="card" aria-labelledby="tasks"><h2 id="tasks">Follow-up tasks</h2>
       ${table(['Task', 'Customer', 'Due', 'Status', ''], todo.map((t: any) => [t.title, t.customer_name, formatDate(t.due_date), tag(t.status === 'open' ? 'Open' : 'Done'), t.status === 'open' && operator && actor.kind === 'member' ? form('task.complete', '/app/receivables', h`${hidden('task', t.id)}${field('Outcome', 'outcome')}`, 'Mark done', { layout: 'row-form', secondary: true }) : t.outcome ?? '']), { empty: 'No follow-up tasks.' })}
       ${operator && people.length ? form('task.create', '/app/receivables', h`${select('Customer', 'customer', people.map((c: any) => ({ value: c.id, label: c.name })), people[0].id)}${field('Task', 'title')}${field('Due', 'due_date', { type: 'date' })}`, 'Add task', { layout: 'columns', secondary: true }) : ''}</section>

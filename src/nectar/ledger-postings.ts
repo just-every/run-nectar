@@ -8,6 +8,7 @@ import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { all, commit, insist, NectarError, one, parseJson, stmt, type Row } from './core'
 import { clockInstant } from './clock'
+import { workspaceCurrency } from './currency'
 import { localDate } from './dates'
 import { defaultCompany, postJournalEntry, type JournalLine } from './ledger/quickbooks'
 import type { Input } from './input'
@@ -34,12 +35,14 @@ export async function postLedgerEntry(env: Bindings, actor: Actor, id: string): 
   if (row.status === 'posted') return ledgerPostingView(row)
   const business = await requireBusiness(env)
   const customer = row.customer_id ? await one(env, 'SELECT name FROM nc_customers WHERE id=?', row.customer_id) : null
+  // The ledger reads these amounts in its own home currency, so other money is named in the memo for the reviewer.
+  const currency = row.invoice_id ? (await one(env, 'SELECT currency FROM nc_invoices WHERE id=?', row.invoice_id))?.currency : await workspaceCurrency(env)
   let outcome: { ref: string } | { error: string }
   try {
     const companyRef = row.company_ref ?? defaultCompany(env)
     insist(companyRef, 'ledger_company_missing', 409)
     outcome = { ref: await postJournalEntry(env, { companyRef, docNumber: row.doc_number, requestId: row.id, date: row.txn_date ?? localDate(row.created_at, business.timezone),
-      memo: `Nectar ${({ bad_debt: 'bad debt write-off', bad_debt_recovery: 'bad debt recovery', period_close: 'period close' } as Record<string, string>)[row.kind]} ${row.doc_number}`, customerName: customer?.name ?? '', lines: parseJson<JournalLine[]>(row.entries_json, []) }) }
+      memo: `Nectar ${({ bad_debt: 'bad debt write-off', bad_debt_recovery: 'bad debt recovery', period_close: 'period close' } as Record<string, string>)[row.kind]} ${row.doc_number}${currency && currency !== 'USD' ? ` in ${currency}` : ''}`, customerName: customer?.name ?? '', lines: parseJson<JournalLine[]>(row.entries_json, []) }) }
   } catch (error) {
     if (!(error instanceof NectarError)) throw error
     outcome = { error: error.code }

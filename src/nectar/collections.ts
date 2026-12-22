@@ -1,6 +1,6 @@
 import { collectionPlan } from './proposals'
 import { collectionProposerGuards } from './collection-diagnosis'
-import { requireReportingCurrency, requireUsdCurrency } from './currency'
+import { billingCurrency, requireReportingCurrency } from './currency'
 // Flow 12: ageing of open balances, reminder drafts and follow-up tasks.
 // A reminder records the balances it states; it is approved by a person only
 // while those balances still hold, and approval exports it for the operator
@@ -10,7 +10,7 @@ import type { Bindings } from '../auth.server'
 import { requireAny, requireRead, actorLabel, requireCapability, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { all, canonical, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
-import { money } from './decimal'
+import { money as moneyIn } from './decimal'
 import { addDays, daysBetween, formatDate, requireDate, today } from './dates'
 import type { Input } from './input'
 import { openInvoices } from './receivables'
@@ -41,9 +41,10 @@ export async function ageing(env: Bindings, actor: Actor) {
 export async function reminderBasis(env: Bindings, customerId: string, invoiceId?: string) {
   const business = await requireBusiness(env)
   const day = today(business.timezone, clockInstant(env))
-  const customer = await one(env, "SELECT id, name, billing_email, revision FROM nc_customers WHERE id = ? AND status='active' AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", customerId)
-  insist(customer, 'customer_not_found', 404)
-  await requireUsdCurrency(env,{customerId})
+  const record = await one(env, "SELECT id, name, billing_email, revision, currency FROM nc_customers WHERE id = ? AND status='active' AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", customerId)
+  insist(record, 'customer_not_found', 404)
+  // A customer has one currency for life, so every balance and payment here is in it.
+  const { currency: saved, ...customer } = record, currency = billingCurrency(saved)
   const candidates = (await openInvoices(env, customerId, invoiceId)).filter(row => row.due_date < day)
   const overdue = (await Promise.all(candidates.map(async row => {
     const held = await collectionHold(env, row.id)
@@ -53,10 +54,11 @@ export async function reminderBasis(env: Bindings, customerId: string, invoiceId
   const recentPayments = invoiceId === undefined
     ? (await all(env, 'SELECT reference, amount_cents, received_on FROM nc_payments WHERE customer_id = ? ORDER BY received_on DESC LIMIT 3', customerId)).map(row => ({ reference: row.reference, amountCents: row.amount_cents, receivedOn: row.received_on }))
     : []
-  return { business, customer, day, overdue, recentPayments, balanceCents: overdue.reduce((sum, row) => sum + row.balanceCents, 0) }
+  return { business, customer, currency, day, overdue, recentPayments, balanceCents: overdue.reduce((sum, row) => sum + row.balanceCents, 0) }
 }
 
 export function reminderDraft(basis: Awaited<ReturnType<typeof reminderBasis>>) {
+  const money = (cents: number) => moneyIn(cents, basis.currency)
   const oldest = Math.max(0, ...basis.overdue.map(row => row.daysOverdue))
   const stage = oldest > 60 ? 'final' : oldest > 30 ? 'firm' : 'friendly'
   const list = basis.overdue.map(row => `- Invoice ${row.number}, due ${formatDate(row.dueDate)}: ${money(row.balanceCents)} ${row.disputedCents ? `collectible; ${money(row.disputedCents)} disputed and excluded` : 'outstanding'}`).join('\n')

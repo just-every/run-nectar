@@ -8,7 +8,7 @@ import { canonicalDecimal, micros, roundHalfAway, SCALE } from './decimal'
 import { localDate, requireDate } from './dates'
 import { requireBusiness } from './business'
 import type { Input } from './input'
-import { billingCurrency } from './currency'
+import { billingCurrency, nativeReportingCurrency } from './currency'
 
 export async function recordDailyRate(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor);await requireFreshFactor(env,actor)
@@ -57,9 +57,14 @@ export async function currencyReport(env: Bindings, actor: Actor, url?: URL) {
     all(env, 'SELECT id,number,customer_id,invoice_id,currency,amount_cents,issued_at FROM nc_credit_notes ORDER BY issued_at,id'),
   ])
   const creditRows = credits.map(row => ({ ...row, transaction_date: localDate(row.issued_at, business.timezone) })).filter(row => row.transaction_date >= from && row.transaction_date <= to)
-  const project = async (rows: Row[], kind: string):Promise<Row[]> => Promise.all(rows.map(async row => ({ ...row, kind, reporting: await usdReportingValue(env, row.currency, row.amount_cents, row.transaction_date) })))
+  // A company in one currency adds its own money: there is nothing to convert, so no rate is asked for.
+  const reportingCurrency = await nativeReportingCurrency(env) ?? 'USD'
+  const value = (row: Row) => reportingCurrency === 'USD' ? usdReportingValue(env, row.currency, row.amount_cents, row.transaction_date)
+    : { currency: reportingCurrency, amountCents: row.amount_cents, rate: '1.00', source: `${reportingCurrency} reporting currency`, rateDate: row.transaction_date }
+  const project = async (rows: Row[], kind: string):Promise<Row[]> => Promise.all(rows.map(async row => ({ ...row, kind, reporting: await value(row) })))
   const transactions = [...await project(invoices, 'invoice'), ...await project(payments, 'payment'), ...await project(creditRows, 'credit')]
   const totals: Record<string, number> = { invoice: 0, payment: 0, credit: 0 }
   for (const row of transactions) { totals[row.kind] += row.reporting.amountCents; insist(Number.isSafeInteger(totals[row.kind]), 'reporting_amount_overflow', 409) }
-  return { reportingCurrency: 'USD', from, to, ratePolicy: 'Transaction date; exact decimal USD per unit, rounded half away from zero per transaction.', transactions, totals }
+  return { reportingCurrency, from, to, ratePolicy: reportingCurrency === 'USD' ? 'Transaction date; exact decimal USD per unit, rounded half away from zero per transaction.'
+    : `Every record is in ${reportingCurrency}, so amounts are added as recorded. No rate is used.`, transactions, totals }
 }

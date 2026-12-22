@@ -1,4 +1,5 @@
 import type { BillingWindow } from '../billing-metrics'
+import type { BillingCurrency } from '../currency'
 import { firstOutcomeTotals, stageCounts } from './reminder-evidence'
 
 export const outcomes = ['uncertain', 'accepted', 'rejected', 'rate_limited', 'suppressed', 'failed',
@@ -14,18 +15,18 @@ type Totals = Record<typeof fields[number], number>
 type Breakdown = Totals & { outcome: typeof outcomes[number]; unknownDate: number; incomplete: number }
 export const figures = Object.fromEntries(fields.map(field => [field, { type: 'integer', minimum: 0 }]))
 
-const basis = {
-  currency: 'USD',
+const meaning = {
   definition: 'Active accounts, issued invoices. First cadence send claim per invoice in [from,to) UTC, including unsuccessful attempts. Stages show outcomes through asOf. Reservations without a dated claim are excluded from money. Acceptance alone does not confirm delivery.',
   timing: 'Current local evidence through inclusive asOf, including late events. New means recorded and allocated strictly after the first claim. Older payments applied later are part of laterAppliedCents. Receipt dates do not establish when cash arrived.',
-  limits: 'Only invoice-linked allocations, verified cash refunds and separate allocation reversals. Unlinked cash cannot be attributed. Partial figures include known events only. Only complete coverage establishes zero. No inference of causation, settlement, full payment or permission to contact or retry.',
+  limits: 'Only invoices in the named currency, which is the company’s own; others are left out and never added. Only invoice-linked allocations, verified cash refunds and separate allocation reversals. Unlinked cash cannot be attributed. Partial figures include known events only. Only complete coverage establishes zero. No inference of causation, settlement, full payment or permission to contact or retry.',
 }
 
-export async function reminderRecovery(db: D1Database, window: BillingWindow) {
+export async function reminderRecovery(db: D1Database, window: BillingWindow, currency: BillingCurrency) {
+  const basis = { currency, ...meaning }
   try {
     // Both bounded aggregates share the same D1 snapshot, including erasure.
     const [stages, groups] = await db.batch<{ outcome: string }>([stageCounts, firstOutcomeTotals].map(query =>
-      db.prepare(query).bind(window.from, window.to, window.asOf)))
+      db.prepare(query).bind(window.from, window.to, window.asOf, currency)))
     const rows = groups.results as Breakdown[]
     const reasons = []
     if (!rows.length) reasons.push('no_dated_claims')

@@ -5,6 +5,7 @@ import {chromium} from '@playwright/test'
 import {harness} from './harness.mjs'
 import {currencyFlow,harnessOptions} from './currency.mjs'
 import {irishSetup} from './regional-ie.mjs'
+import {oneCurrencyMonth} from './one-currency-month.mjs'
 // --regional-setup: a fresh Australian installation, then a fresh Irish one (regional-ie.mjs), each from an empty business.
 const regional = process.argv.includes('--regional-setup')
 const directory=process.env.NECTAR_EVIDENCE_DIR??(regional ? '.evidence/regional-setup' : '.evidence/currency')
@@ -167,7 +168,7 @@ async function regionalSetup(h, owner, page, capture, submit) {
   assert.equal(await form('collection.ap.rejection.record').count(), 0)
   const ap = await api('contact.add', { customer, name: 'Synthetic AP', email: 'ap@example.test' })
   const rejection = await api('collection.ap.rejection.record', { invoice: invoiceId, contact: ap.contact, reference: 'AU-AP-1' }, 409)
-  assert.equal(rejection.error, 'currency_path_not_supported')
+  assert.equal(rejection.error, 'nothing_overdue')
   // The company's invoice list reads its AUD invoices without any US setup or USD rate.
   assert.equal((await go('/app/receivables')).status(), 200)
   assert.match(await page.locator('[aria-label="Invoices"]').innerText(), /AUD 162\.50/)
@@ -178,26 +179,27 @@ async function regionalSetup(h, owner, page, capture, submit) {
   }
   await go(invoicePath)
 
+  await control('credit.issue', 'amount').fill('16.25')
+  await control('credit.issue', 'reason').fill('Synthetic short delivery')
+  await submit(form('credit.issue'))
+  const [credit] = (await api(invoicePath.slice('/app/'.length))).credits
+  assert.deepEqual([credit.amount_cents, credit.subtotal_cents, credit.tax_cents], [1625, 1500, 125])
   const payment = 'payment.record'
-  await control(payment, 'amount').fill('162.50')
+  await control(payment, 'amount').fill('140.00')
   await control(payment, 'received_on').fill(serviceDate)
   await control(payment, 'reference').fill('SYNTHETIC-AU-PAYMENT')
   await submit(form(payment))
-  await control('payment.allocate', 'amount').fill('162.50')
+  await control('payment.allocate', 'amount').fill('140.00')
   await submit(form('payment.allocate'))
   const paid = await api(invoicePath.slice('/app/'.length))
-  assert.equal(paid.balanceCents, 0)
+  assert.equal(paid.balanceCents, 625)
   assert.equal((await api(`customers/${customer}`)).ledger.payments[0].currency, 'AUD')
 
   const reportPath = `/app/reports/currency?from=${serviceDate}&to=${serviceDate}`
-  await go(reportPath)
-  const rate = 'currency.rate.record'
-  await control(rate, 'currency').selectOption('AUD')
-  await control(rate, 'rate_date').fill(serviceDate)
-  await control(rate, 'usd_per_unit').fill('0.70')
-  await control(rate, 'source').fill('Synthetic worksheet for the local fixture')
-  await submit(form(rate))
+  // One currency needs no US dollar rate.
   const report = await api(reportPath.slice('/app/'.length))
-  assert.deepEqual([report.totals.invoice, report.totals.payment], [11375, 11375])
+  assert.deepEqual(report.totals, { invoice: 16250, payment: 14000, credit: 0 })
   await capture('au-currency-report', reportPath)
+  await oneCurrencyMonth(h, owner, { currency: 'AUD', month: '2026-10', today: '2026-11-24T10:00:00Z', late: customer,
+    ledger: { reports: { billings: 16250, tax: 1125, credits: 1625, collections: 14000 }, beforeTaxCents: 13500, owedCents: 625 } })
 }
