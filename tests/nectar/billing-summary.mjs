@@ -106,7 +106,10 @@ export async function billingSummaryFlow(h, owner) {
   assert.equal(partial.coverage, 'partial')
   assert.deepEqual(partial.deniedSources, ['stripe'])
   assert.doesNotMatch(JSON.stringify(partial), /test-recovery|test-receipt|example.test/)
-  assert.deepEqual(await read(args.metric, { ...period, coverage: 'complete', adjustments: [], provider: 'stripe' }), partial)
+  // A read still answers, and its structured result says which arguments were left out.
+  const { _notice, ...answered } = await read(args.metric, { ...period, coverage: 'complete', adjustments: [], provider: 'stripe' })
+  assert.deepEqual(answered, partial)
+  assert.match(_notice, /does not take adjustments, coverage, provider\..*The tool takes metric, from, to, asOf\./)
   assert.deepEqual(partial.amounts, [{ currency: 'USD', recoveredCents: 10000, deductedCents: null, netCents: null }])
   assert.equal((await read(args.metric, earlier)).amounts, null, 'recovery exactly at to is excluded')
   const setup = { token: await accessToken(agent, { scope: 'setup:read' }) }

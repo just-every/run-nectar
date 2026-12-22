@@ -147,6 +147,12 @@ disclosing customer information.
 | [`nectar.trials.outcomes`](/docs/saas-metrics#compare-trial-outcomes-with-payments) | `read.trial_outcomes` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to` | Compare recorded outcomes with applied payments, retries, refunds and reversals for trials due in the window. |
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
 
+If a call is refused with `invalid_arguments`, `problems` names each argument
+to correct and what fits there. A read ignores an argument its tool does not
+take and still answers. The answer names what was left out, in `_notice` in
+the structured result or in a second text item. Check for it before using
+the figures, because they do not reflect that argument.
+
 An autonomous read runs immediately. Review returns the figures with a
 linked review in `/agents`. The owner handles reviews and the approval queue.
 Use an explicit `role:owner` rule for staff-sponsored approvals except for
