@@ -1078,6 +1078,10 @@ With `prepare`, an agent proposes:
 - **A one-off invoice** for something sold in another tool, with its customer,
   lines and due date. [One lasting reference](https://github.com/just-every/run-nectar/blob/main/API.md#propose-a-one-off-invoice)
   per sale prevents a second charge.
+- **Bills for what a buyer signed in another tool**, several at once, with the
+  signed total and tax. [Nectar says so](https://github.com/just-every/run-nectar/blob/main/API.md#bill-what-was-signed-in-another-tool)
+  if its own total would differ, and gives back what was paid, credited or
+  refunded on each.
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
 - **A plan or seat change** one customer asked for, showing the affected

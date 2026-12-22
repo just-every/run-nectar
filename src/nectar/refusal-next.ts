@@ -62,6 +62,12 @@ const NEXT: Record<string, string> = {
   invoice_delivery_recipient_unchanged: 'This address already took this copy, its mail bounced, or the person told the company to stop writing. In the last case never write to them another way. To send it to someone else at the customer, name them in recipient.',
   invoice_blocked:'This invoice cannot be issued yet; detail names what is missing. A person records it on the customer, then the same request is sent again.',
   reference_in_use: 'This reference already names another sale; detail names it. Read proposals/ID. After a rejection, propose again with the same reference and payload.revises set to the rejected proposal’s ID. For a different sale use a new reference.',
+  customer_may_exist: 'A customer here has the same email or name; detail.candidates lists them. If one is the same buyer, send the bill again with customer.id set to its ID. If the buyer really is new, send customer.create true. Ask a person if unsure.',
+  signed_total_differs: 'Nectar’s own tax gives another total than the buyer signed; detail shows both. Nothing was made. Do not change the amounts. A person checks the tax rate and the customer’s tax status in both tools. If the signed offer states no tax and the company adds its tax on top, send tax_on_top true.',
+  other_revision_billed: 'Another revision of this agreement is already billed; detail.already_billed lists it. A person decides whether to credit that bill first. To bill this one as well, name each listed reference in source.also_billed.',
+  bill_does_not_add_up: 'The lines and the tax do not add up to the total. Send the bill exactly as the tool that holds the agreement gave it.',
+  missing_due_date: 'The agreement has no date for this amount. Ask a person when it is payable and add due_date, today or later.',
+  bills_required: 'Send bills: a list of 1 to 20, each as the tool that holds the agreement gave it. API.md shows one.',
   customer_or_new_customer_required: 'Send either customer (its ID or external_id, from GET /api/nectar/customers) or new_customer {"external_id","name","billing_email"}.',
   missing_taxable: 'State taxable true or false for this amount. Ask the company if it has not decided; do not assume.',
   quoted_clause_required: `A change to signed terms quotes them in evidence.clauses. ${INVOICE_HOW}`,
@@ -100,5 +106,6 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
   if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A one-off invoice, a new offer, a refund, a credit, a copy of a paid invoice, a plan or seat change, a cancellation or a contract setup is kind "amendment" with one_off_invoice, payment_link, invoice_refund, invoice_credit, invoice_copy, subscription_change, subscription_cancel or setup set to true in payload.'
   if (path === 'proposal.create' && code === 'external_id_in_use') return 'That customer already exists. Send its external_id as payload.customer instead of new_customer.'
   if (path === 'proposal.create' && code === 'invalid_payload') return `payload is a JSON object. ${INVOICE_HOW}`
+  if (path === 'bills.propose' && code === 'reference_in_use') return 'This amount is already billed or waiting; detail names it. Do not bill it under another reference. If the agreed facts changed, a person credits or rejects the first one. After a rejection, add replaces with that proposal’s ID to the bill.'
   return Object.hasOwn(NEXT, code) ? NEXT[code] : undefined
 }

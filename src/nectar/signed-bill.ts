@@ -1,0 +1,105 @@
+// A bill another tool states in full: who agreed, to what, with which tax, to
+// which total, under a reference that lasts. Any tool that keeps signed offers
+// or orders can send it. Nectar still rates it itself and compares the two.
+import type { Bindings } from '../auth.server'
+import type { Business } from './business'
+import { all, fingerprint, insist, newId, one, parseJson, type Row } from './core'
+import { newCustomer } from './customers'
+import { requireDate } from './dates'
+import { cents } from './decimal'
+import { Input } from './input'
+
+const BILL = ['reference', 'source', 'customer', 'currency', 'lines', 'tax', 'total', 'service_date', 'due_date', 'replaces', 'tax_on_top']
+const SOURCE = ['agreement', 'revision', 'stage', 'title', 'signed_on', 'changes', 'also_billed']
+const CUSTOMER = ['external_id', 'name', 'billing_email', 'address', 'language', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'tax_destination_state']
+
+const object = (value: unknown, code: string, names: string[]) => {
+  insist(value && typeof value === 'object' && !Array.isArray(value), code)
+  const input = Input.of(value as Row)
+  input.only(names)
+  return input
+}
+
+/** The stated bill, checked against itself. A repeat is compared on the agreed facts, never on the dates or answers added to it. */
+export async function signedBill(stated: unknown) {
+  const input = object(stated, 'invalid_bill', BILL)
+  const reference = input.text('reference', { max: 120 }), lines = input.json('lines')
+  insist(Array.isArray(lines) && lines.length > 0 && lines.length <= 20, 'invoice_lines_required')
+  const from = object(input.json('source'), 'invalid_bill_source', SOURCE), revision = from.json('revision'), also = from.has('also_billed') ? from.json('also_billed') : []
+  insist(Number.isSafeInteger(revision) && (revision as number) > 0, 'invalid_bill_source')
+  insist(Array.isArray(also) && also.every(value => typeof value === 'string'), 'invalid_bill_source')
+  const source = { agreement: from.text('agreement', { max: 120 }), revision: revision as number, stage: from.text('stage', { max: 200, optional: true }), title: from.text('title', { max: 200, optional: true }),
+    signedOn: from.has('signed_on') ? requireDate(from.text('signed_on', { max: 10 }), 'signed_on') : null, changes: from.text('changes', { max: 120, optional: true }) || null }
+  const party = object(input.json('customer'), 'invalid_new_customer', [...CUSTOMER, 'id', 'create'])
+  const { id: _id, create: _create, ...facts } = input.json('customer') as Row
+  const customer = { external_id: party.text('external_id', { max: 80 }), name: party.text('name', { max: 160 }), billing_email: party.text('billing_email', { max: 200 }).toLowerCase() }
+  const read = lines.map(line => object(line, 'invalid_invoice_line', ['description', 'amount', 'taxable']))
+  // Tax treatment is the company's fact. An agent states it; Nectar never assumes it.
+  for (const line of read) { insist(line.has('taxable'), 'missing_taxable'); insist(typeof line.json('taxable') === 'boolean', 'invalid_taxable') }
+  let tax: { label: string; rate: string; amountCents: number } | null = null
+  if (input.has('tax')) {
+    const stated = object(input.json('tax'), 'invalid_bill_tax', ['label', 'rate', 'amount']), rate = stated.text('rate', { max: 12 }), amount = stated.text('amount', { max: 20 })
+    insist(/^\d{1,3}(\.\d{1,6})?$/.test(rate), 'invalid_bill_tax')
+    tax = { label: stated.text('label', { max: 60, optional: true }), rate, amountCents: /^0(\.0{1,2})?$/.test(amount) ? 0 : cents(amount) }
+  }
+  const subtotalCents = read.reduce((sum, line) => sum + cents(line.text('amount', { max: 20 })), 0), totalCents = cents(input.text('total', { max: 20 }))
+  insist(subtotalCents + (tax?.amountCents ?? 0) === totalCents, 'bill_does_not_add_up', 400, { lines_cents: subtotalCents, tax_cents: tax?.amountCents ?? 0, total_cents: totalCents })
+  insist(input.has('due_date'), 'missing_due_date')
+  const currency = input.text('currency', { max: 3 }), replaces = input.text('replaces', { max: 100, optional: true }) || null, onTop = input.has('tax_on_top') && input.flag('tax_on_top')
+  insist(!onTop || !tax, 'unexpected_input')
+  const request = { reference, customer: null, new_customer: null, lines: lines as Row[], due_date: requireDate(input.text('due_date', { max: 10 }), 'due_date'),
+    service_date: input.has('service_date') ? requireDate(input.text('service_date', { max: 10 }), 'service_date') : null, currency, revises: replaces,
+    signed: { source, customer, subtotalCents, tax, totalCents, ...(onTop ? { taxOnTop: true } : {}) } }
+  const key = await fingerprint({ reference, currency, lines, tax, totalCents, agreement: source.agreement, revision: source.revision, customer: customer.external_id, ...(onTop ? { onTop } : {}), ...(replaces ? { replaces } : {}) })
+  return { request, key, alsoBilled: also as string[], party: { id: party.text('id', { max: 100, optional: true }) || null, create: party.has('create') && party.flag('create'), facts } }
+}
+
+export type SignedBill = Awaited<ReturnType<typeof signedBill>>
+
+const BILLS = "nc_proposals WHERE json_extract(payload_json,'$.one_off_invoice')=1 AND status<>'rejected'"
+
+/** The one customer a bill is for: the one named, the one already known by this external ID or an earlier bill, or a new one nobody else could be. */
+export async function billCustomer(env: Bindings, business: Business, { request, party }: SignedBill): Promise<{ customer: Row; created: boolean }> {
+  const { customer } = request.signed, active = "SELECT * FROM nc_customers WHERE status='active' AND erased_at IS NULL AND"
+  if (party.id) {
+    const named = await one(env, `${active} (id=? OR external_id=?) ORDER BY id=? DESC LIMIT 1`, party.id, party.id, party.id)
+    insist(named, 'customer_not_found', 404)
+    return { customer: named, created: false }
+  }
+  const known = await one(env, `${active} external_id=?`, customer.external_id)
+  if (known) return { customer: known, created: false }
+  const earlier = await one(env, `SELECT json_extract(payload_json,'$.customer') AS customer,json_extract(payload_json,'$.new_customer') AS made FROM ${BILLS}
+    AND json_extract(payload_json,'$.signed.customer.external_id')=? ORDER BY created_at DESC,rowid DESC LIMIT 1`, customer.external_id)
+  const billed = earlier && await one(env, `${active} id=?`, earlier.customer)
+  if (billed) return { customer: billed, created: false }
+  // Two waiting bills for one new customer create that customer once.
+  if (earlier?.made) return { customer: parseJson<Row>(earlier.made, {}), created: true }
+  if (!party.create) {
+    const alike = await all(env, `SELECT id,external_id,name,billing_email FROM (${active} (lower(billing_email)=? OR lower(name)=lower(?))) ORDER BY name,id LIMIT 5`, customer.billing_email, customer.name)
+    insist(!alike.length, 'customer_may_exist', 409, { candidates: alike })
+  }
+  const input = Input.of({ ...party.facts, currency: request.currency ?? business.currency })
+  return { customer: await newCustomer(env, input, newId()), created: true }
+}
+
+/** Bills already made for the same agreement under another revision, and for the agreement this one changes. */
+export async function relatedBills(env: Bindings, { request, alsoBilled }: SignedBill) {
+  const { source } = request.signed
+  const rows = await all(env, `SELECT p.id AS proposal,json_extract(p.payload_json,'$.reference') AS reference,json_extract(p.payload_json,'$.signed.source.agreement') AS agreement,
+      json_extract(p.payload_json,'$.signed.source.revision') AS revision,p.status,json_extract(p.payload_json,'$.signed.totalCents') AS total_cents,json_extract(p.payload_json,'$.currency') AS currency
+    FROM ${BILLS.replace('nc_proposals', 'nc_proposals p')} AND json_extract(p.payload_json,'$.signed.source.agreement') IN (?,?) ORDER BY p.created_at,p.id`, source.agreement, source.changes)
+  const other = rows.filter(row => row.agreement === source.agreement && row.revision !== source.revision)
+  insist(other.every(row => alsoBilled.includes(row.reference)), 'other_revision_billed', 409, { already_billed: other })
+  return { otherRevision: other, original: rows.filter(row => row.agreement === source.changes) }
+}
+
+/** Nectar's own total beside the signed one. They are equal, or this bill is not made. */
+export function comparedTotal(signed: SignedBill['request']['signed'], rating: { subtotalCents: number; taxCents: number; totalCents: number; tax: Row }) {
+  const own = { rate: rating.tax.rate ?? null, rule: rating.tax.rule ?? null, tax_cents: rating.taxCents, total_cents: rating.totalCents }
+  if (!signed.taxOnTop) insist(rating.totalCents === signed.totalCents, 'signed_total_differs', 409, {
+    signed: { rate: signed.tax?.rate ?? null, tax_cents: signed.tax?.amountCents ?? null, total_cents: signed.totalCents }, nectar: own })
+  const ownTax = rating.tax.ownTaxCents as number | undefined
+  return signed.taxOnTop ? { equal: false, note: 'The buyer signed an amount that states no tax. This company’s tax is added on top, so the buyer is asked for more than the signed figure.' }
+    : ownTax === undefined ? { equal: true, note: 'The total is exactly what the buyer signed.' }
+      : { equal: true, ownTaxCents: ownTax, note: 'The total is exactly what the buyer signed. Rounding this bill alone would give another tax amount, so the signed tax is used.' }
+}

@@ -65,6 +65,7 @@ import { ageing, notices, tasks } from './collections'
 import { NectarError, all, one, type Row } from './core'
 import { customers, requireCustomer } from './customers'
 import { API_DOORS, match } from './doors'
+import { billed } from './bills'
 import { changes, subscriptionList } from './changes'
 import { entitlements, explainEntitlement } from './exports'
 import { importJobs } from './movein/import'
@@ -192,6 +193,7 @@ export const views: Record<string, View> = {
   ledgerPostings: async (env, actor) => ({ postings: await ledgerPostings(env, actor) }),
   remittances: (env, actor) => readRemittances(env, actor),
   changes: (env, actor, _r, _id, url) => changes(env, actor, url),
+  billed: (env, actor, _r, _id, url) => billed(env, actor, url),
   subscriptions: (env, actor) => subscriptionList(env, actor),
   payments: (env, actor,_r,_id,url) => payments(env, actor,undefined,url),
   notices: (env, actor) => notices(env, actor),

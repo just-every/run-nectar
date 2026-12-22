@@ -25,6 +25,12 @@ export async function manualCalculation(env: Bindings, b: Business, customerId: 
   return await chargeCalculation(env, b, customer, rows, date, await invoiceContent(env, b, customerId), dueDate)
 }
 
+/** The tax a buyer signed for one bill, when these are exactly that bill's charges. */
+function signedTax(charges: ReturnType<typeof chargeInput>[]) {
+  const evidence = charges.map(charge => charge.evidence as Row), first = evidence[0]?.signedTax
+  return first && first.lines === charges.length && evidence.every(e => e.signedTax && e.callerReference === evidence[0].callerReference) ? { rate: first.rate as string, amountCents: first.amountCents as number } : null
+}
+
 /** Rates charge rows for one customer row. Neither row needs to be saved yet. */
 export async function chargeCalculation(env: Bindings, b: Business, customer: Row, rows: Row[], date: string, content: InvoiceContent, dueDate?: string) {
   // A stated due date replaces the payment terms, so the document never names both.
@@ -32,8 +38,9 @@ export async function chargeCalculation(env: Bindings, b: Business, customer: Ro
   for (const row of rows) assertSameCurrency(customer.currency, row.currency)
   insist(rows.every(row => row.effective_date <= date), 'charge_in_future')
   const certificate = await certificateBasis(env, customerId, b, { start: date, end: addDays(date, 1) })
-  const tax = { ...declaredTax(b, customer), exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}) }
-  const charges = rows.map(chargeInput), lines = chargeLines(charges),usageCredits=await carriedUsageCredits(env,customerId)
+  const charges = rows.map(chargeInput), signed = signedTax(charges)
+  const tax = { ...declaredTax(b, customer), exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}), ...(signed ? { signed } : {}) }
+  const lines = chargeLines(charges),usageCredits=await carriedUsageCredits(env,customerId)
   const input = { ...(usageCredits.length?{usageCredits}:{}),version: CHARGE_RATING_VERSION, currency: billingCurrency(customer.currency), customer: customerId, date, ...(dueDate ? { dueDate } : {}), charges, tax, invoiceContent: dueDate ? { ...content, paymentTermsDays: 0 } : content }
   const totals = invoiceTotals(tax, lines)
   if (input.invoiceContent.poRequired && !input.invoiceContent.poNumber) totals.exceptions.push({ code: 'po_required', message: 'A purchase order number is required before this invoice can be approved or issued.' })
