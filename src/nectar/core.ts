@@ -34,6 +34,29 @@ export const guard = (env: Bindings, code: string, condition: string, ...params:
 
 export interface Audit { actor: string; action: string; subject: string; detail?: unknown }
 
+/** The same database for work that reads many records side by side: reads asked
+ * for together travel as one D1 batch, which D1 counts as one of the 1,000
+ * queries a request may make. */
+export function readsTogether(env: Bindings): Bindings {
+  type Waiting = { statement: D1PreparedStatement; done: (value: D1Result) => void; failed: (error: unknown) => void }
+  let waiting: Waiting[] = []
+  const flush = async () => {
+    const group = waiting; waiting = []
+    for (let at = 0; at < group.length; at += 100) {
+      const part = group.slice(at, at + 100)
+      try { (await env.DB.batch(part.map(entry => entry.statement))).forEach((result, index) => part[index].done(result)) }
+      catch (error) { part.forEach(entry => entry.failed(error)) }
+    }
+  }
+  const read = (statement: D1PreparedStatement) => new Promise<D1Result>((done, failed) => { if (!waiting.length) setTimeout(flush, 0); waiting.push({ statement, done, failed }) })
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => ({
+    bind: (...params: unknown[]) => wrap(statement.bind(...params)),
+    all: () => read(statement),
+    first: async () => (await read(statement)).results[0] ?? null,
+  }) as unknown as D1PreparedStatement
+  return { ...env, DB: { prepare: (sql: string) => wrap(env.DB.prepare(sql)) } as D1Database }
+}
+
 /** Runs the statements atomically with audit events in the same batch. A failed guard raises its code. */
 export async function commit(env: Bindings, statements: D1PreparedStatement[], audit: Audit | Audit[]) {
   const events = Array.isArray(audit) ? audit : [audit]

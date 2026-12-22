@@ -67,7 +67,8 @@ import { customers, requireCustomer } from './customers'
 import { API_DOORS, match } from './doors'
 import { changes, subscriptionList } from './changes'
 import { entitlements, explainEntitlement } from './exports'
-import { importJobs, shadowSubscriptions } from './movein/import'
+import { importJobs } from './movein/import'
+import { cutoverCheck, shadowSubscriptions } from './movein/cutover'
 import { policyChanges, policySettings } from './policy-changes'
 import { collectionPlan, proposalDetail, proposals } from './proposals'
 import { customerLedger, payments } from './receivables'
@@ -204,6 +205,7 @@ export const views: Record<string, View> = {
   entitlement: (env, actor, _request, id, url) => url.searchParams.get('feature') ? explainEntitlement(env, actor, id, url.searchParams.get('feature')!, url.searchParams.get('date') ?? undefined) : entitlements(env, actor, id),
   imports: (env, actor) => importJobs(env, actor),
   shadow: (env, actor) => shadowSubscriptions(env, actor),
+  shadowCheck: (env, actor) => cutoverCheck(env, actor),
   members: (env, actor) => members(env, actor),
   roles: (env, actor) => customRoles(env, actor),
   credentials: (env, actor) => agentKeys(env, actor),

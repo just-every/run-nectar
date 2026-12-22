@@ -17,7 +17,8 @@ Nectar is an invoicing engine. These are outside its first release.
 ## Billing shapes
 
 - US dollars only, one business.
-- Monthly periods only, billed after each period ends; billing days 1–28.
+- A new monthly plan is billed after each period ends, on billing days 1–28.
+  Prices with an interval, including those moved in from Stripe, are billed ahead.
 - No graduated or volume tiers, minimum commitments or prepaid wallets.
 - No revenue recognition.
 

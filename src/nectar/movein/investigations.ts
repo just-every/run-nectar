@@ -4,6 +4,8 @@ import type { Bindings } from '../../auth.server'
 import { all, fingerprint, parseJson, type Row } from '../core'
 import { requireBusiness } from '../business'
 import { isDate, periodContaining } from '../dates'
+import { dueBillingWindows } from '../billing-calendar'
+import { subscriptionCalendar } from '../billing-plan'
 import { decimalText, micros } from '../decimal'
 import { rated } from '../inputs'
 import { historyReference } from './history-reports'
@@ -14,7 +16,7 @@ export const MOVE_KIND = 'move_comparison'
 
 export async function moveInvestigationEvidence(env: Bindings): Promise<Row[]> {
   const business = await requireBusiness(env)
-  const documents = await all(env, `SELECT i.*,s.anchor_day,s.billing_mode FROM nc_incumbent_invoices i
+  const documents = await all(env, `SELECT i.*,s.anchor_day,s.billing_mode,s.start_date,s.trial_end,s.end_date,s.cutover_start,s.billing_anchor_date,s.contract_end_date FROM nc_incumbent_invoices i
     JOIN nc_subscriptions s ON s.id=i.subscription_id JOIN nc_customers c ON c.id=i.customer_id
     WHERE i.provider='stripe' AND i.document_kind='invoice' AND i.status IN ('open','paid','uncollectible')
       AND s.billing_mode='shadow' AND c.erased_at IS NULL ORDER BY i.id`)
@@ -35,7 +37,11 @@ export async function moveInvestigationEvidence(env: Bindings): Promise<Row[]> {
     const periods = lines.map(line=>periodContaining(document.anchor_day,line.period_start))
     const period = periods[0]
     if (periods.some(value=>value.start!==period.start || value.end!==period.end)) continue
-    const engine = await rated(env,business,document.subscription_id,period)
+    // Stripe bills these at the start of the cycle, so that is the bill to compare.
+    const calendar = await subscriptionCalendar(env,{...document,id:document.subscription_id})
+    const windows = calendar.enabled ? dueBillingWindows(calendar.basis,period.start,period.end).filter(window=>window.nominalStart===period.start) : []
+    if (calendar.enabled && windows.length!==1) continue
+    const engine = await rated(env,business,document.subscription_id,windows[0]?.period??period,undefined,windows[0])
     if (Object.values(engine.input.prices).some(price=>!['flat','seat'].includes(price.kind)||price.pricing)) continue
     const provenance = (await all(env,"SELECT job_id,record_json FROM ik_provenance WHERE target_kind='invoice' AND target_id=? AND reversed=0",document.id))[0]
     if (!provenance) continue

@@ -55,6 +55,7 @@ pages into one `data` array):
 | `customers.json` | `GET /v1/customers` |
 | `products.json` | `GET /v1/products` |
 | `prices.json` | `GET /v1/prices` |
+| `coupons.json` (needed when any subscription has a discount) | `GET /v1/coupons?expand[]=data.applies_to` |
 | `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts` (items are included) |
 | `invoices.json` (optional, needed for shadow comparison) | `GET /v1/invoices` |
 | `credit_notes.json` (optional, needed for captured credit-note continuation) | `GET /v1/credit_notes` |
@@ -63,33 +64,65 @@ pages into one `data` array):
 
 Every file in the manifest must contain exactly the declared number of
 records and `has_more: false`; otherwise Nectar refuses the capture as
-incomplete. `tests/fixtures/stripe/` holds an invented example in this shape.
+incomplete. `tests/fixtures/stripe/` holds an invented example in this shape, and
+`tests/fixtures/stripe-company.mjs` writes a whole invented company with 220
+customers.
+
+Each file may be up to 6 MB; Nectar names the file that is larger. A year of
+invoices for a few hundred customers is more than that. Capture recent months,
+and add the `latest_invoice` of every subscription whose last bill is older, such
+as a yearly one: that invoice proves its price and shows when it renews.
+
+> **Imports of real books are on hold.** Use invented data only. The hold can be
+> lifted when each of these is true, on an installation of the release you will run:
+>
+> - the revenue-history limits in [UPGRADING.md](UPGRADING.md) are closed, or Finance has
+>   reconciled the full history, packets and ledger independently;
+> - one whole capture from a Stripe test account, not an invented file, has gone
+>   through preview, apply, the check, undo and apply again;
+> - in that account, one full billing month here equals Stripe's own upcoming
+>   invoices, customer by customer, with tax;
+> - the apply requests and a bill run for the largest book you expect finish within
+>   your Cloudflare plan's CPU and D1 query limits;
+> - the owner has decided how each customer pays the first invoice here, because
+>   cards stay in Stripe.
 
 ## How records map
 
 - **Customers** keep the Stripe id as their customer id, so usage files can name them. `tax_exempt` `exempt` or `reverse` becomes an exemption referencing it. A customer already in Nectar under that id is kept, and its history attaches to it.
 - **Products** keep the Stripe id as their code. **Billing meters** become meters named by their `event_name`.
-- **Prices** become price versions in creation order. Monthly USD per-unit prices only: licensed prices become flat (seat when any subscription uses a quantity other than one, or when `metadata.nectar_kind` says so), metered prices become per-unit prices on their meter. `unit_amount_decimal` cents keep up to four decimal places of a cent. Tiered, non-monthly, one-time and non-USD prices are refused with a reason.
-- **Subscriptions** keep their start date, billing day (from `billing_cycle_anchor`, in the business's timezone; days 29–31 are refused), trial end, end date, collection method and up to six items with quantities. A percent-off coupon becomes an approved contract discount over its dates; other coupons, Stripe tax rates and subscription schedules are listed to recreate in Nectar. `incomplete`, `incomplete_expired` and `paused` subscriptions are refused.
+- **Prices** become price versions in creation order. USD per-unit prices with a day, week, month or year interval: licensed prices are billed at the start of their period and metered ones after it, as in Stripe. Licensed prices become flat (seat when any subscription uses a quantity other than one, or when `metadata.nectar_kind` says so), metered prices become per-unit prices on their meter. `unit_amount_decimal` cents keep up to four decimal places of a cent. Tiered, one-time and non-USD prices are refused with a reason.
+- **Subscriptions** keep their start date, billing day (from `billing_cycle_anchor`, in the business's timezone; days 29–31 keep their date and fall on the last day of a shorter month), trial end, end date, collection method and up to six items with quantities. A percent-off or amount-off coupon becomes an approved contract discount until the renewal at which Stripe stops it. A customer's own discount applies when the subscription has none. Without `coupons.json` a discount named only by its coupon id cannot be read, and that subscription is refused rather than moved at full price. A trial records whether Stripe holds a payment method; without one it ends unpaid. Stripe tax rates and subscription schedules are listed to recreate in Nectar. `incomplete`, `incomplete_expired`, `paused` and paused-collection subscriptions are refused, as are items with different intervals.
+- **Balances, metadata and custom invoice fields** are not carried. The preview names each customer and value under `attention`: credit to grant with `balance.prepare`, a debt to collect, and what the business wrote on the customer, such as a purchase order number or a request not to be mailed.
+- **Customers Stripe does not tax** are named when the business declares a rate. Preview and apply with `untaxed_reference`, the reason in your words, to import them as exempt under it. A person confirms that tax position.
 - **Invoices** (except drafts) are kept read-only as the previous biller's history, line by line with each line's price and period, and discounts as one line.
 - **Credit notes** retain issued/void USD source numbers, references and amounts as read-only history. Include the credit note's invoice and matching customer in the capture. They appear in the number register, without changing invoice balances or shadow comparisons. Credit tax breakdowns are not retained; the register leaves those fields empty.
 
 ## Preview, apply, undo
 
 1. **Preview** (More → Move in) shows what would be created, what is refused and why, what to check afterwards, and the capture's coverage. Nothing is written.
-2. **Apply** re-reads the same files and applies only if the result still matches the reviewed preview's fingerprint. Applying the same preview again adds nothing. Each batch is checked against the current session's role in the same database transaction that writes it.
+2. **Apply** re-reads the same files and applies only if the result still matches the reviewed preview's fingerprint. While it answers `applying`, send the `next` it names until it answers `completed`. Applying the same preview again adds nothing. Each batch is checked against the current session's role in the same database transaction that writes it.
 3. **Undo** removes a batch whose records nobody has edited or built on. Once a moved-in record is part of a bill run, has usage, payments or edits, undo lists the blockers and refuses. A document selected for numbering continuation also blocks undo, including when only its credit-note series has been selected.
 
 ## Shadow, then cutover
 
-Prepare a bill run for a month Stripe already billed. Moved-in subscriptions
-appear as shadow drafts with a price-by-price comparison against Stripe's
-invoice lines for the same period; they cannot be approved. When a period
-agrees, the owner adopts the subscription under Move in, choosing a cutover
-that starts a period after the last one Stripe billed; Nectar refuses any
-earlier cutover and never drafts a period before it. Then turn off the
-subscription's schedule in Stripe yourself. Card details stay with Stripe;
-Nectar collects nothing.
+`GET /api/nectar/shadow/check` rates the last period Stripe billed for every
+moved-in subscription, compares it with Stripe's own invoice, and answers `ready`,
+`held` with its reasons, or `ending`, with the totals that arrived, the invoices and
+disputes that stay open in Stripe, and a `plan`. The owner starts everything that is
+ready with `subscription.adopt` and that `plan`; a changed plan starts nothing. Each
+one starts at its next renewal, never in a period Stripe billed. Set the same
+subscriptions to cancel at period end in Stripe yourself, then send a fresh
+`subscriptions` list to `shadow.handover`: it names every subscription both sides
+would bill, or neither. Neither read changes anything.
+
+A bill run for a month Stripe billed still shows the shadow drafts with a
+price-by-price comparison; they cannot be approved. A subscription can also be
+adopted on its own with `subscription` and `cutover_start`. Card details stay with
+Stripe. See [Move in](docs/move-in.md#the-change-over) for the whole order.
+
+A book imported before intervals were carried billed fixed prices after the period.
+Undo that import and move in again before adopting anything from it.
 
 ## Captured numbering (MOVE-011, partial)
 

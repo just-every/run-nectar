@@ -2,6 +2,20 @@ Nectar moves your records in from Stripe Billing and compares its own invoices
 with Stripe's before you switch. It moves records, not billing: nothing is
 billed twice, and card details stay with Stripe.
 
+> **Imports of real books are on hold.** Use invented data only. The hold can be
+> lifted when each of these is true, on an installation of the release you will run:
+>
+> - the revenue-history limits in [UPGRADING.md](https://github.com/just-every/run-nectar/blob/main/UPGRADING.md) are closed, or Finance has
+>   reconciled the full history, packets and ledger independently;
+> - one whole capture from a Stripe test account, not an invented file, has gone
+>   through preview, apply, the check, undo and apply again;
+> - in that account, one full billing month here equals Stripe's own upcoming
+>   invoices, customer by customer, with tax;
+> - the apply requests and a bill run for the largest book you expect finish within
+>   your Cloudflare plan's CPU and D1 query limits;
+> - the owner has decided how each customer pays the first invoice here, because
+>   cards stay in Stripe.
+
 ## Import Chargebee customers
 
 In Chargebee, open **Customers → Export → Download import-friendly file** with
@@ -42,6 +56,7 @@ pages into one `data` array:
 | `customers.json` | `GET /v1/customers` |
 | `products.json` | `GET /v1/products` |
 | `prices.json` | `GET /v1/prices` |
+| `coupons.json` | `GET /v1/coupons?expand[]=data.applies_to` (needed when any subscription has a discount) |
 | `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts` |
 | `invoices.json` | `GET /v1/invoices` (needed for the shadow comparison) |
 | `meters.json` | `GET /v1/billing/meters` (needed for metered prices) |
@@ -61,6 +76,11 @@ pages into one `data` array:
 Each file must hold exactly the count the manifest declares, with `has_more`
 false; otherwise Nectar refuses the capture as incomplete.
 
+Each file may be up to 6 MB; Nectar names the file that is larger. A year of
+invoices for a few hundred customers is more than that. Capture recent months,
+and add the `latest_invoice` of every subscription whose last bill is older, such
+as a yearly one: that invoice proves its price and shows when it renews.
+
 ## 1. Preview
 
 Open **More → Move in**, choose the files and press **Preview the move**. The
@@ -71,28 +91,63 @@ coverage. It writes nothing.
 What moves:
 
 - **Customers** keep the Stripe id as their Customer ID.
-- **Prices** become price versions: monthly USD prices only. Tiered, yearly,
-  one-time and non-USD prices are refused with a reason.
-- **Subscriptions** keep their start date, billing day, trial end, end date and
-  items. A percent-off coupon becomes an approved discount; other coupons,
-  Stripe tax rates and subscription schedules are listed for you to recreate.
+- **Prices** become price versions with their Stripe interval: daily, weekly,
+  monthly or yearly, and every so many. Fixed and seat prices are billed ahead,
+  metered ones after the period, as in Stripe. Tiered, one-time and non-USD
+  prices are refused with a reason.
+- **Subscriptions** keep their start date, renewal date (also the 29th to 31st),
+  trial end, end date and items. A coupon, percent or fixed amount, becomes an
+  approved discount until the date it ends in Stripe. A trial without a payment
+  method ends unpaid. Paused subscriptions, and ones whose discount cannot be
+  read, are refused with a reason; schedules are listed for you to recreate.
+- **What Nectar cannot hold is named, customer by customer**: a credit or debt on
+  the customer's balance, metadata, and custom invoice fields such as a purchase
+  order number or a request not to be mailed. Read these before you go on.
+- **Untaxed customers**: when you declare a sales tax rate, say why the customers
+  Stripe does not tax are not taxed (`untaxed_reference`). They are imported as
+  exempt under your words. This is a tax position: have a person confirm it.
 - **Invoices** are kept read-only as the previous biller's history.
 
 ## 2. Apply
 
 **Apply this exact move** applies only if the files still match the preview you
-reviewed. Applying the same move again adds nothing. **Undo this move** removes
+reviewed. A large move takes several requests: while the answer says
+`applying`, repeat the request in its `next`. Applying the same move again adds nothing. **Undo this move** removes
 a batch nobody has edited or billed on; once its records are used, undo lists
 what blocks it.
 
 ## 3. Shadow and cutover
 
-Moved-in subscriptions bill nothing. Prepare a bill run for a month Stripe
-already billed: the moved-in subscriptions appear as shadow drafts with a
-price-by-price comparison against Stripe's invoice. When a period shows
-**Reconciled**, the owner presses **Adopt** with a cutover that starts after the
-last period Stripe billed; Nectar refuses an earlier one. Then turn off the
-subscription's schedule in Stripe yourself.
+Moved-in subscriptions bill nothing. Press **Check what can start here**, or read
+`GET /api/nectar/shadow/check`. For every subscription Nectar rates the last
+period Stripe billed, compares it with Stripe's own invoice and answers:
+
+- **Ready**: the amounts agree, with the date Nectar starts, which is the renewal
+  date, and the first invoice here;
+- **Held**: why it cannot start yet, such as a different tax rate, a price that
+  does not agree, or a schedule still to come;
+- **Ending in Stripe**: it stops there before it could start here.
+
+It also totals what arrived, and lists the open invoices and disputes that stay in
+Stripe. Finish those there. Compare the totals with Stripe's.
+
+### The change-over
+
+1. The owner presses **Start all here** (`subscription.adopt` with the check's
+   `plan`). If anything changed since the check, nothing starts. A single
+   subscription can still be adopted on its own, with a cutover date.
+2. The same day, in Stripe, set each subscription that was started to cancel at the
+   end of its period, before the date shown. Nectar does not do this for you.
+   Until then both would bill it.
+3. Capture `subscriptions.json` again and send it to `shadow.handover`. It names
+   every subscription both would bill, or neither. Repeat until `clear` is true.
+4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
+   to approve, and clear it in Stripe the same day.
+5. After each renewal date passes, prepare the bill run. Compare the first month's
+   total with the `firstInvoices` of the check.
+
+Undo works until the first subscription is started or billed on. After that, set
+the Stripe subscriptions not to cancel, and end the ones here on their cutover date.
 
 ## Recurly accounts
 

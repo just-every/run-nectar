@@ -11,8 +11,12 @@ import { historicalContributions, historicalReportSource } from './movein/histor
 import type { Bindings } from '../auth.server'
 import { canRead, requireRead, type Actor } from './actor'
 import { requireBusiness, type Business } from './business'
+import { billingAnchor, billingPeriodContaining, dueBillingWindows, MONTHLY_ARREARS, type BillingWindow } from './billing-calendar'
+import { unissuedBillingWindows } from './billing-components'
+import { selectBillingComponents } from './billing-composition'
+import { subscriptionCalendar } from './billing-plan'
 import { all, fingerprint, insist, one, parseJson, type Row } from './core'
-import { addMonths, isMonth, localDate, periodStartingIn, today, zonedStart } from './dates'
+import { addDays, addMonths, isMonth, localDate, periodStartingIn, today, zonedStart } from './dates'
 import { ratingInputs } from './inputs'
 import { rate, type EventIn, type Exception, type Line, type RatingInput } from './rating'
 import { prepaidFinancialSources, type PrepaidReportBalance } from './financial-prepaid'
@@ -101,20 +105,38 @@ function sourceHref(metric: FinancialReportMetric, id: string, month: string, cu
 
 const stringIds = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
 
+/** The usage periods that start in a month: the anchored month, or each metered price's own interval. */
+async function usagePeriods(env: Bindings, sub: Row, month: string): Promise<{ period: { start: string; end: string }; window?: BillingWindow }[]> {
+  const { basis, enabled } = await subscriptionCalendar(env, sub)
+  if (!enabled) return [{ period: periodStartingIn(sub.anchor_day, month) }]
+  const metered = new Set(basis.items.filter(item => basis.prices[item.priceId].kind === 'unit').map(item => item.id)), ends = new Set<string>()
+  const from = `${month}-01`, to = addMonths(from, 1), last = basis.subscription.endDate ?? basis.subscription.contractEndDate ?? '9999-12-31'
+  for (const item of basis.items) if (metered.has(item.id)) {
+    const terms = basis.prices[item.priceId].billing ?? MONTHLY_ARREARS, anchor = billingAnchor(basis)
+    for (let period = billingPeriodContaining(anchor, terms, from); period.start < to; period = billingPeriodContaining(anchor, terms, period.end))
+      if (period.start >= from) ends.add(period.end < last ? period.end : last)
+  }
+  return [...ends].sort().flatMap(end => dueBillingWindows(basis, end, addDays(end, 1))).flatMap(due => {
+    const window = selectBillingComponents(due, new Set(due.components.filter(component => metered.has(component.itemId)).map(component => component.key)))
+    return window ? [{ period: window.period, window }] : []
+  })
+}
+
 async function unbilledSources(env: Bindings, business: Business, month: string, customer: string | null) {
   const day = today(business.timezone), generatedAt = Date.now()
   const subs = await all(env, `SELECT s.*, c.name AS customer_name FROM nc_subscriptions s
     JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
   const sources = new Map<string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }>()
-  for (const sub of subs) {
-    const period = periodStartingIn(sub.anchor_day, month)
+  for (const sub of subs) for (const { period, window } of await usagePeriods(env, sub, month)) {
     if (period.start > day || sub.start_date > day || sub.start_date >= period.end
       || sub.end_date && sub.end_date <= period.start
       || sub.cutover_start && (period.end <= sub.cutover_start || sub.cutover_start > day)) continue
-    const issued = () => one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)
+    const issued = async () => window
+      ? !(await unissuedBillingWindows(env, sub.id, [window])).length
+      : one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)
     if (await issued()) continue
-    const inputs = await ratingInputs(env, business, sub.id, period)
+    const inputs = await ratingInputs(env, business, sub.id, period, undefined, window)
     const result = rate(inputs)
     // Issuance during the input reads must not return a second contribution.
     if (await issued()) continue

@@ -1,9 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { applyD1ImportBatches, canonicalJson, createD1ImportJob, resumeD1Import, rollbackD1Import, sha256, undoD1Import, type D1ImportContext, type ImportPlan, type Json } from '../../modules/import-kit/src/d1/index'
-import { actorLabel, requireMember, requireOwner, type Actor } from '../actor'
-import { all, commit, guard, insist, NectarError, newId, now, one, parseJson, stmt, type Row } from '../core'
-import { isDate, periodContaining } from '../dates'
-import { requireFreshFactor } from '../mfa'
+import { actorLabel, requireMember, type Actor } from '../actor'
+import { all, commit, insist, NectarError, one } from '../core'
 import { importOriginalFiles } from '../import-originals'
 import type { Input } from '../input'
 import { buildChargebeeImport } from './chargebee'
@@ -74,8 +72,11 @@ export async function applyReviewedImport(env: Bindings, actor: Actor, plan: Imp
     throw error
   }
   await commit(env, [], { actor: actorLabel(actor), action: 'import.apply', subject: job.id, detail: { kit: context.namespace, fingerprint: reviewed, counts: plan.counts } })
-  return { job: job.id, state: result.state }
+  return { job: job.id, state: result.state, ...unfinished(job.id, result.state) }
 }
+
+/** A large book lands over several requests; the answer says how to go on. */
+const unfinished = (job: string, state: string) => state === 'applying' ? { next: { action: 'import.job', body: { job, action: 'resume' }, until: 'state is completed' } } : {}
 
 /** Every imported entity that has since been edited or built on: undo is refused until each is reversed. */
 export async function undoBlockers(env: Bindings, jobId: string) {
@@ -132,7 +133,7 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
   if (action === 'resume') {
     const result = await resumeD1Import(job, context)
     await commit(env, [], { actor: actorLabel(actor), action: 'import.resume', subject: job, detail: { state: result.state } })
-    return result
+    return { ...result, ...unfinished(job, result.state) }
   }
   const result = await undoD1Import(job, context)
   await commit(env, [], { actor: actorLabel(actor), action: 'import.undo', subject: job, detail: { state: result.state } })
@@ -161,40 +162,4 @@ export async function importJobs(env: Bindings, actor: Actor) {
     })
   }
   return result
-}
-
-/** Moved-in subscriptions still in shadow, with the last billed period and first available cutover. */
-export async function shadowSubscriptions(env: Bindings, actor: Actor) {
-  requireMember(actor, 'read')
-  const subs = await all(env, "SELECT s.id, s.anchor_day, s.start_date, s.provider_ref, s.created_by, c.name AS customer_name FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'shadow' ORDER BY c.name")
-  const result: Row[] = []
-  for (const sub of subs) {
-    const lines = (await all(env, "SELECT lines_json FROM nc_incumbent_invoices WHERE document_kind='invoice' AND subscription_id = ?", sub.id)).flatMap(row => parseJson<Row[]>(row.lines_json, []))
-    const lastBilled = lines.map(line => line.period_start).filter(isDate).sort().pop() ?? null
-    const earliest = lastBilled ? periodContaining(sub.anchor_day, lastBilled).end : periodContaining(sub.anchor_day, sub.start_date).start
-    const reconciled = (await all(env, "SELECT comparison_json FROM nc_invoices WHERE subscription_id = ? AND status = 'shadow'", sub.id)).some(row => parseJson<Row>(row.comparison_json, {}).incumbent?.reconciled === true)
-    const { created_by, ...subscription } = sub
-    const source = created_by === 'import:chargebee' ? 'chargebee' : 'stripe'
-    result.push({ ...subscription, source, lastBilledPeriodStart: lastBilled, earliestCutover: earliest, reconciled })
-  }
-  return result
-}
-
-/** The owner adopts a shadow subscription: Nectar bills from the cutover period on, never a period Stripe already billed. */
-export async function adopt(env: Bindings, actor: Actor, input: Input) {
-  requireOwner(actor)
-  await requireFreshFactor(env, actor)
-  const sub = (await shadowSubscriptions(env, actor)).find(row => row.id === input.text('subscription', { max: 100 }))
-  insist(sub, 'subscription_not_in_shadow', 404)
-  insist(sub.source === 'stripe', 'chargebee_shadow_only', 409)
-  const cutover = input.text('cutover_start', { max: 10 })
-  insist(isDate(cutover) && Number(cutover.slice(8)) === sub.anchor_day, 'cutover_must_start_a_period')
-  insist(cutover >= sub.earliestCutover, 'cutover_overlaps_previous_biller', 409, { earliest: sub.earliestCutover })
-  insist(sub.reconciled || input.flag('acknowledge_unreconciled'), 'shadow_not_reconciled', 409)
-  const current = await one(env, 'SELECT revision FROM nc_subscriptions WHERE id = ?', sub.id)
-  await commit(env, [
-    guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ? AND billing_mode = 'shadow' AND revision = ?)", sub.id, current!.revision),
-    stmt(env, "UPDATE nc_subscriptions SET billing_mode = 'live', cutover_start = ?, revision = ?, updated_at = ? WHERE id = ?", cutover, newId(), now(), sub.id),
-  ], { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, lastBilledByStripe: sub.lastBilledPeriodStart, reconciled: sub.reconciled } })
-  return { id: sub.id, cutover }
 }

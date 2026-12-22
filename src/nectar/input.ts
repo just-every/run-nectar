@@ -84,13 +84,15 @@ export class Input {
       const value = this.form.get(name)
       if ((!value || (typeof value !== 'string' && value.size === 0)) && optional) return null
       insist(value && typeof value !== 'string', `missing_${name}`)
-      insist(value.size > 0 && value.size <= maxBytes, 'file_size')
+      insist(value.size > 0 && value.size <= maxBytes, 'file_size', 400, { file: name, bytes: value.size, limitBytes: maxBytes })
       return { filename: cleanFilename(value.name), bytes: new Uint8Array(await value.arrayBuffer()), declaredType: value.type }
     }
     const value = this.values[name] as { filename?: unknown; base64?: unknown; type?: unknown } | undefined
     if (!value && optional) return null
     insist(value && typeof value.filename === 'string' && typeof value.base64 === 'string', `missing_${name}`)
-    insist(value.base64.length <= Math.ceil(maxBytes / 3) * 4 && /^[A-Za-z0-9+/]*={0,2}$/.test(value.base64), 'invalid_base64')
+    const encoded = Math.floor(value.base64.length * 3 / 4)
+    insist(value.base64.length <= Math.ceil(maxBytes / 3) * 4, 'file_size', 400, { file: name, bytes: encoded, limitBytes: maxBytes })
+    insist(/^[A-Za-z0-9+/]*={0,2}$/.test(value.base64), 'invalid_base64')
     const bytes = Uint8Array.from(atob(value.base64), character => character.charCodeAt(0))
     insist(bytes.length > 0 && bytes.length <= maxBytes, 'file_size')
     return { filename: cleanFilename(value.filename), bytes, declaredType: typeof value.type === 'string' ? value.type : '' }

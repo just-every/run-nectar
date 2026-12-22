@@ -1134,6 +1134,12 @@
       "name": "core-0183_live_payment_links.sql",
       "sha256": "152d2a9a9028fa07d316351599f8f3fc5abf2b850c9e8fa4835f44c4c90de262",
       "sql": "-- PAY-006: the owner's own switch for payment links that charge real cards.\n-- One row means on, for one Stripe account and one key. Both archive policies\n-- leave this table out, so a restored store starts with live links off.\nCREATE TABLE IF NOT EXISTS nc_live_payment_links (\n  singleton INTEGER PRIMARY KEY CHECK (singleton=1),\n  id TEXT NOT NULL UNIQUE,\n  account_ref TEXT NOT NULL,\n  key_ref TEXT NOT NULL,\n  created_by TEXT NOT NULL,\n  factor_ref TEXT NOT NULL,\n  created_at INTEGER NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "core-0188_imported_price_intervals.sql",
+      "sha256": "5745c5814596bf3ed6a55687f878a087beb80e5732b6e50df4df2750d6d821dd",
+      "sql": "-- An imported price can be undone until something depends on it; its cadence\n-- goes with it. Cadence of every other price stays immutable.\nDROP TRIGGER nc_price_intervals_keep;\nCREATE TRIGGER nc_price_intervals_keep BEFORE DELETE ON nc_price_intervals\nWHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM nc_prices WHERE id=OLD.price_id AND origin='import')\nBEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

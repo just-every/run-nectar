@@ -167,7 +167,7 @@ export function stripeInvoiceEvidence(invoice: Row, prices: Row[], zone: string)
       check(discounts === null || Number.isSafeInteger(discounts), 'line discount total exceeds supported cents')
       return {
         description: String(line.description ?? '').slice(0, 300), amount_cents: amount, quantity: line.quantity ?? null,
-        price_ref: priceRef || null, period_start: start, period_end: end, proration: !!line.proration,
+        price_ref: priceRef || null, period_start: start, period_end: end, proration: !!(line.proration ?? line.parent?.subscription_item_details?.proration ?? line.parent?.invoice_item_details?.proration),
         source_id: line.id, subscription_ref: stripeReference(line.subscription ?? line.parent?.subscription_item_details?.subscription) || subscriptionReference(invoice) || null,
         amount_excluding_tax_cents: line.amount_excluding_tax === null || line.amount_excluding_tax === undefined ? null : cents(line.amount_excluding_tax, 'line amount excluding tax', true),
         discount_amount_cents: discounts,

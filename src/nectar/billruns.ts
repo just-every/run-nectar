@@ -31,7 +31,7 @@ import { deliverAlerts } from './notification-mail'
 import type { Bindings } from '../auth.server'
 import { can, canRead, requireRead, actorLabel, requireCapability, requireMember, type Actor } from './actor'
 import { requireBusiness, taxReady, type Business } from './business'
-import { all, commit, fingerprint as hashInputs, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
+import { all, commit, fingerprint as hashInputs, guard, insist, newId, now, one, parseJson, readsTogether, stmt, type Row } from './core'
 import { addDays, isMonth, periodStartingIn, requireDate, today, zonedStart } from './dates'
 import { rated } from './inputs'
 import { manualCalculation } from './manual-invoices'
@@ -45,7 +45,7 @@ const BLOCKING = new Set(['historical_usage_correction','usage_correction_pendin
 
 interface Draft { sub: Row; period: { start: string; end: string }; rating: Rating; fingerprint: string; input: { version: string;currency?:string }; comparison: Row; exceptions: Exception[] }
 
-async function incumbentComparison(env: Bindings, sub: Row, period: { start: string; end: string }, rating: Rating) {
+async function incumbentComparison(env: Bindings, sub: Row, period: { start: string; end: string }, rating: Rating, window?: BillingWindow): Promise<Row | null> {
   if (!sub.provider_ref) return null
   if (sub.created_by === 'import:chargebee') {
     const invoices = await all(env, `SELECT i.* FROM nc_incumbent_invoices i
@@ -56,10 +56,18 @@ async function incumbentComparison(env: Bindings, sub: Row, period: { start: str
     return compareChargebeeInvoice(env, invoices, period, rating)
   }
   const invoices = await all(env, "SELECT * FROM nc_incumbent_invoices WHERE document_kind='invoice' AND subscription_id = ?", sub.id)
-  const lines = invoices.flatMap(invoice => parseJson<Row[]>(invoice.lines_json, []).map((line): Row => ({ ...line, invoice: invoice.number || invoice.provider_ref })))
-    .filter(line => line.period_start === period.start)
-  if (!lines.length) return { found: false }
   const refs = new Map((await all(env, 'SELECT id, provider_ref FROM nc_prices WHERE provider_ref IS NOT NULL')).map(row => [row.id, row.provider_ref]))
+  const captured = invoices.flatMap(invoice => parseJson<Row[]>(invoice.lines_json, []).map((line): Row => ({ ...line, invoice: invoice.number || invoice.provider_ref, source: invoice })))
+  let lines = captured.filter(line => line.period_start === period.start)
+  if (window) {
+    // One bill can carry the coming period's fixed charges beside the last
+    // period's usage. The invoice that bills any of these services is compared whole.
+    const prices = new Map((await all(env, 'SELECT id, price_id FROM nc_items WHERE subscription_id = ?', sub.id)).map(row => [row.id, refs.get(row.price_id)]))
+    const billed = new Set(window.components.map(component => `${prices.get(component.itemId)}:${component.from}`))
+    const same = new Set(captured.filter(line => !line.proration && billed.has(`${line.price_ref}:${line.period_start}`)).map(line => line.source))
+    lines = captured.filter(line => same.has(line.source))
+  }
+  if (!lines.length) return { found: false }
   const ours = new Map<string, number>(), theirs = new Map<string, number>()
   for (const line of rating.lines) {
     const key = line.priceId ? refs.get(line.priceId) ?? line.priceId : line.kind
@@ -69,7 +77,12 @@ async function incumbentComparison(env: Bindings, sub: Row, period: { start: str
   const keys = [...new Set([...ours.keys(), ...theirs.keys()])].sort()
   const rows = keys.map(key => ({ price: key, nectarCents: ours.get(key) ?? 0, incumbentCents: theirs.get(key) ?? 0 })).filter(row => row.nectarCents !== 0 || row.incumbentCents !== 0)
   const incumbentTotal = lines.reduce((sum, line) => sum + line.amount_cents, 0)
-  return { found: true, invoices: [...new Set(lines.map(line => line.invoice))], rows, incumbentSubtotalCents: incumbentTotal, nectarSubtotalCents: rating.subtotalCents, reconciled: rows.every(row => row.nectarCents === row.incumbentCents) }
+  // Reconciled compares charges before tax. Tax stands beside it, where the captured invoices state it.
+  const sources = [...new Set(lines.map(line => line.source as Row))]
+  const taxed = sources.every(invoice => { const source = parseJson<Row>(invoice.source_json, {}); return [source.total_taxes, source.total_tax_amounts, source.tax].some(value => value !== undefined && value !== null) })
+  const incumbentTax = sources.reduce((sum, invoice) => sum + invoice.tax_cents, 0)
+  return { found: true, invoices: [...new Set(lines.map(line => line.invoice))], rows, incumbentSubtotalCents: incumbentTotal, nectarSubtotalCents: rating.subtotalCents, ...(taxed ? { incumbentTaxCents: incumbentTax, nectarTaxCents: rating.taxCents } : {}),
+    reconciled: rows.every(row => row.nectarCents === row.incumbentCents) }
 }
 
 async function reconciledRating(env: Bindings, business: Business, subscription: string, period: { start: string; end: string },window?:BillingWindow) {
@@ -88,7 +101,7 @@ export async function draftFor(env: Bindings, business: Business, sub: Row, peri
   const { rating, fingerprint, input } = await reconciledRating(env, business, sub.id, period,window)
   const exceptions = [...rating.exceptions]
   const previous = await one(env, "SELECT number, period_start, total_cents, subtotal_cents FROM nc_invoices WHERE subscription_id = ? AND status = 'issued' AND period_start < ? ORDER BY period_start DESC LIMIT 1", sub.id, period.start)
-  const incumbent = await incumbentComparison(env, sub, period, rating)
+  const incumbent = await incumbentComparison(env, sub, period, rating, window)
   const metered = rating.lines.some(line => line.kind === 'usage' || line.kind === 'overage' || line.kind === 'metric_usage' || line.kind === 'trial_usage' || line.kind === 'paused_usage')
   const hasMeteredItem = Object.values((input as any).prices as Record<string, Row>).some(price => price.kind === 'unit') && (input as any).items.some((item: Row) => (input as any).prices[item.priceId]?.kind === 'unit' && (!window || window.components.some(component=>component.itemId===item.id)) && item.from < period.end && (item.to ?? '9999') > period.start)
   if (hasMeteredItem && !metered) exceptions.push({ code: 'missing_usage', message: 'This subscription has a metered price but no usage was recorded for the period. Check the usage feed before approving.' })
@@ -101,26 +114,33 @@ export async function draftFor(env: Bindings, business: Business, sub: Row, peri
 
 async function rateBillRun(env: Bindings, business: Business, month: string, day: string) {
   const subs = await all(env, 'SELECT s.*, c.name AS customer_name, c.billing_email FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id WHERE c.erased_at IS NULL ORDER BY c.name, s.created_at')
-  const drafts: Draft[] = [], skipped: Row[] = [], open: Row[] = []
-  for (const sub of subs) {
-    const windows=await billingWindowsForMonth(env,sub,month)
+  // Subscriptions are rated side by side, a hundred at a time, so a run stays within one request's database queries.
+  const together = readsTogether(env)
+  const rateOne = async (sub: Row) => {
+    const drafts: Draft[] = [], skipped: Row[] = [], open: Row[] = [], result = { drafts, skipped, open }
+    // The daily job ends these; a run prepared before it must not bill someone who never gave a payment method.
+    if (sub.trial_payment === 'none' && !sub.trial_outcome && sub.trial_end <= day) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: `trial ended on ${sub.trial_end} without a payment method` }); return result }
+    const windows=await billingWindowsForMonth(together,sub,month)
     if(windows) {
       for(const window of windows) {
         if(window.dueDate>day){open.push({subscription:sub.id,customer:sub.customer_name,periodEnd:window.period.end,dueDate:window.dueDate});continue}
-        drafts.push(await draftFor(env,business,sub,window.period,window))
+        drafts.push(await draftFor(together,business,sub,window.period,window))
       }
-      if(!windows.length)skipped.push({subscription:sub.id,customer:sub.customer_name,reason:'No unbilled component is due in this month'})
-      continue
+      if(!windows.length)skipped.push({subscription:sub.id,customer:sub.customer_name,reason:sub.cutover_start>`${month}-01`?`billed by the previous biller before cutover on ${sub.cutover_start}`:'No unbilled component is due in this month'})
+      return result
     }
     const period = periodStartingIn(sub.anchor_day, month)
-    if(await one(env,'SELECT 1 FROM nc_hierarchy_consumed WHERE subscription_id=? AND period_start=?',sub.id,period.start)){skipped.push({subscription:sub.id,customer:sub.customer_name,reason:'already consolidated'});continue}
-    if (sub.start_date >= period.end || (sub.end_date && sub.end_date <= period.start)) continue
-    if (sub.cutover_start && period.end <= sub.cutover_start) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: `billed by the previous biller before cutover on ${sub.cutover_start}` }); continue }
-    if (await one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: 'already invoiced' }); continue }
-    if (period.end > day) { open.push({ subscription: sub.id, customer: sub.customer_name, periodEnd: period.end }); continue }
-    drafts.push(await draftFor(env, business, sub, period))
+    if(await one(together,'SELECT 1 FROM nc_hierarchy_consumed WHERE subscription_id=? AND period_start=?',sub.id,period.start)){skipped.push({subscription:sub.id,customer:sub.customer_name,reason:'already consolidated'});return result}
+    if (sub.start_date >= period.end || (sub.end_date && sub.end_date <= period.start)) return result
+    if (sub.cutover_start && period.end <= sub.cutover_start) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: `billed by the previous biller before cutover on ${sub.cutover_start}` }); return result }
+    if (await one(together, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: 'already invoiced' }); return result }
+    if (period.end > day) { open.push({ subscription: sub.id, customer: sub.customer_name, periodEnd: period.end }); return result }
+    drafts.push(await draftFor(together, business, sub, period))
+    return result
   }
-  return { drafts, skipped, open }
+  const results: Awaited<ReturnType<typeof rateOne>>[] = []
+  for (let at = 0; at < subs.length; at += 100) results.push(...await Promise.all(subs.slice(at, at + 100).map(rateOne)))
+  return { drafts: results.flatMap(row => row.drafts), skipped: results.flatMap(row => row.skipped), open: results.flatMap(row => row.open) }
 }
 
 /** Estimates the live invoices eligible on the scheduled day using the records available now. */
@@ -144,7 +164,8 @@ export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
   const day = today(business.timezone,clockInstant(env))
   const { drafts, skipped, open } = await rateBillRun(env, business, month, day)
   const previousRun = await one(env, "SELECT id, period, summary_json FROM nc_bill_runs WHERE status = 'finalised' AND kind = 'recurring' AND period < ? ORDER BY period DESC, finalised_at DESC LIMIT 1", month)
-  const totals = drafts.reduce((sum, draft) => ({ subtotal: sum.subtotal + draft.rating.subtotalCents, tax: sum.tax + draft.rating.taxCents, total: sum.total + draft.rating.totalCents }), { subtotal: 0, tax: 0, total: 0 })
+  // A shadow draft is the previous biller's money: comparing it never adds it to this month's bill.
+  const totals = drafts.filter(draft => draft.sub.billing_mode === 'live').reduce((sum, draft) => ({ subtotal: sum.subtotal + draft.rating.subtotalCents, tax: sum.tax + draft.rating.taxCents, total: sum.total + draft.rating.totalCents }), { subtotal: 0, tax: 0, total: 0 })
   const exceptionCounts: Record<string, number> = {}
   for (const draft of drafts) for (const exception of draft.exceptions) exceptionCounts[exception.code] = (exceptionCounts[exception.code] ?? 0) + 1
   const totalsByCurrency:Record<string,{subtotal:number;tax:number;total:number}>={}
