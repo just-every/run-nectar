@@ -12,6 +12,9 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+import { totp } from './mfa.mjs'
+import { prepaidRefundEdge } from './prepaid-refunds.mjs'
+import { deliverProcessorEvent, webhookSecret } from './processor-events.mjs'
 import { britishMonth } from './sales-ledger-month.mjs'
 
 const origin = 'https://pantry.example.test', prefix = '/api/pantry/integration/v1/sales-ledger'
@@ -19,7 +22,7 @@ const month = { from: '2026-11-01', to: '2026-11-30' }
 const effect = entry => ({ invoice: entry.total, credit: -entry.total, payment: -entry.amount, bad_debt: -entry.amount, application: 0 })[entry.kind] ?? entry.amount
 const names = entry => [...(entry.applied ?? []).map(row => row.invoice), entry.of, entry.invoice].filter(Boolean)
 const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0)
-let edge
+let edge, stripe
 
 function pantryEdge(credential) {
   const book = new Map(), posts = []
@@ -83,12 +86,65 @@ function pantryEdge(credential) {
   }
 }
 
+/** Stripe's card and refund calls, and the events it later signs. */
+function cardEdge() {
+  const card = prepaidRefundEdge(), events = new Map()
+  const fetch = async request => {
+    const { pathname } = new URL(request.url)
+    return pathname.startsWith('/v1/events/') ? Response.json(events.get(pathname.split('/').at(-1))) : card.fetch(request)
+  }
+  return { ...card, fetch, events }
+}
+
 export function harnessOptions() {
   const credential = randomUUID()
   edge = pantryEdge(credential)
+  stripe = cardEdge()
   const persistence = mkdtempSync(join(tmpdir(), 'nectar-sales-ledger-'))
   process.once('exit', () => rmSync(persistence, { recursive: true, force: true }))
-  return { persistence, localTime: '2026-11-02T09:00:00Z', settings: { PANTRY_ORIGIN: origin, PANTRY_INTEGRATION_TOKEN: credential }, pantryFetch: edge.fetch }
+  return { persistence, localTime: '2026-11-02T09:00:00Z', settings: { PANTRY_ORIGIN: origin, PANTRY_INTEGRATION_TOKEN: credential }, pantryFetch: edge.fetch,
+    stripeFetch: stripe.fetch, stripeSecret: 'synthetic-nectar-1', stripeWebhookSecret: webhookSecret }
+}
+
+/** A card refund that Nectar sends and Stripe later fails, then the same money refunded in Stripe. */
+async function failedCardRefund(h, { api, customer, invoice }, call) {
+  const day = '2027-01-20', at = `${day}T18:00:00Z`, account = 'synthetic-nectar-native-account-1'
+  await h.advanceClock(at)
+  stripe.at(at)
+  const holly = await customer('Holly', 'USD'), bill = await invoice(holly, day, ['100', false])
+  const factor = await api('mfa.totp.start', {})
+  await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse(at)) })
+  await api('collection.customer.bind', { customer: holly, account_ref: account, stripe_customer_ref: 'synthetic-nectar-native-customer-1', confirm: true })
+  assert.equal((await api('collection.confirm', (await api('collection.prepare', { invoice: bill })).instructions.confirm)).status, 'collected')
+  const request = { invoice: bill, amount: '30', destination: 'original' }
+  const sent = await api('invoice.refund.execute', { ...request, basis: (await api('invoice.refund.preview', request)).basis, reason: 'Synthetic return', confirm: true })
+  assert.equal(sent.status, 'completed')
+
+  const signed = async (id, type, refund) => {
+    stripe.refunds.set(refund.id, { account: 1, value: refund })
+    stripe.events.set(id, { object: 'event', id, type, livemode: false, created: Date.parse(at) / 1000, data: { object: structuredClone(refund) } })
+    await deliverProcessorEvent(h, stripe.events.get(id), { delta: (Date.parse(at) - Date.parse('2026-10-22T12:00:00Z')) / 1000 })
+  }
+  const books = async () => content(await call('entries', { from: day, to: day })).entries.filter(entry => entry.customer.name === 'Holly')
+  const kinds = async () => (await books()).map(entry => [entry.kind, effect(entry)])
+  const paidOut = () => [...edge.book.values()].filter(entry => entry.customer.name === 'Holly' && entry.kind === 'refund').map(entry => [entry.id, entry.amount])
+  // The books hear of the refund while Stripe still has it as sent.
+  assert.ok(content(await call('send')).recorded >= 4)
+  assert.deepEqual(paidOut(), [[`refund:${sent.id}`, 3000]])
+  const first = stripe.refunds.get(sent.refundRef).value
+  await signed('synthetic-refund-failed', 'refund.updated', { ...first, status: 'failed' })
+  assert.equal((await api(`invoices/${bill}`)).refunds[0].delivery, 'failed')
+  assert.deepEqual(await kinds(), [['invoice', 10000], ['credit', -3000], ['payment', -10000], ['other', 3000]], 'money that never went back is not sent as paid out')
+  const listed = content(await call('send'))
+  assert.deepEqual([listed.recorded, listed.other.filter(row => row.customer === 'Holly').map(row => [row.number, row.amount])], [0, [[sent.refundRef, 3000]]], 'and it is named')
+
+  const second = { ...first, id: 'synthetic-refund-again', balance_transaction: 'synthetic-refund-again-debit', metadata: {} }
+  stripe.transactions.set(second.balance_transaction, { account: 1, value: { object: 'balance_transaction', id: second.balance_transaction, type: 'refund', amount: -3000, fee: 0, net: -3000, currency: 'usd', source: second.id, status: 'available', created: second.created, available_on: second.created } })
+  await signed('synthetic-refund-again-made', 'refund.created', second)
+  assert.deepEqual(await kinds(), [['invoice', 10000], ['payment', -10000], ['refund', 3000], ['credit', -3000]], 'one payment out, and its credit')
+  assert.equal((await books())[2].id, `refund:${sent.id}`, 'it takes the failed refund’s place in the books')
+  assert.equal(content(await call('send')).recorded, 0)
+  assert.deepEqual(paidOut(), [[`refund:${sent.id}`, 3000]], 'the books never hold the money out twice')
 }
 
 /** A British company in pounds with 20% VAT. */
@@ -265,7 +321,7 @@ export async function salesLedgerFlow(h, owner) {
   assert.match(JSON.stringify(missing.result ?? missing.body), /PANTRY_INTEGRATION_TOKEN.*private settings/)
 }
 
-/** What Nectar allows only in US dollars today: overpayments returned, write-offs, recoveries and goodwill. */
+/** A US dollar company with no sales tax: the earlier one-invoice link, write-offs, goodwill and a plan upgrade. */
 export async function dollarSalesFlow(h, owner) {
   Object.assign(edge.state, { currency: 'USD' })
   const { api, customer, invoice, payment, allocate, on } = studio(h, owner)
@@ -318,4 +374,24 @@ export async function dollarSalesFlow(h, owner) {
   await h.database.prepare('INSERT INTO nc_pantry_balances(invoice_id,open_cents,checked_at) VALUES(?,0,1)').bind(bad).run()
   assert.match(await h.page('/app/pantry', owner), /Not compared: this link never sent its credits, refunds or write-offs/)
   assert.equal((await api('pantry.sync', { invoice: bill }, 409)).error, 'pantry_use_send')
+
+  // A plan raised in the middle of the month bills the difference. It is a sale like any other, taxed or not.
+  await api('access.give', { email: 'finance@example.test', name: 'Synthetic Finance', role: 'finance' })
+  const finance = await h.signIn('finance@example.test', { requested: true })
+  const policy = await api('lifecycle.policy', { credit_unused: true, reactivation_days: 30, proration_policy: 'invoice_now' })
+  await h.api('policy.decide', finance, { request: policy.request, decision: 'approved' })
+  const monthly = async (code, amount) => (await api('price.create', { product: (await api('product.create', { code, name: `Plan ${code}` })).id, kind: 'flat', unit_amount: amount, interval_unit: 'month', billing_timing: 'advance' })).id
+  const small = await monthly('small', '31.00'), large = await monthly('large', '62.00')
+  await on('2027-01-01')
+  const subscription = (await api('subscription.create', { customer: elm, start_date: '2027-01-01', price: [small] })).id
+  const run = await api(`runs/${(await api('billrun.prepare', { period: '2027-01' })).id}`), [draft] = run.invoices.filter(row => row.subscription_id === subscription)
+  await api('invoice.approve', { invoice: draft.id, acknowledge: true })
+  await api('invoice.finalise', { invoice: draft.id, issue_date: '2027-01-01' })
+  await on('2027-01-16')
+  const { change } = await api('plan.change.prepare', { subscription, item: (await api(`subscriptions/${subscription}`)).items[0].id, price: large, mode: 'immediate' })
+  const { invoice: extra } = await h.api('plan.change.decide', finance, { change, decision: 'approved' })
+  const upgraded = content(await call('entries', { from: '2027-01-16', to: '2027-01-16' })).entries
+  assert.deepEqual(upgraded.map(entry => [entry.id, entry.kind, entry.total, entry.lines?.map(line => [line.net, line.tax])]), [[`invoice:${extra}`, 'invoice', 1600, [[1600, null]]]])
+
+  await failedCardRefund(h, { api, customer, invoice }, call)
 }

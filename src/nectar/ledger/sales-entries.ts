@@ -144,20 +144,31 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
       ? { kind: 'other', amount, reason: 'Nectar issued this credit for money that had not gone back by this date, and holds nothing for the customer.' }
       : { kind: 'other', amount: -amount, reason: 'This refund had no credit note in Nectar by this date, so Nectar still shows the invoice as paid. Issue the credit in Nectar.' })
   }
+  // The processor later failed these refunds, so no money went back. Their credits stay.
+  const made = new Set(records.processorRefunds.map(row => row.refund_ref))
+  const failed = records.refunds.filter(row => row.failed || row.made_in_processor && !made.has(row.refund_ref))
+  const lost = new Set(failed.map(row => row.refund_ref))
+  const nameOf = (row: Row) => (row.made_in_processor ? row.refund_ref : row.id) as string
   const inProcessor = new Map(records.refunds.filter(row => row.made_in_processor).map(row => [row.refund_ref as string, row]))
-  for (const row of records.refunds.filter(row => !row.made_in_processor)) {
+  for (const row of records.refunds.filter(row => !row.made_in_processor && !row.failed)) {
     const date = row.returned_on ?? day(row.completed_at)
     const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, date, row.reason, row.invoice_id, row.credit_id)
     pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, date)
   }
   for (const row of records.processorRefunds) {
-    const credit = inProcessor.get(row.refund_ref)
-    inProcessor.delete(row.refund_ref)
-    const done = refund(`refund:${row.refund_ref}`, row.payment_id, row.amount, day(row.at), 'Refunded in the payment processor', credit?.invoice_id ?? row.invoice_id, credit?.credit_id)
-    pair(row.refund_ref, records.payments.get(row.payment_id), row.amount, credit?.credit_id ?? null, done, day(row.at))
+    if (lost.has(row.refund_ref)) continue
+    let credit = inProcessor.get(row.refund_ref), name = row.refund_ref as string
+    // A later refund of the same money takes the failed one's place, id and credit note. The books never hold two.
+    const place = credit ? -1 : failed.findIndex(old => old.invoice_id === row.invoice_id && old.amount_cents === row.amount && row.at >= old.completed_at)
+    if (place >= 0) { [credit] = failed.splice(place, 1); name = nameOf(credit!) }
+    const done = refund(`refund:${name}`, row.payment_id, row.amount, day(row.at), 'Refunded in the payment processor', credit?.invoice_id ?? row.invoice_id, credit?.credit_id)
+    pair(name, records.payments.get(row.payment_id), row.amount, credit?.credit_id ?? null, done, day(row.at))
   }
-  // The processor later failed these refunds. Their credits stay.
-  for (const [reference, row] of inProcessor) pair(reference, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, false, '')
+  for (const row of failed) {
+    const payment = records.payments.get(row.payment_id), date = creditDate.get(row.credit_id)
+    if (payment && date) add(payment as never, `unpaired:${nameOf(row)}`, date, { kind: 'other', number: row.refund_ref, amount: row.amount_cents,
+      reason: 'The payment processor failed this refund, so no money went back and it is not sent. Its credit note stays. If the books already hold this refund, reverse it there.' })
+  }
   for (const row of records.prepaidRefunds) {
     const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, row.refunded_on, row.reason)
     pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, row.refunded_on)
