@@ -56,15 +56,21 @@ export async function stripeForAccount(env: StripeBindings, expectedAccount: str
   return {...selected,stripe}
 }
 export async function savedCard(stripe: StripeClient, customerRef: string) {
+  return (await customerCard(stripe, customerRef, null)).card
+}
+/** The customer's default card, or the named signup card while they have no default. */
+export async function customerCard(stripe: StripeClient, customerRef: string, signupMethodRef: string | null) {
   const customer = await stripe(`/customers/${encodeURIComponent(customerRef)}`)
   insist(customer.object === 'customer' && customer.id === customerRef && customer.deleted !== true && typeof customer.livemode === 'boolean', 'stripe_customer_evidence_invalid', 409)
-  const methodRef = providerReference(customer.invoice_settings?.default_payment_method)
+  const chosen = customer.invoice_settings?.default_payment_method
+  insist(chosen || signupMethodRef, 'stripe_saved_card_required', 409)
+  const methodRef = providerReference(chosen || signupMethodRef)
   const method = await stripe(`/payment_methods/${encodeURIComponent(methodRef)}`)
   insist(method.object === 'payment_method' && method.id === methodRef && method.type === 'card' && ref(method.customer) === customerRef
     && method.livemode === customer.livemode && method.card && /^\d{4}$/.test(method.card.last4) && typeof method.card.brand === 'string'
     && Number.isSafeInteger(method.card.exp_month) && Number.isSafeInteger(method.card.exp_year), 'stripe_saved_card_required', 409)
-  return { customerRef, paymentMethodRef: methodRef, livemode: customer.livemode as boolean,
-    card: { brand: method.card.brand as string, last4: method.card.last4 as string, expMonth: method.card.exp_month as number, expYear: method.card.exp_year as number } }
+  return { choice: chosen ? 'default' as const : 'signup' as const, card: { customerRef, paymentMethodRef: methodRef, livemode: customer.livemode as boolean,
+    card: { brand: method.card.brand as string, last4: method.card.last4 as string, expMonth: method.card.exp_month as number, expYear: method.card.exp_year as number } } }
 }
 export interface PaymentIdentity { accountRef: string; customerRef: string; paymentMethodRef: string; livemode: boolean; invoiceId: string; requestId: string; key: string; amountCents: number; currency?: string }
 export function verifyIntent(intent: Row, identity: PaymentIdentity) {

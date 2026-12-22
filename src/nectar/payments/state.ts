@@ -10,8 +10,9 @@ export interface NativeCollectionBasis {
   principal: string; sourceHash: string; sourceFingerprint: string; customerRevision: string; bindingId: string; bindingRevision: string
   invoiceId: string; invoiceNumber: string; customerId: string; entityId: string | null; route: Row
   accountRef: string; customerRef: string; paymentMethodRef: string; amountCents: number; currency: string; livemode: boolean
-  card: { brand: string; last4: string; expMonth: number; expYear: number }; key: string
+  card: { brand: string; last4: string; expMonth: number; expYear: number }; cardChoice?: 'default' | 'signup'; key: string
 }
+export const reviewedPayer = (basis: NativeCollectionBasis) => ({ payerId: basis.payerCustomerId ?? basis.customerId, accountRef: basis.accountRef, customerRef: basis.customerRef })
 export async function storedNativeCollection(env: Bindings, id: string) {
   const row = await one(env, 'SELECT * FROM nc_native_collections WHERE id=?', id)
   insist(row, 'native_collection_not_found', 404)

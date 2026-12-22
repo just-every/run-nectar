@@ -153,7 +153,7 @@ export async function firstCustomerFlow(h, owner) {
   const visit = async (id, email, source = {}) => {
     const shown = await (await h.raw(`/pay-links/${id}`, { headers: { accept: 'application/json' } })).json()
     const response = await h.raw(`/pay-links/${id}/start`, { body: { name: 'Buyer', billing_email: email, address: '10 Synthetic Lane', language: 'en',
-      offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: shown.terms.kind === 'subscription', ...source } })
+      offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: false, ...source } })
     assert.equal(response.status, 201)
     const { id: attempt } = await response.json(), cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
     return { attempt, finish: async (code = 200) => {
@@ -173,7 +173,9 @@ export async function firstCustomerFlow(h, owner) {
   const run = await own('billrun.prepare', { period: '2026-10' }), invoice = (await own(`runs/${run.id}`)).invoices[0].id
   await own('invoice.approve', { invoice, acknowledge: true })
   await own('invoice.finalise', { invoice, issue_date: '2026-10-26' })
+  // The buyer left the optional default-card box empty; the owner still reviews the card they joined with.
   const review = await own('collection.prepare', { invoice })
+  assert.deepEqual([joined.defaultChoice, review.review.cardChoice, review.review.card.last4], [false, 'signup', '4242'])
   edge.declineNext()
   assert.equal((await own('collection.confirm', review.instructions.confirm)).status, 'declined')
   const owed = await read('nectar.customer.billing', { external_id: signup.externalId })

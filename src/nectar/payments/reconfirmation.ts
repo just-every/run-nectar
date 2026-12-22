@@ -13,9 +13,10 @@ import { requireBusiness } from '../business'
 import { prepaidFundingForInvoice } from '../prepaid-records'
 import { nextRetry, selectedRetryPolicy, DAY } from '../retry-policy'
 import { nativeCollectionSource, nativeSourceGuard } from './source'
-import { bindingGuard, nativeCollectionView, paymentIdentity, storedNativeCollection, type NativeCollectionBasis } from './state'
+import { bindingGuard, nativeCollectionView, paymentIdentity, reviewedPayer, storedNativeCollection, type NativeCollectionBasis } from './state'
+import { collectionCard } from './collection-card'
 import { changeOutcome, recordIntentOutcome } from './collection'
-import { NativeStripeError, confirmExistingCardIntent, providerUnavailable, readIntent, refusedPayment, savedCard, stripeForAccount } from './stripe'
+import { NativeStripeError, confirmExistingCardIntent, providerUnavailable, readIntent, refusedPayment, stripeForAccount } from './stripe'
 
 async function recoverySource(env: Bindings, actor: Actor, row: Row) {
   insist(row.status === 'declined' && row.payment_intent_ref && !row.payment_id && !row.charge_ref
@@ -64,7 +65,7 @@ function recoveryGuards(env: Bindings, actor: Actor, row: Row, current: Awaited<
 async function providerBasis(env: Bindings, row: Row, current: Awaited<ReturnType<typeof recoverySource>>) {
   const { basis, code } = current
   const selected = await stripeForAccount(env,basis.accountRef).catch(providerUnavailable)
-  const card = await savedCard(selected.stripe,basis.customerRef).catch(providerUnavailable)
+  const { card } = await collectionCard(env,selected.stripe,row.invoice_id,reviewedPayer(basis)).catch(providerUnavailable)
   insist(canonical(card) === canonical({customerRef:basis.customerRef,paymentMethodRef:basis.paymentMethodRef,livemode:basis.livemode,card:basis.card}),
     'native_collection_card_changed',409)
   const identity = paymentIdentity(row,basis)
@@ -122,7 +123,7 @@ export async function confirmNativeReconfirmation(env: Bindings, actor: Actor, i
     await prepaidFundingForInvoice(env,row.invoice_id)
     const hold = await collectionHold(env,row.invoice_id)
     insist(!hold.hold && !hold.disputedCents && hold.basis === proposal.hold_basis,'native_recovery_held',409)
-    const card = await savedCard(selected.stripe,basis.customerRef)
+    const { card } = await collectionCard(env,selected.stripe,row.invoice_id,reviewedPayer(basis))
     insist(card.paymentMethodRef === basis.paymentMethodRef && canonical(card.card) === canonical(basis.card),'native_collection_card_changed',409)
     await assertMethodUsable(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef)
     const intent = await confirmExistingCardIntent(selected.stripe,selected.identity,row.payment_intent_ref,`nectar-native-reconfirm-${proposal.id}`)

@@ -22,6 +22,7 @@ const NEXT: Record<string, string> = {
   mfa_required: 'Confirm a second factor at /app/security, then repeat this request.',
   mfa_enrollment_required: 'Enroll a second factor at /app/security, then repeat this request.',
   stripe_secret_required: 'The owner sets the installation secret STRIPE_BILLING_SECRET to a key from the company’s own Stripe account: a test-mode key (sk_test_) to rehearse. Nothing was created.',
+  stripe_saved_card_required: 'This Stripe customer has no usable card: no default is set, and none was saved when they joined this subscription. The owner prepares a card page with checkout.setup.prepare for the customer to complete, or records money received another way with payment.record. Nothing was charged.',
   payment_link_test_mode_required: 'This installation holds a live Stripe key and live payment links are off. Only the owner can turn them on, at /app/payment-links/live after a fresh second factor. To rehearse without real money, the owner replaces STRIPE_BILLING_SECRET with an sk_test_ key. Nothing was created or charged.',
   payment_link_mode_changed: 'This offer or link was prepared for the other Stripe mode or another account, and never changes with the key. Prepare it again with proposal.create. Nothing was created or charged.',
   payment_link_currency_unsupported: 'Payment links are in US dollars. Bill other currencies through subscriptions and invoices.',

@@ -14,8 +14,9 @@ import { prepaidFundingForInvoice } from '../prepaid-records'
 import { prepaidFundingStatements } from '../prepaid-funding'
 import { billingCurrency } from '../currency'
 import { nativeCollectionSource, nativeSourceGuard } from './source'
-import { bindingGuard, currentNativeCollection, nativeCollectionRows, nativeCollectionView, paymentIdentity, storedNativeCollection, type NativeCollectionBasis } from './state'
-import { NativeStripeError, capturedPayment, providerUnavailable, readIntent, savedCard, stripeForAccount, verifyIntent } from './stripe'
+import { bindingGuard, currentNativeCollection, nativeCollectionRows, nativeCollectionView, paymentIdentity, reviewedPayer, storedNativeCollection, type NativeCollectionBasis } from './state'
+import { collectionCard } from './collection-card'
+import { NativeStripeError, capturedPayment, providerUnavailable, readIntent, stripeForAccount, verifyIntent } from './stripe'
 
 export { bindNativeCollectionCustomer } from './customer'
 
@@ -30,12 +31,12 @@ export async function prepareNativeCollection(env: Bindings, actor: Actor, input
   const selected = await stripeForAccount(env, source.accountRef).catch(providerUnavailable)
   const binding = await one(env, 'SELECT * FROM nc_stripe_customer_bindings WHERE customer_id=? AND account_ref=?', source.payerId, selected.account)
   insist(binding, 'native_customer_binding_required', 409)
-  const card = await savedCard(selected.stripe, binding.stripe_customer_ref).catch(providerUnavailable)
+  const { card, choice } = await collectionCard(env, selected.stripe, source.row.id, { payerId: source.payerId, accountRef: selected.account, customerRef: binding.stripe_customer_ref }).catch(providerUnavailable)
   const basis: NativeCollectionBasis = { principal: actor.id, sourceHash: source.sourceHash, sourceFingerprint: source.row.source_fingerprint,
     customerRevision: source.row.customer_revision, bindingId: binding.id, bindingRevision: binding.revision,
     payerCustomerId:source.payerId,payerRevision:source.payerRevision,invoiceId: source.row.id, invoiceNumber: source.row.number, customerId: source.row.customer_id, entityId: source.row.billing_entity_id,
     route: source.route, accountRef: selected.account, customerRef: card.customerRef, paymentMethodRef: card.paymentMethodRef,
-    amountCents: source.collectibleCents, currency: billingCurrency(source.row.currency).toLowerCase(), livemode: card.livemode, card: card.card,
+    amountCents: source.collectibleCents, currency: billingCurrency(source.row.currency).toLowerCase(), livemode: card.livemode, card: card.card, cardChoice: choice,
     key: await fingerprint(['nectar-native-collection-1', selected.account, source.row.id]) }
   const id = newId(), hash = await fingerprint(basis), at = clockInstant(env)
   await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
@@ -102,7 +103,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
     && input.text('account_ref', { max: 255 }) === basis.accountRef && input.text('stripe_customer_ref', { max: 255 }) === basis.customerRef
     && input.text('payment_method_ref', { max: 255 }) === basis.paymentMethodRef, 'native_collection_confirmation_changed', 409)
   const selected = await stripeForAccount(env, basis.accountRef).catch(providerUnavailable)
-  insist(canonical(await savedCard(selected.stripe, basis.customerRef).catch(providerUnavailable)) === canonical({ customerRef: basis.customerRef, paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, card: basis.card }), 'native_collection_card_changed', 409)
+  insist(canonical((await collectionCard(env, selected.stripe, row.invoice_id, reviewedPayer(basis)).catch(providerUnavailable)).card) === canonical({ customerRef: basis.customerRef, paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, card: basis.card }), 'native_collection_card_changed', 409)
   const revision = newId(), at = clockInstant(env)
   await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
     guard(env,'prepaid_topup_invoice_managed','NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)',source.row.id),
@@ -115,7 +116,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
     await collectionOwner(env, actor)
     await currentNativeCollection(env, actor, current)
     await prepaidFundingForInvoice(env, row.invoice_id)
-    insist(canonical(await savedCard(selected.stripe, basis.customerRef)) === canonical({ customerRef: basis.customerRef,
+    insist(canonical((await collectionCard(env, selected.stripe, row.invoice_id, reviewedPayer(basis))).card) === canonical({ customerRef: basis.customerRef,
       paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, card: basis.card }), 'native_collection_card_changed', 409)
     const identity = paymentIdentity(current, basis)
     const intent = await selected.stripe('/payment_intents', new URLSearchParams({ amount: String(basis.amountCents), currency: basis.currency, customer: basis.customerRef,
