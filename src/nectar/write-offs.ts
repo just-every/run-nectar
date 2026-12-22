@@ -8,6 +8,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, canRead, requireRead, type Actor } from './actor'
 import { UNALLOCATED_SQL, issuedInvoice } from './receivables'
 import { BALANCE_SQL } from './balance-sql'
+import { CARRIED_AVAILABLE_SQL, CARRIED_CREDIT_SQL, carriedUsageCredits } from './usage-correction-records'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { clockInstant } from './clock'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
@@ -48,6 +49,17 @@ function accountingEffect(invoice: Row, amountCents: number, tax: { label: strin
 const basisOf = (invoice: Row, policy: Row, effect: unknown, amount: number, reason: string) => fingerprint({ invoice: invoice.id, balanceCents: invoice.balance_cents, totalCents: invoice.total_cents, amount, reason, effect, policyRevision: policy.revision, threshold: policy.two_person_above_cents })
 const activeMember = (env: Bindings, id: string) => guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", id)
 
+/** A correction can leave credit the customer has not spent while its invoice is still unpaid. Writing that
+ * invoice off would leave them money they never paid, so the credit is used up first. Carried credit is spent
+ * oldest first, so detail.billCents counts the earlier credit too. */
+async function refuseUnusedCredit(env: Bindings, invoice: Row) {
+  const own = new Set((await all(env, 'SELECT id FROM nc_credit_notes WHERE invoice_id=?', invoice.id)).map(note => note.id))
+  const carried = await carriedUsageCredits(env, invoice.customer_id), first = carried.slice(0, carried.findLastIndex(credit => own.has(credit.id)) + 1)
+  const sum = (credits: typeof carried) => credits.reduce((n, credit) => n + credit.availableCents, 0)
+  insist(!first.length, 'write_off_carried_credit', 409, { creditNotes: first.filter(c => own.has(c.id)).map(c => c.number), billCents: sum(first), olderCents: sum(first.filter(c => !own.has(c.id))) })
+}
+const unusedCreditGuard = (env: Bindings, invoiceId: string) => guard(env, 'write_off_carried_credit', `NOT EXISTS(SELECT 1 FROM nc_credit_notes n WHERE n.invoice_id=? AND ${CARRIED_CREDIT_SQL} AND ${CARRIED_AVAILABLE_SQL}>0)`, invoiceId)
+
 async function source(env: Bindings, actor: Actor, invoiceId: string, amountText: string, reasonText: string) {
   requireMember(actor, 'approve')
   await requireFreshFactor(env, actor)
@@ -57,6 +69,7 @@ async function source(env: Bindings, actor: Actor, invoiceId: string, amountText
   insist(amount <= invoice.balance_cents, 'exceeds_balance', 409)
   const customer = await one(env, 'SELECT * FROM nc_customers WHERE id=?', invoice.customer_id)
   insist(customer && !customer.erased_at, 'customer_not_found', 404)
+  await refuseUnusedCredit(env, invoice)
   const policy = await creditPolicy(env), tax = await writeOffTax(env, invoice, amount), effect = accountingEffect(invoice, amount, tax)
   return { invoice, amount, reason: reasonText, policy, effect, tax: tax?.cents ?? null, above: aboveTwoPersonLimit(policy, amount, invoice.currency), customer, basis: await basisOf(invoice, policy, effect, amount, reasonText) }
 }
@@ -69,7 +82,7 @@ async function executeStatements(env: Bindings, actor: Actor, id: string, s: Awa
   const postingId = newId(), posting = postingStatement(env, { id: postingId, kind: 'bad_debt', sourceId: id, writeOffId: id, invoiceId: s.invoice.id, customerId: s.invoice.customer_id,
     entityId: s.effect.entityId, companyRef: s.effect.companyRef, amountCents: s.amount, lines: entry(s.amount, false), docNumber: docNumber('WO', id) })
   return { postingId, statements: [
-    policyGuard(env, s.policy), activeMember(env, actor.id), balanceGuard(env, s.invoice.id, s.invoice.balance_cents),
+    policyGuard(env, s.policy), activeMember(env, actor.id), balanceGuard(env, s.invoice.id, s.invoice.balance_cents), unusedCreditGuard(env, s.invoice.id),
     guard(env, 'customer_erased', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL)', s.invoice.customer_id),
     ...(saved
       ? [guard(env, 'write_off_not_pending', "EXISTS(SELECT 1 FROM nc_write_offs WHERE id=? AND status='pending')", id),
@@ -107,7 +120,7 @@ export async function prepareWriteOff(env: Bindings, actor: Actor, input: Input)
   requireMember(actor, 'approve')
   const s = await source(env, actor, input.text('invoice', { max: 100 }), input.text('amount', { max: 20 }), input.text('reason', { max: 500 }))
   const id = newId()
-  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), balanceGuard(env, s.invoice.id, s.invoice.balance_cents),
+  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), balanceGuard(env, s.invoice.id, s.invoice.balance_cents), unusedCreditGuard(env, s.invoice.id),
     stmt(env, "INSERT INTO nc_write_offs(id,invoice_id,customer_id,amount_cents,reason,effect_json,balance_cents,basis,policy_revision,prepared_by_id,prepared_name,prepared_at,status,currency,tax_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)",
       id, s.invoice.id, s.invoice.customer_id, s.amount, s.reason, canonical(s.effect), s.invoice.balance_cents, s.basis, s.policy.revision, actor.id, actorLabel(actor), clockInstant(env), s.invoice.currency, s.tax)],
   { actor: actorLabel(actor), action: 'writeoff.prepare', subject: id, detail: { invoice: s.invoice.number, amount: s.amount, currency: s.invoice.currency, balance: s.invoice.balance_cents, reason: s.reason, effect: s.effect, basis: s.basis, policyRevision: s.policy.revision } })

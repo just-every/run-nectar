@@ -57,6 +57,14 @@ refused and change nothing. End the plan at the end of its term (`term_end`,
 no credit) or make the change at period end (`period_end`). Once the write-off
 is fully recovered, the credit is available again.
 
+The same applies the other way round. An invoice whose correction left credit the
+customer has not used cannot be written off (`write_off_carried_credit`). Use the
+credit up first: bill an untaxed charge for that amount and issue the invoice.
+The credit comes off it, so it owes nothing, and then the write-off goes through.
+The charge is untaxed because the correction note and the write-off already give
+the tax back. Carried credit is used oldest first; if the customer had earlier
+credit, include it in the charge and give it back as goodwill.
+
 Write-offs are in the invoice's own currency. When the invoice carries VAT or
 GST, the write-off shows the tax inside it: the tax reports fall by that tax in
 the month of the write-off and rise again in the month of a recovery. A country

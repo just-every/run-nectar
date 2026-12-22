@@ -255,11 +255,22 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
     await recover(bill.total_cents - half, 'REST-BACK')
     assert.ok((await change('immediate')).quote.delta.totalCents < 0, 'a recovered invoice can be credited again')
 
-    await api('writeoff.issue', { invoice: meteredInvoice, amount: units((await api(`invoices/${meteredInvoice}`)).balanceCents), reason: 'Never paid' })
-    const carried = (await api(`customers/${metered}/balance`)).carriedCents
+    // The correction left unused credit on a bill that was never paid. It is used up before the write-off.
+    const owed = { invoice: meteredInvoice, amount: units((await api(`invoices/${meteredInvoice}`)).balanceCents), reason: 'Never paid' }
+    for (const action of ['writeoff.issue', 'writeoff.prepare']) {
+      const blocked = await api(action, owed, 409)
+      assert.deepEqual([blocked.error, blocked.detail.billCents, blocked.detail.olderCents], ['write_off_carried_credit', ledger.correction[2], 0])
+      assert.match(blocked.next, /charge\.add and taxable false/)
+    }
+    const charge = (await api('charge.add', { customer: metered, amount: units(ledger.correction[2]), description: 'Unused correction credit set against the unpaid bill', taxable: false, effective_date: '2026-11-03' })).charge
+    const offset = await issue((await api('invoice.manual', { customer: metered, charges: [charge], service_date: '2026-11-03' })).id, '2026-11-03')
+    assert.deepEqual([...facts(offset), offset.balanceCents, (await api(`customers/${metered}/balance`)).carriedCents], [ledger.correction[2], 0, ledger.correction[2], 0, 0])
+    const written = await api('writeoff.issue', owed)
+    // The correction gave back its tax; the write-off gives back the rest, and no more.
+    if (company.label) assert.equal(written.taxCents, ledger.usage[1] - ledger.correction[1])
     const correction = await api('usage.correction.prepare', { subscription: use, from_period: '2026-09', through_period: '2026-09', void_event_ids: ['right'], add_event_ids: [], reason: 'Not used', explanation: 'These calls were not made.' }, 409)
     assert.equal(correction.error, 'correction_source_written_off')
-    assert.equal((await api(`customers/${metered}/balance`)).carriedCents, carried)
+    assert.equal((await api(`customers/${metered}/balance`)).carriedCents, 0)
   })
   if (currency === 'USD') return
   const text = async path => (await h.page(path, owner)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
