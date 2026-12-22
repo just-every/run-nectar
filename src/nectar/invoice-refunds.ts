@@ -14,11 +14,12 @@ import { requireFreshFactor } from './mfa'
 import { providerReference, stripeForAccount, type StripeClient } from './payments/stripe'
 import { inspectRefundCharge } from './prepaid-refund-processor'
 import { refundActorGuard } from './prepaid-refund-records'
+import { cashRefunds, observedRefunds } from './processor-reports'
 import { revenueCreditStatements } from './revenue-records'
 
 const ref = (v: unknown): string => typeof v === 'string' ? v : v && typeof v === 'object' ? (v as Row).id : ''
 const chargeQuote = (proof: Row, originalAmountCents: number, amountCents: number) => ({ accountRef:proof.accountRef,customerRef:proof.customerRef,paymentMethodRef:proof.paymentMethodRef,paymentIntentRef:proof.paymentIntentRef,chargeRef:proof.chargeRef,livemode:proof.livemode,originalAmountCents,amountCents })
-const view = (r: Row) => ({ id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'?-r.amount_cents:0,destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,error:r.error_code,...(parseJson<Row>(r.quote_json,{}).paymentReturn?{paymentReturn:parseJson<Row>(r.quote_json,{}).paymentReturn}:{}),source:`/app/invoices/${r.invoice_id}#recv` })
+const view = (r: Row) => ({ id:r.id,invoice:r.invoice_id,customer:r.customer_id,payment:r.payment_id,amountCents:r.amount_cents,cashAmountCents:r.status==='completed'&&r.destination==='original'&&!r.cash_failed?-r.amount_cents:0,...(r.cash_failed?{cashFailed:true}:{}),destination:r.destination,status:r.status,basis:r.basis_hash,preparedBy:r.prepared_by_id,approvedBy:r.approved_by_id,preparedAt:r.prepared_at,approvedAt:r.approved_at,refundRef:r.refund_ref,credit:r.credit_id,completedAt:r.completed_at,error:r.error_code,...(parseJson<Row>(r.quote_json,{}).paymentReturn?{paymentReturn:parseJson<Row>(r.quote_json,{}).paymentReturn}:{}),...(parseJson<Row>(r.quote_json,{}).processorRefund?{processorRefund:parseJson<Row>(r.quote_json,{}).processorRefund}:{}),source:`/app/invoices/${r.invoice_id}#recv` })
 async function stored(env: Bindings, id: string) {
   const r = await one(env, 'SELECT r.* FROM nc_invoice_refunds r JOIN nc_customers c ON c.id=r.customer_id WHERE r.id=? AND c.erased_at IS NULL', id)
   insist(r, 'invoice_refund_not_found', 404); return r
@@ -110,6 +111,8 @@ async function executeInvoiceRefundRequest(env: Bindings, actor: Actor, input: I
   }
   insist(r.status==='pending','invoice_refund_not_pending',409)
   const q=parseJson<Row>(r.quote_json,{})
+  // Money already sent back is credited or recorded elsewhere, never sent again.
+  insist(!q.processorRefund&&!q.paymentReturn,'invoice_refund_already_returned',409)
   insist(!q.correction || proposal?.id===q.correction.proposal.id,'invoice_refund_proposal_required',409)
   if(proposal) {
     const checked=await checkedRefundCorrection(env,proposal.id)
@@ -161,5 +164,5 @@ export async function reconcileInvoiceRefund(env: Bindings, actor: Actor, input:
 }
 export async function invoiceRefunds(env: Bindings, actor: Actor, invoice: string) {
   requireRead(actor,'invoices');requireRead(actor,'payments')
-  return (await all(env,'SELECT * FROM nc_invoice_refunds WHERE invoice_id=? ORDER BY prepared_at,id',invoice)).map(view)
+  return (await all(env,`SELECT r.*,(r.id IN (${observedRefunds}) AND NOT EXISTS(SELECT 1 FROM (${cashRefunds}) c WHERE c.native_id=r.id)) AS cash_failed FROM nc_invoice_refunds r WHERE r.invoice_id=? ORDER BY r.prepared_at,r.id`,invoice)).map(view)
 }

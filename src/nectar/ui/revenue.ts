@@ -3,6 +3,7 @@ import type { Bindings } from '../../auth.server'
 import { can, type Actor } from '../actor'
 import { revenueReport, revenueSource } from '../revenue-reports'
 import { periodCloseSection } from './period-close'
+import { revenueRefunds } from './refund-credits'
 import { cents, details, h, hidden, page, select, table, tag } from './html'
 
 const custody = (value: string) => value === 'issue-snapshot' ? 'Saved at issue' : value === 'derived-imported-originals' ? 'Read-only imported source' : 'Derived from saved originals; no records changed'
@@ -24,6 +25,7 @@ export async function revenuePage(env: Bindings, actor: Actor, url: URL) {
       ${table(['Month', 'Opening$', 'Original billings$', 'Credits$', 'Net billings$', 'Recognized$', 'Closing$', 'Accrued assets$', 'Deferred liabilities$'], report.months.map(month => [month.closed ? h`${month.period} ${tag('Closed')}` : month.period, cents(month.openingCents), cents(month.billingsCents), cents(month.creditsCents), cents(month.netBillingsCents), cents(month.recognizedCents), cents(month.closingCents), cents(month.accruedContractAssetCents), cents(month.deferredLiabilityCents)]))}
       <p class="hint">A negative signed position is accrued service revenue awaiting billing. Monthly arrears do not create a deferred-revenue liability.</p>
     </section>
+    ${revenueRefunds(report)}
     <section class="card" id="contributions"><h2>Source journal contributions</h2>
       <p>Billing and recognition are separate journal movements. Add billing movements and subtract recognition movements to calculate the change in signed position.</p>
       ${table(['Month', 'Movement', 'Document', 'Customer', 'Billing entity', 'Contribution$', 'Schedule custody'], report.contributions.map(row => [row.adjustedFrom ? `${row.period} (dated ${row.adjustedFrom})` : row.period, row.recognitionKind?row.recognitionKind.replaceAll('-',' '):kind(row.kind), h`<a href="${row.href}">${row.source?`${row.source.provider} · `:''}${row.number || 'Retained document'}</a>`, h`<a href="/app/customers/${row.customerId}">${row.customerName}</a>`, row.entityCustody === 'imported-unassigned' ? 'Imported source — entity unassigned' : row.entityName ?? (row.entityId ? 'Issued entity — identity withdrawn' : 'Installation business'), cents(row.amountCents), custody(row.custody)]), { empty: 'No issued invoice lines or credit notes contribute in these months.' })}

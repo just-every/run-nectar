@@ -26,6 +26,7 @@ import { currencyRecord } from './currency-rates'
 import { localDate } from './dates'
 import { loadPage } from './list-cursor'
 import { paymentFacts, paymentTotals } from './payment-matching'
+import { approveRefundCredit, creditRefund, prepareRefundCredit, refundToCredit, uncreditedRefunds } from './refund-credits'
 
 export { BALANCE_SQL, CARRIED_APPLICATION_SQL, GOODWILL_APPLIED_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
 const balanceOf = (id: string) => [`(SELECT ${BALANCE_SQL} FROM nc_invoices i WHERE i.id = ?)`, id] as const
@@ -72,21 +73,29 @@ export async function creditNoteStatements(env: Bindings, actor: Actor, input: I
 }
 
 export async function issueCreditNote(env: Bindings, actor: Actor, input: Input) {
+  requireAny(actor, ['approve', 'credits.limited'])
+  const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
+  // A saved request keeps the terms it was approved on, whatever happened since.
+  const refund = input.has('request') ? null : await refundToCredit(env, actor, input, invoice)
+  if (refund) return await creditRefund(env, actor, input.text('reason', { max: 500 }), refund)
   const credit = await creditNoteStatements(env, actor, input)
   await commit(env, credit.statements, credit.audits)
-  return credit.result
+  // This credit reduced what is owed. A refund on the same invoice still needs its own.
+  const refunds = can(actor, 'approve') ? await uncreditedRefunds(env, invoice.id) : []
+  return { ...credit.result, ...(refunds.length ? { refundsNotCredited: refunds.map(row => ({ refund: row.reference, amountCents: row.amountCents })) } : {}) }
 }
 
 export async function prepareCredit(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
   const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
-  return await prepareCreditRequest(env, actor, input, invoice)
+  const refund = await refundToCredit(env, actor, input, invoice)
+  return refund ? await prepareRefundCredit(env, actor, input, refund) : await prepareCreditRequest(env, actor, input, invoice)
 }
 
 export async function approveCredit(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
   const request = await one(env, 'SELECT * FROM nc_credit_requests WHERE id=?', input.text('request', { max: 100 }))
-  insist(request, 'credit_request_not_found', 404)
+  if (!request) return await approveRefundCredit(env, actor, input.text('request', { max: 100 }))
   return await issueCreditNote(env, actor, Input.of({ invoice: request.invoice_id, amount: plainMoney(request.amount_cents), reason: request.reason, request: request.id }))
 }
 

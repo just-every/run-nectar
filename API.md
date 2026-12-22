@@ -210,9 +210,9 @@ page with `limit` and `next_cursor` to read all of them.
 | `billrun.prepare` | owner, finance | `period` (`YYYY-MM`) |
 | `invoice.approve` | a person with approval | `invoice` or `run`, `acknowledge` when exceptions are listed |
 | `invoice.finalise` | a person with approval | `invoice` or `run`, optional `issue_date` |
-| `credit.issue` | a person with approval | `invoice`, `amount`, `reason`; above the owner threshold, use a prepared request and a different approver |
+| `credit.issue` | a person with approval | `invoice`, `amount`, `reason`, and optional `refund` to credit [a refund the processor made](#refunds-made-in-the-processor-pay-004); above the owner threshold, use a prepared request and a different approver |
 | `credit.policy` | owner | `two_person_above` (decimal dollars; empty disables the threshold), optional `balance_application` (`manual` or `automatic`); prepares a policy request |
-| `credit.prepare` | a person with approval | `invoice`, `amount`, `reason`; returns `request` against the current balance and policy |
+| `credit.prepare` | a person with approval | `invoice`, `amount`, `reason`, optional `refund`; returns `request` against the current balance and policy |
 | `credit.approve` | a person with approval | `request`; above the threshold, the approver must differ from its preparer |
 | `writeoff.issue` | a person with approval | `invoice`, `amount`, `reason`; at or below the owner's `credit.policy` threshold one person executes, above it use `writeoff.prepare` and a different approver. Posts the bad-debt journal and returns `posting` |
 | `writeoff.prepare` | a person with approval | `invoice`, `amount`, `reason`; returns `request` saved with the exact balance, amount, reason, accounting effect and policy revision |
@@ -448,6 +448,42 @@ first record. A payment that a processor collected is refunded there.
 When a check bounced and the customer still owes, record the return, then bill
 again with a new one-off invoice under a new reference. A recorded return is
 permanent, like the credit it issues.
+
+## Refunds made in the processor (`PAY-004`)
+
+A refund made in the processor, such as one on a taxed invoice, reaches Nectar
+as confirmed cash. `reports/refunds` shows it at once. Revenue and tax stay as
+issued until a person issues its credit, because a credit needs the company's
+approval.
+
+`GET /api/nectar/revenue-journal` and `GET /api/nectar/revenue` answer with
+the refunds that belong to the months read. When there are none, these fields
+are left out:
+
+| Field | Meaning |
+| --- | --- |
+| `refunds[]` | `reference`, `date`, `invoiceId`, `number`, `customerId`, `amountCents`, `beforeTaxCents`, `taxCents`, `credited`, `creditId`, `creditNumber` and `revenuePeriod`, the month the credit counts in. Amounts are negative. |
+| `refundsNotCredited` | `count`, `amountCents`, `beforeTaxCents` and `taxCents` of refunds that would still change these months. Above zero, their revenue is not final. |
+| `next` | On a refund without a credit: the exact request for a person with approval. |
+| `blocked` | Why a refund cannot take a credit yet; `next` then says what to settle first. Its split may be unknown (`null`). |
+
+`credit.issue` with the `invoice`, the refund's full `amount`, a `reason` and
+its `refund` reference issues one numbered credit. `refund` can be left out
+when the amount is more than the invoice owes and matches one refund. The
+credit takes its share of the invoice's tax, never more than was charged. It
+is dated the day the money went back. If that month is closed, the credit, its
+tax and its revenue belong to the first open month, with `adjustedFrom` naming
+the original. The invoice stays settled and no money is sent. Repeating the
+request with `refund` returns the same credit with `replayed: true`. Above the
+owner's credit limit, use `credit.prepare` with the same fields and
+`credit.approve` by another person.
+
+Refunds Nectar sent and returns recorded with `payment.return` already carry
+their credit, so they are listed as credited and cannot be credited again. If
+the processor fails a refund after its credit was issued, the cash leaves
+`reports/refunds`, the credit stays, and `blocked` reads
+`credited_refund_failed`: the customer is still owed that money. A later refund
+of the same amount on that invoice takes over the credit.
 
 ## One-time and standalone billing (`CAT-006`)
 
@@ -783,7 +819,9 @@ their legacy journal snapshot shape until a new capture supplies source evidence
 `from`/`to` (up to 120 months), and optional `customer` filter. Report readers
 receive exact-cent balanced monthly `entries` (account, debitCents, creditCents,
 sourcePath), `periods` with opening/closing accrued assets and deferred
-liabilities, and original `sources`.
+liabilities, and original `sources`. `refunds` and `refundsNotCredited` say
+[whether cash refunds are in revenue yet](#refunds-made-in-the-processor-pay-004);
+the CSV adds a zero `refund-not-credited` row for each that is not.
 `GET /app/exports/revenue-journal.csv` requires report-read and export authority;
 the Revenue schedules page links to it with the current filters.
 

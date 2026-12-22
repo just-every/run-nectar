@@ -49,11 +49,13 @@ export async function revenueIssueStatements(env: Bindings, invoice: Row): Promi
   return statements
 }
 
-export interface RevenueCreditIssue { id: string; invoice: string; customer: string; amountCents: number; subtotalCents?: number; issuedAt: number }
+export interface RevenueCreditIssue { id: string; invoice: string; customer: string; amountCents: number; subtotalCents?: number; issuedAt: number
+  /** The day the credit is about, when its month closed before the credit was issued. */
+  belongsAt?: number }
 export async function revenueCreditStatements(env: Bindings, credit: RevenueCreditIssue): Promise<D1PreparedStatement[]> {
   insist(Number.isSafeInteger(credit.amountCents) && credit.amountCents > 0 && Number.isSafeInteger(credit.issuedAt), 'revenue_invalid_credit', 409)
   const business = await requireBusiness(env)
-  const period = localDate(credit.issuedAt, business.timezone).slice(0, 7)
+  const period = localDate(credit.belongsAt ?? credit.issuedAt, business.timezone).slice(0, 7)
   const prepaid = !!await one(env,"SELECT 1 FROM nc_invoice_lines WHERE invoice_id=? AND kind='prepaid_purchase'",credit.invoice)
   const subtotal = credit.subtotalCents ?? credit.amountCents
   insist(Number.isSafeInteger(subtotal) && subtotal > 0 && subtotal <= credit.amountCents, 'revenue_invalid_credit', 409)

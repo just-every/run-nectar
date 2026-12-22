@@ -3,7 +3,7 @@ import type { Bindings } from '../../auth.server'
 import { requireBillingRead } from './billing-access'
 import { netRecoveries, paidAccounts, type BillingWindow, type Reason, type Recovery } from '../billing-metrics'
 import { appliedPayments } from '../company-numbers'
-import { collectionRefunds } from '../processor-reports'
+import { collectionRefunds, observedRefunds } from '../processor-reports'
 import { collectionsBySource, sourceColumns, sourceDefinition, sourceJoin, sourceOutputs, sourceRow, type SourceLabel } from './collections-by-source'
 
 const definitions = {
@@ -57,6 +57,7 @@ export async function confirmedCollections(db: D1Database, window: BillingWindow
         EXISTS(SELECT 1 FROM nc_cash_refund_evidence e LEFT JOIN refunds r
             ON r.account_ref=e.account_ref AND r.refund_ref=e.refund_ref
           WHERE e.at>=?1 AND e.at<?2 AND (r.effective_at IS NULL OR NOT r.consistent)
+            AND (e.native_id IS NULL OR e.native_id NOT IN (${observedRefunds}))
           UNION ALL SELECT 1 FROM refunds r LEFT JOIN intake i ON i.account_ref=r.account_ref AND i.object_ref=r.refund_ref
           WHERE r.effective_at>=?1 AND r.effective_at<?2
             AND (NOT r.consistent OR ((r.date_source='processor' OR r.legacy_other_at IS NOT NULL) AND i.received>?3))

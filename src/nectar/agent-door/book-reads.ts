@@ -21,9 +21,10 @@ const uuid = { ...text, format: 'uuid' }, date = { ...text, format: 'date' }
 const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
 const list = (items: JsonSchema) => ({ type: 'array', items })
 const unavailable = { available: false }
-const projection = (fields: Record<string, JsonSchema>) => ({
-  type: 'object', oneOf: [closed({ available: { const: false } }), closed({ available: { const: true }, ...fields })],
-})
+const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
+  const known = closed({ available: { const: true }, ...fields })
+  return { type: 'object', oneOf: [closed({ available: { const: false } }), { ...known, properties: { ...known.properties, ...optional } }] }
+}
 
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
@@ -210,20 +211,21 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.revenue_month', {
       name: 'nectar.revenue.month', title: 'Reconcile monthly revenue', clauses: ['REV-001'],
-      description: 'Read the native USD pretax roll-forward for one business-local month. Opening plus net billings less recognition equals closing. No close, journal posting or sync.',
+      description: 'Read the native USD pretax roll-forward for one business-local month. Opening plus net billings less recognition equals closing. When refundsNotCreditedCents is present, the month is not final: that much cash was refunded, tax included, and no credit has taken it out of this revenue yet. No close, journal posting or sync.',
       inputSchema: closed({ period }),
       outputSchema: projection({ currency: { const: 'USD' }, period, closed: flag,
         openingCents: integer, billingsCents: integer, creditsCents: integer, netBillingsCents: integer,
         recognizedCents: integer, closingCents: integer, accruedContractAssetCents: integer, deferredLiabilityCents: integer,
-      }),
+      }, { refundsNotCreditedCents: integer }),
     }, async ({ period }, actor, { origin }) => {
       const url = new URL('/app/revenue', origin)
       url.searchParams.set('period', period)
-      const { months: [month] } = await revenueReport(env, actor, url)
+      const { months: [month], refundsNotCredited } = await revenueReport(env, actor, url)
       const { openingCents, billingsCents, creditsCents, netBillingsCents, recognizedCents, closingCents,
         accruedContractAssetCents, deferredLiabilityCents, closed } = month
       return { available: true, currency: 'USD', period, closed, openingCents, billingsCents, creditsCents,
-        netBillingsCents, recognizedCents, closingCents, accruedContractAssetCents, deferredLiabilityCents }
+        netBillingsCents, recognizedCents, closingCents, accruedContractAssetCents, deferredLiabilityCents,
+        ...(refundsNotCredited?.count ? { refundsNotCreditedCents: -refundsNotCredited.amountCents } : {}) }
     }),
   ]
 }

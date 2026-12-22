@@ -13,13 +13,14 @@ import { requireDate, today, zonedStart } from './dates'
 import type { Input } from './input'
 import { documentNumberAllocation } from './invoice-numbering'
 import { requireFreshFactor } from './mfa'
-import { shareCents } from './payment-matching'
+import { reversingTax } from './payment-matching'
 import { refundActorGuard } from './prepaid-refund-records'
 import { revenueCreditStatements } from './revenue-records'
 
 const RETURNED = `COALESCE((SELECT SUM(r.amount_cents) FROM nc_invoice_refunds r WHERE r.payment_id=? AND r.invoice_id=? AND r.destination='original' AND r.status IN ('claimed','uncertain','completed')),0)`
 const ALLOCATED = `COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=? AND invoice_id=?),0)`
 const CREDITED = `COALESCE((SELECT SUM(amount_cents) FROM nc_credit_notes WHERE invoice_id=?),0)`
+const CREDITED_TAX = `COALESCE((SELECT SUM(tax_cents) FROM nc_credit_notes WHERE invoice_id=?),0)`
 const view = (row: Row, extra: Row = {}) => {
   const quote = parseJson<Row>(row.quote_json, {})
   return { id: row.id, status: row.status, payment: row.payment_id, invoice: row.invoice_id, amountCents: row.amount_cents,
@@ -65,9 +66,9 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
     insist(same(prior, invoiceId, amount, returnedOn), 'reference_in_use', 409)
     return view(prior, { replayed: true })
   }
-  const facts = (await one(env, `SELECT ${ALLOCATED} AS allocated,${RETURNED} AS returned,${CREDITED} AS credited`, payment.id, invoiceId, payment.id, invoiceId, invoiceId))!
+  const facts = (await one(env, `SELECT ${ALLOCATED} AS allocated,${RETURNED} AS returned,${CREDITED} AS credited,${CREDITED_TAX} AS creditedTax`, payment.id, invoiceId, payment.id, invoiceId, invoiceId, invoiceId))!
   insist(amount <= facts.allocated - facts.returned && amount <= invoice.total_cents - facts.credited, 'exceeds_returnable_amount', 409, { returnableCents: Math.min(facts.allocated - facts.returned, invoice.total_cents - facts.credited) })
-  const tax = shareCents(invoice.tax_cents, facts.credited + amount, invoice.total_cents) - shareCents(invoice.tax_cents, facts.credited, invoice.total_cents)
+  const tax = reversingTax({ total: invoice.total_cents, tax: invoice.tax_cents }, { amount: facts.credited, tax: facts.creditedTax }, amount)
 
   const policy = await creditPolicy(env)
   const needsSecond = policy.two_person_above_cents !== null && amount > policy.two_person_above_cents

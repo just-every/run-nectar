@@ -2,10 +2,17 @@
 // this only names the door, or the person, that can take the step.
 import type { Actor } from './actor'
 import { OFFER_HOW } from './first-payment'
+import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
 
 const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer.'
 
 const NEXT: Record<string, string> = {
+  refund_not_found: 'Send the processor’s refund reference exactly as GET /api/nectar/revenue-journal lists it in refunds, with the invoice it lists. A refund appears once the processor confirms it.',
+  refund_credit_month_closed: 'A month closed at the same moment. Send the same request again.',
+  refund_required: 'More than one refund of this amount has no credit. Send refund with the reference of the one to credit; detail lists them.',
+  refund_credit_amount_mismatch: 'A refund is credited in full. Send detail.amountCents as decimal text.',
+  refund_already_credited: 'This refund already has its credit; detail names it. Nothing more is needed.',
+  invoice_refund_already_returned: 'This money already went back. Approve its credit with credit.approve, or a recorded return with payment.return.',
   authentication_required: 'Send Authorization: Bearer with a key the owner issued at /app/access, or use a signed-in session.',
   invalid_credential: 'This key was withdrawn, expired or mistyped. Ask the owner to issue another at /app/access.',
   business_not_configured: 'The owner enters the billing details at /app/settings.',
@@ -31,7 +38,7 @@ const NEXT: Record<string, string> = {
   quoted_clause_required: `A change to signed terms quotes them in evidence.clauses. ${INVOICE_HOW}`,
   due_date_before_issue: 'The approved due date is before the issue date. A person issues it with an earlier issue_date, no earlier than its service date.',
   exceeds_returnable_amount: 'detail.returnableCents is what this payment still holds on this invoice after earlier returns and credits.',
-  processor_refund_required: 'A payment processor collected this payment. Refund it with invoice.refund.preview and invoice.refund.execute, or in the processor.',
+  processor_refund_required: 'A payment processor collected this payment. Refund it with invoice.refund.preview and invoice.refund.execute, or in the processor and then credit it with credit.issue.',
   payment_not_allocated: 'GET /api/nectar/payments lists each payment with its invoices. Unallocated money goes back with balance.return.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
@@ -47,9 +54,12 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
     if (SALE_ACTIONS.includes(path)) return `A prepare credential proposes; one person approves. ${INVOICE_HOW}`
     if (path === 'payment-links') return 'Read proposals/ID for the link an approved proposal created. A signed-in approver sees every link at /app/payment-links.'
     if (path === 'invoice.refund.prepare' || path === 'invoice.refund.execute') return 'Prepare a refund with proposal.create: kind "amendment" and payload.invoice_refund true. A person then prepares and approves it at /app/proposals.'
+    if (path === 'credit.issue' || path === 'credit.prepare') return 'A signed-in person with approval issues credits. For a refund the processor made, GET /api/nectar/revenue-journal lists it in refunds with the exact request for that person. For a credit on an unpaid invoice, use proposal.create: kind "amendment" and payload.invoice_credit true.'
     return 'A prepare credential reads billing and proposes; a signed-in person does the rest. API.md lists the caller for each action, and proposal.create carries work for approval.'
   }
-  if ((path === 'credit.issue' || path === 'balance.return') && code === 'exceeds_balance') return 'To record money sent back from a wire or check already applied to an invoice, a person uses payment.return with payment, invoice, amount, returned_on, reference and reason.'
+  if (['credit.issue', 'credit.prepare', 'credit.approve'].includes(path) && code in REFUND_CREDIT_BLOCKS) return REFUND_CREDIT_BLOCKS[code as keyof typeof REFUND_CREDIT_BLOCKS]
+  if ((path === 'credit.issue' || path === 'credit.prepare') && code === 'exceeds_balance') return 'The credit is more than the invoice still owes. For a refund the processor already made, send the whole refund’s amount, or its reference as refund; detail.refundsNotCredited lists any that Nectar has confirmed. For a wire or check sent back, a person uses payment.return.'
+  if (path === 'balance.return' && code === 'exceeds_balance') return 'To record money sent back from a wire or check already applied to an invoice, a person uses payment.return with payment, invoice, amount, returned_on, reference and reason.'
   if (path === 'payment.return' && code === 'reference_in_use') return 'This payment already has a return under this reference with other terms. Use the bank’s own reference for each return.'
   if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A one-off invoice, a new offer, a refund, a credit or a contract setup is kind "amendment" with one_off_invoice, payment_link, invoice_refund, invoice_credit or setup set to true in payload.'
   if (path === 'proposal.create' && code === 'external_id_in_use') return 'That customer already exists. Send its external_id as payload.customer instead of new_customer.'

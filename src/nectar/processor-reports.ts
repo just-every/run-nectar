@@ -23,6 +23,9 @@ interface ProcessorEntry extends ReportEntry {
 // Elect the drill-through record before filtering by date or customer.
 // Native details keep their own date even if a verified debit established
 // the collections instant first (0177). Always recheck the live evidence.
+// A credit a person issued for a refund the processor made is no cash evidence
+// of its own: if the processor later fails that refund, its cash is gone too.
+export const observedRefunds = `SELECT id FROM nc_invoice_refunds WHERE json_extract(proof_json,'$.proof')='processor-refund-observed'`
 export const cashRefunds = `WITH ranked AS (
   SELECT *,row_number() OVER (identity ORDER BY priority,at,native_id,transaction_id) AS choice,
     first_value(transaction_id) OVER (identity ORDER BY priority DESC,at,transaction_id) AS processor_id,
@@ -35,7 +38,7 @@ export const cashRefunds = `WITH ranked AS (
 )
 SELECT json_array(account_ref,refund_ref) AS id,account_ref,refund_ref,native_id,processor_id,amount,currency,at,consistent,
   customer_id,payment_id,invoice_id,refunded_on
-FROM ranked WHERE choice=1`
+FROM ranked WHERE choice=1 AND (native_id IS NULL OR processor_id IS NOT NULL OR native_id NOT IN (${observedRefunds}))`
 
 // Only the signed collections metric and managed numbers use this clock.
 // Joining the date cannot introduce a movement without financial evidence.
