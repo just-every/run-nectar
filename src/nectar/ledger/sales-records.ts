@@ -11,6 +11,7 @@ export async function salesRecords(env: Bindings, to: string, before: number) {
       FROM nc_customers c LEFT JOIN nc_pantry_contacts p ON p.customer_id=c.id`),
     all(env, `SELECT i.id,i.customer_id,i.number,i.issue_date,i.due_date,i.currency,i.subtotal_cents,i.tax_cents,i.total_cents,
         i.calculation_json,i.billing_entity_id,f.tax_json AS kept_tax_json,
+        (SELECT json_extract(p.quote_json,'$.originalTax') FROM nc_plan_changes p WHERE p.invoice_id=i.id) AS plan_tax_json,
         COALESCE((SELECT SUM(l.amount_cents) FROM nc_invoice_lines l WHERE l.invoice_id=i.id AND l.taxable=1),0) AS taxable_cents,
         EXISTS(SELECT 1 FROM nc_invoice_lines l WHERE l.invoice_id=i.id AND l.kind='prepaid_purchase') AS prepaid
       FROM nc_invoices i LEFT JOIN nc_erasure_financial f ON f.kind='invoice' AND f.record_id=i.id

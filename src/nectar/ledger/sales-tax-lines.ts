@@ -21,7 +21,9 @@ const rateText = (rate: string) => rate.includes('.') ? rate.replace(/\.?0+$/, '
 /** Null when the facts cannot give lines that add up to the invoice. */
 export function invoiceLines(invoice: Row, business: { tax_country: string; tax_label: string }): SalesLine[] | null {
   const calculation = parseJson<Row>(invoice.calculation_json, {})
-  const own: Row | undefined = calculation.tax?.mode ? calculation.tax : undefined
+  // A plan change's invoice repeats only VAT or GST. The change keeps the tax it was priced under.
+  const priced = parseJson<Row>(invoice.plan_tax_json, {})
+  const own: Row | undefined = calculation.tax?.mode ? calculation.tax : priced.mode ? priced : undefined
   const section: Row | undefined = calculation.inputs?.consolidation?.sections?.find((row: Row) => row.calculation?.tax?.mode)?.calculation.tax
   const kept = parseJson<Row>(invoice.kept_tax_json, {})
   const tax = own ?? section ?? (kept.mode ? kept : undefined)
