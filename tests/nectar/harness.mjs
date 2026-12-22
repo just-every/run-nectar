@@ -20,7 +20,7 @@ export async function coreMigrations() {
   })))
 }
 
-export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, relayFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, serverDirectory='dist/server', settings={} } = {}) {
+export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, relayFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, serverDirectory='dist/server', movableClock=false, settings={} } = {}) {
   assert.ok(!wallTime || localTime===undefined&&!('NECTAR_LOCAL_TIME' in settings),'Wall-time journeys refuse a simulated clock')
   const secret = () => randomBytes(32).toString('base64url')
   const vars = { AUTH_LOCAL: 'true', OWNER_EMAIL: 'owner@example.test', SESSION_SECRET: secret(), SETUP_TOKEN: secret(), MFA_KEY: secret(), PORTAL_KEY: secret(), MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-resend-key', MAIL_FROM: 'auth@example.test' }
@@ -38,7 +38,26 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
   // A retained-data rehearsal can switch between two real build outputs.
   async function workerModules(modulesRoot) {
     const chunks = (await readdir(modulesRoot, { recursive: true })).filter(path => path.endsWith('.js') && path !== 'index.js')
-    return { modulesRoot, modules: ['index.js', ...chunks].map(path => ({ type: 'ESModule', path: `${modulesRoot}/${path}` })) }
+    const modules = ['index.js', ...chunks].map(path => ({ type: 'ESModule', path: `${modulesRoot}/${path}` }))
+    // A journey that asks for it can move the built Worker's clock forward by
+    // setting CLOCK_OFFSET_MS. The entry below runs before the built modules.
+    if (movableClock) {
+      const module = (name, contents) => ({ type: 'ESModule', path: `${modulesRoot}/${name}`, contents })
+      modules.unshift(module('clock-entry.js', `import './clock.js'
+import app from './index.js'
+const move = env => { globalThis.clockOffset = Number(env.CLOCK_OFFSET_MS || 0) }
+export default { ...app,
+  fetch(request, env, ctx) { move(env); return app.fetch(request, env, ctx) },
+  scheduled(event, env, ctx) { move(env); return app.scheduled?.(event, env, ctx) } }
+`), module('clock.js', `const Real = Date, now = () => Real.now() + (globalThis.clockOffset || 0)
+globalThis.Date = new Proxy(Real, {
+  construct: (target, args, type) => Reflect.construct(target, args.length ? args : [now()], type),
+  apply: () => new Real(now()).toString(),
+  get: (target, name, receiver) => name === 'now' ? now : Reflect.get(target, name, receiver),
+})
+`))
+    }
+    return { modulesRoot, modules }
   }
   const mails = [], mailResponses = []
   let nativeMailFetch=null

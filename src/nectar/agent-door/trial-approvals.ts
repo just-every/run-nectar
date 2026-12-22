@@ -58,14 +58,16 @@ export async function trialApprovalSession(env: Bindings, request: Request, pers
 
 // The door checks the agent, operator and arguments before classification,
 // but a pending retry doesn't run the report's execution-time link checks.
+// The retry can come from a later bearer, with a consent of its own. The door
+// keeps the hold bound to the consent that asked and closes it if that is withdrawn.
 async function originalHold(env: Bindings, ctx: ToolContext, state: string) {
   const person: Sponsor = ctx.person
   const same = await one<{ state: string; revision: number; expires: string }>(env, `SELECT state,
       json_extract(saved,'$.revision') AS revision,json_extract(saved,'$.expires_at') AS expires
     FROM agent_door_approvals
-    WHERE json_extract(saved,'$.result.requestState')=? AND json_extract(saved,'$.principal.person.billingLink')=?
-      AND json_extract(saved,'$.principal.consent')=?`, state, person.billingLink ?? null, ctx.consent ?? null)
-  if (!same) throw new ToolRefusal('sponsor_unavailable', 'The original assignment or consent no longer matches.',
+    WHERE json_extract(saved,'$.result.requestState')=? AND json_extract(saved,'$.principal.person.billingLink')=?`,
+    state, person.billingLink ?? null)
+  if (!same) throw new ToolRefusal('sponsor_unavailable', 'The original assignment no longer matches.',
     { next: 'Request a fresh decision without requestState.' })
   return same
 }

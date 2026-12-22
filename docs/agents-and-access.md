@@ -120,7 +120,27 @@ link. If the roster omits identity evidence, have the owner link again
 after it is restored. A replacement or restored installation needs its own
 links. Previous approvals cannot transfer to a new link. Revoke consent with the issuer as well to
 prevent reuse after a new assignment. Before a downgrade, revoke affected
-consents, withdraw all links and verify the denials. A held request expires no later than its original bearer.
+consents, withdraw all links and verify the denials. A held request can wait
+long after the bearer that asked has expired, so revoke and withdraw rather
+than wait for bearers to lapse.
+
+### How long a request waits for a person
+
+When the signed policy asks for an approval, the request waits for the time
+in that rule's `wait`. Nectar's starting rules and policy editor use `P30D`,
+30 days, and a shorter wait the company chose wins. The bearer that asked can
+expire meanwhile. The agent keeps `requestState`, and after the yes it sends
+it with a current bearer for the same sponsor, agent and client that has the
+same scopes. That bearer may carry a newer consent.
+
+These close a waiting request at once, also after the first bearer expired:
+rejecting it, pausing or stopping agents, ending the person's link, revoking
+that bearer, the agent or its consent, and unpairing. Lifting a pause does not
+reopen it. The policy in force when the person answers decides: a policy that
+now blocks the request refuses the yes. A read that answers
+`approval_evidence_changed` found that the records it was approved on have
+changed, so ask again. Records can change in 30 days, so answer soon when the
+result matters.
 
 ### Check the permitted reads
 
@@ -381,9 +401,11 @@ Nectar permissions. Keep required MFA and provider restrictions in place.
    Never include a bearer. Staff cannot browse other holds, audit or policy.
 4. After approval repeat call 1 with a new RPC id and the returned
    `requestState` alongside `arguments` in `params`. Keep the same sponsor,
-   assignment, agent, client, consent and arguments. The lab returns one
-   unpaid trial. Execution uses one sensitive measure. Retry uses no more.
-   On `approval_evidence_changed`, discard the old state and start again.
+   assignment, agent, client and arguments, with a current bearer. The lab
+   returns one unpaid trial. Execution uses one sensitive measure. Retry uses
+   no more. On `approval_evidence_changed`, discard the old state and start
+   again. A staff-sponsored request also ends this way when the company adopts
+   a newer policy.
 
 `trial_approver_unavailable` means no new hold was opened. Check the link and
 native role. Staff decisions support only the sole `sponsor` reference.
@@ -398,9 +420,10 @@ Business grant. Migration 0182 closes those pending holds as
 does not authorize another read. Reconcile uncertain outcomes against the
 native record before considering fresh work.
 
-Retiring a bearer closes its holds and stops further reads under its
-approvals. A new token cannot extend the original deadline. Revoking
-consent or pausing also withdraws affected approvals. Resume does not
+Revoking a bearer closes its holds and stops further reads under its
+approvals, also for 31 days after it expired. A later bearer cannot extend
+the request's own deadline. Revoking consent or pausing also withdraws
+affected approvals. Resume does not
 revive them. Stop ends Business access for the installation. For
 `approval_authority_lost`, check the issuer, assignment and current policy
 before starting a new request. Never substitute another person's grant.

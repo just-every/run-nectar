@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.37 — 2026-12-22
+
+When an agent asks a person for a yes, the person now has 30 days to answer, or as long as the company's own policy says. Before this release the request ended with the agent's key, after about five minutes.
+
+**What changes for the owner.**
+
+- A request waits for the time the signed policy sets. Nectar's starting policy and policy editor use 30 days. A shorter wait that the company chose still wins.
+- A policy saved before this release keeps the wait written in it, and Nectar's policy form wrote one day. To get 30 days, set the wait to `P30D` where the company's policy is managed, in Business or in Nectar, and save it.
+- The policy in force when the person answers decides. If it now blocks the request, the yes is refused.
+- Rejecting a request, pausing or stopping agents, ending a person's billing link, revoking a key, an agent or its consent, and unpairing still end it at once, also after the key that asked has expired. A key can now be revoked for 31 days after it expired.
+- After the yes the agent collects the result with a newer key for the same person, agent and client that has the same permissions.
+- Nectar now accepts a Business key that lasts up to 24 hours and says so in its sign-in details. A key that lasts longer than 15 minutes ends when the company adopts a newer policy.
+
+Requests an agent makes through Nectar's MCP door are reads, and those are what wait for this time. Proposals that move money or send mail already waited for a person and are unchanged.
+
+**Requests already waiting at the update** keep their short deadline. Answered in time, they run. One that has expired stays expired: the agent asks again and then has the full wait.
+
+**What still ends early.** A read whose records changed after the request answers `approval_evidence_changed`, so answer soon when the result matters. A staff-sponsored trial report still ends when the company adopts a newer policy. While a page after the first of an overdue-invoice list waits, a check with a newer key can answer `cursor_stale`; the request stays and can be collected after the yes.
+
+**After an undo, do not answer old requests.** Version 0.1.36 lists requests made on this version, but a yes given after the asking key ended closes the request as `approval_authority_lost`. Nothing runs, and it stays closed after the next upgrade, so the agent must ask again. Requests nobody answered during the undo can be answered again after the upgrade.
+
+**Known money faults, unchanged by this release.**
+
+- Payment links treat another email address as another buyer, and refuse a second subscription signup only after the buyer saved a card.
+- Live payment links have been proven only against a simulated Stripe. No real card has been charged.
+- Nectar sees a refund or dispute made in Stripe only when Stripe reports it, so add the live-mode webhook. A refund credit already issued stays if Stripe later fails the refund.
+- A page opened by 0.1.35 or earlier still charges at once until it expires, within 24 hours.
+- Revenue figures can be wrong for months closed on 0.1.30 or earlier, and changes to invoices or credits issued after the latest close are not detected. Keep imports paused and keep the Finance hold.
+
+The limits in the 0.1.36, 0.1.35 and 0.1.31 notes stand.
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0183. This update needs no migration, setting, binding or new permission. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy. If you delete old `agent_door_events` rows, keep the first `policy.adopted` event of the current sequence. The paired Business reads the sign-in details again to issue longer keys.
+
+For an undo, restore only signed v0.1.36 with its original bindings on the same stores, and keep migration 0183. There is nothing to undo in the database. Version 0.1.36 accepts keys of at most 15 minutes, so the Business must issue short ones again. It collects an approved read only with the consent that asked. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## 0.1.36 — 2026-12-22
 
 A payment link now takes a buyer's money once, whatever is retried, closed or late. Money sent back by hand can be recorded in any currency.

@@ -338,7 +338,15 @@ async function invoiceRefundCorrectionFlow(h,owner,{invoice,customer,finance,rea
   assert.deepEqual((await h.api('proposals',agent)).filter(p=>p.id===low.id).map(p=>[p.status,p.invoice]),[['pending',invoice.id]])
   h.mailResponses.push({status:500,body:{name:'synthetic_provider_uncertain'}})
   // Below the two-person limit one approval prepares and completes the refund.
-  const lowResult=await decide(low.id,owner)
+  // The person may answer weeks later and twice at once: the money and the mail move once.
+  const clock=h.vars.NECTAR_LOCAL_TIME
+  await h.advanceClock(new Date(Date.parse(clock)+29*86400_000).toISOString())
+  const answers=await Promise.all([1,2].map(()=>h.raw('/api/nectar/proposal.decide',{cookie:owner,body:{proposal:low.id,decision:'approved'}})))
+  const bodies=await Promise.all(answers.map(async answer=>[answer.status,await answer.json()]))
+  const accepted=bodies.filter(([status])=>status===200)
+  assert.equal(new Set(accepted.map(([,body])=>body.refund)).size,1,'Two yeses at one moment make one refund')
+  await decide(low.id,owner,409)
+  const lowResult=accepted[0][1]
   assert.equal(lowResult.refundStatus,'completed')
   assert.equal((await detail(low.id)).refundRequest.status,'completed')
   assert.equal((await detail(low.id)).correctionMail.status,'uncertain')
