@@ -690,7 +690,8 @@ its own grant: no earlier grant includes it, and it cannot send or resend.
   customers; it can be sent once they do.
   `not_emailed` means there is no invoice email on record.
 - `sends` gives each outcome by role, without addresses. A person sees the
-  addresses on the invoice and approves any resend there.
+  addresses on the invoice and approves any resend there. An agent with `prepare`
+  can propose a copy of a paid invoice.
 
 An agent with a Nectar key reads the same answer as `delivery` in
 `GET /api/nectar/invoices/ID`, and in `invoiceState` of its own one-off invoice proposal.
@@ -981,8 +982,10 @@ With `prepare`, an agent proposes:
 - **A plan or seat change** one customer asked for, showing the affected
   period and the next before and after.
 - **A cancellation**, showing the end date and what stops. If it would credit
-  service already invoiced, a person starts it from the subscription.
+  service already invoiced, a person starts it from the subscription. After a full
+  refund it can end the plan today, showing what was already returned.
 - **A refund** on a paid invoice, or **a credit** on an unpaid one.
+- **A copy of a paid invoice**, showing the address and the exact message.
 - **A price change** for selected subscriptions from an exact date.
 - **A usage correction** to a draft bill run, with its sources.
 - **A collections reminder.**

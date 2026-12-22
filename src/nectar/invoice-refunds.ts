@@ -178,8 +178,11 @@ export async function reconcileInvoiceRefund(env: Bindings, actor: Actor, input:
 }
 export async function invoiceRefunds(env: Bindings, actor: Actor, invoice: string) {
   requireRead(actor,'invoices');requireRead(actor,'payments')
-  return (await all(env,`${REFUND_SQL} WHERE r.invoice_id=? ORDER BY r.prepared_at,r.rowid`,invoice)).map(view)
+  return refundRecords(env,invoice)
 }
+/** Callers authorize first. */
+export const refundRecords = async (env: Bindings, invoice: string) =>
+  (await all(env,`${REFUND_SQL} WHERE r.invoice_id=? ORDER BY r.prepared_at,r.rowid`,invoice)).map(view)
 /** The saved request behind one refund proposal, with its current money outcome. */
 export async function proposalRefund(env: Bindings, proposal: string) {
   const r = await one(env, `${REFUND_SQL} WHERE json_extract(r.quote_json,'$.correction.proposal.id')=? ORDER BY r.prepared_at DESC LIMIT 1`, proposal)

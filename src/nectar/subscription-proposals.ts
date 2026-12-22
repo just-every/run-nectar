@@ -44,11 +44,13 @@ export async function subscriptionCancelPlan(env: Bindings, payload: Row) {
   const { term, transition, plan } = await cancellationTerms(env, sub, input)
   // Credits on service already invoiced carry their own approval, which starts on the member's cancel form.
   insist(!plan.credits.length, 'cancellation_credit_needs_person', 409)
+  // The approver reads what already went back, and approval refuses if that changed.
+  const returned = plan.returned ? { returned: plan.returned } : {}
   return {
     normalized: { subscription_cancel: true, subscription: sub.id, mode: transition.mode, effective_date: transition.requested,
       end_date: transition.date, reason: transition.reason },
-    impact: { customer: { id: sub.customer_id, name: sub.customer_name, currency: sub.currency }, cancellation: { endDate: transition.date, items: await itemsOn(env, sub.id, transition.date) } },
-    basis: { subscription: [sub.id, sub.revision], term: term ? [term.id, term.revision] : null, endDate: transition.date, policy: transition.policy.revision },
+    impact: { customer: { id: sub.customer_id, name: sub.customer_name, currency: sub.currency }, cancellation: { endDate: transition.date, items: await itemsOn(env, sub.id, transition.date), ...returned } },
+    basis: { subscription: [sub.id, sub.revision], term: term ? [term.id, term.revision] : null, endDate: transition.date, policy: transition.policy.revision, ...returned },
   }
 }
 

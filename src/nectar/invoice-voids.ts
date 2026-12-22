@@ -23,6 +23,8 @@ const unresolvedCollection = `SELECT invoice_id FROM nc_invoice_partial_reservat
   UNION ALL SELECT invoice_id FROM nc_processor_cash_applications WHERE invoice_id=? AND status='uncertain'
   UNION ALL SELECT invoice_id FROM nc_payment_link_attempts WHERE invoice_id=? AND status IN ('captured','recording_invoice')`
 const collectionArguments = (invoice: string) => [invoice, invoice, invoice, invoice, invoice]
+/** A payment for this invoice may still arrive. */
+export const collectionUnresolved = async (env: Bindings, invoice: string) => !!await one(env, unresolvedCollection, ...collectionArguments(invoice))
 
 async function source(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')

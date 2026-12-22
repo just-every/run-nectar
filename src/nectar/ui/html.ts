@@ -133,7 +133,9 @@ export function page(title: string, actor: Actor | null, body: Html, { current =
 
 const ERRORS: Record<string, string> = {
   invoice_delivery_settings_changed: 'the invoice email policy changed. Reload and try issuing the invoice again.',
-  invoice_delivery_held: 'this invoice has a payment, promise or dispute hold. Review the receivables record.',
+  invoice_delivery_held: 'this invoice was voided, credited or written off, or has a promise or dispute hold. Review the receivables record.',
+  invoice_delivery_unavailable: 'invoice email is off, or this customer is not active. The owner turns invoice email on under Billing.',
+  paid_invoice_required: 'this invoice is not paid, so there is no paid copy to send.',
   invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',
   invoice_delivery_source_changed: 'the invoice, recipient, mail settings or attachment changed after review.',
   invoice_delivery_recipient_unchanged: 'this address was already sent the invoice, may have been, or opted out. Enter another billing address.',

@@ -158,6 +158,9 @@ export async function uncreditedRefunds(env: Bindings, invoice: string) {
     return { reference: row.refund_ref as string, at: row.at as number, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
   })
 }
+/** Confirmed cash that went back on one invoice, credited or not. */
+export const cashReturnedCents = async (env: Bindings, invoice: string) =>
+  (await refundRows(env, { invoice })).reduce((sum, row) => sum + (row.failed ? 0 : row.amount as number), 0)
 const brief = (row: Row) => ({ refund: row.refund_ref, amountCents: row.amount })
 
 /** The refund a credit request is about: the one it names, or the only one that

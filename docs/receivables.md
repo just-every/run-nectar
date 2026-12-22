@@ -186,6 +186,14 @@ facts between the two tools:
 A failure after completion is known only once Nectar receives the processor's event.
 The credit note and cash record stay as first recorded, so tell finance.
 
+### End a plan after a full refund
+
+A refund does not end the plan, so the next period would still be billed. Once
+the refund shows as sent, propose `subscription_cancel` with mode `immediate`.
+The approval page lists what ends and what was already returned. Ending it sends
+no further refund and issues no credit. After a part refund, use mode `term_end`:
+service runs to the end of the period already billed.
+
 ### Review an agent's invoice refund correction
 
 An agent with full record read and proposal authority can prepare an amendment
