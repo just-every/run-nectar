@@ -22,6 +22,10 @@ const NEXT: Record<string, string> = {
   single_confirmation_required: 'No other approver exists. The owner repeats the approval with confirm_single true after reading the exact terms.',
   second_approver_required: 'Another owner or finance member approves this. The owner adds one at /app/access.',
   proposal_stale: 'The records changed after this was prepared. A person rejects it, and it is prepared again from current records.',
+  one_request_per_proposal: 'Send one proposal for each request in detail.sent. Each has its own approval.',
+  invoice_already_settled: 'This invoice has no unpaid balance. To return money, use proposal.create with kind "amendment" and payload.invoice_refund true.',
+  invoice_refund_needs_preparation: 'This refund is above the owner’s one-person limit. One person prepares it with invoice.refund.prepare, then a different person approves the proposal.',
+  cancellation_credit_needs_person: 'This cancellation would credit service already invoiced. A signed-in owner or finance member starts it from the subscription.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
 
@@ -32,9 +36,11 @@ export function refusalNext(code: string, actor: Actor | null, path: string): st
     if (!actor.capabilities.has('propose')) return 'This credential’s scope does not cover this. The owner issues scopes at /app/access.'
     if (OFFER_ACTIONS.includes(path)) return `A prepare credential proposes; the owner approves. ${OFFER_HOW}`
     if (path === 'payment-links') return 'Read proposals/ID for the link an approved proposal created. A signed-in approver sees every link at /app/payment-links.'
-    if (path === 'invoice.refund.prepare' || path === 'invoice.refund.execute') return 'Prepare a refund with proposal.create: kind "amendment" and payload.invoice_refund true. A person then prepares and approves it at /app/proposals.'
+    if (path === 'invoice.refund.prepare' || path === 'invoice.refund.execute') return 'Prepare a refund with proposal.create: kind "amendment" and payload.invoice_refund true. Within the owner’s one-person limit one approval at /app/proposals sends it; above it one person prepares it there and a different person approves.'
+    if (path === 'change.prepare') return 'Prepare a plan or seat change with proposal.create: kind "amendment" and payload.subscription_change true. One approval at /app/proposals applies it.'
+    if (path === 'subscription.cancel') return 'Prepare a cancellation with proposal.create: kind "amendment" and payload.subscription_cancel true. One approval at /app/proposals ends the subscription.'
     return 'A prepare credential reads billing and proposes; a signed-in person does the rest. API.md lists the caller for each action, and proposal.create carries work for approval.'
   }
-  if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A new offer, a refund, a credit or a contract setup is kind "amendment" with payment_link, invoice_refund, invoice_credit or setup set to true in payload.'
+  if (path === 'proposal.create' && code === 'invalid_kind') return 'Use a kind from detail.kinds. A new offer, a refund, a credit, a plan or seat change, a cancellation or a contract setup is kind "amendment" with payment_link, invoice_refund, invoice_credit, subscription_change, subscription_cancel or setup set to true in payload.'
   return Object.hasOwn(NEXT, code) ? NEXT[code] : undefined
 }

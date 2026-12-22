@@ -66,7 +66,7 @@ async function invoiceCreditPlan(env: Bindings, business: Business, payload: Row
   const generation = await one<{ value: number }>(env, 'SELECT value FROM nc_privacy_generation WHERE id=1')
   insist(generation && Number.isSafeInteger(generation.value), 'invoice_credit_revenue_fence_required', 409)
   const invoice = await issuedInvoice(env, text(payload.invoice, 'invoice', 100))
-  insist(invoice.balance_cents > 0, 'invoice_already_settled', 409)
+  insist(invoice.balance_cents > 0, 'invoice_already_settled', 409, { next: 'invoice_refund' })
   const amount = cents(text(payload.amount, 'amount', 20))
   insist(amount > 0 && amount <= invoice.balance_cents, 'exceeds_balance', 409)
   const [customer, lines, policy, creditHistory] = await Promise.all([

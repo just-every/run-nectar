@@ -48,7 +48,7 @@ export async function customerProcessorFacts(env: Bindings, customer?: string) {
 const refundFields = ['id','status','grant','subscription','customer','invoice','purchaseNumber','purchaseLine','payment',
   'receiptReference','destination','amountN','amountCents','kind','unitLabel','refundRef','credit','creditNumber','requestedBy',
   'requestedByKind','requestedAt','reasonCategory','preparedBy','approvedBy','approvalMode','preparedAt','approvedAt',
-  'claimedAt','refundedOn','liabilityCents','recognitionCents','cashAmountCents','source','intake'] as const
+  'claimedAt','refundedOn','liabilityCents','recognitionCents','cashAmountCents','completedAt','delivery','processor','source','intake'] as const
 const typedRefund = (row: Row) => Object.fromEntries(refundFields.filter(key => row[key] !== undefined).map(key => [key, row[key]]))
 
 // Subject ownership, rather than text inside detail, associates an event. Family

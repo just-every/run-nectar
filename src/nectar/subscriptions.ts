@@ -206,9 +206,8 @@ export function subscriptionItemChangeStatements(env: Bindings, change: {
   ]
 }
 
-/** Prepares a plan or quantity change and shows exactly what the affected period would bill, before and after. */
-export async function prepareChange(env: Bindings, actor: Actor, input: Input) {
-  requireAny(actor, ['records', 'draft'])
+/** What a plan or quantity change would bill, before and after, in the affected period and the next. Writes nothing. */
+export async function changePlan(env: Bindings, input: Input) {
   const business = await requireBusiness(env)
   const sub = await requireSubscription(env, input.text('subscription', { max: 100 }))
   const item = await one(env, 'SELECT * FROM nc_items WHERE id = ? AND subscription_id = ?', input.text('item', { max: 100 }), sub.id)
@@ -241,6 +240,13 @@ export async function prepareChange(env: Bindings, actor: Actor, input: Input) {
     nextPeriod: { period: next, lines: recurringLines(nextAfter.lines), cents: recurringLines(nextAfter.lines).reduce((sum, line) => sum + line.amountCents, 0) },
     }
   }
+  return { sub, item, price, quantity, date, preview }
+}
+
+/** Prepares a plan or quantity change and shows exactly what the affected period would bill, before and after. */
+export async function prepareChange(env: Bindings, actor: Actor, input: Input) {
+  requireAny(actor, ['records', 'draft'])
+  const { sub, item, price, quantity, date, preview } = await changePlan(env, input)
   const id = newId()
   await commit(env, [stmt(env, "INSERT INTO nc_changes (id, subscription_id, item_id, new_price_id, new_quantity, effective_date, subscription_revision, preview_json, status, created_by, created_at, prepared_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?)",
     id, sub.id, item.id, price.id, quantity, date, sub.revision, JSON.stringify(preview), actorLabel(actor), now(), actor.id)],

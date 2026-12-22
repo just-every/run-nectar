@@ -181,6 +181,7 @@ export async function firstCustomerFlow(h, owner) {
   assert.deepEqual([edge.writes, (await status()).firstPaymentRecorded], [[['charge', 4900]], false])
 
   // The offer flag is exactly true, so other work can never be shown to the approver as an offer.
+  for (const flag of ['subscription_change', 'subscription_cancel']) assert.equal((await propose({ ...plan, [flag]: true }, 400)).error, 'one_request_per_proposal')
   for (const flag of [1, 'yes']) assert.equal((await api('proposal.create', { kind: 'amendment', title: 'Discount', evidence: { clauses: [{ quote: 'Ten percent off' }] },
     payload: { subscription: joined.subscription, kind: 'discount_percent', value: '10', effective_from: '2026-12-01', payment_link: flag } }, 400)).error, 'invalid_payment_link')
 
@@ -221,11 +222,15 @@ export async function firstCustomerFlow(h, owner) {
     reason: 'Shorter workshop', explanation: 'The workshop ran short.', subject: 'Your refund', body: 'We refunded USD 20.00.',
     citations: [{ line_id: line.id, source: `/app/invoices/${paid.invoice}/lines/${line.id}`, quote: line.description }] } })
   assert.match((await api('invoice.refund.prepare', { proposal: refund.id }, 403)).next, /proposal\.create/)
-  assert.equal((await decide(refund.id, {}, 409)).error, 'invoice_refund_needs_preparation')
+  await api('proposal.decide', { proposal: refund.id, decision: 'approved' }, 403)
   assert.equal(edge.writes.filter(([kind]) => kind === 'refund').length, 0, 'Quoting and proposing move no money')
-  await own('invoice.refund.prepare', { proposal: refund.id })
-  const settled = await decide(refund.id)
-  assert.equal(settled.status, 'approved')
+  // Within the owner's one-person limit one approval sends it, once, however often it is repeated.
+  const approvals = await Promise.all([0, 1, 2].map(() => h.raw('/api/nectar/proposal.decide', { cookie: owner, body: { proposal: refund.id, decision: 'approved' } }).then(async answer => ({ code: answer.status, ...await answer.json() }))))
+  const [settled] = approvals.filter(row => row.code === 200)
+  assert.deepEqual([approvals.filter(row => row.code === 200).length, settled.status, settled.refundStatus], [1, 'approved', 'completed'], JSON.stringify(approvals))
+  assert.deepEqual((await api(`invoices/${paid.invoice}`)).refunds.map(row => [row.id, row.delivery]), [[settled.refund, 'sent']], 'One request stands behind one approval')
+  assert.equal((await api(`proposals/${refund.id}`)).refundRequest.delivery, 'sent')
+  assert.equal((await decide(refund.id, {}, 409)).error, 'already_decided')
   assert.deepEqual(edge.writes, [['charge', 4900], ['refund', 2000]])
   assert.equal((await api('invoice.refund.preview', { invoice: paid.invoice, amount: '30.01', destination: 'original' }, 409)).error, 'exceeds_refundable_amount')
 
@@ -254,6 +259,19 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal((await own('invoice.refund.reconcile', { refund: unsure.id })).status, 'completed')
   assert.deepEqual(edge.writes, [['charge', 4900], ['refund', 2000], ['refund', 1000]])
   assert.equal((await own('invoice.refund.preview', { ...more, amount: '20.01' }, 409)).error, 'exceeds_refundable_amount')
+  // The same holds for one approval of a proposal: repeats and a rival request send nothing more.
+  const again = async title => (await api('proposal.create', { kind: 'amendment', title, payload: { invoice_refund: true, invoice: paid.invoice, amount: '5.00', destination: 'original', reason: title, explanation: 'The room changed.',
+    subject: 'Your refund', body: 'We refunded USD 5.00.', citations: [{ line_id: line.id, source: `/app/invoices/${paid.invoice}/lines/${line.id}`, quote: line.description }] } })).id
+  const lost = await again('Room change'), rival = await again('Room change, asked twice')
+  edge.loseNextRefund()
+  const unknown = await decide(lost)
+  assert.deepEqual([unknown.refundStatus, (await api(`proposals/${lost}`)).refundRequest.delivery], ['uncertain', 'unconfirmed'])
+  assert.equal((await decide(lost, {}, 409)).error, 'already_decided')
+  await decide(rival, {}, 409)
+  await own('invoice.refund.reconcile', { refund: unknown.refund })
+  assert.equal((await api(`proposals/${lost}`)).refundRequest.delivery, 'sent')
+  assert.equal((await decide(rival, {}, 409)).error, 'proposal_stale')
+  assert.deepEqual(edge.writes.slice(3), [['refund', 500]])
   const team = await propose({ ...plan, name: 'Team', new_product: undefined, prices: [{ price: approved.price }] })
   assert.equal((await h.api('proposal.decide', finance, { proposal: team.id, decision: 'approved' }, 403)).error, 'owner_required')
   const waiting = await decide(team.id, { confirm_single: true })
@@ -266,6 +284,6 @@ export async function firstCustomerFlow(h, owner) {
   assert.equal((await link(offer.id)).status, 'terms_changed', 'A link that buyers cannot use is not reported as open')
   await own('credential.revoke', { key: issued.id ?? (await own('credentials')).find(row => row.name === 'First customer agent').id })
   assert.equal((await propose(plan, 401)).error, 'invalid_credential')
-  assert.equal(edge.writes.length, 3)
+  assert.equal(edge.writes.length, 4)
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

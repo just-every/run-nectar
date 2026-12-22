@@ -147,7 +147,8 @@ export async function bookReconciliationFlow(h, owner) {
     assert.equal((await intake()).replayed, true)
     await h.restart(to)
     assert.equal((await api('invoice.refund.reconcile', { refund: claim.id })).status, 'completed')
-    assert.deepEqual((await status()).requests, [{ status: 'completed', destination: 'original', amountCents: 1000 }])
+    assert.deepEqual((await status()).requests, [{ status: 'completed', destination: 'original', amountCents: 1000,
+      delivery: 'sent', completedAt: new Date(refund.created * 1000).toISOString() }])
     await tick()
     assert.equal(relay.effects.size, 3)
     const summary = () => read('confirmed_collections', window)
@@ -190,5 +191,12 @@ export async function bookReconciliationFlow(h, owner) {
     await tick()
     assert.deepEqual(snapshot(), before, 'no processor calls, reporting replay or mail')
     assert.equal(edge.calls.filter(call => call.method === 'POST').length, 1)
+    // The customer's bank can return a refund after it completed. Support must see that.
+    Object.assign(refund, { status: 'failed', failure_reason: 'lost_or_stolen_card' })
+    event = { ...event, id: 'synthetic-returned', data: { object: refund } }
+    await h.restart(received)
+    await intake()
+    const [returned] = (await api('invoices/' + invoice)).refunds
+    assert.deepEqual([returned.status, returned.delivery, returned.processor.code], ['completed', 'failed', 'lost_or_stolen_card'])
   })
 }

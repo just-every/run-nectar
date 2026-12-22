@@ -217,7 +217,20 @@ Nectar computes every amount in a proposal itself and records the source
 versions it was prepared against. Approval re-reads them and refuses a stale
 proposal (`proposal_stale`).
 
+A proposal asks for one thing. An `amendment` is contract terms unless `payload`
+carries a request flag. Set one of `payment_link`, `invoice_refund`,
+`invoice_credit`, `subscription_change`, `subscription_cancel` or `setup` to
+exactly `true` and leave the others out. A look-alike such as `"yes"` is refused
+as `invalid_` and the flag's name, and two flags together as
+`one_request_per_proposal`. Creating a proposal changes no billing record. It is
+decided once: if the reply is lost, read `proposals/ID`. A repeated approval
+answers `already_decided` and applies nothing more. Send an `Idempotency-Key`
+with `proposal.create`, so that a repeated request returns the first proposal.
+
 - **`amendment`** — contract terms from a signed agreement. `payload`: `subscription`, `kind` (`discount_percent`, `fixed_credit`, `price_override`), `value`, `effective_from`, optional `effective_to`, `price`, `note`. `evidence.clauses` (required): `[{quote, reference}]`; `evidence.ambiguities`: what the agreement leaves open. Never guess a renewal date, tax treatment or missing commitment: list it as an ambiguity. Nectar returns the effect on the period the terms start and the next.
+- **`amendment` with `invoice_refund: true`** — money back on a paid invoice, such as a double charge. `payload`: `invoice`, `amount`, `destination` (`original` for the card, `balance` for account credit), `reason`, `explanation`, `subject`, `body` and `citations`, as in the example below. Use `invoice_credit: true` for an invoice with an unpaid balance; on a paid one it answers `invoice_already_settled` with `detail.next: "invoice_refund"`. An identical resend by the same credential while the first is undecided returns that proposal with `replayed: true`. Up to the owner's second-approver limit one approval sends the refund. Above it one person prepares it with `invoice.refund.prepare` and a different person approves. See [refunds from a support ticket](docs/receivables.md#answer-a-refund-request-from-a-support-ticket).
+- **`amendment` with `subscription_change: true`** — a plan or seat change one customer asked for. `payload`: `subscription`, `item` (from `subscriptions/ID`), `quantity` for seats, optional `price` (a price id from `catalog`; omit it to keep the plan), `effective_date` in a period that is not invoiced yet. No `evidence` is needed. Nectar returns `impact.change`: the affected period's fixed and seat lines before and after, and the next full period. Approval applies the change once. Use this instead of `change.prepare`, which needs a signed-in member.
+- **`amendment` with `subscription_cancel: true`** — a cancellation the customer asked for. `payload`: `subscription`, `mode` (`term_end` or `immediate`), `reason`, optional `effective_date` (today when omitted). No `evidence` is needed. Nectar returns `impact.cancellation`: the end date and the items that stop. Approval ends the subscription. A cancellation that would credit service already invoiced answers `cancellation_credit_needs_person`: a person starts that one with `subscription.cancel`.
 - **`price_change`** — a new price version for selected subscriptions. `payload`: `product`, `kind`, `unit_amount`, `meter`, `nickname`, `taxable`, `effective_date`, `subscriptions[]`. Nectar returns each subscription's before and after for the affected and next period. Approval writes the version and moves exactly those subscriptions from that date.
 - **`usage_correction`** — bill-run exceptions. `payload`: `void: [{event_id, reason}]`, `add: [events]`, optional `run` (a draft bill run). `evidence.sources` (required). Approval voids and adds, and re-prepares the run; its invoices still need their own approval.
 - **`collection`** — an evidence-derived reminder for the current billing contact, or a request for a missing purchase order. `payload` takes `customer` and optionally an `invoice` to request a missing PO for that one invoice. That request requires a recorded AP rejection and uses its saved contact. Optional `recipient`, `subject` and `body` must equal Nectar's generated values. The proposal freezes the contact, exact wording, overdue balances and cited evidence. Exact-source replay returns the same proposal. Human approval creates one downloadable message and follow-up task. Revocation of the original preparer, erasure, changed facts, a paid invoice in the draft or a dispute anywhere on the account prevents approval and download. The existing manual AR-001 door separately retains its permitted undisputed-amount behavior.
@@ -279,6 +292,14 @@ Example contract terms, with a `prepare` credential:
 curl -X POST "$ORIGIN/api/nectar/proposal.create" \
   -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
   -d '{"kind":"amendment","title":"Renewal discount","payload":{"subscription":"SUB_ID","kind":"discount_percent","value":"20","effective_from":"2026-09-15"},"evidence":{"clauses":[{"quote":"…reduced by twenty percent (20%).","reference":"Order form §2"}]}}'
+```
+
+Example refund. Take the line ID and exact wording from `invoices/INVOICE_ID`:
+
+```sh
+curl -X POST "$ORIGIN/api/nectar/proposal.create" \
+  -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
+  -d '{"kind":"amendment","title":"Refund duplicate September charge","payload":{"invoice_refund":true,"invoice":"INVOICE_ID","amount":"49.00","destination":"original","reason":"Charged twice for September","explanation":"Two invoices billed the same September plan.","subject":"Your refund","body":"The exact message the customer receives.","citations":[{"line_id":"LINE_ID","source":"/app/invoices/INVOICE_ID/lines/LINE_ID","quote":"exact words from the line description"}]}}'
 ```
 
 `usage/inspect` includes daily `controls` with expected and ingested counts and exact quantities, differences, acknowledgement and basis. A mismatch blocks invoice approval even with the generic exception checkbox. Replaying missing usage or acknowledging the exact difference clears it on re-preparation. Changes after invoice approval invalidate issue.
@@ -398,7 +419,7 @@ Billed MRR sums issued monthly flat, seat, current-period usage and recurring di
 
 ## Invoice lists and expansions (`DEV-002`)
 
-`GET /api/nectar/invoices?limit=100&customer=ID` returns `{data,next_cursor}` (`nextCursor` under version `2026-10-01`) for issued invoices only. `limit` is 1–100 (default 100); customer is optional. Follow with the identical query and `cursor=<URL-encoded next_cursor>` until it is null. Invalid cursors/limits or a cursor used with a changed customer/limit are refused. The first request snapshots the immutable invoice-issuance journal. Subsequent pages stay in issuance order within that snapshot, so an invoice issued between requests is excluded even if its draft existed before the first page or its invoice date is backdated. Start a fresh list to include it. All requests enforce the ordinary read capability independently.
+`GET /api/nectar/invoices?limit=100&customer=ID` returns `{data,next_cursor}` (`nextCursor` under version `2026-10-01`) for issued invoices only. `limit` is 1–100 (default 100); customer is optional. Optional `search` matches part of the invoice number (`invoices?search=INV-000004`). Follow with the identical query and `cursor=<URL-encoded next_cursor>` until it is null. Invalid cursors/limits or a cursor used with a changed customer/limit/search are refused. The first request snapshots the immutable invoice-issuance journal. Subsequent pages stay in issuance order within that snapshot, so an invoice issued between requests is excluded even if its draft existed before the first page or its invoice date is backdated. Start a fresh list to include it. All requests enforce the ordinary read capability independently.
 
 `GET /api/nectar/invoices/ID?expand=customer,lines.price` returns the customer object in `customer` and immutable price objects in each line's `price`. Without expansion those relationship fields contain ids; a line without a price has null. Expand either relationship independently; unknown paths are refused with `unknown_expansion` (400). Existing `customer_id` and `price_id` fields remain available. The saved calculation, original line amounts and fingerprint are unchanged.
 ## OpenAPI, idempotency keys, versions and list cursors (`DEV-002`)

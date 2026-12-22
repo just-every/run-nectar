@@ -140,7 +140,7 @@ disclosing customer information.
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | USD overdue amounts, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
-| `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
+| `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Local USD requests, destinations and states. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local USD pretax opening position plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
@@ -920,7 +920,9 @@ commit the company.
    again by itself unless the owner has set a retry policy. The owner reviews
    the retained outcome on the invoice.
 9. **A refund** starts as an agent's proposal with `invoice_refund: true`. A
-   person prepares and approves it within the company's credit limit.
+   person approves it, and up to the owner's second-approver limit that one
+   approval sends it. Above the limit one person prepares it and a different
+   person approves.
 10. **Read it back** with `nectar.customer.billing` for the customer,
     `entitlements/CUSTOMER` for the access they hold, `nectar.refund.status`
     for a refund and `nectar.billing.summary` for the company's totals.
@@ -932,6 +934,11 @@ With `prepare`, an agent proposes:
 - **A new offer** and the payment link a buyer opens.
 - **Contract terms** from a signed agreement, quoting each clause and flagging
   anything ambiguous.
+- **A plan or seat change** one customer asked for, showing the affected
+  period and the next before and after.
+- **A cancellation**, showing the end date and what stops. If it would credit
+  service already invoiced, a person starts it from the subscription.
+- **A refund** on a paid invoice, or **a credit** on an unpaid one.
 - **A price change** for selected subscriptions from an exact date.
 - **A usage correction** to a draft bill run, with its sources.
 - **A collections reminder.**

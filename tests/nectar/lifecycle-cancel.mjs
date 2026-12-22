@@ -96,6 +96,33 @@ export async function cancellationFlow(h,owner,prices) {
   const agent={bearer:(await h.api('credential.issue',owner,{name:'Cancellation observer',scopes:['prepare']})).key}
   for(const actor of [reader,agent]) for(const action of ['subscription.cancel','subscription.reactivate','lifecycle.policy']) await h.api(action,actor,{},403)
   await h.api('lifecycle.policy',finance,{credit_unused:true,reactivation_days:30},403)
+  // NEC-14: the same agent proposes a seat change and a cancellation; one person's approval applies each exactly once.
+  const asked=await make('AGENT',prices.slice(0,2)),seats=(await get(asked.subscription)).items.find(i=>i.kind==='seat')
+  const propose=(title,payload,status=200)=>h.api('proposal.create',agent,{kind:'amendment',title,payload},status)
+  const seatChange={subscription_change:true,subscription:asked.subscription,item:seats.id,quantity:4,effective_date:'2026-06-16'}
+  const [more,rivalRequest]=[await propose('Two more seats',seatChange),await propose('One more seat',{...seatChange,quantity:3})]
+  assert.equal(more.impact.change.after.cents-more.impact.change.before.cents,seats.unit_amount*100,'NEC-14 two seats for 15 of 30 days cost one seat-month')
+  assert.deepEqual((await get(asked.subscription)).items.map(i=>i.quantity).sort(),[1,2],'NEC-14 a proposal changes no subscription')
+  assert.match(await h.page(`/app/proposals/${more.id}`,owner),/With this change/)
+  await h.api('proposal.decide',agent,{proposal:more.id,decision:'approved'},403)
+  await h.api('proposal.decide',owner,{proposal:more.id,decision:'approved'})
+  await h.api('proposal.decide',owner,{proposal:more.id,decision:'approved'},409)
+  await h.api('proposal.decide',owner,{proposal:rivalRequest.id,decision:'approved'},409)
+  const grown=await get(asked.subscription)
+  assert.deepEqual(grown.items.filter(i=>i.kind==='seat').map(i=>[i.quantity,i.effective_to]),[[2,'2026-06-16'],[4,null]])
+  assert.equal(grown.changes[0].status,'approved')
+  // A flag is exactly true and stands alone, so an approver never reads one kind of work as another.
+  const terms={subscription:asked.subscription,kind:'discount_percent',value:'10',effective_from:'2026-07-01'},evidence={clauses:[{quote:'Ten percent off'}]}
+  for(const flag of ['subscription_change','subscription_cancel','invoice_refund','invoice_credit','setup']) assert.equal((await h.api('proposal.create',agent,{kind:'amendment',title:'Discount',payload:{...terms,[flag]:'yes'},evidence},400)).error,`invalid_${flag}`)
+  assert.equal((await propose('Both',{...seatChange,effective_date:'2026-06-20',subscription_cancel:true,mode:'term_end',reason:'Leaving'},400)).error,'one_request_per_proposal')
+  const leaving=await propose('Closing for the winter',{subscription_cancel:true,subscription:asked.subscription,mode:'term_end',effective_date:'2026-06-20',reason:'Closing for the winter'})
+  assert.equal(leaving.impact.cancellation.endDate,'2026-07-01')
+  assert.equal((await get(asked.subscription)).end_date,null)
+  assert.match(await h.page(`/app/proposals/${leaving.id}`,owner),/Last day of service/)
+  await h.api('proposal.decide',finance,{proposal:leaving.id,decision:'approved'})
+  const left=await get(asked.subscription)
+  assert.deepEqual([left.end_date,left.lifecycle.length],['2026-07-01',1])
+  await propose('Again',{subscription_cancel:true,subscription:asked.subscription,mode:'term_end',reason:'Again'},409)
   const exportResponse=await h.raw('/app/exports/subscriptions.csv',{cookie:owner})
   assert.equal(exportResponse.status,200)
   const exported=await exportResponse.text()

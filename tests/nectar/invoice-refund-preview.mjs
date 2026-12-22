@@ -206,6 +206,8 @@ async function invoiceRefundCorrectionFlow(h,owner,{invoice,customer,finance,rea
   await propose({...payload,recipient:'synthetic-nectar-foreign@example.test'},400)
   await propose({...payload,citations:[{...payload.citations[0],source:'/app/invoices/synthetic-nectar-foreign/lines/synthetic-nectar-foreign'}]},400)
   await propose({...payload,citations:[{...payload.citations[0],quote:'Synthetic absent source wording'}]},400)
+  const paidCredit=await propose({...payload,invoice_refund:undefined,invoice_credit:true},409)
+  assert.deepEqual([paidCredit.error,paidCredit.detail],['invoice_already_settled',{next:'invoice_refund'}],'A paid invoice points to the refund path')
   const rejected=await propose()
   await api('proposal.decide',{proposal:rejected.id,decision:'rejected'})
   await api('invoice.refund.prepare',{proposal:rejected.id},409)
@@ -282,6 +284,7 @@ async function invoiceRefundCorrectionFlow(h,owner,{invoice,customer,finance,rea
     await h.api('invoice.refund.prepare',who,{proposal:proposed.id},403)
     await decide(proposed.id,who,403)
   }
+  assert.equal((await decide(proposed.id,owner,409)).error,'invoice_refund_needs_preparation','Above the limit one person cannot do both steps')
   const request=await api('invoice.refund.prepare',{proposal:proposed.id})
   await api('invoice.refund.prepare',{proposal:proposed.id},409)
   await api('invoice.refund.execute',{refund:request.id,basis:request.basis,confirm:true},409)
@@ -302,6 +305,8 @@ async function invoiceRefundCorrectionFlow(h,owner,{invoice,customer,finance,rea
     assert.equal((await api(`invoices/${invoice.id}`)).credits.length,0)
     assert.equal(mails().length,0)
     await h.rejectAudit(null)
+    assert.deepEqual([approved.refundStatus,(await detail(proposed.id)).refundRequest.delivery],['uncertain','unconfirmed'])
+    assert.match(await text(`/app/proposals/${proposed.id}`),/Check existing refund/,'The approver can settle a lost processor answer')
     const recovered=await api('invoice.refund.reconcile',{refund:approved.refund})
     assert.equal(recovered.status,'completed')
     assert.equal(processor.calls.filter(c=>c.method==='POST').length,beforePosts+1)
@@ -327,15 +332,18 @@ async function invoiceRefundCorrectionFlow(h,owner,{invoice,customer,finance,rea
   assert.deepEqual(revenue.contributions.filter(c=>c.kind.startsWith('credit')).map(c=>[c.kind,c.period,c.amountCents]),[['credit-billing',closedPacket.open,-150000],['credit-recognition',closedPacket.open,-150000]])
   await onState({label:'refund-correction-completed',id:proposed.id,kind:'proposal',owner})
   const balanceBefore=(await api(`customers/${customer}/balance`)).carriedCents
-  const low=await propose({...payload,amount:'900',destination:'balance',body:'A reviewed $900 balance credit; cash does not change.'})
-  const lowRequest=await api('invoice.refund.prepare',{proposal:low.id})
+  const lowPayload={...payload,amount:'900',destination:'balance',body:'A reviewed $900 balance credit; cash does not change.'}
+  const low=await propose(lowPayload), resent=await propose(lowPayload)
+  assert.deepEqual([resent.id,resent.replayed],[low.id,true],'A resent refund request is one proposal')
+  assert.deepEqual((await h.api('proposals',agent)).filter(p=>p.id===low.id).map(p=>[p.status,p.invoice]),[['pending',invoice.id]])
   h.mailResponses.push({status:500,body:{name:'synthetic_provider_uncertain'}})
+  // Below the two-person limit one approval prepares and completes the refund.
   const lowResult=await decide(low.id,owner)
-  assert.equal(lowResult.refund,lowRequest.id)
+  assert.equal(lowResult.refundStatus,'completed')
   assert.equal((await detail(low.id)).refundRequest.status,'completed')
   assert.equal((await detail(low.id)).correctionMail.status,'uncertain')
   assert.equal((await api(`customers/${customer}/balance`)).carriedCents,balanceBefore+90000)
-  await api('invoice.refund.reconcile',{refund:lowRequest.id})
+  await api('invoice.refund.reconcile',{refund:lowResult.refund})
   assert.equal(mails().length,2,'Reconciliation never retries an uncertain customer message')
   if(processor) {
     const late=await propose({...payload,amount:'100',subject:'Synthetic refund recipient race'})

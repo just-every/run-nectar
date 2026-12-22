@@ -1,0 +1,24 @@
+import type { Row } from '../core'
+import { addDays, formatDate, formatPeriod } from '../dates'
+import { cents, h, table } from './html'
+
+const subscriptionLink = (p: Row) => h`<p><a href="/app/subscriptions/${p.payload.subscription}">${p.impact.customer.name}’s subscription</a></p>`
+
+export function subscriptionChangeBody(p: Row) {
+  const { change, customer } = p.impact, money = (amount: number) => cents(amount, customer.currency)
+  const lines = (rows: Row[]) => table(['Charge', 'From', 'To', 'Amount$'], rows.map(line => [line.description, formatDate(line.periodStart),
+    formatDate(line.periodEnd ? addDays(line.periodEnd, -1) : null), money(line.amountCents)]), { empty: 'No fixed or seat charges.' })
+  return h`<h2>Plan or seat change from ${formatDate(change.effectiveDate)}</h2>${subscriptionLink(p)}
+    <div class="compare"><div><h3>Period ${formatPeriod(change.period.start, change.period.end)}, as it is: ${money(change.before.cents)}</h3>${lines(change.before.lines)}</div>
+    <div><h3>With this change: ${money(change.after.cents)}</h3>${lines(change.after.lines)}</div></div>
+    <p>Next full period from ${formatDate(change.nextPeriod.period.start)}: ${money(change.nextPeriod.cents)}</p>
+    <p>Fixed and seat charges only, before tax. Approval changes the subscription; its invoices keep their usual review.</p>`
+}
+
+export function subscriptionCancelBody(p: Row) {
+  const { cancellation, customer } = p.impact
+  return h`<h2>Cancel from ${formatDate(cancellation.endDate)}</h2>${subscriptionLink(p)}
+    <p>Last day of service: ${formatDate(addDays(cancellation.endDate, -1))}. Reason: ${p.payload.reason}</p>
+    <h3>What stops</h3>${table(['Item', 'Quantity$', 'Price$'], cancellation.items.map((item: Row) => [item.name, item.quantity, item.unitAmount === null ? '—' : cents(Math.round(Number(item.unitAmount) * 100), customer.currency)]))}
+    <p>Approval ends the subscription. Invoices already issued stay owed, and service until that date is still billed.</p>`
+}

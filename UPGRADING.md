@@ -6,6 +6,30 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.32 to 0.1.33
+
+An agent can now get a refund, a plan or seat change and a cancellation decided with one approval each, and can report what happened to the money.
+
+**Subscription changes.** An agent with a `prepare` credential can propose a plan change, a seat change or a cancellation. Nectar works out the effect. Nothing changes until an owner or finance member approves, and that approval applies exactly what was shown, once.
+
+**Refunds.** Up to the owner's second-approver limit, one approval now sends a proposed refund. Above the limit one person still prepares it and a different person approves. An identical request returns the proposal that is already waiting. Refund reads add `delivery`: `not_sent`, `unconfirmed`, `sent`, `credited` or `failed`. When the processor's answer is lost, **Check existing refund** on the proposal page reads the refund and never sends another.
+
+**Clearer requests.** Pending proposals name their invoice, and `invoices?search=` finds an invoice by its number. Each proposal asks for one thing. A request flag that is not exactly `true`, or two flags together, is refused. Refusals say which proposal to send instead.
+
+**What still needs a person.** Every approval. A failed refund: someone must arrange another way to pay the customer, and the credit note and cash record stay as first recorded. A cancellation that would credit service already invoiced: a member starts it from the subscription.
+
+**What is still refused.** Payment links refuse a live Stripe key. Refunds cover only untaxed US dollar invoices paid in full by one test-mode card payment.
+
+The limits on revenue reads and closed books in the 0.1.31 notes still stand, unchanged. Keep imports paused and keep the Finance hold.
+
+For example, an agent proposes four more seats from 16 November and the owner approves them once. A customer who was charged twice gets 49.00 back after one approval, and the agent then reads `delivery: sent` before replying.
+Follow [the refund walkthrough](docs/receivables.md#answer-a-refund-request-from-a-support-ticket)
+and [the request fields](API.md#proposals-the-agent-prepares-a-person-approves), or play [a working week](examples/halyard-desk/README.md).
+
+Keep rer 0.2.262, frozen dependencies and migrations through 0182. This update needs no migration or new permission. Integrations that send a request flag such as `invoice_refund` with a value other than `true` or `false` are now refused. Before replacing the Worker, confirm Stop is adopted, settle pending approvals and running calls, pause intake, billing, transfers, queues and jobs, and back up the Worker, bindings, D1 and objects. Preserve the row order of both revenue snapshot tables in any copy.
+
+Before an undo, decide every open plan, seat and cancellation proposal and settle every open refund. Then restore only signed v0.1.32 with its original bindings on the same stores. Version 0.1.32 can reject these subscription proposals through the API but cannot approve them, and it cannot open their pages, even decided ones. It asks a person to prepare every proposed refund, whatever the amount, and has no page button to check an unconfirmed one; use `invoice.refund.reconcile`. Changes, cancellations and refunds already approved stay as ordinary records, and money already sent stays sent. Never rewind, backfill, reissue, replay or rewrite a packet.
+
 ## Moving from 0.1.31 to 0.1.32
 
 An agent can now take a new installation to its first paid invoice in Stripe test mode, and can see what each ad or other source has earned.

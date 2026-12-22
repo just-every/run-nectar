@@ -5,7 +5,7 @@ import { recoveryScopes, requireBillingRead, type BillingScope } from './billing
 import { CADENCE_STAGES } from '../cadence-basis'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
-import { invoiceRefunds } from '../invoice-refunds'
+import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
 import { collectionPlan } from '../proposals'
 import { revenueReport } from '../revenue-reports'
 import { upcoming } from '../upcoming'
@@ -175,19 +175,20 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.refund_status', {
       name: 'nectar.refund.status', title: 'Check invoice refund requests', clauses: ['INV-005'],
-      description: 'Local USD invoice refund requests only. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
+      description: 'Local USD invoice refund requests only. delivery sent means the processor accepted it at completedAt; it does not show the customer’s bank posted it. Claimed or uncertain means unresolved. Never retry a debit or refund. Use collections for verified cash including outside refunds.',
       inputSchema: closed({ invoice: uuid }),
       outputSchema: projection({ currency: { const: 'USD' }, requests: list(closed({
         status: { enum: ['pending', 'claimed', 'uncertain', 'completed', 'failed', 'stopped'] },
         destination: { enum: ['balance', 'original'] }, amountCents: integer,
+        delivery: { enum: [...REFUND_DELIVERY] }, completedAt: { type: ['string', 'null'] },
       })) }),
     }, async ({ invoice }, actor) => {
       const visible = () => one(env, `SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
         WHERE i.id=? AND i.status='issued' AND i.currency='USD' AND c.status='active' AND c.erased_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))`, invoice)
       if (!await visible()) return unavailable
-      const requests = (await invoiceRefunds(env, actor, invoice)).map(({ status, destination, amountCents }) =>
-        ({ status, destination, amountCents }))
+      const requests = (await invoiceRefunds(env, actor, invoice)).map(({ status, destination, amountCents, delivery, completedAt }) =>
+        ({ status, destination, amountCents, delivery, completedAt: completedAt ? new Date(completedAt).toISOString() : null }))
       return await visible() ? { available: true, currency: 'USD', requests } : unavailable
     }),
 
