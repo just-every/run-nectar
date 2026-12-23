@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { applyPolicy } from './policy-helper.mjs'
+import { csvRows } from './financial-reports.mjs'
 
 const month = index => `${2026 + Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, '0')}`
 const lines = invoice => invoice.lines.map(line => ({ kind: line.kind, price: line.price_id, cents: line.amount_cents, from: line.period_start, to: line.period_end, evidence: line.evidence }))
@@ -152,7 +153,14 @@ async function mixedMonthlyInvoiceFlow(h, owner, { price, api, onState }) {
   await h.advanceClock('2034-11-01T20:00:00Z')
   assert.deepEqual(await bill('2034-11'),{total:2761,charges:[during]},'The charge joins the next bill; one dated after it waits')
   await h.advanceClock('2034-12-01T20:00:00Z')
+  // A company that leaves now takes along what it has added and not billed yet, and who else reads the bills.
+  await api('contact.add',{customer:ahead,name:'Second reader',email:'second@calendar.example',role:'billing'})
+  const leaving=async()=>csvRows(await h.page('/app/exports/customers.csv',owner)).find(row=>row.customer_id===ahead)
+  const {contacts_json,charges_not_billed_json}=await leaving()
+  assert.deepEqual([JSON.parse(contacts_json).map(row=>row.email),JSON.parse(charges_not_billed_json).map(row=>[row.id,row.subscription_id,row.effective_date,row.amount,row.taxable])],
+    [['second@calendar.example'],[[later,paidAhead,'2034-11-12','7.00',true]]])
   assert.deepEqual(await bill('2034-12'),{total:2981,charges:[later]})
+  assert.equal((await leaving()).charges_not_billed_json,'[]')
   // Seats added part way through a month that is paid ahead: the refusal names the way that bills them.
   const more={subscription:paidAhead,item:(await api(`subscriptions/${paidAhead}`)).items[0].id,price:seats,quantity:3}
   assert.match((await api('change.prepare',{...more,effective_date:'2034-12-12'},409)).next,/first day after that period.*charge\.add/)

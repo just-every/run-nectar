@@ -6,7 +6,8 @@
 - payments as CSV, one row for each invoice a payment pays and one for what is
   kept as customer credit or was returned. The rows of a payment add up to it.
   Refunds a card processor made are in the refunds report,
-- customers as CSV, including their current category in `metadata_json`,
+- customers as CSV, including their current category in `metadata_json`, other
+  contacts in `contacts_json` and charges not billed yet in `charges_not_billed_json`,
 - current metadata for six record types as CSV, with an optional exact key and value filter,
 - any bill run as one JSON document with every invoice's lines, calculation
   inputs, fingerprint, approval and issue events.

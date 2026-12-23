@@ -190,9 +190,13 @@ separate copy with the same entries.
    for the new ones, often for the same amount. When a bank line names an old
    number or month, Nectar asks. Record that payment in the old service.
 
-To go back, take the customers, plans, open bills and payments with you from
+To go back, download customers, subscriptions, invoices and payments from
 **More → Exports**, and start the repeating invoices again from the first day
-Nectar has not billed.
+Nectar has not billed. In the subscriptions file take the rows without an end
+date in `item_to`, or with one still ahead. Bill the charges in
+`charges_not_billed_json` once by hand. Carry over every balance in the invoices
+file and every `customer_credit` row in the payments file. The files leave out
+the tax policy, invoice wording and purchase order numbers.
 
 ## Recurly accounts
 
