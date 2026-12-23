@@ -236,8 +236,9 @@ continues to bill and collect until the owner starts a subscription here.
 3. The same day, cancel each started subscription in Chargebee **at the end of its
    term**, so Chargebee sends no renewal. Nectar does not do this for you. The
    customer keeps the term already paid for.
-4. Capture `subscriptions.json` again and send it to `shadow.handover`. It names
-   every subscription both would bill, or neither. Repeat until `clear` is true.
+4. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
+   Move in page, or send it to `shadow.handover`. It names every subscription both
+   would bill, or neither. Repeat until `clear` is true.
 5. Grant the credits that the preview named with `balance.prepare` before that
    customer's next bill, and clear them in Chargebee. Once that bill is issued,
    **Take … credit off this invoice** on it uses the credit. Record purchase order

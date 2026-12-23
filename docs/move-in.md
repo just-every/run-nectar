@@ -147,8 +147,9 @@ Stripe. Finish those there. Compare the totals with Stripe's.
 2. The same day, in Stripe, set each subscription that was started to cancel at the
    end of its period, before the date shown. Nectar does not do this for you.
    Until then both would bill it.
-3. Capture `subscriptions.json` again and send it to `shadow.handover`. It names
-   every subscription both would bill, or neither. Repeat until `clear` is true.
+3. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
+   Move in page, or send it to `shadow.handover`. It names every subscription both
+   would bill, or neither. Repeat until `clear` is true.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
    to approve, and clear it in Stripe the same day.
 5. After each renewal date passes, prepare the bill run. Compare the first month's

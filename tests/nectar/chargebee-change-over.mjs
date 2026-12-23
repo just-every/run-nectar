@@ -50,6 +50,10 @@ export async function chargebeeChangeOverFlow(h, owner) {
   const send = (rows, extra = {}) => api('shadow.handover', { subscriptions: file('subscriptions.json', JSON.stringify({ list: rows, ...extra }), 'application/json') }, extra.next_offset ? 400 : undefined)
   const rows = structuredClone(capture.subscriptions.list), before = await send(rows)
   assert.deepEqual([before.clear, before.billedByBoth.length, before.notMoved], [false, 7, ['pennant-sub']])
+  // The same answer for an owner with a browser and nothing else.
+  assert.match(await h.page('/app/import', owner), /Check who bills whom/)
+  const onScreen = async list => { const form = new FormData(); form.set('subscriptions', new File([JSON.stringify({ list })], 'subscriptions.json', { type: 'application/json' })); return (await h.raw('/app/import/handover', { cookie: owner, form })).text() }
+  assert.match(await onScreen(rows), /Not finished yet[\s\S]*Both would bill[\s\S]*nordwind-sub[\s\S]*Cancel it in Chargebee[\s\S]*Never moved here[\s\S]*pennant-sub/)
   const live = new Set([...ready.keys(), ...held.keys()].map(name => `${name}-sub`))
   for (const { subscription: row } of rows) if (live.has(row.id)) Object.assign(row, row.id === 'thistle-sub' ? { status: 'cancelled', cancelled_at: seconds('2026-12-23T18:00:00Z') } : { status: 'non_renewing', cancelled_at: row.current_term_end })
   const after = await send(rows)

@@ -1,3 +1,4 @@
+import { handoverSection } from './handover'
 import { creditCorrectionBody, refundCorrectionBody, correctionCurrency, correctionImpactRows, draftCorrectionMessages } from './credit-correction'
 import { contractSetupBody } from './contract-setup'
 import { invoiceCopyBody } from './invoice-copy'
@@ -156,7 +157,8 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       ${!ready ? '' : 'staysInChargebee' in ready ? chargebeeReadiness(ready, owner) : readiness(ready, owner)}
       ${landing ? h`<p>The move above is not finished. Press <strong>Continue this move</strong> until its state says Completed. Then check what can start here.</p>` : (['stripe', 'chargebee'] as const).filter(source => shadow.some(row => row.source === source) && !(ready && chargebee === (source === 'chargebee'))).map(source => h`<p><a class="button" href="/app/import?source=${source}&check=yes#shadow">Check what can start here${source === 'chargebee' ? ' from Chargebee' : ''}</a></p>`)}
       ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in ${moveSourceName(s.source)} on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
-        owner && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
+        owner && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>
+    ${await handoverSection(env, actor)}`, { current: '/app/import', url })
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {

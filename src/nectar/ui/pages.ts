@@ -58,6 +58,7 @@ import { billingPage, invoicePage, runPage } from './billing'
 import { customerPage, customersPage, subscriptionPage } from './customers'
 import { accessPage, auditPage, homePage, morePage, settingsPage } from './home'
 import { exportsPage, importPage, previewPage, proposalPage, proposalsPage } from './review'
+import { handoverPage } from './handover'
 import { plannedBillsPage } from './planned-bills'
 import { receivablesPage } from './receivables'
 import { catalogPage, usagePage } from './work'
@@ -161,6 +162,7 @@ export const postPages: Record<string, PostPage> = {
   '/app/answers':(env,actor,input,url)=>billingAnswersPage(env,actor,url,input),
   '/app/renewal-link':async(env,actor,input)=>{const result=await issueCancellationLink(env,actor,input);return page('Cancellation link',actor,h`<h1>Cancellation link</h1><section class="card"><p>The previous link is now inactive. Share this private link only with this subscription’s customer. It allows cancellation of the next renewal only.</p><p><a href="${result.cancelUrl}">Open cancellation page</a></p><p><a href="/app/subscriptions/${result.id}#renewals">Back to subscription</a></p></section>`)},
   '/app/import/preview': (env, actor, input, url) => previewPage(env, actor, input, url),
+  '/app/import/handover': (env, actor, input, url) => handoverPage(env, actor, input, url),
   '/app/access/orbit-renew': async (env, actor, input, url) =>
     accessPage(env, actor, url, await renewOrbitKey(env, actor, input)),
   '/app/access/credential': async (env, actor, input, url) => {
