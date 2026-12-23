@@ -12,7 +12,7 @@ export function stopAddress(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const written = value.trim(), named = /^[^<>]*<([^<>]+)>$/.exec(written)
   const [local, domain, more] = (named ? named[1] : written).trim().replace(/^mailto:/i, '').split('@')
-  if (!local || !domain || more !== undefined || /[\s<>"',;:()\\]/.test(local + domain) || /[/?#%[\]]/.test(domain) || value.length > 320) return null
+  if (!local || !domain || more !== undefined || /[\s<>",;:()\\]/.test(local + domain) || /['/?#%[\]]/.test(domain) || value.length > 320) return null
   try {
     const host = new URL('http://' + domain).hostname.replace(/\.$/, '')
     return host.includes('.') && !/^[\d.]+$/.test(host) ? `${local.normalize('NFC').toLowerCase()}@${host}` : null
