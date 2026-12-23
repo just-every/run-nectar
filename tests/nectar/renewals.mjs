@@ -25,7 +25,10 @@ export async function renewalsFlow(h,owner,{onState=async()=>{}}={}) {
     subscriptions.push({code,sub,customer,term:request.term,detail})
   }
   const [renew,cancel,ended,rejected,uncertain]=subscriptions
-  const oldLink=await h.api('term.link',owner,{term:renew.term}),newLink=await h.api('term.link',owner,{term:renew.term})
+  const keyed=async()=>(await h.raw('/api/nectar/term.link',{cookie:owner,body:{term:renew.term},headers:{'idempotency-key':'sub004-cancel-link'}})).json()
+  const oldLink=await keyed();assert.deepEqual(await keyed(),oldLink,'SUB-004 a repeated call answers with the same link')
+  await h.assertStorageExcludes([new URL(oldLink.cancelUrl).pathname.split('/').at(-1)])
+  const newLink=await h.api('term.link',owner,{term:renew.term})
   assert.equal((await h.raw(new URL(oldLink.cancelUrl).pathname)).status,404,'SUB-004 reissue invalidates the old cancellation token')
   assert.equal((await h.raw(new URL(newLink.cancelUrl).pathname)).status,200)
   assert.ok(!JSON.stringify(await renew.detail()).includes(new URL(newLink.cancelUrl).pathname.split('/').at(-1)),'SUB-004 raw bearer tokens never appear in record projections')
