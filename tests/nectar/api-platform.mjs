@@ -108,6 +108,9 @@ export async function apiPlatformFlow(h, owner) {
     assert.deepEqual([again.status, again.body.error, again.body.detail], [409, 'payment_reference_exists', { payment: earlier, amountCents: 4000, currency: 'USD', receivedOn: '2026-09-02', repeat }])
     assert.match(again.body.next, /same money/)
   }
+  // What is shown once comes back to its own caller, and the store keeps no readable copy.
+  const issuedKey = (await write('credentialIssue', { name: 'Shown once', scopes: ['prepare'] })).key
+  await h.assertStorageExcludes([issuedKey])
   await write('paymentRecord', { ...deposit, received_on: '2026-10-02', reference: 'DEV002-NAME 2026-10-02' })
   assert.equal((await read('getPayments')).filter(p => p.reference.startsWith('DEV002-NAME')).length, 2)
   assert.equal((await read('getTasks')).length, 2)

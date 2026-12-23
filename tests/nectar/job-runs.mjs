@@ -99,13 +99,13 @@ export async function jobRunsFlow(h, owner) {
     const [failed] = await read(), assurance = failed.jobs.find(job => job.job === 'assurance')
     assert.equal(failed.status, 'failed'); assert.equal(failed.error_code, 'storage_failure')
     assert.equal(assurance.status, 'failed'); assert.equal(assurance.error_code, 'storage_failure')
-    assert.deepEqual(failed.jobs.at(-1), { ordinal: 32, job: 'subscription-states-final', status: 'not_started', started_at: null, finished_at: null, error_code: null })
+    assert.deepEqual(failed.jobs.at(-1), { ordinal: 33, job: 'subscription-states-final', status: 'not_started', started_at: null, finished_at: null, error_code: null })
     assert.deepEqual(await api('assurance-runs'), [])
   } finally { await h.rejectAudit() }
   assert.equal((await tick('0 14 * * *')).status, 200)
   const dailyJobs = (await read())[0].jobs
-  assert.equal(dailyJobs.length, 33)
-  assert.equal(dailyJobs.find(job => job.job === 'agent-call-cleanup').status, 'completed')
+  assert.equal(dailyJobs.length, 34)
+  for (const cleanup of ['agent-call-cleanup', 'idempotency-expiry']) assert.equal(dailyJobs.find(job => job.job === cleanup).status, 'completed')
   assert.equal(dailyJobs.find(job => job.job === 'receivables-export').status, 'completed')
   assert.equal((await api('assurance-runs'))[0].status, 'completed')
 
