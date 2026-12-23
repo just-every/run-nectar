@@ -22,7 +22,9 @@ import { importJobs, importSourceName, previewImport, type Preview } from '../mo
 import { cutoverCheck, shadowSubscriptions } from '../movein/cutover'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { isCutoverSource, isMoveSource, moveSourceName } from '../movein/sources'
+import { stopList } from '../movein/stop-list'
 import { paddleFields, paddleIntro } from './paddle-import'
+import { stopListSection } from './stop-list'
 import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
 import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { proposalDetail, proposals } from '../proposals'
@@ -116,11 +118,10 @@ const readiness = (check: Awaited<ReturnType<typeof cutoverCheck>>, owner: boole
   ${check.held.length ? h`<h3>Held</h3>${table(['Customer', 'Why'], check.held.map(row => [row.customer, row.reasons.join(' ')]))}` : ''}
   ${check.ready.length ? h`<h3>Ready</h3>${table(['Customer', `Stop in ${moveSourceName(check.source)} before`, 'First invoice here', 'Total$', 'Note'], check.ready.map(row => [row.customer, formatDate(row.cutover), row.firstInvoice ? formatDate(row.firstInvoice.due) : '—', row.firstInvoice ? cents(row.firstInvoice.totalCents, check.currency) : '—', row.attention ?? '']))}
     <p class="hint">Starting them here does not stop ${moveSourceName(check.source)}. Set each one to cancel at the end of its period in ${moveSourceName(check.source)} before the date shown.</p>
-    ${owner ? form('subscription.adopt', '/app/import', hidden('plan', check.plan), `Start all ${check.summary.ready} here`) : ''}` : ''}`
+    ${owner ? form('subscription.adopt', `/app/import?source=${check.source}#shadow`, hidden('plan', check.plan), `Start all ${check.summary.ready} here`) : ''}` : ''}`
 
 export async function importPage(env: Bindings, actor: Actor, url: URL) {
-  const jobs = await importJobs(env, actor)
-  const shadow = await shadowSubscriptions(env, actor)
+  const [jobs, shadow, toStop] = await Promise.all([importJobs(env, actor), shadowSubscriptions(env, actor), stopList(env, actor)])
   const owner = actor.role === 'owner'
   const ready = shadow.length && url.searchParams.has('check') ? await cutoverCheck(env, actor) : null
   const zone = (await business(env))!.timezone
@@ -151,9 +152,10 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       return [when(j.appliedAt, zone), j.source === 'chargebee' ? 'Chargebee' : j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.source === 'Chargebee' && j.originalFiles.length ? h`<p>Move ID <code>${j.id}</code></p>` : ''}${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
     }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner can adopt Stripe and Paddle subscriptions from a new period. Chargebee subscriptions stay in shadow.</p>
+      ${stopListSection(toStop)}
       ${ready ? readiness(ready, owner) : shadow.some(row => isCutoverSource(row.source)) ? h`<p><a class="button" href="/app/import?check=yes#shadow">Check what can start here</a></p>` : ''}
       ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.source === 'chargebee' ? '—' : s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in ${moveSourceName(s.source)} on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
-        owner && isCutoverSource(s.source) && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
+        owner && isCutoverSource(s.source) && s.earliestCutover ? form('subscription.adopt', `/app/import?source=${s.source}#shadow`, h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {

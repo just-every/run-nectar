@@ -69,6 +69,10 @@ export async function paddleMoveFlow(h, owner) {
 
   const adopted = await api('subscription.adopt', { plan: check.plan }), live = new Set(adopted.stopInPaddle.map(row => row.paddle))
   assert.equal(adopted.adopted, 6)
+  // Starting here stops nothing at Paddle, so the page goes on naming who must be stopped there, and by when.
+  const after = await h.page('/app/import?source=paddle', owner)
+  assert.match(after, /Now stop these in Paddle/)
+  for (const row of adopted.stopInPaddle) assert.ok(after.includes(row.paddle))
   const list = stopped => ({ subscriptions: json('subscriptions', paddleList(data.subscriptions.map(row => stopped && live.has(row.id) ? { ...row, next_billed_at: null, scheduled_change: { action: 'cancel', effective_at: row.current_billing_period.ends_at, resume_at: null } } : row))) })
   assert.equal((await api('shadow.handover', list(false))).billedByBoth.length, 6, 'Until Paddle is told to stop, both would bill')
   const handover = await api('shadow.handover', list(true))
