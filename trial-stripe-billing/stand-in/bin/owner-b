@@ -1,0 +1,2 @@
+#!/bin/bash
+PLAY_PORT=7200 exec owner "$@"

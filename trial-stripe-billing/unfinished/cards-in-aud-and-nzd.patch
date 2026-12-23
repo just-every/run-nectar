@@ -1,0 +1,406 @@
+diff --git a/docs/agents-and-access.md b/docs/agents-and-access.md
+index 110684cd..edffa1c8 100644
+--- a/docs/agents-and-access.md
++++ b/docs/agents-and-access.md
+@@ -811 +811 @@ customer can count under several ways:
+-| `savedCard` | The owner linked them to their Stripe customer, their default card there is live, unexpired and not refused for good, and the bill is at least 50 cents and not in AUD or NZD | The owner reads the bills, cards and amounts at `/app/card-charges` and charges the ticked ones together. Nothing is charged until then. The bank can decline. |
++| `savedCard` | The owner linked them to their Stripe customer, their default card there is live, unexpired and not refused for good, and the bill is at least 50 cents, in any currency Nectar bills in | The owner reads the bills, cards and amounts at `/app/card-charges` and charges the ticked ones together. Nothing is charged until then. The bank can decline. |
+diff --git a/docs/limits.md b/docs/limits.md
+index 677366ec..8f89055e 100644
+--- a/docs/limits.md
++++ b/docs/limits.md
+@@ -38 +38,2 @@ Nectar is an invoicing engine. These are its limits.
+-  US dollars only. AUD and NZD have no card collection.
++  US dollars only. The owner charges a saved card for a bill in any currency
++  Nectar bills in.
+diff --git a/migrations/core/0198_card_charge_currencies.sql b/migrations/core/0198_card_charge_currencies.sql
+new file mode 100644
+index 00000000..347504c5
+--- /dev/null
++++ b/migrations/core/0198_card_charge_currencies.sql
+@@ -0,0 +1,171 @@
++-- Let the owner charge a saved card for a bill in Australian or New Zealand dollars. Only the currency CHECK of the
++-- card charges widens. SQLite cannot change a CHECK in place, so the table is rebuilt as in 0083: every row, index and
++-- trigger is kept with its definition as of 0197. The views and triggers of other tables that read this one are
++-- dropped for the rename and restored word for word.
++PRAGMA defer_foreign_keys=ON;
++DROP TRIGGER nc_native_collection_claim_source;
++DROP TRIGGER nc_native_method_removal_claim;
++DROP TRIGGER nc_ach_payment_evidence_source;
++DROP TRIGGER nc_native_refund_date;
++DROP VIEW nc_cash_refund_evidence;
++DROP VIEW nc_original_method_refunds;
++CREATE TABLE nc_native_collections_next (
++  id TEXT PRIMARY KEY,
++  invoice_id TEXT NOT NULL REFERENCES nc_invoices(id),
++  customer_id TEXT NOT NULL REFERENCES nc_customers(id),
++  account_ref TEXT NOT NULL,
++  stripe_customer_ref TEXT NOT NULL,
++  payment_method_ref TEXT NOT NULL,
++  status TEXT NOT NULL CHECK(status IN ('pending','claimed','uncertain','declined','customer_action_required','collected')),
++  basis_json TEXT NOT NULL CHECK(json_valid(basis_json)),
++  basis_hash TEXT NOT NULL,
++  amount_cents INTEGER NOT NULL CHECK(typeof(amount_cents)='integer' AND amount_cents BETWEEN 50 AND 99999999),
++  currency TEXT NOT NULL CHECK(currency IN ('usd','cad','eur','gbp','aud','nzd')),
++  prepared_by TEXT NOT NULL,
++  prepared_at INTEGER NOT NULL,
++  claimed_by TEXT,
++  claimed_at INTEGER,
++  reconciled_at INTEGER,
++  payment_intent_ref TEXT,
++  charge_ref TEXT,
++  proof_json TEXT CHECK(proof_json IS NULL OR json_valid(proof_json)),
++  payment_id TEXT REFERENCES nc_payments(id),
++  allocation_id TEXT REFERENCES nc_allocations(id),
++  error_code TEXT,
++  revision TEXT NOT NULL,
++  CHECK(status NOT IN ('declined','customer_action_required') OR (payment_intent_ref IS NOT NULL AND error_code IS NOT NULL AND proof_json IS NOT NULL)),
++  CHECK(status<>'collected' OR (payment_intent_ref IS NOT NULL AND charge_ref IS NOT NULL AND proof_json IS NOT NULL AND payment_id IS NOT NULL AND allocation_id IS NOT NULL))
++);
++INSERT INTO nc_native_collections_next(id,invoice_id,customer_id,account_ref,stripe_customer_ref,payment_method_ref,status,basis_json,basis_hash,amount_cents,currency,prepared_by,prepared_at,claimed_by,claimed_at,reconciled_at,payment_intent_ref,charge_ref,proof_json,payment_id,allocation_id,error_code,revision) SELECT id,invoice_id,customer_id,account_ref,stripe_customer_ref,payment_method_ref,status,basis_json,basis_hash,amount_cents,currency,prepared_by,prepared_at,claimed_by,claimed_at,reconciled_at,payment_intent_ref,charge_ref,proof_json,payment_id,allocation_id,error_code,revision FROM nc_native_collections;
++DROP TABLE nc_native_collections;
++ALTER TABLE nc_native_collections_next RENAME TO nc_native_collections;
++CREATE INDEX nc_native_collections_customer ON nc_native_collections(customer_id,prepared_at,id);
++CREATE UNIQUE INDEX nc_native_collections_intent ON nc_native_collections(account_ref,payment_intent_ref) WHERE payment_intent_ref IS NOT NULL AND payment_intent_ref<>'';
++CREATE UNIQUE INDEX nc_native_collections_charge ON nc_native_collections(account_ref,charge_ref) WHERE charge_ref IS NOT NULL AND charge_ref<>'';
++CREATE TRIGGER nc_native_collection_source BEFORE INSERT ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND (NEW.status<>'pending' OR NOT EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
++ WHERE i.id=NEW.invoice_id AND i.customer_id=NEW.customer_id AND i.status='issued' AND c.status='active' AND c.erased_at IS NULL
++ AND json_extract(NEW.basis_json,'$.sourceFingerprint')=i.source_fingerprint AND json_extract(NEW.basis_json,'$.customerRevision')=c.revision
++ AND json_extract(NEW.basis_json,'$.amountCents')=NEW.amount_cents AND json_extract(NEW.basis_json,'$.accountRef')=NEW.account_ref))
++BEGIN SELECT RAISE(ABORT,'nectar_guard_native_collection_source_changed'); END;
++CREATE TRIGGER nc_native_collection_payment BEFORE UPDATE ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)
++ AND NEW.status='collected' AND NOT EXISTS(SELECT 1 FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id
++ WHERE p.id=NEW.payment_id AND a.id=NEW.allocation_id AND p.customer_id=NEW.customer_id AND a.invoice_id=NEW.invoice_id
++ AND p.amount_cents=NEW.amount_cents AND a.amount_cents=NEW.amount_cents AND p.method='card_external')
++BEGIN SELECT RAISE(ABORT,'nectar_guard_native_collection_payment_mismatch'); END;
++CREATE TRIGGER nc_native_collections_keep BEFORE DELETE ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)
++BEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;
++CREATE TRIGGER nc_native_collections_customer_insert BEFORE INSERT ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND (NOT EXISTS(SELECT 1 FROM nc_customers WHERE id=NEW.customer_id AND erased_at IS NULL AND status='active')
++ OR EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (NEW.customer_id,NEW.invoice_id)))
++BEGIN SELECT RAISE(ABORT,'nectar_guard_customer_erased'); END;
++CREATE TRIGGER nc_native_collections_customer_update BEFORE UPDATE ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND (NOT EXISTS(SELECT 1 FROM nc_customers WHERE id=NEW.customer_id AND erased_at IS NULL AND status='active')
++ OR EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (NEW.customer_id,NEW.invoice_id)))
++BEGIN SELECT RAISE(ABORT,'nectar_guard_customer_erased'); END;
++CREATE TRIGGER nc_native_collections_generation_insert AFTER INSERT ON nc_native_collections
++BEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;
++CREATE TRIGGER nc_native_collections_generation_update AFTER UPDATE ON nc_native_collections
++BEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;
++CREATE TRIGGER nc_native_collections_generation_delete AFTER DELETE ON nc_native_collections
++BEGIN UPDATE nc_privacy_generation SET value=value+1 WHERE id=1; END;
++CREATE TRIGGER nc_native_collection_currency_insert BEFORE INSERT ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND (NOT EXISTS(SELECT 1 FROM nc_invoices WHERE id=NEW.invoice_id AND lower(currency)=NEW.currency)
++ OR json_extract(NEW.basis_json,'$.currency') IS NOT NEW.currency)
++BEGIN SELECT RAISE(ABORT,'nectar_guard_currency_mismatch'); END;
++CREATE TRIGGER nc_webhook_payment_method AFTER INSERT ON nc_native_collections BEGIN
++INSERT INTO nc_webhook_events(id,type,customer_id,subject,payload_json,created_at)
++ SELECT lower(hex(randomblob(16))),'payment_method.observed',NEW.customer_id,NEW.id,json_object('type','payment_method.observed','data',json_object('id',NEW.id,'customer_id',NEW.customer_id,'invoice_id',NEW.invoice_id,'payment_method_ref',NEW.payment_method_ref),'metadata',json_array(json_object('kind','customer','id',NEW.customer_id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='customer' AND record_id=NEW.customer_id ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','subscription','id',(SELECT subscription_id FROM nc_invoices WHERE id=NEW.invoice_id),'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='subscription' AND record_id=(SELECT subscription_id FROM nc_invoices WHERE id=NEW.invoice_id) ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','invoice','id',NEW.invoice_id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='invoice' AND record_id=NEW.invoice_id ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','payment','id',NULL,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='payment' AND record_id=NULL ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','credit-note','id',NULL,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='credit-note' AND record_id=NULL ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','credit-notes','objects',json(COALESCE((SELECT json_group_array(json(json_object('kind','credit-note','id',cn.id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='credit-note' AND record_id=cn.id ORDER BY revision DESC LIMIT 1),'{}'))))) FROM nc_credit_notes cn WHERE cn.invoice_id=NEW.invoice_id),'[]'))),json_object('kind','prices','objects',json(COALESCE((SELECT json_group_array(json(json_object('kind','price','id',p.id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='price' AND record_id=p.id ORDER BY revision DESC LIMIT 1),'{}'))))) FROM nc_prices p WHERE p.id IN(SELECT price_id FROM nc_items WHERE subscription_id=(SELECT subscription_id FROM nc_invoices WHERE id=NEW.invoice_id) UNION SELECT price_id FROM nc_invoice_lines WHERE invoice_id=NEW.invoice_id AND price_id IS NOT NULL)),'[]'))))),CAST(unixepoch('subsec')*1000 AS INTEGER)
++ WHERE (1) AND EXISTS(SELECT 1 FROM nc_webhook_endpoints WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND NOT EXISTS(SELECT 1 FROM nc_customers WHERE id=NEW.customer_id AND erased_at IS NOT NULL);
++END;
++CREATE TRIGGER nc_webhook_payment_outcome AFTER UPDATE ON nc_native_collections WHEN OLD.status<>NEW.status AND NEW.status IN ('declined','customer_action_required','uncertain') BEGIN
++INSERT INTO nc_webhook_events(id,type,customer_id,subject,payload_json,created_at)
++ SELECT lower(hex(randomblob(16))),CASE WHEN NEW.status='uncertain' THEN 'payment.uncertain' ELSE 'payment.failed' END,NEW.customer_id,NEW.id,json_object('type',CASE WHEN NEW.status='uncertain' THEN 'payment.uncertain' ELSE 'payment.failed' END,'data',json_object('id',NEW.id,'customer_id',NEW.customer_id,'invoice_id',NEW.invoice_id,'status',NEW.status,'error_code',NEW.error_code,'amount_cents',NEW.amount_cents),'metadata',json_array(json_object('kind','customer','id',NEW.customer_id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='customer' AND record_id=NEW.customer_id ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','subscription','id',(SELECT subscription_id FROM nc_invoices WHERE id=NEW.invoice_id),'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='subscription' AND record_id=(SELECT subscription_id FROM nc_invoices WHERE id=NEW.invoice_id) ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','invoice','id',NEW.invoice_id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='invoice' AND record_id=NEW.invoice_id ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','payment','id',NULL,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='payment' AND record_id=NULL ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','credit-note','id',NULL,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='credit-note' AND record_id=NULL ORDER BY revision DESC LIMIT 1),'{}'))),json_object('kind','credit-notes','objects',json(COALESCE((SELECT json_group_array(json(json_object('kind','credit-note','id',cn.id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='credit-note' AND record_id=cn.id ORDER BY revision DESC LIMIT 1),'{}'))))) FROM nc_credit_notes cn WHERE cn.invoice_id=NEW.invoice_id),'[]'))),json_object('kind','prices','objects',json(COALESCE((SELECT json_group_array(json(json_object('kind','price','id',p.id,'metadata',json(COALESCE((SELECT metadata_json FROM nc_metadata_revisions WHERE kind='price' AND record_id=p.id ORDER BY revision DESC LIMIT 1),'{}'))))) FROM nc_prices p WHERE p.id IN(SELECT price_id FROM nc_items WHERE subscription_id=(SELECT subscription_id FROM nc_invoices WHERE id=NEW.invoice_id) UNION SELECT price_id FROM nc_invoice_lines WHERE invoice_id=NEW.invoice_id AND price_id IS NOT NULL)),'[]'))))),CAST(unixepoch('subsec')*1000 AS INTEGER)
++ WHERE (1) AND EXISTS(SELECT 1 FROM nc_webhook_endpoints WHERE enabled=1) AND NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND NOT EXISTS(SELECT 1 FROM nc_customers WHERE id=NEW.customer_id AND erased_at IS NOT NULL);
++END;
++CREATE TRIGGER nc_native_collection_basis BEFORE UPDATE ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND (OLD.id IS NOT NEW.id OR OLD.invoice_id IS NOT NEW.invoice_id OR OLD.customer_id IS NOT NEW.customer_id
++ OR OLD.account_ref IS NOT NEW.account_ref OR OLD.stripe_customer_ref IS NOT NEW.stripe_customer_ref OR OLD.payment_method_ref IS NOT NEW.payment_method_ref
++ OR OLD.basis_json IS NOT NEW.basis_json OR OLD.basis_hash IS NOT NEW.basis_hash OR OLD.amount_cents IS NOT NEW.amount_cents OR OLD.currency IS NOT NEW.currency
++ OR OLD.prepared_by IS NOT NEW.prepared_by OR OLD.prepared_at IS NOT NEW.prepared_at OR (OLD.status IN ('collected','declined','customer_action_required') AND NOT (OLD.status='declined' AND NEW.status='claimed' AND EXISTS(SELECT 1 FROM nc_native_reconfirmations r JOIN nc_native_reconfirmation_authority a ON a.id=r.id WHERE r.collection_id=OLD.id AND r.original_revision=OLD.revision AND r.claimed_at IS NOT NULL AND r.payment_intent_ref=OLD.payment_intent_ref)))
++ OR (OLD.payment_intent_ref IS NOT NULL AND OLD.payment_intent_ref IS NOT NEW.payment_intent_ref)
++ OR (OLD.charge_ref IS NOT NULL AND OLD.charge_ref IS NOT NEW.charge_ref)
++ OR NOT(OLD.status=NEW.status OR (OLD.status='declined' AND NEW.status='claimed' AND EXISTS(SELECT 1 FROM nc_native_reconfirmations r JOIN nc_native_reconfirmation_authority a ON a.id=r.id WHERE r.collection_id=OLD.id AND r.original_revision=OLD.revision AND r.claimed_at IS NOT NULL AND r.payment_intent_ref=OLD.payment_intent_ref)) OR (OLD.status='pending' AND NEW.status='claimed') OR (OLD.status IN ('claimed','uncertain') AND NEW.status IN ('uncertain','declined','customer_action_required','collected')))
++ OR (NEW.status<>'pending' AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE request_id=NEW.id AND invoice_id=NEW.invoice_id)))
++BEGIN SELECT RAISE(ABORT,'nectar_immutable'); END;
++CREATE TRIGGER nc_partial_fence_nc_native_collections_insert BEFORE INSERT ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)
++ AND EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=NEW.invoice_id)
++BEGIN SELECT RAISE(ABORT,'nectar_guard_invoice_partial_reserved'); END;
++CREATE TRIGGER nc_partial_fence_nc_native_collections_update BEFORE UPDATE ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)
++ AND EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=NEW.invoice_id)
++BEGIN SELECT RAISE(ABORT,'nectar_guard_invoice_partial_reserved'); END;
++CREATE TRIGGER nc_native_collection_currency_payment BEFORE UPDATE ON nc_native_collections
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND NEW.status='collected' AND NOT EXISTS(SELECT 1 FROM nc_payments WHERE id=NEW.payment_id AND lower(currency)=NEW.currency)
++BEGIN SELECT RAISE(ABORT,'nectar_guard_currency_mismatch'); END;
++CREATE INDEX nc_refund_collection_payment ON nc_native_collections(payment_id) WHERE status='collected';
++CREATE VIEW nc_original_method_refunds AS
++  SELECT r.id AS native_id, NULL AS transaction_id, r.refund_ref, r.customer_id,
++    COALESCE(n.account_ref,json_extract(r.proof_json,'$.accountRef')) AS account_ref,
++    r.amount_cents AS amount, p.currency, r.completed_at AS at, 2 AS priority,
++    r.payment_id,r.invoice_id,NULL AS refunded_on
++  FROM nc_invoice_refunds r JOIN nc_payments p ON p.id=r.payment_id
++  LEFT JOIN nc_native_collections n ON n.payment_id=r.payment_id AND n.status='collected'
++  WHERE r.status='completed' AND r.destination='original'
++  UNION ALL
++  SELECT r.id,NULL,r.refund_ref,r.customer_id,COALESCE(n.account_ref,json_extract(r.proof_json,'$.accountRef')),
++    r.amount_cents,p.currency,c.issued_at,1,r.payment_id,r.purchase_invoice_id,r.refunded_on
++  FROM nc_prepaid_refunds r JOIN nc_payments p ON p.id=r.payment_id JOIN nc_credit_notes c ON c.id=r.credit_id
++  LEFT JOIN nc_native_collections n ON n.payment_id=r.payment_id AND n.status='collected'
++  WHERE r.status='refunded';
++CREATE VIEW nc_cash_refund_evidence AS
++  SELECT * FROM nc_original_method_refunds
++  UNION ALL
++  SELECT r.id,NULL,r.refund_ref,r.customer_id,r.account_ref,r.amount_cents,upper(r.currency),r.completed_at,1,NULL,NULL,NULL
++  FROM nc_processor_cash_returns r WHERE r.status='succeeded' AND r.refund_ref IS NOT NULL
++  UNION ALL
++  SELECT NULL,t.id,t.source_ref,t.customer_id,t.account_ref,-t.amount_cents,upper(t.currency),t.occurred_at,3,
++    t.payment_id,t.invoice_id,NULL
++  FROM nc_processor_refund_debits t;
++CREATE TRIGGER nc_native_collection_claim_source BEFORE INSERT ON nc_native_collection_claims
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND NOT EXISTS(SELECT 1 FROM nc_native_collections r JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id
++ WHERE r.id=NEW.request_id AND r.invoice_id=NEW.invoice_id AND r.customer_id=NEW.customer_id AND r.account_ref=NEW.account_ref
++ AND json_extract(r.basis_json,'$.key')=NEW.intent_key AND r.status='pending' AND i.status='issued' AND c.erased_at IS NULL AND c.status='active')
++BEGIN SELECT RAISE(ABORT,'nectar_guard_native_collection_source_changed'); END;
++CREATE TRIGGER nc_native_method_removal_claim BEFORE INSERT ON nc_native_collection_claims
++WHEN NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1) AND EXISTS(SELECT 1 FROM nc_native_collections n JOIN nc_portal_method_action_history h
++ ON h.account_ref=n.account_ref AND h.customer_ref=n.stripe_customer_ref AND h.method_ref=n.payment_method_ref
++ WHERE n.id=NEW.request_id AND h.operation='remove' AND h.status IN ('uncertain','complete'))
++BEGIN SELECT RAISE(ABORT,'nectar_guard_payment_method_removal_claimed'); END;
++CREATE TRIGGER nc_ach_payment_evidence_source BEFORE INSERT ON nc_ach_payment_evidence
++WHEN NOT EXISTS(SELECT 1 FROM nc_privacy_context) AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)
++ AND (NEW.payment_intent_ref='' OR NEW.charge_ref='' OR NEW.settlement_ref='' OR NEW.last4=''
++ OR NOT EXISTS(SELECT 1 FROM nc_payments p JOIN nc_allocations a ON a.payment_id=p.id JOIN nc_invoices i ON i.id=a.invoice_id
++ JOIN nc_customers c ON c.id=i.customer_id
++ WHERE p.id=NEW.payment_id AND a.id=NEW.allocation_id AND i.id=NEW.invoice_id AND c.id=NEW.customer_id
++ AND p.customer_id=c.id AND p.amount_cents=NEW.amount_cents AND a.amount_cents=NEW.amount_cents
++ AND lower(p.currency)=NEW.currency AND lower(i.currency)=NEW.currency AND p.method='bank_transfer'
++ AND c.erased_at IS NULL AND c.status='active' AND i.status='issued'
++ AND p.reference='stripe:'||NEW.account_ref||':'||NEW.payment_intent_ref)
++ OR EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(NEW.customer_id,NEW.invoice_id))
++ OR EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=NEW.invoice_id)
++ OR EXISTS(SELECT 1 FROM nc_native_collections WHERE account_ref=NEW.account_ref AND (payment_intent_ref=NEW.payment_intent_ref OR charge_ref=NEW.charge_ref)))
++BEGIN SELECT RAISE(ABORT,'nectar_guard_ach_payment_evidence_invalid'); END;
++CREATE TRIGGER nc_native_refund_date AFTER INSERT ON nc_audit
++WHEN NEW.action IN ('invoice.refund.complete','prepaid.refund.complete')
++  AND NOT EXISTS(SELECT 1 FROM rer_portability_state WHERE id=1 AND applying=1)
++BEGIN
++  INSERT INTO nc_processor_refund_dates(account_ref,refund_ref,customer_id,effective_at,source)
++    SELECT account_ref,refund_ref,customer_id,at,'native' FROM nc_original_method_refunds
++    WHERE native_id=NEW.subject AND account_ref<>'' AND refund_ref<>'' AND at IS NOT NULL
++    ON CONFLICT(account_ref,refund_ref) DO NOTHING;
++END;
++-- The rename satisfies every reference to the dropped table, which the deferred counter cannot see. Prove it on the
++-- rebuilt table and the two tables that refer to it, then let the counter go.
++INSERT INTO nc_guard(code,ok) SELECT 'card_charge_currency_foreign_keys',CASE WHEN EXISTS(SELECT 1 FROM pragma_foreign_key_check('nc_native_collections'))
++ OR EXISTS(SELECT 1 FROM pragma_foreign_key_check('nc_native_collection_claims')) OR EXISTS(SELECT 1 FROM pragma_foreign_key_check('nc_native_reconfirmations')) THEN 0 ELSE 1 END;
++DELETE FROM nc_guard;
++PRAGMA defer_foreign_keys=OFF;
+diff --git a/src/nectar/ach-payment-evidence.ts b/src/nectar/ach-payment-evidence.ts
+index b418d4b0..c5f73d65 100644
+--- a/src/nectar/ach-payment-evidence.ts
++++ b/src/nectar/ach-payment-evidence.ts
+@@ -66,0 +67,2 @@ export async function recordAchPaymentEvidence(env: Bindings, actor: Actor, inpu
++  // ACH moves US dollars only.
++  insist(source.row.currency === 'USD', 'currency_path_not_supported', 409)
+diff --git a/src/nectar/currency.ts b/src/nectar/currency.ts
+index fa53cdbd..9d8ff283 100644
+--- a/src/nectar/currency.ts
++++ b/src/nectar/currency.ts
+@@ -8,2 +7,0 @@ export { BILLING_CURRENCIES } from './currency-codes'
+-/** Currencies Nectar invoices and records payments in, with no in-app collection: payments are recorded by hand. */
+-export const MANUAL_ONLY_CURRENCIES: readonly string[] = ['AUD', 'NZD']
+diff --git a/src/nectar/movein/first-payment.ts b/src/nectar/movein/first-payment.ts
+index be04e08e..ce719b02 100644
+--- a/src/nectar/movein/first-payment.ts
++++ b/src/nectar/movein/first-payment.ts
+@@ -9 +8,0 @@ import { all, NectarError, readsTogether, type Row } from '../core'
+-import { MANUAL_ONLY_CURRENCIES } from '../currency'
+@@ -91 +90 @@ export async function howCustomersPay(env: Bindings, business: Business, bills:
+-    const reached = INVOICE_MAILBOX.test(person.billing_email ?? ''), collectible = firstInvoice.totalCents >= 50, manual = MANUAL_ONLY_CURRENCIES.includes(person.currency)
++    const reached = INVOICE_MAILBOX.test(person.billing_email ?? ''), collectible = firstInvoice.totalCents >= 50
+@@ -93 +92 @@ export async function howCustomersPay(env: Bindings, business: Business, bills:
+-    const mine: PayWay[] = [...card.state === 'chosen' && !manual && collectible ? ['saved_card' as const] : [],
++    const mine: PayWay[] = [...card.state === 'chosen' && collectible ? ['saved_card' as const] : [],
+@@ -96 +95 @@ export async function howCustomersPay(env: Bindings, business: Business, bills:
+-    const link = card.state === 'not_linked' && !manual
++    const link = card.state === 'not_linked'
+@@ -100 +99 @@ export async function howCustomersPay(env: Bindings, business: Business, bills:
+-    const why = [manual ? `Nectar charges no card in ${person.currency}` : card.state === 'chosen' ? 'the bill is too small for a card' : CARD_WHY[card.state],
++    const why = [card.state === 'chosen' ? 'the bill is too small for a card' : CARD_WHY[card.state],
+diff --git a/src/nectar/payments/listed.ts b/src/nectar/payments/listed.ts
+index b3e30374..218831fc 100644
+--- a/src/nectar/payments/listed.ts
++++ b/src/nectar/payments/listed.ts
+@@ -11 +10,0 @@ import { all, insist, NectarError, one, parseJson, readsTogether, type Row } fro
+-import { MANUAL_ONLY_CURRENCIES } from '../currency'
+@@ -102 +101 @@ const OPEN = `(SELECT i.id, i.number, i.issue_date, i.due_date, i.currency, i.bi
+-  WHERE i.status='issued' AND c.status='active' AND c.erased_at IS NULL AND p.status='active' AND p.erased_at IS NULL AND i.currency NOT IN (SELECT value FROM json_each(?))
++  WHERE i.status='issued' AND c.status='active' AND c.erased_at IS NULL AND p.status='active' AND p.erased_at IS NULL
+@@ -109,2 +108 @@ const OPEN = `(SELECT i.id, i.number, i.issue_date, i.due_date, i.currency, i.bi
+-const manualOnly = JSON.stringify(MANUAL_ONLY_CURRENCIES)
+-const count = async (env: Bindings, which: string, day: string) => (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM ${OPEN} AND due_date<=? AND ${which}`, manualOnly, day))!.n
++const count = async (env: Bindings, which: string, day: string) => (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM ${OPEN} AND due_date<=? AND ${which}`, day))!.n
+@@ -122 +120 @@ export async function chargeableBills(env: Bindings, actor: Actor) {
+-  const [open, automatic] = await Promise.all([all(env, `SELECT * FROM ${OPEN} AND NOT automatic ORDER BY due_date, number LIMIT ${LISTED}`, manualOnly), count(env, 'automatic', asOf)])
++  const [open, automatic] = await Promise.all([all(env, `SELECT * FROM ${OPEN} AND NOT automatic ORDER BY due_date, number LIMIT ${LISTED}`), count(env, 'automatic', asOf)])
+diff --git a/src/nectar/payments/source.ts b/src/nectar/payments/source.ts
+index b5ac35e9..6697710a 100644
+--- a/src/nectar/payments/source.ts
++++ b/src/nectar/payments/source.ts
+@@ -4 +4 @@ import { BALANCE_SQL } from '../receivables'
+-import { billingCurrency, assertSameCurrency, MANUAL_ONLY_CURRENCIES } from '../currency'
++import { billingCurrency, assertSameCurrency } from '../currency'
+@@ -18 +17,0 @@ export async function nativeCollectionSource(env: Bindings, invoiceId: string, p
+-  insist(!MANUAL_ONLY_CURRENCIES.includes(row.currency), 'currency_path_not_supported', 409)
+diff --git a/src/nectar/refusal-next.ts b/src/nectar/refusal-next.ts
+index aa3b4e17..908b5f34 100644
+--- a/src/nectar/refusal-next.ts
++++ b/src/nectar/refusal-next.ts
+@@ -60 +60 @@ const NEXT: Record<string, string> = {
+-  currency_path_not_supported:'Nectar does this step in US dollars only, and recorded nothing. Prepaid credit: bill the amount with an invoice in the customer’s own currency. A card saved during a trial: issue the first invoice and collect it like any other. Australian and New Zealand dollars: take the payment outside Nectar and record it with payment.record.',
++  currency_path_not_supported:'Nectar does this step in US dollars only, and recorded nothing. Prepaid credit: bill the amount with an invoice in the customer’s own currency. A card saved during a trial: issue the first invoice and collect it like any other. An ACH payment settles US dollar invoices only: record other money with payment.record.',
+diff --git a/src/nectar/ui/billing.ts b/src/nectar/ui/billing.ts
+index a5dfcc3f..33b6b130 100644
+--- a/src/nectar/ui/billing.ts
++++ b/src/nectar/ui/billing.ts
+@@ -40 +39,0 @@ import { customerText } from '../locale'
+-import { MANUAL_ONLY_CURRENCIES } from '../currency'
+@@ -194 +193 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url:
+-    ${!MANUAL_ONLY_CURRENCIES.includes(i.currency) ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
++    ${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}
+diff --git a/src/nectar/ui/home.ts b/src/nectar/ui/home.ts
+index 4178fdbc..2b7a349b 100644
+--- a/src/nectar/ui/home.ts
++++ b/src/nectar/ui/home.ts
+@@ -129 +129 @@ export async function settingsPage(env: Bindings, actor: Actor, url: URL) {
+-    <p class="hint">Nectar adds the one rate you declare to taxable, tax-exclusive lines, and the owner reviews the policy before issuing invoices or after a change. An owner who is the only approver prepares it here, then reviews and confirms it in one step under Policy changes. Nectar does not determine which tax applies, validate VAT numbers or file returns: have your accountant confirm the declaration. AUD and NZD invoices take manually recorded payments only.</p>
++    <p class="hint">Nectar adds the one rate you declare to taxable, tax-exclusive lines, and the owner reviews the policy before issuing invoices or after a change. An owner who is the only approver prepares it here, then reviews and confirms it in one step under Policy changes. Nectar does not determine which tax applies, validate VAT numbers or file returns: have your accountant confirm the declaration.</p>
+diff --git a/tests/nectar/first-bill.mjs b/tests/nectar/first-bill.mjs
+index 3dfb39c3..e5f091a2 100644
+--- a/tests/nectar/first-bill.mjs
++++ b/tests/nectar/first-bill.mjs
+@@ -12,0 +13 @@ import { totp } from './mfa.mjs'
++import { nativeCollectionEdge } from './native-collection.mjs'
+@@ -19,0 +21,17 @@ const offer = (id, currency, amount, tax, total) => ({ reference: `${id}/1/depos
++/** The card stand-in, which also refunds a charge in the currency it was paid in. */
++function refundingEdge() {
++  const edge = nativeCollectionEdge(), list = data => Response.json({ object: 'list', has_more: false, data })
++  const taken = id => [...edge.charges.values()].map(row => row.value).find(row => row.id === id)
++  return { ...edge, refund: null, async fetch(request) {
++    const url = new URL(request.url), [, , kind, id] = url.pathname.split('/')
++    if (kind === 'charges' && id) return Response.json(taken(id))
++    if (kind === 'balance_transactions') return Response.json({ object: 'balance_transaction', id, type: 'refund', currency: this.refund.currency, amount: -this.refund.amount, source: this.refund.id })
++    if (kind !== 'refunds') return edge.fetch(request)
++    if (request.method === 'GET') return list(this.refund ? [this.refund] : [])
++    const form = new URLSearchParams(await request.text()), charge = taken(form.get('charge')), amount = Number(form.get('amount'))
++    charge.amount_refunded += amount
++    return Response.json(this.refund = { object: 'refund', id: 'synthetic-refund-1', charge: charge.id, payment_intent: charge.payment_intent, amount, currency: charge.currency, status: 'succeeded', created: charge.created, balance_transaction: 'synthetic-refund-balance-1',
++      metadata: Object.fromEntries([...form].filter(([name]) => name.startsWith('metadata[')).map(([name, value]) => [name.slice(9, -1), value])) })
++  } }
++}
++
+@@ -21 +39 @@ export async function brisbaneFirstBill() {
+-  const h = await harness({ localTime: '2026-12-22T14:20:00Z' })
++  const edge = refundingEdge(), h = await harness({ localTime: '2026-12-22T14:20:00Z', stripeFetch: request => edge.fetch(request), stripeSecret: 'synthetic-nectar-1' })
+@@ -189,0 +208 @@ export async function brisbaneFirstBill() {
++    await savedCardFlow({ h, owner, api, propose, edge })
+@@ -336,0 +356,71 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
++
++/** A card the company keeps in its own Stripe pays a bill in Australian or New Zealand dollars on the owner's yes, and only there. */
++async function savedCardFlow({ h, owner, api, propose, edge }) {
++  const account = 'synthetic-nectar-native-account-1', stripeOf = n => `synthetic-nectar-native-customer-${n}`
++  edge.capturedAt('2026-12-22T14:32:00Z')
++  await applyPolicy(h, owner, 'tax.declare', { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
++  await api('tax.review', { revision: (await api('business')).revision })
++  const issue = async (name, ...money) => {
++    const bill = offer(name, ...money), prepared = (await propose(bill)).result.structuredContent
++    await api('proposal.decide', { proposal: prepared.proposal, decision: 'approved' })
++    return api(`invoices/${(await propose(bill)).result.structuredContent.invoice.id}`)
++  }
++  const link = (bill, n) => api('collection.customer.bind', { customer: bill.customer_id, account_ref: account, stripe_customer_ref: stripeOf(n), confirm: true })
++  const listed = async bill => { const { ready, without } = await api('card-charges'); return [ready.find(row => row.invoice === bill.id), without.find(row => row.invoice === bill.id)] }
++
++  // 200.00 and 10% GST: the card pays 220.00 AUD, and Nectar's books and Stripe say the same.
++  const taxed = await issue('SAVED-1', 'AUD', '200.00', '20.00', '220.00')
++  assert.deepEqual([taxed.currency, taxed.tax_cents, taxed.total_cents, (await listed(taxed))[1].why], ['AUD', 2000, 22000, 'not_linked'])
++  assert.match(await h.page(`/app/invoices/${taxed.id}`, owner), /Collect this invoice/)
++  await link(taxed, 1)
++  const [offered] = await listed(taxed)
++  assert.deepEqual([offered.currency, offered.amountCents, offered.card.last4], ['AUD', 22000, '4242'])
++  assert.match(await h.page('/app/card-charges', owner), /AUD 220\.00/)
++  const paid = await api('collection.confirm', (await api('collection.prepare', { invoice: taxed.id })).instructions.confirm)
++  assert.deepEqual([paid.status, paid.proof.currency, paid.proof.amountCents], ['collected', 'aud', 22000])
++  const [charge] = [...edge.charges.values()].map(row => row.value)
++  assert.deepEqual([edge.charges.size, charge.currency, charge.amount], [1, 'aud', 22000])
++  const settled = await api(`invoices/${taxed.id}`), received = (await api('payments')).find(row => row.customer_id === taxed.customer_id)
++  assert.deepEqual([settled.balanceCents, received.currency, received.amount_cents, received.unallocated_cents], [0, 'AUD', 22000, 0])
++  assert.equal((await listed(taxed)).some(Boolean), false, 'a paid bill is not offered again')
++  // A refund of a taxed bill is made in Stripe, as in every currency; one of an untaxed bill goes from here, below.
++  const back = { invoice: taxed.id, amount: '20.00', destination: 'original' }, { basis, executionAvailable } = await api('invoice.refund.preview', back)
++  assert.equal(executionAvailable, false)
++  assert.equal((await api('invoice.refund.execute', { ...back, basis, reason: 'Synthetic complaint', confirm: true }, 409)).error, 'invoice_refund_provider_tax_required')
++
++  // The bank says no: the bill stays owed and says why, and nothing tries again by itself.
++  const refused = await issue('SAVED-2', 'AUD', '100.00', '10.00', '110.00')
++  await link(refused, 3)
++  edge.refuseNext('card_declined', 'insufficient_funds')
++  const { charge: yes } = (await listed(refused))[0]
++  const { collected, results: [declined] } = await api('collection.charge', { charges: [yes], confirm: true })
++  assert.deepEqual([collected, declined.status, (await api(`invoices/${refused.id}`)).balanceCents], [0, 'declined', 11000])
++  assert.match(await h.page('/app/card-charges', owner), /Card declined\. The bill is still owed\./)
++  assert.equal((await api('collection.recovery.prepare', { request: declined.request }, 409)).error, 'native_recovery_invoice_changed')
++  assert.equal((await api('collection.charge', { charges: [yes], confirm: true })).results[0].status, 'refused')
++  assert.deepEqual([edge.intents.size, edge.charges.size], [2, 1])
++
++  const kiwi = await issue('SAVED-3', 'NZD', '50.00', null, '50.00')
++  await link(kiwi, 4)
++  assert.equal((await api('collection.charge', { charges: [(await listed(kiwi))[0].charge], confirm: true })).collected, 1)
++  assert.deepEqual([(await api(`invoices/${kiwi.id}`)).balanceCents, [...edge.charges.values()].at(-1).value.currency], [0, 'nzd'])
++  const some = { invoice: kiwi.id, amount: '20.00', destination: 'original' }, quote = await api('invoice.refund.preview', some)
++  const sent = await api('invoice.refund.execute', { ...some, basis: quote.basis, reason: 'Synthetic complaint', confirm: true })
++  assert.deepEqual([quote.currency, sent.status, edge.refund.currency, edge.refund.amount], ['NZD', 'completed', 'nzd', 2000])
++  assert.deepEqual((await api(`invoices/${kiwi.id}`)).credits.map(row => [row.currency, row.amount_cents]), [['NZD', 2000]])
++
++  // Every other way to take a card or a bank debit stays with US dollar bills.
++  const open = await issue('SAVED-4', 'AUD', '30.00', '3.00', '33.00')
++  edge.customers.set('synthetic-nectar-au-customer', { account: 1, method: 'synthetic-nectar-au-card' })
++  await api('collection.customer.bind', { customer: open.customer_id, account_ref: account, stripe_customer_ref: 'synthetic-nectar-au-customer', confirm: true })
++  const work = (await api('charge.add', { customer: open.customer_id, amount: '40.00', description: 'Shop sign: rest', effective_date: '2026-12-22', taxable: true })).charge
++  const draft = (await api('invoice.manual', { customer: open.customer_id, charges: [work], service_date: '2026-12-22' })).id
++  for (const [action, body, code] of [
++    ['proposal.create', { kind: 'amendment', title: 'Pay page', payload: { payment_link: true, invoice: open.id } }, 'payment_link_currency_unsupported'],
++    ['invoice.partial.prepare', { invoice: open.id, amount_cents: 1000 }, 'invoice_partial_unsupported_source'],
++    ['automatic.collection.prepare', { invoice: draft, issue_date: '2026-12-23' }, 'automatic_collection_draft_required'],
++    ['payment.ach_evidence.record', { invoice: open.id, account_ref: account, payment_intent_ref: 'synthetic-intent', confirm: true }, 'currency_path_not_supported'],
++  ]) assert.deepEqual([action, (await api(action, body, 409)).error], [action, code])
++  assert.deepEqual([edge.intents.size, edge.calls.filter(call => call.method === 'POST').length], [3, 3], 'three charges were asked for, and nothing else')
++  console.log('First bill in Brisbane: a saved card pays an AUD bill with GST and an NZD bill once each, a decline stays owed, and dollar-only ways stay closed')
++}
+diff --git a/tests/nectar/native-collection.mjs b/tests/nectar/native-collection.mjs
+index 4fcc34dd..008b0e09 100644
+--- a/tests/nectar/native-collection.mjs
++++ b/tests/nectar/native-collection.mjs
+@@ -55 +55 @@ export function nativeCollectionEdge() {
+-        currency:'usd',amount:intent.amount,amount_captured:intent.amount,amount_refunded:0,refunded:false,disputed:false,created,livemode:false}})
++        currency:intent.currency,amount:intent.amount,amount_captured:intent.amount,amount_refunded:0,refunded:false,disputed:false,created,livemode:false}})
+diff --git a/tests/nectar/one-time.mjs b/tests/nectar/one-time.mjs
+index d5f35ce6..18cb3d28 100644
+--- a/tests/nectar/one-time.mjs
++++ b/tests/nectar/one-time.mjs
+@@ -380 +380 @@ async function soldElsewhere(h, owner, finance, agent, api) {
+-  // A clinic's desk terminal: AUD is recorded by hand only, so the person's record of a refund is the only one.
++  // A clinic's desk terminal: a person records each card payment, so the person's record of a refund is the only one.
+diff --git a/tests/nectar/own-currency.mjs b/tests/nectar/own-currency.mjs
+index 2a42fc6a..8e282e49 100644
+--- a/tests/nectar/own-currency.mjs
++++ b/tests/nectar/own-currency.mjs
+@@ -12,8 +12 @@ const card = nativeCollectionEdge()
+-let settled = 'usd'
+-/** Stripe settles a charge in the currency of its payment intent; the shared stand-in always writes dollars. */
+-async function stripe(request) {
+-  const response = await card.fetch(request)
+-  if (!response.ok || settled === 'usd') return response
+-  return new Response((await response.text()).replaceAll('"currency":"usd"', `"currency":"${settled}"`), { headers: { 'content-type': 'application/json' } })
+-}
+-export const harnessOptions = () => ({ stripeFetch: stripe, stripeSecret: 'synthetic-nectar-1', localTime: '2026-09-10T10:00:00Z' })
++export const harnessOptions = () => ({ stripeFetch: card.fetch, stripeSecret: 'synthetic-nectar-1', localTime: '2026-09-10T10:00:00Z' })
+@@ -56 +48,0 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
+-  settled = currency.toLowerCase()
+@@ -138 +130 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
+-    assert.deepEqual([collected.status, collected.proof.currency, collected.proof.amountCents], ['collected', settled, ledger.card[2]])
++    assert.deepEqual([collected.status, collected.proof.currency, collected.proof.amountCents], ['collected', currency.toLowerCase(), ledger.card[2]])

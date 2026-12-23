@@ -1,0 +1,20 @@
+side	number	customer	first day	currency	total cents	tax cents	status
+Stripe	FL0019-0020	Emu Plains Pool School	2027-01-18	AUD	7920	720	paid
+Stripe	FL0049-0005	Galway Clinic	2027-01-18	USD	6300	0	paid
+Stripe	FL0110-0005	Eucalypt Dental	2027-01-18	AUD	11880	1080	paid
+Stripe	FL0047-0002	Eugene Diner	2027-01-20	USD	6300	0	paid
+Nectar	INV-000001	Nardoo Childcare	2027-01-19	AUD	3190	290	issued, due 2027-02-02
+Nectar	INV-000002	Mallee Fitness	2027-01-19	AUD	2640	240	issued, due 2027-02-02
+Nectar	INV-000003	Tamarind Childcare	2027-01-19	AUD	18480	1680	issued, due 2027-02-02
+Nectar	INV-000004	Fuchsia Fitness	2027-01-19	AUD	15840	1440	issued, due 2027-02-02
+Nectar	INV-000005	Eucalypt Cinema	2027-01-19	AUD	14520	1320	issued, due 2027-02-02
+Nectar	INV-000006	Grevillea Dental	2027-01-19	AUD	7920	720	issued, due 2027-02-02
+Nectar	INV-000007	Grevillea Cinema	2027-01-19	AUD	18480	1680	issued, due 2027-02-02
+Nectar	INV-000008	Paperbark Cinema	2027-01-20	AUD	9240	840	issued, due 2027-02-03
+Nectar	INV-000009	Paperbark Dental	2027-01-20	AUD	7920	720	issued, due 2027-02-03
+Nectar	INV-000010	Wattle Dental	2027-01-20	AUD	105600	9600	issued, due 2027-02-03
+Nectar	INV-000011	Hakea Dental	2027-01-20	AUD	10560	960	issued, due 2027-02-03
+Nectar	INV-000012	Karri Childcare	2027-01-20	AUD	3190	290	issued, due 2027-02-03
+Nectar	INV-000013	Wollemi Cinema	2027-01-21	AUD	5280	480	issued, due 2027-02-04
+Nectar	INV-000014	Karri Fitness	2027-01-21	AUD	18480	1680	issued, due 2027-02-04
+Nectar	INV-000015	Ibis Dental	2027-01-21	AUD	17160	1560	issued, due 2027-02-04

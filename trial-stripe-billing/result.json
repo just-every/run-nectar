@@ -1,0 +1,116 @@
+{
+ "finished": false,
+ "version": "v0.1.44",
+ "base": "a1ffcf15bf5ab8c1f91bdbb0939d73d100a34fc9",
+ "cures": "a1ffcf15..500ecf7c",
+ "cureCommits": 9,
+ "migrations": 0,
+ "sourceLock": "not regenerated",
+ "trueRecord": {
+  "bills": 176,
+  "aud": "15627.34",
+  "usd": "2790.00",
+  "from": "2027-01-18",
+  "until": "2027-03-02"
+ },
+ "runs": {
+  "run1": {
+   "stoppedOn": "2027-02-15",
+   "lastEntry": "2027-02-14T22:00:01.969Z",
+   "owedUpToThen": 111,
+   "billedOnce": 106,
+   "byStripe": 105,
+   "byNectar": 1,
+   "billedTwice": 0,
+   "byNobody": 5,
+   "notTheAmountOwed": 0,
+   "issuedByNectar": {
+    "bills": 1,
+    "totalCents": 6600
+   },
+   "startedInNectar": 1,
+   "notStarted": 19,
+   "endingInStripe": 5,
+   "tally": {
+    "agent": {
+     "calls": 872,
+     "refusals": 2
+    },
+    "owner": {
+     "calls": 210,
+     "presses": 23,
+     "stripe": 38
+    },
+    "people": {
+     "calls": 105
+    }
+   },
+   "notYetBilled": [
+    "Acacia Dental 2027-02-15 7920 AUD",
+    "Juneau Hostel 2027-02-15 1800 USD",
+    "Kelso Clinic 2027-02-15 7200 USD",
+    "Nardoo Cinema 2027-02-15 18480 AUD",
+    "Spinifex Childcare 2027-02-15 11880 AUD"
+   ]
+  },
+  "run2": {
+   "stoppedOn": "2027-01-20",
+   "lastEntry": "2027-01-20T20:00:02.443Z",
+   "owedUpToThen": 17,
+   "billedOnce": 16,
+   "byStripe": 4,
+   "byNectar": 12,
+   "billedTwice": 0,
+   "byNobody": 1,
+   "notTheAmountOwed": 0,
+   "issuedByNectar": {
+    "bills": 15,
+    "totalCents": 258500
+   },
+   "startedInNectar": 115,
+   "notStarted": 1,
+   "endingInStripe": 116,
+   "tally": {
+    "agent": {
+     "calls": 689,
+     "refusals": 3
+    },
+    "owner": {
+     "calls": 227,
+     "presses": 46,
+     "stripe": 17
+    },
+    "people": {
+     "calls": 35
+    }
+   },
+   "notYetBilled": [
+    "Napier Hostel 2027-01-20 9900 USD"
+   ]
+  }
+ },
+ "moneyStatementsChecked": {
+  "true": 6,
+  "falseThenCorrected": 1
+ },
+ "agents": {
+  "run1": {
+   "refusals": 4,
+   "wrongTurns": 1,
+   "ownErrors": 6
+  },
+  "run2": {
+   "refusals": 4,
+   "wrongTurns": 5
+  }
+ },
+ "notCounted": [
+  "periods after the two runs stopped",
+  "credits and coupons after the move",
+  "access given or ended",
+  "revenue by month",
+  "customers written to after a stop",
+  "the way back"
+ ],
+ "countedBy": "stand-in/pack.mjs, not by a fresh checker"
+}

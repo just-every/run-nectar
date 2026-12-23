@@ -1,0 +1,2 @@
+#!/bin/bash
+curl -s --max-time 580 -X POST --data-binary "$1" http://127.0.0.1:${PLAY_PORT:-7100}/director; echo
