@@ -1,6 +1,7 @@
 import type { Bindings } from '../auth.server'
 import type { CustomerSession } from './portal-session'
-import { insist, all } from './core'
+import { clockInstant } from './clock'
+import { insist, all, one } from './core'
 import { Input } from './input'
 import { recordErasureRequest } from './erasure-requests'
 import { customerText } from './locale'
@@ -11,7 +12,11 @@ export async function portalPrivacyRequest(request: Request, env: Bindings, sess
   const input = await Input.from(request)
   input.only(['confirm'])
   insist(input.text('confirm') === 'yes', 'erasure_confirmation_required')
-  await recordErasureRequest(env, session.customer, `customer:portal:${session.jti}`)
+  // One request a day waits for its confirmation mail. Asking again meanwhile
+  // shows that one, unless its mail could not be sent.
+  const waiting = await one(env, `SELECT 1 FROM nc_erasure_requests r JOIN nc_customers c ON c.id=r.customer_id AND c.revision=r.customer_revision
+    WHERE r.customer_id=? AND r.status='pending' AND r.requested_at>? AND r.requested_by LIKE 'customer:portal:%' AND r.mail_status IN ('sending','accepted','suppressed')`, session.customer, clockInstant(env) - 86400000)
+  if (!waiting) await recordErasureRequest(env, session.customer, `customer:portal:${session.jti}`)
   const url = new URL(request.url)
   url.pathname = '/portal/privacy'
   return new Response(null, { status: 303, headers: { location: url.href } })
