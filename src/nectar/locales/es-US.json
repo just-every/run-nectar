@@ -91,7 +91,7 @@
   "correction.no_charges": "Sin cargos.",
   "correction.term.discount": "Descuento recurrente: {percent} %",
   "correction.term.credit": "Crédito contractual único: {amount}",
-  "correction.term.override": "Precio unitario modificado: {amount} para el precio {price}",
+  "correction.term.override": "Precio acordado: {amount} para {price}",
   "correction.term.window": "{term}; vigente del {from} al {to} (sin incluir la fecha final).",
   "correction.term.open": "{term}; vigente desde el {from}, sin fecha de finalización registrada.",
   "erasure.mail.subject": "Confirme su solicitud de eliminación de datos personales",

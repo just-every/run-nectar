@@ -91,7 +91,7 @@
   "correction.no_charges": "No charges.",
   "correction.term.discount": "Recurring discount: {percent}%",
   "correction.term.credit": "One-time contract credit: {amount}",
-  "correction.term.override": "Unit price override: {amount} for price {price}",
+  "correction.term.override": "Agreed price: {amount} for {price}",
   "correction.term.window": "{term}; effective {from} through {to} (end exclusive).",
   "correction.term.open": "{term}; effective {from}, with no recorded end date.",
   "erasure.mail.subject": "Confirm your personal-data erasure request",

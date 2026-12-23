@@ -91,7 +91,7 @@
   "correction.no_charges": "Aucuns frais.",
   "correction.term.discount": "Remise récurrente : {percent} %",
   "correction.term.credit": "Crédit contractuel unique : {amount}",
-  "correction.term.override": "Prix unitaire modifié : {amount} pour le prix {price}",
+  "correction.term.override": "Prix convenu : {amount} pour {price}",
   "correction.term.window": "{term} ; en vigueur du {from} au {to} (date de fin exclue).",
   "correction.term.open": "{term} ; en vigueur à partir du {from}, sans date de fin enregistrée.",
   "erasure.mail.subject": "Confirmez votre demande d’effacement de données personnelles",

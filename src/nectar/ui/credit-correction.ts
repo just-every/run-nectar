@@ -19,6 +19,11 @@ export function correctionImpactRows(periods:Row[],currency:string){
   const money=(value:number)=>cents(value,currency)
   return h`${table(['Period','Subtotal before$','Subtotal after$','Tax before$','Tax after$','Total before$','Total after$','Total change$'],periods.map(p=>[formatPeriod(p.period.start,p.period.end),money(p.before.subtotalCents),money(p.after.subtotalCents),money(p.before.taxCents),money(p.after.taxCents),money(p.before.totalCents),money(p.after.totalCents),money(p.after.totalCents-p.before.totalCents)]))}${periods.filter(p=>p.normalizedMrr).map(p=>normalizedEffectBody(p.normalizedMrr,currency))}${periods.filter(p=>Array.isArray(p.revenueDeltas)).map(p=>revenueEffect(p.revenueDeltas,p.before.revenue.policyVersion,currency))}`
 }
+/** Said beside the approval, because the message itself stands above the decision. */
+export function mailsOnApproval(payload:Row){
+  const to=(payload.noticeDrafts??[]).map((m:Row)=>m.recipient)
+  return to.length?h`<p class="hint">Approving also mails the explanation above to ${to.join(', ')}.</p>`:''
+}
 export function draftCorrectionMessages(p:Row){
   const notices=p.payload.noticeDrafts??[]
   return h`${notices.map((m:Row)=>h`<section class="card"><h2>Customer explanation after approval</h2><p>To: ${m.recipient}</p><p>Subject: ${m.subject}</p><pre class="message">${p.customerMessages?.find((r:Row)=>r.customer_id===m.customer)?.body??m.body}</pre>${m.approverNote?h`<h3>For the approver, not in the mail</h3><pre class="message">${m.approverNote}</pre>`:''}<ul>${m.citations.map((c:Row)=>h`<li><a href="${c.source}">${c.quote}</a></li>`)}</ul>

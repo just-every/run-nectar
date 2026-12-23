@@ -64,6 +64,7 @@ export async function decideCorrections(h, owner, firms) {
       assert.equal(before.stale, false, `${currency} ${kind} can be decided`)
       assert.match(page, /For the approver, not in the mail/)
       assert.match(page, /Recognition policy/)
+      if (kind !== 'credit') assert.match(page.slice(page.indexOf('id="decide"')), new RegExp(`Approving also mails the explanation above to ${firm.email}`), 'beside Approve stands who gets the mail')
       if (currency !== 'USD') assert.doesNotMatch(page, /\$\d|USD/, `${currency} ${kind} is reviewed in its own currency`)
       const shown = kind === 'credit' ? before.impact.mail.body : before.payload.noticeDrafts[0].body, count = sent(firm).length
       await api('proposal.decide', { proposal: waiting[kind], decision: 'approved' })
@@ -109,6 +110,13 @@ export async function correctionMailFlow(h, owner) {
   const firms = await waitingCorrections(h, owner), read = await decideCorrections(h, owner, firms)
   assert.match(read['GBP credit'], /GBP 180\.00/)
   assert.equal(Object.keys(read).length, 9)
+  // An agreed price is told to the customer by the name of what they buy, never by Nectar's own ID.
+  const { subscription } = firms['MAIL-GBP-amendment'], [seat] = (await h.api(`subscriptions/${subscription}`, owner)).items
+  const agreed = await h.api('proposal.create', owner, { kind: 'amendment', title: 'Agreed price', payload: { subscription, kind: 'price_override', price: seat.price_id, value: '90', effective_from: '2026-06-01', note: 'Agreed' }, evidence: { clauses: [{ quote: 'GBP 90.00 a desk from June.', reference: 'Letter' }] } })
+  const told = (await h.api(`proposals/${agreed.id}`, owner)).payload.noticeDrafts[0].body
+  assert.match(told, /Agreed price: GBP 90\.00 for Desk seat/)
+  assert.ok(!told.includes(seat.price_id))
+  await h.api('proposal.decide', owner, { proposal: agreed.id, decision: 'rejected' })
   await correctionsAfterAStop(h, owner, firms['MAIL-USD-amendment'], firms['MAIL-USD-usage'])
   console.log('Correction mail: credit notes, amendments and usage corrections in GBP, EUR and USD carry the customer’s own figures and nothing internal')
 }

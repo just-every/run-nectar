@@ -84,13 +84,13 @@ async function usageSources(env: Bindings, payload: Row, rows: Row[]): Promise<U
   return sources
 }
 
-function amendmentTerms(payload: Row, L: CustomerText) {
+function amendmentTerms(payload: Row, L: CustomerText, price = '') {
   insist(['discount_percent', 'fixed_credit', 'price_override'].includes(payload.kind)
     && typeof payload.value === 'string' && isDate(payload.effective_from)
     && (payload.effective_to === null || payload.effective_to === undefined || isDate(payload.effective_to) && payload.effective_to > payload.effective_from), 'invalid_correction_terms')
   const value = canonicalDecimal(payload.value)
   const term = payload.kind === 'discount_percent' ? L.t('correction.term.discount', { percent: L.percent(value) })
-    : payload.kind === 'fixed_credit' ? L.t('correction.term.credit', { amount: L.amount(value) }) : L.t('correction.term.override', { amount: L.amount(value), price: payload.price })
+    : payload.kind === 'fixed_credit' ? L.t('correction.term.credit', { amount: L.amount(value) }) : L.t('correction.term.override', { amount: L.amount(value), price: price || payload.price })
   return payload.effective_to ? L.t('correction.term.window', { term, from: L.day(payload.effective_from), to: L.day(payload.effective_to) }) : L.t('correction.term.open', { term, from: L.day(payload.effective_from) })
 }
 
@@ -123,6 +123,8 @@ export async function draftCorrectionPlan(env: Bindings, kind: DraftCorrectionKi
     : prepared.impact?.invoices
   insist(Array.isArray(impacts) && impacts.length > 0, 'correction_affected_periods_required')
   if (kind === 'amendment') amendmentTerms(normalized, customerText(null))
+  const priced = kind === 'amendment' && normalized.price ? await one(env, 'SELECT pr.name, p.nickname FROM nc_prices p JOIN nc_products pr ON pr.id=p.product_id WHERE p.id=?', normalized.price) : null
+  const priceName = priced ? [priced.name, priced.nickname].filter(Boolean).join(' — ') : ''
   const groups = new Map<string, CustomerImpact>()
   for (const impact of impacts) {
     await validatePeriod(env, impact)
@@ -167,7 +169,7 @@ export async function draftCorrectionPlan(env: Bindings, kind: DraftCorrectionKi
     if (ownSources.length) citations.push(...ownSources.map(source => ({ source: '/app/usage',
       quote: `${source.action} usage ${source.id}; quantity ${source.quantity}; occurred ${new Date(source.occurredAt).toISOString()}.` })))
     const body = [L.t('correction.hello', { name: group.customer.name }), L.t('correction.intro'),
-      kind === 'amendment' ? amendmentTerms(normalized, L) : L.t('correction.sources', { sources: ownSources.map(source => `${L.t(`correction.action.${source.action}`)} ${source.id} (${source.quantity})`).join('; ') }),
+      kind === 'amendment' ? amendmentTerms(normalized, L, priceName) : L.t('correction.sources', { sources: ownSources.map(source => `${L.t(`correction.action.${source.action}`)} ${source.id} (${source.quantity})`).join('; ') }),
       L.t('correction.next', { from: L.day(group.rows[0].period.start), to: L.day(group.rows[0].period.end) }), explanation,
       L.t('correction.engine')].join('\n\n')
     noticeDrafts.push({ customer, recipient: group.customer.billing_email, subject: L.t('correction.subject'), body, citations,
