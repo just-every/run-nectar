@@ -14,7 +14,7 @@ import { invoiceAutomation, localHour } from './invoice-automation'
 import { oneOffInvoiceStatements } from './invoice-proposals'
 import { manualCalculation, manualCalculationJson } from './manual-invoices'
 import { deliverAlerts } from './notification-mail'
-import { alertStatements } from './notifications'
+import { alertStatements, approverAlert } from './notifications'
 import type { ChargeRecord } from './one-time-charges'
 
 /** Bills in one run. The next minute takes the next ones. */
@@ -24,6 +24,7 @@ const SYSTEM = 'system:planned-bills'
 const scheduler = (): Actor => ({ id: SYSTEM, kind: 'member', role: 'owner', name: 'Planned bills', email: SYSTEM, sessionId: null, capabilities: memberCapabilities('owner', null) })
 /** Another run is at work on the same bill. It stays planned, and the next minute reads it again. */
 const RACE = ['stale', 'already_exists', 'record_is_immutable', 'reference_in_use']
+const INVOICE = '(SELECT i.status FROM nc_invoices i WHERE i.id=b.invoice_id) AS invoice_state'
 const OPEN = "status IN ('planned','held')"
 /** Open, and not already issued by hand from an interrupted run. */
 const CHANGEABLE = `${OPEN} AND NOT EXISTS(SELECT 1 FROM nc_invoices i WHERE i.id=nc_planned_bills.invoice_id AND i.status='issued')`
@@ -50,7 +51,7 @@ export async function runPlannedBills(env: Bindings, instant = clockInstant(env)
 
 /** Issues one approved bill, or records why it cannot go today. */
 export async function issuePlannedBill(env: Bindings, actor: Actor, proposal: string): Promise<string> {
-  const bill = await one(env, `SELECT b.*,p.payload_json,p.impact_json,p.decided_by FROM nc_planned_bills b JOIN nc_proposals p ON p.id=b.proposal_id WHERE b.proposal_id=?`, proposal)
+  const bill = await one(env, `SELECT b.*,${INVOICE},p.payload_json,p.impact_json,p.decided_by FROM nc_planned_bills b JOIN nc_proposals p ON p.id=b.proposal_id WHERE b.proposal_id=?`, proposal)
   if (!bill || !['planned', 'held'].includes(bill.status)) return bill?.status ?? 'missing'
   try {
     await issue(env, actor, bill)
@@ -59,8 +60,10 @@ export async function issuePlannedBill(env: Bindings, actor: Actor, proposal: st
     if (!(error instanceof NectarError) || error.status >= 500) throw error
     if (RACE.includes(error.code)) return 'waiting'
     // The other run may have finished it meanwhile, or a person moved or cancelled it.
-    const latest = await one(env, 'SELECT status,issue_on FROM nc_planned_bills WHERE proposal_id=?', proposal)
+    const latest = await one(env, `SELECT b.status,b.issue_on,${INVOICE} FROM nc_planned_bills b WHERE b.proposal_id=?`, proposal)
     if (latest!.status !== bill.status || latest!.issue_on !== bill.issue_on) return latest!.status
+    // Its invoice moved on during this try, so nothing is known to be wrong yet. The next minute finds out.
+    if (latest!.invoice_state !== bill.invoice_state) return 'waiting'
     try { await hold(env, bill, error) } catch (lost) {
       if (lost instanceof NectarError && RACE.includes(lost.code)) return 'waiting'
       throw lost
@@ -108,11 +111,16 @@ function asApproved(bill: Row, rating: { subtotalCents: number; taxCents: number
   insist(!rating.exceptions.length, 'invoice_blocked', 409, rating.exceptions)
 }
 
-/** Keeps the bill in view with its reason. The minute job tries it again; people are told once, when it is first held. */
+/** Keeps the bill in view with its reason. The minute job tries it again; people are told once for each day it was planned for. */
 async function hold(env: Bindings, bill: Row, error: NectarError) {
   const detail = error.detail === undefined ? null : JSON.stringify({ detail: error.detail })
   if (bill.status === 'held' && bill.reason === error.code && bill.detail_json === detail) return
-  const first = bill.status !== 'held', subject = `planned:${bill.proposal_id}`
+  const first = bill.status !== 'held', subject = `planned:${bill.proposal_id}:${bill.issue_on}`
+  if (first) {
+    // Bills approved before approval itself turned the alert on.
+    const { statements, audits } = await approverAlert(env, bill.decided_by)
+    if (statements.length) await commit(env, statements, audits)
+  }
   await commit(env, [stillDue(env, bill),
     stmt(env, "UPDATE nc_planned_bills SET status='held',reason=?,detail_json=?,changed_by=?,changed_at=? WHERE proposal_id=?", error.code, detail, SYSTEM, now(), bill.proposal_id),
     ...(first ? await alertStatements(env, 'billrun_exceptions', subject, '/app/planned-bills?status=held') : []),
@@ -132,7 +140,7 @@ async function chosenBills(env: Bindings, actor: Actor, input: Input) {
 
 /** Stops bills that are not issued yet. Issued invoices stay as they are. */
 export async function cancelPlannedBills(env: Bindings, actor: Actor, input: Input) {
-  input.only(['proposal', 'plan', 'reason'])
+  input.only(['proposal', 'plan', 'reason', 'returnTo'])
   const rows = await chosenBills(env, actor, input), reason = input.text('reason', { max: 500 }), by = actorLabel(actor)
   await commit(env, rows.flatMap(row => [
     guard(env, 'planned_bill_changed', `EXISTS(SELECT 1 FROM nc_planned_bills WHERE proposal_id=? AND ${CHANGEABLE})`, row.proposal_id),
@@ -147,7 +155,7 @@ export async function cancelPlannedBills(env: Bindings, actor: Actor, input: Inp
 
 /** Gives a bill, or the rest of a plan, another day. The amounts stay approved. A bill keeps its days to pay, and a plan its rhythm. */
 export async function movePlannedBills(env: Bindings, actor: Actor, input: Input) {
-  input.only(['proposal', 'plan', 'issue_on'])
+  input.only(['proposal', 'plan', 'issue_on', 'returnTo'])
   const rows = await chosenBills(env, actor, input), to = requireDate(input.text('issue_on', { max: 10 }), 'issue_on'), by = actorLabel(actor), first = rows[0].issue_on as string
   insist(to >= today((await requireBusiness(env)).timezone, clockInstant(env)), 'issue_on_in_past')
   const month = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)), sameDay = to.slice(8) === first.slice(8)

@@ -30,6 +30,13 @@ export async function setNotificationPreferences(env: Bindings, actor: Actor, in
   return { preferences: await memberPreferences(env,actor.id) }
 }
 
+/** Whoever approves later bills hears when one is held: this turns that alert on for a person who has never saved a choice. A saved choice stays. */
+export async function approverAlert(env: Bindings, approver: string) {
+  const member = await one<{ id: string }>(env, "SELECT id FROM nc_members m WHERE email=? AND status='active' AND NOT EXISTS(SELECT 1 FROM nc_notification_preferences WHERE member_id=m.id)", approver)
+  return { statements: member ? [stmt(env, 'INSERT INTO nc_notification_preferences(member_id,billrun_exceptions) VALUES (?,1) ON CONFLICT(member_id) DO NOTHING', member.id)] : [],
+    audits: member ? [{ actor: approver, action: 'notification.preferences', subject: member.id, detail: { billrun_exceptions: true, because: 'approved planned bills' } }] : [] }
+}
+
 // GOV-001/INT-003: an alert needs the member's current authority to read the
 // record and act on it, never a role name alone; opting in grants nothing.
 const ALERT_AUTHORITY: Record<AlertEvent, { read: Capability[]; act: Capability[] }> = {

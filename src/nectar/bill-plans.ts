@@ -12,7 +12,7 @@ import { customerAudit, customerStatement } from './customers'
 import { isDate, today } from './dates'
 import { billImpactNow, oneOffInvoicePlan, oneOffReferenceGuard, readRequest, repeatedOneOffInvoice, type Party } from './invoice-proposals'
 import { deliverAlerts } from './notification-mail'
-import { alertStatements } from './notifications'
+import { alertStatements, approverAlert } from './notifications'
 import { issuePlannedBill } from './planned-bills'
 
 export interface PlanBill { title: string; payload: Row; evidence?: Row }
@@ -89,14 +89,15 @@ export async function decideBillPlan(env: Bindings, actor: Actor, chosen: Row, d
     // As for a bill due today: payment details the owner added while the plan waited do not make it stale.
     insist(current && (canonical(current.basis) === canonical(parseJson(row.basis_json, {})) || await current.sameFacts(row).catch(() => false)), 'proposal_stale', 409)
   }
-  const { customer: id, currency, new_customer: described } = bills[0].payload, known = await one(env, 'SELECT * FROM nc_customers WHERE id=?', id)
+  const { customer: id, currency, new_customer: described } = bills[0].payload, known = await one(env, 'SELECT * FROM nc_customers WHERE id=?', id), alert = await approverAlert(env, by)
   await commit(env, [
     guard(env, 'proposal_stale', '(SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?', seq),
     known ? guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=?)', id, known.revision) : customerStatement(env, described),
     customerCurrencyGuard(env, id, currency),
     ...bills.flatMap(({ row, payload }) => [...close(row, { invoice: payload.invoice, customer: id, plannedFor: payload.service_date }),
       stmt(env, 'INSERT INTO nc_planned_bills (proposal_id,plan_id,customer_id,invoice_id,issue_on,due_on,changed_by,changed_at) VALUES (?,?,?,?,?,?,?,?)', row.id, plan, id, payload.invoice, payload.service_date, payload.due_date, by, at)]),
-  ], [...(known ? [] : [customerAudit(actor, described)]), ...rows.map(row => ({ actor: by, action: 'proposal.approve', subject: row.id, detail: { kind: row.kind, note, plan } }))])
+    ...alert.statements,
+  ], [...(known ? [] : [customerAudit(actor, described)]), ...alert.audits, ...rows.map(row => ({ actor: by, action: 'proposal.approve', subject: row.id, detail: { kind: row.kind, note, plan } }))])
   const day = today(company.timezone, clockInstant(env))
   for (const { row, payload } of bills) if (payload.service_date <= day) await issuePlannedBill(env, actor, row.id)
   return { id: chosen.id, status: 'approved', plan, customer: id, bills: await planBills(env, plan) }

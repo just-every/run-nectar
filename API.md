@@ -382,7 +382,13 @@ takes these fields for the first bill and each later amount in `later`.
   asked for more than the signed figure.
 - **Another revision.** If another revision of the agreement is billed,
   `other_revision_billed` lists it. A person decides whether to credit it. To
-  bill both, name those references in `source.also_billed`.
+  bill both, name those references in `source.also_billed`. A row that is
+  `planned` or `held` still goes out by itself on its `issue_on` unless a person
+  stops it. `also_billed` stops nothing. Once the new bill is prepared,
+  `still_planned` lists every later bill of the agreement, or of the one it
+  changes, that still goes out, with day and total. Its proposal page lists them
+  too, with the forms to move or cancel them. A bill without a `source` has no
+  agreement to compare, so it gets no such list.
 - **After a rejection.** Send the bill again with `replaces` set to the
   rejected proposal's ID.
 
@@ -420,7 +426,11 @@ with the fields of [a one-off invoice](#propose-a-one-off-invoice) and no
   purchase order number is missing or the customer is archived, Nectar holds the
   bill, says why and tries again every minute. Only another amount, currency or
   customer needs a new approval. A corrected address, email or name does not
-  stop a bill; it goes out with the correction.
+  stop a bill; it goes out with the correction. Nectar emails the person who
+  approved the plan once when a bill is first held, and again if it is moved and
+  held again. Approving a plan turns that email on for a person who never saved
+  their [email choices](#int-003-team-email-choices). Someone who switched it
+  off gets none, and the approval page says so.
 - **How to pay.** Each bill prints the payment details saved on the day it goes
   out. Details added, changed or removed while the plan waits or runs apply to
   the bills still to go out, and need no new approval. An issued bill keeps what it was
@@ -437,8 +447,9 @@ Each has `issue_on`, `due_on`, `total_cents`, `status`, `held.reason`, `next` an
 the `invoice` once issued. It needs `read.invoices` and `read.customers`. Agents
 connected through Business read the same with `nectar.bills.planned`.
 
-A person with approval can change what is not issued yet, here or under
-**Billing tools → Planned bills**:
+A person with approval can change what is not issued yet, here, under
+**Billing tools → Planned bills**, or on the page of a new bill for the same
+agreement:
 
 - `planned_bill.move` with `issue_on` and either `proposal` (one bill) or `plan`
   (the rest). Later bills and due dates keep their distance; a move to the same
@@ -908,7 +919,7 @@ An already issued selected period returns `state:"issued"`, its invoice id and i
 
 ## INT-003: team email choices
 
-A signed-in member (including an accountant) reads `GET /api/nectar/notifications` and replaces their own choices with `POST /api/nectar/notification.preferences`: `mentions`, `payment_mismatch`, `billrun_exceptions`, `proposals`, `webhook_failure` and `disputes` are booleans. The HTML form on More uses the same handler. No member-id override is accepted; credentials cannot read or change these choices. Mentions start enabled to preserve existing CUS-002 behavior; the other categories start disabled.
+A signed-in member (including an accountant) reads `GET /api/nectar/notifications` and replaces their own choices with `POST /api/nectar/notification.preferences`: `mentions`, `payment_mismatch`, `billrun_exceptions`, `proposals`, `webhook_failure` and `disputes` are booleans. The HTML form on More uses the same handler. No member-id override is accepted; credentials cannot read or change these choices. Mentions start enabled to preserve existing CUS-002 behavior; the other categories start disabled. `billrun_exceptions` also covers an [approved later bill](#plan-the-later-bills-of-a-sale) that did not go out. Approving later bills turns it on for a person who has never saved these choices; a saved choice is never changed.
 
 Manual payment mismatch means the customer has an issued invoice with a positive current balance and the payment amount equals none of that customer's current invoice balances (after credits and allocations). Drafts and fully settled customers do not trigger it. The payment's alert links to its exact anchor on the customer record. A prepared run with any exception links to that run; a newly pending proposal links to that proposal. The current owner and finance roles receive these three categories only when opted in and still active/authorized. Accountants receive permitted mentions only. New alerts carry the event label and signed-in link, without financial amounts or record content; mention mail retains the note.
 

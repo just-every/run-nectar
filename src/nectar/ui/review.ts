@@ -2,7 +2,7 @@ import { creditCorrectionBody, refundCorrectionBody, correctionCurrency, correct
 import { contractSetupBody } from './contract-setup'
 import { invoiceCopyBody } from './invoice-copy'
 import { invoiceProposalBody } from './invoice-proposal'
-import { billPlanBody } from './planned-bills'
+import { besideApproval, billPlanBody } from './planned-bills'
 import { offerBody } from './offer'
 import { otherLinkApprover } from '../payment-links-approval'
 import { pricingSimulationBody } from './pricing-simulation'
@@ -86,7 +86,7 @@ export async function proposalPage(env: Bindings, actor: Actor, id: string, url:
        ${form('proposal.decide', `/app/proposals/${p.id}`, h`${hidden('proposal', p.id)}${hidden('decision', 'rejected')}${field('Why not (optional)', 'note', { required: false })}`, 'Reject', { secondary: true })}`
   return page(p.title, actor, h`<p class="crumbs"><a href="/app/proposals">Proposals</a></p><div class="title-row"><h1>${p.title}</h1>${tag(p.status === 'pending' ? (p.stale ? 'Stale' : 'Pending') : p.status === 'approved' ? 'Approved' : 'Rejected')}</div>
     <p class="sub">${proposalKind(p.kind,payload)} · prepared by ${who(actor, p.created_by)} · ${when(p.created_at, zone)}${p.decided_by ? h` · decided by ${who(actor, p.decided_by)}` : ''}</p>
-    <section class="card">${body}</section>${draftCorrectionMessages(p)}${actor.kind==='member'&&can(actor,'approve')&&['claimed','uncertain'].includes(p.refundRequest?.status)?h`<section class="card" aria-labelledby="refund-check"><h2 id="refund-check">Refund not confirmed</h2><p>The processor's answer was lost. Checking reads the existing refund and never sends another.</p>${form('invoice.refund.reconcile',`/app/proposals/${p.id}`,hidden('refund',p.refundRequest.id),'Check existing refund',{secondary:true})}</section>`:''}${decide ? h`<section class="card" aria-labelledby="decide"><h2 id="decide">Decide</h2>${decide}</section>` : ''}
+    <section class="card">${body}</section>${payload.one_off_invoice ? await besideApproval(env, actor, p) : ''}${draftCorrectionMessages(p)}${actor.kind==='member'&&can(actor,'approve')&&['claimed','uncertain'].includes(p.refundRequest?.status)?h`<section class="card" aria-labelledby="refund-check"><h2 id="refund-check">Refund not confirmed</h2><p>The processor's answer was lost. Checking reads the existing refund and never sends another.</p>${form('invoice.refund.reconcile',`/app/proposals/${p.id}`,hidden('refund',p.refundRequest.id),'Check existing refund',{secondary:true})}</section>`:''}${decide ? h`<section class="card" aria-labelledby="decide"><h2 id="decide">Decide</h2>${decide}</section>` : ''}
     ${details({ Proposal: p.id, Payload: payload, Basis: p.basis, Result: p.result ?? '—', 'Decision note': p.decision_note ?? '—' })}`, { current: '/app/proposals', url })
 }
 

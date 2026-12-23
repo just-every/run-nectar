@@ -40,7 +40,7 @@ export async function plannedBills(env: Bindings, actor: Actor, url: URL) {
   const bills = await Promise.all(rows.slice(0, LIMIT).map(async row => {
     const sale = parseJson<Row>(row.impact_json, {}).invoice, issued = row.invoice_status === 'issued', delivery = issued ? await invoiceDeliveryStatus(env, row.invoice) : null
     const mailFailed = issued && row.balance_cents > 0 && FAILED_MAIL.includes(delivery!.status)
-    const next = row.status === 'held' ? heldNext(row.reason) : mailFailed ? delivery!.next as string : row.status === 'planned' && row.issue_on < day ? LATE : null
+    const next = row.status === 'held' ? heldNext(row.reason, parseJson<Row>(row.detail_json, {}).detail) : mailFailed ? delivery!.next as string : row.status === 'planned' && row.issue_on < day ? LATE : null
     return { proposal: row.proposal as string, plan: row.plan as string, reference: sale.reference as string, title: row.title as string, stage: (sale.signed?.stage ?? null) as string | null,
       customer: { id: sale.customer.id as string, external_id: sale.customer.external_id as string, name: (row.customer_name ?? sale.customer.name) as string }, email_to: (sale.emailTo ? row.billing_email ?? sale.emailTo : null) as string | null,
       status: row.status as string, issue_on: row.issue_on as string, due_on: row.due_on as string, currency: sale.currency as string, subtotal_cents: sale.subtotalCents as number, tax_cents: sale.taxCents as number, total_cents: sale.totalCents as number,

@@ -21,13 +21,24 @@ async function company(options, business, tax) {
   await api('business.configure', { payment_terms_days: 14, ...business })
   const declare = async rate => { await applyPolicy(h, owner, 'tax.declare', { ...tax, tax_rate: rate }); await api('tax.review', { revision: (await api('business')).revision }) }
   await declare(tax.tax_rate)
-  await api('notification.preferences', { billrun_exceptions: true })
   const { factor, secret } = await api('mfa.totp.start', {})
   await api('mfa.totp.confirm', { factor, code: totp(secret, Date.parse(options.localTime)) })
   await applyPolicy(h, owner, 'billing.notice.configure', { kind: 'invoice_issued', sender: 'nectar', archive_email: '', confirm: 'yes', revision: (await api('billing-notices')).settings.find(row => row.kind === 'invoice_issued').revision })
   const agent = { bearer: (await api('credential.issue', { name: 'Offer agent', scopes: ['prepare'] })).key }
   const tick = async status => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(h.vars.NECTAR_LOCAL_TIME)}&cron=${encodeURIComponent('* * * * *')}`)).status, status ?? 200)
-  return { h, owner, api, agent, declare, tick, propose: async bills => (await h.api('bills.propose', agent, { bills })).results,
+  /** Presses a button of a page: posts that form with every field it holds, and what the person typed over them. */
+  const press = async (action, target, typed, path = `/app/planned-bills${target.plan ? `?plan=${target.plan}` : ''}`) => {
+    const [[name, id]] = Object.entries(target)
+    const found = [...(await h.page(path, owner)).matchAll(/<form method="post" action="\/app\/do\/([\w.]+)"[^>]*>(.*?)<\/form>/gs)].filter(([, door, body]) => door === action && body.includes(`name="${name}" value="${id}"`))
+    assert.equal(found.length, 1, `${action} has one form for this ${name}`)
+    const fields = [...found[0][2].matchAll(/<input [^>]*?name="(\w+)" value="([^"]*)"/g)].map(([, field, value]) => [field, value])
+    assert.ok(Object.keys(typed).every(field => fields.some(([shown]) => shown === field)), 'The form has every field the person fills in')
+    const answer = await h.raw(`/app/do/${action}`, { cookie: owner, form: new URLSearchParams({ ...Object.fromEntries(fields), ...typed }) })
+    const back = new URL(answer.headers.get('location'), h.origin), { notice, ...kept } = Object.fromEntries(back.searchParams), from = new URL(path, h.origin)
+    assert.deepEqual([answer.status, notice, back.pathname, kept], [303, 'Saved.', from.pathname, Object.fromEntries(from.searchParams)])
+  }
+  const heldMails = () => h.mails.filter(mail => mail.subject === 'An approved bill did not go out').length
+  return { h, owner, api, agent, declare, tick, press, heldMails, propose: async bills => (await h.api('bills.propose', agent, { bills })).results,
     /** The schedule runs at this moment. */
     at: async (instant, status) => { await h.advanceClock(instant); await tick(status) },
     planned: async (query = '') => (await h.api(`planned-bills${query}`, agent)),
@@ -37,7 +48,7 @@ async function company(options, business, tax) {
 }
 
 async function brisbane() {
-  const { h, owner, api, agent, declare, tick, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T01:00:00Z' },
+  const { h, owner, api, agent, declare, tick, heldMails, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T01:00:00Z' },
     { legal_name: 'Synthetic Jacaranda Fitouts Pty Ltd', address: '1 Test St, Brisbane QLD', address_country: 'AU', address_region: 'QLD', currency: 'AUD', timezone: 'Australia/Brisbane', invoice_prefix: 'JAC' },
     { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
   try {
@@ -83,12 +94,12 @@ async function brisbane() {
 
     // Another tax rate would give another total, so the bill waits. Putting the rate right sends it.
     await declare('12')
-    const alerts = () => h.mails.filter(mail => /exceptions waiting/i.test(mail.subject)).length, before = alerts()
+    assert.equal(heldMails(), 0)
     await at('2027-01-31T20:00:00Z')
     await at('2027-02-01T20:00:00Z')
     const held = (await planned(`?plan=${plan}`)).bills[0]
     assert.deepEqual([held.status, held.held.reason, held.held.detail.approved.total_cents, held.invoice, (await issued()).length], ['held', 'approved_total_differs', 244444, null, 2])
-    assert.equal(alerts(), before + 1, 'People hear of a held bill once')
+    assert.equal(heldMails(), 1, 'Whoever approved it hears of a held bill once, without having chosen so')
     assert.match(await h.page('/app', owner), /1 approved bill did not go out on its day/)
     const door = await pairedAgent(h, owner)
     await listedDoor(door)
@@ -116,7 +127,7 @@ async function brisbane() {
 }
 
 async function losAngeles() {
-  const { h, owner, api, agent, tick, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T18:00:00Z' },
+  const { h, owner, api, agent, tick, press, heldMails, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T18:00:00Z' },
     { legal_name: 'Synthetic Palisade Studio LLC', address: '2 Test Ave, Los Angeles, CA', address_country: 'US', address_region: 'CA', currency: 'USD', timezone: 'America/Los_Angeles', invoice_prefix: 'PAL' },
     { tax_country: 'US', tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '9.5', tax_note: 'Synthetic rate' })
   try {
@@ -124,6 +135,9 @@ async function losAngeles() {
     const bill = (part, amount, day, due) => ({ reference: `clinic-site/${part}`, customer: 'synthetic-clinic', lines: [{ description: `Website, part ${part}`, amount, taxable: false }], service_date: day, due_date: due })
     const made = await propose([bill(0, '3000.00', '2026-12-10', '2026-12-24'), bill(1, '3600.00', '2027-01-01', '2027-01-15'), bill(2, '2700.00', '2027-02-01', '2027-02-15'), bill(3, '2700.00', '2027-03-01', '2027-03-15')]), [{ plan, proposal }] = made
     assert.deepEqual(made.map(row => [row.status, row.total_cents]), [['pending', 300000], ['pending', 360000], ['pending', 270000], ['pending', 270000]], JSON.stringify(made))
+    // This owner switched the email for held bills off. Approval leaves it off and says so.
+    await api('notification.preferences', { mentions: true })
+    assert.match(await h.page(`/app/proposals/${proposal}`, owner), /Your email for bills that did not go out is off/)
     await api('proposal.decide', { proposal, decision: 'approved' })
     await tick()
 
@@ -159,6 +173,11 @@ async function losAngeles() {
     await at('2027-04-01T14:00:00Z')
     const { needs_attention, bills: [held] } = await planned('?status=held')
     assert.deepEqual([needs_attention, held.held.reason, held.held.detail[0].code], [1, 'invoice_blocked', 'po_required'])
+    assert.match(await h.page('/app/planned-bills', owner), /A purchase order number is required/, 'The page names the missing fact')
+    assert.equal(heldMails(), 0)
+    // The page moves a held bill too. Today is a day it can still go.
+    await press('planned_bill.move', { proposal: held.proposal }, { issue_on: '2027-04-01' })
+    assert.equal((await states(plan))['2027-04-01'], 'planned')
     await purchaseOrder({ poRequired: true, poNumber: 'PO-77' })
     await tick()
     assert.deepEqual([(await states(plan))['2027-04-01'], (await issued()).map(row => row.total_cents).sort()], ['issued 2027-04-01 due 2027-04-15', [270000, 270000, 300000, 360000]])
@@ -172,7 +191,7 @@ async function losAngeles() {
     await api('proposal.decide', { proposal: pair[0].proposal, decision: 'approved' })
     await h.rejectAudit('invoice.issue')
     try { await at('2027-05-01T14:00:00Z', 500) } finally { await h.rejectAudit() }
-    await api('planned_bill.cancel', { proposal: pair[0].proposal, reason: 'Wrong scope' })
+    await press('planned_bill.cancel', { proposal: pair[0].proposal }, { reason: 'Wrong scope' })
     const [again] = await propose([{ ...later, replaces: pair[0].proposal }])
     assert.equal(again.status, 'pending', JSON.stringify(again))
     await Promise.all([api('proposal.decide', { proposal: again.proposal, decision: 'approved' }), tick(), tick(), tick()])
@@ -184,7 +203,7 @@ async function losAngeles() {
 
 /** An agent at the door with prepare.bills, a sale in another currency with nothing due today, and what it is told at each step. */
 async function doorSale() {
-  const { h, owner, api, agent, propose } = await company({ localTime: '2026-12-22T14:20:00Z' },
+  const { h, owner, api, agent, press, propose } = await company({ localTime: '2026-12-22T14:20:00Z' },
     { legal_name: 'Synthetic Wattle Signs Pty Ltd', address: '1 Test St, Brisbane QLD', address_country: 'AU', address_region: 'QLD', currency: 'AUD', timezone: 'Australia/Brisbane', invoice_prefix: 'INV' },
     { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
   try {
@@ -214,8 +233,26 @@ async function doorSale() {
     assert.deepEqual([moved.issue_on, moved.due_date, moved.planned], ['2027-01-05', '2027-01-05', 'planned'])
     assert.doesNotMatch(`${moved.payment_note} ${moved.next}`, /before anyone approves|can be approved/)
     assert.match((await answer('bills.planned', {})).paymentNote, /do not say how to pay/)
-    await api('planned_bill.cancel', { plan: made.proposal, reason: 'Sale ended' })
+    // Every bill of the plan, by the page's own forms.
+    await press('planned_bill.move', { plan: made.proposal }, { issue_on: '2027-01-06' })
+    assert.deepEqual([await send()].flatMap(sent => [sent, ...sent.later]).map(row => row.issue_on), ['2027-01-06', '2027-02-02', '2027-03-02'])
+    await press('planned_bill.cancel', { plan: made.proposal }, { reason: 'Sale ended' })
     assert.match((await send()).next, /cancelled/)
+    // The agreement changes while a bill of its first signing is still to go out. The agent and the approver are told, and the approver stops it there.
+    const signing = (revision, total, extra) => ({ ...part(0, '2027-03-20', total), reference: `OFFER-9/${revision}/0`, source: { agreement: 'OFFER-9', revision, ...extra }, customer: sale.customer, currency: 'USD', idempotency_key: randomUUID() })
+    const first = await answer('bills.propose', signing(1, '300.00'))
+    await api('proposal.decide', { proposal: first.proposal, decision: 'approved' })
+    const refused = await call('bills.propose', signing(2, '180.00')), refusal = JSON.stringify(refused.result ?? refused.body)
+    assert.equal(errorCode(refused), 'other_revision_billed')
+    for (const words of ['2027-03-20', '30000', 'still goes out by itself']) assert.ok(refusal.includes(words), words)
+    const second = await answer('bills.propose', signing(2, '180.00', { also_billed: ['OFFER-9/1/0'] })), its = `/app/proposals/${second.proposal}`
+    assert.deepEqual(second.still_planned.map(row => [row.proposal, row.status, row.issue_on, row.total_cents]), [[first.proposal, 'planned', '2027-03-20', 30000]])
+    assert.match(second.next, /^Tell the company what still_planned_note/)
+    assert.match(await h.page(its, owner), /Still going out for the same agreement.*Mar 20, 2027.*USD 300\.00/s)
+    await press('planned_bill.cancel', { proposal: first.proposal }, {}, its)
+    assert.doesNotMatch(await h.page(its, owner), /Still going out|Check before approving/)
+    await api('proposal.decide', { proposal: second.proposal, decision: 'approved' })
+    assert.deepEqual((await answer('bills.planned', {})).bills.filter(row => row.reference.startsWith('OFFER-9/')).map(row => [row.reference, row.status]).sort(), [['OFFER-9/1/0', 'cancelled'], ['OFFER-9/2/0', 'planned']])
     // A plan that stops on one bill says that only nothing new was made.
     const bare = (n, extra) => ({ reference: `OFFER-8/1/${n}`, customer: 'crm-7', lines: [{ description: 'Extra', amount: '10.00', taxable: false }], service_date: '2027-04-01', due_date: '2027-04-01', ...extra })
     const [kept] = await propose([bare(0)])

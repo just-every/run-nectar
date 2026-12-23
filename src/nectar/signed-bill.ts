@@ -108,7 +108,8 @@ export async function billCustomer(env: Bindings, business: Business, { request,
 export async function relatedBills(env: Bindings, { request, alsoBilled }: SignedBill) {
   const { source } = request.signed
   const rows = await all(env, `SELECT p.id AS proposal,json_extract(p.payload_json,'$.reference') AS reference,json_extract(p.payload_json,'$.signed.source.agreement') AS agreement,
-      json_extract(p.payload_json,'$.signed.source.revision') AS revision,p.status,json_extract(p.payload_json,'$.signed.totalCents') AS total_cents,json_extract(p.payload_json,'$.currency') AS currency
+      json_extract(p.payload_json,'$.signed.source.revision') AS revision,p.status,
+      (SELECT b.status FROM nc_planned_bills b WHERE b.proposal_id=p.id) AS planned,(SELECT b.issue_on FROM nc_planned_bills b WHERE b.proposal_id=p.id) AS issue_on,json_extract(p.payload_json,'$.signed.totalCents') AS total_cents,json_extract(p.payload_json,'$.currency') AS currency
     FROM ${BILLS.replaceAll('nc_proposals.', 'p.').replace('nc_proposals', 'nc_proposals p')} AND json_extract(p.payload_json,'$.signed.source.agreement') IN (?,?) ORDER BY p.created_at,p.id`, source.agreement, source.changes)
   const other = rows.filter(row => row.agreement === source.agreement && row.revision !== source.revision)
   insist(other.every(row => alsoBilled.includes(row.reference)), 'other_revision_billed', 409, { already_billed: other })
