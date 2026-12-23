@@ -67,6 +67,8 @@ export interface RatingInput {
   amendments: AmendmentIn[]
   contracts?: ContractBasis
   charges?: ChargeIn[]
+  /** Saved with the bill, so an older advance bill that left its charges out still replays as issued. */
+  chargesInAdvance?: true
   creditGovernance?: {thresholdCents: number | null; revision: number}
   lifecycle?: LifecycleInterval[]
   events: EventIn[]

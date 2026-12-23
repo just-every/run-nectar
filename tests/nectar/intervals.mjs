@@ -136,6 +136,23 @@ async function mixedMonthlyInvoiceFlow(h, owner, { price, api, onState }) {
   await onState('mixed-issued', subscription, issued.id)
   const repeat=await api('billrun.prepare',{period:'2034-10'})
   assert.equal((await api(`runs/${repeat.id}`)).invoices.filter(row=>row.customer_id===customer).length,0,'Both service windows are claimed together and cannot issue again')
+  // A subscription billed only in advance has no arrears bill. What was added during September is on October's bill, once.
+  const ahead=(await api('customer.create',{external_id:'synthetic-nectar-calendar-ahead',name:'Seats paid ahead',billing_email:'ahead@calendar.example'})).id
+  const paidAhead=(await api('subscription.create',{customer:ahead,start_date:'2034-10-01',price:[seats],quantity:['2']})).id
+  const charge=async(amount,effective_date)=>(await api('charge.add',{customer:ahead,subscription:paidAhead,amount,description:'Added part way',taxable:true,effective_date})).charge
+  const bill=async period=>{
+    const {id}=await api('billrun.prepare',{period}),[draft]=(await api(`runs/${id}`)).invoices.filter(row=>row.customer_id===ahead)
+    await api('invoice.approve',{invoice:draft.id,acknowledge:true})
+    await api('invoice.finalise',{invoice:draft.id,issue_date:`${period}-01`})
+    const issued=await api(`invoices/${draft.id}`)
+    return {total:issued.total_cents,charges:issued.lines.flatMap(line=>line.evidence.charge??[])}
+  }
+  assert.deepEqual(await bill('2034-10'),{total:2211,charges:[]})
+  const during=await charge('5.00','2034-10-12'),later=await charge('7.00','2034-11-12')
+  await h.advanceClock('2034-11-01T20:00:00Z')
+  assert.deepEqual(await bill('2034-11'),{total:2761,charges:[during]},'The charge joins the next bill; one dated after it waits')
+  await h.advanceClock('2034-12-01T20:00:00Z')
+  assert.deepEqual(await bill('2034-12'),{total:2981,charges:[later]})
   await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:previous.tax_jurisdiction,tax_mode:previous.tax_mode,tax_rate:previous.tax_rate,tax_note:previous.tax_note})
   await api('tax.review',{revision:(await api('business')).revision})
 }
