@@ -115,6 +115,10 @@ export async function mfaFlow(h, owner) {
   await at(clock + 20 * 60 * 1000)
   assert.equal((await h.api('access.give', owner, { email: 'gov007-late@example.test', name: 'Late', role: 'accountant' }, 403)).error, 'mfa_step_up_required')
   assert.equal((await (await h.raw('/auth/invite', { cookie: owner, body: { email: 'gov007-late@example.test', displayName: 'Late', role: 'owner', returnTo: '/app' } })).json()).error, 'mfa_step_up_required')
+  for (const [path, fields] of [['/auth/settings/identity', { displayName: 'Late owner' }], ['/setup', { confirm: 'yes', displayName: 'Late owner' }]]) {
+    const sent = await h.raw(path, { cookie: owner, form: new URLSearchParams(fields) })
+    assert.deepEqual([sent.status, sent.headers.get('location')], [303, '/app/security?error=mfa_step_up_required'], `GOV-007 ${path} sends the browser to the check`)
+  }
   await h.api('mfa.verify', owner, { code: totp(ownerSecret, clock) })
   await h.api('access.give', owner, { email: 'gov007-late@example.test', name: 'Late', role: 'accountant' })
 

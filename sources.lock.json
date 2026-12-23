@@ -5122,7 +5122,7 @@
       "executable": false
     },
     "src/nectar/auth-hold.ts": {
-      "sha256": "087587b96db29391eadb3aa039b4ab17ea4b87f17f857f1aa19a88106961abfa",
+      "sha256": "e8088170c8e9815652e63115051519ce8852b61092ce0d88a6f03b9078410208",
       "executable": false
     },
     "src/nectar/automatic-collection-events.ts": {
@@ -8294,7 +8294,7 @@
       "executable": false
     },
     "tests/nectar/mfa.mjs": {
-      "sha256": "49ee16d02f4ebcce0aa9e2f3ae1ccc8d5864b598078fcfb89c0c412c239142c8",
+      "sha256": "f9fa5741075bbfb2de5c55e498411269df1a114c7b4cb85d1e08440b79565cfe",
       "executable": false
     },
     "tests/nectar/mobile-customer.mjs": {

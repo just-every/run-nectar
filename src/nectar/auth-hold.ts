@@ -1,7 +1,8 @@
 // GOV-007 at the shared account doors: the people, sessions and sign-in settings
-// under /auth/ belong behind the same second factor as every page and call of
-// Nectar. Signing in, signing out and confirming one's own mail stay open, so a
-// held member can always reach their own enrollment and check at /app/security.
+// under /auth/, and the owner's name on /setup, belong behind the same second
+// factor as every page and call of Nectar. Signing in, signing out and confirming
+// one's own mail stay open, so a held member can always reach their own enrollment
+// and check at /app/security.
 import type { Bindings } from '../auth.server'
 import { currentActor } from './actor'
 import { NectarError } from './core'
@@ -9,9 +10,15 @@ import { mfaHold, requireFreshFactor } from './mfa'
 
 const open = /^\/auth\/(?:bootstrap|owner-claim|owner-magic-link|magic-link|confirm|accept|session|signout|step-up|one-click|owner-key|owner-key\/signin|owner-signin|review-session|setup-complete|rer-mail-proof|oidc\/.*|dependencies\/status)$/
 
+const guarded = (request: Request, path: string) => path.startsWith('/auth/') ? !open.test(path) : path === '/setup' && request.method === 'POST'
+// A page opened or a form sent in a browser is answered with a page, not with JSON.
+const fromBrowser = (request: Request) => request.method === 'POST'
+  ? /^application\/x-www-form-urlencoded\b/i.test(request.headers.get('content-type') ?? '')
+  : request.method === 'GET' && !!request.headers.get('accept')?.includes('text/html')
+
 export async function authHold(request: Request, env: Bindings): Promise<Response | null> {
   const { pathname } = new URL(request.url)
-  if (!pathname.startsWith('/auth/') || open.test(pathname)) return null
+  if (!guarded(request, pathname)) return null
   let refused: { code: string; status: number } | null = null
   try {
     const actor = await currentActor(env, request)
@@ -29,7 +36,7 @@ export async function authHold(request: Request, env: Bindings): Promise<Respons
   if (!refused) return null
   if (request.body) await request.arrayBuffer().catch(() => null)
   const headers = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }
-  return request.method === 'GET' && request.headers.get('accept')?.includes('text/html')
-    ? new Response(null, { status: 303, headers: { ...headers, location: '/app/security' } })
+  return fromBrowser(request)
+    ? new Response(null, { status: 303, headers: { ...headers, location: `/app/security${request.method === 'POST' ? `?error=${refused.code}` : ''}` } })
     : Response.json({ error: refused.code }, { status: refused.status, headers })
 }
