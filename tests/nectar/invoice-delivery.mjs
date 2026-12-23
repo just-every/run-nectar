@@ -120,6 +120,7 @@ export async function invoiceDeliveryFlow(h, owner) {
   const [uncertain] = (await api(`invoices/${unconfirmed.id}`)).emailDeliveries
   assert.equal(first.status, 'accepted')
   assert.equal(uncertain.status, 'uncertain')
+  assert.ok((await h.page('/app', owner)).includes(`Bill ${unconfirmed.number} was issued, but its email may not have reached the customer`), 'Home names a bill whose email got no clear answer')
   await h.api('invoice.delivery.prepare', finance, { invoice: unconfirmed.id, recipient: 'unknown-corrected@invoice.example' }, 409)
   const mail = invoiceMails().find(mail => mail.to.includes(recipient))
   assert.deepEqual(mail.to, ['primary@invoice.example', 'billing@invoice.example'])
