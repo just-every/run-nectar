@@ -141,7 +141,7 @@ node scripts/stripe-move.mjs --save ~/stripe-move
 | Add | For |
 | --- | --- |
 | `--save FOLDER` | keep the captured files, to upload to the installation you will use, and `comparison.csv` with every bill |
-| `--untaxed "reason"` | why the customers Stripe charges no tax are not taxed, in your words |
+| `--untaxed "reason"` | why the customers Stripe charges no tax are not taxed, in your words, up to 120 characters |
 | `--again` | undo the Stripe moves already on this local installation first |
 | `--live` | read your real customers with an `rk_live_` key. It is still read-only |
 
@@ -224,9 +224,12 @@ Moved-in subscriptions bill nothing. Press **Check what can start here**, or rea
 period Stripe billed, compares it with Stripe's own invoice and answers:
 
 - **Ready**: the amounts agree, with the date Nectar starts, which is the renewal
-  date, and the first invoice here;
+  date, and the first invoice here. Stripe renews at an hour and Nectar on a date, so
+  a renewal near midnight can differ by one day. It is still one bill for the period;
 - **Held**: why it cannot start yet, such as a different tax rate, a price that
-  does not agree, or a schedule still to come;
+  does not agree, a schedule still to come, seats added during the period, or a
+  renewal today, which Stripe still bills. Start such a one on its own from the
+  renewal after;
 - **Ending in Stripe**: it stops there before it could start here.
 
 It also totals what arrived, and lists the open invoices and disputes that stay in
@@ -286,7 +289,10 @@ This informs; it does not stop the switch. Your agent reads the same with
    that renewal, or both bill it.
 2. The same day, in Stripe, set each subscription that was started to cancel at the
    end of its period, before the date shown. Nectar does not do this for you.
-   Until then both would bill it.
+   Until then both would bill it. For more than a few, your agent can do it: create a
+   restricted key with **Write** on Subscriptions only, let it send
+   `cancel_at_period_end=true` to `/v1/subscriptions/ID` for each `stripe` in
+   `stopInStripe`, and delete the key once step 3 is clear.
 3. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
    Move in page, or send it to `shadow.handover`. It names every subscription both
    would bill, or neither. Repeat until `clear` is true.
