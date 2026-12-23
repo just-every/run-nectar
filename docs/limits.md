@@ -49,6 +49,8 @@ Nectar is an invoicing engine. These are its limits.
 - A new monthly price is billed after each period ends, on billing days 1–28.
   It is billed ahead when it says **In advance — before service**
   (`billing_timing: "advance"`), as fixed and seat prices moved in from Stripe do.
+  A plan of the 29th, 30th or 31st keeps its own day when it also has a **Full billing
+  anchor date** (`billing_anchor_date`).
 - [Bills approved for a later day](/docs/bill-runs#bills-with-a-later-day) go out
   for the approved total or not at all. If the company's tax changes first, a
   person cancels the bill and approves a new one. One plan holds up to 20 bills
