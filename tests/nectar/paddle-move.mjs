@@ -98,6 +98,11 @@ export async function paddleMoveFlow(h, owner) {
   const rows = csvRows(await h.page('/app/exports/subscriptions.csv', owner)), of = name => rows.find(row => row.customer_external_id === data.businesses.find(one => one.name === name).customer_id)
   const yearly = of('Umber Press'), reduced = of('Ironwood')
   assert.deepEqual([yearly.currency, yearly.interval_unit, yearly.interval_count, yearly.billed_in], ['USD', 'month', '12', 'advance'])
+  assert.match(`${yearly.product_name} ${yearly.price_name}`, /yearly/i, 'the plan is named in words, not only by the previous biller’s reference')
+  const settings = await api(`customers/${(await api('customers')).find(row => row.name === 'Umber Press').id}`)
+  await api('customer.update', { customer: settings.id, revision: settings.revision, name: settings.name, billing_email: settings.billing_email, invoice_settings: { paymentTermsDays: 45, poNumber: 'UP-77' } })
+  const card = csvRows(await h.page('/app/exports/customers.csv', owner)).find(row => row.name === 'Umber Press')
+  assert.deepEqual([card.currency, card.payment_terms_days, card.purchase_order, card.billing_contacts_json], ['USD', '45', 'UP-77', '[]'])
   assert.deepEqual(JSON.parse(reduced.discounts_and_credits_json).map(row => [row.kind, row.value, row.to]), [['discount_percent', '20.00', '2027-04-09']])
 
   // Erasing one customer withdraws the captured files that name it.
