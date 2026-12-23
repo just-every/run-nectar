@@ -32,7 +32,9 @@ member joins through a link instead, and PayPal keeps charging until then.
 3. **Write to each member** with the link for their price and the day PayPal
    charges next: `LINK?renews=2027-01-20`. When that day has passed, the page
    offers the next monthly day by itself. Nothing is charged for days they
-   already paid PayPal for.
+   already paid PayPal for. Say that both boxes on the page are needed: the
+   second one lets you charge the card for later bills. Whoever leaves it empty
+   is asked once more on the page they finish on, and only there.
 4. **Cancel the PayPal subscription as soon as the member has joined**, and in
    any case before their first day here (`start_date`). Cancel it in PayPal;
    Nectar cannot. Leave the others alone: they keep paying as before.

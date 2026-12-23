@@ -38,7 +38,7 @@ function checkoutDestination(value: unknown) {
   insist(url.protocol==='https:'&&url.hostname==='checkout.stripe.com'&&!url.username&&!url.password&&!url.port,'payment_link_evidence_mismatch',409)
   return url.href
 }
-async function providerCustomer(stripe:StripeClient,row:Row,livemode:boolean) {
+export async function providerCustomer(stripe:StripeClient,row:Row,livemode:boolean) {
   const customer=await stripe(`/customers/${encodeURIComponent(row.customer_ref)}`)
   checkedCustomer(customer,row,livemode);return customer
 }

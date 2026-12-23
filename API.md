@@ -505,7 +505,7 @@ customer itself, without a dispute, part payment or other collection at work.
 | --- | --- |
 | `chosen` | The customer allowed this card for later invoices. A person still confirms each charge, and the bank can decline it. A default set in Stripe itself also reads `chosen`: Nectar has no words for it. |
 | `chosen_older_words` | The customer ticked the box under earlier words, which said it does not authorize a charge. Nothing in Nectar stops a confirmed charge, so promise nothing; the owner decides. `next` quotes the words. |
-| `saved_not_chosen` | A card is saved, but the customer left the optional box empty. Nectar refuses to charge it. |
+| `saved_not_chosen` | A card is saved, but the customer left the optional box empty. Nectar refuses to charge it. For 24 hours after the signup began, the page they finished on can still take their permission, in the same browser. |
 | `none` | No card is saved. |
 | `unusable` | The chosen card expired, or the bank refused it for good. |
 | `unknown` | Stripe did not answer, or the customer has cards in more than one Stripe account. Promise nothing. |

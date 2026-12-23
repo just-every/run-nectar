@@ -11,6 +11,7 @@ import { linkTerms, paymentLinkHasCapacity, requireActivePaymentLink } from './p
 import { attemptCookie, beginPaymentLink, JOIN_SOURCE_FIELDS, newPaymentLinkToken, paymentLinkAttempt, paymentLinkAttemptView, paymentLinkOffer } from './payment-links-state'
 import { createPaymentLinkCustomer, operatePaymentLink } from './payment-links-provider'
 import { releaseReason } from './payment-links-payment'
+import { allowLaterCharges, laterCharges, laterChargesPart } from './payment-links-allow'
 import { startChooser } from './payment-links-start'
 import { pricingTablePath, pricingTableResponse } from './pricing-table-http'
 
@@ -27,7 +28,7 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
     if(url.origin!==origin)throw new NectarError('forbidden',403)
     if(!['GET','HEAD','POST'].includes(request.method))return new Response(null,{status:405,headers:{...headers,allow:'GET, HEAD, POST'}})
     if(request.method==='POST'&&request.headers.get('origin')!==origin)throw new NectarError('forbidden',403)
-    const attemptPath=url.pathname.match(/^\/pay-links\/attempts\/([\w-]+)(?:\/(continue|reconcile|finish|cancellation))?$/)
+    const attemptPath=url.pathname.match(/^\/pay-links\/attempts\/([\w-]+)(?:\/(continue|reconcile|finish|allow|cancellation))?$/)
     if(attemptPath) {
       const [,id,operation]=attemptPath
       const row=await paymentLinkAttempt(env,request,id);language=row.language
@@ -39,6 +40,10 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
         if(operation==='cancellation'){
           const result=await issuePaymentLinkCancellation(env,source,row)
           return json?Response.json(result,{headers}):new Response(null,{status:303,headers:{...headers,location:result.cancelUrl}})
+        }
+        if(operation==='allow'){
+          const result=await allowLaterCharges(env,source,row)
+          return json?Response.json(result,{headers}):new Response(null,{status:303,headers:{...headers,location:`/pay-links/attempts/${id}`}})
         }
         const link=linkTerms(source).kind==='one_time'&&['open','captured','recording_invoice','complete'].includes(row.status)&&operation!=='continue'?source:await requireActivePaymentLink(env,row.link_id)
         const result=await operatePaymentLink(env,link,row,origin,operation as 'continue'|'reconcile'|'finish')
@@ -53,6 +58,7 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
       const action=row.status==='customer_ready'?'continue':['creating_customer','creating_checkout','updating_default'].includes(row.status)?'reconcile':'finish'
       const response=portalPage(L.t(oneTime?'paymentLink.oneTime.heading':'paymentLink.heading'),h`<header><h1>${L.t(oneTime?'paymentLink.oneTime.heading':'paymentLink.heading')}</h1><p>${link?.name}</p>${link&&modeOf(linkTerms(link))==='test'?h`<p><strong>${L.t('paymentLink.testMode')}</strong></p>`:''}</header><section class="card"${complete&&row.order_id?h` data-order-id="${row.order_id}"`:null}><h2>${L.t(complete?(oneTime?'paymentLink.oneTime.complete':'paymentLink.complete'):oneTime&&row.payment_id?'paymentLink.oneTime.recording':notCharged?'paymentLink.oneTime.notCharged':expired?'paymentLink.expired':'paymentLink.pending')}</h2>${released?h`<p>${L.t(released==='existing_customer'?'paymentLink.unavailableBody':released==='invoice_changed'||released==='already_paid'&&linkTerms(link!).invoice?'paymentLink.invoice.closed':released==='already_paid'?'paymentLink.oneTime.alreadyPaid':'paymentLink.oneTime.released')}</p>`:''}${complete||receipt?h`<dl><dt>${L.t(oneTime?'paymentLink.oneTime.total':'paymentLink.monthlyTotal')}</dt><dd>${L.money(consent.monthlyTotal)}</dd>${receipt?h`<dt>${L.t('paymentLink.receipt')}</dt><dd>${receipt.number}</dd><dt>${L.t('portal.payment')}</dt><dd>${L.money(receipt.amount_cents)} · ${L.day(receipt.received_on)}</dd>`:''}${!oneTime&&consent.termEnd?h`<dt>${L.t('paymentLink.termEnd')}</dt><dd>${L.day(consent.termEnd)}</dd>`:''}${row.trial_end?h`<dt>${L.t('paymentLink.trialEnds')}</dt><dd>${L.day(row.trial_end)}</dd>`:''}</dl>`:''}<p>${L.t(oneTime?'paymentLink.oneTime.noRecurring':'paymentLink.noDebit')}</p>
         ${!complete&&!expired?h`<form method="post" action="/pay-links/attempts/${id}/${action}">${hidden('confirm','true')}<button>${L.t(action==='reconcile'?'paymentLink.reconcile':action==='continue'?'paymentLink.continue':'paymentLink.finish')}</button></form>${row.status==='open'?h`<form method="post" action="/pay-links/attempts/${id}/continue">${hidden('confirm','true')}<button>${L.t('paymentLink.continue')}</button></form>`:''}`:''}
+      ${laterChargesPart(L,row,await laterCharges(env,row))}
       ${complete&&!oneTime?h`<form method="post" action="/pay-links/attempts/${id}/cancellation">${hidden('confirm','true')}<button>${L.t('paymentLink.manage')}</button></form>`:''}</section>`,{lang:L.tag,style:'/portal/theme.css'})
       return new Response(request.method==='HEAD'?null:response.body,{headers:{...Object.fromEntries(response.headers),...headers}})
     }

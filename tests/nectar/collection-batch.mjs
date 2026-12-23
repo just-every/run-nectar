@@ -2,6 +2,7 @@
 // Each card is charged once at most, and every bill keeps its own outcome. Part
 // of the first-customer journey, on its own installation.
 import assert from 'node:assert/strict'
+import { allowLaterChargesFlow } from './allow-later-charges.mjs'
 import { firstCustomerEdge } from './first-customer.mjs'
 import { runIsolated } from './isolated.mjs'
 import { totp } from './mfa.mjs'
@@ -101,5 +102,6 @@ export async function collectionBatch(h, firstOwner) {
   assert.deepEqual([after.ready.map(row => row.customer_name), after.tried.map(row => row.outcome), taken()], [['Member 2'], ['declined'], 7])
   const payments = await own('payments')
   assert.deepEqual([payments.length, new Set(payments.map(row => row.customer_id)).size, payments.every(row => row.amount_cents === 2900 && row.unallocated_cents === 0)], [6, 6, true], 'Every paid invoice has its own recorded payment')
+  await allowLaterChargesFlow(h, owner, { edge, link: link.id })
   console.log('Saved-card list: due and later bills, review, leave out, one confirmation, a decline, a repeated form and the next list passed')
 }
