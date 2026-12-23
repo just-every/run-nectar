@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "9bcde7b02f71bffacedbe1278bb97b664d08a91e0e82fac03b1e6dc708a35094",
+      "sha256": "f274c7ec2e8a3a2b77b7e1a43103d0ae2fd494b1e2a8a959fd0e5b750f1e7e5a",
       "executable": false
     },
     "CONTRACT.md": {
@@ -1482,7 +1482,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "af72bf3cbbde2aba52696ceaa8df7f73b135933ca2206491e36d9b9dd3121941",
+      "sha256": "d778f60584602c04c0a17af75dc8d50157b61cd7250b87215d936d43b5e60849",
       "executable": false
     },
     "rer-project.json": {

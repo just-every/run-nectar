@@ -58,6 +58,7 @@ A company that bills with another service can bring its customers, plans, prices
 - A bill whose card charge Stripe turned away stays on the list of cards. If the card, the customer or the balance changed since, each new charge of it is refused, and no reminder goes out by itself. Send its pay page, record a transfer, or void it and issue it again.
 - A division on a plan paid in advance cannot be billed on its parent's bill (`billing_component_source`). Set that division to its own bill and prepare the run again.
 - When you leave with a plan change that waits for the next invoice, the files count the period as billed and do not name the difference. Bill it by hand.
+- A second batch of a move that names many products and prices of a large first one can answer 500. Nothing is written and nobody is billed wrongly. Put those customers into the first batch, or make the second one smaller.
 - The notice about bills nobody issued looks back twelve months.
 - `nectar.books.check` refuses a period that ends after today. Check up to today.
 - The other faults listed under 0.1.43, 0.1.42, 0.1.41 and 0.1.40 are still there, except two: a rejected cancellation, plan change or correction no longer blocks part payments, and the card, reminder and invoice preview reads now take customers that came from another service.
