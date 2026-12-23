@@ -3,7 +3,7 @@ import type { Bindings } from '../auth.server'
 import { ROLE_CAPABILITIES, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { all, canonical, fingerprint, guard, insist, newId, one, stmt, type Row } from './core'
+import { all, canonical, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { localDate } from './dates'
 import { providerReference, type StripeClient } from './payments/stripe'
 import { allocationFactStatements, issuedInvoice, paymentFactStatement } from './receivables'
@@ -59,7 +59,10 @@ export async function chargeFacts(env:Bindings,stripe:StripeClient,account:strin
  }
  // A late bank failure reverses the allocation with an append-only fact. Gross
  // receipts remain historical cash evidence; the issued invoice becomes owed.
- if(charge.status==='failed'&&payment&&charge.payment_method_details?.type==='us_bank_account'){
+ // One payment intent can hold several attempts, so the payment's own charge
+ // decides: a failed attempt beside the one that paid takes nothing back.
+ const paidBy=parseJson<Row|null>(payment?.evidence,null)?.chargeRef??(ref(intent?.latest_charge)||charge.id)
+ if(charge.status==='failed'&&payment&&paidBy===charge.id&&charge.payment_method_details?.type==='us_bank_account'){
   const allocations=await all(env,'SELECT * FROM nc_allocations WHERE payment_id=?',payment.id)
   for(const allocation of allocations) {
    const id=await fingerprint({account,charge:charge.id,allocation:allocation.id})

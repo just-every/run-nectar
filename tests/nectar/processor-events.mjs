@@ -89,6 +89,12 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  const bankPaid=edge.event('synthetic-nectar-event-bank-paid','charge.succeeded',bank.charge,edge.at+4)
  await deliver(bankPaid)
  assert.equal((await api(`invoices/${bankInvoice}`)).balanceCents,0)
+ // An earlier attempt of the same payment that failed, announced late, takes nothing back.
+ const attempt={...bank.charge,id:'synthetic-nectar-charge-bank-first-attempt',status:'failed',paid:false,captured:false,amount_captured:0,failure_code:'insufficient_funds',outcome:{network_decline_code:'R01'},balance_transaction:null}
+ edge.objects.set(attempt.id,attempt)
+ await deliver(edge.event('synthetic-nectar-event-bank-first-attempt','charge.failed',attempt,edge.at+4))
+ const stillPaid=await api(`invoices/${bankInvoice}`)
+ assert.deepEqual([stillPaid.balanceCents,stillPaid.processorReversals.length],[0,0],'A bill paid by a later attempt stays paid')
  Object.assign(bank.charge,{status:'failed',paid:false,failure_code:'insufficient_funds',outcome:{network_decline_code:'R01'},failure_balance_transaction:'synthetic-nectar-txn-return'})
  edge.transactions.set(bank.charge.failure_balance_transaction,{object:'balance_transaction',id:bank.charge.failure_balance_transaction,type:'payment_failure_refund',source:bank.charge.id,amount:-4000,fee:0,net:-4000,currency:'usd',status:'available',created:edge.at+5,available_on:edge.at+5})
  const bankReturn=edge.event('synthetic-nectar-event-bank-return','charge.failed',bank.charge,edge.at+5)
