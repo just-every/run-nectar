@@ -9,7 +9,7 @@ import { customerLineFacts } from './customer-invoice'
 import { today } from './dates'
 import { INVOICE_LINK_LIFETIME } from './invoice-delivery'
 import { invoicePdf } from './invoice-pdf'
-import { customerTaxLines } from './invoice-tax-facts'
+import { customerTaxHeading, customerTaxLines } from './invoice-tax-facts'
 import { customerText } from './locale'
 import { portalData } from './portal-data'
 import { howToPay, portalHeaders, portalPage, portalStyle } from './portal-page'
@@ -60,7 +60,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
       <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd><dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>
       ${content.poNumber ? h`<dt>${L.t('invoice.po')}</dt><dd>${content.poNumber}</dd>` : ''}
       ${Object.entries(content.customFields).map(([label, value]) => h`<dt>${label}</dt><dd>${String(value)}</dd>`)}
-      <dt>${L.t('portal.subtotal')}</dt><dd>${L.money(row.subtotal_cents)}</dd><dt>${L.t('portal.tax')}</dt><dd>${L.money(row.tax_cents)}</dd>
+      <dt>${L.t('portal.subtotal')}</dt><dd>${L.money(row.subtotal_cents)}</dd><dt>${customerTaxHeading(data.tax, L.t)}</dt><dd>${L.money(row.tax_cents)}</dd>
       <dt>${L.t('portal.total')}</dt><dd>${L.money(row.total_cents)}</dd>
       <dt>${L.t('portal.credited')}</dt><dd>${L.money(row.credited_cents)}</dd>
       <dt>${L.t('portal.paid')}</dt><dd>${L.money(row.paid_cents)}</dd>

@@ -307,6 +307,7 @@
   "invoice.fee": "Fixed fee",
   "invoice.exact": "Amount before rounding",
   "invoice.tier": "Tier",
+  "invoice.period": "For {from} to {to}",
   "invoice.days": "Proration: {days} of {total} days",
   "refund.notice.refunded.subject": "Refund for purchase {purchase}",
   "refund.notice.refunded.body": "Your unused paid credit refund is confirmed. Refunded amount: {amount}. Unused credit: {units}. Original purchase: {purchase}. Numbered credit: {credit}.",

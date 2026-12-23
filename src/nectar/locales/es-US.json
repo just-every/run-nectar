@@ -307,6 +307,7 @@
   "invoice.fee": "Cargo fijo",
   "invoice.exact": "Importe antes del redondeo",
   "invoice.tier": "Tramo",
+  "invoice.period": "Del {from} al {to}",
   "invoice.days": "Prorrateo: {days} de {total} días",
   "refund.notice.refunded.subject": "Reembolso de la compra {purchase}",
   "refund.notice.refunded.body": "Se confirmó el reembolso de su crédito pagado sin usar. Importe reembolsado: {amount}. Crédito sin usar: {units}. Compra original: {purchase}. Nota de crédito numerada: {credit}.",

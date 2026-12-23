@@ -307,6 +307,7 @@
   "invoice.fee": "Frais fixes",
   "invoice.exact": "Montant avant arrondi",
   "invoice.tier": "Tranche",
+  "invoice.period": "Du {from} au {to}",
   "invoice.days": "Prorata : {days} sur {total} jours",
   "refund.notice.refunded.subject": "Remboursement de l’achat {purchase}",
   "refund.notice.refunded.body": "Le remboursement de votre crédit payé inutilisé est confirmé. Montant remboursé : {amount}. Crédit inutilisé : {units}. Achat initial : {purchase}. Avoir numéroté : {credit}.",
