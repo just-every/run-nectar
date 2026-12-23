@@ -386,13 +386,13 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
   const preview: Preview = {
     source: namespace, fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, rejected, attention, coverage,
     gaps: [
-      'Stripe keeps card details; they are not part of this move. Payment collection stays with Stripe until a payment adapter exists.',
+      'Stripe keeps card details; they are not part of this move. Check what can start here also names how each customer can pay a bill from here.',
       'Moved-in subscriptions are in shadow: Nectar rates them and compares with Stripe, but issues nothing until the owner starts it here at a cutover date. Check what is ready after applying.',
       ...(open && create.invoice ? [`Months before ${open} are closed and stay as they are. Whatever the new invoices bill or earn before ${open} is reported in ${open}.`] : []),
       ...(lists.invoices ? [] : ['No invoices.json: without Stripe invoices there is nothing to compare shadow drafts against.']),
       ...(lists.credit_notes ? [] : ['No credit_notes.json: imported credit-note numbering is not captured.']),
       ...HISTORY_FILES.filter(name => !lists[name]).map(name => `No ${name}.json: that historical record kind is not captured.`),
-      'Keep billing in Stripe until a shadow bill run agrees with Stripe for a full period.',
+      'Keep billing in Stripe until you start a subscription here. Check what can start here compares its last Stripe bill first; no bill run is needed for that.',
     ],
     carry,
   }

@@ -112,7 +112,7 @@ function collectionCause(diagnosis: Row) {
     <ul>${diagnosis.citations.map((citation: Row) => h`<li><a href="${citation.source}">${citation.kind === 'ap_rejection' ? `AP rejection ${citation.reference}` : labels[citation.kind]}</a></li>`)}</ul></article>`
 }
 
-const untaxedField = () => field('Why customers Stripe does not tax are not taxed (optional)', 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, for example: no duty to collect tax where this customer is.' })
+const untaxedField = () => field('Why customers Stripe does not tax are not taxed (optional)', 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, up to 120 characters, for example: no duty to collect tax where this customer is.' })
 const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Lists each captured file with its object count and has_more: false.' })}
   ${fileField('Customers (GET /v1/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Products (GET /v1/products)', 'products', { required: true, accept: '.json' })}
   ${fileField('Prices (GET /v1/prices)', 'prices', { required: true, accept: '.json' })}${fileField('Coupons (GET /v1/coupons?expand[]=data.applies_to), when any subscription has a discount', 'coupons', { accept: '.json' })}${fileField('Subscriptions (GET /v1/subscriptions?status=all&expand[]=data.discounts)', 'subscriptions', { required: true, accept: '.json' })}
