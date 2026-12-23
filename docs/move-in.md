@@ -503,7 +503,10 @@ with the same entries.
    too which days the last bill was for, and whether today's bill has already been made.
    Leave out the ended ones, and ask about a customer whose last bill was voided. Ask the
    owner what no list says: who must get no reminder, and which bills somebody checks
-   before they go. In Xero those are often saved as a draft.
+   before they go. In Xero those are often saved as a draft. Nectar reminds nobody by
+   itself: a reminder goes out only for a bill that somebody puts on a schedule in
+   **Collections cadences**, or that a person or an agent sends. It has no setting for one
+   customer, so write a note on the customer and leave those bills out.
 2. **Enter each customer** with the ID you use for them. Nectar needs one billing
    email per customer. Name a second reader as a contact. Everyone has the company's
    days to pay; a customer's own can be 15, 30, 45 or 60. Two kinds of bill are no plan:
@@ -533,7 +536,8 @@ with the same entries.
    their last.
    - **Billed in advance:** that is most often the next date of the repeating invoice. A
      bill that is made earlier, such as on 25 February for March, starts on 1 March and is
-     then dated 1 March.
+     then dated 1 March. If the customer wants it on the earlier day, prepare the coming
+     bills as [bills with a later day](/docs/bill-runs#bills-with-a-later-day) instead.
    - **Billed after the period:** that is the day after the last billed day. If the bill of
      31 December was for December, start on 1 January; the next bill is for January and
      is dated 1 February. If it was for the month up to 30 December, start on
@@ -562,7 +566,9 @@ with the same entries.
    lower, tax included, propose a **Contract exception** on the plan instead (kind
    `fixed_credit`, the amount without tax). The bill prints its note, so write there only
    what the customer may read. A person approves it before the day of the bill: the bill
-   does not wait for it and goes out without the credit.
+   does not wait for it and goes out without the credit. When the bill after it is more
+   than a quarter higher, automatic issue leaves that one for a person: open the month's
+   bill run under **Billing** that morning, read it and approve it.
 6. **Compare before the first day.** Each subscription shows its **Upcoming invoice**
    for the month you choose (`nectar.invoice.preview`). A plain monthly plan billed after
    the month shows under the month its period begins, every other plan under the month of
@@ -588,6 +594,10 @@ with the same entries.
    `nectar.statement.match` before you record it, and answer that customer's line with
    `notCustomerMoney` if it pays the old one. Record that payment in the old service. If
    it is already on the new bill, `nectar.payment.move` takes it off.
+10. **If the old service stays your ledger,** enter each bill, credit and payment there too,
+    under Nectar's bill number, and do not mail it from there. An agent lists them with
+    `nectar.books.entries`. Turn off that service's own invoice reminders, or its customers
+    can be reminded from there.
 
 To go back, follow [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
 before restarting any repeating invoice. Use the first verified day Nectar
