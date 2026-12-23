@@ -10,8 +10,7 @@ import { customerText } from './locale'
 import { portalChangePolicy } from './portal-change-policy'
 import { customerSessionGuard, type CustomerSession } from './portal-session'
 import { retentionPolicy } from './retention-policy'
-import { retentionTerms } from './retention-terms'
-import { acceptSave, savedOffer } from './retention-offers'
+import { acceptSave, savedOffer, saveTerms, unsavedOffer } from './retention-offers'
 import { cancelledText, cancelRenewal, renewalManagement, trialExit } from './renewal-management'
 import { h } from './ui/html'
 
@@ -32,9 +31,7 @@ async function optionalSave(env: Bindings, data: Awaited<ReturnType<typeof renew
   const policy=await retentionPolicy(env)
   if(!policy.enabled||!policy.id||!await portalRetentionActive(env,policy.id))return null
   if(policy.save_kind==='pause'&&!data.policy.pauseAllowed)return null
-  let terms:Row
-  try { terms=await retentionTerms(env,data.sub.id,'save') }
-  catch(error) { if(error instanceof Error&&['discount_already_applies','downgrade_price_unavailable','downgrade_not_compatible','downgrade_must_not_increase_charges','retention_price_required_for_mixed_intervals','retention_price_not_on_subscription','retention_duration_exceeds_service','retention_periods_must_be_contiguous'].includes(error.message))return null;throw error }
+  const terms=await saveTerms(env,data.sub.id);if(!terms)return null
   if(terms.kind==='downgrade') {
     if(!data.policy.prices.includes(terms.target))return null
     const target=await one(env,"SELECT kind,unit_amount FROM nc_prices WHERE id=? AND status='active'",terms.target)
@@ -55,7 +52,7 @@ async function optionalSave(env: Bindings, data: Awaited<ReturnType<typeof renew
   }
   const prior=await savedOffer(env,data.term)
   if(prior&&prior.source_revision===terms.basis&&prior.to_date>=data.day)return {offer:prior,prepared:false}
-  return {offer:{id:terms.basis,policy_id:policy.id,source_revision:terms.basis,terms_json:JSON.stringify(terms),from_date:terms.from,to_date:addDays(data.day,30)},prepared:true}
+  return {offer:unsavedOffer(terms,addDays(data.day,30)),prepared:true}
 }
 
 export async function portalRenewalData(env: Bindings, session: CustomerSession, subscription: string) {
