@@ -8,6 +8,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { businessRelay } from './business-relay.mjs'
 import { httpListener } from './http-listener.mjs'
+import { METER, queryLimitEntry } from './query-limit.mjs'
 import { createD1DevelopmentOutbox } from '../../src/modules/mail/src/development/index.mjs'
 
 // Wrangler's own Miniflare and SQL splitter, so the runtime matches `rer build`.
@@ -21,7 +22,7 @@ export async function coreMigrations() {
   })))
 }
 
-export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, relayFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, serverDirectory='dist/server', movableClock=false, settings={} } = {}) {
+export async function harness({ assets = false, localTime, wallTime = false, hostname = '127.0.0.1', stripeFetch, stripeSecret, stripeSecondarySecret, stripeWebhookSecret, quickbooksFetch, pantryFetch, webhookFetch, relayFetch, bucketOrigin, persistence, databaseId='nectar', applyMigrations=true, serverDirectory='dist/server', movableClock=false, queryLimit, resultSizes=false, inspectorPort, settings={} } = {}) {
   assert.ok(!wallTime || localTime===undefined&&!('NECTAR_LOCAL_TIME' in settings),'Wall-time journeys refuse a simulated clock')
   const secret = () => randomBytes(32).toString('base64url')
   const vars = { AUTH_LOCAL: 'true', OWNER_EMAIL: 'owner@example.test', SESSION_SECRET: secret(), SETUP_TOKEN: secret(), MFA_KEY: secret(), PORTAL_KEY: secret(), MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-resend-key', MAIL_FROM: 'auth@example.test' }
@@ -40,12 +41,14 @@ export async function harness({ assets = false, localTime, wallTime = false, hos
   async function workerModules(modulesRoot) {
     const chunks = (await readdir(modulesRoot, { recursive: true })).filter(path => path.endsWith('.js') && path !== 'index.js')
     const modules = ['index.js', ...chunks].map(path => ({ type: 'ESModule', path: `${modulesRoot}/${path}` }))
+    const module = (name, contents) => ({ type: 'ESModule', path: `${modulesRoot}/${name}`, contents })
+    if (queryLimit) modules.unshift(module('limit-entry.js', queryLimitEntry('index.js', queryLimit, resultSizes)))
     // A journey that asks for it can move the built Worker's clock forward by
     // setting CLOCK_OFFSET_MS. The entry below runs before the built modules.
     if (movableClock) {
-      const module = (name, contents) => ({ type: 'ESModule', path: `${modulesRoot}/${name}`, contents })
+      const entry = modules[0].path.slice(modulesRoot.length + 1)
       modules.unshift(module('clock-entry.js', `import './clock.js'
-import app from './index.js'
+import app from './${entry}'
 const move = env => { globalThis.clockOffset = Number(env.CLOCK_OFFSET_MS || 0) }
 export default { ...app,
   fetch(request, env, ctx) { move(env); return app.fetch(request, env, ctx) },
@@ -60,9 +63,10 @@ globalThis.Date = new Proxy(Real, {
     }
     return { modulesRoot, modules }
   }
-  const mails = [], mailResponses = [], relay = businessRelay(mails)
+  const mails = [], mailResponses = [], invocations = [], relay = businessRelay(mails)
   let nativeMailFetch=null
   const outboundService = async request => {
+    if (queryLimit && request.url === METER) { invocations.push(await request.json()); return new Response(null, { status: 204 }) }
     if (bucketOrigin && new URL(request.url).origin === bucketOrigin) {
       const headers = Object.fromEntries([...request.headers].filter(([name]) =>
         name.startsWith('x-amz-') || ['authorization', 'content-type', 'if-none-match'].includes(name)))
@@ -103,7 +107,7 @@ globalThis.Date = new Proxy(Real, {
   const options = {
     // Omitting port lets workerd bind a fresh port 0 on every runtime start.
     cf: false, unsafeTriggerHandlers: true, host: '127.0.0.1', ...await workerModules(serverDirectory), compatibilityDate: '2026-09-08', compatibilityFlags: ['nodejs_compat'],
-    d1Databases: { DB: databaseId }, ...(persistence?{resourcePersistencePath:persistence}:{}), bindings: vars, outboundService,
+    d1Databases: { DB: databaseId }, ...(persistence?{resourcePersistencePath:persistence}:{}), bindings: vars, outboundService, ...(inspectorPort === undefined ? {} : { inspectorPort }),
     ...(assets ? { assets: { directory: 'dist/client', binding: 'ASSETS', run_worker_first: true, routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } } } : {}),
   }
   const close = () => Promise.all([listener.close(), mf?.dispose()])
@@ -223,7 +227,7 @@ globalThis.Date = new Proxy(Real, {
     db = await mf.getD1Database('DB')
   }
   const developmentOutbox = () => createD1DevelopmentOutbox({ db }).list()
-  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses, relay,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, get database() { return db }, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses, invocations, relay,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, get database() { return db }, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

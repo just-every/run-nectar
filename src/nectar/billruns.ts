@@ -43,6 +43,7 @@ import { creditPolicy, creditRequests } from './credit-policy'
 import { reconciliationFor } from './reconciliation'
 import { RATING_VERSION, type Exception, type Rating, type RatingInput } from './rating'
 import { Input } from './input'
+import { queryBudget } from './query-budget'
 import { compareChargebeeInvoice } from './movein/chargebee-comparison'
 
 /** Exceptions that hold an invoice until a person has resolved them. */
@@ -282,15 +283,15 @@ export async function currentFingerprint(env: Bindings, business: Business, invo
   return (await reconciledRating(env, business, invoice.subscription_id, { start: invoice.period_start, end: invoice.period_end },await currentBillingWindow(env,invoice))).fingerprint
 }
 
-async function approveOne(env: Bindings, actor: Actor, business: Business, invoice: Row, acknowledged: boolean, authority?: () => D1PreparedStatement) {
-  const customer = await one(env, 'SELECT revision FROM nc_customers WHERE id=?', invoice.customer_id)
-  await cancellationApproval(env,actor,invoice)
-  insist(!await one(env,"SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=? AND billing_mode='consolidated'",invoice.customer_id),'consolidation_required',409)
+async function approveOne(env: Bindings, actor: Actor, business: Business, invoice: Row, acknowledged: boolean, authority?: () => D1PreparedStatement, reads = env) {
+  const customer = await one(reads, 'SELECT revision FROM nc_customers WHERE id=?', invoice.customer_id)
+  await cancellationApproval(reads,actor,invoice)
+  insist(!await one(reads,"SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=? AND billing_mode='consolidated'",invoice.customer_id),'consolidation_required',409)
   insist(invoice.status === 'draft', invoice.status === 'shadow' ? 'shadow_invoice' : 'not_a_draft', 409)
   const exceptions = parseJson<Exception[]>(invoice.exceptions_json, [])
   insist(!exceptions.some(e => BLOCKING.has(e.code)), 'blocking_exception', 409, exceptions.filter(e => BLOCKING.has(e.code)))
   insist(!exceptions.length || acknowledged, 'exceptions_not_acknowledged', 409, exceptions)
-  insist(await currentFingerprint(env, business, invoice) === invoice.source_fingerprint, 'source_changed', 409)
+  insist(await currentFingerprint(reads, business, invoice) === invoice.source_fingerprint, 'source_changed', 409)
   return [
     ...(authority?[authority()]:[]),
     guard(env, 'source_changed', 'EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND revision=?) AND EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=?)', business.revision, invoice.customer_id, customer?.revision ?? ''),
@@ -316,7 +317,10 @@ export async function approveWithAuthority(env: Bindings, actor: Actor, input: I
   const clean = drafts.filter(invoice => !parseJson<Exception[]>(invoice.exceptions_json, []).length || acknowledged)
     .filter(invoice => !parseJson<Exception[]>(invoice.exceptions_json, []).some(e => BLOCKING.has(e.code)))
   insist(clean.length, 'nothing_to_approve', 409)
-  const statements = (await Promise.all(clean.map(invoice => approveOne(env, actor, business, invoice, acknowledged, authority)))).flat()
+  // Checked side by side, a hundred at a time, so a whole run is approved in one step within one request's queries.
+  const reads = readsTogether(env), statements: D1PreparedStatement[] = []
+  for (let at = 0; at < clean.length; at += 100)
+    statements.push(...(await Promise.all(clean.slice(at, at + 100).map(invoice => approveOne(env, actor, business, invoice, acknowledged, authority, reads)))).flat())
   await commit(env, statements, clean.map(invoice => ({ actor: actorLabel(actor), action: 'invoice.approve', subject: invoice.id, detail: { run: run.id, fingerprint: invoice.source_fingerprint, acknowledged: parseJson<Exception[]>(invoice.exceptions_json, []).map(e => e.code) } })))
   return { id: run.id, approved: clean.length, remaining: drafts.length - clean.length }
 }
@@ -327,12 +331,15 @@ export async function finaliseWithAuthority(env: Bindings, actor: Actor, input: 
   return finaliseCore(env, actor, input, undefined, authority)
 }
 
-async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuthorization?: Row, authority?: () => D1PreparedStatement, accepted: (business: Business) => Business = business => business) {
+async function finaliseCore(source: Bindings, actor: Actor, input: Input, trialAuthorization?: Row, authority?: () => D1PreparedStatement, accepted: (business: Business) => Business = business => business) {
+  // A large run is issued over several requests: each issues what its queries allow, and says how to go on.
+  const budget = queryBudget(source), env = budget.env
   let business = accepted(await requireBusiness(env))
   insist(taxReady(business), 'tax_not_reviewed', 409)
-  const runId = input.has('run') ? input.text('run', { max: 100 }) : null
+  const runId = input.has('run') ? input.text('run', { max: 100 }) : null, after = input.text('after', { max: 100, optional: true }) || null
   const targets = runId
-    ? await all(env, "SELECT * FROM nc_invoices WHERE bill_run_id = ? AND status = 'approved' ORDER BY customer_id, period_start", runId)
+    ? await all(env, `SELECT * FROM nc_invoices WHERE bill_run_id = ?1 AND status = 'approved'
+        AND (?2 IS NULL OR (customer_id, period_start, id) > (SELECT customer_id, period_start, id FROM nc_invoices WHERE id = ?2)) ORDER BY customer_id, period_start, id`, runId, after)
     : await all(env, "SELECT * FROM nc_invoices WHERE id = ? AND status = 'approved'", input.text('invoice', { max: 100 }))
   insist(targets.length, 'nothing_approved', 409)
   // The invoice date defaults to today; it may be any day from the end of the billed period up to today.
@@ -340,7 +347,10 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
   const issueDate = input.has('issue_date') ? requireDate(input.text('issue_date', { max: 10 }), 'issue_date') : day
   insist(issueDate <= day && targets.every(invoice => issueDate >= (invoice.invoice_kind === 'manual' ? invoice.period_start : parseJson<Row>(invoice.calculation_json,{}).inputs?.billing?.dueDate??invoice.period_end)), 'invalid_issue_date')
   const issued: string[] = [], refused: Row[] = []
+  let done = 0
   for (const invoice of targets) {
+    if (!budget.next()) break
+    done++
     const trial = trialAuthorization ? await import('./trial-collection-records') : null
     if (trial && trialAuthorization) {
       insist(trialAuthorization.status === 'active' && trialAuthorization.invoice_id === invoice.id, 'trial_collection_authority_changed', 409)
@@ -410,8 +420,9 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
   for (const run of new Set(targets.map(invoice => invoice.bill_run_id as string)))
     if (issued.length && !await one(env, "SELECT 1 FROM nc_invoices WHERE bill_run_id = ? AND status IN ('draft', 'approved')", run))
       await commit(env, [stmt(env, "UPDATE nc_bill_runs SET status = 'finalised', finalised_by = ?, finalised_at = ? WHERE id = ? AND status = 'draft'", actorLabel(actor), now(), run)], { actor: actorLabel(actor), action: 'billrun.finalise', subject: run, detail: { issued } })
-  insist(issued.length, 'source_changed', 409, refused)
-  return { issued, refused }
+  const remaining = targets.length - done
+  insist(issued.length || remaining, 'source_changed', 409, refused)
+  return { issued, refused, ...(remaining ? { remaining, next: { action: 'invoice.finalise', body: { run: runId, issue_date: issueDate, after: targets[done - 1].id }, until: 'no next' } } : {}) }
 }
 
 const chunk = <T>(list: T[], size: number) => Array.from({ length: Math.ceil(list.length / size) }, (_, index) => list.slice(index * size, index * size + size))

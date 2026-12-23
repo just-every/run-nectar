@@ -22,8 +22,9 @@ const elsewhere = (content: Partial<InvoiceContent> | undefined) =>
     ? ' Check whether its memo, footer or invoice fields say it instead.' : ''
 
 /** A pay page takes real money only on live links, and only for a plain US dollar bill of a US dollar company. */
+export const payPageBill = (currency: string, own: string, billingEntity: unknown) => currency === 'USD' && own === 'USD' && !billingEntity
 const payPage = async (env: Bindings, currency: string, own: string, content: Partial<InvoiceContent> | undefined) =>
-  currency === 'USD' && own === 'USD' && !content?.billingEntity && !!await liveLinks(env)
+  payPageBill(currency, own, content?.billingEntity) && !!await liveLinks(env)
 
 /** For a bill not issued yet: the exact details it would carry today, or what is missing and who can add it.
  * `later` marks a bill of a plan, which prints what is saved on the day it goes out; `approved`, one no longer waiting for a person. */

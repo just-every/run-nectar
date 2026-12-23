@@ -23,7 +23,6 @@ import { pathToFileURL } from 'node:url'
 export const MOVE_DAY = '2026-11-03'
 export const ZONE = 'America/New_York'
 const CAPTURED = Date.parse('2026-11-03T14:00:00Z') / 1000
-const HISTORY_FROM = Date.parse('2025-11-01T00:00:00Z') / 1000
 const DAY = 86_400
 
 const unix = text => Date.parse(text) / 1000
@@ -59,7 +58,8 @@ const FIRST = ['Amber', 'Birch', 'Cobalt', 'Dune', 'Elm', 'Fern', 'Granite', 'Ha
 const SECOND = ['Bakery', 'Clinic', 'Dance School', 'Garage', 'Kitchens', 'Leisure', 'Nursery', 'Pharmacy', 'Security', 'Theatre']
 const ACCENTED = ['Zoë Łukasiewicz Café', 'Peluquería Ñandú', 'Crèche Les Étoiles', 'Bäckerei Größer', 'Çağlar & Søn', '東京ベーカリー']
 
-export function stripeCompany() {
+/** `customers` counts the billed ones before five trials; `from` starts the invoice history, and `settled` makes every customer older than it. */
+export function stripeCompany({ customers: count = 215, from: HISTORY_FROM = unix('2025-11-01T00:00:00Z'), settled = false } = {}) {
   let seed = 20261103
   const random = () => { seed = seed * 1103515245 + 12345 & 0x7fffffff; return seed / 0x7fffffff }
   const below = n => Math.floor(random() * n)
@@ -150,11 +150,11 @@ export function stripeCompany() {
 
   // --- 220 billed customers ---------------------------------------------------
   const places = n => n % 9 === 0 ? 'gb' : n % 5 < 2 ? 'ny' : n % 5 === 4 ? 'de' : 'tx'
-  for (let n = 0; n < 215; n++) {
-    const place = places(n), name = n < ACCENTED.length ? ACCENTED[n] : `${FIRST[n % 24]} ${SECOND[Math.floor(n / 24)]}`
+  for (let n = 0; n < count; n++) {
+    const place = places(n), name = n < ACCENTED.length ? ACCENTED[n] : `${FIRST[n % 24]} ${SECOND[Math.floor(n / 24) % 10]}${n < 240 ? '' : ` ${Math.floor(n / 240) + 1}`}`
     const yearly = n % 5 === 3, old = n % 4 === 1, plan = ['solo', 'team', 'studio', 'team', 'solo', 'studio', 'solo', 'network'][n % 8]
     const priceId = PRICES.find(row => row[1] === plan && (row[3] === 12) === yearly && (yearly || !old || !row[5] || plan === 'network') && (yearly || old || row[5]))[0]
-    const since = old ? 2022 + n % 3 : 2025, day = 1 + below(28), hour = 5 + below(18)
+    const since = old ? 2022 + n % 3 : settled ? 2023 : 2025, day = 1 + below(28), hour = 5 + below(18)
     // Yearly customers sit midway through a year; monthly ones renew on every day of the month.
     const start = yearly ? unix(`${n % 2 ? 2025 : 2024}-${String(1 + (n * 5 + 11) % 12).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:2${n % 10}:00Z`)
       : unix(`${since}-${String(1 + n % 10).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:1${n % 10}:00Z`)
@@ -182,7 +182,7 @@ export function stripeCompany() {
     if ([20, 60, 100].includes(n)) Object.assign(sub, { unpaid: 1 })
     if (n === 7 || n === 47) Object.assign(sub, { unpaid: 1, start: unix(n === 7 ? '2025-09-22T15:00:00Z' : '2026-01-24T15:00:00Z') })
     if ([18, 36, 72, 96, 126, 154].includes(n)) sub.more = { cancel_at_period_end: true }
-    if (n === 80 || n === 140) sub.more = { pause_collection: { behavior: 'void', resumes_at: n === 80 ? unix('2026-12-01T15:00:00Z') : null } }
+    if (n === 80 || n === 140 || count <= 80 && n === 22 % count) sub.more = { pause_collection: { behavior: 'void', resumes_at: n === 80 ? unix('2026-12-01T15:00:00Z') : null } }
     if (n === 82) sub.more = { schedule: 'sub_sched_Tr00001' }
     subscribe(who, sub)
   }
@@ -190,6 +190,14 @@ export function stripeCompany() {
   for (let n = 0; n < 5; n++) {
     const start = unix(`2026-10-${21 + n}T18:40:00Z`), who = customer(`Trial ${FIRST[n]} Studio`, start - 60, { place: n % 2 ? 'tx' : 'ny', ...(n > 2 ? { invoice_settings: { custom_fields: null, default_payment_method: null, footer: null, rendering_options: null } } : {}) })
     subscribe(who, { price: n % 2 ? 'price_TrTeam9' : 'price_TrStudio149', quantity: n % 2 ? 6 : 1, start, trialEnd: start + 14 * DAY, anchor: start + 14 * DAY, tax: n % 2 ? null : 'ny' })
+  }
+  // A small book has one bill with more lines than Stripe puts inside an invoice.
+  if (count <= 80) {
+    const busy = invoices.find(row => row.customer === id('cus', 3)), charge = charges.find(row => row.payment_intent === busy.payments.data[0].payment.payment_intent), [plan] = busy.lines.data
+    for (let n = 1; n <= 12; n++) busy.lines.data.unshift({ ...plan, id: `${plan.id}x${n}`, amount: 100 * n, subtotal: 100 * n, description: `Text message pack ${n}`, discount_amounts: [], taxes: [], parent: { invoice_item_details: { invoice_item: `ii_Tr${n}`, proration: false, proration_details: null, subscription: plan.subscription }, subscription_item_details: null, type: 'invoice_item_details' }, pricing: { price_details: null, type: 'price_details', unit_amount_decimal: String(100 * n) }, period: { start: busy.created, end: busy.created }, quantity: 1, quantity_decimal: '1' })
+    for (const field of ['subtotal', 'subtotal_excluding_tax', 'total', 'total_excluding_tax', 'amount_due', 'amount_paid']) busy[field] += 7800
+    for (const paid of busy.payments.data) { paid.amount_paid += 7800; paid.amount_requested += 7800 }
+    charge.amount += 7800; charge.amount_captured += 7800
   }
   // Old rows: stopped long ago, a lead who never bought, and the same café twice under one address.
   for (let n = 0; n < 6; n++) { const start = unix(`2023-0${n + 1}-09T15:00:00Z`); subscribe(customer(`Closed ${SECOND[n]}`, start, { place: 'tx' }), { price: 'price_TrSolo12', start, stopped: unix(`2024-0${n + 2}-09T15:00:00Z`) }) }
@@ -211,7 +219,8 @@ export function stripeCompany() {
   // Stripe lists newest first; a customer saved between two pages appears on both.
   const newest = rows => [...rows].sort((a, b) => b.created - a.created || a.id.localeCompare(b.id))
   const people = newest(customers)
-  people.splice(100, 0, structuredClone(people[99]))
+  const turn = Math.min(100, people.length)
+  people.splice(turn, 0, structuredClone(people[turn - 1]))
   const files = { customers: list('/v1/customers', people), products: list('/v1/products', newest(products)), prices: list('/v1/prices', newest(prices)), coupons: list('/v1/coupons', coupons), subscriptions: list('/v1/subscriptions', newest(subscriptions)),
     invoices: list('/v1/invoices', newest(invoices)), credit_notes: list('/v1/credit_notes', creditNotes), payments: list('/v1/charges', newest(charges)), refunds: list('/v1/refunds', refunds), disputes: list('/v1/disputes', disputes) }
   return { files, next }

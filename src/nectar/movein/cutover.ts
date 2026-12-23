@@ -15,6 +15,7 @@ import { addDays, isDate, localDate, periodContaining, today } from '../dates'
 import { money as moneyText } from '../decimal'
 import type { Input } from '../input'
 import { requireFreshFactor } from '../mfa'
+import { howCustomersPay } from './first-payment'
 
 const BLOCKS_ISSUE = new Set(['tax_undeclared', 'exemption_certificate', 'negative_total', 'po_required'])
 
@@ -30,9 +31,13 @@ function firstStart(sub: Row, day: string) {
   return period.start === floor ? floor : period.end
 }
 
+const IN_SHADOW = "s.billing_mode = 'shadow'"
+/** Started here from Stripe, with no bill issued here yet. */
+const FIRST_BILL_AHEAD = `s.billing_mode = 'live' AND s.created_by = 'import:stripe' AND s.cutover_start IS NOT NULL AND (s.end_date IS NULL OR s.end_date > s.cutover_start)
+  AND NOT EXISTS(SELECT 1 FROM nc_invoices i WHERE i.subscription_id = s.id AND i.issued_at IS NOT NULL)`
+
 /** The last period billed is read from the prices a subscription still has; an old add-on's longer term does not move its renewal. */
-async function shadowRows(env: Bindings, actor: Actor) {
-  requireMember(actor, 'read')
+async function movedRows(env: Bindings, which: typeof IN_SHADOW | typeof FIRST_BILL_AHEAD) {
   const day = today((await requireBusiness(env)).timezone, clockInstant(env))
   const subs = await all(env, `SELECT s.*, c.name AS customer_name, c.billing_email, c.currency,
       billed.last_start, billed.last_end, b.interval_unit, b.interval_count, b.billing_timing,
@@ -44,8 +49,9 @@ async function shadowRows(env: Bindings, actor: Actor) {
         FROM nc_incumbent_invoices i, json_each(i.lines_json) l WHERE i.document_kind = 'invoice' AND i.subscription_id IS NOT NULL)
       GROUP BY subscription_id) billed ON billed.subscription_id = s.id
     LEFT JOIN nc_price_intervals b ON b.price_id = (SELECT i.price_id FROM nc_items i LEFT JOIN nc_price_intervals p ON p.price_id = i.price_id WHERE i.subscription_id = s.id ORDER BY p.price_id IS NULL, i.id LIMIT 1)
-    WHERE s.billing_mode = 'shadow' ORDER BY c.name, s.id`)
+    WHERE ${which} ORDER BY c.name, s.id`)
   return subs.map((sub): Row => {
+    if (which === FIRST_BILL_AHEAD) return { ...sub, day, earliest: sub.cutover_start }
     // Without a captured invoice, whatever period Stripe is in today is Stripe's.
     const earliest = firstStart(sub, sub.last_end ?? addDays(day, 2))
     return { ...sub, day, source: sub.created_by === 'import:chargebee' ? 'chargebee' : 'stripe', reconciled: !!sub.agreed, earliest: sub.end_date && sub.end_date <= addDays(earliest, 1) ? null : earliest }
@@ -54,17 +60,18 @@ async function shadowRows(env: Bindings, actor: Actor) {
 
 /** Moved-in subscriptions still in shadow, with the last billed period and first available cutover. */
 export async function shadowSubscriptions(env: Bindings, actor: Actor) {
-  return (await shadowRows(env, actor)).map((sub): Row => ({
+  requireMember(actor, 'read')
+  return (await movedRows(env, IN_SHADOW)).map((sub): Row => ({
     id: sub.id, anchor_day: sub.anchor_day, start_date: sub.start_date, provider_ref: sub.provider_ref, customer_name: sub.customer_name, source: sub.source,
     lastBilledPeriodStart: sub.last_start, earliestCutover: sub.earliest, endDate: sub.end_date, reconciled: sub.reconciled,
   }))
 }
 
-/** What Nectar would have billed for the period Stripe billed last, beside Stripe's own invoice, and what Nectar bills first. */
-async function evidenceFor(env: Bindings, business: Business, sub: Row) {
+/** What Nectar would have billed for the period Stripe billed last, beside Stripe's own invoice (while `compare`), and what Nectar bills first. */
+async function evidenceFor(env: Bindings, business: Business, sub: Row, compare = true) {
   const calendar = await subscriptionCalendar(env, sub)
   const due = (from: string, to: string) => composeBillingWindows(dueBillingWindows(calendar.basis, from, to))
-  const last = !sub.last_start ? null : calendar.enabled ? due(addDays(sub.last_start, -1), addDays(sub.last_start, 2))[0] : { period: periodContaining(sub.anchor_day, sub.last_start) }
+  const last = !compare || !sub.last_start ? null : calendar.enabled ? due(addDays(sub.last_start, -1), addDays(sub.last_start, 2))[0] : { period: periodContaining(sub.anchor_day, sub.last_start) }
   const first = calendar.enabled ? due(sub.earliest, addDays(sub.earliest, 1))[0] : { period: periodContaining(sub.anchor_day, sub.earliest) }
   const window = (value: any) => calendar.enabled ? value : undefined
   const [compared, next] = await Promise.all([
@@ -90,17 +97,23 @@ function verdict(business: Business, sub: Row, evidence: Awaited<ReturnType<type
   return held
 }
 
+const about = (sub: Row): Row => ({ subscription: sub.id, revision: sub.revision, stripe: sub.provider_ref, customer: sub.customer_name, customerId: sub.customer_id, lastBilledTo: sub.last_end })
+/** A trial that ends without a card is never billed, so it has no first invoice. */
+const endsUnpaid = (sub: Row) => sub.trial_payment === 'none' && !sub.trial_outcome
+function firstInvoice(sub: Row, { next, due }: Awaited<ReturnType<typeof evidenceFor>>) {
+  const rating = endsUnpaid(sub) ? undefined : next?.rating
+  return rating ? { due, subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents } : null
+}
+
 /** Reads everything that arrived and decides, subscription by subscription, whether it can start here. Writes nothing. */
-export async function cutoverCheck(env: Bindings, actor: Actor) {
-  requireMember(actor, 'read')
-  const business = await requireBusiness(env), subs = (await shadowRows(env, actor)).filter(sub => sub.source === 'stripe'), together = readsTogether(env)
+async function cutoverCheck(env: Bindings) {
+  const business = await requireBusiness(env), subs = (await movedRows(env, IN_SHADOW)).filter(sub => sub.source === 'stripe'), together = readsTogether(env)
   const ready: Row[] = [], held: Row[] = [], ending: Row[] = []
-  const about = (sub: Row): Row => ({ subscription: sub.id, revision: sub.revision, stripe: sub.provider_ref, customer: sub.customer_name, lastBilledTo: sub.last_end })
   for (let at = 0; at < subs.length; at += 100) await Promise.all(subs.slice(at, at + 100).map(async sub => {
     if (!sub.earliest) { ending.push({ ...about(sub), ends: sub.end_date }); return }
-    const evidence = await evidenceFor(together, business, sub), reasons = verdict(business, sub, evidence), unpaid = sub.trial_payment === 'none' && !sub.trial_outcome, rating = unpaid ? undefined : evidence.next?.rating
-    const row = { ...about(sub), cutover: sub.earliest, firstInvoice: rating ? { due: evidence.due, subtotalCents: rating.subtotalCents, taxCents: rating.taxCents, totalCents: rating.totalCents } : null,
-      ...(unpaid ? { attention: `Its trial ends on ${sub.trial_end} without a payment method, so it ends unpaid, as in Stripe. If a card is added in Stripe before then, start a new subscription here for that customer.` } : sub.billing_email ? {} : { attention: 'No billing email: the invoice cannot be sent until one is added.' }) }
+    const evidence = await evidenceFor(together, business, sub), reasons = verdict(business, sub, evidence)
+    const row = { ...about(sub), cutover: sub.earliest, firstInvoice: firstInvoice(sub, evidence),
+      ...(endsUnpaid(sub) ? { attention: `Its trial ends on ${sub.trial_end} without a payment method, so it ends unpaid, as in Stripe. If a card is added in Stripe before then, start a new subscription here for that customer.` } : sub.billing_email ? {} : { attention: 'No billing email: the invoice cannot be sent until one is added.' }) }
     if (reasons.length) held.push({ ...row, reasons })
     else ready.push(row)
   }))
@@ -129,8 +142,36 @@ export async function cutoverCheck(env: Bindings, actor: Actor) {
     arrived: { customers: customers[0].n, subscriptions, documents, history },
     staysInStripe: { openInvoices: open, openDisputes: disputes.map(({ due_by: due, ...row }) => ({ ...row, replyBy: due ? localDate(due * 1000, business.timezone) : null })) },
     ready, held, ending,
-    next: ready.length ? 'The owner starts every ready subscription with subscription.adopt and this plan. In Stripe, set each one to cancel at the end of its period before its cutover date. Then send a fresh subscriptions list to shadow.handover.' : 'Resolve what is held, then check again.',
   }
+}
+
+/** Subscriptions that started here and wait for their first bill from here. */
+async function startedRows(env: Bindings, business: Business) {
+  const subs = await movedRows(env, FIRST_BILL_AHEAD), together = readsTogether(env), rows: Row[] = []
+  for (let at = 0; at < subs.length; at += 100) rows.push(...await Promise.all(subs.slice(at, at + 100).map(async (sub): Promise<Row> =>
+    ({ ...about(sub), cutover: sub.earliest, firstInvoice: firstInvoice(sub, await evidenceFor(together, business, sub, false)) }))))
+  return rows.sort((a, b) => a.cutover.localeCompare(b.cutover) || a.subscription.localeCompare(b.subscription))
+}
+
+/** The check, with how each customer pays the first bill from here, before and after the switch. The plan leaves the
+ * ways to pay out: the owner's decision is who bills, and a card or a Stripe answer that changes must not undo it. */
+export async function moveCheck(env: Bindings) {
+  const business = await requireBusiness(env), [check, started] = await Promise.all([cutoverCheck(env), startedRows(env, business)])
+  const { payBy, report } = await howCustomersPay(env, business, [...check.ready, ...started])
+  const paid = (rows: Row[]) => rows.map((row): Row => ({ ...row, payBy: row.firstInvoice?.totalCents > 0 ? payBy(row.customerId) : null }))
+  const waysFirst = report.withoutAWay ? `${report.withoutAWay} customer(s) have no way to pay the first bill yet: see howCustomersPay.noWay. ` : ''
+  return {
+    ...check, ready: paid(check.ready), started: paid(started), howCustomersPay: report,
+    next: check.ready.length ? `${waysFirst}The owner starts every ready subscription with subscription.adopt and this plan. In Stripe, set each one to cancel at the end of its period before its cutover date. Then send a fresh subscriptions list to shadow.handover.`
+      : started.length ? `${waysFirst}Nectar cannot see whether Stripe has stopped. Send a fresh subscriptions list (status=all) to shadow.handover: it names every subscription that both would bill or neither would.${check.held.length ? ' Then resolve what is held.' : ''}`
+      : check.held.length ? 'Resolve what is held, then check again.' : 'Nothing waits to start here.',
+  }
+}
+
+/** The same for a signed-in person. */
+export async function shadowCheck(env: Bindings, actor: Actor) {
+  requireMember(actor, 'read')
+  return moveCheck(env)
 }
 
 const adoption = (env: Bindings, sub: Row, cutover: string) => [
@@ -145,14 +186,14 @@ export async function adopt(env: Bindings, actor: Actor, input: Input) {
   await requireFreshFactor(env, actor)
   const plan = input.text('plan', { max: 64, optional: true })
   if (plan) {
-    const check = await cutoverCheck(env, actor)
+    const check = await cutoverCheck(env)
     insist(check.ready.length, 'nothing_ready_to_adopt', 409)
     insist(check.plan === plan, 'cutover_plan_changed', 409, { plan: check.plan, summary: check.summary })
     await commit(env, check.ready.flatMap(row => adoption(env, { id: row.subscription, revision: row.revision }, row.cutover)),
       check.ready.map(row => ({ actor: actorLabel(actor), action: 'subscription.adopt', subject: row.subscription, detail: { cutover: row.cutover, lastBilledByStripe: row.lastBilledTo, reconciled: true, plan } })))
     return { adopted: check.ready.length, firstInvoices: check.summary.firstInvoices, stopInStripe: check.ready.map(row => ({ stripe: row.stripe, before: row.cutover })) }
   }
-  const sub = (await shadowRows(env, actor)).find(row => row.id === input.text('subscription', { max: 100 }))
+  const sub = (await movedRows(env, IN_SHADOW)).find(row => row.id === input.text('subscription', { max: 100 }))
   insist(sub, 'subscription_not_in_shadow', 404)
   insist(sub.source === 'stripe', 'chargebee_shadow_only', 409)
   insist(sub.earliest, 'subscription_ends_before_cutover', 409, { ends: sub.end_date })
@@ -170,7 +211,7 @@ const billsHere = (sub: Row) => sub.billing_mode === 'live' && !(sub.end_date &&
 /** Reads a fresh Stripe subscription list against what is live here: who both would bill, and who neither would. Writes nothing. */
 export async function handoverCheck(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'records')
-  const { timezone } = await requireBusiness(env), file = (await input.file('subscriptions', { maxBytes: 6_000_000 }))!
+  const business = await requireBusiness(env), { timezone } = business, file = (await input.file('subscriptions', { maxBytes: 6_000_000 }))!
   let list: any
   try { list = JSON.parse(new TextDecoder().decode(file.bytes)) } catch { throw new NectarError('invalid_json_file', 400, { file: 'subscriptions' }) }
   insist(list?.object === 'list' && Array.isArray(list.data), 'not_a_stripe_list', 400, { file: 'subscriptions' })
@@ -192,10 +233,14 @@ export async function handoverCheck(env: Bindings, actor: Actor, input: Input) {
     else if (live) inNectar++
     else if (!stops) inStripe++
   }
-  // A list can leave canceled subscriptions out. A live one here is then Nectar's; one that has not started may be billed by nobody.
+  // A list can leave canceled subscriptions out. One that has started here is then Nectar's; before its cutover, Stripe
+  // should still serve it, so nobody may be billing it, or the list is not whole.
   for (const ours of here.values()) {
-    if (billsHere(ours)) inNectar++
-    else if (!ours.end_date || ours.end_date > day) neither.push({ stripe: ours.provider_ref, subscription: ours.id, customer: ours.customer_name, cutover: null, stripeStops: null, do: 'It is not in this list and does not bill here. Capture every subscription with status=all, then check again.' })
+    const about = { stripe: ours.provider_ref, subscription: ours.id, customer: ours.customer_name, stripeStops: null }
+    if (billsHere(ours) && ours.cutover_start <= addDays(day, 1)) inNectar++
+    else if (billsHere(ours)) neither.push({ ...about, cutover: ours.cutover_start, do: `It is not in this list, but Stripe should bill it until ${ours.cutover_start}. Capture every subscription with status=all, then check again.` })
+    else if (!ours.end_date || ours.end_date > day) neither.push({ ...about, cutover: null, do: 'It is not in this list and does not bill here. Capture every subscription with status=all, then check again.' })
   }
-  return { asOf: day, clear: !both.length && !neither.length, billedByBoth: both, billedByNeither: neither, billedHere: inNectar, stillInStripe: inStripe, notMoved: onlyInStripe }
+  const { report } = await howCustomersPay(env, business, await startedRows(env, business))
+  return { asOf: day, clear: !both.length && !neither.length, billedByBoth: both, billedByNeither: neither, billedHere: inNectar, stillInStripe: inStripe, notMoved: onlyInStripe, howCustomersPay: report }
 }

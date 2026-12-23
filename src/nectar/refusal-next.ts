@@ -10,6 +10,8 @@ import { INVOICE_PAGE_HOW } from './saved-card'
 const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer. For several dates send every bill at once to bills.propose, each with the service_date it goes out on.'
 
 const NEXT: Record<string, string> = {
+  import_unfinished: 'A move-in is still landing or being taken back. Send import.job with detail.job and action resume until its state is completed or undone, then close the month.',
+  history_revenue_native_overlap: 'Stripe and Nectar both billed this customer for the same days of one service; detail.invoice is the Stripe one. If Stripe’s stands, a person voids the bill here, or credits it in full once paid. No revenue is shown until then, so none is counted twice.',
   refund_not_found: 'Send the processor’s refund reference exactly as GET /api/nectar/revenue-journal lists it in refunds, with the invoice it lists. A refund appears once the processor confirms it.',
   refund_credit_month_closed: 'A month closed at the same moment. Send the same request again.',
   refund_required: 'More than one refund of this amount has no credit. Send refund with the reference of the one to credit; detail lists them.',

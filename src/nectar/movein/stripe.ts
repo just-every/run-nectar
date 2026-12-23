@@ -8,6 +8,7 @@ import { decimalText, micros } from '../decimal'
 import { localDate } from '../dates'
 import { intervalBoundary, nonMonthlyArrears, type BillingTerms } from '../billing-calendar'
 import type { Input } from '../input'
+import { nextMonth } from '../period-close-keys'
 import { duplicateCapturedSource, readCapture, type Preview } from './capture'
 import { KINDS } from './target'
 import { HISTORY_FILES, stripeCreditEvidence, stripeHistoryValue, stripeInvoiceEvidence, type HistorySourceKind } from './history'
@@ -130,7 +131,12 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
   const meters = new Map<string, { id: string; code: string; unit: string }>()
   for (const m of lists.meters ?? []) if (typeof m?.event_name === 'string') meters.set(m.id, { id: nativeMeters.get(m.event_name.toLowerCase())?.origin === 'native' ? nativeMeters.get(m.event_name.toLowerCase())!.id : targetIds.meter(m.id), code: m.event_name.toLowerCase(), unit: String(m.display_name ?? m.event_name) })
   const products = new Map(lists.products.map(p => [p.id, p]))
-  const quantityOver1 = new Set<string>()
+  // A book that moves in parts names its seat prices, so that every part reads a price the same way.
+  const seatPrices: unknown = manifest.seat_prices ?? []
+  insist(Array.isArray(seatPrices), 'invalid_manifest', 400, { field: 'seat_prices', reason: 'must be a list of price ids' })
+  const unknownSeats = seatPrices.filter(id => !lists.prices.some(price => price.id === id))
+  insist(!unknownSeats.length, 'invalid_manifest', 400, { field: 'seat_prices', reason: 'not in prices.json', prices: unknownSeats })
+  const quantityOver1 = new Set<string>(seatPrices)
   for (const s of lists.subscriptions) for (const item of s?.items?.data ?? []) if ((item.quantity ?? 1) !== 1) quantityOver1.add(idOf(item.price))
   const priceVersion = new Map<string, number>(), versions = new Map<string, number>()
   const priceOk = (p: any) => p && p.currency === currency && !!stripeBillingTerms(p) && (p.billing_scheme ?? 'per_unit') === 'per_unit' && dollarsFromCents(String(p.unit_amount_decimal ?? p.unit_amount ?? '')) !== null && products.has(idOf(p.product)) && !nativeProducts.has(String(idOf(p.product)).toLowerCase()) && (p.recurring?.usage_type !== 'metered' || meters.has(p.recurring?.meter))
@@ -285,7 +291,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const inherited = !discountScopes.length && customerById.get(idOf(o.customer))?.discount
         if (inherited) discountScopes.push({ discount: { ...inherited, id: `${o.id}:${inherited.id}` }, item: null })
         for (const { discount, item } of discountScopes) {
-          const named = discount.coupon ?? discount.source?.coupon, coupon = typeof named === 'string' ? coupons.get(named) : named
+          const named = discount.coupon ?? discount.source?.coupon, coupon = coupons.get(idOf(named)) ?? (typeof named === 'string' ? undefined : named)
           // A discount left behind would raise the customer's price, so what cannot be read or kept stays in Stripe.
           if (!coupon) return reject(source, named ? `its discount uses coupon ${named}, whose terms are not in this capture; add coupons.json (GET /v1/coupons with expand[]=data.applies_to)` : `discount ${discount.id} is only named; capture subscriptions with expand[]=data.discounts`)
           if (!['forever', 'repeating', 'once'].includes(coupon.duration) || !(coupon.percent_off || Number.isSafeInteger(coupon.amount_off) && coupon.currency === currency)) return reject(source, `coupon ${coupon.id} has terms Nectar cannot apply; the customer would lose the discount`)
@@ -360,11 +366,13 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
     },
   }, context)
 
+  const [{ through }] = await all(env, 'SELECT MAX(period) AS through FROM nc_period_closes'), open = through && nextMonth(through)
   const preview: Preview = {
     source: namespace, fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, rejected, attention, coverage,
     gaps: [
       'Stripe keeps card details; they are not part of this move. Payment collection stays with Stripe until a payment adapter exists.',
       'Moved-in subscriptions are in shadow: Nectar rates them and compares with Stripe, but issues nothing until the owner starts it here at a cutover date. Check what is ready after applying.',
+      ...(open && create.invoice ? [`Months before ${open} are closed and stay as they are. Whatever the new invoices bill or earn before ${open} is reported in ${open}.`] : []),
       ...(lists.invoices ? [] : ['No invoices.json: without Stripe invoices there is nothing to compare shadow drafts against.']),
       ...(lists.credit_notes ? [] : ['No credit_notes.json: imported credit-note numbering is not captured.']),
       ...HISTORY_FILES.filter(name => !lists[name]).map(name => `No ${name}.json: that historical record kind is not captured.`),

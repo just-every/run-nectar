@@ -225,6 +225,18 @@
       ]
     },
     {
+      "name": "nectar.move.check",
+      "scope": "read.move_check",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-16",
+        "AGENT-005"
+      ]
+    },
+    {
       "name": "nectar.bills.read",
       "scope": "read.bills",
       "readOnly": true,
@@ -745,6 +757,20 @@
           "class": "sensitive",
           "facts": {
             "kind": "open_bills"
+          }
+        }
+      ]
+    },
+    {
+      "id": "move-check",
+      "tool": "nectar.move.check",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "move_check",
+            "measure": 1
           }
         }
       ]
