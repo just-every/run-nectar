@@ -102,6 +102,10 @@ export async function agentMailFlow(say = () => {}) {
     assert.equal((await decide(yes, 'approve', 'standing')).state, 'executed')
     const [mail, ...more] = mailsTo(ada.email)
     assert.deepEqual([more.length, mail.attachments[0].filename], [0, 'invoice.pdf'])
+    // Whoever answers the customer's call opens the very document the customer holds.
+    const copy = await h.raw(`/app/invoices/${ada.invoice}.pdf`, { cookie: owner })
+    assert.deepEqual([copy.status, copy.headers.get('content-type'), Buffer.from(await copy.arrayBuffer()).toString('base64')], [200, 'application/pdf', mail.attachments[0].content])
+    assert.match(await h.page(`/app/invoices/${ada.invoice}`, owner), new RegExp(`href="/app/invoices/${ada.invoice}\\.pdf"`))
     assert.ok(mail.text.startsWith(yes.shown.ask.text.slice(mail.subject.length + 2)) && yes.shown.ask.text.startsWith(`${mail.subject}\n\n`), 'The owner read the exact words that went out')
     assert.deepEqual([(await today(yes)).state, (await lasting()).map(row => row.surface)], ['executed', [BILL]])
     const answer = await sent(BILL, { invoice: ada.invoice }, { key: yes.key, requestState: yes.answer.result.requestState })

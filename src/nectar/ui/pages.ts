@@ -50,7 +50,7 @@ import { certificateFile } from '../certificates'
 import { issueKey, renewOrbitKey } from '../access'
 import type { Actor } from '../actor'
 import { exportReminder } from '../collections'
-import { billRunJson, customersCsv, invoicesCsv, subscriptionsCsv, usageCsv } from '../exports'
+import { billRunJson, customersCsv, invoiceFile, invoicesCsv, subscriptionsCsv, usageCsv } from '../exports'
 import type { Input } from '../input'
 import { metadataPage,metadataListPage } from './metadata'
 import { metadataCsv } from '../metadata-lists'
@@ -124,6 +124,7 @@ export const pages: Record<string, Page> = {
   billing: (env, actor, _r, url) => billingPage(env, actor, url),
   run: (env, actor, _r, url, id) => runPage(env, actor, id, url),
   runFile: (env, actor, _r, _url, id) => billRunJson(env, actor, id),
+  invoiceFile: (env, actor, _r, _url, id) => invoiceFile(env, actor, id),
   invoice: (env, actor, _r, url, id) => invoicePage(env, actor, id, url),
   receivables: (env, actor, _r, url) => receivablesPage(env, actor, url),
   noticeFile: (env, actor, _r, _url, id) => exportReminder(env, actor, id),

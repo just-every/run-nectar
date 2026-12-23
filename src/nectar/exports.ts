@@ -19,6 +19,8 @@ import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { blockedAt } from './lifecycle-math'
 import { isDate, today } from './dates'
 import { filterCustomerSearch } from './customers'
+import { invoicePdf } from './invoice-pdf'
+import { portalData } from './portal-data'
 
 const cell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value)
@@ -27,7 +29,7 @@ const cell = (value: unknown) => {
 }
 const csv = (header: string[], rows: unknown[][]) => [header, ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
 
-const file = (body: string, name: string, type: string) => new Response(body, { headers: { 'content-type': type, 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
+const file = (body: string | ArrayBuffer, name: string, type: string) => new Response(body, { headers: { 'content-type': type, 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
 
 export async function invoicesCsv(env: Bindings, actor: Actor,url?:URL) {
   requireCapability(actor, 'export')
@@ -58,6 +60,16 @@ export async function subscriptionsCsv(env: Bindings, actor: Actor,url?:URL) {
   const meta: Row[]=await Promise.all((await withMetadata(env,'subscription',rows)).map(async r=>({...r,renewal:await termRecords(env,actor,r.id),lifecycle:await lifecycleHistory(env,r.id),contracts:await contractsFor(env,r.id),burnDown:await contractBurnDown(env,r.id)})))
   return file(csv(['subscription_id', 'subscription_external_id', 'customer_external_id', 'anchor_day', 'start_date', 'trial_end', 'end_date', 'billing_mode', 'cutover_start', 'provider_ref', 'product', 'price_version', 'price_kind', 'unit_amount', 'quantity', 'item_from', 'item_to','metadata_json','lifecycle_json','contracts_json','commitment_burn_down_json','renewal_json'],
     meta.map(r => [r.id, r.external_id, r.customer, r.anchor_day, r.start_date, r.trial_end, r.end_date, r.billing_mode, r.cutover_start, r.provider_ref, r.product, r.version, r.kind, r.unit_amount, r.quantity, r.effective_from, r.effective_to,JSON.stringify(r.metadata),JSON.stringify(r.lifecycle),JSON.stringify(r.contracts),JSON.stringify(r.burnDown),JSON.stringify(r.renewal)])), 'nectar-subscriptions.csv', 'text/csv; charset=utf-8')
+}
+
+/** The PDF the customer receives, for the person who sends it again or answers the customer's call. */
+export async function invoiceFile(env: Bindings, actor: Actor, id: string) {
+  requireRead(actor, 'invoices')
+  requireRead(actor, 'payments')
+  const invoice = await one(env, "SELECT customer_id,number FROM nc_invoices WHERE id=? AND status='issued'", id)
+  insist(invoice, 'invoice_not_found', 404)
+  const data = await portalData(env, { customer: invoice.customer_id }, id)
+  return file(invoicePdf(data).buffer as ArrayBuffer, `${invoice.number}.pdf`, 'application/pdf')
 }
 
 /** One bill run with every invoice, line, calculation input, approval and issue event. */
