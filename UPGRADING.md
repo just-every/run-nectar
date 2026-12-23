@@ -22,6 +22,79 @@ Bills are past due from the day after their due date. `/app/collect` is now `/ap
 
 To undo, first follow the five steps under **Before the undo** in [the changelog](CHANGELOG.md): among them, issue approved bills, bill waiting added charges on their own, and close links that let a member choose the first day. Then copy `0196_webhook_orders.sql` and `0197_mail_stops.sql` unchanged into `migrations/core` of the signed v0.1.43 and deploy that on the same stores. Without the two files `rer deploy` refuses. The changelog also says what not to do on the older version, and what to check after moving forward again.
 
+## Several versions at once
+
+Go straight from the version you run to the newest one. Do not install the versions between. Two filled synthetic companies went from 0.1.30 and from 0.1.36 to 0.1.43 this way, on a local store: every record, balance, key, sign-in, link, schedule and waiting request was kept, and the month after brought the same bills, reminders and mails as the old version, each once. For a start older than 0.1.30, read the older sections below too.
+
+Read this page as it is in the new release while the old one still runs:
+
+```sh
+git fetch upstream tag NEW_TAG
+git show NEW_TAG:UPGRADING.md
+```
+
+### Tell the owner first
+
+The agent does the steps below. These are for the owner, and most can be answered before the update:
+
+- **When.** On one computer Nectar is closed for a few minutes. Hosted, the new version takes over at the end of the deployment.
+- **Waiting requests.** Answer or reject them before the update. A request made on 0.1.36 or earlier keeps its short deadline.
+- **How long a request may wait.** A policy saved before 0.1.37 keeps its own wait, often one day. Only the owner can set `P30D`.
+- **What the agent may do.** An update gives no agent a new permission. The table names the new ones.
+- **What sends or charges.** Nothing new is turned on. An older rule for customer sends (`external`) in the policy counts as the owner's yes, or no, to the new mail tools of 0.1.42.
+- **Bills already mailed.** A private bill link that had ended after 30 days opens again on 0.1.43 while the bill is owed, and for 90 days after. A corrected or bounced address keeps it closed.
+- **Going back.** It is possible, also over the whole jump, and keeps everything. What only the newer version knows stops there: **planned bills are not issued and nothing says so.** Read [Go back](#go-back-over-several-versions) before you say yes.
+
+### Steps, in this order
+
+1. Take every row of the table that is newer than your version. Do what it says under **Before the switch**.
+2. Stop the app and back up. `rer export` leaves out sign-ins and private settings, so on one computer also copy `.wrangler/state` and `.dev.vars` to a private place. Hosted, follow the backup words in the section of your next version.
+3. [Rehearse on a copy](#rehearse-on-a-copy), then merge the new tag and run `rer install` and `rer build`.
+4. Switch once, on the same stores. Both commands apply every missing migration in order:
+   - on one computer run `rer setup` with the same owner and address. It keeps the owner and the data, and sets `MAIL_PROVIDER` in `.dev.vars` back to `development`, which sends no mail. If you had changed that setting, set it again before `rer dev`;
+   - hosted, commit and run `rer deploy` from the checkout that holds the deployment record. Nectar does not offer `--version-only`.
+5. List the agent's tools again. Do what the table says under **After the switch**.
+6. Compare with the old version: number of customers and bills, what each customer owes, the next bill dates, one bill link, one agent key, and that a bill or sign-in mail still goes out.
+
+| Version | Before the switch | After the switch | Before you go back below it |
+| --- | --- | --- | --- |
+| [0.1.31](#moving-from-0130-to-0131) | | Closes made on 0.1.30 or earlier stay unchecked | No revenue reads, erasure approvals or closes there |
+| [0.1.32](#moving-from-0131-to-0132) | | | Reject open offers, settle refunds of one-time links |
+| [0.1.33](#moving-from-0132-to-0133) | Your own calls send request flags as exactly `true` or `false` | | Decide plan, seat and cancellation proposals, settle refunds |
+| [0.1.34](#moving-from-0133-to-0134) | | Live payment links stay off until the owner turns them on | Live links off, wait until `unfinishedCheckouts` is 0. Decide one-off bill proposals and payment returns |
+| [0.1.35](#moving-from-0134-to-0135) | The signed policy and the paired Business name the same installation, or Nectar counts as stopped | New: `read.invoice_delivery` | Issue the credits for refunds made in Stripe, let queued bills send, remove the new permission |
+| [0.1.36](#moving-from-0135-to-0136) | If live links are on: off, and wait until `unfinishedCheckouts` is 0 | Turn them on and activate each link again | Live links off, wait until `unfinishedCheckouts` is 0, settle refunds and returns |
+| [0.1.37](#moving-from-0136-to-0137) | | The owner checks the wait in the policy | Nobody answers a newer request there |
+| [0.1.38](#moving-from-0137-to-0138) | | Undo an older import in which nothing has started, and import it again before anything in it starts. Prepare waiting write-offs again. New: `books:send`, `books:check`, `books:entries` | Settle write-offs, credits, plan changes and books sends, reject paid copies, undo an import not started. No **Sync invoice and payments** there |
+| [0.1.39](#moving-from-0138-to-0139) | | New: `read.bank_matches`, `record.payments` | Settle bills from `bills.propose`. Do not type a recorded bank transfer again |
+| [0.1.40](#moving-from-0139-to-0140) | | The owner decides what cards chosen under the older words allow. New: `read.customer_card` | Deactivate every link that pays one bill, paid ones too |
+| [0.1.41](#moving-from-0140-to-0141) | | New: `prepare.bills`, `read.planned_bills` | Cancel each planned bill you need in the meantime, and bill it there under a new reference |
+| [0.1.42](#moving-from-0141-to-0142) | The owner reads the policy's rule on `external`. Update Nectar before Platter with GST or VAT | New: `send.bills`, `send.reminders`, `prepare.card_payments`, `read.bills`, `read.open_bills` | Turn off mail to customers, unless it was already on in your old version |
+| [0.1.43](#moving-from-0142-to-0143) | Hosted: keep `PORTAL_KEY`, or add one | Prepare offers that still wait again. New: `read.switch_preview`, `read.move_check` | Close signup links with automatic charges, a choice of people or a yearly price, and wait until no charge is in progress |
+
+**New** names permissions that an agent gets only when the owner gives them.
+
+### Go back over several versions
+
+Go straight back to the version you came from. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
+
+1. Do the last column of the table, from the newest row to the first one above your old version. Tell the owner which planned bills stop.
+2. Stop the app and back up again. Do not put the older backup back: it lacks everything that happened since.
+3. Take the old source, keep the new migrations beside it and commit. The database already holds them, and `rer deploy` refuses a build that lacks one (`changed-or-uncertain-migration-history`):
+
+   ```sh
+   git switch -c back-to-old OLD_COMPANY_COMMIT
+   git checkout NEW_COMPANY_COMMIT -- migrations/core
+   git commit -m "Keep the applied migrations"
+   ```
+
+4. Run `rer install` and `rer build`, then `rer setup` or `rer deploy` as in the update. `rer deploy --put-back` refuses when an update brought a migration, and every jump across 0.1.34, 0.1.38, 0.1.39, 0.1.41 or 0.1.42 does.
+5. Private bill links older than 30 days are closed again below 0.1.42. New permissions do nothing there.
+
+Steps 3 and 4 also hold for going back one version when that update brought a migration.
+
+The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
 ## Moving from 0.1.42 to 0.1.43
 
 A small software company sells monthly and yearly plans per person by a link and is paid by card without a person confirming each charge, rehearses its move from Stripe Billing with one command, and sees beforehand what the switch would have changed. **Imports of real books stay on hold.**

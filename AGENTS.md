@@ -75,5 +75,8 @@ services. A read never authorizes a bill, contact, checkout or money movement.
 Before you update a deployed copy, [save its database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
 Use [Backup and restore](docs/backup-and-restore.md)
 before upgrades and preserve all applied migrations under `migrations/core`.
+To update a company, also over several versions, start at
+[Several versions at once](UPGRADING.md#several-versions-at-once) in the new release.
+It says what to do in which order, what only the owner decides and how to go back.
 
 Lander-Regenerate: node scripts/contract-docs.mjs write
