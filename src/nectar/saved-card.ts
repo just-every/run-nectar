@@ -10,7 +10,7 @@ import { clockInstant } from './clock'
 import { all, insist, NectarError, one, type Row } from './core'
 import { customerText } from './locale'
 import { NativeStripeError, savedCard, stripeForAccount, type DefaultCard } from './payments/stripe'
-import { standingOpen, standingSignups } from './standing-authority'
+import { customerStandingStates } from './standing-collection'
 
 export const SAVED_CARD_STATES = ['chosen', 'chosen_older_words', 'saved_not_chosen', 'none', 'unusable', 'unknown'] as const
 export type SavedCardState = typeof SAVED_CARD_STATES[number]
@@ -27,10 +27,11 @@ const STATE: Record<Exclude<SavedCardState, 'chosen_older_words'>, string> = {
   chosen: 'The customer allowed this card for later invoices. A person still prepares and confirms each charge with collection.prepare, and the bank can decline it, so promise to ask for the charge, not the money.',
   saved_not_chosen: 'A card is saved, but the customer did not allow later charges, so Nectar refuses to charge it. Do not promise a charge.',
   none: 'No card is saved. Do not promise a charge.',
-  unusable: 'The customer allowed this card, but it has expired or the bank refused it for good. Do not promise a charge.',
+  unusable: 'The customer allowed this card, but it has expired or the bank refused it for good. Do not promise a charge. The customer can put another card in its place: sign in at /portal with the billing email, then Payment methods. If they had authorized automatic charges, those go on with the new card, and it also pays an invoice the old one did not.',
   unknown: 'Nectar could not read this customer’s card in Stripe just now, so do not promise a charge. Read it again later.',
 }
-const AUTOMATIC_HOW = 'The customer authorized automatic charges when signing up. Nectar charges each issued invoice of that subscription to this card by itself, so do not ask for a charge of it. The bank can decline, so do not promise the money. For any other invoice a person still prepares and confirms the charge with collection.prepare.'
+const AUTOMATIC_HOW = 'The customer authorized automatic charges when signing up. Nectar charges each issued invoice of that subscription to this card by itself, so do not ask for a charge of it. It waits while the company holds unused credit for the customer. The bank can decline, so do not promise the money. For any other invoice a person still prepares and confirms the charge with collection.prepare.'
+const PAUSED_HOW = 'The customer authorized automatic charges when signing up, but Nectar charges nothing by itself now: the approval of the payment link no longer stands, or live payment links are off. The subscription’s page says which, and the owner can restore it.'
 /** A planned bill already asks for its amount, although nothing is owed on it yet. */
 const PLANNED_BILL_HOW = 'This customer has approved bills planned for later days, which Nectar issues by itself: never bill those amounts again. GET /api/nectar/planned-bills?customer=ID lists them. '
 /** Without a card to charge, the money comes from the bill the customer already has, or else from a new one. */
@@ -88,8 +89,8 @@ export async function savedCardState(env: Bindings, customer: string): Promise<S
   try {
     const { stripe } = await stripeForAccount(env, binding.account_ref)
     const chosen = await savedCard(stripe, binding.stripe_customer_ref), { state, words } = await chosenCardState(env, binding.account_ref, chosen)
-    if (state !== 'unusable' && await one(env, `SELECT 1 FROM ${standingSignups} WHERE n.customer_id=? AND n.account_ref=? AND json_extract(n.method_json,'$.methodRef')=? AND ${standingOpen}`, binding.customer_id, binding.account_ref, chosen.paymentMethodRef))
-      return { ...answer('chosen', other, chosen.card), next: AUTOMATIC_HOW }
+    const standing = state === 'unusable' ? [] : (await customerStandingStates(env, binding.customer_id)).filter(row => row.status !== 'stopped' && row.card.methodRef === chosen.paymentMethodRef)
+    if (standing.length) return { ...answer('chosen', other, chosen.card), next: standing.some(row => row.status === 'active') ? AUTOMATIC_HOW : `${PAUSED_HOW} ${STATE.chosen}` }
     return state === 'chosen_older_words' ? olderChoice(words, other, chosen.card) : answer(state, other, chosen.card)
   } catch (error) {
     if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card, other)

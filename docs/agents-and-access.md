@@ -1571,6 +1571,11 @@ commit the company.
    again by itself unless the owner has set a retry policy or the buyer
    authorized automatic charges; those are tried again within the limits the
    buyer agreed to. The owner reviews the retained outcome on the invoice.
+   To pay with another card, the customer signs in at `/portal` with their
+   billing email, opens **Payment methods** and replaces it. Automatic charges
+   go on with the new card, and it pays the invoice the old one did not. An
+   agent only tells the customer where that is; `customers/ID/saved-card` says
+   when a card can no longer be charged.
 9. **A refund** starts as an agent's proposal with `invoice_refund: true`. A
    person approves it, and up to the owner's second-approver limit that one
    approval sends it. Above the limit one person prepares it and a different

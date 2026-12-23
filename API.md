@@ -814,10 +814,22 @@ the owner's default retry policy. They stay fixed for that link.
 - A declined charge is tried again within the fixed limits. Some declines, such
   as a stolen card, are never tried again. Notices and reports work as for any
   other automatic collection.
-- An open dispute or a hold on the invoice makes the charge wait.
-- Only the card saved at signup is covered. When the customer later has another
-  default card, or an invoice was issued more than 14 days ago, Nectar does not
-  charge. The invoice shows why, and a person collects it.
+- An open dispute or a hold on the invoice makes the charge wait. So does money
+  the company holds for the customer and has not used, such as an invoice paid
+  twice. A person uses it on the invoice (`balance.apply`), and Nectar charges
+  what is still owed.
+- When a charge's answer is late and another payment settles the invoice first,
+  the charged money becomes the customer's credit. Use it or return it.
+- One card is covered: the one saved at signup, or the one the customer put in
+  its place. They replace it themselves under **Payment methods** in the portal:
+  they agree to the same terms for the new card, enter it on Stripe, come back
+  and confirm. Charges go on with it, and it also pays an unpaid invoice the old
+  card did not, within the same number of attempts and days. Nobody at the
+  company prepares or approves this. It works for test and live links.
+- When the default card was changed any other way, such as in Stripe, or an
+  invoice was issued more than 14 days ago, Nectar does not charge. The invoice
+  shows why. A new card saved in the portal starts the charges again; otherwise
+  a person collects.
 - The customer stops it under **Payment methods** in the portal or on the
   signup's return page. The owner stops it on the subscription's page or with
   `standing.collection.withdraw` (`subscription`, `confirm`) after a fresh second

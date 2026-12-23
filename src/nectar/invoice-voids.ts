@@ -17,9 +17,12 @@ import { revenueCreditStatements } from './revenue-records'
 
 // A provider write may have succeeded before its response was lost. Its
 // durable claim must settle before a correction can consume the owed balance.
+const chargeUnresolved = (invoice: string) => `SELECT invoice_id FROM nc_native_collections WHERE invoice_id=${invoice} AND status IN ('claimed','uncertain')
+  UNION ALL SELECT invoice_id FROM nc_automatic_collections WHERE invoice_id=${invoice} AND status IN ('claimed','uncertain','pending_settlement')`
+/** A charge Nectar sent for this invoice has no confirmed outcome yet, so other money for it waits. */
+export const chargeUnresolvedSql = (invoice: string) => `EXISTS(${chargeUnresolved(invoice)})`
 const unresolvedCollection = `SELECT invoice_id FROM nc_invoice_partial_reservations WHERE invoice_id=?
-  UNION ALL SELECT invoice_id FROM nc_native_collections WHERE invoice_id=? AND status IN ('claimed','uncertain')
-  UNION ALL SELECT invoice_id FROM nc_automatic_collections WHERE invoice_id=? AND status IN ('claimed','uncertain','pending_settlement')
+  UNION ALL ${chargeUnresolved('?')}
   UNION ALL SELECT invoice_id FROM nc_processor_cash_applications WHERE invoice_id=? AND status='uncertain'
   UNION ALL SELECT invoice_id FROM nc_payment_link_attempts WHERE invoice_id=? AND (status IN ('captured','recording_invoice') OR status='open' AND payment_intent_ref IS NOT NULL)`
 const collectionArguments = (invoice: string) => [invoice, invoice, invoice, invoice, invoice]

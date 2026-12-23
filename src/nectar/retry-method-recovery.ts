@@ -6,7 +6,7 @@ import { automaticAuthority, storedAutomaticCollection, validateAutomaticBasis, 
 import { assertMethodUsable, HARD_CARD_DECLINES, unusableMethodGuard } from './card-lifecycle'
 import { collectionHold } from './cadence-holds'
 import { clockInstant } from './clock'
-import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import type { Input } from './input'
 import { customerText } from './locale'
@@ -16,7 +16,10 @@ import { readIntent, refusedPayment, stripeForAccount, type PaymentIdentity } fr
 import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
 import { customerSession, PORTAL_LIFETIME, type CustomerSession } from './portal-session'
 import { DAY } from './retry-policy'
+import { standingCardSql } from './standing-authority'
 
+/** The customer replaced the card that automatic charges use. It pays what the old card did not, within the same limits. */
+export const STANDING_NEW_CARD='standing-charge-new-card-1'
 const other="SELECT 1 FROM nc_members WHERE id<>? AND role IN ('owner','finance') AND status='active'"
 const joined=`FROM nc_retry_method_recoveries r JOIN nc_retry_method_recovery_authorizations z ON z.id=r.id AND z.quote_hash=r.quote_hash`
 export const recoveryText = (language: string | null, authentication = false) => {
@@ -55,7 +58,7 @@ export async function checkedQuote(row:Row,proposal:Row){
  &&proposal.payment_intent_ref===row.payment_intent_ref&&quote.method.kind==='card'&&quote.method.customerRef===original.method.customerRef
  &&(quote.wordingVersion==='exact-invoice-authentication-1'
  ?proposal.decline_code==='authentication_required'&&quote.method.paymentMethodRef===proposal.previous_method_ref
- :quote.wordingVersion==='exact-invoice-new-card-1'&&quote.method.paymentMethodRef!==original.method.paymentMethodRef&&quote.method.paymentMethodRef!==proposal.previous_method_ref)&&canonical({...quote,method:original.method,wording:original.wording,wordingVersion:original.wordingVersion})===canonical(original),'retry_recovery_basis_changed',409)
+ :(quote.wordingVersion==='exact-invoice-new-card-1'||quote.wordingVersion===STANDING_NEW_CARD&&!!original.standing)&&quote.method.paymentMethodRef!==original.method.paymentMethodRef&&quote.method.paymentMethodRef!==proposal.previous_method_ref)&&canonical({...quote,method:original.method,wording:original.wording,wordingVersion:original.wordingVersion})===canonical(original),'retry_recovery_basis_changed',409)
  return quote
 }
 export async function retryMethodRecovery(env:Bindings,id:string){
@@ -114,8 +117,34 @@ export async function recoveryAuthority(env:Bindings,row:Row,quote:AutomaticQuot
  else guards.push(guard(env,'second_approver_required','?<>?',proposal.approved_by,proposal.prepared_by))
  return guards
 }
+/** No member or customer session stands behind this one: the signup's authority does, for the card the customer chose last. */
+async function claimStandingNewCard(env:Bindings,row:Row,quote:AutomaticQuote,by:string){
+ const proposal=await one(env,`SELECT r.*,z.revision ${joined} WHERE r.collection_id=? AND z.status='active'`,row.id)
+ return [guard(env,'standing_charge_changed',standingCardSql,quote.standing!.attribution,row.customer_id,quote.method.paymentMethodRef),
+ guard(env,'payment_method_removal_claimed',`NOT EXISTS(SELECT 1 FROM nc_portal_method_action_history WHERE account_ref=? AND customer_ref=? AND method_ref=? AND operation='remove' AND status IN ('uncertain','complete'))`,quote.accountRef,quote.method.customerRef,quote.method.paymentMethodRef),
+ // A later retry within the limits uses the same card and has nothing left to claim here.
+ ...(proposal?[proposalFence(env,row,proposal,'active'),stmt(env,"UPDATE nc_retry_method_recovery_authorizations SET status='consumed',revision=? WHERE id=?",newId(),proposal.id),event(env,proposal,'claimed',by,{quoteHash:proposal.quote_hash,attempt:proposal.expected_attempt+1})]:[])]
+}
+/** Points the open retries of one signup at the card that replaced the refused one, to be tried now. */
+export async function standingNewCardStatements(env:Bindings,customer:string,signup:string,method:AutomaticQuote['method'],wording:string,acceptedAt:number,session:CustomerSession){
+ const at=clockInstant(env),rows=await all(env,`SELECT a.* FROM nc_automatic_collections a JOIN nc_retry_series s ON s.collection_id=a.id JOIN nc_automatic_collection_authorizations z ON z.id=a.id AND z.basis_hash=a.basis_hash
+ WHERE a.customer_id=? AND json_extract(a.basis_json,'$.standing.attribution')=? AND a.status='refused' AND a.payment_id IS NULL AND a.charge_ref IS NULL AND a.payment_intent_ref IS NOT NULL
+ AND s.status IN ('blocked','scheduled') AND s.deadline>=? AND s.attempts<json_extract(s.policy_json,'$.maxAttempts')`,customer,signup,at)
+ return (await Promise.all(rows.map(async row=>{
+ const original=await validateAutomaticBasis(row),prior=await retryAttemptQuote(env,row),series=(await one(env,'SELECT * FROM nc_retry_series WHERE collection_id=?',row.id))!
+ const quote:AutomaticQuote={...original,method,wordingVersion:STANDING_NEW_CARD,wording},hash=await fingerprint(quote),id=newId(),proposal={id,customer_id:customer}
+ return [guard(env,'retry_recovery_state_changed','EXISTS(SELECT 1 FROM nc_retry_series s JOIN nc_automatic_collections a ON a.id=s.collection_id WHERE a.id=? AND a.revision=? AND s.revision=?)',row.id,row.revision,series.revision),
+ stmt(env,"UPDATE nc_retry_method_recovery_authorizations SET status='withdrawn',revision=? WHERE collection_id=? AND status IN ('awaiting_customer','pending_approval','active')",newId(),row.id),
+ stmt(env,`INSERT INTO nc_retry_method_recoveries(id,collection_id,invoice_id,customer_id,original_basis_hash,original_revision,payment_intent_ref,previous_method_ref,quote_json,quote_hash,prepared_by,prepared_at,expected_attempt,deadline,decline_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,id,row.id,row.invoice_id,customer,row.basis_hash,row.revision,row.payment_intent_ref,prior.method.paymentMethodRef,canonical(quote),hash,row.prepared_by,at,series.attempts,series.deadline,series.decline_code),
+ // Approved with the payment link, not in a member's session.
+ stmt(env,`INSERT INTO nc_retry_method_recovery_authorizations(id,collection_id,customer_id,quote_hash,status,owner_session_id,owner_verified_at,customer_session_id,customer_origin,accepted_at,approved_by,approver_session_id,approver_verified_at,approval_mode,revision) VALUES(?,?,?,?,'active','payment-link',?,?,?,?,?,'payment-link',?,?,?)`,id,row.id,customer,hash,row.approved_at,session.jti,session.origin,acceptedAt,row.approved_by,row.approved_at,row.approval_mode,newId()),
+ stmt(env,"UPDATE nc_retry_series SET status='scheduled',next_at=?,revision=? WHERE collection_id=?",at,newId(),row.id),
+ event(env,proposal,'accepted',`customer:${customer}`,{quoteHash:hash,wording})]
+ }))).flat()
+}
 export async function claimRetryMethodRecovery(env:Bindings,row:Row,quote:AutomaticQuote,by='system:retries'){
  const original=await validateAutomaticBasis(row);if(canonical(quote)===canonical(original))return []
+ if(quote.wordingVersion===STANDING_NEW_CARD)return claimStandingNewCard(env,row,quote,by)
  const guards=await recoveryAuthority(env,row,quote),proposal=await one(env,`SELECT r.* ${joined} WHERE r.collection_id=? AND z.status='active'`,row.id)
  insist(proposal,'retry_recovery_not_authorized',409)
  return [...guards,stmt(env,"UPDATE nc_retry_method_recovery_authorizations SET status='consumed',revision=? WHERE id=?",newId(),proposal.id),event(env,proposal,'claimed',by,{quoteHash:proposal.quote_hash,attempt:proposal.expected_attempt+1})]

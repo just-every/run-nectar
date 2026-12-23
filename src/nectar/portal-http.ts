@@ -10,6 +10,7 @@ import { customerPortalMethodActions, operatePortalMethodAction } from './portal
 import { resolveSetupReturn, clearSetupReturnCookie } from './hosted-setup-return'
 import { operateHostedSetup } from './hosted-setup'
 import { hostedSetupPage } from './hosted-setup-page'
+import { finishCardReplacement, startCardReplacement } from './portal-card'
 import { customerLineFacts } from './customer-invoice'
 import { invoicePdf, invoiceReceiptPdf } from './invoice-pdf'
 import { customerTaxLines } from './invoice-tax-facts'
@@ -103,7 +104,7 @@ export async function portalResponse(request: Request, env: Bindings, execution:
   // Public stylesheet for refusal pages has no customer or merchant data.
   if (url.pathname === '/portal/theme.css' && !url.search) return ['GET','HEAD'].includes(request.method) ? portalStyle() : new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
   if (url.pathname === '/portal/change.confirm' && request.method !== 'POST') return new Response(null, { status: 405, headers: { ...headers, allow: 'POST' } })
-  if (!['GET','HEAD'].includes(request.method) && !((usageAlerts || disputeInvoice || changePost || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname) || ['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/automatic','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/privacy','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.method === 'POST')) {
+  if (!['GET','HEAD'].includes(request.method) && !((usageAlerts || disputeInvoice || changePost || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname) || ['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/automatic','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/payment-methods/replace','/portal/payment-methods/replaced','/portal/prepaid-refund.request','/portal/privacy','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.method === 'POST')) {
     if (request.body) await request.arrayBuffer()
     return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } })
   }
@@ -199,15 +200,17 @@ export async function portalResponse(request: Request, env: Bindings, execution:
       return new Response(null,{status:303,headers:{...headers,location:`/portal/payment-methods?session=${encodeURIComponent(url.searchParams.get('session')!)}`}})
     }
     if(url.pathname==='/portal/payment-methods/actions')return Response.json(await customerPortalMethodActions(env,session),{headers})
-    if (['/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile'].includes(url.pathname) && request.method==='POST') {
+    if (['/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/payment-methods/replace','/portal/payment-methods/replaced'].includes(url.pathname) && request.method==='POST') {
       if(request.headers.get('origin')!==session.origin)throw new NectarError('forbidden',403)
-      const operation=url.pathname.endsWith('/start')?'start':url.pathname.endsWith('/reconcile')?'reconcile':'finish'
-      const result=await operateHostedSetup(env,session,await Input.from(request),operation,returned,cookie=>{headers['set-cookie']=cookie})
+      const operation=url.pathname.endsWith('/start')?'start':url.pathname.endsWith('/reconcile')?'reconcile':'finish',keep=(cookie:string)=>{headers['set-cookie']=cookie}
+      const result=url.pathname.endsWith('/replace')?await startCardReplacement(env,session,await Input.from(request),keep):url.pathname.endsWith('/replaced')?await finishCardReplacement(env,session,await Input.from(request),returned)
+        :await operateHostedSetup(env,session,await Input.from(request),operation,returned,keep)
       if(['complete','failed'].includes(result.status))headers['set-cookie']=clearSetupReturnCookie
       if(request.headers.get('content-type')?.startsWith('application/json'))return Response.json(result,{headers})
       if(['complete','failed'].includes(result.status)&&!url.searchParams.has('session')) {
         const L=customerText(session.language,session.currency)
         const response=portalPage(L.t('checkout.heading'),await hostedSetupPage(env,session,path=>path,result.id),{lang:L.tag,style:'/portal/theme.css'})
+        // The return is used up, so nothing more can be sent from this page.
         return new Response(response.body,{headers:{...Object.fromEntries(response.headers),...headers,'content-security-policy':"default-src 'none'; style-src 'self'; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"}})
       }
       const local=url.searchParams.has('session')?`/portal/payment-methods?session=${encodeURIComponent(url.searchParams.get('session')!)}`:'/portal/payment-methods'
@@ -309,7 +312,7 @@ export async function portalResponse(request: Request, env: Bindings, execution:
     if (usageAlerts && (request.headers.get('accept')?.includes('application/json') || request.headers.get('content-type')?.startsWith('application/json'))) {
       return request.method === 'HEAD' ? new Response(null, { status: error.status, headers }) : Response.json({ error: error.code }, { status: error.status, headers })
     }
-    if((disputeInvoice || changePost || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname)||['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/automatic','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/prepaid-refund.request','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.headers.get('content-type')?.startsWith('application/json')) return Response.json({error:error.code},{status:error.status,headers})
+    if((disputeInvoice || changePost || /^\/portal\/(?:renewal|return)\/[\w-]+$/.test(url.pathname)||['/portal/invoice-payment/schedule','/portal/invoice-payment/withdraw','/portal/invoice-payment/start','/portal/invoice-payment/check','/portal/payment-methods/action','/portal/payment-methods/action/reconcile','/portal/payment-methods/automatic','/portal/payment-methods/start','/portal/payment-methods/finish','/portal/payment-methods/reconcile','/portal/payment-methods/replace','/portal/payment-methods/replaced','/portal/prepaid-refund.request','/portal/answer-proposal','/portal/prepaid-topup.accept','/portal/prepaid-topup.revoke'].includes(url.pathname)) && request.headers.get('content-type')?.startsWith('application/json')) return Response.json({error:error.code},{status:error.status,headers})
     const known = language !== null && ![401,403].includes(error.status)
     const L = customerText(known ? language : null)
     const title = L.t(known ? 'portal.request.unavailable' : 'portal.unavailable')

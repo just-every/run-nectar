@@ -9,9 +9,10 @@ Nectar is an invoicing engine. These are its limits.
   that arrive elsewhere.
 - Automatic collection prepared for one invoice runs in Stripe test mode only.
   Automatic charges a buyer authorized at signup also run on live links. They
-  cover US dollar invoices of that subscription and only the card saved at
-  signup. Signing up is the only way to give this authorization. It is proven
-  only against a simulated Stripe.
+  cover US dollar invoices of that subscription and one card: the one saved at
+  signup, or the one the customer replaced it with in the portal. Signing up is
+  the only way to give this authorization. It is proven only against a
+  simulated Stripe.
 - It emails an invoice or a reminder only after you set up mail and turn that
   sending on. Otherwise reminders download for you to send from your own mail.
 - It is not a merchant of record.

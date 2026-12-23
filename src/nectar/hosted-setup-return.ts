@@ -17,7 +17,7 @@ const source = `FROM nc_hosted_setups s
   JOIN nc_stripe_customer_bindings b ON b.id=s.binding_id AND b.customer_id=c.id AND b.revision=s.binding_revision
   JOIN nc_portal_sessions p ON p.customer_id=c.id
   JOIN nc_portal_policy policy ON policy.singleton=1 AND policy.revision=p.policy_revision`
-const currentBasis = `c.erased_at IS NULL AND c.status='active' AND c.revision=s.customer_revision AND b.account_ref=s.account_ref AND b.stripe_customer_ref=s.customer_ref AND s.livemode=0
+const currentBasis = `c.erased_at IS NULL AND c.status='active' AND c.revision=s.customer_revision AND b.account_ref=s.account_ref AND b.stripe_customer_ref=s.customer_ref AND (s.livemode=0 OR s.created_by='customer:portal:'||c.id)
   AND p.revoked_at IS NULL AND p.audience='hosted' AND p.parent_origin=''
   AND p.issued_at<=? AND p.expires_at>? AND p.expires_at-p.issued_at=?
   AND EXISTS(SELECT 1 FROM json_each(policy.hosts_json) WHERE value=p.origin)

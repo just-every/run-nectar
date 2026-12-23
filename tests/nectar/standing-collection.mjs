@@ -1,6 +1,7 @@
 // PAY-003: a buyer authorizes automatic charges at signup, and the minute job
 // charges each issued invoice once. Only the Stripe network edge is faked.
 import assert from 'node:assert/strict'
+import { file } from './harness.mjs'
 import { totp } from './mfa.mjs'
 import { keys, standingEdge } from './standing-edge.mjs'
 
@@ -158,11 +159,44 @@ export async function standingCollectionFlow(h, owner) {
   // Another card is not the card the buyer authorized. The refusal is on record, once, and nothing is charged.
   const store = edge.worlds[keys.test], own1 = store.customers.get((await h.database.prepare('SELECT stripe_customer_ref FROM nc_stripe_customer_bindings WHERE customer_id=?').bind(paid.customer).first()).stripe_customer_ref)
   store.methods.set('pm_other', { ...store.methods.get(own1.invoice_settings.default_payment_method), id: 'pm_other' }); own1.invoice_settings.default_payment_method = 'pm_other'
-  const december = await bill(Date.parse('2027-01-02T17:00:00Z')), quiet = edge.writes.length
+  const december = await bill(Date.parse('2027-01-02T17:00:00Z')); let quiet = edge.writes.length
   await minute(); await minute()
   assert.deepEqual(await collections(december[paid.customer]), [{ status: 'invalidated', error_code: 'standing_charge_card_changed', amount_cents: owed }])
   assert.equal((await own('audit')).filter(row => row.action === 'standing.collection.refuse').length, 1)
   assert.equal(edge.writes.length, quiet)
+
+  // The customer replaces the card alone, in the portal, and automatic charges go on with the new one.
+  const chargedCard = world => [...world.charges.values()].at(-1).payment_method
+  const replace = async (buyer, { charges = true, back = true, saved = true } = {}) => {
+    const at = await portal(buyer.customer), form = await (await h.raw(at)).text(), value = name => form.match(new RegExp(`name="${name}" value="([^"]+)"`))[1]
+    assert.equal(form.includes('name="automatic_charges" required'), charges)
+    const fields = { binding: value('binding'), consent_hash: value('consent_hash'), confirm: true, ...(charges ? { automatic_charges: true } : {}) }, send = (body, path = at.replace('?', '/replace?')) => h.raw(path, { body })
+    if (charges) assert.equal((await (await send({ ...fields, automatic_charges: false })).json()).error, 'payment_link_charges_authorization_required')
+    const response = await send(fields), started = await response.json()
+    assert.equal(response.status, 200, JSON.stringify(started))
+    if (!saved) return { id: started.id, at }
+    edge.save(started.url)
+    // Back from Stripe only the return cookie is there. The page shows the new card's button and changes nothing by itself.
+    const cookie = back ? response.headers.getSetCookie().map(row => row.split(';')[0]).join('; ') : undefined, path = back ? '/portal/payment-methods' : at
+    assert.ok((await (await h.raw(path, { cookie })).text()).includes('Use the new card'))
+    const done = await h.raw(back ? `${path}/replaced` : at.replace('?', '/replaced?'), { cookie, ...(back ? { form: new URLSearchParams({ setup: started.id }), headers: { origin: h.origin } } : { body: { setup: started.id } }) }), text = await done.text()
+    assert.equal(done.status, 200, text)
+    if (back) assert.match(text, charges ? /Automatic charges continue with it/ : /Your new card is saved/)
+    return { id: started.id, at, card: started.url.split('/').at(-1).replace('cs_', 'pm_') }
+  }
+  const left = await replace(paid, { saved: false }), early = await h.raw(left.at.replace('?', '/replaced?'), { body: { setup: left.id } })
+  assert.deepEqual([early.status, (await early.json()).error, own1.invoice_settings.default_payment_method], [409, 'hosted_setup_pending', 'pm_other'], 'Nothing changes before the card is entered')
+  const fresh1 = await replace(paid)
+  assert.equal(own1.invoice_settings.default_payment_method, fresh1.card)
+  assert.equal((await h.raw((await portal(declined.customer)).replace('?', '/replaced?'), { body: { setup: fresh1.id } })).status, 404, 'A customer finishes only their own')
+  await minute(); await minute()
+  assert.deepEqual(edge.writes.slice(quiet), [['test', owed, 'paid']], 'The invoice refused for its card is charged once, to the new card')
+  assert.deepEqual([await balance(december[paid.customer]), chargedCard(store)], [0, fresh1.card])
+  assert.match(await h.page(`/app/subscriptions/${paid.subscription}`, owner), /put in place of the earlier one/)
+  assert.match((await h.api(`customers/${paid.customer}/saved-card`, bearer)).next, /by itself/)
+  // Who stopped automatic charges can replace the card too, and nothing starts again.
+  await replace(declined, { charges: false, back: false }); await minute()
+  quiet += 1; assert.equal(edge.writes.length, quiet)
 
   // Real cards: the same journey under a live key, with the owner's live switch on.
   await useKey(keys.live); await fresh()
@@ -181,4 +215,46 @@ export async function standingCollectionFlow(h, owner) {
   assert.equal(edge.writes.length, quiet + 1); assert.equal(edge.writes.at(-1)[0], 'live')
   assert.equal(await balance(january[eve.customer]), 0)
   assert.deepEqual((await h.api('changes?since=0', bearer)).data.filter(row => row.invoice === january[eve.customer]).map(row => row.mode).filter(mode => mode !== 'live'), [])
+
+  // A live card the bank refuses for good is replaced by the customer. The invoice is tried on the new card, once
+  // and then within the same limits, and the next month needs nobody.
+  const march = await bill(Date.parse('2027-03-02T17:00:00Z')), real = edge.worlds[keys.live]
+  edge.declineNext('stolen_card'); await minute(); await minute()
+  const retry = async id => (await own(`invoices/${id}`)).retry_status
+  assert.deepEqual([edge.writes.slice(quiet + 1), await retry(march[eve.customer])], [[['live', owed, 'stolen_card']], 'requires_new_method'])
+  const second = await replace(eve)
+  edge.declineNext('insufficient_funds'); await minute(); await minute()
+  assert.deepEqual([edge.writes.slice(quiet + 2), chargedCard(real), await retry(march[eve.customer])], [[['live', owed, 'insufficient_funds']], second.card, 'scheduled'])
+  await move(instant + 3 * DAY + 60000); await minute(); await minute()
+  assert.deepEqual([edge.writes.slice(quiet + 3), chargedCard(real), await balance(march[eve.customer])], [[['live', owed, 'paid']], second.card, 0])
+  const april = await bill(Date.parse('2027-04-02T17:00:00Z')); await minute(); await minute()
+  assert.deepEqual([edge.writes.slice(quiet + 4), chargedCard(real), await balance(april[eve.customer])], [[['live', owed, 'paid']], second.card, 0])
+
+  // Stripe took the money and its answer was lost. A transfer for the same invoice is typed in meanwhile. Both are in the
+  // books once Stripe answers, and next month nothing is charged while the company holds what was paid twice.
+  const may = await bill(Date.parse('2027-05-02T17:00:00Z'))
+  edge.setLost(true); await minute(); await fresh()
+  assert.equal((await collections(may[eve.customer]))[0].status, 'uncertain')
+  const { payment } = await own('payment.record', { customer: eve.customer, amount: '49.00', received_on: '2027-05-02', method: 'bank_transfer', reference: 'WIRE 77' })
+  await own('payment.allocate', { payment, invoice: may[eve.customer], amount: '49.00' })
+  edge.setLost(false); await minute(); await minute()
+  const paidIn = (await h.database.prepare('SELECT method,amount_cents FROM nc_payments WHERE customer_id=? ORDER BY received_on DESC,method DESC LIMIT 2').bind(eve.customer).all()).results
+  assert.deepEqual([(await collections(may[eve.customer]))[0], await balance(may[eve.customer]), paidIn.map(row => row.amount_cents)], [{ status: 'collected', error_code: null, amount_cents: owed }, 0, [owed, owed]])
+  const june = await bill(Date.parse('2027-06-02T17:00:00Z')), last = edge.writes.length
+  await minute(); await minute()
+  assert.deepEqual([edge.writes.length, await collections(june[eve.customer]), await balance(june[eve.customer])], [last, [], owed])
+  assert.match(await h.page(`/app/invoices/${june[eve.customer]}`, owner), /Nothing is charged now, because you hold unused credit/)
+  await fresh(); await own('balance.apply', { invoice: june[eve.customer] }); await minute()
+  assert.deepEqual([edge.writes.length, await balance(june[eve.customer])], [last, 0])
+  const door = async () => (await h.api(`customers/${eve.customer}/saved-card`, bearer)).next
+  assert.match(await door(), /by itself, so do not ask/)
+  await own('payment_link.live.disable', { confirm: true })
+  assert.match(await door(), /charges nothing by itself now/)
+
+  // The company's Stripe lists hold these customers and charges too. Brought in, they are the customers Nectar has.
+  const list = rows => ({ object: 'list', has_more: false, data: rows }), day = instant / 1000 - 3600
+  const files = { customers: list([...real.customers.values()].map(row => ({ ...row, created: day, address: null }))), products: list([]), prices: list([]), subscriptions: list([]), invoices: list([]), payments: list([...real.charges.values()]) }
+  const manifest = { source: 'stripe', captured_at: new Date(day * 1000).toISOString(), files: Object.fromEntries(Object.entries(files).map(([name, { data }]) => [name, { count: data.length, has_more: false }])) }
+  const preview = await own('import.preview', Object.fromEntries(Object.entries({ ...files, manifest }).map(([name, value]) => [name, file(`${name}.json`, JSON.stringify(value), 'application/json')])))
+  assert.deepEqual([preview.create.customer, preview.create.history, preview.rejected], [0, 0, []])
 }

@@ -15,7 +15,8 @@ export function standingCollectionSection(state: State | null, actor: Actor) {
   if (!state) return ''
   return h`<section class="card" id="automatic-charges" data-automatic-charges="${state.status}"><h2>Automatic charges</h2>
     ${state.status === 'stopped' ? h`<p>Stopped by the ${state.stoppedBy} on ${day(state.stoppedAt!)}. Collect later invoices in the ordinary way.</p>`
-      : h`<p>${state.paused ? PAUSED[state.paused] : 'On. Nectar charges each issued invoice of this subscription to the card saved at signup, once, without another confirmation.'}</p><p>${retryLimit(state.retry)}</p>`}
+      : h`<p>${state.paused ? PAUSED[state.paused] : 'On. Nectar charges each issued invoice of this subscription once, without another confirmation.'}</p>
+        <p>Card: ${state.card.brand} ending ${state.card.last4}, ${state.replacedAt ? `which the customer put in place of the earlier one on ${day(state.replacedAt)}` : 'saved at signup'}. Only the customer can replace it, at Payment methods in their portal.</p><p>${retryLimit(state.retry)}</p>`}
     <p>The customer agreed on ${day(state.authorizedAt)}: “${state.wording}”</p>
     ${state.status !== 'stopped' && actor.kind === 'member' && actor.role === 'owner' && can(actor, 'approve') ? form('standing.collection.withdraw', `/app/subscriptions/${state.subscription}`, h`${hidden('subscription', state.subscription)}${check('Stop automatic charges for this subscription. This cannot be turned on again here; the customer would sign up again.', 'confirm')}`, 'Stop automatic charges', { secondary: true }) : ''}</section>`
 }

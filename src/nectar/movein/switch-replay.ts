@@ -11,6 +11,7 @@ import { all, parseJson, readsTogether, type Row } from '../core'
 import { addDays, daysBetween, localDate, periodContaining, today, zonedStart } from '../dates'
 import { ratingInputs } from '../inputs'
 import { rate } from '../rating'
+import type { MoveRecords } from './switch-records'
 
 export type CaseKind = 'same' | 'more' | 'less' | 'twice' | 'not_here' | 'not_there' | 'no_figure'
 export interface SwitchCase {
@@ -82,7 +83,7 @@ function repeated(invoices: Invoice[]) {
   })
 }
 
-export async function replay(env: Bindings, business: Business, from: string, to: string, takenOn: string): Promise<Replay> {
+export async function replay(env: Bindings, business: Business, from: string, to: string, records: MoveRecords): Promise<Replay> {
   const zone = business.timezone, together = readsTogether(env)
   const [subs, documents, items, returned] = await Promise.all([
     all(env, `SELECT s.*, c.name AS customer_name, c.billing_email FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id
@@ -122,7 +123,7 @@ export async function replay(env: Bindings, business: Business, from: string, to
       const invoices = paired.get(bill) ?? [], when = invoices[0]?.day ?? bill.due
       if (when < from || when >= to) return
       if (!invoices.length) {
-        if (bill.due >= takenOn) { afterFiles++; return }
+        if (bill.due >= (records.takenFor.get(sub.provider_ref) ?? records.takenOn!)) { afterFiles++; return }
         // Without an earlier invoice, or the start itself, the files may simply begin later.
         const starts = [sub.start_date, sub.trial_end].some(date => date && Math.abs(daysBetween(date, bill.start)) <= 1)
         if (!starts && !history.some(invoice => invoice.day < bill.due)) { uncovered++; return }

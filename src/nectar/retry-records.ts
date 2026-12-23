@@ -4,9 +4,10 @@ import { canonical,commit,guard,newId,one,stmt,type Row } from './core'
 import { automaticQuote } from './automatic-collection-records'
 import { nextRetry,DAY } from './retry-policy'
 import { collectionHold } from './cadence-holds'
+import { STANDING_NEW_CARD } from './retry-method-recovery'
 
 export async function retryState(env:Bindings,invoice:string){
- const row=await one(env,`SELECT r.*,a.status AS collection_status,EXISTS(SELECT 1 FROM nc_automatic_collection_authorizations z WHERE z.id=a.id AND z.basis_hash=a.basis_hash) AS authorized,(NOT EXISTS(SELECT 1 FROM nc_card_lifecycle l WHERE l.account_ref=a.account_ref AND l.stripe_customer_ref=a.stripe_customer_ref AND l.payment_method_ref=a.payment_method_ref AND l.unusable_at IS NOT NULL) OR EXISTS(SELECT 1 FROM nc_retry_method_recovery_authorizations z WHERE z.collection_id=a.id AND z.status='active')) AS method_allowed FROM nc_retry_series r JOIN nc_automatic_collections a ON a.id=r.collection_id WHERE r.invoice_id=?`,invoice)
+ const row=await one(env,`SELECT r.*,a.status AS collection_status,EXISTS(SELECT 1 FROM nc_automatic_collection_authorizations z WHERE z.id=a.id AND z.basis_hash=a.basis_hash) AS authorized,(NOT EXISTS(SELECT 1 FROM nc_card_lifecycle l WHERE l.account_ref=a.account_ref AND l.stripe_customer_ref=a.stripe_customer_ref AND l.payment_method_ref=COALESCE((SELECT json_extract(p.quote_json,'$.method.paymentMethodRef') FROM nc_retry_method_recoveries p JOIN nc_retry_method_recovery_authorizations z ON z.id=p.id WHERE p.collection_id=a.id AND z.status='consumed' AND json_extract(p.quote_json,'$.wordingVersion')=? ORDER BY p.expected_attempt DESC LIMIT 1),a.payment_method_ref) AND l.unusable_at IS NOT NULL) OR EXISTS(SELECT 1 FROM nc_retry_method_recovery_authorizations z WHERE z.collection_id=a.id AND z.status='active')) AS method_allowed FROM nc_retry_series r JOIN nc_automatic_collections a ON a.id=r.collection_id WHERE r.invoice_id=?`,STANDING_NEW_CARD,invoice)
  if(!row)return {attempt_count:0,next_payment_attempt:null,retry_status:null}
  const hold=await collectionHold(env,invoice)
  const expired=clockInstant(env)>row.deadline
@@ -19,7 +20,7 @@ export async function recordRetryFailure(env:Bindings,row:Row,code:string){
  if(prior&&!await one(env,"SELECT 1 FROM nc_retry_attempts WHERE collection_id=? AND attempt=? AND outcome='claimed'",row.id,prior.attempts))return
  const attempts=prior?.attempts??1,first=prior?.first_failed_at??at,policy=q.retryPolicy??{version:'disabled',maxAttempts:1,windowDays:14,scope:'default'}
  const deadline=Math.min(first+policy.windowDays*DAY,row.method_kind==='us_bank_account'?row.claimed_at+180*DAY:Infinity)
- const oneOff=await one(env,"SELECT 1 FROM nc_retry_method_recoveries r JOIN nc_retry_method_recovery_authorizations z ON z.id=r.id WHERE r.collection_id=? AND z.status='consumed' AND r.expected_attempt+1=?",row.id,attempts)
+ const oneOff=await one(env,"SELECT 1 FROM nc_retry_method_recoveries r JOIN nc_retry_method_recovery_authorizations z ON z.id=r.id WHERE r.collection_id=? AND z.status='consumed' AND r.expected_attempt+1=? AND json_extract(r.quote_json,'$.wordingVersion')<>?",row.id,attempts,STANDING_NEW_CARD)
  const proposed=q.retryPolicy&&!oneOff&&row.retry_advice_code!=='do_not_try_again'?nextRetry(code,row.method_kind,attempts,at,first,policy):null
  const next=proposed!==null&&proposed<=deadline?proposed:null
  const status=next===null?(q.retryPolicy?'blocked':'disabled'):'scheduled',revision=newId(),event=newId()

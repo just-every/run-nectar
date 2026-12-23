@@ -3,7 +3,7 @@ import type { Bindings } from '../../auth.server'
 import { planD1Import, canonicalJson, sha256, type D1ImportContext, type SourceRecord, type Json, type TargetEffect } from '../../modules/import-kit/src/d1/index'
 import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity'
 import { requireBusiness } from '../business'
-import { NectarError, all, insist, type Row } from '../core'
+import { NectarError, all, insist, one, type Row } from '../core'
 import { decimalText, micros } from '../decimal'
 import { localDate } from '../dates'
 import { intervalBoundary, nonMonthlyArrears, type BillingTerms } from '../billing-calendar'
@@ -106,10 +106,15 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
 
   // Erased imported identities cannot be revived by replaying their uploaded capture.
   const erasedCustomers = new Set((await all(env, 'SELECT id FROM nc_customers WHERE erased_at IS NOT NULL')).map(row => row.id))
-  insist(!lists.customers.some(customer => erasedCustomers.has(targetIds.customer(customer.id))), 'erased_import_source', 409)
+  // A customer who signed up on Nectar's own link is known in Stripe by that signup.
+  const signups = lists.customers.map(customer => customer.metadata?.nectar_payment_link_attempt).filter(id => typeof id === 'string')
+  insist(!lists.customers.some(customer => erasedCustomers.has(targetIds.customer(customer.id)))
+    && !(signups.length && await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (SELECT value FROM json_each(?))', JSON.stringify(signups))), 'erased_import_source', 409)
 
   // What already exists in Nectar.
   const nativeCustomers = new Map((await all(env, "SELECT id, external_id, origin, currency FROM nc_customers")).map(row => [row.external_id, row]))
+  // One linked to its Stripe customer here, as every signup on a payment link is, is the same customer.
+  for (const row of await all(env, "SELECT b.stripe_customer_ref AS ref, c.id, c.external_id, c.origin, c.currency FROM nc_stripe_customer_bindings b JOIN nc_customers c ON c.id = b.customer_id WHERE c.origin = 'native' AND c.erased_at IS NULL")) if (!nativeCustomers.has(row.ref)) nativeCustomers.set(row.ref, row)
   const nativeProducts = new Set((await all(env, "SELECT code FROM nc_products WHERE origin = 'native'")).map(row => row.code))
   const nativeMeters = new Map((await all(env, 'SELECT id, code, origin FROM nc_meters')).map(row => [row.code, row]))
   const claimed = new Map((await all(env, 'SELECT target_kind, target_id, record_json FROM ik_provenance WHERE destination = ? AND reversed = 0', destination)).map(row => [`${row.target_kind}:${row.target_id}`, JSON.parse(row.record_json).sourceIdentity as string]))
@@ -168,6 +173,9 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
     map(source) {
       const o = source.payload as any
       if (['payment','refund','dispute','subscription_event'].includes(source.kind)) {
+        // Charges Nectar made itself are in its own books already, not history of the biller before it.
+        const charge = source.kind === 'payment' ? o : ['refund','dispute'].includes(source.kind) ? (typeof o.charge === 'object' && o.charge) || (lists.payments ?? []).find(row => row.id === o.charge) : null
+        if (charge?.metadata?.nectar_native_collection_key) return { effects: [], unmapped: [{ reason: 'charged by Nectar itself' }] }
         const captured = stripeHistoryValue(source.kind as HistorySourceKind, o, historyContext)
         if (captured.reason !== undefined) return reject(source, captured.reason)
         const id = hex(`nectar:stripe:history:${source.kind}:${o.id}`)

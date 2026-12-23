@@ -1,5 +1,5 @@
 import { retryDunningStep } from './dunning-recovery'
-import { effectiveRetryQuote,claimRetryMethodRecovery } from './retry-method-recovery'
+import { effectiveRetryQuote,claimRetryMethodRecovery,STANDING_NEW_CARD } from './retry-method-recovery'
 import { bankReturnCode } from './retry-policy'
 import { bankNetworkReturnCode } from './processor-returns'
 import { refusedPaymentWithLifecycle } from './payments/refusal'
@@ -7,6 +7,7 @@ import type { Bindings } from '../auth.server'
 import { all,canonical,commit,guard,insist,newId,one,stmt,NectarError } from './core'
 import { clockInstant } from './clock'
 import { collectionHold } from './cadence-holds'
+import { heldCreditCents } from './held-credit'
 import { automaticAuthority,storedAutomaticCollection } from './automatic-collection-records'
 import { identityFor,settleAutomaticIntent } from './automatic-collection-jobs'
 import { nativeCollectionSource,nativeSourceGuard } from './payments/source'
@@ -20,6 +21,7 @@ export async function runPaymentRetries(env:Bindings){
   try{
    const row=await storedAutomaticCollection(env,series.collection_id),q=await effectiveRetryQuote(env,row),hold=await collectionHold(env,row.invoice_id)
    if(hold.disputedCents||hold.hold||hold.collectibleCents!==q.amountCents)continue
+   if(q.standing&&at<=series.deadline&&await heldCreditCents(env,row.customer_id,q.currency.toUpperCase())>0)continue
    if(at>series.deadline){await commit(env,[stmt(env,"UPDATE nc_retry_series SET status='exhausted',next_at=NULL,revision=? WHERE collection_id=? AND revision=?",newId(),row.id,series.revision)],{actor:'system:retries',action:'retry.exhausted',subject:row.invoice_id});continue}
    insist(q.retryPolicy&&['refused','returned'].includes(row.status)&&series.attempts<q.retryPolicy.maxAttempts,'retry_not_authorized',409)
    const source=await nativeCollectionSource(env,row.invoice_id),{stripe}=await stripeForAccount(env,q.accountRef)
@@ -33,7 +35,7 @@ export async function runPaymentRetries(env:Bindings){
    insist(observed.amount_received===0&&history.object==='list'&&history.has_more===false&&Array.isArray(history.data)&&history.data.length>0&&history.data.every((c:Record<string,unknown>)=>c.object==='charge'&&providerReference(c.payment_intent)===row.payment_intent_ref&&providerReference(c.customer)===q.method.customerRef&&c.status==='failed'&&c.paid===false&&(q.method.kind==='us_bank_account'||c.captured!==true)),'retry_prior_outcome_unconfirmed',409)
    if(q.method.kind==='card'){
     const refusal=await refusedPaymentWithLifecycle(env,stripe,observed,identity)
-    insist(refusal&&(!refusal.retryProhibited||q.method.paymentMethodRef!==identity.paymentMethodRef&&HARD_CARD_DECLINES.has(refusal.declineCode??refusal.errorCode))&&(refusal.declineCode??refusal.errorCode)===series.decline_code,'retry_reason_changed',409)
+    insist(refusal&&(!refusal.retryProhibited||q.method.paymentMethodRef!==identity.paymentMethodRef&&(q.wordingVersion===STANDING_NEW_CARD||HARD_CARD_DECLINES.has(refusal.declineCode??refusal.errorCode)))&&(refusal.declineCode??refusal.errorCode)===series.decline_code,'retry_reason_changed',409)
    }
    if(q.method.kind==='us_bank_account'){
     const latest=history.data.find((charge:Record<string,unknown>)=>charge.id===providerReference(observed.latest_charge))

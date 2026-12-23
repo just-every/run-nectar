@@ -14,7 +14,7 @@ export async function customerPaymentMethodsSection(env: Bindings, actor: Actor,
   const bindings = actor.kind === 'member' && actor.role === 'owner' && customer.status === 'active'
     ? await all(env, 'SELECT id,account_ref FROM nc_stripe_customer_bindings WHERE customer_id=?', customer.id) : []
   const lifecycle=await readCardLifecycle(env,actor,customer.id)
-  const completed=bindings.length?(await all(env,"SELECT id,binding_id,method_json FROM nc_hosted_setups WHERE customer_id=? AND status='complete'",customer.id)):[]
+  const completed=bindings.length?(await all(env,"SELECT id,binding_id,method_json FROM nc_hosted_setups WHERE customer_id=? AND status='complete' AND livemode=0",customer.id)):[]
   const methods=completed.length?await customerHostedSetups(env,customer.id):[]
   if(!snapshots.length&&!bindings.length&&!lifecycle.length)return ''
   return h`<section class="card" id="saved-payment-methods"><h2>Saved payment methods</h2>

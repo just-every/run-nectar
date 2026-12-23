@@ -66,11 +66,10 @@ export async function settleAutomaticIntent(env:Bindings,row:Row,stripe:StripeCl
   if(transaction.status!=='available'||transaction.available_on*1000>clockInstant(env))return automaticView(await outcome(env,row,'pending_settlement',{error_code:null}))
   settledAt=transaction.available_on*1000
  }
- const invoice=await issuedInvoice(env,row.invoice_id)
- const financial=await collectedPaymentStatements(env,system(row.id),{customerId:row.customer_id,invoiceId:row.invoice_id,amountCents:row.amount_cents,balanceCents:invoice.balance_cents,
+ const invoice=await issuedInvoice(env,row.invoice_id),funding=await prepaidFundingForInvoice(env,row.invoice_id)
+ const financial=await collectedPaymentStatements(env,system(row.id),{customerId:row.customer_id,invoiceId:row.invoice_id,amountCents:row.amount_cents,balanceCents:invoice.balance_cents,restToCredit:!funding,
  currency:q.currency,receivedOn:localDate(settledAt,business.timezone),method:row.method_kind==='card'?'card_external':'bank_transfer',reference:`stripe:${q.accountRef}:${intentRef}`,
  evidence:canonical({...proof,settledAt,method:row.method_kind})})
- const funding=await prepaidFundingForInvoice(env,row.invoice_id)
  const funded=funding?await prepaidFundingStatements(env,funding.id,{paymentId:financial.paymentId,invoiceId:row.invoice_id,amountCents:row.amount_cents,providerRef:intentRef}):[]
  await commit(env,[guard(env,'automatic_collection_state_changed',"EXISTS(SELECT 1 FROM nc_automatic_collections WHERE id=? AND revision=? AND status IN ('claimed','uncertain','pending_settlement') AND payment_id IS NULL)",row.id,row.revision),
  ...financial.statements,...funded,stmt(env,"UPDATE nc_automatic_collections SET status='collected',charge_ref=?,payment_id=?,allocation_id=?,settled_at=?,error_code=NULL,revision=? WHERE id=?",proof.chargeRef,financial.paymentId,financial.allocationId,settledAt,newId(),row.id)],

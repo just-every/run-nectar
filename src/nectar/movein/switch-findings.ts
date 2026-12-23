@@ -96,7 +96,7 @@ export function measuresOf({ business, cases, records, failed, mail, silent }: F
     { label: `Customers whose amount differs: ${customers.differ} of ${customers.all}${customers.unknown ? `, and ${customers.unknown} unknown` : ''}`, old: cash(theirs), new: differ.length ? `${cash(ours)}: ${cash(more)} more and ${cash(less)} less, ${cash(more + less)} in all` : cash(ours), better: same },
     { label: 'Payments that failed, and what happens next',
       old: failed.rows.length ? `${many(failed.rows.length, 'payment')}, ${cash(total(failed.rows.map(row => row.cents)))}. Stripe tries the card again by itself: ${paid} paid since, ${retried} with a next try set` : failed.known ? 'None in the files' : null,
-      new: 'After the move nothing is charged or tried again by itself. The bill stays open until the customer pays or the owner sets up collection', better: failed.rows.length ? 'old' : null },
+      new: 'For these customers nothing is charged or tried again by itself after the move. The bill stays open until the customer pays or the owner sets up collection', better: failed.rows.length ? 'old' : null },
     { label: 'Mails to customers', old: `Not in the files. ${many(sent, 'invoice was', 'invoices were')} set to be sent for payment`, new: mail, better: null },
     ...stays,
   ]

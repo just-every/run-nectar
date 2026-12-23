@@ -11,6 +11,7 @@ import { assertMethodUsable } from './card-lifecycle'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, stmt, type Row } from './core'
 import { addDays, localDate } from './dates'
+import { heldCreditCents } from './held-credit'
 import type { Input } from './input'
 import { modeOf, requireLinkMode } from './live-payment-links'
 import { collectionAuthority, collectionOwner } from './movein/collection-state'
@@ -21,7 +22,7 @@ import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
 import { NativeStripeError, stripeForAccount } from './payments/stripe'
 import { customerSessionGuard, type CustomerSession } from './portal-session'
 import { RETRY_TABLE_VERSION } from './retry-policy'
-import { standingAuthorityParams, standingAuthoritySql, standingOpen, standingSignups, type StandingEvidence } from './standing-authority'
+import { standingAuthorityParams, standingAuthoritySql, standingCardColumns, standingCardSql, standingOpen, standingReplacedAt, standingSignups, type StandingEvidence } from './standing-authority'
 
 /** An invoice that could not be charged for this long is left to a person. Nobody expects the charge any more. */
 export const STANDING_DAYS = 14
@@ -32,28 +33,38 @@ const REFUSED = ['standing_charge_too_late', 'standing_charge_other_payer', 'sta
 const approved = (env: Bindings, link: string) =>
   one(env, `SELECT 1 FROM nc_payment_links l ${linkApprovalSql} WHERE l.id=? AND l.approval_status='approved'`, link)
 
+/** An invoice refused only for its card, before any charge of it, is asked again once the customer has replaced that card. */
+const refusedForCard = `a.status='invalidated' AND a.claimed_at IS NULL AND COALESCE(a.error_code,'') IN ('standing_charge_card_changed','payment_method_unusable','payment_method_removal_claimed','automatic_collection_method_changed')`
+
 // A share each minute, in no fixed order, so invoices on hold cannot keep the others waiting.
-const due = `SELECT i.*,${BALANCE_SQL} AS balance_cents,c.revision AS customer_revision,n.id AS signup,n.link_id,n.consent_hash,n.account_ref AS signup_account,n.customer_ref,n.method_json,
+const due = `SELECT i.*,${BALANCE_SQL} AS balance_cents,c.revision AS customer_revision,n.id AS signup,n.link_id,n.consent_hash,n.account_ref AS signup_account,n.customer_ref,${standingCardColumns},
     t.consent_json,l.terms_json,l.created_by AS link_owner,l.approved_by AS link_approver,l.approved_at AS link_approved_at,l.approval_mode AS link_approval_mode
   FROM ${standingSignups} JOIN nc_invoices i ON i.subscription_id=n.subscription_id AND i.customer_id=n.customer_id JOIN nc_customers c ON c.id=i.customer_id
   WHERE ${standingOpen} AND i.status='issued' AND i.currency='USD' AND i.issue_date<=? AND c.status='active' AND c.erased_at IS NULL AND ${BALANCE_SQL} BETWEEN 50 AND 99999999
-    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=i.id) AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
+    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections a WHERE a.invoice_id=i.id AND NOT (${refusedForCard} AND a.prepared_at<COALESCE(${standingReplacedAt},0)))
+    AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id) AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,n.id))
   ORDER BY random() LIMIT 40`
 
-/** One collection for each invoice, whatever its outcome, so an invoice is never prepared twice. */
+/** What the customer last agreed to for this signup, and when. A replaced card brings its own words. */
+function accepted(row: Row): { text: string; at: number } {
+  const consent = parseJson<Row>(row.consent_json, {}), words = parseJson<Row | null>(row.replaced_words, null)
+  return words ? { text: words.text, at: row.replaced_accepted } : { text: consent.charges.text, at: consent.acceptedAt }
+}
+
+/** One collection for each invoice, whatever its outcome, so an invoice is never prepared twice for one card. */
 async function record(env: Bindings, row: Row, facts: Pick<AutomaticQuote, 'amountCents' | 'bindingId' | 'bindingRevision' | 'method'>, guards: D1PreparedStatement[], errorCode: string | null) {
-  const consent = parseJson<Row>(row.consent_json, {}), terms = linkTerms(row), id = newId(), at = clockInstant(env)
+  const consent = accepted(row), terms = linkTerms(row), id = newId(), at = clockInstant(env)
   const standing: StandingEvidence = { attribution: row.signup, link: row.link_id, consentHash: row.consent_hash }
   const quote: AutomaticQuote = { invoice: row.id, customer: row.customer_id, customerRevision: row.customer_revision, fingerprint: row.source_fingerprint, calculation: row.calculation_json,
     ...facts, currency: 'usd', accountRef: row.signup_account, owner: row.link_owner, issueDate: row.issue_date, businessRevision: (await requireBusiness(env)).revision,
-    wording: consent.charges.text, wordingVersion: 'standing-charge-1', attempts: 1, retryPolicy: { version: RETRY_TABLE_VERSION, ...terms.retry!, scope: 'default' },
+    wording: consent.text, wordingVersion: 'standing-charge-1', attempts: 1, retryPolicy: { version: RETRY_TABLE_VERSION, ...terms.retry!, scope: 'default' },
     ...(modeOf(terms) === 'live' ? { livemode: true as const } : {}), standing }
   const basis = await fingerprint(quote), status = errorCode ? 'invalidated' : 'active'
-  await commit(env, [...guards, guard(env, 'standing_charge_changed', `NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=?)
+  await commit(env, [...guards, guard(env, 'standing_charge_changed', `NOT EXISTS(SELECT 1 FROM nc_automatic_collections a WHERE a.invoice_id=? AND NOT (${refusedForCard}))
       AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)`, row.id, row.id),
     stmt(env, `INSERT INTO nc_automatic_collections(id,invoice_id,customer_id,status,basis_json,basis_hash,prepared_by,prepared_at,accepted_at,approved_by,approved_at,approval_mode,account_ref,stripe_customer_ref,payment_method_ref,amount_cents,method_kind,error_code,revision)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, row.id, row.customer_id, status, canonical(quote), basis, quote.owner, at, consent.acceptedAt, row.link_approver, row.link_approved_at, row.link_approval_mode,
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, row.id, row.customer_id, status, canonical(quote), basis, quote.owner, at, consent.at, row.link_approver, row.link_approved_at, row.link_approval_mode,
     quote.accountRef, quote.method.customerRef, quote.method.paymentMethodRef, quote.amountCents, quote.method.kind, errorCode, newId()),
     ...(errorCode ? [] : [stmt(env, 'INSERT INTO nc_automatic_collection_authorizations(id,customer_id,invoice_id,basis_hash,created_by,created_at) VALUES(?,?,?,?,?,?)', id, row.customer_id, row.id, basis, quote.owner, at)])],
   { actor: 'system:standing-charges', action: errorCode ? 'standing.collection.refuse' : 'standing.collection.prepare', subject: id,
@@ -61,7 +72,7 @@ async function record(env: Bindings, row: Row, facts: Pick<AutomaticQuote, 'amou
 }
 
 async function prepare(env: Bindings, row: Row, today: string) {
-  const terms = linkTerms(row), signed = parseJson<Row>(row.method_json, {})
+  const terms = linkTerms(row), signed = parseJson<Row>(row.card_json, {})
   try {
     insist(addDays(row.issue_date, STANDING_DAYS) >= today, 'standing_charge_too_late', 409)
     await requireLinkMode(env, terms, row.signup_account)
@@ -69,6 +80,8 @@ async function prepare(env: Bindings, row: Row, today: string) {
     // A dispute or a promise to pay holds this invoice, as it holds any other collection.
     const hold = await collectionHold(env, row.id)
     if (hold.hold || hold.disputedCents) return
+    // Money of the customer that the company already holds comes first. A person uses it on the bill, or says why not.
+    if (await heldCreditCents(env, row.customer_id, row.currency) > 0) return
     const source = await nativeCollectionSource(env, row.id)
     insist(source.payerId === row.customer_id, 'standing_charge_other_payer', 409)
     insist(!source.accountRef || source.accountRef === row.signup_account, 'standing_charge_other_account', 409)
@@ -79,12 +92,12 @@ async function prepare(env: Bindings, row: Row, today: string) {
       insist(!(error instanceof NectarError), 'standing_charge_card_changed', 409)
       throw error
     })
-    // The buyer authorized the card they saved at signup, not another one.
+    // The buyer authorized the card they saved at signup, or the one they replaced it with here, not another one.
     insist(method.paymentMethodRef === signed.methodRef, 'standing_charge_card_changed', 409)
     await assertMethodUsable(env, row.signup_account, row.customer_ref, method.paymentMethodRef)
     const standing = { attribution: row.signup, link: row.link_id, consentHash: row.consent_hash }
     await record(env, row, { amountCents: source.collectibleCents, bindingId: binding.id, bindingRevision: binding.revision, method },
-      [nativeSourceGuard(env, source), guard(env, 'standing_charge_changed', standingAuthoritySql(), ...standingAuthorityParams(standing, row.customer_id))], null)
+      [nativeSourceGuard(env, source), guard(env, 'standing_charge_changed', `${standingAuthoritySql()} AND ${standingCardSql}`, ...standingAuthorityParams(standing, row.customer_id), row.signup, row.customer_id, method.paymentMethodRef)], null)
   } catch (error) {
     if (error instanceof NativeStripeError || error instanceof NectarError && !REFUSED.includes(error.code)) return
     if (!(error instanceof NectarError)) throw error
@@ -102,20 +115,20 @@ export async function prepareStandingCollections(env: Bindings) {
   if (failure) throw failure
 }
 
-const signupOf = (env: Bindings, subscription: string) => one(env, `SELECT t.*,l.terms_json,n.account_ref FROM ${standingSignups} JOIN nc_customers c ON c.id=n.customer_id
+const signupOf = (env: Bindings, subscription: string) => one(env, `SELECT t.*,l.terms_json,n.account_ref,${standingCardColumns} FROM ${standingSignups} JOIN nc_customers c ON c.id=n.customer_id
   WHERE n.subscription_id=? AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (n.id,n.customer_id,n.subscription_id))`, subscription)
 
 /** What automatic charges do for this subscription now. Null when its buyer never authorized any. */
 export async function standingState(env: Bindings, subscription: string) {
   const row = await signupOf(env, subscription)
   if (!row) return null
-  const consent = parseJson<Row>(row.consent_json, {}), stop = parseJson<Row | null>(row.proof_json, null)
+  const consent = accepted(row), card = parseJson<Row>(row.card_json, {}), stop = parseJson<Row | null>(row.proof_json, null)
   const paused: 'approval' | 'mode' | null = stop ? null : !await approved(env, row.link_id) ? 'approval' : await requireLinkMode(env, linkTerms(row), row.account_ref).then(() => null, error => {
     if (error instanceof NectarError) return 'mode' as const
     throw error
   })
-  return { subscription, customer: row.customer_id as string, status: stop ? 'stopped' as const : paused ? 'paused' as const : 'active' as const, paused, wording: consent.charges.text as string,
-    authorizedAt: consent.acceptedAt as number, stoppedAt: (stop?.at ?? null) as number | null, stoppedBy: (stop?.by ?? null) as 'customer' | 'owner' | null, retry: linkTerms(row).retry! }
+  return { subscription, customer: row.customer_id as string, status: stop ? 'stopped' as const : paused ? 'paused' as const : 'active' as const, paused, wording: consent.text,
+    authorizedAt: consent.at, card: { methodRef: card.methodRef as string, brand: card.brand as string, last4: card.last4 as string }, replacedAt: (row.replaced_at ?? null) as number | null, stoppedAt: (stop?.at ?? null) as number | null, stoppedBy: (stop?.by ?? null) as 'customer' | 'owner' | null, retry: linkTerms(row).retry! }
 }
 export async function customerStandingStates(env: Bindings, customer: string) {
   const rows = await all(env, `SELECT n.subscription_id FROM ${standingSignups} WHERE n.customer_id=? ORDER BY n.created_at,n.id`, customer)
