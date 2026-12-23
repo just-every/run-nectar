@@ -67,6 +67,8 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.deepEqual((await api('ageing')).notIncluded.openAtPreviousBillers.map(row => [row.source, row.customer, row.currency, row.remainingCents]), [['chargebee', 'cobalt Example', 'USD', 690000]], 'an agent that asks who owes what hears of it too')
   const page = await h.page('/app/import?check=yes', owner)
   assert.match(page, /Start all 4 here/)
+  assert.match(page, /No shadow draft yet/)
+  assert.doesNotMatch(page, /Not reconciled/, 'nothing is called unreconciled before a draft exists to compare')
   assert.match(page, /does not stop Chargebee\. Set each one there to cancel at the end of its period/)
 
   await cardsGoOn(h, owner)
