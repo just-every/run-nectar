@@ -57,6 +57,8 @@ export async function chargebeeChangeOverFlow(h, owner) {
 
   // The first renewal here: one bill at the agreed price, for the year Chargebee did not bill.
   await h.advanceClock('2027-01-11T18:00:00Z')
+  const billing = await (await h.raw('/app/billing', { cookie: owner })).text()
+  assert.match(billing, /name="period"[^>]*value="2027-01"|value="2027-01"[^>]*name="period"/, 'plans billed ahead are due this month, not the month that ended')
   const run = await api('billrun.prepare', { period: '2027-01' }), bills = (await api(`runs/${run.id}`)).invoices
   const nordwind = bills.filter(row => row.subscription_id === ready.get('nordwind').subscription)
   assert.deepEqual(nordwind.map(row => [row.period_start, row.period_end, row.total_cents, row.currency, row.status]), [['2027-01-11', '2028-01-11', 370200, 'EUR', 'draft']])
