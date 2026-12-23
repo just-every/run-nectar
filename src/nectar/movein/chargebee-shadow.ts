@@ -6,7 +6,7 @@ import { requireBusiness } from '../business'
 import { all, insist, type Row } from '../core'
 import type { Input } from '../input'
 import { duplicateCapturedSource, readCapture, type Preview } from './capture'
-import { customerMoney, orderAttention, subscriptionNotes } from './chargebee-attention'
+import { billingContacts, customerMoney, orderAttention, ownFields, paymentTerms, subscriptionNotes } from './chargebee-attention'
 import { object, originalOnlyFields, text, type CapturedKind } from './chargebee-fields'
 import { billsWholePeriod, captureDate, invoiceLines, sourceRef } from './chargebee-invoice'
 import { mapSubscription, type MappedPrice, type MappedSubscription } from './chargebee-subscription'
@@ -80,7 +80,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const moneyIn = (currency: string): Record<string, Json> => currency === 'USD' ? {} : { currency }
   const agreed = agreedAmounts(captured.get('subscription')!.values(), captured.get('item_price')!)
 
-  const rejected: Preview['rejected'] = [], attention: Preview['attention'] = [], kept: { file: string; location: string; reason: string }[] = []
+  const rejected: Preview['rejected'] = [], attention: Preview['attention'] = [], said: { file: string; location: string; reason: string }[] = [], kept: typeof said = []
   const create = { customer: 0, product: 0, price: 0, subscription: 0, invoice: 0 }
   const mappedCustomers = new Map<string, { id: string; currency: string }>(), mappedPrices = new Map<string, MappedPrice>()
   const mappedSubscriptions = new Map<string, MappedSubscription>()
@@ -94,6 +94,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       const keep = (reason: string) => kept.push({ file: source.location.artifact, location, reason })
       const id = targetId(source.kind, o.id)
       const external = externalId(o.id)
+      if (['customer', 'subscription'].includes(source.kind)) for (const reason of [...source.kind === 'customer' ? paymentTerms(o) : [], ...ownFields(o)]) said.push({ file: source.location.artifact, location, reason })
       const retained = originalOnlyFields(o, source.kind as CapturedKind)
       if (retained.length) keep(`Source fields retained in the original file only: ${retained.join(', ')}.`)
       if (source.kind === 'customer') {
@@ -108,7 +109,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         const currency = currencyOf(o)
         mappedCustomers.set(o.id, { id, currency })
         const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
-        for (const money of customerMoney(o, currency)) note(`${name.slice(0, 160)} ${money}`)
+        for (const left of [...customerMoney(o, currency), ...billingContacts(o)]) note(`${name.slice(0, 160)} ${left}`)
         if (!email) note('no billing email was captured')
         if (name.length > 160 || addressText.length > 400) note('the name or address exceeds Nectar’s limit. The full value is in the original file.')
         return { effects: [{ targetKind: 'customer', targetId: id, value: {
@@ -194,7 +195,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const mapped = plan.entries.filter(entry => entry.effects.length > 0).map(entry => ({
     location: locationOf(entry.source), targets: entry.effects.map(effect => effect.targetKind), existing: prior.has(entry.identity),
   }))
-  const preview: Preview = { source: namespace, fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, mapped, rejected, attention: orderAttention(attention, kept), coverage, carry,
+  const preview: Preview = { source: namespace, fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, mapped, rejected, attention: orderAttention(attention, [...said, ...kept]), coverage, carry,
     gaps: [
       'Nectar imports flat-fee and per-unit terms billed every so many days, weeks, months or years, in USD, CAD, EUR, GBP, AUD and NZD. Rejected subscriptions stay in Chargebee.',
       'GET shadow/check compares each imported subscription with its last Chargebee invoice and shows what it bills first here.',

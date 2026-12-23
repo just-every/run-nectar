@@ -203,7 +203,9 @@ What moves, and what stays in Chargebee with a reason beside it:
   keep exactly keeps the subscription in Chargebee, so nobody loses a discount.
 - **Left behind and named first under Check after the move**: credits, refundable
   credits and overpayments with their amount, unbilled charges, scheduled
-  changes, contract terms and purchase order numbers.
+  changes, contract terms, purchase order numbers, other people who get a
+  customer's bills, days to pay, and your own custom fields and metadata with
+  their value, because an agreed price often stands only there.
 
 Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
 

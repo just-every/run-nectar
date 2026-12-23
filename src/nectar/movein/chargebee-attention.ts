@@ -1,6 +1,7 @@
 // What a Chargebee capture holds that the move leaves behind, said for a person to act on.
 import type { Row } from '../core'
 import type { Preview } from './capture'
+import { object } from './chargebee-fields'
 import { cents } from './chargebee-terms'
 
 const amount = (value: number, currency: string) => `${currency} ${(value / 100).toFixed(2)}`
@@ -19,6 +20,22 @@ export function customerMoney(customer: Row, currency: string): string[] {
   })
 }
 
+/** The company's own words on a record: custom fields and metadata, such as an agreed uplift or a request not to be mailed. */
+export function ownFields(row: Row): string[] {
+  return [...Object.entries(row).filter(([name]) => name.startsWith('cf_')), ...Object.entries(object(row.meta_data) ? row.meta_data : {})]
+    .filter(([, value]) => value !== null && value !== '').map(([name, value]) => `Your own Chargebee field ${name.slice(0, 60)} says “${(typeof value === 'string' ? value : JSON.stringify(value)).slice(0, 200)}”. It is not moved: act on it if it changes a price, a bill or who may be mailed.`)
+}
+
+/** Who else gets a customer's bills, which the import does not carry over. */
+export function billingContacts(customer: Row): string[] {
+  const mailed = (Array.isArray(customer.contacts) ? customer.contacts : []).filter((contact: Row) => contact?.enabled && contact.send_billing_email && contact.email).map((contact: Row) => String(contact.email).slice(0, 200))
+  return mailed.length ? [`sends its bills to ${mailed.join(', ')} as well; add ${mailed.length === 1 ? 'that contact' : 'those contacts'} to the customer here before the next bill`] : []
+}
+
+/** Days to pay, said once for every customer that has the same. */
+export const paymentTerms = (customer: Row): string[] => Number.isInteger(customer.net_term_days) && customer.net_term_days > 0
+  ? [`Chargebee gives ${customer.net_term_days} days to pay. That is not moved: bills here use your company’s terms, or the customer’s own invoice settings.`] : []
+
 /** What Chargebee will still do to a subscription, or prints on its bills, that has no place in the import. */
 export function subscriptionNotes(sub: Row, dateOf: (value: unknown) => string | null): string[] {
   const contract = sub.contract_term
@@ -29,7 +46,7 @@ export function subscriptionNotes(sub: Row, dateOf: (value: unknown) => string |
   ]
 }
 
-/** Things to do come first. Lists of fields that only the original file keeps are the same for many records, so each is said once. */
+/** Things to do come first. What is the same for many records, such as the list of fields that only the original file keeps, is said once. */
 export function orderAttention(notes: Preview['attention'], kept: { file: string; location: string; reason: string }[]): Preview['attention'] {
   const groups = new Map<string, typeof kept>()
   for (const row of kept) groups.set(`${row.file}\n${row.reason}`, [...groups.get(`${row.file}\n${row.reason}`) ?? [], row])

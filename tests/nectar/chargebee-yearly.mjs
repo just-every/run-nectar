@@ -28,8 +28,8 @@ export function yearlyCapture() {
     lists.invoices.push({ id: `QM-${lists.invoices.length + 1}`, customer_id: name, subscription_id: `${name}-sub`, status: 'paid', currency_code: currency, date: seconds(from), tax: 0, total, amount_paid: total, amount_due: 0, price_type: 'tax_exclusive', line_items: lines })
   }
   // Agreed prices above the list, a term that starts at a quarter to eleven, and a one-time charge beside it.
-  add('larkspur', 'USD', [247200, 18500, 12], '2024-01-04T18:41:09Z', '2026-01-04T18:41:09Z', '2027-01-04T18:41:09Z', { extra: [['onboarding-USD', 'charge', 1, 150000]] })
-  add('nordwind', 'EUR', [231800, 17300, 8], '2025-01-11T16:22:51Z', '2026-01-11T16:22:51Z', '2027-01-11T16:22:51Z', { customer: { refundable_credits: 18000 } })
+  add('larkspur', 'USD', [247200, 18500, 12], '2024-01-04T18:41:09Z', '2026-01-04T18:41:09Z', '2027-01-04T18:41:09Z', { extra: [['onboarding-USD', 'charge', 1, 150000]], sub: { cf_uplift_note: 'Countersigned: 5% more from 4 Jan 2027' }, customer: { cf_account_owner: 'Mika', net_term_days: 30 } })
+  add('nordwind', 'EUR', [231800, 17300, 8], '2025-01-11T16:22:51Z', '2026-01-11T16:22:51Z', '2027-01-11T16:22:51Z', { customer: { refundable_credits: 18000, cf_account_owner: 'Mika', net_term_days: 30, meta_data: { do_not_email_invoices: true }, contacts: [{ email: 'ap+nordwind@example.test', enabled: true, send_billing_email: true }, { email: 'login@example.test', enabled: true, send_billing_email: false }] } })
   add('tamar', 'GBP', [195000, 14500, 15], '2024-01-14T08:00:00Z', '2026-01-14T08:00:00Z', '2027-01-14T08:00:00Z', { sub: { po_number: 'TET-2026-118' } })
   add('juniper', 'USD', [240000, 18000, 6], '2025-01-20T17:00:00Z', '2026-01-20T17:00:00Z', '2027-01-20T17:00:00Z', { sub: { coupons: [{ coupon_id: 'NONPROFIT15', applied_count: 2 }] }, off: amount => amount * 0.15 })
   add('leapday', 'USD', [240000, 18000, 2], '2024-02-29T18:00:00Z', '2026-02-28T18:00:00Z', '2027-02-28T18:00:00Z', { sub: { coupons: [{ coupon_id: 'LAUNCH500', applied_count: 2, apply_till: seconds('2027-03-29T17:00:00Z') }] }, off: amount => amount === 240000 ? 50000 : 0 })
@@ -56,6 +56,14 @@ export async function chargebeeYearlyFlow(h, owner) {
   assert.match(said[0], /nordwind Example holds EUR 180\.00 credit left from a credit note in Chargebee/)
   assert.ok(said.some(text => text.includes('carries purchase order TET-2026-118')))
   assert.ok(said.some(text => /^Chargebee changes it on 2027-03-10; the change is not moved/.test(text)))
+
+  // The company's own words can hold a price, and other people get its bills. What many records share is said once.
+  assert.ok(said.some(text => text.includes('nordwind Example sends its bills to ap+nordwind@example.test as well')), 'only a contact who gets bills is named')
+  const own = field => preview.attention.filter(row => row.reason.startsWith(`Your own Chargebee field ${field} `)).map(row => [row.location, row.reason.match(/“(.*)”/)[1]])
+  assert.deepEqual(own('cf_uplift_note'), [['subscriptions.json #1 (larkspur-sub)', 'Countersigned: 5% more from 4 Jan 2027']])
+  assert.deepEqual(own('cf_account_owner'), [['customers.json: 2 records', 'Mika']])
+  assert.deepEqual(own('do_not_email_invoices'), [['customers.json #2 (nordwind)', 'true']])
+  assert.ok(preview.attention.some(row => row.location === 'customers.json: 2 records' && row.reason.startsWith('Chargebee gives 30 days to pay')))
 
   const { coupons: _, ...withoutCoupons } = capture, { coupons: __, ...files } = capture.manifest.files
   const blind = await api('import.preview', yearlyUpload({ ...withoutCoupons, manifest: { ...capture.manifest, files } }))
