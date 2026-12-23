@@ -5562,7 +5562,7 @@
       "executable": false
     },
     "src/nectar/http.ts": {
-      "sha256": "079eb1bbb6508efaa6d8ede57e0a157f58e42a8a89d25a838082a5d59a90dd36",
+      "sha256": "323fb97f4ae613639ba3cff116f6e36ebd1ccccd061119c9d19e04bdf5fe4b83",
       "executable": false
     },
     "src/nectar/idempotency.ts": {
