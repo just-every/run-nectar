@@ -73,6 +73,7 @@ export async function cardChargesFlow(h, owner) {
     const [row] = (await api('collection.charge', { charges: [waits.charge], confirm: true })).results
     edge.turnAway(null)
     assert.deepEqual([row.invoice, row.status, row.error], [spare[0], 'uncertain', 'native_payment_not_sent'])
+    assert.equal((await api('collection.reconcile', { request: row.request })).error_code, 'native_payment_not_sent', 'Looking for a charge that was never sent does not lock the bill')
     assert.equal(edge.intents.size, taken + charges.length)
     const page = await h.page('/app/card-charges', owner)
     assert.ok(page.includes(escape(waits.charge)), 'A bill whose charge never reached Stripe is offered again'); assert.match(page, /Not charged: Stripe was too busy/)

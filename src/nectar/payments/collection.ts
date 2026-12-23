@@ -159,7 +159,8 @@ export async function reconcileNativeCollection(env: Bindings, actor: Actor, inp
   await collectionOwner(env, actor)
   input.only(['request', 'returnTo'])
   let row = await storedNativeCollection(env, input.text('request', { max: 100 }))
-  if (['collected', 'declined', 'customer_action_required'].includes(row.status)) return nativeCollectionView(row)
+  // Nothing was sent, so there is nothing to look for, and the bill must stay chargeable.
+  if (['collected', 'declined', 'customer_action_required'].includes(row.status) || notSent(row)) return nativeCollectionView(row)
   insist(['claimed', 'uncertain'].includes(row.status), 'native_collection_not_reconcilable', 409)
   const { basis } = await currentNativeCollection(env, actor, row)
   const recoveryInFlight = row.status === 'claimed' && !!row.reconfirmation?.claimed_at
