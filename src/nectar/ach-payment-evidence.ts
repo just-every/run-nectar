@@ -64,6 +64,8 @@ export async function recordAchPaymentEvidence(env: Bindings, actor: Actor, inpu
   insist(validId(invoiceId), 'invalid_invoice')
   const accountRef = providerReference(input.text('account_ref', { max: 255 })), intentRef = providerReference(input.text('payment_intent_ref', { max: 255 }))
   const source = await nativeCollectionSource(env, invoiceId)
+  // ACH moves US dollars only.
+  insist(source.row.currency === 'USD', 'currency_path_not_supported', 409)
   // Parent-payer cash needs its own supported attribution flow.
   insist(source.payerId === source.row.customer_id, 'ach_invoice_customer_required', 409)
   insist(!await one(env, 'SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?', invoiceId), 'prepaid_topup_invoice_managed', 409)

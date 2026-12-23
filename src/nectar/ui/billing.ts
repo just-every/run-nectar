@@ -38,7 +38,6 @@ import { one, parseJson, type Row } from '../core'
 
 import { customerTaxLines, taxHeading, valueAddedTax } from '../invoice-tax-facts'
 import { customerText } from '../locale'
-import { MANUAL_ONLY_CURRENCIES } from '../currency'
 import { OUTSIDE_CARD } from '../card-payments'
 import { companyDetails, draftPaymentNote, PAYMENT_DETAILS_PATH } from '../way-to-pay'
 
@@ -195,7 +194,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${form('payment.record', `/app/invoices/${i.id}`, h`${hidden('customer', i.customer_id)}${hidden('currency', i.currency)}${paymentEntryFields(i.currency)}`, 'Record payment', { layout: 'columns' })}</section>` : ''}
     ${billedToSection(actor, i)}
     ${invoiceDeliverySection(env,actor,original)}
-    ${!MANUAL_ONLY_CURRENCIES.includes(i.currency) ? h`${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}` : ''}
+    ${await automaticCollectionSection(env,actor,i)}${await nativeCollectionSection(env,actor,i)}${await invoicePartialSection(env,actor,i)}
     ${await apRejectionSection(env, actor, i, url.searchParams.get('ap_rejection'))}
     ${voidSection(actor, i)}
     ${i.status === 'issued' ? creditApprovals(i, actor) : ''}

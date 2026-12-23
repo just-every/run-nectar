@@ -82,10 +82,10 @@ export async function newCardFlow(h, owner) {
   assert.deepEqual([charged(), await owed(next)], [entered.card, 0])
 
   // A bill in another currency is paid with the new card in the same way.
-  const abroad = await byHand('abroad', 'CAD'), dollars = await bill(abroad.customer), away = await portal(abroad.customer)
+  const abroad = await byHand('abroad', 'AUD'), dollars = await bill(abroad.customer), away = await portal(abroad.customer)
   await charge(dollars, 'lost_card')
   const local = await enter(away), offered = await read(away)
-  assert.match(offered, /Also charge invoice [\w-]+, CAD 100\.00, to my new card now, once\./)
+  assert.match(offered, /Also charge invoice [\w-]+, AUD 100\.00, to my new card now, once\./)
   assert.deepEqual((await send(away, 'replaced', { setup: local.id, pay: [value(offered, 'pay')] })).bills.map(row => row.status), ['paid'])
   assert.deepEqual([charged(), await owed(dollars)], [local.card, 0])
 

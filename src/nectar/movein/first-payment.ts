@@ -6,7 +6,6 @@
 import type { Bindings } from '../../auth.server'
 import type { Business } from '../business'
 import { all, NectarError, readsTogether, type Row } from '../core'
-import { MANUAL_ONLY_CURRENCIES } from '../currency'
 import { INVOICE_MAILBOX, invoiceDeliverySettings, invoiceDeliveryTransportAvailable } from '../invoice-delivery'
 import { LIVE_LINKS_PATH, liveLinks, providerKey } from '../live-payment-links'
 import { NativeStripeError, savedCards, stripeForAccount } from '../payments/stripe'
@@ -88,16 +87,16 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
   const ways = new Map<string, PayWay[]>(), noWay: Row[] = [], cardsToLink: Row[] = []
   for (const person of people) {
     const { customer, firstInvoice } = due.get(person.id)!, card = cards.get(person.id)!
-    const reached = INVOICE_MAILBOX.test(person.billing_email ?? ''), collectible = firstInvoice.totalCents >= 50, manual = MANUAL_ONLY_CURRENCIES.includes(person.currency)
+    const reached = INVOICE_MAILBOX.test(person.billing_email ?? ''), collectible = firstInvoice.totalCents >= 50
     const page = payPageBill(person.currency, business.currency, person.billing_entity_id) && person.parent_mode !== 'separate' && collectible
-    const mine: PayWay[] = [...card.state === 'chosen' && !manual && collectible ? ['saved_card' as const] : [],
+    const mine: PayWay[] = [...card.state === 'chosen' && collectible ? ['saved_card' as const] : [],
       ...page && live && reached ? ['pay_page' as const] : [], ...details && reached ? ['bank_transfer' as const] : []]
     ways.set(person.id, mine)
-    const link = card.state === 'not_linked' && !manual
+    const link = card.state === 'not_linked'
     // Divisions share their parent's card, so it is linked once, on the parent.
     if (link && !cardsToLink.some(row => row.customerId === person.payer && row.account_ref === card.account)) cardsToLink.push({ customer: person.payer_name, customerId: person.payer, account_ref: card.account, stripe_customer_ref: card.stripeCustomer, paysByInvoice: !!person.by_invoice })
     if (mine.length) continue
-    const why = [manual ? `Nectar charges no card in ${person.currency}` : card.state === 'chosen' ? 'the bill is too small for a card' : CARD_WHY[card.state],
+    const why = [card.state === 'chosen' ? 'the bill is too small for a card' : CARD_WHY[card.state],
       ...reached ? [...page ? ['live pay pages are off'] : [], 'the company has saved no payment details to print on its bills'] : ['they have no valid billing email, so neither a pay page address nor payment details reach them']]
     const other = [...reached ? [] : ['add their billing email'],
       ...details || page && live ? [] : [`the owner adds the company’s payment details${page ? ' or turns on live pay pages' : ''}`]].join(', and ')

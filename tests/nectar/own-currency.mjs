@@ -9,14 +9,7 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { pairedAgent } from './billing-summary.mjs'
 
 const card = nativeCollectionEdge()
-let settled = 'usd'
-/** Stripe settles a charge in the currency of its payment intent; the shared stand-in always writes dollars. */
-async function stripe(request) {
-  const response = await card.fetch(request)
-  if (!response.ok || settled === 'usd') return response
-  return new Response((await response.text()).replaceAll('"currency":"usd"', `"currency":"${settled}"`), { headers: { 'content-type': 'application/json' } })
-}
-export const harnessOptions = () => ({ stripeFetch: stripe, stripeSecret: 'synthetic-nectar-1', localTime: '2026-09-10T10:00:00Z' })
+export const harnessOptions = () => ({ stripeFetch: card.fetch, stripeSecret: 'synthetic-nectar-1', localTime: '2026-09-10T10:00:00Z' })
 
 /** 20% VAT. */
 export const STUDIO = { currency: 'GBP', country: 'GB', timezone: 'Europe/London', name: 'Synthetic Pellwick Design Studio Ltd', prefix: 'PEL',
@@ -53,7 +46,6 @@ const reported = report => report.entries.filter(row => row.sourceKind !== 'cred
 export async function ownCurrencyMonth(h, owner, company, part = async (_name, run) => await run()) {
   const { currency, ledger } = company, api = (path, body, status) => h.api(path, owner, body, status), other = currency === 'EUR' ? 'GBP' : 'EUR'
   const clock = async at => { await h.advanceClock(at); card.capturedAt(at) }
-  settled = currency.toLowerCase()
   await clock('2026-09-10T10:00:00Z')
   await api('business.configure', { ...await api('business'), legal_name: company.name, address_country: company.country, address_region: company.region ?? '', currency, timezone: company.timezone, invoice_prefix: company.prefix, payment_terms_days: 14 })
   await applyPolicy(h, owner, 'tax.declare', company.tax)
@@ -135,7 +127,7 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
     await api('mfa.totp.confirm', { factor: started.factor, code: totp(started.secret, Date.parse('2026-10-02T10:00:00Z')) })
     await api('collection.customer.bind', { customer: buyer, account_ref: 'synthetic-nectar-native-account-1', stripe_customer_ref: 'synthetic-nectar-native-customer-1', confirm: true })
     const collected = await api('collection.confirm', (await api('collection.prepare', { invoice: invoice.id })).instructions.confirm)
-    assert.deepEqual([collected.status, collected.proof.currency, collected.proof.amountCents], ['collected', settled, ledger.card[2]])
+    assert.deepEqual([collected.status, collected.proof.currency, collected.proof.amountCents], ['collected', currency.toLowerCase(), ledger.card[2]])
     assert.equal((await api(`invoices/${invoice.id}`)).balanceCents, 0)
   })
 

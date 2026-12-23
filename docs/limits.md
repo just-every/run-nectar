@@ -35,7 +35,8 @@ Nectar is an invoicing engine. These are its limits.
   rates you record.
 - Prepaid credit, a card saved during a trial, payment links, partial and
   scheduled payments, automatic collection and bank transfer instructions work in
-  US dollars only. AUD and NZD have no card collection.
+  US dollars only. The owner charges a saved card for a bill in any currency
+  Nectar bills in.
 - Nectar sends a card refund only for an invoice without tax. Refund a taxed one
   in the processor, then credit it in Nectar.
 - Sending to the books needs a Pantry with the sales ledger. A record in another

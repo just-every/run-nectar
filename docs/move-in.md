@@ -53,8 +53,7 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 >   usage plans it was made and opened whole on a local installation. One that is cut off
 >   after its reservation is not tried again.
 >   [What to do then](/docs/agents-and-access#when-a-daily-run-did-not-finish).
-> - **Who can pay.** Cards stay in Stripe, and Nectar charges them in USD, CAD, EUR and
->   GBP only, not in AUD or NZD. Before you start anyone here, the owner reads
+> - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
 >   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
 >
 > Revenue from imported history was checked against a year worked out by hand. Close
@@ -346,9 +345,7 @@ here in each way, and names those with no way and what would give them one:
   confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
   together. Nothing is charged on a day nobody does. A long list takes several presses:
-  the page then ticks only the bills of your choice it has not reached. Nectar charges no
-  card in AUD or NZD: those customers would pay by bank transfer, so ask them before you
-  move them.
+  the page then ticks only the bills of your choice it has not reached.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a

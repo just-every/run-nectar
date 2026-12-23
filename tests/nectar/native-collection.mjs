@@ -52,7 +52,7 @@ export function nativeCollectionEdge() {
       if(pendingNext){pendingNext=false;Object.assign(intent,{status:'processing',amount_received:0,latest_charge:null});intents.set(id,{account,value:intent});return Response.json(intent)}
       intents.set(id,{account,value:intent})
       charges.set(charge,{account,value:{object:'charge',id:charge,status:'succeeded',paid:true,captured:true,customer:intent.customer,payment_method:intent.payment_method,payment_intent:id,
-        currency:'usd',amount:intent.amount,amount_captured:intent.amount,amount_refunded:0,refunded:false,disputed:false,created,livemode:false}})
+        currency:intent.currency,amount:intent.amount,amount_captured:intent.amount,amount_refunded:0,refunded:false,disputed:false,created,livemode:false}})
       const announce=whenCharged;whenCharged=null
       if(announce)await announce(intent,charges.get(charge).value)
       if(loseNext){loseNext=false;return new Response(null,{status:503})}
