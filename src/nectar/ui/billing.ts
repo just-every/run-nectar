@@ -21,7 +21,7 @@ import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import { invoiceDetail, runDetail, runs } from '../billruns'
 import { business } from '../business'
-import { addDays, formatDate, formatInstant, formatPeriod, today } from '../dates'
+import { addDays, formatDate, formatInstant, formatPeriod, localDate, today } from '../dates'
 import { invoiceAutomation, invoicePreviewHour, upcomingInvoicePreviews } from '../invoice-automation'
 import { money, quantityText } from '../decimal'
 import { payments } from '../receivables'
@@ -68,11 +68,11 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
     </section>` : ''}
     ${await invoiceAutomationSection(env,actor,policy)}
     ${await invoiceDeliveryPolicy(env,actor)}
-    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
+    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(localDate(r.created_at, b.timezone))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
 }
 
 export async function runPage(env: Bindings, actor: Actor, id: string, url: URL) {
-  const run = await runDetail(env, actor, id)
+  const run = await runDetail(env, actor, id), { timezone: zone } = (await business(env))!
   const s = run.summary as any
   const cents=(value:number|null|undefined)=>value===null||value===undefined?'—':money(value,s.currency??'USD')
   const live = run.invoices.filter((i: any) => i.status !== 'shadow' && i.status !== 'discarded')
@@ -89,7 +89,7 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
     i.comparison.previous ? h`<span class="delta"><span class="arrow">${i.comparison.previous.deltaCents >= 0 ? '↑' : '↓'}</span>${money(Math.abs(i.comparison.previous.deltaCents),i.currency)}</span>` : h`<span class="sub">first invoice</span>`, tag(statusLabel(i.status, i.exceptions.length)), h`<a class="go" href="/app/invoices/${i.id}">Review →</a>`]
   const title = `${monthName(run.period)} ${run.kind === 'manual' ? 'standalone invoice' : 'bill run'}`
   return page(title, actor, h`<div class="title-row"><h1>${title}</h1>${tag(statusLabel(run.status))}</div>
-    <p class="sub">Prepared ${formatDate(new Date(run.created_at).toISOString().slice(0, 10))} by ${who(actor, run.created_by)}</p>
+    <p class="sub">Prepared ${formatDate(localDate(run.created_at, zone))} by ${who(actor, run.created_by)}</p>
     ${s.currency==='mixed'?details(s.totalsByCurrency,'Totals by billing currency'):''}<section class="card figures-card"><dl class="figures">
       <div><dt>Invoices</dt><dd><a href="#drafts">${s.invoices}</a></dd></div><div><dt>Subtotal</dt><dd><a href="#drafts">${cents(s.totals?.subtotal)}</a></dd></div><div><dt>Tax</dt><dd><a href="#drafts">${cents(s.totals?.tax)}</a></dd></div><div><dt>Total</dt><dd><a href="#drafts">${cents(s.totals?.total)}</a></dd></div>
       <div><dt>${s.previous ? h`<a href="/app/billing/${s.previous.run}">vs ${monthName(s.previous.period)}</a>` : 'Previous run'}</dt><dd class="delta">${previous === null ? '—' : h`<span class="arrow">${previous >= 0 ? '↑' : '↓'}</span>${previous >= 0 ? '+' : '−'}${money(Math.abs(previous),s.currency??'USD')}${s.previous.totals?.total ? h`<span class="sub">${(Math.abs(previous) * 100 / s.previous.totals?.total).toFixed(1)}% change</span>` : ''}`}</dd></div></dl></section>
@@ -111,7 +111,7 @@ const LINE_ORDER: Record<string, number> = { flat: 0, seat: 1, usage: 2, late_us
 const lineTable = (lines: any[], period: { start: string; end: string }, invoice: string | null,currency='USD'): Html => table(['Charge', 'Quantity$', 'Unit$', 'Amount$', ''], [...lines].sort((a, b) => (LINE_ORDER[a.kind] ?? 6) - (LINE_ORDER[b.kind] ?? 6)).map(line => [h`${invoice ? h`<a href="/app/invoices/${invoice}/lines/${line.id}">${line.description}</a>` : line.description}${line.period_start !== period.start || line.period_end !== period.end ? h`<span class="sub">${formatPeriod(line.period_start, line.period_end)}</span>` : ''}${line.evidence?.rule ? h`<span class="line-rule">Rule: ${line.evidence.rule}.</span>` : ''}${linePricing(line,currency)}`, quantityText(line.quantity), line.unit_amount ? `${currency==='USD'?'$':currency+' '}${line.unit_amount}` : '', cents(line.amount_cents,currency), details({ Rule: line.evidence.rule, ...Object.fromEntries(Object.entries(line.evidence).filter(([key]) => key !== 'rule')) })]), { lines: true })
 
 export async function invoicePage(env: Bindings, actor: Actor, id: string, url: URL) {
-  const original=await invoiceDetail(env, actor, id)
+  const original=await invoiceDetail(env, actor, id), { timezone: zone } = (await business(env))!
   const i=await currencyRecord(env,original,original.total_cents,original.issue_date??original.period_start)
   const cents=(value:number|null|undefined)=>value===null||value===undefined?'—':money(value,i.currency)
   const approver = actor.kind === 'member' && can(actor, 'approve')
@@ -163,7 +163,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${i.status === 'issued' ? h`<section class="card" aria-labelledby="recv"><h2 id="recv">${canRead(actor,'payments')?'Credits and payments':'Credits'}</h2>
       ${table(['Credit note', 'Reason', 'Face amount$', 'Applied here$'], i.credits.map((c: any) => [h`<span id="credit-${c.id}">${c.number}</span> ${metadataLink('credit-note',c.id)}`, c.reason, h`${cents(c.amount_cents)}${c.subtotal_cents===null||c.tax_cents===null?'':h`<span class="sub">${cents(c.subtotal_cents)} before tax · ${cents(c.tax_cents)} tax</span>`}`, cents(c.applied_cents??c.amount_cents)]), { empty: 'No credit notes.' })}
       ${table(['Carried correction credit','Applied$'],i.carriedApplications.map((a:any)=>[a.number,cents(a.amount_cents)]),{empty:'No carried correction credit applied.'})}
-      ${canRead(actor,'payments')?h`${table(['Payment', 'Received', 'Allocated$'], i.allocations.map((a: any) => [a.reference, formatDate(a.received_on), cents(a.amount_cents)]), { empty: 'No payments allocated.' })}${i.paymentMoves.length ? table(['Payment moved away', 'Amount$', 'Now on', 'Moved'], i.paymentMoves.map((m: any) => [m.reference, cents(m.amount_cents), `${m.now_on ?? 'Credit'}${m.changed_customer ? ` (${m.to_customer})` : ''}`, formatDate(new Date(m.moved_at).toISOString().slice(0, 10))])) : ''}<p class="hint">Uploaded remittance funds are reviewed and confirmed on <a href="/app/receivables#remittances">Receivables</a>.</p>`:''}
+      ${canRead(actor,'payments')?h`${table(['Payment', 'Received', 'Allocated$'], i.allocations.map((a: any) => [a.reference, formatDate(a.received_on), cents(a.amount_cents)]), { empty: 'No payments allocated.' })}${i.paymentMoves.length ? table(['Payment moved away', 'Amount$', 'Now on', 'Moved'], i.paymentMoves.map((m: any) => [m.reference, cents(m.amount_cents), `${m.now_on ?? 'Credit'}${m.changed_customer ? ` (${m.to_customer})` : ''}`, formatDate(localDate(m.moved_at, zone))])) : ''}<p class="hint">Uploaded remittance funds are reviewed and confirmed on <a href="/app/receivables#remittances">Receivables</a>.</p>`:''}
       <p>Invoiced ${importedCents(i.total_cents,i.currency)} = credited ${cents(i.creditedCents)} + paid ${cents(i.paidCents)}${i.writtenOffCents ? ` + written off ${cents(i.writtenOffCents)}` : ''} + owed ${cents(i.balanceCents)}.</p>
       ${approver && i.balanceCents > 0 && (i.currency === 'USD' || !aboveTwoPersonLimit(i.creditPolicy, 1, i.currency)) ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field(`Credit amount (${i.currency==='USD'?'$':i.currency})`, 'amount')}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.currency === 'USD' && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `Support credits go up to ${money(supportLimitCents(i.creditPolicy))}, the limit the owner set.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
