@@ -35,7 +35,7 @@ import { moveReadiness } from './move-readiness'
 import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { WAITING_PATH } from '../proposal-lines'
 import { proposalDetail, proposals } from '../proposals'
-import { cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who, type Html } from './html'
+import { cents, check, describeError, details, field, fileField, form, h, hidden, page, table, tag, when, who, type Html } from './html'
 import { personName } from './shell'
 
 const KIND_LABELS: Record<string, string> = { amendment: 'Contract terms', price_change: 'Price change', usage_correction: 'Usage correction', collection: 'Collections reminder' }
@@ -175,8 +175,9 @@ export async function previewPage(env: Bindings, actor: Actor, input: Input, url
     source = importSourceName(input)
     preview = await previewImport(env, actor, input)
   } catch (error: any) {
-    const detail = error?.detail ? JSON.stringify(error.detail) : ''
-    return page('Move in', actor, h`<h1>Move in</h1><p class="flash error" role="alert">That did not work: ${String(error?.code ?? error?.message ?? 'error').replace(/_/g, ' ')}. ${detail}</p><p><a class="button" href="/app/import">Back</a></p>`, { current: '/app/import', url, status: error?.status ?? 400 })
+    const rows: { file: string; row: number }[] | null = error?.code === 'chargebee_capture_conflicts_with_import' ? error.detail : null
+    const detail = rows ? `${rows.slice(0, 20).map(row => `${row.file} #${row.row}`).join(', ')}${rows.length > 20 ? ` and ${rows.length - 20} more` : ''}.` : error?.detail ? JSON.stringify(error.detail) : ''
+    return page('Move in', actor, h`<h1>Move in</h1><p class="flash error" role="alert">That did not work: ${describeError(String(error?.code ?? error?.message ?? 'error'))} ${detail}</p><p><a class="button" href="/app/import">Back</a></p>`, { current: '/app/import', url, status: error?.status ?? 400 })
   }
   const back = source === 'stripe' ? '/app/import' : `/app/import?source=${source}`
   return page('Move-in preview', actor, h`<h1>Move-in preview</h1>${source === 'stripe' ? '' : h`<p>${moveSourceName(source)}</p>`}
