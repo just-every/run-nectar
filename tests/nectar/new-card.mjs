@@ -201,6 +201,16 @@ export async function newCardFlow(h, owner) {
   const changes = customer => list.changed.filter(row => row.customer === customer).map(row => [row.change, row.by])
   assert.deepEqual([changes(hand.customer), changes(empty.customer), changes(soon.customer)], [[['new_card', 'customer']], [['agreed', 'customer']], []])
 
+  // Erasing one customer takes their link and card words, and leaves the same words of another customer's bank and link alone.
+  const quit = await byHand('quit'), stay = await byHand('stay'), linked = async name => (await own('proposal.create', { kind: 'amendment', title: 'New card', payload: { card_link: true, customer: name } })).id
+  for (const who of [quit, stay]) { edge.declineNext('stolen_card'); await charge(await bill(who.customer)) }
+  const theirs = new URL((await own('proposal.decide', { proposal: await linked('quit'), decision: 'approved' })).cardLink.address).searchParams.get('token'), waits = await linked('stay')
+  const forget = (await own('erasure.request', { customer: quit.customer })).id, sent = h.mails.findLast(mail => [mail.to].flat().includes('quit@example.test'))
+  assert.equal((await h.raw(new URL(`${sent.text ?? ''} ${sent.html ?? ''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0]).pathname, { form: new URLSearchParams({ confirm: 'yes' }) })).status, 200)
+  await own('erasure.approve', { request: forget, confirm: true }); await opened(theirs, 401)
+  assert.equal((await own('proposal.decide', { proposal: waits, decision: 'approved' })).status, 'approved')
+  assert.deepEqual((await own('card-attention')).attention.filter(row => ['quit', 'stay'].includes(row.externalId)).map(row => [row.externalId, row.declineCode]), [['stay', 'stolen_card']])
+
   // A card saved in the old way, with test keys, stays what it was: nothing real is offered for it.
   const old = await byHand('old'), saved = JSON.stringify({ methodRef: 'pm_old', kind: 'card', brand: 'visa', last4: '1111', expMonth: 12, expYear: 2030 }), before = await h.database.prepare('SELECT revision FROM nc_stripe_customer_bindings WHERE id=?').bind(old.binding).first()
   await h.database.prepare("INSERT INTO nc_hosted_setups(id,customer_id,binding_id,binding_revision,method,status,livemode,method_json,created_by,created_at,completed_at,account_ref,customer_ref,default_choice) VALUES('old-test',?,?,?,'card','complete',0,?,'owner@example.test',1,1,'acct_live',?,1)").bind(old.customer, old.binding, before.revision, saved, old.ref).run()

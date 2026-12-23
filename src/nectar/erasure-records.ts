@@ -27,6 +27,10 @@ const sharedLabel = (table: string, column: string) =>
   trialField(table, column) ||
   (table === 'nc_orbit_drafts' && ['product_code', 'won_stage'].includes(column)) ||
   (table === 'nc_cadence_enrollments' && column === 'segment') ||
+  // A card's make and refusal, and the portal's own settings, are the same words for many customers. Blanking
+  // them in somebody else's records would stop that customer's waiting card link or payment on a new card.
+  (table === 'nc_card_lifecycle' && ['brand', 'last4', 'unusable_reason'].includes(column)) ||
+  (['nc_portal_sessions', 'nc_portal_sign_in_links'].includes(table) && ['origin', 'audience', 'parent_origin', 'policy_revision'].includes(column)) ||
   // A billing month is not identity. A close packet carries the same month.
   (['nc_metric_previews', 'nc_prepaid_topup_claims'].includes(table) && column === 'period')
 const reserved = new Set(['nc_billing_links','nc_remittance_source_keys','nc_incumbent_revenue','nc_erased_records','nc_guard','nc_privacy_generation','nc_privacy_context','nc_erasure_requests','nc_erasure_financial','nc_business','nc_members','nc_agent_keys'])
