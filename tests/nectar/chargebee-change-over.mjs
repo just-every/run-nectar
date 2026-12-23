@@ -76,6 +76,7 @@ export async function chargebeeChangeOverFlow(h, owner) {
   const billing = await (await h.raw('/app/billing', { cookie: owner })).text()
   assert.match(billing, /name="period"[^>]*value="2027-01"|value="2027-01"[^>]*name="period"/, 'plans billed ahead are due this month, not the month that ended')
   const run = await api('billrun.prepare', { period: '2027-01' }), bills = (await api(`runs/${run.id}`)).invoices
+  assert.match(await h.page(`/app/billing/${run.id}`, owner), /Not due yet, so not drafted: [^<]*tamar Example \(from Jan 14, 2027\)/, 'a yearly bill of this month is named with its day, not with the end of the year it pays for')
   const nordwind = bills.filter(row => row.subscription_id === ready.get('nordwind').subscription)
   assert.deepEqual(nordwind.map(row => [row.period_start, row.period_end, row.total_cents, row.currency, row.status]), [['2027-01-11', '2028-01-11', 370200, 'EUR', 'draft']])
   assert.deepEqual((await api(`invoices/${nordwind[0].id}`)).lines.map(row => row.description.replace(/ \(v\d+\)/, '')).sort(), ['Extra seat — Yearly × 8 seats', 'Team — Yearly'], 'the customer reads names, never Chargebee ids')
