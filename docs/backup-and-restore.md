@@ -14,7 +14,10 @@
 **Stop automatic billing and charging in Nectar before the move.** Keep
 them off at the destination too. Have the owner check **Billing →
 Automatic clean invoices**. Confirm that the approved policy is off.
-This controls issue only. Check planned bills, automatic charges, retries,
+This controls issue only. It does not stop approved
+[bills with a later day](/docs/bill-runs#bills-with-a-later-day): each still goes out
+on its day. Cancel them in **Billing tools → Planned bills** once you have the files,
+because a cancelled bill is no longer in them. Check automatic charges, retries,
 top-ups and payments in flight separately. Turning off live payment links
 alone leaves other collection paths open. A payment with an uncertain
 outcome needs investigation before another attempt.
@@ -105,6 +108,9 @@ Use **More → Exports** and the reconciled records for cleared accounts.
   without a line for it. Inspect that bill and later activity too. If the
   charge is still due, enter it once in the new service, record the source
   ID and new bill number, and leave it out of later transfers.
+- `planned_bills_json` in the customer file holds the approved bills with a later
+  day, each with its day, due date, lines, tax and total. They belong to no
+  subscription, so `nectar-subscriptions.csv` does not name them.
 - `nectar-earlier-invoices.csv` holds past bills from the previous service.
   Compare `nectar-invoices.csv` and `nectar-payments.csv` with amounts
   still owed, returns (`refunds_json`) and money held for the customer
