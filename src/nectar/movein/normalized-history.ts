@@ -9,6 +9,16 @@ import { historicalHref } from './history-reports'
 
 export const usesCapturedContract = (sub: Row, asOf: string) => sub.origin === 'import' && (!sub.cutover_start || asOf < sub.cutover_start)
 
+/** The first day a moved-in subscription's terms are known without its Stripe creation event: the day they were
+ *  captured, or its cutover if that came first. Null where the event is retained or the terms are native. */
+export function capturedOn(sub: Row, events: Row[], zone: string, today: string): string | null {
+  if (sub.origin !== 'import' || sub.historical_only) return null
+  if (events.some(row => row.customer_id === sub.customer_id && row.subscription_ref === sub.provider_ref
+    && parseJson<Row>(row.payload_json, {}).type === 'customer.subscription.created')) return null
+  // Never later than today, where a local clock runs behind the one that dates records.
+  return [localDate(sub.created_at, zone), today, sub.cutover_start ?? today].sort()[0]
+}
+
 const ref = (value: any): string => typeof value === 'string' ? value : value?.id
 const day = (value: unknown, zone: string): string | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? localDate(value * 1000, zone) : null
 

@@ -6,6 +6,8 @@ Trials contribute zero until their end. Effective native pauses and cancellation
 
 The uploaded subscription creation and update snapshots establish pre-adoption terms. Invoices never substitute for missing contract snapshots. Adoption continues the same subscription history using native terms from the cutover date, without resetting customers or cohorts. Corrections preserve the retained source months; governed proposals freeze their exact before and after MRR and ARR using the same definition as the report.
 
+Stripe keeps events for 30 days, so most subscriptions move in without their creation snapshot. Their terms are then known from the day they were read from Stripe. The series begins in the month in which every subscription is known, and that month is only an opening balance: it names no new or lost customers, and no cohort starts in it. Earlier months are refused. A subscription that has not started in Nectar counts as last read from Stripe, and the report says how many there are. `knownFrom` carries the month and that number.
+
 ## Customer movements and retention
 
 All analytics amounts use MRR, including on the ARR page. A paying customer has positive MRR summed over its selected subscriptions. Multiple subscriptions belonging to the same customer count once. Each month's opening amount is the preceding month's closing amount.

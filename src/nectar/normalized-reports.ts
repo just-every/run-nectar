@@ -1,7 +1,7 @@
 import type { Bindings } from '../auth.server'
 import { canRead, requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
-import { all, insist, one, parseJson, type Row } from './core'
+import { all, insist, one, parseJson, readsTogether, type Row } from './core'
 import { clockInstant } from './clock'
 import { nativeReportingCurrency } from './currency'
 import { addDays, addMonths, isMonth, localDate, today } from './dates'
@@ -9,7 +9,7 @@ import { ratingInputs } from './inputs'
 import { metadataPredicate } from './metadata-query'
 import { saasMetrics, type MetricMonth } from './saas-metrics'
 import { normalizedSnapshot, NORMALIZED_DEFINITION, NORMALIZED_POLICY, type NormalizedSnapshot } from './normalized-metrics'
-import { capturedNormalizedInput, usesCapturedContract } from './movein/normalized-history'
+import { capturedNormalizedInput, capturedOn, usesCapturedContract } from './movein/normalized-history'
 import type { Report, ReportEntry, ReportInvoice } from './reports'
 
 export type NormalizedMetric = 'normalized-mrr' | 'normalized-arr'
@@ -44,18 +44,26 @@ async function sources(env: Bindings, through: string, selected: ReturnType<type
     subs.push({ id: `history-${row.id}`, customer_id: row.customer_id, customer_name: row.customer_name,
       provider_ref: row.subscription_ref, start_date: start, anchor_day: Number(start.slice(8)), origin: 'import', cutover_start: null, historical_only: true })
   }
+  // Stripe keeps events for 30 days, so a moved company seldom has a creation event
+  // for each subscription. The capture then establishes the terms from its own day on.
+  const now = today(business.timezone, clockInstant(env))
+  const known = new Map(subs.flatMap(sub => { const on = capturedOn(sub, history, business.timezone, now); return on ? [[sub.id, on] as const] : [] }))
   // Read native operands once per subscription, then evaluate all calendar months.
-  const native = new Map(await Promise.all(subs.filter(s => s.origin !== 'import' || s.cutover_start).map(async sub =>
-    [sub.id, await ratingInputs(env, business, sub.id, { start: addMonths(through, -1), end: through })] as const)))
+  // The reads go together: one request may make 1,000 queries, however many subscriptions there are.
+  const own = subs.filter(s => s.origin !== 'import' || s.cutover_start || known.has(s.id)), together = readsTogether(env)
+  const native = new Map<string, Awaited<ReturnType<typeof ratingInputs>>>()
+  for (let at = 0; at < own.length; at += 100) await Promise.all(own.slice(at, at + 100).map(async sub => {
+    native.set(sub.id, await ratingInputs(together, business, sub.id, { start: addMonths(through, -1), end: through }))
+  }))
   const priceAliases = new Map((await all(env, 'SELECT id,provider_ref FROM nc_prices WHERE provider_ref IS NOT NULL')).map(row => [row.id, row.provider_ref]))
-  return { business, subs, history, native, priceAliases, selected, currency: await nativeReportingCurrency(env) ?? 'USD' as const }
+  return { business, subs, history, known, native, priceAliases, selected, currency: await nativeReportingCurrency(env) ?? 'USD' as const }
 }
 
 async function contributions(data: Awaited<ReturnType<typeof sources>>, month: string): Promise<Contribution[]> {
   const asOf = monthEnd(month), through = addDays(asOf, 1), result: Contribution[] = []
   for (const sub of data.subs) {
     if (sub.start_date > asOf) continue
-    const useSource = usesCapturedContract(sub, asOf)
+    const known = data.known.get(sub.id), useSource = usesCapturedContract(sub, asOf) && !(known && known <= asOf)
     const captured = useSource ? capturedNormalizedInput(sub, data.history, through, data.business.timezone) : null
     const input = captured?.input ?? data.native.get(sub.id)!
     insist(input, 'normalized_contract_evidence_required', 409)
@@ -107,7 +115,12 @@ export async function normalizedReport(env: Bindings, actor: Actor, metric: Norm
   authorizeFilters(actor, selected)
   const data = await sources(env, addMonths(`${month}-01`, 1), selected)
   const current = await contributions(data, month)
-  const first = data.subs.map(sub => sub.start_date.slice(0, 7)).sort()[0]
+  const started = data.subs.map(sub => sub.start_date.slice(0, 7)).sort()[0]
+  // Months before every subscription's terms are known stay unknown. The first known
+  // month only opens the next one: who was new or lost in it cannot be told.
+  const from = data.subs.filter(sub => data.known.has(sub.id)).map(sub => data.known.get(sub.id)!.slice(0, 7))
+    .concat(started ?? []).sort().at(-1), opens = !!from && from > started!, first = opens ? from : started
+  const waiting = data.subs.filter(sub => sub.billing_mode === 'shadow' && data.known.has(sub.id) && !(sub.end_date && sub.end_date <= monthEnd(month)))
   const series: NonNullable<Report['series']> = [], history: MetricMonth[] = []
   if (first) for (let period = first; period <= month; period = addMonths(`${period}-01`, 1).slice(0, 7)) {
     const rows = period === month ? current : await contributions(data, period)
@@ -126,7 +139,8 @@ export async function normalizedReport(env: Bindings, actor: Actor, metric: Norm
   const entities = canRead(actor,'customers') ? await all(env, 'SELECT id,legal_name FROM nc_billing_entities ORDER BY legal_name,id') : []
   const filterOptions = { plans: plans.map(row => ({ value: row.id, label: `${row.name}${row.nickname ? ' — '+row.nickname : ''} (v${row.version})` })),
     segments: segments.map(row => ({ value: row.label, label: row.label })), entities: entities.map(row => ({ value: row.id, label: row.legal_name })) }
-  return { filterOptions, metric, title: title(metric), definition: NORMALIZED_DEFINITION, period: month, totalCents, entries, ...(data.currency === 'USD' ? {} : { reportingCurrency: data.currency }), series, saas: saasMetrics(history), filters: { customer: selected.customer, plan: selected.plan, segment: selected.segment, entity: selected.entity } }
+  return { filterOptions, metric, title: title(metric), definition: NORMALIZED_DEFINITION, period: month, totalCents, entries, ...(data.currency === 'USD' ? {} : { reportingCurrency: data.currency }), series, saas: opens ? saasMetrics(history.slice(1), history[0]) : saasMetrics(history),
+    ...(opens ? { knownFrom: { month: from, stillInStripe: waiting.length } } : {}), filters: { customer: selected.customer, plan: selected.plan, segment: selected.segment, entity: selected.entity } }
 }
 
 export async function normalizedReportSource(env: Bindings, actor: Actor, metric: NormalizedMetric, id: string, url: URL): Promise<ReportInvoice> {

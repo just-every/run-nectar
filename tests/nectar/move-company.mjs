@@ -137,6 +137,22 @@ export async function moveCompanyFlow(h, owner) {
     assert.ok(!lasting || JSON.parse(rows[0].discounts_json).some(row => !row.to || row.to > rows[0].cutover_start), `${source.id} takes its discount along`)
   }
   assert.ok(out.rows.filter(row => row.billed_through).length >= numbers.length, 'The next biller sees what is already paid for')
+  // What the company earns a month, from its Stripe files alone. Nectar knows it from the move on, and says so.
+  const monthly = source => {
+    const { price, quantity } = source.items.data[0], months = price.recurring.interval_count * (price.recurring.interval === 'year' ? 12 : 1), close = Date.parse('2026-12-01T00:00:00-05:00') / 1000
+    if (source.trial_end >= close || !['active', 'past_due', 'trialing'].includes(source.status) || source.cancel_at && source.cancel_at < close) return 0
+    const coupons = (source.discounts.length ? source.discounts : [files.customers.data.find(row => row.id === source.customer).discount]).filter(row => row && (row.end === null || row.end >= close))
+    const off = coupons.reduce((total, row) => total + (files.coupons.data.find(coupon => coupon.id === row.source.coupon).percent_off ?? 0), 0)
+    return Math.round(price.unit_amount * quantity * (100 - off) / 100 / months)
+  }
+  const earned = await api('reports/normalized-mrr?period=2026-11'), here = files.subscriptions.data.filter(row => live.has(row.id))
+  for (const source of here) {
+    const [counted] = earned.entries.filter(row => row.number === source.id)
+    assert.equal(counted.amountCents, monthly(source), `${source.id} counts what it pays a month`)
+  }
+  assert.deepEqual([earned.series.map(row => row.period), earned.knownFrom.month, earned.saas.months], [['2026-11'], '2026-11', []], 'Nobody is called a new customer because the company moved')
+  assert.equal((await api('reports/normalized-mrr?period=2026-10', undefined, 409)).error, 'normalized_history_evidence_required')
+  assert.match(await h.page('/app/reports/normalized-mrr?period=2026-11', owner), /Known from 2026-11/)
   // A customer takes a dearer plan in the middle of a paid month. The only owner confirms the exact difference in a second step.
   await applyPolicy(h, owner, 'lifecycle.policy', { credit_unused: true, reactivation_days: 30, proration_policy: 'invoice_now' })
   await h.advanceClock('2026-12-15T15:00:00Z')

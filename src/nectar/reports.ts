@@ -32,6 +32,8 @@ export interface ReportEntry extends ReportCurrencyEvidence {
 export interface Report {
   filterOptions?: { plans: { value: string; label: string }[]; segments: { value: string; label: string }[]; entities: { value: string; label: string }[] }
   saas?: import('./saas-metrics').SaasMetrics
+  /** Moved-in subscriptions without retained creation events: earlier months are unknown. Those still billed by Stripe count as last captured. */
+  knownFrom?: { month: string; stillInStripe: number }
   filters?: { customer: string | null; plan: string | null; segment: string | null; entity: string | null }
   /** The currency of every amount here. Absent where a USD company's records needed no conversion. */
   reportingCurrency?: BillingCurrency

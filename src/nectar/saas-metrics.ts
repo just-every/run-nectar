@@ -33,11 +33,13 @@ const amounts = (entries: ReportEntry[]) => {
   return result
 }
 
-export function saasMetrics(history: MetricMonth[]): SaasMetrics {
+export function saasMetrics(history: MetricMonth[], opening?: MetricMonth): SaasMetrics {
   const months: SaasMonth[] = [], cohorts: SaasCohort[] = [], trialCohorts: TrialCohort[] = []
   const seen = new Set<string>(), initial = new Map<string, { period: string; mrr: number }>()
   const trials = new Map<string, { period: string; trial: ReportEntry; converted: ReportEntry | null; source?: ReportEntry }>()
-  let previous = amounts([])
+  let previous = amounts(opening?.entries ?? [])
+  // Customers already paying when the known history opens are neither new nor a first-paid cohort.
+  for (const [id, row] of previous) if (row.amount > 0) seen.add(id)
   for (const month of history) {
     const current = amounts(month.entries), movements: CustomerMovement[] = []
     for (const id of new Set([...previous.keys(), ...current.keys()])) {
