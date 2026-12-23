@@ -42,6 +42,9 @@ export async function closePeriod(env: Bindings, actor: Actor, input: Input) {
   insist(isMonth(period), 'invalid_period')
   const business = await requireBusiness(env), current = localDate(clockInstant(env), business.timezone).slice(0, 7)
   insist(period < current, 'period_not_ended', 409)
+  // A large book lands, or is taken back, over several requests. A month closed between them would freeze half of it.
+  const moving = await one(env, "SELECT id FROM ik_jobs WHERE state IN ('applying','undoing','rolling_back') LIMIT 1")
+  insist(!moving, 'import_unfinished', 409, { job: moving?.id })
   // Reject the close if an invoice, credit or other source changes while
   // checking earlier history or preparing the packet.
   const generation = (await one(env, 'SELECT value FROM nc_privacy_generation WHERE id=1'))!.value

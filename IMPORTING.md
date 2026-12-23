@@ -69,23 +69,44 @@ incomplete. `tests/fixtures/stripe/` holds an invented example in this shape, an
 customers.
 
 Each file may be up to 6 MB; Nectar names the file that is larger. A year of
-invoices for a few hundred customers is more than that. Capture recent months,
-and add the `latest_invoice` of every subscription whose last bill is older, such
-as a yearly one: that invoice proves its price and shows when it renews.
+invoices for a few hundred customers is more than that, so a larger book moves in
+[parts](#a-book-larger-than-one-capture). To bring less history instead, capture
+recent months and add the `latest_invoice` of every subscription whose last bill
+is older, such as a yearly one: that invoice proves its price and shows when it renews.
 
-> **Imports of real books are on hold.** Use invented data only. The hold can be
-> lifted when each of these is true, on an installation of the release you will run:
->
-> - the revenue-history limits in [UPGRADING.md](UPGRADING.md) are closed, or Finance has
->   reconciled the full history, packets and ledger independently;
-> - one whole capture from a Stripe test account, not an invented file, has gone
->   through preview, apply, the check, undo and apply again;
-> - in that account, one full billing month here equals Stripe's own upcoming
->   invoices, customer by customer, with tax;
-> - the apply requests and a bill run for the largest book you expect finish within
->   your Cloudflare plan's CPU and D1 query limits;
-> - the owner has decided how each customer pays the first invoice here, because
->   cards stay in Stripe.
+### A book larger than one capture
+
+Cut the book by customer. Each part is a capture of its own, with its own
+manifest and counts: every product, price, coupon and meter, and one group of
+customers with all of their subscriptions, invoices, credit notes, payments,
+refunds and disputes. Preview and apply the parts one after another. A later part
+finds the catalogue already here and adds only its customers.
+
+Keep a part to about 250 invoices and 2 MB, so it fits the memory and CPU of one
+Cloudflare request. When `import.apply` or `import.job` answers with `next`, call
+it as given until there is none: every record lands once.
+
+A licensed price is sold by the seat when some subscription has a quantity other
+than one, and that subscription may be in another part. Name those prices in
+every part's manifest, or a later part is refused with `source_id_content_conflict`:
+
+```json
+{
+  "source": "stripe",
+  "captured_at": "2026-11-03T14:00:00Z",
+  "seat_prices": ["price_team_monthly"],
+  "files": { "customers": { "count": 100, "has_more": false } }
+}
+```
+
+`seat_prices` is optional. It must be a list of ids that are in `prices.json`;
+subscriptions in the part itself still count as before. `splitCapture` in
+`scripts/stripe-move/parts.mjs` cuts a capture this way and finds the seat prices.
+Undo the parts in the reverse order: the first one owns the catalogue.
+
+> **Imports of real books are on hold.** Use invented data only, or a Stripe test
+> account. [Move in](docs/move-in.md) says what is still open, and has the one command
+> that captures, rehearses and compares a whole book.
 
 ## How records map
 
@@ -93,7 +114,7 @@ as a yearly one: that invoice proves its price and shows when it renews.
 - **Products** keep the Stripe id as their code. **Billing meters** become meters named by their `event_name`.
 - **Currency**: everything moves in the currency the business is set up with (USD, CAD, EUR, GBP, AUD or NZD). Prices, coupons, invoices, payments and credit notes in another one are refused with a reason and stay in Stripe; nothing is converted.
 - **Tax-inclusive amounts** are not separated. A subscription of a taxed customer whose price or tax rate is inclusive, and an invoice whose tax is inclusive, stay in Stripe, because Nectar adds tax on top.
-- **Prices** become price versions in creation order. Per-unit prices with a day, week, month or year interval: licensed prices are billed at the start of their period and metered ones after it, as in Stripe. Licensed prices become flat (seat when any subscription uses a quantity other than one, or when `metadata.nectar_kind` says so), metered prices become per-unit prices on their meter. `unit_amount_decimal` cents keep up to four decimal places of a cent. Tiered and one-time prices are refused with a reason.
+- **Prices** become price versions in creation order. Per-unit prices with a day, week, month or year interval: licensed prices are billed at the start of their period and metered ones after it, as in Stripe. Licensed prices become flat (seat when any subscription uses a quantity other than one, when the manifest names the price in `seat_prices`, or when `metadata.nectar_kind` says so), metered prices become per-unit prices on their meter. `unit_amount_decimal` cents keep up to four decimal places of a cent. Tiered and one-time prices are refused with a reason.
 - **Subscriptions** keep their start date, billing day (from `billing_cycle_anchor`, in the business's timezone; days 29–31 keep their date and fall on the last day of a shorter month), trial end, end date, collection method and up to six items with quantities. A percent-off or amount-off coupon becomes an approved contract discount until the renewal at which Stripe stops it. A customer's own discount applies when the subscription has none. Without `coupons.json` a discount named only by its coupon id cannot be read, and that subscription is refused rather than moved at full price. A trial records whether Stripe holds a payment method; without one it ends unpaid. Stripe tax rates and subscription schedules are listed to recreate in Nectar. `incomplete`, `incomplete_expired`, `paused` and paused-collection subscriptions are refused, as are items with different intervals.
 - **Balances, metadata and custom invoice fields** are not carried. The preview names each customer and value under `attention`: credit to grant with `balance.prepare`, a debt to collect, and what the business wrote on the customer, such as a purchase order number or a request not to be mailed.
 - **Customers Stripe does not tax** are named when the business declares a rate. Preview and apply with `untaxed_reference`, the reason in your words, to import them as exempt under it. A person confirms that tax position.

@@ -1,5 +1,5 @@
 import type { Bindings } from '../../auth.server'
-import { applyD1ImportBatches, canonicalJson, createD1ImportJob, resumeD1Import, rollbackD1Import, sha256, undoD1Import, type D1ImportContext, type ImportPlan, type Json } from '../../modules/import-kit/src/d1/index'
+import { applyD1ImportBatches, createD1ImportJob, resumeD1Import, rollbackD1Import, undoD1Import, type D1ImportContext, type ImportPlan, type Json } from '../../modules/import-kit/src/d1/index'
 import { actorLabel, requireMember, type Actor } from '../actor'
 import { all, commit, insist, NectarError, one } from '../core'
 import { importOriginalFiles } from '../import-originals'
@@ -9,7 +9,8 @@ import { CHARGEBEE_CUSTOMERS_FIELD } from './chargebee-csv'
 import { buildChargebeeShadowImport } from './chargebee-shadow'
 import { billingDestination, importContext, importSources, knownImportSource } from './import-context'
 import { buildStripeImport } from './stripe'
-import { customerUndoBlockers, KINDS, readImportedCustomers } from './target'
+import { customerUndoBlockers } from './target'
+import { undoBlockers } from './undo-blockers'
 
 export interface Preview {
   source?: 'stripe' | 'chargebee'
@@ -75,22 +76,10 @@ export async function applyReviewedImport(env: Bindings, actor: Actor, plan: Imp
   return { job: job.id, state: result.state, ...unfinished(job.id, result.state) }
 }
 
-/** A large book lands over several requests; the answer says how to go on. */
-const unfinished = (job: string, state: string) => state === 'applying' ? { next: { action: 'import.job', body: { job, action: 'resume' }, until: 'state is completed' } } : {}
-
-/** Every imported entity that has since been edited or built on: undo is refused until each is reversed. */
-export async function undoBlockers(env: Bindings, jobId: string) {
-  const rows = await all(env, 'SELECT target_kind, target_id, record_json FROM ik_provenance WHERE job_id = ? AND reversed = 0', jobId)
-  const customers = await readImportedCustomers(env.DB, rows.filter(row => row.target_kind === 'customer').map(row => row.target_id))
-  const blockers: { kind: string; target: string; reason: string }[] = []
-  for (const row of rows) {
-    const recorded = JSON.parse(row.record_json)
-    const current = row.target_kind === 'customer' ? customers.get(row.target_id) : await KINDS[row.target_kind].read(env.DB, row.target_id)
-    if (!current) blockers.push({ kind: row.target_kind, target: row.target_id, reason: 'removed since import' })
-    else if ('dependents' in current.value) blockers.push({ kind: row.target_kind, target: row.target_id, reason: `${current.value.dependents} later record(s) depend on it` })
-    else if (current.revision !== recorded.appliedRevision || sha256(canonicalJson(current.value as Json)) !== recorded.valueHash) blockers.push({ kind: row.target_kind, target: row.target_id, reason: 'edited since import' })
-  }
-  return blockers
+/** A large book lands, and is taken back, over several requests; the answer says how to go on. */
+const unfinished = (job: string, state: string) => {
+  const until = state === 'queued' || state === 'applying' ? 'completed' : state === 'undoing' ? 'undone' : null
+  return until ? { next: { action: 'import.job', body: { job, action: 'resume' }, until: `state is ${until}` } } : {}
 }
 
 export async function importAction(env: Bindings, actor: Actor, input: Input) {
@@ -125,7 +114,7 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
   }
   insist(action === 'undo' || action === 'resume', 'invalid_action')
   if (action === 'undo') {
-    const blockers = await undoBlockers(env, job)
+    const blockers = (await undoBlockers(env, [job])).get(job)!
     insist(!blockers.length, 'undo_blocked', 409, { blockers })
   }
   insist(stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
@@ -137,7 +126,7 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
   }
   const result = await undoD1Import(job, context)
   await commit(env, [], { actor: actorLabel(actor), action: 'import.undo', subject: job, detail: { state: result.state } })
-  return { job, state: result.state }
+  return { job, state: result.state, ...unfinished(job, result.state) }
 }
 
 export async function importJobs(env: Bindings, actor: Actor) {
@@ -146,6 +135,9 @@ export async function importJobs(env: Bindings, actor: Actor) {
     `SELECT j.id, a.at, a.detail, j.namespace, j.mapping_version, j.principal_id, j.state, j.total, j.checkpoint
      FROM ik_jobs j LEFT JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action IN ('import.apply', 'import.resume') AND subject=j.id)
      WHERE j.destination = ? AND (a.seq IS NOT NULL OR j.principal_id = ? OR j.namespace = 'recurly') ORDER BY a.at DESC, j.id`, billingDestination, actor.id)
+  const billing = jobs.filter(job => job.namespace !== 'recurly')
+  const blockers = await undoBlockers(env, billing.filter(job => job.state === 'completed').map(job => job.id))
+  const files = actor.kind === 'member' && actor.role === 'owner' ? await importOriginalFiles(env, actor, billing.map(job => job.id)) : null
   const result = []
   for (const job of jobs) {
     const source = knownImportSource(job.namespace, job.mapping_version)
@@ -157,8 +149,8 @@ export async function importJobs(env: Bindings, actor: Actor) {
       effects: job.total,
       canManage: job.principal_id === actor.id || (isRecurly && actor.role === 'owner'),
       ...(isRecurly ? { processed: job.checkpoint } : {}),
-      originalFiles: !isRecurly && actor.kind === 'member' && actor.role === 'owner' ? await importOriginalFiles(env, actor, job.id) : [],
-      blockers: job.state === 'completed' ? await (isRecurly ? customerUndoBlockers(env.DB, job.id) : undoBlockers(env, job.id)) : [],
+      originalFiles: files?.get(job.id) ?? [],
+      blockers: job.state !== 'completed' ? [] : isRecurly ? await customerUndoBlockers(env.DB, job.id) : blockers.get(job.id)!,
     })
   }
   return result

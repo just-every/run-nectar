@@ -48,6 +48,12 @@ const PRICE_DEPENDENTS = `((SELECT COUNT(*) FROM nc_items WHERE price_id = ?1 AN
 const SUBSCRIPTION_DEPENDENTS = `((SELECT COUNT(*) FROM nc_invoices WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_items WHERE subscription_id = ?1 AND origin = 'native')
   + (SELECT COUNT(*) FROM nc_amendments WHERE subscription_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE subscription_id = ?1))`
 
+// A document is built on when its number series continues from it, or its money is collected here.
+export const NUMBERING_SOURCES = "SELECT json_extract(detail,'$.sourceInvoice') AS source FROM nc_audit WHERE action IN ('invoice.series','invoice.series.capture','invoice.series.capture-live')"
+export const DOCUMENT_COLLECTIONS = '(SELECT COUNT(*) FROM nc_imported_collections WHERE invoice_id=?1)+(SELECT COUNT(*) FROM nc_processor_cash_imported_takeovers WHERE invoice_id=?1)'
+const DOCUMENT_DEPENDENTS = `((SELECT COUNT(*) FROM (${NUMBERING_SOURCES}) WHERE source=?1)+${DOCUMENT_COLLECTIONS})`
+export const DEPENDENTS = { customer: CUSTOMER_DEPENDENTS, product: PRODUCT_DEPENDENTS, meter: METER_DEPENDENTS, price: PRICE_DEPENDENTS, subscription: SUBSCRIPTION_DEPENDENTS }
+
 const IMPORTED_CUSTOMERS = `SELECT c.id, c.external_id, c.name, c.billing_email, c.address, c.tax_exempt,
   c.tax_exempt_ref, c.provider_ref, c.currency, c.revision, ${CUSTOMER_DEPENDENTS.replaceAll('?1', 'c.id')} AS import_dependents
   FROM nc_customers c WHERE c.origin = 'import'`
@@ -60,14 +66,6 @@ function importedCustomerSnapshot(row: Value) {
     ...(row.currency === 'USD' ? {} : { currency: row.currency }),
   }
   return { revision: row.revision, value: withDependents(value, row.import_dependents) }
-}
-
-export async function readImportedCustomers(db: D1Database, ids: string[]) {
-  const snapshots = new Map<string, ReturnType<typeof importedCustomerSnapshot>>()
-  if (!ids.length) return snapshots
-  const { results } = await db.prepare(`${IMPORTED_CUSTOMERS} AND c.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Value>()
-  for (const row of results) snapshots.set(row.id, importedCustomerSnapshot(row))
-  return snapshots
 }
 
 export async function existingCustomerImports(db: D1Database, wanted: { externalId: string; id: string; identity: string }[]) {
@@ -253,11 +251,11 @@ const documentSourceFields = (value: Value): [string, unknown][] => [
 const historicalDocument = (documentKind: 'invoice' | 'credit-note'): Kind => ({
   async read(db, id) {
     const row = await db.prepare('SELECT * FROM nc_incumbent_invoices WHERE id = ? AND document_kind = ?').bind(id, documentKind).first<any>()
-    return row ? { revision: row.revision, value: withDependents({ provider: row.provider, providerRef: row.provider_ref, customerId: row.customer_id, subscriptionId: row.subscription_id, number: row.number, status: row.status, periodStart: row.period_start, periodEnd: row.period_end, totalCents: row.total_cents, taxCents: row.tax_cents, paidCents: row.paid_cents, remainingCents: row.remaining_cents, lines: row.lines_json, ...documentSource(row) }, await dependents(db, `((SELECT COUNT(*) FROM nc_audit WHERE action IN ('invoice.series','invoice.series.capture','invoice.series.capture-live') AND json_extract(detail,'$.sourceInvoice')=?1)+(SELECT COUNT(*) FROM nc_imported_collections WHERE invoice_id=?1)+(SELECT COUNT(*) FROM nc_processor_cash_imported_takeovers WHERE invoice_id=?1))`, id)) } : undefined
+    return row ? { revision: row.revision, value: withDependents({ provider: row.provider, providerRef: row.provider_ref, customerId: row.customer_id, subscriptionId: row.subscription_id, number: row.number, status: row.status, periodStart: row.period_start, periodEnd: row.period_end, totalCents: row.total_cents, taxCents: row.tax_cents, paidCents: row.paid_cents, remainingCents: row.remaining_cents, lines: row.lines_json, ...documentSource(row) }, await dependents(db, DOCUMENT_DEPENDENTS, id)) } : undefined
   },
   matches(value, id, revision) {
     const main = eq([['document_kind', documentKind], ['provider', value.provider], ['provider_ref', value.providerRef], ['customer_id', value.customerId], ['subscription_id', value.subscriptionId], ['number', value.number], ['status', value.status], ['period_start', value.periodStart], ['period_end', value.periodEnd], ['total_cents', value.totalCents], ['tax_cents', value.taxCents], ['paid_cents', value.paidCents], ['remaining_cents', value.remainingCents], ['lines_json', value.lines], ['revision', revision], ...documentSourceFields(value)])
-    const free = noDependents(`((SELECT COUNT(*) FROM nc_audit WHERE action IN ('invoice.series','invoice.series.capture','invoice.series.capture-live') AND json_extract(detail,'$.sourceInvoice')=?1)+(SELECT COUNT(*) FROM nc_imported_collections WHERE invoice_id=?1)+(SELECT COUNT(*) FROM nc_processor_cash_imported_takeovers WHERE invoice_id=?1))`, id)
+    const free = noDependents(DOCUMENT_DEPENDENTS, id)
     return sql(`EXISTS(SELECT 1 FROM nc_incumbent_invoices WHERE id = ? AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
   },
   absent: id => sql('NOT EXISTS(SELECT 1 FROM nc_incumbent_invoices WHERE id = ?)', id),

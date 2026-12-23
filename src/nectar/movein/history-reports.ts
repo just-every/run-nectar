@@ -80,15 +80,18 @@ export async function historicalContributions(env: Bindings, metric: ReportMetri
 }
 async function capturedContributions(env: Bindings, metric: ReportMetric, month: string, customer: string | null, day: string, bucket: string | null): Promise<HistoricalContribution[]> {
   if (['unbilled','credit-balances'].includes(metric)) return []
-  const documents = await all(env, `SELECT i.*,c.name AS customer_name,c.erased_at FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE 1=1 ${customer?'AND i.customer_id=?':''} ORDER BY i.issue_date,i.id`, ...(customer?[customer]:[]))
+  // A whole book of originals does not fit one answer. Read this metric's documents, and lines only where they are listed.
+  const scope = metric==='ar' ? "AND i.status='open'" : ['billings','tax','credits'].includes(metric) ? 'AND substr(i.issue_date,1,7)=?' : ''
+  const documents = await all(env, `SELECT i.id,i.provider,i.provider_ref,i.customer_id,i.subscription_id,i.number,i.document_kind,i.status,i.currency,i.issue_date,i.due_date,i.period_start,i.period_end,i.total_cents,i.tax_cents,i.paid_cents,i.remaining_cents,
+    ${metric==='billings'?'i.lines_json,':''}c.name AS customer_name,c.erased_at FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE 1=1 ${scope} ${customer?'AND i.customer_id=?':''} ORDER BY i.issue_date,i.id`, ...(scope.includes('?')?[month]:[]), ...(customer?[customer]:[]))
   const result: HistoricalContribution[] = []
-  const add=(row: Row, amount: number, components: ReportInvoice['components'], original: Row, kind: ReportEntry['sourceKind'])=> {
+  const add=(row: Row, amount: number, components: ReportInvoice['components'], kind: ReportEntry['sourceKind'])=> {
     insist(Number.isSafeInteger(amount),'invalid_historical_amount',409)
     result.push({row,components,original:historicalFinancialFacts(row),entry:{invoiceId:row.id,number:row.number||row.provider_ref,customerId:row.customer_id,customerName:row.customer_name,amountCents:amount,href:sourceHref(metric,row.id,month,customer,bucket),sourceKind:kind,sourceProvider:historicalProvider(row),sourceReference:row.erased_at?row.id:row.provider_ref}})
   }
   if(metric==='collections') {
     const payments=await all(env,`SELECT p.*,c.name AS customer_name,c.erased_at FROM nc_incumbent_history p JOIN nc_customers c ON c.id=p.customer_id WHERE p.kind='payment' AND p.status='succeeded' AND substr(p.occurred_on,1,7)=? AND p.occurred_on<=? ${customer?'AND p.customer_id=?':''} ORDER BY p.occurred_on,p.id`,month,day,...(customer?[customer]:[]))
-    for(const row of payments)add(row,row.amount_cents,[{kind:'imported_payment',label:`${row.provider} payment ${row.provider_ref}`,amountCents:row.amount_cents,href:historicalHref(row.customer_id,row.id)}],parseJson<Row>(row.payload_json,{}),'payment')
+    for(const row of payments)add(row,row.amount_cents,[{kind:'imported_payment',label:`${row.provider} payment ${row.provider_ref}`,amountCents:row.amount_cents,href:historicalHref(row.customer_id,row.id)}],'payment')
     const collected=await all(env,`SELECT p.*,c.name AS customer_name,c.erased_at,'stripe' AS provider,p.charge_ref AS provider_ref FROM nc_imported_collections p JOIN nc_customers c ON c.id=p.customer_id WHERE p.charge_ref IS NOT NULL AND p.collected_on IS NOT NULL AND substr(p.collected_on,1,7)=? AND p.collected_on<=? ${customer?'AND p.customer_id=?':''} AND NOT EXISTS(SELECT 1 FROM nc_incumbent_history h WHERE h.kind='payment' AND h.status='succeeded' AND (h.id=p.history_payment_id OR (p.charge_ref<>'' AND h.provider_ref=p.charge_ref))) ORDER BY p.collected_on,p.id`,month,day,...(customer?[customer]:[]))
     const cash=await importedCashCollections(env,customer??undefined)
     for(const row of cash){
@@ -96,35 +99,35 @@ async function capturedContributions(env: Bindings, metric: ReportMetric, month:
       const document=documents.find(document=>document.id===row.invoice_id)
       if(document)collected.push({...row,customer_name:document.customer_name,erased_at:document.erased_at,provider:'stripe',provider_ref:row.charge_ref})
     }
-    for(const row of collected)add(row,row.amount_cents,[{kind:'imported_collection',label:`Stripe payment on original invoice ${row.number}`,amountCents:row.amount_cents,href:historicalHref(row.customer_id,row.invoice_id)}],{invoice:row.invoice_ref,charge:row.charge_ref,payment:row.payment_ref,collectedOn:row.collected_on,amountCents:row.amount_cents,currency:row.currency},'payment')
+    for(const row of collected)add(row,row.amount_cents,[{kind:'imported_collection',label:`Stripe payment on original invoice ${row.number}`,amountCents:row.amount_cents,href:historicalHref(row.customer_id,row.invoice_id)}],'payment')
     return result
   }
   const collectedAmounts=new Map((await all(env,"SELECT invoice_id,SUM(amount_cents) AS amount FROM nc_imported_collections WHERE charge_ref IS NOT NULL AND collected_on IS NOT NULL GROUP BY invoice_id")).map(row=>[row.invoice_id,row.amount]))
   for(const row of await importedCashCollections(env,customer??undefined))collectedAmounts.set(row.invoice_id,(collectedAmounts.get(row.invoice_id)??0)+row.amount_cents)
   const recurringRecords=metric==='mrr'?new Map((await (await import('./history-revenue')).historicalRevenueInvoices(env,null,customer)).map(record=>[record.invoice.id,record])):null
   for(const row of documents) {
-    const original=parseJson<Row>(row.source_json,{}),href=historicalHref(row.customer_id,row.id)
+    const href=historicalHref(row.customer_id,row.id)
     // Older captures lack a finalized date. They remain visible as custody but
     // do not invent a billing date or a financial contribution.
     if(!row.issue_date)continue
     const credit=row.document_kind==='credit-note'
     if(credit) {
       if(row.status!=='issued'||row.issue_date.slice(0,7)!==month)continue
-      if(metric==='credits')add(row,row.total_cents,[{kind:'imported_credit',label:`${row.provider} credit note ${row.number}`,amountCents:row.total_cents,href}],original,'credit_note')
-      if(metric==='tax'&&row.tax_cents)add(row,-row.tax_cents,[{kind:'imported_credit_tax',label:`${row.provider} original attributed credit tax ${row.number}`,amountCents:-row.tax_cents,href}],original,'credit_note')
+      if(metric==='credits')add(row,row.total_cents,[{kind:'imported_credit',label:`${row.provider} credit note ${row.number}`,amountCents:row.total_cents,href}],'credit_note')
+      if(metric==='tax'&&row.tax_cents)add(row,-row.tax_cents,[{kind:'imported_credit_tax',label:`${row.provider} original attributed credit tax ${row.number}`,amountCents:-row.tax_cents,href}],'credit_note')
       continue
     }
     if(!['paid','open','uncollectible'].includes(row.status))continue
-    const lines=publicLines(row.lines_json)
     if(metric==='billings'&&row.issue_date.slice(0,7)===month) {
+      const lines=publicLines(row.lines_json)
       const components=row.erased_at?[{kind:'retained_consideration',label:'Retained original pretax invoice amount',amountCents:row.total_cents-row.tax_cents,href}]:lines.map((line,index)=>({kind:line.kind||'imported_line',label:`${row.provider}: ${line.source_id||`line ${index+1}`}`,amountCents:line.amount_cents,href}))
       components.push({kind:'tax',label:`${row.provider} original invoice tax`,amountCents:row.tax_cents,href})
       insist(components.reduce((sum,line)=>sum+line.amountCents,0)===row.total_cents,'historical_invoice_does_not_reconcile',409,{invoice:row.provider_ref})
-      add(row,row.total_cents,components,original,'invoice')
+      add(row,row.total_cents,components,'invoice')
     }
-    if(metric==='tax'&&row.issue_date.slice(0,7)===month)add(row,row.tax_cents,[{kind:'tax',label:`${row.provider} original invoice tax`,amountCents:row.tax_cents,href}],original,'invoice')
+    if(metric==='tax'&&row.issue_date.slice(0,7)===month)add(row,row.tax_cents,[{kind:'tax',label:`${row.provider} original invoice tax`,amountCents:row.tax_cents,href}],'invoice')
     if(metric==='ar'&&row.status==='open'&&row.remaining_cents-(collectedAmounts.get(row.id)??0)>0&&row.due_date&&(!bucket||(bucket==='overdue'?row.due_date<day:bucketOf(row.due_date,day)===bucket))) {
-      add(row,row.remaining_cents-(collectedAmounts.get(row.id)??0),[{kind:'original',label:`${row.provider} original invoice`,amountCents:row.total_cents,href},{kind:'source_settlement',label:`${row.provider} recorded settlements and credits`,amountCents:row.remaining_cents-row.total_cents,href},{kind:'imported_collection',label:'Payment of the original invoice',amountCents:-(collectedAmounts.get(row.id)??0),href}],original,'invoice')
+      add(row,row.remaining_cents-(collectedAmounts.get(row.id)??0),[{kind:'original',label:`${row.provider} original invoice`,amountCents:row.total_cents,href},{kind:'source_settlement',label:`${row.provider} recorded settlements and credits`,amountCents:row.remaining_cents-row.total_cents,href},{kind:'imported_collection',label:'Payment of the original invoice',amountCents:-(collectedAmounts.get(row.id)??0),href}],'invoice')
     }
     if(metric==='mrr') {
       const components=(recurringRecords?.get(row.id)?.schedules??[]).flatMap((schedule)=>{
@@ -132,7 +135,7 @@ async function capturedContributions(env: Bindings, metric: ReportMetric, month:
         const amount=schedule.entries.filter(entry=>entry.period===month).reduce((sum,entry)=>sum+entry.amountCents,0)
         return amount?[{kind:'imported_recurring',label:row.erased_at?'Retained recurring consideration':`${row.provider}: ${schedule.lineId}`,amountCents:amount,href}]:[]
       })
-      if(components.length)add(row,components.reduce((sum,line)=>sum+line.amountCents,0),components,original,'invoice')
+      if(components.length)add(row,components.reduce((sum,line)=>sum+line.amountCents,0),components,'invoice')
     }
   }
   return result

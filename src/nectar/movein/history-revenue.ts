@@ -12,6 +12,7 @@ import type { RevenueMonthEntry } from '../revenue-usage'
 import type { D1Sql } from '../../modules/import-kit/src/d1/index'
 import { erasureInsertStatements } from '../erasure-sql'
 import { historicalFinancialFacts, historyReference, publicHistoricalLine } from './history-reports'
+import { capturedCredits, capturedInvoices, nativeOverlap } from './history-revenue-source'
 
 export const HISTORY_REVENUE_POLICY = 'nectar-imported-revenue-1'
 const retainedKinds = new Set(['imported_recurring', 'imported_discount', 'imported_service'])
@@ -82,6 +83,9 @@ export function historicalLineEntries(line: Row, invoiceIssueDate: string): Reve
   return [...months.values()]
 }
 
+/** Stripe states each tax on a line as added to its amount or already inside it. */
+const taxOnTop = (taxes: unknown) => Array.isArray(taxes) && taxes.every(tax => tax?.tax_behavior === 'exclusive' || tax?.inclusive === false)
+
 function capturedLines(invoice: Row, raw: Row): Row[] {
   const normalized = parseJson<Row[]>(invoice.lines_json, [])
   insist(Array.isArray(normalized), 'history_revenue_lines_required', 409)
@@ -97,7 +101,8 @@ function capturedLines(invoice: Row, raw: Row): Row[] {
     const amount = line.amount_excluding_tax_cents ?? source.amount_excluding_tax
     // A taxable line with no tax-exclusive consideration is ambiguous; zero-tax
     // captures retain their exact amount without needing an inferred tax rate.
-    insist(present(amount) || invoice.tax_cents === 0 || expanded?.tax_behavior === 'exclusive', 'history_revenue_tax_evidence_required', 409, { invoice: invoice.id, line: sourceId ?? index })
+    // Most Stripe prices leave tax_behavior unspecified: the line's own taxes say it.
+    insist(present(amount) || invoice.tax_cents === 0 || expanded?.tax_behavior === 'exclusive' || taxOnTop(source.taxes ?? source.tax_amounts),'history_revenue_tax_evidence_required', 409, { invoice: invoice.id, line: sourceId ?? index })
     return { ...source, ...line, source_id: sourceId ?? source.id ?? `line-${index + 1}`,
       ...(present(amount) ? { amount_excluding_tax_cents: amount } : {}),
       discount_amount_cents: line.discount_amount_cents ?? (Array.isArray(source.discount_amounts) ? source.discount_amounts.reduce((sum: number, d: Row) => { insist(safe(d.amount), 'history_revenue_discount_evidence_required', 409); return sum + d.amount }, 0) : 0),
@@ -116,20 +121,26 @@ function capturedLines(invoice: Row, raw: Row): Row[] {
   return result
 }
 
-export async function historicalRevenueRecord(invoice: Row, timezone: string): Promise<RevenueInvoiceRecord> {
+/** A whole-book read keeps the figures. Their proof, which is larger, comes with one invoice. */
+async function historicalRevenueRecord(invoice: Row, timezone: string, evidence: boolean): Promise<RevenueInvoiceRecord> {
   insist(BILLING_CURRENCIES.includes(invoice.currency?.toUpperCase()) && isDate(invoice.issue_date), 'history_revenue_invoice_evidence_required', 409, { invoice: invoice.id })
   const raw = parseJson<Row>(invoice.source_json, {})
   insist(object(raw), 'history_revenue_invoice_evidence_required', 409, { invoice: invoice.id })
   const lines = capturedLines(invoice, raw), subtotal = invoice.total_cents - invoice.tax_cents
   insist(safe(invoice.total_cents) && safe(invoice.tax_cents) && safe(subtotal) && lines.reduce((sum, line) => sum + BigInt(historicalLineAmount(line)), 0n) === BigInt(subtotal), 'history_revenue_invoice_mismatch', 409, { invoice: invoice.id })
-  const sourceFingerprint = await fingerprint({ provider: invoice.provider, providerRef: invoice.provider_ref, source: invoice.source_json, lines: invoice.lines_json, issueDate: invoice.issue_date, total: invoice.total_cents, tax: invoice.tax_cents })
+  const sourceFingerprint = evidence ? await fingerprint({ provider: invoice.provider, providerRef: invoice.provider_ref, source: invoice.source_json, lines: invoice.lines_json, issueDate: invoice.issue_date, total: invoice.total_cents, tax: invoice.tax_cents }) : undefined
+  const entriesOf = (line: Row) => {
+    const entries = historicalLineEntries(line, invoice.issue_date)
+    return evidence ? entries : entries.map(entry => ({ ...entry, basis: {} }))
+  }
+  const priceRef = (line: Row) => historyReference(line.price_ref) ? line.price_ref : null
   const source = { kind: 'imported' as const, provider: invoice.provider, providerRef: invoice.provider_ref,
     href: `/app/customers/${invoice.customer_id}#history-${invoice.id}`, policyVersion: HISTORY_REVENUE_POLICY }
   return { invoice: { ...historicalFinancialFacts(invoice), customer_name: invoice.customer_name, subtotal_cents: subtotal, source_fingerprint: sourceFingerprint }, custody: 'derived-imported-originals', source, credits: [],
     schedules: lines.map(line => ({ lineId: line.source_id, kind: line.recurring ? 'imported_recurring' : line.kind === 'discount' ? 'imported_discount' : 'imported_service',
       amountCents: historicalLineAmount(line), serviceStart: line.period_start, serviceEnd: line.period_end === line.period_start ? addDays(line.period_start, 1) : line.period_end,
-      policy: HISTORY_REVENUE_POLICY, entries: historicalLineEntries(line, invoice.issue_date),
-      basis: { version: HISTORY_REVENUE_POLICY, timezone, source, sourceFingerprint, sourceLineId: historyReference(line.source_id) ? line.source_id : null, priceRef: historyReference(line.price_ref) ? line.price_ref : null, capturedLine: publicHistoricalLine(line) } })) }
+      policy: HISTORY_REVENUE_POLICY, entries: entriesOf(line),
+      basis: evidence ? { version: HISTORY_REVENUE_POLICY, timezone, source, sourceFingerprint, sourceLineId: historyReference(line.source_id) ? line.source_id : null, priceRef: priceRef(line), capturedLine: publicHistoricalLine(line) } : { priceRef: priceRef(line) } })) }
 }
 
 /** After withdrawal, only the separately retained numeric projection is read.
@@ -163,52 +174,62 @@ function retainedRevenueRecord(invoice: Row): RevenueInvoiceRecord {
 
 /** Prepare before erasure planning; insert after privacy authorization, before
  * any redaction in the same batch. The generation fence binds this earlier
- * projection to the original source image even if planning reads later. */
-export async function historicalRevenueRetention(env: Bindings, customerId: string): Promise<D1Sql[]> {
+ * projection to the original source image even if planning reads later.
+ * Closed months own their entries by line and credit id, so `closed` gives
+ * them the new opaque ids: it runs after the plan has compared their rows. */
+export async function historicalRevenueRetention(env: Bindings, customerId: string): Promise<{ retained: D1Sql[]; closed: D1Sql[] }> {
   const generation = (await all(env, 'SELECT value FROM nc_privacy_generation WHERE id=1'))[0]?.value
   insist(safe(generation), 'history_revenue_retention_fence_required', 409)
-  const records = await historicalRevenueInvoices(env, null, customerId)
-  if (!records.length) return []
+  const records = await historicalRevenueInvoices(env, null, customerId, true)
+  if (!records.length) return { retained: [], closed: [] }
+  const opaqueIds = new Map<string, string>()
+  const opaqueId = (invoice: string, id: string) => { const opaque = newId(); opaqueIds.set(`${invoice}|${id}`, opaque); return opaque }
   const rows = records.map(record => {
     const schedules = record.schedules.map(schedule => {
       insist(retainedKinds.has(schedule.kind), 'history_revenue_retention_kind_required', 409)
-      return { lineId: newId(), kind: schedule.kind, amountCents: schedule.amountCents, serviceStart: schedule.serviceStart, serviceEnd: schedule.serviceEnd,
+      return { lineId: opaqueId(record.invoice.id, schedule.lineId), kind: schedule.kind, amountCents: schedule.amountCents, serviceStart: schedule.serviceStart, serviceEnd: schedule.serviceEnd,
         policy: HISTORY_REVENUE_POLICY, entries: schedule.entries.map(entry => ({ period: entry.period, amountCents: entry.amountCents, basis: {} })), basis: {} }
     })
-    const credits = record.credits.map(credit => ({ id: newId(), number: credit.number, period: credit.period, amountCents: credit.amountCents, basis: {} }))
+    const credits = record.credits.map(credit => ({ id: opaqueId(record.invoice.id, credit.id), number: credit.number, period: credit.period, amountCents: credit.amountCents, basis: {} }))
     return [record.invoice.id, customerId, JSON.stringify(schedules), JSON.stringify(credits), record.invoice.source_fingerprint, HISTORY_REVENUE_POLICY]
   })
-  return [{ sql: "INSERT INTO nc_guard(code,ok) SELECT 'stale',CASE WHEN (SELECT value FROM nc_privacy_generation WHERE id=1)=? THEN 1 ELSE 0 END", params: [generation] },
-    ...erasureInsertStatements('nc_incumbent_revenue', ['invoice_id', 'customer_id', 'schedules_json', 'credits_json', 'source_fingerprint', 'policy_version'], rows)]
+  const closed: D1Sql[] = []
+  for (const close of await all(env, 'SELECT id,keys_json FROM nc_period_closes ORDER BY period')) {
+    let owns = false
+    const renamed = parseJson<string[]>(close.keys_json, []).map(key => {
+      const [invoice, kind, id, ...rest] = key.split('|'), opaque = opaqueIds.get(`${invoice}|${id}`)
+      if (!opaque) return key
+      owns = true
+      return [invoice, kind, opaque, ...rest].join('|')
+    }).sort()
+    if (owns) closed.push({ sql: 'UPDATE nc_period_closes SET keys_json=?,keys_hash=? WHERE id=?', params: [JSON.stringify(renamed), await fingerprint(renamed), close.id] })
+  }
+  return { retained: [{ sql: "INSERT INTO nc_guard(code,ok) SELECT 'stale',CASE WHEN (SELECT value FROM nc_privacy_generation WHERE id=1)=? THEN 1 ELSE 0 END", params: [generation] },
+    ...erasureInsertStatements('nc_incumbent_revenue', ['invoice_id', 'customer_id', 'schedules_json', 'credits_json', 'source_fingerprint', 'policy_version'], rows)], closed }
 }
 
 /** Read captured documents once. A native charge for the same imported price
- * and service interval is an explicit conflict, never silently counted twice. */
-export async function historicalRevenueInvoices(env: Bindings, invoice: string | null, customer: string | null): Promise<RevenueInvoiceRecord[]> {
-  const rows = await all(env, `SELECT i.*,c.name AS customer_name,c.erased_at,r.schedules_json AS retained_schedules_json,r.credits_json AS retained_credits_json,
-      r.source_fingerprint AS retained_source_fingerprint,r.policy_version AS retained_policy_version
-    FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id=i.customer_id LEFT JOIN nc_incumbent_revenue r ON r.invoice_id=i.id AND r.customer_id=i.customer_id
-    WHERE ((c.erased_at IS NULL AND i.source_json<>'{}' AND i.issue_date IS NOT NULL) OR (c.erased_at IS NOT NULL AND r.invoice_id IS NOT NULL))
-      AND i.document_kind='invoice' AND i.status IN ('paid','open','uncollectible') AND (? IS NULL OR i.id=?) AND (? IS NULL OR i.customer_id=?) ORDER BY i.issue_date,i.id`, invoice, invoice, customer, customer)
-  if (!rows.length) return []
-  const business = await requireBusiness(env)
-  const native = await all(env, `SELECT i.subscription_id,i.customer_id,l.period_start,l.period_end,p.provider_ref FROM nc_invoice_lines l JOIN nc_invoices i ON i.id=l.invoice_id JOIN nc_prices p ON p.id=l.price_id WHERE i.status='issued' AND i.invoice_kind='recurring' AND p.provider_ref IS NOT NULL AND (? IS NULL OR i.customer_id=?)`, customer, customer)
-  const credits = await all(env, `SELECT * FROM nc_incumbent_invoices WHERE document_kind='credit-note' AND status='issued' AND (? IS NULL OR customer_id=?) ORDER BY issue_date,id`, customer, customer)
+ * and service interval is an explicit conflict, never silently counted twice.
+ * One invoice, or a customer being retained, also carries its evidence. */
+export async function historicalRevenueInvoices(env: Bindings, invoice: string | null, customer: string | null, evidence = invoice !== null): Promise<RevenueInvoiceRecord[]> {
   const records: RevenueInvoiceRecord[] = []
-  for (const row of rows) {
+  let context: { timezone: string; overlaps: Awaited<ReturnType<typeof nativeOverlap>>; creditsOf: Awaited<ReturnType<typeof capturedCredits>> } | undefined
+  for await (const rows of capturedInvoices(env, invoice, customer, evidence)) for (const row of rows) {
+    if (!context) {
+      const owner = invoice ? row.customer_id : customer
+      context = { timezone: (await requireBusiness(env)).timezone, overlaps: await nativeOverlap(env, owner), creditsOf: await capturedCredits(env, owner, evidence) }
+    }
     if (row.erased_at) { records.push(retainedRevenueRecord(row)); continue }
-    const record = await historicalRevenueRecord(row, business.timezone)
-    for (const schedule of record.schedules) insist(!native.some(line => line.customer_id === row.customer_id && schedule.basis.priceRef && line.provider_ref === schedule.basis.priceRef && line.period_start < schedule.serviceEnd && line.period_end > schedule.serviceStart), 'history_revenue_native_overlap', 409, { invoice: row.id, line: schedule.lineId })
-    for (const credit of credits) {
-      const raw = parseJson<Row>(credit.source_json, {}), legacy = parseJson<Row>(credit.lines_json, {})
-      if (credit.customer_id !== row.customer_id || idOf(raw.invoice ?? legacy.invoice) !== row.provider_ref) continue
+    const record = await historicalRevenueRecord(row, context.timezone, evidence)
+    for (const schedule of record.schedules) insist(!context.overlaps(row, schedule.basis.priceRef, schedule.serviceStart, schedule.serviceEnd), 'history_revenue_native_overlap', 409, { invoice: row.id, line: schedule.lineId })
+    for (const credit of context.creditsOf(row)) {
       const amount = credit.total_cents - credit.tax_cents
       insist(isDate(credit.issue_date) && credit.currency?.toUpperCase() === row.currency.toUpperCase() && safe(amount) && amount >= 0, 'history_revenue_credit_evidence_required', 409, { credit: credit.id })
       record.credits.push({ id: credit.id, number: credit.number, period: credit.issue_date.slice(0, 7), amountCents: -amount,
         basis: { version: HISTORY_REVENUE_POLICY, method: 'captured-invoice-level-contra-revenue', custody: 'derived-imported-originals',
-          provider: credit.provider, providerRef: credit.provider_ref, invoiceProviderRef: row.provider_ref, originalTaxUnchanged: true,
-          sourceFingerprint: await fingerprint({ source: credit.source_json, lines: credit.lines_json, total: credit.total_cents, tax: credit.tax_cents, issueDate: credit.issue_date }),
-          href: `/app/customers/${credit.customer_id}#history-${credit.id}` } })
+          ...(evidence ? { provider: credit.provider, providerRef: credit.provider_ref, invoiceProviderRef: row.provider_ref, originalTaxUnchanged: true,
+            sourceFingerprint: await fingerprint({ source: credit.source_json, lines: credit.lines_json, total: credit.total_cents, tax: credit.tax_cents, issueDate: credit.issue_date }),
+            href: `/app/customers/${credit.customer_id}#history-${credit.id}` } : {}) } })
     }
     records.push(record)
   }

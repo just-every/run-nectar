@@ -174,6 +174,7 @@ disclosing customer information.
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
 | `nectar.bills.planned` | `read.planned_bills` | Customers, invoices | Optional `status`, `customer` UUID and `plan` | Read it every day: which later bills go out when, what was issued and what is held. `needsAttention` counts the ones that need someone and `next` says who does what. A planned bill is not owed until it is issued. |
+| [`nectar.move.check`](#check-a-move-from-stripe-billing) | `read.move_check` | Full `read` | Optional `list` and `page` | While the company leaves Stripe Billing: what can start here, how each customer will pay the first bill, who has no way to pay it and what a person does next. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Requests, destinations and states, in the invoice's currency. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire, check or card payment a person recorded. A refund made in the processor is listed once a person prepares or issues its credit. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
@@ -449,8 +450,39 @@ A payment already sent to the company's books cannot be moved
 (`payment_in_company_books`). Correct wrong invoices first, then send.
 
 Statements and bills name customers. Erasing any customer deletes every saved
-call, approval and review of these three tools, of `nectar.bills.propose` and of
-the two that mail customers. The owner's lasting yes names no customer and stays.
+call, approval and review of these three tools, of `nectar.bills.propose`, of
+`nectar.move.check` and of the two that mail customers. The owner's lasting yes
+names no customer and stays.
+
+### Check a move from Stripe Billing
+
+`nectar.move.check` answers before and after the owner starts subscriptions
+here. It uses the grant `read.move_check`. It reads only: a person uploads the
+Stripe files, the owner starts subscriptions and links cards, and a person
+stops them in Stripe. A `prepare` credential still cannot open
+`GET /api/nectar/shadow/check`.
+
+`howCustomersPay` counts the customers whose first bill here is ahead. One
+customer can count under several ways:
+
+| Way | Counts a customer when | What it takes |
+| --- | --- | --- |
+| `savedCard` | The owner linked them to their Stripe customer, their default card there is live, unexpired and not refused for good, and the bill is at least 50 cents and not in AUD or NZD | The owner confirms each charge. The bank can decline. |
+| `payPage` | Company and bill are in US dollars, no billing entity or paying parent is set, live pay pages are on, the bill is at least 50 cents and a billing email is on record | An agent prepares a page for each issued bill, the owner approves it and the company sends its address. |
+| `bankTransfer` | The company saved its payment details and a billing email is on record | Nectar prints the details and does not check them. A person records the money, or an agent records the bank's statement. |
+
+`cardsToLink` counts customers whose card in Stripe would work once the owner
+links it. When Stripe does not answer, `savedCard.how` says for how many
+customers, and none of them is counted. A way to pay is not a payment.
+
+`names` returns 50 rows of one `list` at a time: `no_way` (the default),
+`ready`, `started`, `held`, `ending`, `cards_to_link`, `open_invoices` or
+`open_disputes`. Each `ready` and `started` row has `payBy`: an empty list means
+no way, and null means nothing is due at first. Read `nextPage` until it is null.
+
+Nectar cannot see whether Stripe has stopped. After the switch a person sends a
+fresh Stripe list to `shadow.handover`, which names every subscription that both
+would bill or neither would.
 
 ### When a monthly revenue read fails
 

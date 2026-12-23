@@ -205,7 +205,8 @@ const ERRORS: Record<string, string> = {
   orbit_flat_quantity: 'a flat-rate Orbit quote requires a quantity of one.',
   correction_rows_rejected: 'some added usage rows would be rejected. Fix them and propose the correction again.',
   reviewed_fingerprint_changed: 'the files changed since they were reviewed. Preview them again.',
-  undo_blocked: 'some moved-in records were edited or billed since the import. Reverse those first.',
+  undo_blocked: 'some moved-in records were edited or billed since the import, or a closed month counts them. Reverse later edits first. A closed month stays, so keep that import.',
+  import_unfinished: 'a move-in is still landing or being taken back. Continue it under Move in, then close the month.',
   unsupported_address_country: 'choose a supported billing address country.',
   address_country_required: 'choose a billing address country before entering its state or region.',
   address_region_required: 'enter the billing address state or region.',
@@ -293,9 +294,9 @@ export function select(label: string, name: string, options: { value: string; la
   return h`<div class="field"><label for="${id}">${label}</label><select id="${id}" name="${name}"${required ? raw(' required') : ''}${hint ? raw(` aria-describedby="${esc(id)}-hint"`) : ''}>${blank ? h`<option value="">${blank}</option>` : ''}${options.map(option => h`<option value="${option.value}"${option.value === selected ? raw(' selected') : ''}>${option.label}</option>`)}</select>${fieldHint(id, hint)}</div>`
 }
 
-export function fileField(label: string, name: string, { required = false, accept = '', hint = '' } = {}) {
+export function fileField(label: string, name: string, { required = false, accept = '', hint = '', multiple = false } = {}) {
   const id = uid(name)
-  return h`<div class="field"><label for="${id}">${label}</label><input id="${id}" type="file" name="${name}"${accept ? h` accept="${accept}"` : ''}${required ? raw(' required') : ''}${hint ? raw(` aria-describedby="${esc(id)}-hint"`) : ''}>${fieldHint(id, hint)}</div>`
+  return h`<div class="field"><label for="${id}">${label}</label><input id="${id}" type="file" name="${name}"${multiple ? raw(' multiple') : ''}${accept ? h` accept="${accept}"` : ''}${required ? raw(' required') : ''}${hint ? raw(` aria-describedby="${esc(id)}-hint"`) : ''}>${fieldHint(id, hint)}</div>`
 }
 
 export function check(label: string, name: string, { checked = false, value = 'yes' } = {}) {

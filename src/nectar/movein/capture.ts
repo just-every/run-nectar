@@ -5,6 +5,8 @@ import type { Input } from '../input'
 import type { MoveSource } from './sources'
 
 const FILE_BYTES = 6_000_000
+/** One field for all the files of a capture, each known by its name. */
+export const CAPTURE_FIELD = 'capture'
 
 export interface Preview {
   source: MoveSource
@@ -42,8 +44,12 @@ export async function readCapture<Name extends string>(input: Input, names: read
   const artifacts: SourceBundle['artifacts'] = []
   const parsed = {} as Record<Name, any>
   const hashes = {} as Record<Name, string>
+  const together = input.filesTogether(CAPTURE_FIELD)
+  for (const filename of together.keys()) insist((names as readonly string[]).includes(filename.replace(/\.json$/i, '')), 'unknown_capture_file', 400, { file: filename, expected: names.map(name => `${name}.json`) })
   for (const name of names) {
-    const file = files[name] = await kitFile(input, name, !required.includes(name))
+    const chosen = together.get(`${name}.json`)
+    insist(!chosen || chosen.size <= FILE_BYTES, 'file_size', 400, { file: name, bytes: chosen?.size ?? 0, limitBytes: FILE_BYTES })
+    const file = files[name] = chosen ? { filename: `${name}.json`, bytes: new Uint8Array(await chosen.arrayBuffer()) } : await kitFile(input, name, !required.includes(name))
     if (!file) continue
     const base64 = Buffer.from(file.bytes).toString('base64')
     hashes[name] = sha256(file.bytes)

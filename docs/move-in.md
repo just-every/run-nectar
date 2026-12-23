@@ -2,19 +2,29 @@ Nectar moves your records in from Stripe Billing and compares its own invoices
 with Stripe's before you switch. It moves records, not billing: nothing is
 billed twice, and card details stay with Stripe.
 
-> **Imports of real books are on hold.** Use invented data only. The hold can be
-> lifted when each of these is true, on an installation of the release you will run:
+> **Imports of real books are on hold.** Use invented data only, or a Stripe test
+> account. What is still open:
 >
-> - the revenue-history limits in [UPGRADING.md](https://github.com/just-every/run-nectar/blob/main/UPGRADING.md) are closed, or Finance has
->   reconciled the full history, packets and ledger independently;
-> - one whole capture from a Stripe test account, not an invented file, has gone
->   through preview, apply, the check, undo and apply again;
-> - in that account, one full billing month here equals Stripe's own upcoming
->   invoices, customer by customer, with tax;
-> - the apply requests and a bill run for the largest book you expect finish within
->   your Cloudflare plan's CPU and D1 query limits;
-> - the owner has decided how each customer pays the first invoice here, because
->   cards stay in Stripe.
+> - **Not yet run against Stripe itself.** The [one-command rehearsal](#rehearse-the-whole-move-with-one-command)
+>   has passed only over an invented company. One run with a key from a real Stripe
+>   test account settles the capture, the undo and the comparison with Stripe's own
+>   upcoming invoices, with tax.
+> - **Size.** The largest move finished in one sitting is 179 customers with 1,929
+>   invoices, in 8 parts of up to 250 invoices, on a local installation held to
+>   1,000 D1 queries a request. One apply request took up to 23 seconds of CPU there;
+>   Cloudflare's paid plan stops at 30 unless you raise it. A part of 492 invoices ran
+>   out of memory. Expect the free plan, with 50 queries a request, to be too small.
+>   A book of 500 customers, its bill run and reports over it have not been measured.
+> - **Automatic invoicing** of a large book can pass 1,000 queries in one run and does
+>   not continue by itself. Issue bill runs by hand: each answer says what remains.
+> - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
+>   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
+>
+> Revenue from imported history was checked against a year worked out by hand. Close
+> months from the first month of that history: what arrives after a close counts in the
+> open month. A Stripe refund without a credit note does not lower revenue. An
+> installation that closed months on 0.1.30 or earlier has further limits in
+> [UPGRADING.md](https://github.com/just-every/run-nectar/blob/main/UPGRADING.md).
 
 ## Import Chargebee customers
 
@@ -45,45 +55,68 @@ Review the proposed IDs and values before repeating with the displayed
 
 For a Chargebee capture, follow the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
 
-## Capture your Stripe records
+## Rehearse the whole move with one command
 
-With a restricted, read-only Stripe key, save each list response as JSON. Follow
-`has_more` and `starting_after` until each list is complete, and merge the
-pages into one `data` array:
+The command reads your Stripe account, moves it into a Nectar on your own
+computer, takes it back, moves it in again, and sets the next invoice Stripe
+would raise for each subscription beside the first one Nectar would, with tax.
+It changes nothing in Stripe and touches no deployed installation.
 
-| File | Request |
-| --- | --- |
-| `customers.json` | `GET /v1/customers` |
-| `products.json` | `GET /v1/products` |
-| `prices.json` | `GET /v1/prices` |
-| `coupons.json` | `GET /v1/coupons?expand[]=data.applies_to` (needed when any subscription has a discount) |
-| `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts` |
-| `invoices.json` | `GET /v1/invoices` (needed for the shadow comparison) |
-| `meters.json` | `GET /v1/billing/meters` (needed for metered prices) |
-| `manifest.json` | written by you, with each file's record count |
+1. In Stripe, switch to the test account you want to rehearse. Under
+   **Developers → API keys**, choose **Create restricted key**. Give **Read** to
+   Customers, Products, Prices, Coupons, Billing meters, Subscriptions, Invoices,
+   Credit notes, Charges and refunds, and Disputes. Leave the rest at **None**.
+   The key starts with `rk_test_`.
+2. Start Nectar with `rer dev` ([Run it locally](https://github.com/just-every/run-nectar/blob/main/RUN-LOCALLY.md)).
+   In Settings, enter the company: the currency Stripe bills in, its time zone, and
+   the tax it charges.
+3. In the same folder, run this and paste the key when it asks. Nothing shows
+   while you paste.
 
-```json
-{
-  "source": "stripe",
-  "captured_at": "2026-10-01T09:00:00Z",
-  "files": {
-    "customers": { "count": 2, "has_more": false },
-    "products": { "count": 3, "has_more": false }
-  }
-}
+```sh
+node scripts/stripe-move.mjs --save ~/stripe-move
 ```
 
-Each file must hold exactly the count the manifest declares, with `has_more`
-false; otherwise Nectar refuses the capture as incomplete.
+| Add | For |
+| --- | --- |
+| `--save FOLDER` | keep the captured files, to upload to the installation you will use, and `comparison.csv` with every bill |
+| `--untaxed "reason"` | why the customers Stripe charges no tax are not taxed, in your words |
+| `--again` | undo the Stripe moves already on this local installation first |
+| `--live` | read your real customers with an `rk_live_` key. It is still read-only |
 
-Each file may be up to 6 MB; Nectar names the file that is larger. A year of
-invoices for a few hundred customers is more than that. Capture recent months,
-and add the `latest_invoice` of every subscription whose last bill is older, such
-as a yearly one: that invoice proves its price and shows when it renews.
+The key stays in the command's memory: it is never printed, saved or sent to
+Nectar. Without a terminal, set `STRIPE_RESTRICTED_KEY` for that one command.
+If a permission is missing, the command names every one Stripe refused, before
+it writes anything. The saved folder holds your customers' records: delete it
+when the move is done, and delete the key in Stripe.
+
+It ends with three lists to read. **Different** names each bill that would
+change, by how much and why, for example something Stripe has waiting for the
+next invoice. **Stays in Stripe** gives the reason for each subscription that
+cannot move. **Read before you go on** is what the move does not carry. The
+command exits with 0 when every bill that would move is the same, 1 when
+something differs, and 2 when it could not finish.
+
+Stripe leaves customers on a test clock out of its lists, so they are not part of
+a rehearsal. To try the command without a Stripe account, run it over an invented
+company of 60 customers:
+
+```sh
+STRIPE_RESTRICTED_KEY=rk_test_invented node --import ./tests/fixtures/stripe-edge.mjs scripts/stripe-move.mjs --untaxed "No duty to collect tax there"
+```
+
+That company moved on 3 November 2026, so first add
+`NECTAR_LOCAL_TIME=2026-11-03T14:30:00Z` to `.dev.vars` and restart `rer dev`,
+and declare a flat tax rate of 8%.
+
+To capture the lists yourself instead, follow
+[What to capture from Stripe](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#what-to-capture-from-stripe).
 
 ## 1. Preview
 
-Open **More → Move in**, choose the files and press **Preview the move**. The
+Open **More → Move in**, choose all the files of the saved folder together and press
+**Preview these files**. A larger book is saved in parts: preview and apply one
+folder at a time, in order, and undo in the reverse order. The
 preview lists the new customers, products, prices, meters and subscriptions,
 everything refused and why, what to check afterwards, and the capture's
 coverage. It writes nothing.
@@ -136,6 +169,23 @@ period Stripe billed, compares it with Stripe's own invoice and answers:
 It also totals what arrived, and lists the open invoices and disputes that stay in
 Stripe. Finish those there. Compare the totals with Stripe's.
 
+### How each customer pays the first bill
+
+The check counts, before the switch, how many customers can pay the first bill
+here in each way, and names those with no way and what would give them one:
+
+- **Saved card**: your own Stripe account is connected here, the owner has linked the
+  customer to their Stripe customer, and Stripe holds a live default card. Links are
+  made one customer at a time. A person confirms every charge.
+- **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
+  and the customer has a billing email. Each issued bill needs its own page.
+- **Bank transfer**: your payment details are saved in Settings and the customer has a
+  billing email. Record the money when it arrives.
+
+This informs; it does not stop the switch. Your agent reads the same with
+`nectar.move.check` when the owner grants `read.move_check`. After the switch,
+`shadow.handover` shows it again.
+
 ### The change-over
 
 1. The owner presses **Start all here** (`subscription.adopt` with the check's
@@ -146,7 +196,8 @@ Stripe. Finish those there. Compare the totals with Stripe's.
 2. The same day, in Stripe, set each subscription that was started to cancel at the
    end of its period, before the date shown. Nectar does not do this for you.
    Until then both would bill it.
-3. Capture `subscriptions.json` again and send it to `shadow.handover`. It names
+3. Capture `subscriptions.json` again, with
+   `node scripts/stripe-move.mjs --subscriptions FILE`, and send it to `shadow.handover`. It names
    every subscription both would bill, or neither. Repeat until `clear` is true.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
    to approve, and clear it in Stripe the same day.

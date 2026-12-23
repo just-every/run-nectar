@@ -39,6 +39,7 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
   dates.sort()
   const until=dates.length?addMonths(dates.at(-1)!,84):null
   const redact=(text:string)=>plan.personalValues.reduce((s,v)=>s.split(v).join('[erased]'),text)
+  if(historyRevenue.closed.length)plan.changes.push({kind:'nc_period_closes',fields:['keys_json','keys_hash'],records:historyRevenue.closed.length})
   plan.changes.push({kind:'nc_erasure_requests',fields:['recipient','claimed_email','token_hash','evidence_base64','evidence_name','verification_reason'],records:(await all(env,'SELECT id FROM nc_erasure_requests WHERE customer_id=?',customer.id)).length})
   const receipt={clause:'GOV-005',request:id,customer:customer.id,approvedAt:at,approvedBy:actor.id,verification:{method:request.verified_method,at:request.verified_at,reason:redact(request.verification_reason??''),evidence:request.evidence_sha256?{sha256:request.evidence_sha256,bytes:request.evidence_size,status:'verification file withdrawn after erasure'}:null},changed:plan.changes,retained:{timezone:b.timezone,legalLabels:{issueSnapshots:invoices.filter(i=>!!i.legal_name).length,legacyDisplayedLabels:invoices.filter(i=>!i.legal_name).length,basis:'Retained invoice legal label: issue snapshot where saved; otherwise the label displayed at erasure, not a reconstructed historical identity.'},fields:['legal_name','amount_cents','tax_cents','tax_json','document_date','record_id'],invoiceRecords:invoices.length,paymentRecords:payments.length,creditRecords:credits.length,incumbentRecords:incumbent.length,legacyAnchor,legacyDateRule:legacyAnchor?'Legacy issue/payment dates unavailable; conservative anchor = erasure approval':null,until,basis:'Seven calendar years from the latest issued-document or payment date; anniversary clamps to the last valid day of the month.'},archive:'Personal data removed from the current installation and future archives. Older archives are refused when the destination or a trusted later journal knows this erasure checkpoint; previously downloaded copies cannot be recalled.'}
   const statements:D1Sql[]=[
@@ -46,9 +47,10 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
     sql(`INSERT INTO nc_guard(code,ok) SELECT 'stale',CASE WHEN EXISTS(SELECT 1 FROM nc_erasure_requests WHERE id=? AND status='verified' AND customer_revision=?) THEN 1 ELSE 0 END`,id,customer.revision),
     sql('UPDATE nc_erasure_requests SET approved_by=?,approved_at=? WHERE id=?',actorLabel(actor),at,id),
     sql('INSERT INTO nc_privacy_context(request_id) VALUES(?)',id),
-    ...historyRevenue,
+    ...historyRevenue.retained,
     ...bankCallErasure.map(text => sql(text)),
     ...plan.statements,
+    ...historyRevenue.closed,
     // A payment moved between two customers keeps its facts, not the words, once either is erased.
     sql("UPDATE nc_audit SET detail=json_remove(detail,'$.reason','$.reference') WHERE action='payment.move' AND ? IN (json_extract(detail,'$.fromCustomer'),json_extract(detail,'$.toCustomer'))", customer.id),
     ...erasureInsertStatements('nc_erased_records',['record_id','request_id'],plan.ids.map(record=>[record,id]),true),

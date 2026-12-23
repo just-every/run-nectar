@@ -22,6 +22,7 @@ const families = {
   'read.retention_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
   'read.bank_matches': ['customers', 'invoices', 'payments'],
+  'read.move_check': ['customers', 'subscriptions', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],
   'prepare.bills': ['customers', 'invoices'],
   'send.bills': ['customers', 'invoices'],
@@ -92,6 +93,8 @@ export function permitsBillingRead(held: Set<Capability>, scope: string, scopes:
   // Mailing a customer takes the person who may do it in Nectar: approval for a bill, receivables for a reminder.
   if (scope === 'send.bills' && !held.has('approve') || scope === 'send.reminders' && !held.has('receivables')) return false
   if (held.has('read')) return true
+  // The Move in page and its doors need full read.
+  if (scope === 'read.move_check') return false
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false
   return families[scope as BillingScope].every(family => held.has(`read.${family}`))

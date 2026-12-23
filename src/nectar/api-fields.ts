@@ -619,6 +619,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "recipient": "text"
   },
   "invoice.finalise": {
+    "after": "text",
     "invoice": "text",
     "issue_date": "text",
     "run": "text"

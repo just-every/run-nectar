@@ -8,7 +8,7 @@ import { assertMethodUsable } from './card-lifecycle'
 import { clockInstant } from './clock'
 import { all, insist, NectarError, one, type Row } from './core'
 import { customerText } from './locale'
-import { NativeStripeError, savedCard, stripeForAccount } from './payments/stripe'
+import { NativeStripeError, savedCard, stripeForAccount, type DefaultCard } from './payments/stripe'
 
 export const SAVED_CARD_STATES = ['chosen', 'chosen_older_words', 'saved_not_chosen', 'none', 'unusable', 'unknown'] as const
 export type SavedCardState = typeof SAVED_CARD_STATES[number]
@@ -58,6 +58,18 @@ async function olderWords(env: Bindings, account: string, customer: string, meth
   return row && row.words !== customerText(row.language).t(row.label) ? row.words : null
 }
 
+/** What Nectar makes of the default card Stripe holds: the same rules for one customer and for a whole book. */
+export async function chosenCardState(env: Bindings, account: string, { customerRef, paymentMethodRef, card }: DefaultCard): Promise<{ state: 'chosen' | 'unusable'; words?: undefined } | { state: 'chosen_older_words'; words: string }> {
+  const today = new Date(clockInstant(env)), expired = card.expYear * 12 + card.expMonth < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1
+  if (expired) return { state: 'unusable' }
+  try { await assertMethodUsable(env, account, customerRef, paymentMethodRef) } catch (error) {
+    if (error instanceof NectarError && error.code === 'payment_method_unusable') return { state: 'unusable' }
+    throw error
+  }
+  const words = await olderWords(env, account, customerRef, paymentMethodRef)
+  return words ? { state: 'chosen_older_words', words } : { state: 'chosen' }
+}
+
 /** A parent account pays its divisions' invoices, so the parent's card is the one that counts. */
 const payerBindings = `SELECT b.* FROM nc_stripe_customer_bindings b JOIN nc_customers c ON c.id=b.customer_id
   WHERE b.customer_id=COALESCE((SELECT parent_id FROM nc_customer_hierarchies WHERE customer_id=?1),?1) AND c.erased_at IS NULL
@@ -72,15 +84,8 @@ export async function savedCardState(env: Bindings, customer: string): Promise<S
   const binding: Row = bindings[0]!
   try {
     const { stripe } = await stripeForAccount(env, binding.account_ref)
-    const { card, paymentMethodRef } = await savedCard(stripe, binding.stripe_customer_ref)
-    const today = new Date(clockInstant(env)), expired = card.expYear * 12 + card.expMonth < today.getUTCFullYear() * 12 + today.getUTCMonth() + 1
-    if (expired) return answer('unusable', other, card)
-    try { await assertMethodUsable(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef) } catch (error) {
-      if (error instanceof NectarError && error.code === 'payment_method_unusable') return answer('unusable', other, card)
-      throw error
-    }
-    const words = await olderWords(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef)
-    return words ? olderChoice(words, other, card) : answer('chosen', other, card)
+    const chosen = await savedCard(stripe, binding.stripe_customer_ref), { state, words } = await chosenCardState(env, binding.account_ref, chosen)
+    return state === 'chosen_older_words' ? olderChoice(words, other, chosen.card) : answer(state, other, chosen.card)
   } catch (error) {
     if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card, other)
     // Stripe did not answer, or answered for another account or key.

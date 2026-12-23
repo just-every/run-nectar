@@ -120,7 +120,8 @@ detail again and review it before retrying approval.
 [`planned-bills`](#plan-the-later-bills-of-a-sale), `proposals/ID`, `entitlements/CUSTOMER` (all features held today) and
 `entitlements/CUSTOMER?feature=CODE&date=YYYY-MM-DD` (one decision, explained
 step by step; `CUSTOMER` may be the internal id or the external id), `imports`,
-`shadow`, `shadow/check` (what can start here, what is held and why, and the totals that arrived),
+`shadow`, `shadow/check` (what can start here, what is held and why, the totals that arrived and
+[how customers pay the first bill](#how-moved-in-customers-pay-the-first-bill)),
 `members` and `roles` (owner), `credentials` (owner or developer), `audit`.
 Each door answers only within the caller's record families (`GOV-001`): a
 collections, sales, support or custom-role member gets 403 `forbidden` on
@@ -244,7 +245,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
-| `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved` |
+| `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved`, [`howCustomersPay`](#how-moved-in-customers-pay-the-first-bill). A subscription that started here but is missing from the list before its cutover date counts as billed by neither: capture with `status=all` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member` |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
 | `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]`, optional `orbit_duration` (timed or until_revoked for orbit_status) / `key` / `key`, `api_version` |
@@ -515,6 +516,28 @@ says to get that invoice paid before billing anything new.
 `brand` and `last4` are null unless the customer chose a card. A refused charge answers
 `stripe_saved_card_required` with `detail.card`, either `saved_not_chosen` or
 `none`. Agents on `/mcp` read the same through `nectar.customer.card`.
+
+#### How moved-in customers pay the first bill
+
+`GET /api/nectar/shadow/check` and `shadow.handover` answer `howCustomersPay`
+for every customer whose first bill here is ahead, before and after the owner
+starts them. It informs and holds nothing back. `plan` does not depend on it.
+[The rules of each way](docs/agents-and-access.md#check-a-move-from-stripe-billing)
+are the same for a person and for `nectar.move.check` on `/mcp`.
+
+| Field | Meaning |
+| --- | --- |
+| `customers`, `nothingDue` | Customers starting or started here, and those whose first bill is nothing, such as a trial that ends without a card |
+| `withAWay`, `withoutAWay` | Of the customers who will owe something: how many can pay in at least one way, and how many in none |
+| `savedCard`, `payPage`, `bankTransfer` | `customers` and `how`. One customer can count under several |
+| `invoiceEmail` | `on`, `withoutAddress` and `how`: whether Nectar emails bills itself, and how many customers have no valid billing email |
+| `cardsToLink` | `customers`, `how` and `list`. Each row holds the `account_ref` and `stripe_customer_ref` that `collection.customer.bind` takes, with `customerId` as its `customer` |
+| `noWay` | Every customer without a way: `customer`, `customerId`, `due`, `totalCents`, `why` and `do` |
+
+`shadow/check` also returns `started`, the subscriptions that started here and
+have no issued bill yet. Each `ready` and `started` row has `customerId` and
+`payBy`, a list of `saved_card`, `pay_page` and `bank_transfer`: empty when there
+is no way, null when nothing is due.
 
 ### Prepare an offer and its payment link
 

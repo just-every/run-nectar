@@ -61,18 +61,40 @@ async function noChosenCard(stripe: StripeClient, customerRef: string): Promise<
   insist(saved.object === 'list' && Array.isArray(saved.data), 'stripe_payment_method_evidence_invalid', 409)
   throw new NectarError('stripe_saved_card_required', 409, { card: saved.data.length ? 'saved_not_chosen' : 'none' })
 }
-export async function savedCard(stripe: StripeClient, customerRef: string) {
+/** The default payment method of `customer`, if it is a card of theirs that can be charged by its reference. */
+function defaultCard(customer: Row, method: Row) {
+  return method.object === 'payment_method' && method.id === ref(customer.invoice_settings.default_payment_method) && method.type === 'card' && ref(method.customer) === customer.id
+    && method.livemode === customer.livemode && method.card && /^\d{4}$/.test(method.card.last4) && typeof method.card.brand === 'string'
+    && Number.isSafeInteger(method.card.exp_month) && Number.isSafeInteger(method.card.exp_year)
+    ? { customerRef: customer.id as string, paymentMethodRef: method.id as string, livemode: customer.livemode as boolean,
+      card: { brand: method.card.brand as string, last4: method.card.last4 as string, expMonth: method.card.exp_month as number, expYear: method.card.exp_year as number } } : null
+}
+export type DefaultCard = NonNullable<ReturnType<typeof defaultCard>>
+export async function savedCard(stripe: StripeClient, customerRef: string): Promise<DefaultCard> {
   const customer = await stripe(`/customers/${encodeURIComponent(customerRef)}`)
   insist(customer.object === 'customer' && customer.id === customerRef && customer.deleted !== true && typeof customer.livemode === 'boolean', 'stripe_customer_evidence_invalid', 409)
   // Saving a card at signup authorizes no charge; only a default the customer chose can be reviewed.
   if (!customer.invoice_settings?.default_payment_method) await noChosenCard(stripe, customerRef)
   const methodRef = providerReference(customer.invoice_settings.default_payment_method)
-  const method = await stripe(`/payment_methods/${encodeURIComponent(methodRef)}`)
-  if (!(method.object === 'payment_method' && method.id === methodRef && method.type === 'card' && ref(method.customer) === customerRef
-    && method.livemode === customer.livemode && method.card && /^\d{4}$/.test(method.card.last4) && typeof method.card.brand === 'string'
-    && Number.isSafeInteger(method.card.exp_month) && Number.isSafeInteger(method.card.exp_year))) await noChosenCard(stripe, customerRef)
-  return { customerRef, paymentMethodRef: methodRef, livemode: customer.livemode as boolean,
-    card: { brand: method.card.brand as string, last4: method.card.last4 as string, expMonth: method.card.exp_month as number, expYear: method.card.exp_year as number } }
+  return defaultCard(customer, await stripe(`/payment_methods/${encodeURIComponent(methodRef)}`)) ?? await noChosenCard(stripe, customerRef)
+}
+const CUSTOMER_PAGES = 50
+/** The same card for a whole book, from Stripe's customer list, 100 at a time instead of three requests each. A customer
+ * without one maps to null; one missing from the map is not in this account, or was not reached when `complete` is false. */
+export async function savedCards(stripe: StripeClient, customerRefs: Iterable<string>) {
+  const wanted = new Set(customerRefs), cards = new Map<string, DefaultCard | null>()
+  for (let page = 0, cursor = ''; page < CUSTOMER_PAGES && cards.size < wanted.size; page++) {
+    const result = await stripe(`/customers?${new URLSearchParams({ limit: '100', 'expand[]': 'data.invoice_settings.default_payment_method', ...(cursor ? { starting_after: cursor } : {}) })}`)
+    insist(result.object === 'list' && Array.isArray(result.data) && typeof result.has_more === 'boolean', 'stripe_customer_evidence_invalid', 409)
+    for (const customer of result.data as Row[]) if (wanted.has(customer.id)) {
+      const method = customer.invoice_settings?.default_payment_method
+      insist(customer.object === 'customer' && typeof customer.livemode === 'boolean' && (!method || typeof method === 'object'), 'stripe_customer_evidence_invalid', 409)
+      cards.set(customer.id, method ? defaultCard(customer, method) : null)
+    }
+    if (!result.has_more) return { cards, complete: true }
+    cursor = providerReference(result.data.at(-1))
+  }
+  return { cards, complete: cards.size === wanted.size }
 }
 export interface PaymentIdentity { accountRef: string; customerRef: string; paymentMethodRef: string; livemode: boolean; invoiceId: string; requestId: string; key: string; amountCents: number; currency?: string }
 export function verifyIntent(intent: Row, identity: PaymentIdentity) {
