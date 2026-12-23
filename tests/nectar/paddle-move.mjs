@@ -3,6 +3,7 @@
 // Part of the move-edges journey, on its own installation.
 import assert from 'node:assert/strict'
 import { MOVE_AT, paddleCompany, paddleList, paddleManifest, ZONE } from '../fixtures/paddle-company.mjs'
+import { csvRows } from './financial-reports.mjs'
 import { file } from './harness.mjs'
 
 export const businessTimezone = ZONE
@@ -71,6 +72,12 @@ export async function paddleMoveFlow(h, owner) {
   await h.advanceClock('2026-10-31T22:00:00Z')
   const run = await api('billrun.prepare', { period: '2026-10' }), drafts = (await api(`runs/${run.id}`)).invoices.filter(row => row.status === 'draft')
   assert.deepEqual(drafts.map(row => row.total_cents).sort((a, b) => a - b), [...live].map(id => next[id].total).sort((a, b) => a - b))
+
+  // The way out: another service can bill the same from the file, with how often and what is taken off.
+  const rows = csvRows(await h.page('/app/exports/subscriptions.csv', owner)), of = name => rows.find(row => row.customer_external_id === data.businesses.find(one => one.name === name).customer_id)
+  const yearly = of('Umber Press'), reduced = of('Ironwood')
+  assert.deepEqual([yearly.currency, yearly.interval_unit, yearly.interval_count, yearly.billed_in], ['USD', 'month', '12', 'advance'])
+  assert.deepEqual(JSON.parse(reduced.discounts_and_credits_json).map(row => [row.kind, row.value, row.to]), [['discount_percent', '20.00', '2027-04-09']])
 
   // Erasing one customer withdraws the captured files that name it.
   const swiss = (await api('customers')).find(row => row.external_id === data.customers.find(row => /zurich/.test(row.email)).id)
