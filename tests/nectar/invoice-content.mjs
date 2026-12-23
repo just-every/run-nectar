@@ -169,6 +169,7 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   }
   const before=(await checkPdf(invoice)).text
   for(const text of ['BUYER-42','Net 45','V-104','Research West',branding.footer,branding.remitTo,'USD 100.00'])assert.ok(before.includes(text),`PDF contains ${text}`)
+  assert.match(before,/Period: [A-Z][a-z]+ 1, 2026 to [A-Z][a-z]+ (28|30|31), 2026/,'The customer reads the time each line pays for')
   const image=await h.raw(path(invoice,first,'logo'))
   assert.equal(image.status,200);assert.equal(Buffer.from(await image.arrayBuffer()).toString('base64'),branding.logo)
   const html=await h.page(path(invoice))

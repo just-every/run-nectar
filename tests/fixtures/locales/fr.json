@@ -308,6 +308,7 @@
   "invoice.exact": "Montant avant arrondi",
   "invoice.tier": "Tranche",
   "invoice.days": "Prorata : {days} sur {total} jours",
+  "invoice.period": "Période : du {from} au {to}",
   "refund.notice.refunded.subject": "Remboursement de l’achat {purchase}",
   "refund.notice.refunded.body": "Le remboursement de votre crédit payé inutilisé est confirmé. Montant remboursé : {amount}. Crédit inutilisé : {units}. Achat initial : {purchase}. Avoir numéroté : {credit}.",
   "refund.notice.failed.subject": "Échec du remboursement de l’achat {purchase}",
