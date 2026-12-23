@@ -49,7 +49,7 @@ export async function stripeMoveCommand(h, owner) {
     assert.deepEqual(rows.map(row => row.subscription).sort(), running.map(row => row.id).sort(), 'Every running subscription is accounted for once')
     for (const row of rows.filter(row => row.verdict === 'same')) assert.deepEqual([row.nectar.totalCents, row.nectar.taxCents], [bills.get(row.subscription).total, bills.get(row.subscription).taxCents], `${row.customer} is billed what Stripe would bill`)
     assert.deepEqual(rows.filter(row => row.verdict === 'different').map(row => row.subscription), [owes], 'Only the bill with something waiting differs')
-    assert.match(rows.find(row => row.subscription === owes).why, /Extra training hour 25\.00/)
+    assert.match(rows.find(row => row.subscription === owes).why, /Extra training hour 25\.00.*Stripe bills that by itself.*only if you delete it there first/)
     // A third one is taxed at another country's rate, which is its own reason to stay.
     const onOld = running.filter(row => ['price_TrTeam7', 'price_TrStudio99'].includes(priceOf(row)) && bills.get(row.id).tax !== 'gb')
     assert.deepEqual(new Set(onOld.flatMap(row => [priceOf(row), ...row.discounts.map(discount => discount.source.coupon)])), new Set(['price_TrTeam7', 'EARLY20', 'price_TrStudio99']))

@@ -42,7 +42,7 @@ export async function compareNextBills({ stripe, files, check, rejected, timezon
     if (!invoice) return { ...row, verdict: 'different', why: 'Stripe would raise no further invoice, and Nectar would' }
     const reasons = []
     for (const [field, label] of [['beforeTaxCents', 'before tax'], ['taxCents', 'tax']]) if (row.stripe[field] !== row.nectar[field]) reasons.push(`${label} differs by ${((row.nectar[field] - row.stripe[field]) / 100).toFixed(2)}`)
-    if (row.stripe.extras.length) reasons.push(`Stripe also has waiting: ${row.stripe.extras.map(line => `${line.description} ${(line.cents / 100).toFixed(2)}`).join('; ')}. Bill that in Stripe before the switch, or add it here as a charge`)
+    if (row.stripe.extras.length) reasons.push(`Stripe also has waiting: ${row.stripe.extras.map(line => `${line.description} ${(line.cents / 100).toFixed(2)}`).join('; ')}. Stripe bills that by itself when the subscription ends there, so leave it to Stripe. Add it here as a charge only if you delete it there first`)
     if (Math.abs(Date.parse(row.nectarDate) - Date.parse(row.stripeDate)) > DAY * 1000) reasons.push(`Stripe renews it on ${row.stripeDate} and Nectar on ${row.nectarDate}`)
     return reasons.length ? { ...row, verdict: 'different', why: reasons.join('; ') } : { ...row, verdict: 'same' }
   })
