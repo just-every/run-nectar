@@ -7,7 +7,8 @@ import { invoicePdf } from './invoice-pdf'
 import { portalData } from './portal-data'
 
 export async function invoiceFile(env: Bindings, actor: Actor, id: string) {
-  requireRead(actor, 'invoices')
+  // The bill lists each payment made on it.
+  requireRead(actor, 'invoices'); requireRead(actor, 'payments')
   const invoice = await one(env, `SELECT i.customer_id,i.number FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
     WHERE i.id=? AND i.status='issued' AND c.erased_at IS NULL`, id)
   insist(invoice, 'not_found', 404)
