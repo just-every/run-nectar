@@ -99,6 +99,7 @@ export async function moveCompanyFlow(h, owner) {
 
   // November here is November there, to the cent, and once.
   await h.advanceClock('2026-11-30T22:00:00Z')
+  assert.match(await h.page('/app/billing', owner), /name="period"[^>]*value="2026-11"|value="2026-11"[^>]*name="period"/, 'A company billed ahead is offered the month whose bills are due')
   const due = next.filter(row => live.has(row.subscription) && !row.stops && dayOf(row.at) < '2026-12-01')
   const run = await api('billrun.prepare', { period: '2026-11' })
   const drafts = (await api(`runs/${run.id}`)).invoices.filter(row => row.status === 'draft')

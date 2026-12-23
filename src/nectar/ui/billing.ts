@@ -21,6 +21,7 @@ import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import { invoiceDetail, runDetail, runs } from '../billruns'
 import { business } from '../business'
+import { clockInstant } from '../clock'
 import { addDays, formatDate, formatInstant, formatPeriod, today } from '../dates'
 import { invoiceAutomation, invoicePreviewHour, upcomingInvoicePreviews } from '../invoice-automation'
 import { money, quantityText } from '../decimal'
@@ -29,7 +30,7 @@ import { cents, cents as importedCents, check, details, field, form, h, marker, 
 import { personName } from './shell'
 import { linePricing } from './pricing'
 import { providerKey } from '../live-payment-links'
-import { parseJson, type Row } from '../core'
+import { one, parseJson, type Row } from '../core'
 
 import { customerTaxLines, taxHeading, valueAddedTax } from '../invoice-tax-facts'
 import { customerText } from '../locale'
@@ -49,12 +50,15 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
   const list = await runs(env, actor)
   const policy = await invoiceAutomation(env)
   const previews = await upcomingInvoicePreviews(env, b, policy)
-  const now = today(b.timezone).slice(0, 7)
+  const day = today(b.timezone, clockInstant(env)), now = day.slice(0, 7)
   const [y, m] = now.split('-').map(Number)
   const lastMonth = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`
+  // Whoever pays before the period owes this month's bill now, not after the month has ended.
+  const ahead = await one(env, `SELECT 1 AS yes FROM nc_subscriptions s JOIN nc_items i ON i.subscription_id = s.id JOIN nc_price_intervals v ON v.price_id = i.price_id
+    WHERE v.billing_timing = 'advance' AND s.billing_mode = 'live' AND (s.end_date IS NULL OR s.end_date > ?) LIMIT 1`, day)
   return page('Billing', actor, h`<h1>Billing</h1><p><a href="/app/planned-bills">Planned bills</a> · <a href="/app/revenue">Revenue schedules</a> · <a href="/app/reports/mrr">MRR report</a> · <a href="/app/reports/billings">Billings report</a> · <a href="/app/reports/ar">AR report</a></p>
-    ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Legacy monthly subscriptions use completed periods starting in the selected month. Interval plans use the service components due in that month, including advance fees and completed usage separately. A person approves and finalizes manual runs; a separately confirmed automatic policy may issue clean drafts. Preparing again replaces the draft.</p>
-      ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: lastMonth }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}
+    ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Choose the month. Plans paid in advance are billed for periods that start in it, up to today. Plans paid afterwards, and usage, are billed for periods that started in it and have ended. Nothing is sent before you approve and finalize. Preparing again replaces the draft.</p>
+      ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: ahead ? now : lastMonth }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}
     ${policy.enabled ? h`<section class="card" aria-labelledby="evening-preview">
       <h2 id="evening-preview">Evening bill run preview</h2>
       ${previews.length ? h`<p class="hint">These estimates reflect the records at preview time. Update customer details or <a href="/app/usage">check usage</a> before issue. Nectar rates the run again at issue time.</p>
@@ -68,7 +72,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
     </section>` : ''}
     ${await invoiceAutomationSection(env,actor,policy)}
     ${await invoiceDeliveryPolicy(env,actor)}
-    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
+    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a bill is due.', lead: true })}</section>`, { current: '/app/billing', url })
 }
 
 export async function runPage(env: Bindings, actor: Actor, id: string, url: URL) {
