@@ -14,7 +14,7 @@ export const liveKeys = { first: 'sk_live_fakeA', rolled: 'sk_live_fakeB', other
 
 /** Answers live keys from their own store. Every other key reaches the test-mode edge. */
 export function liveStripe(testMode) {
-  const store = { customers: new Map(), sessions: new Map(), intents: new Map(), charges: new Map(), methods: new Map(), refunds: new Map(), balance_transactions: new Map(), events: new Map() }
+  const store = { customers: new Map(), sessions: new Map(), intents: new Map(), charges: new Map(), methods: new Map(), refunds: new Map(), balance_transactions: new Map(), events: new Map(), disputes: new Map(), invoices: new Map(), invoicePayments: [] }
   const kept = new Map(), writes = []
   let created = 0, charges = true, lost = null, refuse = null, n = 0
   const list = rows => Response.json({ object: 'list', has_more: false, data: rows })
@@ -75,6 +75,7 @@ export function liveStripe(testMode) {
     if (path === '/customers') return list([...store.customers.values()].filter(row => row.email === url.searchParams.get('email')))
     if (path === '/checkout/sessions') return list([...store.sessions.values()].filter(row => row.customer === url.searchParams.get('customer')))
     if (path === '/charges') return list([...store.charges.values()].filter(row => row.payment_intent === url.searchParams.get('payment_intent')))
+    if (path === '/invoice_payments') return list(store.invoicePayments.filter(row => row.payment.payment_intent === url.searchParams.get('payment[payment_intent]')))
     if (path === '/refunds') return list([...store.refunds.values()].filter(row => row.charge === url.searchParams.get('charge')))
     const row = { checkout: store.sessions, payment_intents: store.intents, payment_methods: store.methods }[kind] ?? store[kind], found = row?.get(path.split('/').at(-1))
     // As in Stripe, a live key cannot see a test-mode object.
@@ -344,7 +345,15 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   for (const event of [stripe.event('charge.succeeded', foreign), stripe.event('payment_intent.succeeded', stripe.store.intents.get('pi_shop'))]) for (let repeats = 0; repeats < 2; repeats++) {
     const answer = await webhook(event, later / 1000); assert.deepEqual([answer.status, (await answer.json()).ignored], [200, 'not_a_nectar_customer'])
   }
-  const [releasedCharge] = [...stripe.store.charges.values()].filter(row => !row.captured && row.refunded)
+  // A customer who moved here can still pay, or dispute, a bill Stripe Billing sent. Stripe's other news is not Nectar's either.
+  const moved = { ...foreign, id: 'ch_moved', customer: [...stripe.store.charges.values()].find(row => row.captured).customer, payment_intent: 'pi_moved' }, movedDispute = { object: 'dispute', id: 'dp_moved', livemode: true,charge: moved.id, payment_intent: 'pi_moved', amount: 900, currency: 'usd', status: 'needs_response' }
+  stripe.store.charges.set(moved.id, moved); stripe.store.intents.set('pi_moved', { ...stripe.store.intents.get('pi_shop'), id: 'pi_moved', customer: moved.customer, latest_charge: moved.id }); stripe.store.disputes.set(movedDispute.id, movedDispute)
+  stripe.store.invoicePayments.push({ object: 'invoice_payment', id: 'inpay_moved', invoice: 'in_moved', payment: { type: 'payment_intent', payment_intent: 'pi_moved' } })
+  stripe.store.invoices.set('in_moved', { object: 'invoice', id: 'in_moved', customer: moved.customer, parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_moved' } } })
+  for (const [type, object, ignored] of [['charge.succeeded', moved, 'billed_in_stripe'], ['payment_intent.succeeded', stripe.store.intents.get('pi_moved'), 'billed_in_stripe'], ['charge.dispute.created', movedDispute, 'billed_in_stripe'], ['customer.subscription.updated', { object: 'subscription', id: 'sub_moved' }, 'event_type_not_used']]) {
+    const answer = await webhook(stripe.event(type, object), later / 1000); assert.deepEqual([answer.status, (await answer.json()).ignored], [200, ignored], type)
+  }
+  const [releasedCharge] =[...stripe.store.charges.values()].filter(row => !row.captured && row.refunded)
   assert.equal((await webhook(stripe.event('charge.refunded', releasedCharge), later / 1000)).status, 200, 'Releasing a hold is not a refund'); assert.equal(await alerts(), quietly)
   // Money that names Nectar and has no record still fails loudly.
   foreign.metadata = { nectar_native_invoice: 'missing' }; assert.equal((await webhook(stripe.event('charge.succeeded', foreign), later / 1000)).status, 409); assert.notEqual(await alerts(), quietly)

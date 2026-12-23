@@ -660,10 +660,13 @@ that real cards will be charged. The same two owner-session actions exist as
   in Stripe and in Nectar, and refunds it.
   [What to check](https://github.com/just-every/run-nectar/blob/main/OPERATIONS.md#live-payment-links).
 - Add a live-mode Stripe webhook to `/api/nectar/stripe/payment-events` and save
-  its secret as `STRIPE_WEBHOOK_SECRET`. Nectar records link payments without
-  it, and learns of disputes and refunds made in Stripe only through it. An event
-  for a Stripe customer Nectar never had answers 200 with
-  `ignored: "not_a_nectar_customer"`, records nothing and alerts nobody.
+  its secret as `STRIPE_WEBHOOK_SECRET`. Choose the `payment_intent.*`,
+  `charge.*`, `refund.*` and `payout.*` events. Nectar records link payments
+  without it, and learns of disputes and refunds made in Stripe only through it.
+  These answer 200 with a reason in `ignored`, record nothing and alert nobody:
+  a Stripe customer Nectar never had (`not_a_nectar_customer`), a payment or
+  dispute on a bill Stripe Billing sent (`billed_in_stripe`; settle it in
+  Stripe), and an event type Nectar does not use (`event_type_not_used`).
 
 Example contract terms, with a `prepare` credential:
 
