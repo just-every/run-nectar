@@ -3,13 +3,14 @@ import { foreignBill } from '../currency'
 import { formatDate } from '../dates'
 import { money, namedMoney } from '../decimal'
 import type { DeliveryState } from '../invoice-delivery-status'
+import { NOT_BILLED } from '../standing-bills'
 import { PAYMENT_DETAILS_PATH } from '../way-to-pay'
 import { h, table } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
 
 /** What the buyer signed beside what this bill asks for, and any other bill for the same agreement. */
 function signedNote(sale: Row, amount: (cents: number) => string) {
-  const { signed } = sale, others = [...(signed.otherRevision ?? []).map((row: Row) => ({ ...row, why: `Revision ${row.revision} of the same agreement` })), ...(signed.original ?? []).map((row: Row) => ({ ...row, why: 'The agreement this one changes' }))]
+  const { signed } = sale, others = [...(signed.otherRevision ?? []).map((row: Row) => ({ ...row, why: `Revision ${row.revision} of the same agreement` })), ...(signed.original ?? []).map((row: Row) => ({ ...row, why: 'The agreement this one changes' }))].filter(row => !NOT_BILLED.includes(row.planned))
   return h`<h3>What was signed</h3>
     <p>${signed.title || signed.agreement}, revision ${signed.revision}${signed.stage ? h`, ${signed.stage}` : ''}${signed.signedOn ? h`, signed ${formatDate(signed.signedOn)}` : ''}: ${amount(signed.totalCents)}${signed.tax ? h`, of which ${signed.tax.label || 'tax'} at ${signed.tax.rate}% is ${amount(signed.tax.amountCents)}` : ''}. ${signed.note}</p>
     ${signed.customer ? h`<p>The buyer signed as ${signed.customer.name}, ${signed.customer.billing_email}. This bill goes to the customer record above.</p>` : ''}

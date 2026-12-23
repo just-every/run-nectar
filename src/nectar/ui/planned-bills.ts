@@ -9,8 +9,10 @@ import { foreignBill } from '../currency'
 import { formatDate } from '../dates'
 import { money, namedMoney } from '../decimal'
 import type { DeliveryState } from '../invoice-delivery-status'
+import { approverAlert, memberPreferences } from '../notifications'
 import { heldWhy } from '../planned-bill-reasons'
 import { plannedBills, plannedOutside, type PlannedBill } from '../planned-bill-records'
+import { NOT_BILLED } from '../standing-bills'
 import { PAYMENT_DETAILS_PATH } from '../way-to-pay'
 import { field, form, h, hidden, page, table, tag, type Html } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
@@ -29,7 +31,8 @@ export function billPlanBody(p: Row, day: string, own: string) {
   const bills = p.bills as Awaited<ReturnType<typeof planBills>>, { customer, currency } = p.impact.invoice, foreign = foreignBill(currency, own), amount = (cents: number) => (foreign ? namedMoney : money)(cents, currency), made = p.payload.new_customer as Row | undefined
   const waits = p.status === 'pending' || bills.some(bill => ['planned', 'held'].includes(bill.status))
   const sum = (key: 'subtotalCents' | 'taxCents' | 'totalCents') => amount(bills.reduce((total, bill) => total + bill[key], 0)), notes = [...new Set(bills.flatMap(bill => bill.signed ? [bill.signed.note as string] : []))]
-  const others = [...new Map(bills.flatMap(bill => [...(bill.signed?.otherRevision ?? []), ...(bill.signed?.original ?? [])]).map((row: Row) => [row.proposal, row])).values()], sale = bills.find(bill => bill.signed)?.signed, signedAs = bills.find(bill => bill.signed?.customer)?.signed?.customer as Row | undefined
+  // The bill opened here knows what became of the later ones since. Those still going out have their own card.
+  const others = [...new Map([...bills.map(bill => bill.signed), p.impact.invoice.signed].flatMap(signed => [...(signed?.otherRevision ?? []), ...(signed?.original ?? [])]).map((row: Row) => [row.proposal, row])).values()].filter(row => !NOT_BILLED.includes(row.planned)), sale = bills.find(bill => bill.signed)?.signed, signedAs = bills.find(bill => bill.signed?.customer)?.signed?.customer as Row | undefined
   const recipients = [...new Set(bills.map(bill => bill.emailTo))], tax = p.impact.invoice.tax
   return h`<h2>${bills.length === 1 ? 'A bill for a later day' : `${bills.length} bills, one approval`}</h2>
     <p>${customer.new ? h`Approval adds the customer ${customer.name} (${customer.external_id}), billed at ${customer.billing_email}.${made?.address ? h` Address: ${made.address}.` : ''}${made?.tax_exempt ? h` Recorded as tax exempt, reference ${made.tax_exempt_ref}.` : ''}`
@@ -53,6 +56,24 @@ const moneyFor = async (env: Bindings): Promise<Money> => {
   return (cents, currency) => (currency === own ? money : namedMoney)(cents, currency)
 }
 
+/** The two changes a person can make to a bill, or to the rest of a plan, before it goes out. */
+const changes = (here: string, name: 'plan' | 'proposal', value: string, what: string, day: string, reason = '') => h`${form('planned_bill.move', here, h`${hidden(name, value)}${field('New issue day', 'issue_on', { type: 'date', value: day })}`, `Move ${what}`, { layout: 'row-form', secondary: true })}${form('planned_bill.cancel', here, h`${hidden(name, value)}${field('Reason', 'reason', { value: reason })}`, `Cancel ${what}`, { layout: 'row-form', secondary: true })}`
+
+/** Beside the decision on a new bill: approved bills of the same agreement that go out whatever is decided, and whether this approver hears of a bill that is held. */
+export async function besideApproval(env: Bindings, actor: Actor, p: Row) {
+  const standing = (p.impact.invoice?.stillPlanned ?? []) as Row[], decides = actor.kind === 'member' && can(actor, 'approve')
+  const plans = [...new Set(standing.map(bill => bill.plan as string))].map(plan => standing.filter(bill => bill.plan === plan)).filter(bills => bills.length > 1)
+  const inCurrency = standing.length ? await moneyFor(env) : money, here = `/app/proposals/${p.id}`, reason = `Replaced by ${p.impact.invoice?.reference}`
+  const mailed = p.payload.bill_plan && p.status === 'pending' && decides ? (await memberPreferences(env, actor.id)).billrun_exceptions || (await approverAlert(env, actor.email)).statements.length > 0 : null
+  return h`${standing.length ? h`<section class="card" aria-labelledby="standing"><h2 id="standing">Still going out for the same agreement</h2>
+    <p><strong>${p.status === 'pending' ? 'Approving or rejecting this proposal does not stop these bills.' : 'This proposal did not stop these bills.'}</strong> A person approved them earlier, and each goes out by itself on its day. If the new bill takes the place of one, cancel or move that one${p.status === 'pending' ? ' before you approve' : ''}, or the customer is billed for both.</p>
+    ${table(['Issue day', 'Bill', 'Total$', 'Status', ...(decides ? [''] : [])], standing.map(bill => [formatDate(bill.issue_on), h`<a href="/app/proposals/${bill.proposal}">${bill.title}</a><span class="sub">${bill.reference}, revision ${bill.revision}</span>`, inCurrency(bill.total_cents, bill.currency), tag(LABELS[bill.status]),
+      ...(decides ? [h`<details><summary>Move or cancel</summary>${changes(here, 'proposal', bill.proposal, 'this bill', bill.issue_on, reason)}</details>`] : [])]))}
+    ${decides ? plans.map(bills => h`<details><summary>Move or cancel all ${bills.length} bills of ${bills[0].title}</summary>${changes(here, 'plan', bills[0].plan, `all ${bills.length} bills`, bills[0].issue_on, reason)}</details>`) : ''}</section>` : ''}
+    ${mailed === null ? '' : mailed ? h`<p class="hint">If Nectar holds a bill you approve here instead of sending it, it emails you at ${actor.email}.</p>`
+      : h`<p class="hint"><strong>Your email for bills that did not go out is off</strong>, so Nectar will not write to you if it holds one. <a href="/app/more#notifications">Turn it on</a></p>`}`
+}
+
 const amounts = (detail: Row | undefined, currency: string, money: Money) => detail?.approved ? ` Approved: ${money(detail.approved.total_cents, currency)}. Now: ${money(detail.now.total_cents, currency)}.` : ''
 const outcome = (bill: PlannedBill, money: Money) => h`${bill.held ? h`<span class="sub">${heldWhy(bill.held.reason)}${amounts(bill.held.detail, bill.currency, money)}</span>`
   : bill.invoice ? h`<span class="sub"><a href="/app/invoices/${bill.invoice.id}">${bill.invoice.number}</a>, issued ${formatDate(bill.invoice.issue_date)}, ${money(bill.invoice.balance_cents, bill.currency)} unpaid. ${DELIVERY_LABELS[bill.invoice.delivery!.status as DeliveryState]}.</span>`
@@ -62,12 +83,11 @@ export async function plannedBillsPage(env: Bindings, actor: Actor, url: URL) {
   const { bills, issue_hour, timezone, note, payment_note, more } = await plannedBills(env, actor, url), plan = url.searchParams.get('plan'), here = `/app/planned-bills${plan ? `?plan=${encodeURIComponent(plan)}` : ''}`
   const inCurrency = await moneyFor(env)
   const decides = actor.kind === 'member' && can(actor, 'approve'), open = bills.filter(bill => ['planned', 'held'].includes(bill.status))
-  const changes = (name: 'plan' | 'proposal', value: string, what: string, day: string) => h`${form('planned_bill.move', here, h`${hidden(name, value)}${field('New issue day', 'issue_on', { type: 'date', value: day })}`, `Move ${what}`, { layout: 'row-form', secondary: true })}${form('planned_bill.cancel', here, h`${hidden(name, value)}${field('Reason', 'reason')}`, `Cancel ${what}`, { layout: 'row-form', secondary: true })}`
   return page('Planned bills', actor, h`${can(actor, 'read') ? h`<p class="crumbs"><a href="/app/billing">Billing</a></p>` : ''}<h1>Planned bills</h1>
     <p class="lede">Approved bills Nectar issues by itself on their day, from ${hourText(issue_hour)} in ${timezone}.</p><p class="hint">${note}</p>${payment_note ? h`<p class="hint"><strong>${payment_note}</strong> <a href="${PAYMENT_DETAILS_PATH}">Payment details</a></p>` : ''}
     <section class="card">${table(['Issue day', 'Bill', 'Customer', 'Due', 'Total$', 'Status', ...(decides ? [''] : [])], bills.map(bill => [formatDate(bill.issue_on), h`${can(actor, 'read') ? h`<a href="/app/proposals/${bill.proposal}">${bill.title}</a>` : bill.title}<span class="sub">${bill.reference}</span>`, h`<a href="/app/customers/${bill.customer.id}">${bill.customer.name}</a>`, formatDate(bill.due_on), inCurrency(bill.total_cents, bill.currency), h`${tag(LABELS[bill.status])}${outcome(bill, inCurrency)}`,
-      ...(decides ? [open.includes(bill) ? h`<details><summary>Move or cancel</summary>${changes('proposal', bill.proposal, 'this bill', bill.issue_on)}</details>` : ''] : [])]), { empty: 'No planned bills. An agent prepares them from a signed offer with several dates; a person approves them once.' })}${more ? h`<p class="hint">Only the first ${bills.length} are shown. Open a customer or a plan for the rest.</p>` : ''}</section>
-    ${decides && plan && open.length > 1 ? h`<section class="card" aria-labelledby="rest"><h2 id="rest">The rest of this plan</h2><p>These act on the ${open.length} bills not issued yet. Moving them keeps the time between them. Issued invoices stay as they are.</p>${changes('plan', plan, 'all remaining bills', open.map(bill => bill.issue_on).sort()[0])}</section>` : ''}`, { current: '/app/billing', url })
+      ...(decides ? [open.includes(bill) ? h`<details><summary>Move or cancel</summary>${changes(here, 'proposal', bill.proposal, 'this bill', bill.issue_on)}</details>` : ''] : [])]), { empty: 'No planned bills. An agent prepares them from a signed offer with several dates; a person approves them once.' })}${more ? h`<p class="hint">Only the first ${bills.length} are shown. Open a customer or a plan for the rest.</p>` : ''}</section>
+    ${decides && plan && open.length > 1 ? h`<section class="card" aria-labelledby="rest"><h2 id="rest">The rest of this plan</h2><p>These act on the ${open.length} bills not issued yet. Moving them keeps the time between them. Issued invoices stay as they are.</p>${changes(here, 'plan', plan, 'all remaining bills', open.map(bill => bill.issue_on).sort()[0])}</section>` : ''}`, { current: '/app/billing', url })
 }
 
 /** Said on money pages whose figures leave approved later bills out. */

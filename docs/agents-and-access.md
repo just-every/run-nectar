@@ -263,7 +263,11 @@ goes out on. Where nothing is due now, give the first amount its later
 `service_date` at the top level. A person approves the plan once. Nectar issues
 each bill on its day, so do not prepare it again then and keep no follow-up task
 for it. Read `nectar.bills.planned` (grant `read.planned_bills`) to see what
-went out and what is held. The rules of a plan are in
+went out and what is held. When the agreement changes, the bills already
+approved still go out until a person stops them. `still_planned` in the answer
+lists them with day and total: tell the company before anyone approves the new
+bill. A person cancels or moves them on the new proposal's page or at
+`/app/planned-bills`; an agent cannot. The rules of a plan are in
 [Plan the later bills of a sale](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
 
 ### Keep the books in Pantry right

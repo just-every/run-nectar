@@ -20,6 +20,7 @@ import { chargeCalculation, manualInvoiceStatements } from './manual-invoices'
 import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type ChargeRecord } from './one-time-charges'
 import { CANCELLED } from './planned-bill-sql'
 import { billCustomer, comparedTotal, relatedBills, signedBill, type SignedBill } from './signed-bill'
+import { withStillPlanned } from './standing-bills'
 import { issuedPaymentNote, plannedWayToPay } from './way-to-pay'
 
 const FIELDS = ['one_off_invoice', 'reference', 'customer', 'new_customer', 'lines', 'due_date', 'service_date', 'currency', 'revises']
@@ -67,7 +68,7 @@ export async function repeatedOneOffInvoice(env: Bindings, payload: Row) {
   if (same) {
     // A later bill's day and state can have changed since it was approved, so both are read now.
     const saved = parseJson<Row>(same.payload_json, {}), plan = saved.bill_plan as string | undefined
-    const planned = plan ? await one(env, 'SELECT status,issue_on,due_on,reason FROM nc_planned_bills WHERE proposal_id=?', same.id) : undefined
+    const planned = plan ? await one(env, 'SELECT status,issue_on,due_on,reason,detail_json FROM nc_planned_bills WHERE proposal_id=?', same.id) : undefined
     const read = ['planned', 'held'].includes(planned?.status) ? 'planned' : same.status as string
     return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, read, saved, parseJson(same.impact_json, {})), invoice: await invoiceOf(same), plan, planned, replayed: true }
   }
@@ -135,8 +136,10 @@ async function billedCustomer(env: Bindings, payload: Row, approved: boolean) {
 
 /** A bill's impact as it reads today. The owner can add payment details while it waits, so what it says about paying is never
  * kept. `pending` waits for approval; `planned` is approved and still to go out on its day. */
-export async function billImpactNow(env: Bindings, status: string, payload: Row, impact: Row): Promise<Row> {
-  if (!['pending', 'planned'].includes(status) || !impact.invoice) return impact
+export async function billImpactNow(env: Bindings, status: string, payload: Row, saved: Row): Promise<Row> {
+  if (!['pending', 'planned', 'approved'].includes(status) || !saved.invoice) return saved
+  const impact = await withStillPlanned(env, payload, saved)
+  if (status === 'approved') return impact
   const business = await requireBusiness(env)
   try {
     const { customer, created } = await billedCustomer(env, payload, status === 'planned')
