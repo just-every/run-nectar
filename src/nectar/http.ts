@@ -14,7 +14,7 @@ import { present, requestVersion } from './api-versions'
 import { idempotent } from './idempotency'
 import { paged } from './list-cursor'
 import { route } from './views'
-import { h, page } from './ui/html'
+import { explains, h, page } from './ui/html'
 import { pages, postPages } from './ui/pages'
 import { loadShell } from './ui/shell'
 import { SELF_SERVICE, mfaHold } from './mfa'
@@ -22,8 +22,8 @@ import { refusalNext } from './refusal-next'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers } })
 
-export function failure(error: unknown): { code: string; status: number; detail?: unknown } {
-  if (error instanceof NectarError) return { code: error.code, status: error.status, detail: error.detail }
+export function failure(error: unknown): { code: string; status: number; detail?: unknown; reason?: string } {
+  if (error instanceof NectarError) return { code: error.code, status: error.status, detail: error.detail, reason: error.reason }
   if (error instanceof AuthError) return { code: error.code, status: error.status }
   const code = error instanceof Error ? error.message : ''
   if (/^(IMPORT_|PROVENANCE_|TARGET_|NATIVE_EDIT_CONFLICT|REVERSAL_|UNDO_|SOURCE_|DUPLICATE_)/.test(code)) return { code: code.split(/[:\s]/)[0].toLowerCase(), status: 409 }
@@ -49,9 +49,9 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
   if (request.method === 'POST' && !bearer && request.headers.get('origin') !== env.AUTH_ORIGIN) return await drained(request, api ? json({ error: 'invalid_origin' }, 403) : new Response('Forbidden', { status: 403 }))
   if (!api && request.headers.has('authorization')) return await drained(request, new Response('Forbidden', { status: 403 }))
   let actor: Actor | null = null
-  const refused = (code: string, status: number, detail?: unknown) => {
-    const next = refusalNext(code, actor, url.pathname.slice('/api/nectar/'.length), detail)
-    return json({ error: code, ...(detail === undefined ? {} : { detail }), ...(next ? { next } : {}) }, status)
+  const refused = (code: string, status: number, detail?: unknown, reason?: string) => {
+    const path = url.pathname.slice('/api/nectar/'.length), next = (reason && refusalNext(reason, actor, path, detail)) ?? refusalNext(code, actor, path, detail)
+    return json({ error: reason ?? code, ...(detail === undefined ? {} : { detail }), ...(next ? { next } : {}) }, status)
   }
   try {
     actor = await currentActor(env, request)
@@ -67,9 +67,9 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
     if (api) return await apiResponse(env, actor, request, url)
     return await pageResponse(env, actor, request, url)
   } catch (error) {
-    const { code, status, detail } = failure(error)
+    const { code, status, detail, reason } = failure(error)
     if (request.body && !request.bodyUsed) await request.arrayBuffer().catch(() => null)
-    if (api) return refused(code, status, detail)
+    if (api) return refused(code, status, detail, reason)
     if (status === 404) return page('Not found', actor, h`<h1>Not found</h1><p>There is nothing here you can open.</p><p><a class="button" href="/app">Back to your work</a></p>`, { status: 404 })
     return page('Something went wrong', actor, h`<h1>That did not work</h1><p>${code.replace(/_/g, ' ')}</p><p><a class="button" href="/app">Back to your work</a></p>`, { status })
   }
@@ -126,9 +126,9 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
       return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', result?.said
         ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Press Continue this move until its state says Completed.' : 'Saved.'))
     } catch (error) {
-      const { code, status } = failure(error)
+      const { code, status, reason } = failure(error)
       if (status >= 500) throw error
-      return redirect(env, returnTo.replace('/{id}', ''), 'error', code)
+      return redirect(env, returnTo.replace('/{id}', ''), 'error', reason && explains(reason) ? reason : code)
     }
   }
   // The owner sets up the business before anything else.
