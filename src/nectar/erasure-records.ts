@@ -65,7 +65,10 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   // AP references belong to their invoice and may be reused independently by another account.
   const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedLabel(table,column) && !(table==='nc_planned_bills' && row.status==='held') && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([column,value])=>({place:`${table}.${column}`,value:value as string})))
   const identity = [customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length)
-  const personal = personalWords(identity, privateText, images, keep, (await one(env,'SELECT * FROM nc_business')) ?? {}), lineKeys = new Set([...ids,customer.external_id])
+  const othersRow = ({ table, row }: { table: string; row: Row }) => !!row.customer_id || table === 'nc_proposals' && !othersToo(json(row.payload_json), customer)
+  const personal = personalWords(identity, privateText, images, keep, (await one(env,'SELECT * FROM nc_business')) ?? {}, othersRow)
+  // A saved report has no column for the customer's own reference, so one that is a plain number finds only amounts there.
+  const lineKeys = new Set([...ids, ...(/^\d+$/.test(customer.external_id) ? [] : [customer.external_id])])
   const sandboxEventIds = new Map<string, Map<string, string>>()
   for (const { table, row } of images) {
     if (table !== 'nc_sandbox_usage_events' || row.event_id.startsWith(erasedSandboxEventPrefix) || !personal.elsewhere.some(v => row.event_id.includes(v))) continue

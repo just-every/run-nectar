@@ -20,20 +20,37 @@ const codeWord = /^[A-Za-z][A-Za-z0-9_-]*$/
 // The company's own catalog and links, and the names and addresses of its other customers.
 const othersOwn = new Set(['nc_products','nc_prices','nc_meters','nc_features','nc_coupons','nc_promotion_codes','nc_billing_entities','nc_payment_links','nc_customers','nc_contacts'])
 
+// Fields that say who the customer is. What stands there names a person also when it is a plain number or word.
+const naming = /^(?:(?:customer|buyer)_?(?:name|email)?|(?:customer)?_?external_?id|(?:billing)?_?email)$/i
+
+const strings = (text: string): string[] => {
+  const held: string[] = []
+  try { JSON.parse(text, (_key, value) => { if (typeof value === 'string') held.push(value); return value }) } catch { return [] }
+  return held
+}
+
 /** A customer's words: `all` goes from that customer's records and lines, `elsewhere` also from everybody else's.
- * An amount, a word Nectar uses, or what the company or another customer has too identifies nobody there. */
-export interface Personal { all: string[]; elsewhere: string[] }
-export function personalWords(identity: string[], cells: { place: string; value: string }[], images: { table: string; row: Record<string, unknown>; scoped: boolean }[], words: ReadonlySet<string>, company: Record<string, unknown>): Personal {
-  const shared = new Set<unknown>(Object.values(company)), places = new Set<string>()
-  for (const { table, row, scoped } of images) for (const [column, value] of Object.entries(row)) {
-    if (typeof value !== 'string' || column.endsWith('_json')) continue
+ * An amount, a word Nectar uses, or what the company or another customer has too identifies nobody there.
+ * `named` goes from everybody's fields that say who a customer is, unless another customer is called the same. */
+export interface Personal { all: string[]; elsewhere: string[]; named: string[] }
+interface Image { table: string; row: Record<string, unknown>; scoped: boolean }
+export function personalWords(identity: string[], cells: { place: string; value: string }[], images: Image[], words: ReadonlySet<string>, company: Record<string, unknown>, othersRow: (image: Image) => boolean): Personal {
+  const shared = new Set<unknown>(Object.values(company)), others = new Set(shared), places = new Set<string>()
+  const known = new Set(identity), wanted = new Set(cells.map(cell => cell.value).filter(value => !known.has(value)))
+  for (const image of images) for (const [column, value] of Object.entries(image.row)) {
+    const { table, scoped } = image
+    if (typeof value !== 'string') continue
+    if (column.endsWith('_json')) {
+      if (wanted.size && !scoped && othersRow(image)) for (const held of strings(value)) if (wanted.has(held)) shared.add(held)
+      continue
+    }
     if (words.has(column) && codeWord.test(value) || !scoped && othersOwn.has(table)) shared.add(value)
+    if (!scoped && (table === 'nc_customers' || table === 'nc_contacts')) others.add(value)
     if (!scoped) places.add(`${table}.${column}=${value}`)
   }
-  const known = new Set(identity)
   for (const { place, value } of cells) if (!known.has(value) && places.has(`${place}=${value}`)) shared.add(value)
   const all = [...new Set([...cells.map(cell => cell.value), ...identity])]
-  return { all, elsewhere: all.filter(value => !shared.has(value) && !amountOrDate.test(value)) }
+  return { all, elsewhere: all.filter(value => !shared.has(value) && !amountOrDate.test(value)), named: identity.filter(value => !others.has(value)) }
 }
 
 export function redactShared(value: unknown, ids: Set<string>, personal: Personal, table: string, column: string): unknown {
@@ -43,7 +60,7 @@ export function redactShared(value: unknown, ids: Set<string>, personal: Persona
 function redactValue(value: unknown, ids: Set<string>, personal: Personal, owned: boolean, key: string, table = '', column = ''): unknown {
   if (typeof value === 'string') {
     if (ids.has(value) || !owned && typed.has(key)) return value
-    if ((owned ? personal.all : personal.elsewhere).includes(value)) return '[erased]'
+    if ((owned ? personal.all : personal.elsewhere).includes(value) || naming.test(key) && personal.named.includes(value)) return '[erased]'
     return owned && !structural.has(key) ? '' : value
   }
   if (Array.isArray(value)) return value.map(v => redactValue(v,ids,personal,owned,key))

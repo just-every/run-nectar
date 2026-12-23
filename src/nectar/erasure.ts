@@ -53,6 +53,8 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
     ...historyRevenue.closed,
     // A payment moved between two customers keeps its facts, not the words, once either is erased.
     sql("UPDATE nc_audit SET detail=json_remove(detail,'$.reason','$.reference') WHERE action='payment.move' AND ? IN (json_extract(detail,'$.fromCustomer'),json_extract(detail,'$.toCustomer'))", customer.id),
+    // A bank line answered as no customer's money belongs to no record here, so its words can be anybody's.
+    sql("UPDATE nc_audit SET detail=json_remove(detail,'$.text') WHERE action='bank.line.dismiss' AND json_extract(detail,'$.text') IS NOT NULL"),
     ...erasureInsertStatements('nc_erased_records',['record_id','request_id'],plan.ids.map(record=>[record,id]),true),
   ]
   const retained: unknown[][]=[]
