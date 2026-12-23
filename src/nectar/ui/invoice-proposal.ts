@@ -26,6 +26,7 @@ export function otherBills(signed: Row) {
 function signedNote(sale: Row, amount: (cents: number) => string) {
   const { signed } = sale
   return h`<h3>${signed.signedOn ? 'What was signed' : 'What was agreed'}</h3>
+    <p class="hint">As sent with this bill. Nectar has not seen the signed document itself.</p>
     <p>${signed.title || signed.agreement}, revision ${signed.revision}${signed.stage ? h`, ${signed.stage}` : ''}${signed.signedOn ? h`, signed ${formatDate(signed.signedOn)}` : ''}: ${amount(signed.totalCents)}${signed.tax ? h`, of which ${signed.tax.label || 'tax'} at ${signed.tax.rate}% is ${amount(signed.tax.amountCents)}` : ''}. ${signed.note}</p>
     ${signed.customer ? h`<p>${signed.signedOn ? 'The buyer signed as' : 'The agreement names'} ${signed.customer.name}, ${signed.customer.billing_email}. This bill goes to the customer record above.</p>` : ''}
     ${otherBills(signed)}`
