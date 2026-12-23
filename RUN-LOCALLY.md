@@ -426,6 +426,11 @@ Run the same `export PATH=…` in a new shell before another RER command. The
 outer `dev` launch and the checkout's pinned setup process both see the same
 versions this way, and a partially completed launch can resume.
 
+If `rer` says “The cached Node runtime is unsafe or incomplete”, an earlier
+download was cut short. The message ends with an `mv` command that sets the
+partial copy aside. Run it, then either rerun the command, or use the steps
+above where the Node download itself is refused.
+
 ### Recover on Linux when the container leaves zombies
 
 If setup reaches “Your application is running locally” and then exits with
@@ -440,9 +445,20 @@ python3 scripts/with-linux-reaper.py rer dev --foreground
 ```
 
 Use the same prefix for `rer setup` if you are entering owner or branding
-answers. Keep the dev process in the foreground so the reaper stays alive for
-the server's lifetime. An existing Linux init wrapper such as `tini -s --`
-can also supply the reaper.
+answers. Keep `--foreground` so the reaper stays alive for the server's
+lifetime. To leave the app running after you close the shell, detach the whole
+command and read its sign-in link from the log. The log lets its reader in as
+the owner, so keep it private:
+
+```sh
+umask 077; mkdir -p .rer/local
+nohup python3 scripts/with-linux-reaper.py rer dev --foreground > .rer/local/dev.log 2>&1 &
+```
+
+It still stops after the idle timeout above, and no scheduled work runs while it
+is stopped.
+
+An existing Linux init wrapper such as `tini -s --` can also supply the reaper.
 
 Use the same prefix for local archive commands that start Worker helpers.
 If `rer export` reports “Local cleanup could not confirm that every helper

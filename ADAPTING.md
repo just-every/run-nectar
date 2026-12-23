@@ -4,7 +4,9 @@ For a review, start with `rer dev` from the checkout. For a company installation
 choose the owner and app branding before the first launch. Run `rer install`,
 create `.rer/local` with `mkdir -p .rer/local`, and use `install -m 600`
 to place your answers at `.rer/local/answers.json` inside the checkout. Run
-`rer setup --answers .rer/local/answers.json --non-interactive`, then `rer dev`. [Run it locally](RUN-LOCALLY.md) covers
+`rer setup --answers .rer/local/answers.json --non-interactive`, then `rer dev`.
+Setup saves the answers that belong to the app in its source and commits them in
+your checkout, so expect a new commit there. [Run it locally](RUN-LOCALLY.md) covers
 runtime recovery and local owner sign-in. Read the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 for a complete set of sample choices.
 
