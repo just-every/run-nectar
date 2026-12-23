@@ -6,13 +6,14 @@ import { clockInstant } from '../clock'
 import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
 import { lastMove, paymentsIn, paymentsNotSent, paymentsRefused, requireUnmoved } from './books-sent'
+import { salesTaxCode } from './books-tax-code'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
 import { salesEntries } from './sales-entries'
 import { entryMoney, namedEntries, type SalesEntry, type SalesKind } from './sales-shape'
 
 export const SEND_LIMIT = 200
 
-export interface SendChoices { incomeAccountId?: string; bankAccountId?: string; badDebtAccountId?: string; recordLateOn?: string; after?: string }
+export interface SendChoices { incomeAccountId?: string; bankAccountId?: string; badDebtAccountId?: string; salesTaxCodeId?: string; recordLateOn?: string; after?: string }
 export interface SendPlan {
   at: number
   /** The last payment move before the entries were read. */
@@ -87,7 +88,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
     income: chosen('income', has('invoice', 'credit'), books.incomeAccounts, choices.incomeAccountId, client.mapping?.incomeAccountId),
     bank: chosen('bank', has('payment', 'refund'), books.bankAccounts, choices.bankAccountId, client.mapping?.bankAccountId),
     badDebts: chosen('badDebts', has('bad_debt', 'recovery'), books.badDebtAccounts, choices.badDebtAccountId),
-    salesTax: client.mapping?.taxCodeId ?? undefined,
+    salesTax: salesTaxCode(batch, books.taxCodes, choices.salesTaxCodeId, client.mapping?.taxCodeId),
   }
   return { at, moveMark, books, accounts, recordLateOn: choices.recordLateOn ?? null, batch, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
 }

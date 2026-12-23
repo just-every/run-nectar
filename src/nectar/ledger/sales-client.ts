@@ -2,6 +2,7 @@
 // id decides what is in the books, so repeating any call is harmless.
 import type { Bindings } from '../../auth.server'
 import { insist } from '../core'
+import type { TaxCode } from './books-tax-code'
 import { pantryClient, pantryRecord } from './pantry'
 import { pantryMapping } from './pantry-mapping'
 import { SHAPE, SOURCE, type SalesEntry } from './sales-shape'
@@ -13,6 +14,7 @@ export interface BookAccount { id: string; code: string | null; name: string }
 export interface Books {
   currency: string; booksStart: string; closedMonths: string[]
   incomeAccounts: BookAccount[]; bankAccounts: BookAccount[]; badDebtAccounts: BookAccount[]
+  taxCodes: TaxCode[]
 }
 export interface EntryResult { id: string; status: string; recordedOn?: string; code?: string; message?: string; next?: string }
 export interface Accounts { income?: string; bank?: string; badDebts?: string; salesTax?: string }
@@ -50,7 +52,8 @@ export async function salesClient(env: Bindings) {
       const accounts = (value: unknown) => rows(value, row => ({ id: text(row.id), code: optional(row.code) ?? null, name: text(row.name) }))
       return { currency: text(answer.currency), booksStart: text(answer.booksStart),
         closedMonths: Array.isArray(answer.closedMonths) ? answer.closedMonths.map(String) : [],
-        incomeAccounts: accounts(answer.incomeAccounts), bankAccounts: accounts(answer.bankAccounts), badDebtAccounts: accounts(answer.badDebtAccounts) }
+        incomeAccounts: accounts(answer.incomeAccounts), bankAccounts: accounts(answer.bankAccounts), badDebtAccounts: accounts(answer.badDebtAccounts),
+        taxCodes: rows(answer.taxCodes, row => ({ id: text(row.id), name: text(row.name), country: text(row.country), rate: optional(row.rate) ?? null })) }
     },
     async record(entries: SalesEntry[], startedBy: 'agent' | 'person', accounts: Accounts, recordLateOn: string | null) {
       return results(await call('sales-ledger', { startedBy, accounts, recordLateOn, entries }), entries)

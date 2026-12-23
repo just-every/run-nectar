@@ -339,13 +339,16 @@ settings.
 
 | Tool | Grant | The person behind the agent | Arguments | What it does |
 | --- | --- | --- | --- | --- |
-| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, in the currency of the books, except what is [never sent](#what-the-books-do-not-get). |
+| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `salesTaxCodeId`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, in the currency of the books, except what is [never sent](#what-the-books-do-not-get). |
 | `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
 | `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
 
 1. Call `nectar.books.send` with only an `idempotency_key`. If Pantry has
    several accounts of one kind, the refusal lists them. Ask the owner which
-   to use and call again with its ID.
+   to use and call again with its ID. US sales tax goes to Pantry's one active
+   code at the rate the bills charge. If several fit, the refusal lists them
+   for `salesTaxCodeId`. If none does, Pantry refuses the bill until a person
+   adds the code there.
 2. Follow `next` for each entry in `attention`. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
