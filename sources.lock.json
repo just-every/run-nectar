@@ -4958,7 +4958,7 @@
       "executable": false
     },
     "src/nectar/agent-door/bank-tools.ts": {
-      "sha256": "09d73a18ab4d15f9cc1ac066874eee6813a1c758541c9772865cc36f8c238d7f",
+      "sha256": "2701fbee89f8aa92c41ba3e4cf79ea172a707cf06dfa40f0951093cd6131716f",
       "executable": false
     },
     "src/nectar/agent-door/bill-correction-tool.ts": {
@@ -6095,6 +6095,10 @@
     },
     "src/nectar/orbit-drafts.ts": {
       "sha256": "89f6769d8420b600c12215b997443e607d3d367eeaa99dadc3695d0e0528746b",
+      "executable": false
+    },
+    "src/nectar/outside-text.ts": {
+      "sha256": "52caf90a2835e96c39d9be9c2fa1b410ee572b7a42b7794aee13eae0975019b5",
       "executable": false
     },
     "src/nectar/payment-links-approval.ts": {
@@ -7782,7 +7786,7 @@
       "executable": false
     },
     "tests/nectar/bank-statement.mjs": {
-      "sha256": "a61481a33b9a66d682f7daf080a2a30f0790b5fd900650b0acfb765733366a0d",
+      "sha256": "a50b80cf6c4107a57bc35fa76b2761311d42d678e1c67ab4a646b62b6a1be1a2",
       "executable": false
     },
     "tests/nectar/billing-answers.mjs": {
