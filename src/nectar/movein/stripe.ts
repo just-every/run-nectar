@@ -217,7 +217,9 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (metered && !meters.has(o.recurring.meter)) return reject(source, 'metered price without a meter in meters.json')
         const id = targetIds.price(o.id)
         if (conflict('price', id, source)) return reject(source, 'already imported earlier with different values')
+        const chosenKind = o.metadata?.nectar_kind === 'flat' || o.metadata?.nectar_kind === 'seat' || seatPrices.includes(o.id)
         const kind = metered ? 'unit' : o.metadata?.nectar_kind === 'flat' || o.metadata?.nectar_kind === 'seat' ? o.metadata.nectar_kind : quantityOver1.has(o.id) ? 'seat' : 'flat'
+        if (kind === 'seat' && !chosenKind) note(source, 'somebody pays for more than one, so every customer on this price gets a bill that counts seats. The amounts stay the same')
         if (o.tax_behavior && o.tax_behavior !== 'unspecified') note(source, `Stripe tax behavior "${o.tax_behavior}"; Nectar applies its own declared tax policy`)
         if (!existing.has(`price:${id}`)) create.price++
         return { effects: [effect('price', id, { productId: targetIds.product(product), version: priceVersion.get(o.id)!, kind, unitAmount: amount, meterId: metered ? meters.get(o.recurring.meter)!.id : null, taxable: 1, nickname: String(o.nickname ?? o.lookup_key ?? '').slice(0, 80), providerRef: o.id, ...moneyIn, ...(nonMonthlyArrears(terms) ? { billing: { ...terms } } : {}) })] }
@@ -230,6 +232,8 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (conflict('customer', id, source)) return reject(source, 'already imported earlier with different values')
         const email = String(o.email ?? '').toLowerCase()
         if (!email) note(source, 'no email in Stripe; add a billing email before issuing invoices')
+        const name = String(o.name || o.description || o.id).slice(0, 160)
+        if (!o.name) note(source, `no name in Stripe; "${name}" would stand on the invoices here. Set the customer's name before issuing invoices`)
         const address = o.address ? [o.address.line1, o.address.line2, o.address.city, o.address.state, o.address.postal_code, o.address.country].filter(Boolean).join(', ') : ''
         const exempt = o.tax_exempt === 'exempt' || o.tax_exempt === 'reverse'
         const untaxed = !exempt && !['undeclared', 'no_tax'].includes(business.tax_mode) && billedCustomers.has(o.id) && !taxedCustomers.has(o.id)
@@ -242,7 +246,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (o.currency && o.currency !== currency) note(source, `Stripe bills this customer in ${String(o.currency).toUpperCase()}; those records stay in Stripe, and it is recorded here in ${business.currency}`)
         if (exempt) note(source, `Stripe tax_exempt "${o.tax_exempt}" imported as an exemption; keep the certificate on file${o.tax_exempt === 'reverse' && business.tax_reverse_charge ? '. For invoices here to say reverse charge, enter its country and VAT number and remove the exemption' : ''}`)
         if (!existing.has(`customer:${id}`)) create.customer++
-        return { effects: [effect('customer', id, { externalId: o.id, name: String(o.name ?? o.description ?? o.id).slice(0, 160), billingEmail: email, address: address.slice(0, 400), taxExempt: exempt || untaxed && untaxedReference ? 1 : 0, taxExemptRef: exempt ? `stripe:${o.tax_exempt}` : untaxed ? untaxedReference : '', providerRef: o.id, ...moneyIn })] }
+        return { effects: [effect('customer', id, { externalId: o.id, name, billingEmail: email, address: address.slice(0, 400), taxExempt: exempt || untaxed && untaxedReference ? 1 : 0, taxExemptRef: exempt ? `stripe:${o.tax_exempt}` : untaxed ? untaxedReference : '', providerRef: o.id, ...moneyIn })] }
       }
       if (source.kind === 'subscription') {
         if (['incomplete', 'incomplete_expired', 'paused'].includes(o.status)) return reject(source, `status "${o.status}" has no billing to move; resolve it in Stripe first`)
@@ -331,6 +335,8 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const customer = customerById.get(idOf(o.customer)), payable = o.default_payment_method ?? o.default_source ?? customer?.invoice_settings?.default_payment_method ?? customer?.default_source
         const trialPayment = o.status !== 'trialing' ? null : payable ? 'card' : o.trial_settings?.end_behavior?.missing_payment_method === 'cancel' ? 'none' : null
         if (o.schedule) note(source, `Stripe subscription schedule ${idOf(o.schedule)} is recorded, not executed; schedule its future phases as changes in Nectar`)
+        if (o.collection_method === 'send_invoice' && Number.isSafeInteger(o.days_until_due) && o.days_until_due !== business.payment_terms_days)
+          note(source, `Stripe gives this customer ${o.days_until_due} days to pay an invoice; here it would have your usual ${business.payment_terms_days}. Set the customer's payment terms before issuing invoices`)
         if (o.default_tax_rates?.length) note(source, 'Stripe tax rates are not moved; Nectar applies its declared tax policy')
         const billingAnchorDate = anchorDay > 28 || terms.unit !== 'month' || terms.count !== 1 ? anchor : null
         const id = targetIds.subscription(o.id)

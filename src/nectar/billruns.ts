@@ -65,12 +65,16 @@ async function incumbentComparison(env: Bindings, sub: Row, period: { start: str
   const invoices = await all(env, "SELECT * FROM nc_incumbent_invoices WHERE document_kind='invoice' AND status<>'void' AND subscription_id = ?", sub.id)
   const refs = new Map((await all(env, 'SELECT id, provider_ref FROM nc_prices WHERE provider_ref IS NOT NULL')).map(row => [row.id, row.provider_ref]))
   const captured = invoices.flatMap(invoice => parseJson<Row[]>(invoice.lines_json, []).map((line): Row => ({ ...line, invoice: invoice.number || invoice.provider_ref, source: invoice })))
-  let lines = captured.filter(line => line.period_start === period.start)
+  // Stripe renews at an instant and Nectar on a date, so near midnight a clock
+  // change puts Stripe's day beside Nectar's. Days that close cannot be two periods, except where every day is one.
+  const beside = (date: string) => period.end > addDays(period.start, 3) ? [date, addDays(date, -1), addDays(date, 1)] : [date]
+  const starts = beside(period.start).find(date => captured.some(line => line.period_start === date))
+  let lines = captured.filter(line => line.period_start === starts)
   if (window) {
     // One bill can carry the coming period's fixed charges beside the last
     // period's usage. The invoice that bills any of these services is compared whole.
     const prices = new Map((await all(env, 'SELECT id, price_id FROM nc_items WHERE subscription_id = ?', sub.id)).map(row => [row.id, refs.get(row.price_id)]))
-    const billed = new Set(window.components.map(component => `${prices.get(component.itemId)}:${component.from}`))
+    const billed = new Set(window.components.flatMap(component => beside(component.from).map(date => `${prices.get(component.itemId)}:${date}`)))
     const same = new Set(captured.filter(line => !line.proration && billed.has(`${line.price_ref}:${line.period_start}`)).map(line => line.source))
     lines = captured.filter(line => same.has(line.source))
   }

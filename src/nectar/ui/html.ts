@@ -55,6 +55,7 @@ const proposals: Destination = { href: '/app/proposals', label: 'Proposals', ico
 const groups: { label: string; items: Destination[] }[] = [
   { label: 'Billing tools', items: [
     { href: '/app/planned-bills', label: 'Planned bills', icon: 'clock', about: 'Approved bills with a later day: what goes out when, what is held and why.', show: actor => canRead(actor, 'invoices') && canRead(actor, 'customers') },
+    { href: '/app/card-charges', label: 'Charge saved cards', icon: 'card', about: 'Every issued bill a saved card can pay now, charged together after you read the list.', show: actor => actor.kind === 'member' && actor.role === 'owner' },
     { href: '/app/catalog', label: 'Catalog', icon: 'catalog', about: 'Products, versioned prices, meters and the features each product grants.', show: actor => canRead(actor, 'catalog') },
     { href: '/app/answers', label: 'Billing answers', icon: 'sparkle', about: 'Ask about saved invoice calculations, source events and billing terms.', show: actor => canRead(actor, 'customers') && canRead(actor, 'invoices') },
     { href: '/app/cadences', label: 'Collections cadences', icon: 'receivables', about: 'Transfer reminders, promise holds, disputed amounts and owner escalation.', show: actor => can(actor, 'read') || can(actor, 'receivables') },
@@ -258,6 +259,7 @@ const ERRORS: Record<string, string> = {
   precondition_failed: 'something this rests on is no longer as it was when it was prepared, so nothing was done. Open it again, read what it says now, and prepare it anew if this repeats. Do not go on with a step that depends on it.',
   cutover_overlaps_previous_biller: 'the previous biller already billed that period. Choose a later cutover.',
   move_unfinished: 'the move is not finished. Press Continue this move until its state says Completed, then check again.',
+  normalized_history_evidence_required: 'Nectar has no record of what these subscriptions were in that month. Choose the month they were read from Stripe, or a later one.',
   cutover_plan_changed: 'what is ready changed since that check. Check again and review it.',
   nothing_ready_to_adopt: 'nothing is ready to start here yet. Check what is held and why.',
   subscription_ends_before_cutover: 'this subscription ends in Stripe before it could start here.',

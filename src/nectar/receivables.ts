@@ -305,6 +305,7 @@ export async function receivablesDesk(env: Bindings, actor: Actor) {
   })
   return {
     day, month, currency: business.currency, open, settled, issueMonth, totals,
-    issued: ofMonth.length, paid: ofMonth.filter(row => row.balance_cents <= 0).length,
+    issued: ofMonth.length, owed: ofMonth.filter(row => row.balance_cents > 0).length,
+    paid: ofMonth.filter(row => row.balance_cents <= 0 && row.paid_cents > 0).length,
   }
 }

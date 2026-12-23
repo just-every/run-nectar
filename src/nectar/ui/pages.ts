@@ -1,5 +1,4 @@
 import { billingLinkPosts } from './billing-links'
-import { collectionBatchPage, collectionBatchPosts } from './collection-batch'
 import { pantrySyncPage } from './pantry'
 import { sendBooksPage } from './pantry-books'
 import { orbitDraftPage, orbitDraftsPage } from './orbit-drafts'
@@ -13,6 +12,7 @@ import { dunningPage } from './dunning'
 import { retryRecoveryPage } from './retry-report'
 import { ssoPage, ssoPost } from './sso'
 import { livePaymentLinksScreen, paymentLinksScreen } from './payment-links'
+import { cardChargesScreen } from './card-charges'
 import { paymentReceiptPage } from './payment-receipts'
 import { currencyPage } from './currency'
 import { hierarchiesPage } from './hierarchies'
@@ -80,6 +80,7 @@ export const pages: Record<string, Page> = {
   switchPreview:(env,actor,_r,url)=>switchPreviewPage(env,actor,url),
   portalChanges: (env,actor,_r,url) => portalChangeSettingsPage(env,actor,url),
   processorEvents:(env,actor,_r,url)=>processorEventsPage(env,actor,url),
+  cardCharges:async(env,actor,_r,url)=>page('Charge saved cards',actor,await cardChargesScreen(env,actor),{current:'/app/card-charges',url}),
   paymentLinks:async(env,actor,_r,url)=>page('Payment links',actor,await paymentLinksScreen(env,actor),{current:'/app/settings',url}),
   livePaymentLinks:async(env,actor,_r,url)=>page('Live payment links',actor,await livePaymentLinksScreen(env,actor),{current:'/app/settings',url}),
   dunning:(env,actor,_r,url)=>dunningPage(env,actor,url),
@@ -140,7 +141,6 @@ export const pages: Record<string, Page> = {
   proposals: (env, actor, _r, url) => proposalsPage(env, actor, url),
   plannedBills: (env, actor, _r, url) => plannedBillsPage(env, actor, url),
   proposalsWaiting: (env, actor, _r, url) => waitingPage(env, actor, url),
-  collectionBatch: (env, actor, _r, url) => collectionBatchPage(env, actor, url),
   proposal: (env, actor, _r, url, id) => proposalPage(env, actor, id, url),
   import: (env, actor, _r, url) => importPage(env, actor, url),
   exports: (env, actor, _r, url) => exportsPage(env, actor, url),
@@ -169,7 +169,6 @@ export const postPages: Record<string, PostPage> = {
   '/app/usage/replay':(env,actor,input,url)=>usageReplayPage(env,actor,url,input),
   '/app/pantry/send': (env, actor, input, url) => sendBooksPage(env, actor, input, url),
   ...billingLinkPosts,
-  ...collectionBatchPosts,
   ...securityPosts,
   '/app/answers':(env,actor,input,url)=>billingAnswersPage(env,actor,url,input),
   '/app/renewal-link':async(env,actor,input)=>{const result=await issueCancellationLink(env,actor,input);return page('Cancellation link',actor,h`<h1>Cancellation link</h1><section class="card"><p>The previous link is now inactive. Share this private link only with this subscription’s customer. It allows cancellation of the next renewal only.</p><p><a href="${result.cancelUrl}">Open cancellation page</a></p><p><a href="/app/subscriptions/${result.id}#renewals">Back to subscription</a></p></section>`)},

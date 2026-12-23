@@ -86,12 +86,12 @@ export async function chargebeeChangeOverFlow(h, owner) {
 
   // The way back out: a file with an amount says in which money and for how long.
   const [subscriptions, customers] = await Promise.all(['subscriptions', 'customers'].map(name => h.page(`/app/exports/${name}.csv`, owner)))
-  const [header, ...items] = subscriptions.trim().split('\r\n'), last = header.split(',').slice(-11)
-  assert.deepEqual(last, ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'product_name', 'billing_anchor_date', 'discounts_json'])
+  const [header, ...items] = subscriptions.trim().split('\r\n'), last = header.split(',').slice(-16)
+  assert.deepEqual(last, ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'product_name', 'billing_anchor_date', 'discounts_json', 'price_provider_ref', 'collection', 'billed_through', 'bill_day', 'trial_payment'])
   const theirs = items.filter(line => line.includes('nordwind-sub'))
-  assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,[^,]+,\d{4}-\d\d-\d\d,\[\]$/)
+  assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,[^,]+,\d{4}-\d\d-\d\d,\[\],/)
   assert.match(items.find(line => line.includes('juniper-sub')), /discount_percent/)
-  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,payment_terms_days,purchase_order,invoice_settings_json,contacts_json$/)
+  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,payment_terms_days,purchase_order,invoice_settings_json,contacts_json,stripe_customers_json,goodwill_credit$/)
 
   // Their agent reads a moved customer like any other, by its ID or its Chargebee reference, also in the list of late bills.
   const [{ id: bill, customer_id: customer }] = nordwind

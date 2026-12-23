@@ -60,8 +60,21 @@ export function readsTogether(env: Bindings): Bindings {
   return { ...env, DB: { prepare: (sql: string) => wrap(env.DB.prepare(sql)) } as D1Database }
 }
 
+/** Writes that may meet at once: one of them lands each time, so the last of ten needs ten tries. */
+const STATE_TRIES = 10
+
 /** Runs the statements atomically with audit events in the same batch. A failed guard raises its code. */
 export async function commit(env: Bindings, statements: D1PreparedStatement[], audit: Audit | Audit[]) {
+  for (let tries = 1; ; tries++) {
+    try { return await commitOnce(env, statements, audit) } catch (error) {
+      // Another write landed after this one read which states are due. Nothing was written, so the states are read again;
+      // the caller's own guards are asked again with them. A payment already taken must not go unrecorded for this.
+      if (!(error instanceof NectarError && error.code === 'subscription_state_changed') || tries === STATE_TRIES) throw error
+    }
+  }
+}
+
+async function commitOnce(env: Bindings, statements: D1PreparedStatement[], audit: Audit | Audit[]) {
   const events = Array.isArray(audit) ? audit : [audit]
   try {
     const due = await captureDueSubscriptionStates(env, events)

@@ -47,6 +47,21 @@ export async function foreignCustomer(env:Bindings,stripe:StripeClient,account:s
   OR EXISTS(SELECT 1 FROM nc_processor_objects WHERE account_ref=?1 AND object_ref IN (SELECT value FROM json_each(?3)))
   OR EXISTS(SELECT 1 FROM nc_processor_transactions WHERE account_ref=?1 AND source_ref IN (SELECT value FROM json_each(?3)))`,account,text,paid)
 }
+/** True only when Stripe names a subscription invoice of its own that this payment pays, as before or during a move from Stripe Billing.
+ * A payment that names Nectar, or that Stripe cannot place, stays a failure. */
+export async function billedInStripe(stripe:StripeClient,object:Row) {
+ try {
+  const charge=object.object==='charge'?object:ref(object.charge)?await stripe(`/charges/${encodeURIComponent(providerReference(ref(object.charge)))}`):null
+  const paid=object.object==='payment_intent'?ref(object):ref(charge?.payment_intent)||ref(object.payment_intent)
+  if(!paid)return false
+  const intent=await stripe(`/payment_intents/${encodeURIComponent(providerReference(paid))}`)
+  if([object,charge,intent].some(row=>Object.keys(row?.metadata??{}).some(key=>key.startsWith('nectar_'))))return false
+  const pays=await completeList(stripe,'/invoice_payments',{'payment[type]':'payment_intent','payment[payment_intent]':paid})
+  if(pays.length!==1||ref(pays[0].payment?.payment_intent)!==paid)return false
+  const invoice=await stripe(`/invoices/${encodeURIComponent(providerReference(ref(pays[0].invoice)))}`)
+  return invoice.object==='invoice'&&!!ref(invoice.parent?.subscription_details?.subscription)
+ } catch { return false }
+}
 // A one-time checkout proves just this charge. It does not bind the
 // processor customer for collections, saved methods or other invoices.
 export async function chargeBinding(env: Bindings, account: string, charge: Row) {

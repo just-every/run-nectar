@@ -1,6 +1,6 @@
-// A company with many members charges their saved cards from reviewed lists.
-// Each card is charged once at most, and every bill keeps its own outcome. Part
-// of the first-customer journey, on its own installation.
+// A company with many members charges their saved cards from one list it reads
+// first. Each card is charged once at most, and every bill keeps its own
+// outcome. Part of the first-customer journey, on its own installation.
 import assert from 'node:assert/strict'
 import { allowLaterChargesFlow } from './allow-later-charges.mjs'
 import { firstCustomerEdge } from './first-customer.mjs'
@@ -19,13 +19,10 @@ export const collectionBatchJourney = () => runIsolated('collection-batch', 'col
 export async function collectionBatch(h, firstOwner) {
   let owner = firstOwner
   const own = (path, body, code) => h.api(path, owner, body, code)
-  const page = async (path, fields) => {
-    const response = await h.raw(path, { cookie: owner, ...(fields ? { form: new URLSearchParams(fields) } : {}) })
-    return { status: response.status, location: response.headers.get('location'), text: await response.text() }
-  }
-  const hiddenFields = text => [...text.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map(([, name, value]) => [name, value])
-  const formTo = (text, step) => text.match(new RegExp(`<form method="post" action="/app/collect/${step}">.*?</form>`, 'gs'))
+  const page = path => h.page(path, owner)
   const taken = () => edge.writes.filter(([kind]) => kind === 'charge').length
+  const press = async charges => (await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams([['returnTo', '/app/card-charges'], ...charges.map(charge => ['charges', charge]), ['confirm', 'true']]) })).headers.get('location')
+  const ticked = text => [...text.matchAll(/<input type="checkbox" name="charges" value="([^"]+)" checked/g)].map(([, charge]) => charge)
 
   const { factor, secret } = await own('mfa.totp.start', {})
   await own('mfa.totp.confirm', { factor, code: totp(secret, clock) })
@@ -44,67 +41,60 @@ export async function collectionBatch(h, firstOwner) {
   const members = []
   for (let n = 1; n <= 8; n++) members.push(await join(n))
   await own('billrun.prepare', { period: '2026-09' })
-  assert.doesNotMatch((await page('/app')).text, /\d draft bill run/, 'A run without a bill asks for no review')
+  assert.doesNotMatch(await page('/app'), /\d draft bill run/, 'A run without a bill asks for no review')
   const run = await own('billrun.prepare', { period: '2026-10' })
-  assert.match((await page('/app')).text, /1 draft bill run to review/)
+  assert.match(await page('/app'), /1 draft bill run to review/)
   await own('invoice.approve', { run: run.id, acknowledge: true })
   await own('invoice.finalise', { run: run.id, issue_date: '2026-10-26' })
 
-  // Issued and not due: said, and not offered for a charge.
-  const early = await own('native-collections/due')
-  assert.deepEqual([early.ready.length, early.later], [0, { invoices: 8, first: '2026-11-25' }])
-  assert.equal(await own('collection.batch.prepare', {}).then(review => review.confirm), null)
-  assert.match((await page('/app/collect')).text, /8 more invoices fall due later, from Nov 25, 2026/)
+  // Issued and not due: shown, never ticked, and not on the front page.
+  const early = await own('card-charges')
+  assert.deepEqual([early.ready.length, early.ready.every(row => row.due > early.asOf), early.without.map(row => [row.customerId, row.why])], [7, true, [[members[1], 'no_card']]])
+  const before = await page('/app/card-charges')
+  assert.match(before, /No bill is due yet\. 7 bills more are due later and not ticked/); assert.deepEqual(ticked(before), [])
+  assert.doesNotMatch(await page('/app'), /to charge to saved cards/)
 
   clock = Date.parse('2026-11-25T18:00:00Z')
   await h.advanceClock(new Date(clock).toISOString())
   owner = await h.signIn(h.vars.OWNER_EMAIL)
   await own('mfa.verify', { code: totp(secret, clock) })
   await own('mfa.policy', { scope: 'roles', roles: ['owner'] })
+  const text = await page('/app/card-charges'), charges = ticked(text)
+  assert.match(text, /7 bills due by Nov 25, 2026, \$203\.00 in all/); assert.equal(charges.length, 7)
+  assert.match(text, /Owed, but not by card.*Member 2.*Stripe holds no default card/s)
+  assert.match(await page('/app'), /8 due invoices to charge to saved cards/)
   clock += 20 * 60_000
   await h.advanceClock(new Date(clock).toISOString())
-  assert.match((await page('/app/collect/review', {})).location, /\/app\/collect\?error=mfa_step_up_required/, 'A list needs the same fresh factor as one charge')
+  assert.match(await press(charges), /error=mfa_step_up_required/, 'A list needs the same fresh factor as one charge')
   await own('mfa.verify', { code: totp(secret, clock) })
-  const due = await own('native-collections/due')
-  assert.deepEqual([due.ready.length, due.ready.every(row => row.balance_cents === 2900), due.later.invoices], [8, true, 0])
-  assert.match((await page('/app/collect')).text, /8 unpaid invoices due by Nov 25, 2026, \$232\.00 in all/)
-  assert.match((await page('/app')).text, /8 due invoices to charge to saved cards/)
 
-  // The review names every card and leaves out, with its reason, the member who allowed no later charge.
-  const order = due.ready.map(row => members.indexOf(row.customer_id) + 1), first = order.slice(0, 5), chargedFirst = first.filter(n => n !== 2)
-  const review = await page('/app/collect/review', {})
-  assert.equal(review.status, 200)
-  for (const n of chargedFirst) assert.ok(review.text.includes(`Leave out Member ${n}<`), `Member ${n}`)
-  if (first.includes(2)) assert.match(review.text, /Left out, nothing charged.*Member 2.*chosen no default card/s)
-  assert.ok(review.text.includes(`Charge exactly these ${chargedFirst.length} cards, $${29 * chargedFirst.length}.00 in all, once.`))
-  assert.equal(taken(), 0, 'Reviewing charges nothing')
-  const without = await page('/app/collect/review', [['leave_out', due.ready.find(row => row.customer_id === members[chargedFirst[0] - 1]).id]])
-  assert.ok(!without.text.includes(`Leave out Member ${chargedFirst[0]}<`), 'The owner can leave a member out')
-
-  // Nothing leaves without the tick, or with any total but the reviewed one.
-  const [confirmForm] = formTo(review.text, 'confirm'), fields = hiddenFields(confirmForm)
-  assert.match((await page('/app/collect/confirm', fields)).location, /error=native_collection_confirmation_required/)
-  assert.match((await page('/app/collect/confirm', [...fields.map(([name, value]) => [name, name === 'total_cents' ? '2900' : value]), ['confirm', 'yes']])).location, /error=native_collection_confirmation_changed/)
+  // Nothing leaves without the yes, or for any amount but the one that was read.
+  assert.equal((await own('collection.charge', { charges }, 400)).error, 'native_collection_confirmation_required')
+  const other = await own('collection.charge', { charges: [charges[0].replace('.2900.', '.2800.')], confirm: true })
+  assert.equal(other.results[0].reason, 'native_collection_confirmation_changed')
   assert.equal(taken(), 0)
 
-  // One declined card does not stop the others, and is not called paid.
+  // The owner unticks one. A declined card does not stop the others, and is not called paid.
+  const [waits, ...chosen] = charges
   edge.declineNext()
-  const done = await page('/app/collect/confirm', [...fields, ['confirm', 'yes']])
-  assert.match(done.text, new RegExp(`${chargedFirst.length - 1} invoices paid, \\$${29 * (chargedFirst.length - 1)}\\.00`))
-  assert.match(done.text, /1 invoice not paid/); assert.match(done.text, /Tried and still unpaid \(1\).*Card declined/s)
-  assert.equal(taken(), chargedFirst.length)
-  // The same form again, as after a lost answer, reads what happened and charges nobody.
-  const repeated = await page('/app/collect/confirm', [...fields, ['confirm', 'yes']])
-  assert.match(repeated.text, new RegExp(`${chargedFirst.length - 1} invoices paid`))
-  assert.equal(taken(), chargedFirst.length)
-
-  // The list goes on after the last invoice looked at, so nobody left out holds it up.
-  const next = await page('/app/collect/review', hiddenFields(formTo(repeated.text, 'review')[0]))
-  await page('/app/collect/confirm', [...hiddenFields(formTo(next.text, 'confirm')[0]), ['confirm', 'yes']])
-  const after = await own('native-collections/due')
-  assert.deepEqual([after.ready.map(row => row.customer_name), after.tried.map(row => row.outcome), taken()], [['Member 2'], ['declined'], 7])
+  let done = await own('collection.charge', { charges: chosen, confirm: true })
+  const results = [...done.results]
+  while (done.next) { done = await own(done.next.action, done.next.body); results.push(...done.results) }
+  assert.deepEqual([results.filter(row => row.status === 'collected').length, results.filter(row => row.status === 'declined').length, taken()], [5, 1, 6])
+  const after = await page('/app/card-charges')
+  assert.deepEqual(ticked(after), [waits]); assert.match(after, /Card declined\. The bill is still owed\./)
+  // The same list again, as after a lost answer, charges nobody.
+  await press(chosen)
+  assert.equal(taken(), 6)
+  assert.match(await press([waits]), /notice=/)
+  assert.equal(taken(), 7)
+  // The declined bill is paid another way: the card's answer stays, and says so.
+  const declined = results.find(row => row.status === 'declined').invoice, { customer_id: customer } = await own(`invoices/${declined}`)
+  const { payment } = await own('payment.record', { customer, amount: '29.00', received_on: '2026-11-25', method: 'bank_transfer', reference: 'WIRE-7' })
+  await own('payment.allocate', { payment, invoice: declined, amount: '29.00' })
+  assert.match(await page('/app/card-charges'), /Card declined\. Nothing is owed on the bill any more\./)
   const payments = await own('payments')
-  assert.deepEqual([payments.length, new Set(payments.map(row => row.customer_id)).size, payments.every(row => row.amount_cents === 2900 && row.unallocated_cents === 0)], [6, 6, true], 'Every paid invoice has its own recorded payment')
+  assert.deepEqual([payments.length, new Set(payments.map(row => row.customer_id)).size, payments.every(row => row.amount_cents === 2900 && row.unallocated_cents === 0)], [7, 7, true], 'Every paid invoice has its own recorded payment')
   await allowLaterChargesFlow(h, owner, { edge, link: link.id })
-  console.log('Saved-card list: due and later bills, review, leave out, one confirmation, a decline, a repeated form and the next list passed')
+  console.log('Saved-card list: due and later bills, an unticked one, one confirmation, a decline, a repeated list and a bill paid another way passed')
 }

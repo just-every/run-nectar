@@ -125,11 +125,11 @@ export async function standingCollectionFlow(h, owner) {
   // Every bill is due at once, so the owner's list of saved cards meets the job. By hand: Ada, Bo and Cy agreed to automatic
   // charges, so the job has their bills. Fay stopped hers, so neither takes it. Dee allowed only charges a person confirms: the list.
   await own('business.configure', { ...await own('business'), payment_terms_days: 0 })
-  const listed = async () => { const { ready, automatic } = await own('native-collections/due'); return [ready.map(row => row.customer_id), automatic] }
+  const listed = async () => { const { asOf, ready, automatic } = await own('card-charges'); return [ready.filter(row => row.due <= asOf).map(row => row.customerId), automatic] }
   const october = await bill(Date.parse('2026-11-01T17:00:00Z'))
   assert.equal(Object.keys(october).length, 5)
   assert.deepEqual(await listed(), [[dee.customer], 4])
-  assert.match(await h.page('/app/collect', owner), /4 more due invoices belong to automatic charges/)
+  assert.match(await h.page('/app/card-charges', owner), /4 more due bills belong to automatic charges/)
   edge.setDown(true); await minute(); edge.setDown(false)
   assert.deepEqual(await listed(), [[dee.customer], 4], 'A minute without an answer hands nothing over')
   assert.deepEqual([edge.writes, await collections(october[ada.customer])], [[], []])
@@ -156,11 +156,11 @@ export async function standingCollectionFlow(h, owner) {
   const next = await bill(november), reviewed = []
   // The owner has both bills open for a charge by hand when the job takes them. The late confirmation charges neither.
   for (const buyer of [ada, bo]) reviewed.push(await own('collection.prepare', { invoice: next[buyer.customer] }))
-  const byHand = () => own('collection.batch.confirm', { request: reviewed.map(row => row.id), basis_hash: reviewed.map(row => row.basis_hash), count: 2, total_cents: 2 * owed, confirm: true })
+  const byHand = () => own('collection.charge', { charges: reviewed.map(row => `${row.invoice_id}.${owed}.${row.payment_method_ref}`), confirm: true })
   edge.declineNext('insufficient_funds'); await minute(); await minute()
   await fresh()
-  const late = (await byHand()).outcomes
-  assert.deepEqual(late.map(row => row.status), ['not_charged', 'not_charged'])
+  const late = (await byHand()).results
+  assert.deepEqual(late.map(row => row.status), ['refused', 'refused'])
   assert.ok(late.some(row => row.reason === 'automatic_collection_managed'), 'The bill that waits for its retry is still the job\'s')
   assert.deepEqual(await listed(), [[dee.customer, dee.customer], 4], 'Fay twice, Cy, and the declined bill that is tried again')
   assert.deepEqual(edge.writes.slice(before).map(row => row[2]).sort(), ['insufficient_funds', 'paid'])

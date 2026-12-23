@@ -33,7 +33,7 @@ import { cents, cents as importedCents, check, details, field, form, h, marker, 
 import { personName } from './shell'
 import { linePricing } from './pricing'
 import { providerKey } from '../live-payment-links'
-import { parseJson, type Row } from '../core'
+import { one, parseJson, type Row } from '../core'
 
 import { customerTaxLines, taxHeading, valueAddedTax } from '../invoice-tax-facts'
 import { customerText } from '../locale'
@@ -88,6 +88,8 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
   const cents=(value:number|null|undefined)=>value===null||value===undefined?'—':money(value,s.currency??'USD')
   const live = run.invoices.filter((i: any) => i.status !== 'shadow' && i.status !== 'discarded')
   const shadow = run.invoices.filter((i: any) => i.status === 'shadow')
+  // A large run is issued over several requests: whatever still waits must not look done.
+  const [issued, approved] = ['issued', 'approved'].map(status => live.filter((i: any) => i.status === status).length)
   const exceptions = run.invoices.flatMap((i: any) => i.exceptions.map((e: any) => ({ ...e, invoice: i })))
   const approver = actor.kind === 'member' && can(actor, 'approve')
   // With a Stripe key an invoice can be charged or paid on its own page, so only a company without one is told here.
@@ -109,6 +111,7 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
       ${notDrafted(s.open ?? [])}
       ${s.skipped?.length ? h`<p class="hint">Skipped: ${s.skipped.map((o: any) => `${o.customer} — ${o.reason}`).join('; ')}.</p>` : ''}</section>
     <section class="card" aria-labelledby="drafts"><div class="card-head"><h2 id="drafts">${run.status === 'draft' ? 'Draft invoices' : 'Invoices'} (${live.length})</h2><div class="toolbar">${actions}${can(actor, 'export') ? h`<a class="download" href="/app/billing/${run.id}.json">Download bill run (JSON)</a>` : ''}</div></div>
+      ${issued && approved ? h`<p class="flash error" role="alert">${marker('alert')}<span>${issued} of these invoices are issued. ${approved} approved ${approved === 1 ? 'one is' : 'ones are'} not: nobody has received or can pay ${approved === 1 ? 'it' : 'them'} yet.${approver ? ' Press “Finalize approved” again.' : ''}</span></p>` : ''}
       ${silent ? h`<p class="hint">These invoices do not say how to pay them, because the company has saved no <a href="${PAYMENT_DETAILS_PATH}">payment details</a>. The owner can add them; then prepare the run again. Approve them as they are if customers already know how to pay.</p>` : ''}
       ${table(['Customer', 'Period', 'Subtotal$', 'Tax$', 'Total$', 'Change vs last$', 'Status', ''], live.map(row), { empty: 'No invoices in this run.' })}</section>
     ${shadow.length ? h`<section class="card" aria-labelledby="shadow"><h2 id="shadow">Shadow drafts (${shadow.length})</h2><p class="hint">Moved-in subscriptions, rated for comparison with the previous biller. They cannot be approved until the owner adopts the subscription.</p>

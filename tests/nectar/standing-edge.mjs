@@ -62,7 +62,9 @@ export function standingEdge() {
     if (path === '/balance') return Response.json({ object: 'balance', livemode: store.live, available: [], pending: [] })
     if (path === '/payment_intents/search') return Response.json({ object: 'search_result', has_more: false, data: [...store.intents.values()] })
     const query = name => row => row[name] === url.searchParams.get(name)
-    if (path === '/customers') return list([...store.customers.values()].filter(query('email')))
+    // The whole book with each default card, or one address.
+    if (path === '/customers') return list(url.searchParams.has('email') ? [...store.customers.values()].filter(query('email'))
+      : [...store.customers.values()].map(row => ({ ...row, invoice_settings: { default_payment_method: store.methods.get(row.invoice_settings.default_payment_method) ?? null } })))
     if (path === '/checkout/sessions') return list([...store.sessions.values()].filter(query('customer')))
     if (path === '/payment_methods') return list([...store.methods.values()].filter(query('customer')))
     if (path === '/payment_intents') return list([...store.intents.values()].filter(query('customer')))

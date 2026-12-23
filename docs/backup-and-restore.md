@@ -11,23 +11,32 @@
 
 ## Bill from another service
 
-Before you leave, stop automatic bills here and note each customer's last bill, so no
-period is billed twice or missed. These CSV files carry what the next service needs:
+Before you leave, stop automatic bills and automatic charges here, then take the files,
+so no period is billed twice or missed. Compare the new service's first month with
+**Billing → Month → Prepare draft** before you change over. These CSV files carry what
+it needs:
 
 - `subscriptions.csv`: plan (`product_name`, `price_name`), price, quantity, currency,
   `discounts_json` and how often each is billed (`billing_interval_count` times
-  `billing_interval`). The next bill is due one interval after the last bill's
-  `period_start`. Its day is that of `billing_anchor_date` where that is filled in, and
-  `anchor_day` elsewhere: `anchor_day` never goes above 28. Skip rows whose `end_date` or
-  `item_to` has passed.
+  `billing_interval`). `bill_day` is the day of the month a customer pays; `anchor_day`
+  stops at 28. `billed_through` is the first day no bill covers yet, so the new service
+  starts there; when it is empty, start at `cutover_start`, or at `start_date` for a
+  customer who began here. Skip rows whose `end_date` or `item_to` has passed, and
+  trials whose `trial_end` has passed with `none` in `trial_payment`: no card was ever
+  given for those.
 - `customers.csv`: name, billing email, address, `contacts_json`, `payment_terms_days`,
-  `purchase_order` and tax status.
+  `purchase_order`, `language` and tax status. `goodwill_credit` is credit not yet used:
+  take it off the next bill. `stripe_customers_json` names the Stripe account and
+  customer Nectar charges.
 - `earlier-invoices.csv`: past bills from the service you came from.
 - `invoices.csv` and `payments.csv`: what each customer still owes, what was sent back
   (`refunds_json`) and money you hold for them (`unallocated`).
 
-Each bill's PDF is on its own page. Saved cards, customers' sign-ins and links to bills do
-not move with these files, and Nectar's own archive below opens only in Nectar.
+Saved cards stay in your Stripe account. A service that charges through the same account
+can use them; with any other, ask Stripe to transfer them first. These files also leave
+out one-time charges not billed yet, subscriptions that a move refused, and mail texts.
+Each bill's PDF is on its own page. Customers' sign-ins and links to bills do not move,
+and Nectar's own archive below opens only in Nectar.
 
 ## Save the whole installation
 

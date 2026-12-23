@@ -27,7 +27,7 @@ import { personName } from './shell'
 import { notificationSection } from './notifications'
 import { DEFAULT_ROLES, memberFactors, mfaPolicy } from '../mfa'
 import { providerKey } from '../live-payment-links'
-import { dueCollections } from '../payments/collection-batch'
+import { dueCardBills } from '../payments/listed'
 import { companyDetails, PAYMENT_DETAILS_PATH } from '../way-to-pay'
 
 // GOV-001: a work item or first-run step shows only to a member who can open it.
@@ -59,7 +59,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const cancellations = await all<{ subscription_id: string }>(env, "SELECT subscription_id FROM nc_interval_cancellations WHERE status = 'pending' ORDER BY prepared_at")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
   const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' and ')}
-  const chargeable = actor.role === 'owner' ? (await dueCollections(env, actor)).ready.length : 0
+  const chargeable = actor.role === 'owner' ? await dueCardBills(env) : 0
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = ([
     pending && { icon: 'proposals', label: `${pending} proposal${pending === 1 ? '' : 's'} waiting for a decision`, href: '/app/proposals' },
@@ -69,7 +69,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     drafts && { icon: 'billing', label: `${drafts} draft bill run${drafts === 1 ? '' : 's'} to review`, href: '/app/billing' },
     changes && { icon: 'clock', label: `${changes} contract exception${changes === 1 ? '' : 's'} or scheduled change${changes === 1 ? '' : 's'} awaiting approval`, href: '/app/customers' },
     cancellations.length && { icon: 'alert', label: `${cancellations.length} cancellation${cancellations.length === 1 ? ' waits' : 's wait'} for approval. Billing goes on until then`, href: `/app/subscriptions/${cancellations[0].subscription_id}` },
-    chargeable && { icon: 'card', label: `${chargeable} due invoice${chargeable === 1 ? '' : 's'} to charge to saved cards`, href: '/app/collect' },
+    chargeable && { icon: 'card', label: `${chargeable} due invoice${chargeable === 1 ? '' : 's'} to charge to saved cards`, href: '/app/card-charges' },
     overdue.n && { icon: 'receivables', label: `${overdue.n} overdue invoice${overdue.n === 1 ? '' : 's'}, ${overdue.amounts} outstanding`, href: '/app/receivables' },
     tasksOpen && { icon: 'check', label: `${tasksOpen} open follow-up task${tasksOpen === 1 ? '' : 's'}`, href: '/app/receivables' },
   ] satisfies (0 | { icon: IconName; label: string; href: string })[]).filter(item => item !== 0).filter(item => opens(actor, item.href))

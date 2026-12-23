@@ -76,7 +76,7 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
   }
   const [people, live, settings] = await Promise.all([
     // A consolidated bill goes to the parent. A parent that pays a division's own bill pays it by card, never on a page.
-    all(env, `SELECT c.id, b.billing_email, b.currency, b.billing_entity_id, e.processor_account_ref AS entity_account, h.billing_mode AS parent_mode,
+    all(env, `SELECT c.id, NOT EXISTS(SELECT 1 FROM nc_subscriptions s WHERE s.customer_id = c.id AND s.provider_collection IS NOT 'send_invoice') AS by_invoice, b.billing_email, b.currency, b.billing_entity_id, e.processor_account_ref AS entity_account, h.billing_mode AS parent_mode,
         p.id AS payer, p.name AS payer_name, CASE WHEN p.origin = 'import' AND ${customerSourceSql('p.provider_ref')} = 'stripe' THEN p.provider_ref END AS stripe_ref
       FROM json_each(?) j JOIN nc_customers c ON c.id = j.value LEFT JOIN nc_customer_hierarchies h ON h.customer_id = c.id
       JOIN nc_customers b ON b.id = CASE WHEN h.billing_mode = 'consolidated' THEN h.parent_id ELSE c.id END
@@ -95,7 +95,7 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
     ways.set(person.id, mine)
     const link = card.state === 'not_linked' && !manual
     // Divisions share their parent's card, so it is linked once, on the parent.
-    if (link && !cardsToLink.some(row => row.customerId === person.payer && row.account_ref === card.account)) cardsToLink.push({ customer: person.payer_name, customerId: person.payer, account_ref: card.account, stripe_customer_ref: card.stripeCustomer })
+    if (link && !cardsToLink.some(row => row.customerId === person.payer && row.account_ref === card.account)) cardsToLink.push({ customer: person.payer_name, customerId: person.payer, account_ref: card.account, stripe_customer_ref: card.stripeCustomer, paysByInvoice: !!person.by_invoice })
     if (mine.length) continue
     const why = [manual ? `Nectar charges no card in ${person.currency}` : card.state === 'chosen' ? 'the bill is too small for a card' : CARD_WHY[card.state],
       ...reached ? [...page ? ['live pay pages are off'] : [], 'the company has saved no payment details to print on its bills'] : ['they have no valid billing email, so neither a pay page address nor payment details reach them']]
@@ -114,12 +114,12 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
       customers: byCustomer.size, nothingDue: byCustomer.size - due.size, withAWay: due.size - noWay.length, withoutAWay: noWay.length,
       savedCard: { customers: count('saved_card'), how: key === 'missing' ? 'No Stripe account is connected here. The owner saves the live secret key of the company’s own Stripe account as the installation secret STRIPE_BILLING_SECRET, never through an agent. Each customer is then linked to their Stripe customer.'
         : key === 'test_mode' ? 'The connected Stripe key is a test key. Test cards take no real money, so none counts here.'
-        : `The owner reviews and confirms each charge on the bill’s own page. Nectar charges no card of a customer who moved in by itself, and the bank can still decline.${unread ? ` Stripe did not answer for ${unread} customer(s), so their card is not counted. Check again.` : ''}` },
+        : `The owner reads the list of bills at /app/card-charges and charges the ticked ones together, or charges one on the bill’s own page. Nectar charges no card of a customer who moved in by itself, and the bank can still decline.${unread ? ` Stripe did not answer for ${unread} customer(s), so their card is not counted. Check again.` : ''}` },
       payPage: { customers: count('pay_page'), how: !dollars ? 'Pay pages take US dollar bills of a US dollar company only.' : live ? 'After a bill is issued, an agent prepares its page, the owner approves it and the company sends its address to the customer. US dollar bills only.'
         : `Live pay pages are off. The owner turns them on at ${LIVE_LINKS_PATH}, with a live Stripe key.` },
       bankTransfer: { customers: count('bank_transfer'), how: details ? 'Every bill prints the payment details the company saved. Nectar does not check that account. When the money arrives a person records it, or an agent records the bank’s own statement.' : `The company has saved no payment details, so its bills do not say how to pay. ${ADD_DETAILS_HOW}` },
       invoiceEmail: { on: emailed, withoutAddress: noEmail, how: emailed ? 'Nectar emails each issued bill to the customer’s billing email.' : 'Nectar does not email bills yet: a person downloads each one and sends it. The owner turns invoice email on under Billing.' },
-      cardsToLink: { customers: cardsToLink.length, how: cardsToLink.length ? 'These customers have a default card in the company’s Stripe account that Nectar may not charge yet. The owner confirms each match with collection.customer.bind, or on the Move in page. Linking charges nothing.' : null, list: cardsToLink },
+      cardsToLink: { customers: cardsToLink.length, how: cardsToLink.length ? 'These customers have a default card in the company’s Stripe account that Nectar may not charge yet. The owner reads the list on the Move in page and links them together, or sends it to collection.customers.bind. A long list takes several goes. Linking charges nothing. A customer with paysByInvoice true pays Stripe’s bills by transfer today, so an old card there is not ticked: link it only if they agreed to pay by card.' : null, list: cardsToLink },
       noWay: noWay.sort(byDue),
     },
   }

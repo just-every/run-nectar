@@ -299,17 +299,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice": "text",
     "reference": "text"
   },
-  "collection.batch.confirm": {
-    "after": "text",
-    "basis_hash": "list",
-    "confirm": "flag",
-    "count": "integer",
-    "request": "list",
-    "total_cents": "integer"
-  },
-  "collection.batch.prepare": {
-    "after": "text",
-    "leave_out": "list"
+  "collection.charge": {
+    "charges": "list",
+    "confirm": "flag"
   },
   "collection.confirm": {
     "account_ref": "text",
@@ -325,6 +317,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "confirm": "flag",
     "customer": "text",
     "stripe_customer_ref": "text"
+  },
+  "collection.customers.bind": {
+    "confirm": "flag",
+    "customers": "list"
   },
   "collection.prepare": {
     "invoice": "text"
@@ -343,6 +339,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "stripe_customer_ref": "text"
   },
   "collection.recovery.prepare": {
+    "new_card": "flag",
     "request": "text"
   },
   "contact.add": {
@@ -1002,6 +999,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "plan.change.decide": {
     "change": "text",
+    "confirm_single": "flag",
     "decision": "text"
   },
   "plan.change.prepare": {

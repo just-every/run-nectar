@@ -5,23 +5,25 @@ mail provider; provider acceptance does not confirm mailbox delivery.
 ## Charge saved cards
 
 **Receivables → Charge saved cards** is for a company whose customers saved a
-card and allowed later charges. It lists the issued invoices that are due, and
-says how many fall due later. Nectar never works through this list by itself.
+card and allowed later charges. Nectar never works through this list by itself.
 An invoice that an automatic charge or its retry takes is never offered here, so
 the two cannot charge one bill twice. An invoice of a customer who stopped
 automatic charges is not offered either; the page says how many these are.
 
-1. Press **Review the next 5**. Nectar reads each card at Stripe and shows the
-   customer, the card and the amount. Nothing is charged. A customer whose card
-   cannot be charged is named with the reason, and you can leave anyone out.
-2. Tick **Charge exactly these cards** and press the button. Each card is
-   charged once at most, and a decline does not stop the others.
-3. Read the result for each invoice and go on with the next five.
+1. Read the list. Nectar asks Stripe for each card and shows the customer, the
+   bill, the card and the amount. Bills that are due are ticked. Bills due later
+   are shown and not ticked. Opening the page charges nothing.
+2. Untick what should wait and press **Charge the ticked cards**. Each card is
+   charged once at most, for exactly the amount shown, and a decline does not
+   stop the others. After a long list the page shows what is left: press again.
+3. Read **What the cards answered**.
 
-A declined invoice stays unpaid under **Tried and still unpaid**. A result that
-is not known yet is never charged again: open the invoice and check the
-existing payment. An invoice is due after the **Payment terms (days)** under
-**Business and tax**; 0 makes it due on the day it is issued.
+**Owed, but not by card** names each customer whose card cannot be charged, with
+the reason. A declined invoice stays unpaid. A result that is not known yet is
+never charged again: open the invoice and check the existing payment. Only a
+charge Stripe never received is offered again. An invoice is due after the
+**Payment terms (days)** under **Business and tax**; 0 makes it due on the day
+it is issued.
 
 ## Credit notes
 

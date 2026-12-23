@@ -20,7 +20,9 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
         metadata:{nectar_payment_link_attempt:attempt,nectar_payment_link:body.get('metadata[nectar_payment_link]')},invoice_settings:{default_payment_method:null}}
       customers.set(row.id,row);lose('customer');return Response.json(row)
     }
-    if(path==='/customers'&&!post)return Response.json({object:'list',has_more:false,data:[...customers.values()].filter(row=>row.email===url.searchParams.get('email'))})
+    if(path==='/customers'&&!post)return Response.json({object:'list',has_more:false,data:url.searchParams.has('email')?[...customers.values()].filter(row=>row.email===url.searchParams.get('email'))
+      // The whole book with each default card.
+      :[...customers.values()].map(row=>({...row,invoice_settings:{default_payment_method:[...sessions.values()].find(value=>value.method.id===row.invoice_settings.default_payment_method)?.method??null}}))})
     if(path.startsWith('/customers/')) {
       const customer=customers.get(path.split('/').at(-1));assert.ok(customer)
       if(post) {

@@ -29,7 +29,8 @@ export async function planChangeQuote(env: Bindings, sub: Row, item: Row, target
   // paid-service basis is approved, it cannot become a later debit or credit.
   insist(!waivedService||mode==='period_end'||policy==='none','plan_change_waived_service_basis_pending',409)
   const old=current.prices[item.price_id],price=(await pricesById(env,[target]))[target]
-  insist(old&&price&&['flat','seat'].includes(old.kind)&&price.kind===old.kind&&canonical(old.billing)===canonical(price.billing)&&old.taxable===price.taxable,'plan_change_compatible_price_required',409)
+  // A plan with seats and one without rate alike per period; the replay prices each side by its own kind.
+  insist(old&&price&&['flat','seat'].includes(old.kind)&&['flat','seat'].includes(price.kind)&&canonical(old.billing)===canonical(price.billing)&&old.taxable===price.taxable,'plan_change_compatible_price_required',409)
   insist(item.price_id!==target||item.quantity!==quantity,'nothing_changes')
   const period=billingPeriodContaining(billingAnchor(original),old.billing!,date),effective=mode==='period_end'?period.end:date
   insist(effective>item.effective_from&&(!item.effective_to||effective<item.effective_to)&&(!sub.end_date||effective<sub.end_date),'invalid_effective_date')

@@ -56,7 +56,13 @@ export async function firstPaymentFlow(h, owner, { check, edge, instant, agent }
   const why = (pay, id) => pay.noWay.find(row => row.customerId === id)
   assert.match(why(connected, lapsed).why, /expired/); assert.match(why(connected, bare).why, /no default card/); assert.match(why(connected, linked).do, /links their Stripe card/)
   const { how, list } = connected.cardsToLink; assert.match(how, /Linking charges nothing/)
-  const { customer: _name, customerId, ...match } = list.find(row => row.customerId === linked)
+  // Who pays Stripe's bills by transfer today may have an old card there: the page shows it, and leaves its box empty.
+  const { subscriptions } = stripeCompany().files, byTransfer = id => { const theirs = subscriptions.data.filter(row => row.customer === ref(id)); return theirs.length > 0 && theirs.every(row => row.collection_method === 'send_invoice') }
+  const boxes = await h.page('/app/import?check=yes', owner), boxed = [true, false].map(pays => list.filter(row => row.paysByInvoice === pays))
+  assert.deepEqual(boxed.map(rows => rows.every(row => byTransfer(row.customerId) === row.paysByInvoice)), [true, true])
+  assert.ok(boxed.every(rows => rows.length), 'Both kinds are in this book')
+  for (const row of list) assert.equal(new RegExp(`value="${row.customerId} [^"]+" checked`).test(boxes), !row.paysByInvoice, row.customer)
+  const { customer: _name, customerId, paysByInvoice: _pays, ...match } = list.find(row => row.customerId === linked)
   await api('collection.customer.bind', { customer: customerId, ...match, confirm: true })
   assert.deepEqual(ways(await looked()), [1, 0, 0, all - 1])
 

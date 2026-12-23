@@ -5,8 +5,11 @@ billed twice, and card details stay with Stripe.
 Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? Read
 [Coming from Paddle](/docs/from-paddle) first: you become the seller.
 
-> **Imports of real books are on hold.** Use invented data only. The hold can be
-> lifted when each of these is true, on an installation of the release you will run:
+> **No real book has been moved yet.** Every move so far was of an invented company,
+> with Stripe, mail and the bank played by stand-ins. You may import your own records:
+> an import writes no bill, charges nothing and can be undone until the first
+> subscription starts here. Rehearse on a separate installation of the release you
+> will run, compare every first bill, and know what is still open:
 >
 > - **Not yet run against Stripe itself.** The [one-command rehearsal](#rehearse-the-whole-move-with-one-command)
 >   has passed only over an invented company. One run with a key from a real Stripe
@@ -126,7 +129,7 @@ It changes nothing in Stripe and touches no deployed installation.
    The key starts with `rk_test_`.
 2. Start Nectar with `rer dev` ([Run it locally](https://github.com/just-every/run-nectar/blob/main/RUN-LOCALLY.md)).
    In Settings, enter the company: the currency Stripe bills in, its time zone, and
-   the tax it charges.
+   the tax it charges, or that it charges none, and confirm that tax policy.
 3. In the same folder, run this and paste the key when it asks. Nothing shows
    while you paste.
 
@@ -152,7 +155,7 @@ change, by how much and why, for example something Stripe has waiting for the
 next invoice. **Stays in Stripe** gives the reason for each subscription that
 cannot move. **Read before you go on** is what the move does not carry. The
 command exits with 0 when every bill that would move is the same, 1 when
-something differs, and 2 when it could not finish.
+something differs or no bill could be compared, and 2 when it could not finish.
 
 Stripe leaves customers on a test clock out of its lists, so they are not part of
 a rehearsal. To try the command without a Stripe account, run it over an invented
@@ -252,8 +255,11 @@ The check counts, before the switch, how many customers can pay the first bill
 here in each way, and names those with no way and what would give them one:
 
 - **Saved card**: your own Stripe account is connected here, the owner has linked the
-  customer to their Stripe customer, and Stripe holds a live default card. Links are
-  made one customer at a time. A person confirms every charge.
+  customer to their Stripe customer, and Stripe holds a live default card. **Move in**
+  lists the matches the capture brought, and the owner links the ticked ones together.
+  A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
+  each issued bill with its card and amount, and the owner charges the ticked ones
+  together. Nothing is charged on a day nobody does.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a
@@ -276,6 +282,13 @@ This informs; it does not stop the switch. Your agent reads the same with
 3. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
    Move in page, or send it to `shadow.handover`. It names every subscription both
    would bill, or neither. Repeat until `clear` is true.
+   `node scripts/stripe-move.mjs --subscriptions FILE` takes that list for you.
+   A customer can take back a planned cancellation on Stripe's own customer page, and
+   Stripe then bills again. Take cancelling off that page, or repeat this step before
+   each day's renewals until the last subscription has moved. Leave card changes on
+   it, unless your customers replace their card in Nectar's portal.
+   Repeat this step too while a customer is past due. When Stripe's retries run out it
+   can end the subscription before its cutover date, and Nectar would still bill it.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
    to approve, and clear it in Stripe the same day.
 5. After each renewal date passes, prepare the bill run. Compare the first month's

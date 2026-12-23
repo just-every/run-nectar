@@ -58,9 +58,9 @@ pages into one `data` array):
 | --- | --- |
 | `customers.json` | `GET /v1/customers` |
 | `products.json` | `GET /v1/products` |
-| `prices.json` | `GET /v1/prices` |
-| `coupons.json` (needed when any subscription has a discount) | `GET /v1/coupons?expand[]=data.applies_to` |
-| `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts` (items are included) |
+| `prices.json` | `GET /v1/prices?active=true` and `GET /v1/prices?active=false`: customers go on paying archived prices, which Stripe leaves out of its list. A plan you deleted is in neither: add the `price` object of each subscription item that names it |
+| `coupons.json` (needed when any subscription has a discount) | `GET /v1/coupons?expand[]=data.applies_to`. A coupon you deleted is not listed: it is read from the subscription |
+| `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts.source.coupon` (items are included) |
 | `invoices.json` (optional, needed for shadow comparison) | `GET /v1/invoices` |
 | `credit_notes.json` (optional, needed for captured credit-note continuation) | `GET /v1/credit_notes` |
 | `meters.json` (needed for metered prices) | `GET /v1/billing/meters` |
@@ -108,9 +108,10 @@ subscriptions in the part itself still count as before. `splitCapture` in
 `scripts/stripe-move/parts.mjs` cuts a capture this way and finds the seat prices.
 Undo the parts in the reverse order: the first one owns the catalogue.
 
-> **Imports of real books are on hold.** Use invented data only, or a Stripe test
-> account. [Move in](docs/move-in.md) says what is still open, and has the one command
-> that captures, rehearses and compares a whole book.
+> **No real book has been moved yet.** Every move so far was of an invented company.
+> Rehearse on a separate installation first. [Move in](docs/move-in.md) says what is
+> still open, and has the one command that captures, rehearses and compares a whole
+> book.
 
 ## How records map
 

@@ -18,11 +18,16 @@ const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'appli
 /** Every fourth customer, with invoices since September and each subscription's latest one. */
 function quarter() {
   const { files, next } = stripeCompany(), of = value => typeof value === 'string' ? value : value?.id
-  const customers = new Set(files.customers.data.filter((row, index) => index % 4 === 0 || /^Trial /.test(row.name)).map(row => row.id)), mine = row => customers.has(of(row.customer))
+  const customers = new Set(files.customers.data.filter((row, index) => index % 4 === 0 || !row.name || /^Trial /.test(row.name)).map(row => row.id)), mine = row => customers.has(of(row.customer))
   // One customer whose first bill is ahead has no billing email in Stripe.
   const silent = files.customers.data.find(row => row.name === 'Trial Amber Studio').id
   const latest = new Set(files.subscriptions.data.map(row => row.latest_invoice))
   const invoices = files.invoices.data.filter(row => mine(row) && (latest.has(row.id) || row.created >= Date.parse('2026-09-01') / 1000))
+  // One customer signed up on a winter night just before midnight, so its summer renewals fall a day later.
+  const late = files.subscriptions.data.find(row => mine(row) && row.status === 'active' && row.items.data[0].price.recurring.interval === 'month' && !row.discounts.length && [11, 0, 1].includes(new Date(row.billing_cycle_anchor * 1000).getUTCMonth()) && new Date(row.billing_cycle_anchor * 1000).getUTCDate() < 28)
+  const atNight = value => Number.isInteger(value) && value > 1e9 ? value - value % 86400 + 4.5 * 3600 : Array.isArray(value) ? value.map(atNight) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, part]) => [key, atNight(part)])) : value
+  for (const [list, key] of [[files.subscriptions.data, row => row.id], [invoices, row => row.parent.subscription_details.subscription], [next, row => row.subscription]])
+    list.forEach((row, index) => { if (key(row) === late.id) list[index] = atNight(row) })
   const kept = new Set(invoices.map(row => row.id)), intents = new Set(invoices.flatMap(row => row.payments.data.map(paid => paid.payment.payment_intent)))
   const payments = files.payments.data.filter(row => intents.has(row.payment_intent)), charges = new Set(payments.map(row => row.id))
   const data = { customers: files.customers.data.filter(row => customers.has(row.id)).map(row => row.id === silent ? { ...row, email: null } : row), subscriptions: files.subscriptions.data.filter(mine), invoices, payments,
@@ -36,6 +41,8 @@ export async function moveCompanyFlow(h, owner) {
   await api('tax.review', { revision: (await api('business')).revision })
   await stripeMoveCommand(h, owner)
   const { files, next } = quarter()
+  const patient = files.subscriptions.data.find(row => row.collection_method === 'send_invoice' && row.status === 'active')
+  patient.days_until_due = 45
   const capture = { ...Object.fromEntries(Object.entries(files).map(([name, list]) => [name, json(name, list)])), manifest: json('manifest', manifest(files)), untaxed_reference: 'No duty to collect tax where this customer is' }
   const move = async () => {
     const preview = await api('import.preview', capture)
@@ -58,6 +65,10 @@ export async function moveCompanyFlow(h, owner) {
   assert.equal((await api('customers')).length, 0, 'Undo leaves nothing of the move behind')
   const { preview } = await move()
   assert.deepEqual(preview.create, first.preview.create)
+  const nameless = files.customers.data.filter(row => !row.name)
+  assert.ok(nameless.length)
+  assert.equal(preview.attention.filter(row => /no name in Stripe/.test(row.reason)).length, nameless.length, 'An internal note never becomes the name on a bill unseen')
+  assert.deepEqual(preview.attention.filter(row => /days to pay/.test(row.reason)).map(row => /gives this customer 45 days.*your usual 30/.test(row.reason)), [true], 'Only the customer with other terms is named')
 
   // What arrived is what Stripe exported.
   const check = await api('shadow/check'), invoices = files.invoices.data.filter(row => row.status !== 'draft' && row.currency === 'usd')
@@ -77,6 +88,7 @@ export async function moveCompanyFlow(h, owner) {
     assert.ok(Math.abs(Date.parse(row.cutover) - Date.parse(dayOf(stripe.at))) <= 86400000, `${row.customer} keeps the renewal date`)
   }
   for (const row of [...check.held, ...check.ending]) assert.ok(row.reasons?.length || row.ends, 'Whatever stays in Stripe says why')
+  assert.deepEqual(check.held.filter(row => row.reasons.some(reason => /No captured Stripe invoice covers/.test(reason))).map(row => row.customer), [], 'A renewal near midnight is matched to its bill')
 
   assert.match(await h.page('/app/import?check=yes', owner), new RegExp(`Start all ${check.ready.length} here`))
 
@@ -95,14 +107,24 @@ export async function moveCompanyFlow(h, owner) {
   const adopted = await api('subscription.adopt', { plan: check.plan })
   assert.equal(adopted.adopted, check.ready.length)
   const live = new Set(adopted.stopInStripe.map(row => row.stripe))
-  const list = stopped => ({ subscriptions: json('subscriptions', { ...files.subscriptions, data: files.subscriptions.data.map(row => stopped && live.has(row.id) ? { ...row, cancel_at_period_end: true, cancel_at: row.items.data[0].current_period_end } : row) }) })
+  const list = (stopped, lapsed) => ({ subscriptions: json('subscriptions', { ...files.subscriptions, data: files.subscriptions.data.map(row => row.id === lapsed ? { ...row, status: 'canceled', ended_at: Date.parse('2026-12-02T18:00:00Z') / 1000, cancellation_details: { comment: null, feedback: null, reason: 'payment_failed' } } : stopped && live.has(row.id) ? { ...row, cancel_at_period_end: true, cancel_at: row.items.data[0].current_period_end } : row) }) })
   assert.equal((await api('shadow.handover', list(false))).billedByBoth.length, live.size, 'Until Stripe is told to stop, both would bill')
   const handover = await api('shadow.handover', list(true))
   assert.deepEqual([handover.clear, handover.billedByBoth, handover.billedByNeither, handover.billedHere], [true, [], [], live.size])
+  // Stripe gives up on an overdue customer after the change-over: their next bill here would be for a service that ended.
+  const lapsed = adopted.stopInStripe.find(row => row.before > '2026-12-05'), ended = await api('shadow.handover', list(true, lapsed.stripe))
+  assert.equal(ended.billedByNeither.length, 1)
+  assert.match(ended.billedByNeither[0].do, new RegExp(`Stripe ended it on 2026-12-02, because its payments failed.*end it here before ${lapsed.before}`))
   await paidAfter(handover, await api('shadow.handover', { subscriptions: json('subscriptions', { ...files.subscriptions, data: [] }) }))
 
   // November here is November there, to the cent, and once.
   await h.advanceClock('2026-11-30T22:00:00Z')
+  // Who renews today is Stripe's bill once more. The page offers no date that would bill them here too.
+  const left = await h.page('/app/import', owner), offered = [...left.matchAll(/name="cutover_start" value="([^"]*)"/g)].map(match => match[1])
+  assert.ok(offered.includes(''), 'Somebody renews on the day of the move')
+  assert.deepEqual(offered.filter(date => date && date <= '2026-11-30'), [])
+  assert.match(left, /Once it has, enter the renewal after that/)
+  assert.match(await h.page('/app/billing', owner), /name="period"[^>]*value="2026-11"|value="2026-11"[^>]*name="period"/, 'A company billed ahead is offered the month whose bills are due')
   const due = next.filter(row => live.has(row.subscription) && !row.stops && dayOf(row.at) < '2026-12-01')
   const run = await api('billrun.prepare', { period: '2026-11' })
   const drafts = (await api(`runs/${run.id}`)).invoices.filter(row => row.status === 'draft')
@@ -120,10 +142,70 @@ export async function moveCompanyFlow(h, owner) {
   const numbers = [...issued.issued]
   while (issued.next) {
     assert.equal(issued.remaining, rest.length - numbers.length)
+    assert.match(await h.page(`/app/billing/${again.id}`, owner), new RegExp(`${numbers.length} of these invoices are issued. ${issued.remaining} approved ones? (is|are) not`), 'The owner sees which bills still wait')
     issued = await api(issued.next.action, issued.next.body); numbers.push(...issued.issued); requests++
   }
   assert.deepEqual([numbers.length, new Set(numbers).size, issued.refused], [rest.length, rest.length, []])
   assert.equal((await api(`runs/${again.id}`)).status, 'finalised')
+  // The way out: from its own files alone another biller knows what each customer pays, how often, and through when it is paid for.
+  const table = async name => {
+    const from = h.invocations.length, text = await h.page(`/app/exports/${name}.csv`, owner), rows = [['']]
+    for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n)/g)) { rows.at(-1).push(quoted?.replace(/""/g, '"') ?? plain); if (end !== ',') rows.push(['']) }
+    const [head, ...body] = rows.slice(0, -1).map(row => row.slice(1))
+    return { rows: body.map(row => Object.fromEntries(head.map((key, n) => [key, row[n]]))), queries: Math.max(...h.invocations.slice(from).map(row => row.queries)) }
+  }
+  const { customer_id: credited } = (await api(`runs/${again.id}`)).invoices[0]
+  await api('balance.goodwill', { customer: credited, amount: '15.00', reason: 'Credit left in Stripe' })
+  const out = await table('subscriptions'), people = await table('customers')
+  assert.deepEqual(people.rows.filter(row => row.goodwill_credit !== '0.00').map(row => [row.customer_id, row.goodwill_credit]), [[credited, '15.00']], 'Credit a customer still has goes along')
+  assert.ok(Math.max(out.queries, people.queries) < 200, `A company of any size can take its files: ${out.queries} and ${people.queries} queries for ${out.rows.length} subscriptions`)
+  for (const source of files.subscriptions.data.filter(row => live.has(row.id))) {
+    const rows = out.rows.filter(row => row.provider_ref === source.id), { price } = source.items.data[0]
+    assert.deepEqual([rows.length, rows[0].price_provider_ref, rows[0].currency, Number(rows[0].billing_interval_count)], [source.items.data.length, price.id, 'USD', price.recurring.interval_count * (price.recurring.interval === 'year' ? 12 : 1)], source.id)
+    const lasting = [...source.discounts, files.customers.data.find(row => row.id === source.customer).discount].some(row => row && (row.end === null || row.end > source.items.data[0].current_period_end))
+    assert.equal(Number(rows[0].bill_day), Number(dayOf(source.billing_cycle_anchor).slice(8)), `${source.id} keeps its own bill day, the 29th to 31st too`)
+    assert.ok(!lasting || JSON.parse(rows[0].discounts_json).some(row => !row.effective_to || row.effective_to > rows[0].cutover_start), `${source.id} takes its discount along`)
+  }
+  assert.ok(out.rows.filter(row => row.billed_through).length >= numbers.length, 'The next biller sees what is already paid for')
+  const settled = (await api(`runs/${again.id}`)).invoices.find(row => row.status === 'issued' && row.total_cents > 0), dollars = (settled.total_cents / 100).toFixed(2)
+  const { payment } = await api('payment.record', { customer: settled.customer_id, amount: dollars, received_on: '2026-11-30', method: 'bank_transfer', reference: 'WIRE-1' })
+  await api('payment.allocate', { payment, invoice: settled.id, amount: dollars })
+  const [wire, ...others] = (await table('payments')).rows
+  assert.deepEqual([others.length, wire.reference, wire.amount, wire.unallocated, JSON.parse(wire.invoices_json), JSON.parse(wire.refunds_json)], [0, 'WIRE-1', dollars, '0.00', [{ number: settled.number, amount: dollars }], []], 'The next biller sees who paid what')
+  assert.ok(people.rows.every(row => /^\d+$/.test(row.payment_terms_days) && Array.isArray(JSON.parse(row.stripe_customers_json))), 'Terms and the Stripe customer go along')
+  // What the company earns a month, from its Stripe files alone. Nectar knows it from the move on, and says so.
+  const monthly = source => {
+    const { price, quantity } = source.items.data[0], months = price.recurring.interval_count * (price.recurring.interval === 'year' ? 12 : 1), close = Date.parse('2026-12-01T00:00:00-05:00') / 1000
+    if (source.trial_end >= close || !['active', 'past_due', 'trialing'].includes(source.status) || source.cancel_at && source.cancel_at < close) return 0
+    const coupons = (source.discounts.length ? source.discounts : [files.customers.data.find(row => row.id === source.customer).discount]).filter(row => row && (row.end === null || row.end >= close))
+    const off = coupons.reduce((total, row) => total + (files.coupons.data.find(coupon => coupon.id === row.source.coupon).percent_off ?? 0), 0)
+    return Math.round(price.unit_amount * quantity * (100 - off) / 100 / months)
+  }
+  const earned = await api('reports/normalized-mrr?period=2026-11'), here = files.subscriptions.data.filter(row => live.has(row.id))
+  for (const source of here) {
+    const [counted] = earned.entries.filter(row => row.number === source.id)
+    assert.equal(counted.amountCents, monthly(source), `${source.id} counts what it pays a month`)
+  }
+  assert.deepEqual([earned.series.map(row => row.period), earned.knownFrom.month, earned.saas.months], [['2026-11'], '2026-11', []], 'Nobody is called a new customer because the company moved')
+  assert.equal((await api('reports/normalized-mrr?period=2026-10', undefined, 409)).error, 'normalized_history_evidence_required')
+  assert.match(await h.page('/app/reports/normalized-mrr?period=2026-11', owner), /Known from 2026-11/)
+  // A customer takes a dearer plan in the middle of a paid month. The only owner confirms the exact difference in a second step.
+  await applyPolicy(h, owner, 'lifecycle.policy', { credit_unused: true, reactivation_days: 30, proration_policy: 'invoice_now' })
+  await h.advanceClock('2026-12-15T15:00:00Z')
+  const [paid] = (await api(`runs/${again.id}`)).invoices.filter(row => row.status === 'issued' && row.lines?.length !== 0 && row.period_start <= '2026-12-01' && row.period_end > '2026-12-20' && row.period_end < '2027-01-15')
+  const [item] = (await api(`subscriptions/${paid.subscription_id}`)).items, dear = (await api('product.create', { code: 'lone-owner-upgrade', name: 'Larger plan' })).id
+  // One plan counts seats and the other does not, as when a single Stripe customer has five of one price.
+  const price = (await api('price.create', { product: dear, kind: item.kind === 'seat' ? 'flat' : 'seat', unit_amount: '490', interval_unit: 'month', billing_timing: 'advance', taxable: true })).id
+  const { change, quote } = await api('plan.change.prepare', { subscription: paid.subscription_id, item: item.id, price, quantity: 1, mode: 'immediate' })
+  const days = (Date.parse(paid.period_end) - Date.parse('2026-12-15')) / 864e5, all = (Date.parse(paid.period_end) - Date.parse(paid.period_start)) / 864e5
+  assert.ok(Math.abs(quote.delta.subtotalCents - (49000 - Number(item.unit_amount) * item.quantity * 100) * days / all) <= 1, 'The customer pays the difference for the days that are left')
+  assert.ok((await h.page(`/app/subscriptions/${paid.subscription_id}`, owner)).includes('name="confirm_single"'))
+  assert.equal((await api('plan.change.decide', { change, decision: 'approved' }, 409)).error, 'single_confirmation_required')
+  await api('business.configure', { ...await api('business'), payment_terms_days: 0 })
+  const upgrade = await api('plan.change.decide', { change, decision: 'approved', confirm_single: true })
+  assert.equal((await api(`invoices/${upgrade.invoice}`)).due_date, '2026-12-15')
+  assert.equal((await api(`subscriptions/${paid.subscription_id}?include_state=true`)).stateHistory.at(-1).state, 'active', 'A bill that is due today is not past due')
+  assert.deepEqual([(await api(`invoices/${upgrade.invoice}`)).status, (await api(`invoices/${upgrade.invoice}`)).total_cents], ['issued', quote.delta.totalCents])
   assert.ok(h.invocations.every(row => !row.refused), 'No request passes 1,000 database queries')
   console.log(`Issued ${rest.length} invoices in ${requests} requests; at most ${Math.max(...h.invocations.map(row => row.queries))} queries in one`)
   console.log(`Moved ${preview.create.customer} customers from Stripe Billing: ${live.size} subscriptions start here, undo, renewal dates, amounts, hand-over and first month passed`)

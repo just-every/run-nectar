@@ -27,10 +27,11 @@ capture.
 Lemon Squeezy has no import here yet. What this page says about the seller, tax and
 cards is true for it too.
 
-> **Imports of real books are on hold**, from Paddle too. Rehearse with invented data
-> only, until everything listed in [Moving in](/docs/move-in) is true with a capture
-> from a Paddle sandbox account in place of the Stripe one. Until then you can enter a
-> few customers by hand: [Catalog and customers](/docs/catalog-and-customers).
+> **No real book has been moved from Paddle yet.** Every move so far was of an invented
+> company, and none has run against Paddle itself, not even a sandbox account. Rehearse
+> on a separate installation first, compare every first bill, and read what is still
+> open in [Moving in](/docs/move-in). You can also enter a few customers by hand:
+> [Catalog and customers](/docs/catalog-and-customers).
 
 ## Capture your Paddle records
 
