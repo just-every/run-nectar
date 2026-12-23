@@ -10,6 +10,7 @@ import { chargebeeBillingContacts } from './billing-contacts'
 import { billingContactNotes, customerMoney, orderAttention, ownFields, paymentTerms, subscriptionNotes } from './chargebee-attention'
 import { object, originalOnlyFields, text, type CapturedKind } from './chargebee-fields'
 import { billsWholePeriod, captureDate, invoiceLines, sourceRef } from './chargebee-invoice'
+import { chargebeeCustomerTax, taxedCustomers } from './chargebee-tax'
 import { mapSubscription, type MappedPrice, type MappedSubscription } from './chargebee-subscription'
 import { agreedAmounts, cents, chargebeeBillingTerms, dollars, periodName, supportedCurrency } from './chargebee-terms'
 import { chargebeeReference, chargebeeSite, MOVE_SOURCES } from './sources'
@@ -22,9 +23,10 @@ const statuses: Record<string, string> = { paid: 'paid', posted: 'open', payment
 const locationOf = (source: SourceRecord) => `${source.location.artifact} #${source.location.row} (${(source.payload as Row).id})`
 
 export async function buildChargebeeShadowImport(env: Bindings, input: Input, context: D1ImportContext) {
-  const { timezone: zone, currency: ownCurrency } = await requireBusiness(env)
-  input.only(['source', 'fingerprint', 'returnTo', ...CHARGEBEE_FILES.flatMap(name => [name, `${name}_b64`, `${name}_name`])])
+  const business = await requireBusiness(env), { timezone: zone, currency: ownCurrency } = business
+  input.only(['source', 'fingerprint', 'returnTo', 'untaxed_reference', ...CHARGEBEE_FILES.flatMap(name => [name, `${name}_b64`, `${name}_name`])])
   insist(CHARGEBEE_FILES.every(name => !input.has(name) || !input.has(`${name}_b64`)), 'duplicate_capture_file')
+  const untaxedReference = input.text('untaxed_reference', { max: 120, optional: true })
   const { files, parsed, hashes, carry, artifacts } = await readCapture(input, CHARGEBEE_FILES, REQUIRED)
   const manifest = parsed.manifest
   insist(manifest?.source === namespace, 'invalid_manifest')
@@ -79,6 +81,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   }
   // Absent for USD, so journal snapshots taken before other currencies moved still match.
   const moneyIn = (currency: string): Record<string, Json> => currency === 'USD' ? {} : { currency }
+  const taxed = taxedCustomers(captured.get('invoice')!.values())
   const agreed = agreedAmounts(captured.get('subscription')!.values(), captured.get('item_price')!)
 
   const rejected: Preview['rejected'] = [], attention: Preview['attention'] = [], said: { file: string; location: string; reason: string }[] = [], kept: typeof said = []
@@ -111,13 +114,15 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         mappedCustomers.set(o.id, { id, currency })
         const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
         const copied = chargebeeBillingContacts(o, email, address => targetId('contact', canonicalJson([o.id, address])))
-        for (const said of [...customerMoney(o, currency), ...billingContactNotes(copied)]) note(`${name.slice(0, 160)} ${said}`)
+        const tax = chargebeeCustomerTax(o, business, taxed.get(o.id), untaxedReference)
+        for (const line of [...customerMoney(o, currency), ...tax.own, ...billingContactNotes(copied)]) note(`${name.slice(0, 160)} ${line}`)
+        for (const reason of tax.shared) said.push({ file: source.location.artifact, location, reason })
         if (!email) note('no billing email was captured')
         if (name.length > 160 || addressText.length > 400) note('the name or address exceeds Nectar’s limit. The full value is in the original file.')
         return { effects: [{ targetKind: 'customer', targetId: id, value: {
           externalId: external, name: name.slice(0, 160), billingEmail: email,
           address: addressText.slice(0, 400),
-          taxExempt: 0, taxExemptRef: '', providerRef: external, ...moneyIn(currency),
+          ...tax.value, providerRef: external, ...moneyIn(currency),
           ...(copied.contacts.length ? { contacts: copied.contacts.map(contact => ({ ...contact })) } : {}),
         } }] }
       }
@@ -202,7 +207,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
     gaps: [
       'Nectar imports flat-fee and per-unit terms billed every so many days, weeks, months or years, in USD, CAD, EUR, GBP, AUD and NZD. Rejected subscriptions stay in Chargebee.',
       'GET shadow/check compares each imported subscription with its last Chargebee invoice and shows what it bills first here.',
-      'Fields outside the supported billing facts remain in the owner-only originals. Source tax settings are reviewed through the invoice tax comparison.',
+      'Fields outside the supported billing facts remain in the owner-only originals.',
       'Imported subscriptions bill nothing until the owner starts them here, each from a renewal Chargebee has not billed. Until then, and for every invoice Chargebee has issued, Chargebee bills and collects.',
       'Saved cards and bank mandates stay with Chargebee and its payment gateway. Nectar charges none of them by itself: each customer pays each invoice here, by its payment link (US dollars only) or by a transfer. Paying by link does not save the card.',
     ] }

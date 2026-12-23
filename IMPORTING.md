@@ -226,6 +226,14 @@ What moves, and what stays in Chargebee with a reason beside it:
   further version of that item price.
 - **Currency**: USD, CAD, EUR, GBP, AUD and NZD. Each customer is billed in the
   currency of its running subscriptions. Nothing is converted.
+- **Tax**: enter and confirm your tax policy before the preview, because the preview
+  reads it. A client's country and VAT number come along, so with EU reverse charge
+  turned on their bills go on without VAT and say why. An exemption arrives with
+  its number, and the preview names each one: Nectar does not know when a number
+  runs out, so check it there. Every other client Chargebee charged no tax, such as
+  one outside the EU, needs your reason: put it in **Why customers Chargebee does not
+  tax are not taxed** (`untaxed_reference`), and they arrive exempt under those
+  words. Without it the check holds them, because Nectar would add your rate.
 - **Subscriptions**: active, in trial, not renewing, cancelled and future ones,
   with their billing day, including the 29th to 31st. Paused ones stay. An item
   whose period differs from the subscription's keeps that subscription there.

@@ -1,6 +1,7 @@
 // A company that bills by the year, in more than one currency, at prices each customer agreed, moves in from Chargebee.
 import assert from 'node:assert/strict'
 import { file } from './harness.mjs'
+import { applyPolicy } from './policy-helper.mjs'
 
 export const businessTimezone = 'America/Los_Angeles'
 const seconds = iso => Date.parse(iso) / 1000
@@ -96,4 +97,32 @@ export async function chargebeeYearlyFlow(h, owner) {
   assert.deepEqual(launch.couponAmounts.map(row => [row.value, row.note]), [['500.00', 'Chargebee coupon Launch offer']])
   assert.match(await h.page(`/app/subscriptions/${leap.subscription_id}`, owner), /\$500\.00 off each bill — Chargebee coupon Launch offer/)
   assert.equal((await api(`customers/${customers.wicket.id}`)).subscriptions[0].end_date, '2027-01-17')
+  await taxedAsBefore(h, owner)
+}
+
+/** An Irish company's clients go on being taxed as Chargebee taxed them: reverse charge, an exemption with its number, and none abroad. */
+async function taxedAsBefore(h, owner) {
+  const api = (path, body, status) => h.api(path, owner, body, status), { manifest, ...lists } = yearlyCapture()
+  await applyPolicy(h, owner, 'tax.declare', { tax_country: 'IE', tax_mode: 'vat', tax_rate: '23', tax_registration: 'IE3344556FH', tax_reverse_charge: true, tax_note: 'Synthetic' })
+  await api('tax.review', { revision: (await api('business')).revision, confirm: true })
+  const kept = ['nordwind', 'tamar', 'larkspur'], of = rows => rows.filter(row => kept.includes(Object.values(row)[0].customer_id ?? Object.values(row)[0].id))
+  const facts = { nordwind: { taxability: 'taxable', vat_number: 'DE 811.900.001', billing_address: { country: 'DE' } }, tamar: { taxability: 'exempt', exempt_number: '56B/2025/0113' }, larkspur: { taxability: 'taxable', billing_address: { country: 'US' } } }
+  const capture = { ...lists, ...Object.fromEntries(['customers', 'subscriptions', 'invoices'].map(name => [name, { list: of(lists[name].list) }])) }
+  for (const { customer } of capture.customers.list) Object.assign(customer, facts[customer.id])
+  const upload = { ...yearlyUpload({ manifest: { ...manifest, site: 'inkwell', files: Object.fromEntries(Object.entries(capture).map(([name, { list }]) => [name, { count: list.length, has_more: false }])) }, ...capture }) }
+  const said = preview => preview.attention.map(row => row.reason).join('\n'), plain = said(await api('import.preview', upload))
+  assert.match(plain, /tamar Example is exempt from tax in Chargebee under number 56B\/2025\/0113 and arrives exempt here[^\n]*check that it still holds/)
+  assert.match(plain, /country and VAT number come along, so bills here add no VAT and say reverse charge/)
+  assert.match(plain, /Chargebee charges no tax here, and Nectar would add your declared rate[^\n]*untaxed_reference/)
+  assert.match(await h.page('/app/import?source=chargebee', owner), /Why customers Chargebee does not tax are not taxed/)
+  const named = { ...upload, untaxed_reference: 'No Irish VAT outside the EU' }, preview = await api('import.preview', named)
+  assert.match(said(preview), /imported as exempt under “No Irish VAT outside the EU”/)
+  const { job } = await api('import.apply', { ...named, fingerprint: preview.fingerprint })
+  const people = Object.fromEntries((await api('customers')).filter(row => row.external_id.startsWith('chargebee:inkwell:')).map(row => [row.name.split(' ')[0], row.id]))
+  const tax = async name => { const customer = await api(`customers/${people[name]}`); return [customer.tax_exempt, customer.tax_exempt_ref, customer.tax_country, customer.tax_number] }
+  assert.deepEqual([await tax('nordwind'), await tax('tamar'), await tax('larkspur')], [[0, '', 'DE', 'DE811900001'], [1, '56B/2025/0113', '', ''], [1, 'No Irish VAT outside the EU', '', '']])
+  const { ready, held } = await api('shadow/check')
+  assert.deepEqual([ready, held].map(rows => rows.filter(row => Object.values(people).includes(row.customerId)).length), [3, 0], 'every first bill equals the last one, tax included')
+  await api('import.job', { job, action: 'undo' })
+  assert.equal((await api('customers')).filter(row => Object.values(people).includes(row.id)).length, 0, 'the move can still be undone whole')
 }

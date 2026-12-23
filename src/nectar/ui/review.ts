@@ -111,7 +111,7 @@ function collectionCause(diagnosis: Row) {
     <ul>${diagnosis.citations.map((citation: Row) => h`<li><a href="${citation.source}">${citation.kind === 'ap_rejection' ? `AP rejection ${citation.reference}` : labels[citation.kind]}</a></li>`)}</ul></article>`
 }
 
-const untaxedField = () => field('Why customers Stripe does not tax are not taxed (optional)', 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, for example: no duty to collect tax where this customer is.' })
+const untaxedField = (biller = 'Stripe') => field(`Why customers ${biller} does not tax are not taxed (optional)`, 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, for example: no duty to collect tax where this customer is.' })
 const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Lists each captured file with its object count and has_more: false.' })}
   ${fileField('Customers (GET /v1/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Products (GET /v1/products)', 'products', { required: true, accept: '.json' })}
   ${fileField('Prices (GET /v1/prices)', 'prices', { required: true, accept: '.json' })}${fileField('Coupons (GET /v1/coupons?expand[]=data.applies_to), when any subscription has a discount', 'coupons', { accept: '.json' })}${fileField('Subscriptions (GET /v1/subscriptions?status=all&expand[]=data.discounts)', 'subscriptions', { required: true, accept: '.json' })}
@@ -120,7 +120,7 @@ const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest',
 const chargebeeFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Include source: chargebee, the Chargebee site name, and each file’s count and has_more: false.' })}
   ${fileField('Customers (GET /api/v2/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Item prices (GET /api/v2/item_prices)', 'item_prices', { required: true, accept: '.json' })}
   ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}
-  ${fileField('Coupons (GET /api/v2/coupons), when any subscription has a coupon', 'coupons', { accept: '.json' })}`
+  ${fileField('Coupons (GET /api/v2/coupons), when any subscription has a coupon', 'coupons', { accept: '.json' })}${untaxedField('Chargebee')}`
 
 export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const [jobs, shadow, toStop, moved] = await Promise.all([importJobs(env, actor), shadowSubscriptions(env, actor), stopList(env, actor), movedFrom(env).then(rows => rows.map(row => row.source))])
