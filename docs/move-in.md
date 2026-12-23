@@ -45,6 +45,17 @@ member joins through a link instead, and PayPal keeps charging until then.
    for the later ones. The owner approves and finalizes them, then
    [charges the saved cards](/docs/receivables#charge-saved-cards) from one list.
 
+Before each list, compare it with a new PayPal report. The agent prepares each
+of these answers and the owner approves it:
+
+| What happened | What to do |
+|---|---|
+| PayPal took the month after the member had joined | Cancel PayPal the same day. Credit the whole card bill (`invoice_credit`) before the list is charged: the member pays from the next month. |
+| The second box was empty and the finish page is gone | Close the signup before its first day (`subscription_cancel`, `immediate`): no bill is made. An address that already has a record is refused at the end of a signup, so a person first changes the billing email on the old record. Then send the link again. |
+| A member says they joined twice | A second signup with the same address is refused and never charged. With another address it stands: close one of the two. |
+| The card was declined | Prepare [a pay page for that bill](https://github.com/just-every/run-nectar/blob/main/API.md#take-a-one-time-payment-from-an-existing-customer). It takes one payment and does not replace the saved card. |
+| A member never answers | Leave PayPal alone. They keep paying there, and ending it would lose them. |
+
 Past payments, joining dates and notes stay in your files. Free members need no
 record here.
 
