@@ -153,6 +153,10 @@ async function mixedMonthlyInvoiceFlow(h, owner, { price, api, onState }) {
   assert.deepEqual(await bill('2034-11'),{total:2761,charges:[during]},'The charge joins the next bill; one dated after it waits')
   await h.advanceClock('2034-12-01T20:00:00Z')
   assert.deepEqual(await bill('2034-12'),{total:2981,charges:[later]})
+  // Seats added part way through a month that is paid ahead: the refusal names the way that bills them.
+  const more={subscription:paidAhead,item:(await api(`subscriptions/${paidAhead}`)).items[0].id,price:seats,quantity:3}
+  assert.match((await api('change.prepare',{...more,effective_date:'2034-12-12'},409)).next,/first day after that period.*charge\.add/)
+  await api('change.prepare',{...more,effective_date:'2035-01-01'})
   await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:previous.tax_jurisdiction,tax_mode:previous.tax_mode,tax_rate:previous.tax_rate,tax_note:previous.tax_note})
   await api('tax.review',{revision:(await api('business')).revision})
 }
