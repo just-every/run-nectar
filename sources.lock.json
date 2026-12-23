@@ -5582,7 +5582,7 @@
       "executable": false
     },
     "src/nectar/interval-cancel-plan.ts": {
-      "sha256": "cf008855b9a89be8466e7a2d81b154bb7c5db54adbd006507f3dd55407da7703",
+      "sha256": "5f34679600b514269b1b98a4073763507712bfcb4beaef2a8ed205485ea7b992",
       "executable": false
     },
     "src/nectar/interval-cancel.ts": {
@@ -6230,7 +6230,7 @@
       "executable": false
     },
     "src/nectar/plan-change-preview.ts": {
-      "sha256": "41e1c4e8c211f04ca62468ecfb1b0e76f87960c140dfe6e6abfadcc54a0bc834",
+      "sha256": "a1f6f5c31ab529185eb4c115965a75eb3075b5b6fbed9cbcfe2d569384b769f3",
       "executable": false
     },
     "src/nectar/plan-changes.ts": {
@@ -6622,11 +6622,11 @@
       "executable": false
     },
     "src/nectar/refund-credits.ts": {
-      "sha256": "9764a6e370dc72aed3f5a9e3b0cf2037814141aada6100d2530238befb893b16",
+      "sha256": "54447ce14f2eebe47f8ee08be911def4758ad07a80bb1cf07293b95bc22a6345",
       "executable": false
     },
     "src/nectar/refusal-next.ts": {
-      "sha256": "209934a851ebb7df6762aed1ae51429673fd4fbdc822f5e1b25ca48f1e59028e",
+      "sha256": "83473c27ffe748df3d5191418dfd65f2a73c229ef688a9c91c59820e3ff79b61",
       "executable": false
     },
     "src/nectar/regions.ts": {
@@ -7102,7 +7102,7 @@
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "9b58b8cb5262f272e370e96b54968a666e635578980a5fa2d8fbc2d3d6be281c",
+      "sha256": "f924c85e6f49715773a8dea8c791e7d4c2b4458b95db36e3e06fe68e2bb5b4cd",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
@@ -8398,7 +8398,7 @@
       "executable": false
     },
     "tests/nectar/own-currency.mjs": {
-      "sha256": "a06934f1985f8830a126f2dddb47463dad52023bce8742b1f9a4f36cfe841773",
+      "sha256": "8bc9afefe60f13ace75b0fc77c811f234b8596d1ff8bb8730b1acaca0edda448",
       "executable": false
     },
     "tests/nectar/paid-and-returned.mjs": {

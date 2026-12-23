@@ -7,7 +7,7 @@ import { expandBillingWindows } from './interval-rating'
 import { billingServiceWindows, composeBillingWindows } from './billing-composition'
 import { refundUnconfirmed, returnedInFull, type ReturnedInvoice } from './invoice-returned'
 import { BALANCE_SQL, WRITE_OFF_NET_SQL } from './balance-sql'
-import { uncreditedRefunds } from './refund-credits'
+import { cardDisputedCents, uncreditedRefunds } from './refund-credits'
 import { recognitionForLine } from './revenue-allocation'
 
 const recurring = (line: Line) => ['flat', 'seat', 'discount', 'cancellation_credit'].includes(line.kind)
@@ -81,6 +81,8 @@ export async function cancellationPlan(env: Bindings, subscription: string, date
     const amountCents = subtotalCents + taxCents
     insist([subtotalCents, taxCents, amountCents].every(Number.isSafeInteger) && subtotalCents >= 0 && taxCents >= 0, 'cancellation_credit_invalid', 409)
     if (!amountCents) continue
+    // The card company already took at least these days' money back. The service ends, and no credit repeats it.
+    if (!allowAdjusted && await cardDisputedCents(env, invoice.id) >= amountCents) continue
     // A write-off lowers the balance without money, so the part above it is not money paid.
     // The paid-access detector (allowAdjusted) only reads, and compares payments itself.
     insist(allowAdjusted || invoice.written_off_cents <= 0, 'cancellation_source_written_off', 409)

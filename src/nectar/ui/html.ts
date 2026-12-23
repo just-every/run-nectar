@@ -178,6 +178,7 @@ const ERRORS: Record<string, string> = {
   exceeds_balance: 'that is more than the invoice still owes.',
   cancellation_source_written_off: 'an invoice for this service has a write-off that is not fully recovered, so its unused days cannot be credited. End the plan at the end of the term instead, with no credit.',
   plan_change_source_written_off: 'an invoice for this period has a write-off that is not fully recovered, so no credit can be given. Make the change at period end instead, or record the recovery first.',
+  plan_change_source_disputed: 'the customer disputed the card payment of an invoice for this period, so no credit can be given. Make the change at period end instead.',
   correction_source_written_off: 'an invoice this correction would credit has a write-off that is not fully recovered. Record the recovery first, then prepare the correction again.',
   write_off_carried_credit: 'a correction on this invoice left credit the customer has not used. Use it up first: bill an untaxed charge for the carried correction credit on the customer’s record, issue that invoice, then write this one off.',
   return_reference_exists:'money sent back from this payment is already recorded under that reference. If it is the same transfer, do not record it again. For another transfer, use the bank’s own reference.',
