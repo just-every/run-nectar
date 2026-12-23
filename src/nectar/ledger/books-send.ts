@@ -5,6 +5,7 @@ import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
+import { byAccount, stripeClearing } from './books-clearing'
 import { lastMove, notSent, paymentsIn, paymentsRefused, requireUnmoved, type SendNote } from './books-sent'
 import { salesTaxCode } from './books-tax-code'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
@@ -14,15 +15,18 @@ import { salesEntries } from './sales-entries'
 import { namedEntries, owedChange, type SalesEntry, type SalesKind } from './sales-shape'
 
 export const SEND_LIMIT = 200
+const GROUP_LIMIT = 40
 
 export interface SendChoices { incomeAccountId?: string; bankAccountId?: string; badDebtAccountId?: string; salesTaxCodeId?: string; exchangeAccountId?: string; inBooks?: GivenInBooks[]; recordLateOn?: string; after?: string }
 export interface SendPlan {
   at: number
   /** The last payment move before the entries were read. */
   moveMark: number
-  books: Books; accounts: Accounts; recordLateOn: string | null
-  /** This call's entries, in the order the books need them. */
-  batch: SalesEntry[]
+  books: Books; recordLateOn: string | null
+  /** This call's entries, in the order the books need them, and the same in the groups that leave together. */
+  batch: SalesEntry[]; groups: { entries: SalesEntry[]; accounts: Accounts }[]
+  /** Stripe payments and refunds in it that go to the bank account, because Pantry keeps none for Stripe yet. */
+  stripeInBank: number
   /** The size of the batch in the currency of the books. */
   money: number
   more: boolean; after: string | null
@@ -68,7 +72,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   const books = await client.books()
   const at = clockInstant(env), moveMark = await lastMove(env)
   const book = await salesEntries(env, today((await requireBusiness(env)).timezone, at), { sending: at, booksStart: books.booksStart, closed: books.closedMonths })
-  const { entries, held } = book
+  const { entries, held, stripe } = book
 
   // From the day the books start, with the older records those entries refer to.
   const byId = new Map(entries.map(entry => [entry.id, entry])), wanted = new Set<string>()
@@ -106,17 +110,24 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   // `after` moves past entries an earlier call tried and Pantry refused.
   const passed = new Set(choices.after ? inScope.slice(0, inScope.findIndex(entry => entry.id === choices.after) + 1).map(entry => entry.id) : [])
   const left = missing.filter(entry => !passed.has(entry.id))
-  const batch = left.slice(0, SEND_LIMIT), more = left.length > batch.length
+  // An account named in the call takes all the money of that call.
+  const clearing = choices.bankAccountId ? undefined : stripeClearing(books.bankAccounts)
+  // Bank and Stripe money can alternate from line to line. A call stays short enough to finish.
+  const leaving = byAccount(left.slice(0, SEND_LIMIT), clearing ? stripe : new Set(), RECORD_LIMIT).slice(0, GROUP_LIMIT)
+  const batch = leaving.flatMap(group => group.entries), more = left.length > batch.length
   const has = (...kinds: SalesKind[]) => batch.some(entry => kinds.includes(entry.kind))
+  const banked = batch.some(entry => ['payment', 'refund'].includes(entry.kind) && !(clearing && stripe.has(entry.id)))
   const accounts: Accounts = {
     income: await chosen(client, 'income', has('invoice', 'credit'), books.incomeAccounts, choices.incomeAccountId, client.mapping?.incomeAccountId),
-    bank: await chosen(client, 'bank', has('payment', 'refund'), books.bankAccounts, choices.bankAccountId, client.mapping?.bankAccountId),
+    bank: await chosen(client, 'bank', banked, books.bankAccounts, choices.bankAccountId, client.mapping?.bankAccountId),
     badDebts: await chosen(client, 'badDebts', has('bad_debt', 'recovery'), books.badDebtAccounts, choices.badDebtAccountId),
     salesTax: salesTaxCode(batch, books.taxCodes, choices.salesTaxCodeId, client.mapping?.taxCodeId),
     exchange: await chosen(client, 'exchange', batch.some(movedAbroad), books.exchangeAccounts ?? [], choices.exchangeAccountId, book.sends.findLast(send => send.exchange)?.exchange ?? undefined),
   }
   const money = batch.map(moneyInBooks(entries, books.currency)).reduce((sum, value) => sum + value, 0)
-  return { at, moveMark, books, accounts, recordLateOn: choices.recordLateOn ?? null, batch, money, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
+  const groups = leaving.map(group => ({ entries: group.entries, accounts: group.inStripe ? { ...accounts, bank: clearing } : accounts }))
+  const stripeInBank = clearing || choices.bankAccountId ? 0 : batch.filter(entry => stripe.has(entry.id)).length
+  return { at, moveMark, books, recordLateOn: choices.recordLateOn ?? null, batch, groups, stripeInBank, money, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
 }
 
 /** Money in another currency, whose difference from the invoice's own rate is an exchange gain or loss. */
@@ -133,16 +144,16 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
   const recorded: SalesEntry[] = [], late: { id: string; number: string | null; date: string; recordedOn: string }[] = []
   const attention = [...plan.attention]
   let already = 0, stopped: string | null = null
-  for (let start = 0; start < plan.batch.length; start += RECORD_LIMIT) {
-    const group = plan.batch.slice(start, start + RECORD_LIMIT), send = newId()
+  for (const [index, { entries: group, accounts }] of plan.groups.entries()) {
+    const send = newId()
     let results: EntryResult[]
     try {
       const payments = paymentsIn(group), abroad = group.flatMap(entry => entry.books ? [[entry.id, entry.books] as const] : [])
       await authorize({ at: plan.at, entries: group.length, send, payments, closed: plan.books.closedMonths,
-        ...(abroad.length ? { inBooks: Object.fromEntries(abroad) } : {}), ...(plan.accounts.exchange && group.some(movedAbroad) ? { exchange: plan.accounts.exchange } : {}) })
+        ...(abroad.length ? { inBooks: Object.fromEntries(abroad) } : {}), ...(accounts.exchange && group.some(movedAbroad) ? { exchange: accounts.exchange } : {}) })
       try {
         await requireUnmoved(env, payments, plan.moveMark)
-        results = await client.record(group, startedBy, plan.accounts, plan.recordLateOn)
+        results = await client.record(group, startedBy, accounts, plan.recordLateOn)
       } catch (error) {
         // A move seen here, or a request Pantry turned away whole, left nothing in the books.
         // A lost or failed answer may have, so those payments stay marked.
@@ -151,12 +162,12 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
       }
     } catch (error) {
       // Say what was recorded before the stop. Nothing at all is an ordinary refusal.
-      if (!start || !(error instanceof Error && 'code' in error)) throw error
+      if (!index || !(error instanceof Error && 'code' in error)) throw error
       stopped = String(error.code)
       break
     }
-    results.forEach((result, index) => {
-      const entry = group[index]
+    results.forEach((result, at) => {
+      const entry = group[at]
       if (result.status === 'recorded') {
         recorded.push(entry)
         if (result.recordedOn && result.recordedOn !== entry.date) late.push({ id: entry.id, number: numberOf(entry), date: entry.date, recordedOn: result.recordedOn })

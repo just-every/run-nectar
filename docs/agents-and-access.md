@@ -509,7 +509,12 @@ settings.
    send, until a person saves the bank account at `/app/pantry`. US sales tax
    goes to Pantry's one active code at the rate the bills charge. If several
    fit, the refusal lists them for `salesTaxCodeId`. If none does, Pantry
-   refuses the bill until a person adds the code there.
+   refuses the bill until a person adds the code there. Once Pantry has
+   recorded a Stripe payout, it keeps an account for the money Stripe still
+   holds. Stripe payments and refunds go there on the day of the sale and
+   everything else goes to the bank, unless you name a `bankAccountId`, which
+   then takes all the money in that call. Before the first payout is recorded
+   there is no such account: that money goes to the bank and `message` says so.
 2. Follow `next` for each entry in `attention`. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
@@ -537,7 +542,7 @@ Repeating a send is safe. Pantry knows each entry by its ID and records it
 once, so send again after a lost answer. A send uses `standard` for the number
 of new entries and `commitment` for their total in the currency of the books.
 Pause, Stop, a policy change and withdrawn access are checked again before
-every 20 entries.
+each group of at most 20 entries.
 
 An invoice from before the books start is inside Pantry’s opening balances, so
 Pantry refuses it as an invoice. A payment of it is therefore never sent, and

@@ -146,9 +146,13 @@ async function failedCardRefund(h, { api, customer, invoice }, call) {
   const books = async () => content(await call('entries', { from: day, to: day })).entries.filter(entry => entry.customer.name === 'Holly')
   const kinds = async () => (await books()).map(entry => [entry.kind, effect(entry)])
   const paidOut = () => [...edge.book.values()].filter(entry => entry.customer.name === 'Holly' && entry.kind === 'refund').map(entry => [entry.id, entry.amount])
-  // The books hear of the refund while Stripe still has it as sent.
+  // The books hear of the refund while Stripe still has it as sent. The $70.00 left of it lies with Stripe until the
+  // payout, so none of it stands in the bank on the day of the sale.
   assert.ok(content(await call('send')).recorded >= 4)
   assert.deepEqual(paidOut(), [[`refund:${sent.id}`, 3000]])
+  const standsIn = (name, who) => sum(edge.posts.filter(post => (post.accounts.bank ?? 'bank') === name).flatMap(post => post.entries).filter(entry => entry.customer.name === who),
+    entry => ({ payment: entry.amount, refund: -entry.amount })[entry.kind] ?? 0)
+  assert.deepEqual([standsIn('payouts', 'Holly'), standsIn('bank', 'Holly'), standsIn('payouts', 'Elm'), standsIn('bank', 'Elm')], [7000, 0, 0, 56000])
   const first = stripe.refunds.get(sent.refundRef).value
   await signed('synthetic-refund-failed', 'refund.updated', { ...first, status: 'failed' })
   assert.equal((await api(`invoices/${bill}`)).refunds[0].delivery, 'failed')

@@ -90,11 +90,12 @@ function sendTool(env: Bindings) {
     },
     async run(args, ctx) {
       const authorize = await booksAuthority(env, ctx, BOOKS_SCOPES.send)
-      const answer = await refusing(async () => sendBooks(env, 'agent', await planSend(env, args as SendChoices), authorize))
+      const plan = await refusing(() => planSend(env, args as SendChoices)), answer = await refusing(() => sendBooks(env, 'agent', plan, authorize))
       const { recorded, attention, other, more } = answer
+      const early = recorded && plan.stripeInBank ? ` ${plan.stripeInBank} Stripe ${plan.stripeInBank === 1 ? 'payment or refund went' : 'payments or refunds went'} to the bank account on its own day, before Stripe paid it out: Pantry has no single account for Stripe’s money. It makes one when it records the first Stripe payout, and later sends use it. Tell whoever keeps the books.` : ''
       const message = answer.stopped ? `Sending stopped after ${recorded} entries (${answer.stopped}). Put that right, then send again.`
         : !recorded && !attention.length && !more ? `Nothing is new. Pantry holds everything Nectar can send${other.length ? '; other lists what it cannot' : ''}.`
-        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${other.length ? ` ${other.length} cannot be sent: other says why.` : ''}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check. In Pantry, record card payouts with pantry.payout.record, import the bank file Nectar has read, and match it by its statementId with pantry.match.record: each payment sent here is found there by its reference.'}`
+        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${other.length ? ` ${other.length} cannot be sent: other says why.` : ''}${early}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check. In Pantry, record card payouts with pantry.payout.record, import the bank file Nectar has read, and match it by its statementId with pantry.match.record: each payment sent here is found there by its reference.'}`
       return { result: { message, ...answer } }
     },
   }), { commitment: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'minor' as const])), summary: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'major' as const])) })
