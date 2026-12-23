@@ -227,7 +227,10 @@ continues to bill and collect until the owner starts a subscription here.
    with Chargebee's invoice and answers `ready`, `held` with its reasons, or
    `ending`. It gives the first invoice of each one here, the totals per currency
    and month, the invoices still to be paid in Chargebee, and a `plan`. It writes
-   nothing.
+   nothing. An agent's own credential cannot read this check: a signed-in person
+   opens it and hands on what it says. To compare the bills itself, the agent reads
+   `GET /api/nectar/subscriptions/ID/upcoming?period=YYYY-MM` for the month of each
+   renewal; that also works before anything has started here.
 2. The owner starts everything that is ready with `subscription.adopt` and that
    `plan`. Each starts at its next renewal, never in a term Chargebee billed. A
    held one, for example with seats added during the term, is started on its own
