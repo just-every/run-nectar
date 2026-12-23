@@ -27,7 +27,17 @@ async function company(options, business, tax) {
   await applyPolicy(h, owner, 'billing.notice.configure', { kind: 'invoice_issued', sender: 'nectar', archive_email: '', confirm: 'yes', revision: (await api('billing-notices')).settings.find(row => row.kind === 'invoice_issued').revision })
   const agent = { bearer: (await api('credential.issue', { name: 'Offer agent', scopes: ['prepare'] })).key }
   const tick = async status => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(h.vars.NECTAR_LOCAL_TIME)}&cron=${encodeURIComponent('* * * * *')}`)).status, status ?? 200)
-  return { h, owner, api, agent, declare, tick, propose: async bills => (await h.api('bills.propose', agent, { bills })).results,
+  /** Presses a button of the planned-bills page: posts that form with every field it holds, and what the person typed over them. */
+  const press = async (action, target, typed) => {
+    const path = `/app/planned-bills${target.plan ? `?plan=${target.plan}` : ''}`, [[name, id]] = Object.entries(target)
+    const found = [...(await h.page(path, owner)).matchAll(/<form method="post" action="\/app\/do\/([\w.]+)"[^>]*>(.*?)<\/form>/gs)].filter(([, door, body]) => door === action && body.includes(`name="${name}" value="${id}"`))
+    assert.equal(found.length, 1, `${action} has one form for this ${name}`)
+    const fields = [...found[0][2].matchAll(/<input [^>]*?name="(\w+)" value="([^"]*)"/g)].map(([, field, value]) => [field, value])
+    assert.ok(Object.keys(typed).every(field => fields.some(([shown]) => shown === field)), 'The form has every field the person fills in')
+    const answer = await h.raw(`/app/do/${action}`, { cookie: owner, form: new URLSearchParams({ ...Object.fromEntries(fields), ...typed }) })
+    assert.deepEqual([answer.status, Object.fromEntries(new URL(answer.headers.get('location'), h.origin).searchParams)], [303, { ...(target.plan ? { plan: id } : {}), notice: 'Saved.' }])
+  }
+  return { h, owner, api, agent, declare, tick, press, propose: async bills => (await h.api('bills.propose', agent, { bills })).results,
     /** The schedule runs at this moment. */
     at: async (instant, status) => { await h.advanceClock(instant); await tick(status) },
     planned: async (query = '') => (await h.api(`planned-bills${query}`, agent)),
@@ -116,7 +126,7 @@ async function brisbane() {
 }
 
 async function losAngeles() {
-  const { h, owner, api, agent, tick, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T18:00:00Z' },
+  const { h, owner, api, agent, tick, press, propose, at, planned, states, issued, invoiceMails } = await company({ localTime: '2026-12-10T18:00:00Z' },
     { legal_name: 'Synthetic Palisade Studio LLC', address: '2 Test Ave, Los Angeles, CA', address_country: 'US', address_region: 'CA', currency: 'USD', timezone: 'America/Los_Angeles', invoice_prefix: 'PAL' },
     { tax_country: 'US', tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '9.5', tax_note: 'Synthetic rate' })
   try {
@@ -159,6 +169,9 @@ async function losAngeles() {
     await at('2027-04-01T14:00:00Z')
     const { needs_attention, bills: [held] } = await planned('?status=held')
     assert.deepEqual([needs_attention, held.held.reason, held.held.detail[0].code], [1, 'invoice_blocked', 'po_required'])
+    // The page moves a held bill too. Today is a day it can still go.
+    await press('planned_bill.move', { proposal: held.proposal }, { issue_on: '2027-04-01' })
+    assert.equal((await states(plan))['2027-04-01'], 'planned')
     await purchaseOrder({ poRequired: true, poNumber: 'PO-77' })
     await tick()
     assert.deepEqual([(await states(plan))['2027-04-01'], (await issued()).map(row => row.total_cents).sort()], ['issued 2027-04-01 due 2027-04-15', [270000, 270000, 300000, 360000]])
@@ -172,7 +185,7 @@ async function losAngeles() {
     await api('proposal.decide', { proposal: pair[0].proposal, decision: 'approved' })
     await h.rejectAudit('invoice.issue')
     try { await at('2027-05-01T14:00:00Z', 500) } finally { await h.rejectAudit() }
-    await api('planned_bill.cancel', { proposal: pair[0].proposal, reason: 'Wrong scope' })
+    await press('planned_bill.cancel', { proposal: pair[0].proposal }, { reason: 'Wrong scope' })
     const [again] = await propose([{ ...later, replaces: pair[0].proposal }])
     assert.equal(again.status, 'pending', JSON.stringify(again))
     await Promise.all([api('proposal.decide', { proposal: again.proposal, decision: 'approved' }), tick(), tick(), tick()])
@@ -184,7 +197,7 @@ async function losAngeles() {
 
 /** An agent at the door with prepare.bills, a sale in another currency with nothing due today, and what it is told at each step. */
 async function doorSale() {
-  const { h, owner, api, agent, propose } = await company({ localTime: '2026-12-22T14:20:00Z' },
+  const { h, owner, api, agent, press, propose } = await company({ localTime: '2026-12-22T14:20:00Z' },
     { legal_name: 'Synthetic Wattle Signs Pty Ltd', address: '1 Test St, Brisbane QLD', address_country: 'AU', address_region: 'QLD', currency: 'AUD', timezone: 'Australia/Brisbane', invoice_prefix: 'INV' },
     { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
   try {
@@ -214,7 +227,10 @@ async function doorSale() {
     assert.deepEqual([moved.issue_on, moved.due_date, moved.planned], ['2027-01-05', '2027-01-05', 'planned'])
     assert.doesNotMatch(`${moved.payment_note} ${moved.next}`, /before anyone approves|can be approved/)
     assert.match((await answer('bills.planned', {})).paymentNote, /do not say how to pay/)
-    await api('planned_bill.cancel', { plan: made.proposal, reason: 'Sale ended' })
+    // Every bill of the plan, by the page's own forms.
+    await press('planned_bill.move', { plan: made.proposal }, { issue_on: '2027-01-06' })
+    assert.deepEqual([await send()].flatMap(sent => [sent, ...sent.later]).map(row => row.issue_on), ['2027-01-06', '2027-02-02', '2027-03-02'])
+    await press('planned_bill.cancel', { plan: made.proposal }, { reason: 'Sale ended' })
     assert.match((await send()).next, /cancelled/)
     // A plan that stops on one bill says that only nothing new was made.
     const bare = (n, extra) => ({ reference: `OFFER-8/1/${n}`, customer: 'crm-7', lines: [{ description: 'Extra', amount: '10.00', taxable: false }], service_date: '2027-04-01', due_date: '2027-04-01', ...extra })

@@ -132,7 +132,7 @@ async function chosenBills(env: Bindings, actor: Actor, input: Input) {
 
 /** Stops bills that are not issued yet. Issued invoices stay as they are. */
 export async function cancelPlannedBills(env: Bindings, actor: Actor, input: Input) {
-  input.only(['proposal', 'plan', 'reason'])
+  input.only(['proposal', 'plan', 'reason', 'returnTo'])
   const rows = await chosenBills(env, actor, input), reason = input.text('reason', { max: 500 }), by = actorLabel(actor)
   await commit(env, rows.flatMap(row => [
     guard(env, 'planned_bill_changed', `EXISTS(SELECT 1 FROM nc_planned_bills WHERE proposal_id=? AND ${CHANGEABLE})`, row.proposal_id),
@@ -147,7 +147,7 @@ export async function cancelPlannedBills(env: Bindings, actor: Actor, input: Inp
 
 /** Gives a bill, or the rest of a plan, another day. The amounts stay approved. A bill keeps its days to pay, and a plan its rhythm. */
 export async function movePlannedBills(env: Bindings, actor: Actor, input: Input) {
-  input.only(['proposal', 'plan', 'issue_on'])
+  input.only(['proposal', 'plan', 'issue_on', 'returnTo'])
   const rows = await chosenBills(env, actor, input), to = requireDate(input.text('issue_on', { max: 10 }), 'issue_on'), by = actorLabel(actor), first = rows[0].issue_on as string
   insist(to >= today((await requireBusiness(env)).timezone, clockInstant(env)), 'issue_on_in_past')
   const month = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)), sameDay = to.slice(8) === first.slice(8)

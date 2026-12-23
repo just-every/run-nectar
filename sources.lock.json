@@ -6054,7 +6054,7 @@
       "executable": false
     },
     "src/nectar/planned-bills.ts": {
-      "sha256": "4255abed64e58d7288a5205d0b633f4542e236cdea58109d717e2c03163a57ce",
+      "sha256": "177f5b9da961bc5eda61c28cd9f17f2aca64d29e9d794a0b0d9e13e5312f9b9d",
       "executable": false
     },
     "src/nectar/policy-changes.ts": {
@@ -8114,7 +8114,7 @@
       "executable": false
     },
     "tests/nectar/planned-bills.mjs": {
-      "sha256": "cf3b65a66d320495c6e9bfb22651e4893584d355b42ceb48d1a55c2a7ddc06b7",
+      "sha256": "0fc0a1659ee32ed3900d4e3d605dd218d9fcc4f8805a07c2e4f51950e8c761d8",
       "executable": false
     },
     "tests/nectar/policy-approvals.mjs": {
