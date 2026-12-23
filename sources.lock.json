@@ -4990,7 +4990,7 @@
       "executable": false
     },
     "src/nectar/agent-door/book-reads.ts": {
-      "sha256": "467a4f1f64b9b84b2e6024eb61756dd58ac61744b9f108618150a52ffb08adb3",
+      "sha256": "2a7a538b620314ae6416ad27595947a2c3358b78b598f6093c2d84f957b9afe2",
       "executable": false
     },
     "src/nectar/agent-door/books-authority.ts": {
@@ -4998,7 +4998,7 @@
       "executable": false
     },
     "src/nectar/agent-door/books.ts": {
-      "sha256": "599207a375d825e861a6bf0a6c56055b673d6f1b25c58bacbb2af2c27aad843d",
+      "sha256": "e84532dff2c9dba8ce10a6e6caf9f6f6b4ce8c229da5271982561a370f52f7cc",
       "executable": false
     },
     "src/nectar/agent-door/card-payment-tools.ts": {
@@ -5026,7 +5026,7 @@
       "executable": false
     },
     "src/nectar/agent-door/move-check.ts": {
-      "sha256": "c06fef9e15f19cc25e83f7590d5e4d915e3c626bd8a918c11c160069a8a8b8d4",
+      "sha256": "2758883eebecd6e75f6071d92ad35abf90201754f2d380b9907833adae87b4e1",
       "executable": false
     },
     "src/nectar/agent-door/no-figure.ts": {
@@ -8826,7 +8826,7 @@
       "executable": false
     },
     "tests/nectar/sales-ledger.mjs": {
-      "sha256": "fa13cc6566fda7224179d2f2348d2087116c4f2e3aa4684731393177d6b7a1a9",
+      "sha256": "bcf9d8fcc57053495c7bc8ef102553756ef42ee93c755a850584dfc0e14929a1",
       "executable": false
     },
     "tests/nectar/saml-fixture.mjs": {

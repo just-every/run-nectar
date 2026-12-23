@@ -52,7 +52,7 @@ function nextStep({ summary, started, howCustomersPay: pay }: Awaited<ReturnType
 
 const way = closed({ customers: integer, how: text })
 export const moveCheckTool = (env: Bindings) => bookRead<{ list?: List; page?: number }>(env, moveScope, {
-  name: 'nectar.move.check', title: 'Check the move from Stripe Billing', clauses: ['NEC-16', 'AGENT-005'],
+  name: 'nectar.move.check', title: 'Check the move from Stripe Billing', untrusted: true, clauses: ['NEC-16', 'AGENT-005'],
   description: `Before and after a company leaves Stripe Billing: how many subscriptions can start here, are held or end in Stripe, the first invoices by month, how each customer will pay the first bill, who has no way to pay it, what stays in Stripe and the next step. It asks Stripe about saved cards now. howCustomersPay counts customers whose first bill is ahead, ready and already started ones together; one customer can count under several ways, and how says what each way takes. names holds one list, ${PAGE} rows a page: no_way (default: who cannot pay yet, why, and what a person does), ready or started (every subscription with its first invoice and payBy: saved_card, pay_page, bank_transfer; an empty payBy means no way, null means nothing is due), held (why), ending, cards_to_link, open_invoices and open_disputes (these stay in Stripe). Read nextPage until it is null. Nothing here starts, charges or tells anyone anything, and a way to pay is not a payment.`,
   inputSchema: { type: 'object', additionalProperties: false, required: [], properties: {
     list: { enum: [...Object.keys(LISTS), 'started'], description: 'Which names to return. no_way when left out.' }, page: { ...integer, minimum: 1, description: 'From nextPage of the last answer. 1 when left out.' } } },

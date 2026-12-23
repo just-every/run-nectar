@@ -50,7 +50,7 @@ function sendTool(env: Bindings) {
   // The summary describes the same plan the policy classified.
   const plans = new WeakMap<object, SendPlan>()
   return withMoneyDisplay(defineTool({
-    name: 'nectar.books.send', title: 'Send new sales to the books', scope: BOOKS_SCOPES.send, readOnly: false,
+    name: 'nectar.books.send', title: 'Send new sales to the books', scope: BOOKS_SCOPES.send, readOnly: false, untrusted: true,
     classes: ['standard', 'commitment'], clauses: ['BOOK-001', 'AGENT-003'],
     description: `Record in Pantry each invoice, credit note, void, payment, refund, returned payment, write-off and recovery in Nectar that Pantry does not hold yet, in order, with its own date, tax and customer. A payment settles its invoice on the day the money came, however late it was matched. Never sent but listed in other: goodwill credit; prepaid purchase invoices; records of a separate billing entity; an invoice below zero or whose tax cannot be stated as sales lines; credits, write-offs and recoveries on those invoices; a refund without its credit note, or a credit without its money; a refund the payment processor later failed; records of a customer erased before sending; a payment of an invoice from before the books start, which a person records once against the opening receivable, as its next says. An invoice in another currency goes at the rate recorded for its day, and its payment as the amount that arrived in the bank. attention names one without: supply it in inBooks, a published rate with its source or the amount on the bank statement, never an estimate. Nothing is recorded twice, so repeating it is safe. A payment sent here can no longer be moved to another bill in Nectar, so correct wrong bills first. When the company is paid by bank transfer, call nectar.statement.record with the bank file before this. One call sends up to ${SEND_LIMIT}; when more is true, call again with after. Leave the account IDs out first: if Pantry has several, the refusal lists the choices. recordLateOn is a day in an open month for entries dated in a closed month; ask the accountant for it. attention lists each entry not recorded, with what to do next. The books must handle other by hand. Then call nectar.books.check for the month.`,
     inputSchema: closed({}, { incomeAccountId: account, bankAccountId: account, badDebtAccountId: account, exchangeAccountId: { ...account, description: 'The account for exchange gains and losses. The owner chooses it once.' },
@@ -103,7 +103,7 @@ function sendTool(env: Bindings) {
 
 function booksRead(env: Bindings, scope: string, tool: { name: string; title: string; description: string; inputSchema: ReturnType<typeof closed>; outputSchema: JsonSchema },
   read: (args: Record<string, string>, ctx: ToolContext) => Promise<unknown>) {
-  return defineTool({ ...tool, scope, readOnly: true, classes: ['sensitive'], clauses: ['BOOK-001', 'AGENT-003'],
+  return defineTool({ ...tool, scope, readOnly: true, untrusted: true, classes: ['sensitive'], clauses: ['BOOK-001', 'AGENT-003'],
     classify: () => [{ class: 'sensitive', facts: { kind: 'books', measure: 1 } }],
     async run(args, ctx) {
       await requireBooksAccess(env, ctx, scope, false)
