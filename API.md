@@ -380,6 +380,8 @@ takes these fields for the first bill and each later amount in `later`.
   waits. `proposals/ID` gives the same as `impact.invoice.paymentNote`, or the
   exact text to be printed as `impact.invoice.paymentDetails`. An unpaid bill
   issued without details has `invoiceState.paymentNote`.
+- **Memo.** `impact.invoice.memo` is the customer's invoice memo that the bill
+  prints, when one is saved. The approval page shows it too.
 - **Money held.** When Nectar already holds the customer's own money in the
   bill's currency, `credit_note` says how much, that the bill still asks for its
   full amount, and that a person can apply it. `proposals/ID` gives it as

@@ -157,9 +157,10 @@ export async function billImpactNow(env: Bindings, status: string, payload: Row,
     // Paid in full by the card payment it comes with, the bill asks for nothing and needs no way to pay.
     const verdict = card ? await plannedCardVerdict(env, payload, impact.invoice.totalCents) : null
     if (verdict?.state === 'fits' && card!.amountCents >= verdict.owedCents) return impact
-    const [paying, credit] = await Promise.all([plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned'),
+    const content = await printedContent(env, business, customer, !!created), memo = content.memo?.trim()
+    const [paying, credit] = await Promise.all([plannedWayToPay(env, business, content, impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned'),
       created ? null : heldCreditNote(env, customer.id, impact.invoice.currency, false)])
-    return { ...impact, invoice: { ...impact.invoice, ...paying, ...(credit ? { creditNote: credit } : {}) } }
+    return { ...impact, invoice: { ...impact.invoice, ...paying, ...(memo ? { memo } : {}), ...(credit ? { creditNote: credit } : {}) } }
   } catch (error) {
     // The customer has gone since. Approval refuses this bill, and its reader is told that instead.
     if (error instanceof NectarError && error.status < 500) return impact
