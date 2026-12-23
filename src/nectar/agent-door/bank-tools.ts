@@ -23,7 +23,7 @@ const statementFields = {
 const answers = { type: 'array', maxItems: 200, description: 'What a person decided about lines returned as questions.', items: object({
   line: text, bills: { type: 'array', minItems: 1, maxItems: 30, items: object({ number: text, amount: { ...minor, description: 'Minor units of the bill’s own currency. Default: what the bill owes, up to the money left. Required for a bill in another currency than the statement: how much of the bill this money settles, from the payer’s advice or a person, never from a rate.' } }, ['number']) },
   customer: { ...text, description: 'Customer ID, to keep the money to their credit without a bill.' },
-  notCustomerMoney: { type: 'boolean', description: 'True when a person says this is no customer’s money. It is not asked again.' },
+  notCustomerMoney: { type: 'boolean', description: 'True when a person says this is no customer’s money, or that it pays an old bill kept in another system. It is not asked again.' },
 }, ['line']) }
 
 const REFUSALS: Record<string, [string, string]> = {

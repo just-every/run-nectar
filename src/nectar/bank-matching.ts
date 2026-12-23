@@ -8,6 +8,8 @@ export interface Bill {
   issued: string; due: string; balance: number
   /** Set only on a bill in another currency than the statement's. Its amounts are then in that currency. */
   currency?: string
+  /** The first day the bill charges for, when that is before the day it was issued. */
+  from?: string
   /** Why no payment can be recorded on it now, such as an online payment under way. */
   held?: string
 }
@@ -82,6 +84,24 @@ function shortNumber(text: string, number: string) {
   const body = clean(text)
   if (new RegExp(`\\b(?:inv|invoice|bill|no|number|ref|#)[^a-z0-9]*0*${tail}(?!\\d)`).test(body)) return true
   return tail.length > 2 && new RegExp(`(?<![a-z0-9])0*${tail}(?![a-z0-9])`).test(body)
+}
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+const monthOf = (word: string) => word === 'sept' ? 8 : word.length === 3 ? MONTHS.findIndex(month => month.startsWith(word)) : MONTHS.indexOf(word)
+/**
+ * Words that say the money is for some other bill than these: an invoice number that is none of ours, or a month that
+ * none of them covers. A company that moved here still has old bills being paid, often for the same amount each month.
+ */
+function otherBill(text: string, name: string, date: string, bills: Bill[], ours: boolean): string | null {
+  const number = /(?<![a-z0-9])(?:inv|invoice|bill)[^a-z0-9]*(\d{3,})(?![a-z0-9])/.exec(clean(text))?.[1]
+  if (!ours && number && number !== date.slice(0, 4)) return `it names invoice ${number}, which is not one of these bills`
+  const own = nameWords(name), months = words(text).filter(word => !own.includes(word)).map(monthOf).filter(month => month >= 0)
+  const covered = new Set(bills.flatMap(bill => {
+    const end = [bill.due, date].sort().at(-1)!.slice(0, 7), all: number[] = []
+    for (let [year, month] = [bill.from ?? '', bill.issued].filter(Boolean).sort()[0].split('-').map(Number); all.length < 12 && `${year}-${String(month).padStart(2, '0')}` <= end; [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1]) all.push(month - 1)
+    return all
+  }))
+  return months.length && !months.some(month => covered.has(month)) ? `it says ${months.map(month => MONTHS[month][0].toUpperCase() + MONTHS[month].slice(1)).join(' and ')}, and no such bill is open here` : null
 }
 
 type Named = { payer: Payer; strength: 'full' | 'part'; said: string }
@@ -241,6 +261,10 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
       // Part of a name can be somebody else's, so other words or another bill for the same amount leave it open.
       const stray = strength === 'part' && payerWords(line.text).some(word => ![payer.name, ...payer.also, ...books.work ?? []].some(known => nameWords(known).some(part => part.startsWith(word) || word.startsWith(part))))
       const unsure = strength === 'part' && (others || stray)
+      // The same words on a payment already recorded for this customer are a standing order nobody updated.
+      const same = words(line.text).join(' '), usual = books.received.some(row => row.line && row.customer === payer.id && words(row.text).join(' ') === same)
+      const older = usual ? null : otherBill(line.text, payer.name, line.date, theirs, short.length > 0)
+      if (older && theirs.length) return result('question', `${because}, but ${older}. It may pay an older bill kept somewhere else.`, { customer, candidates: fits(bill => theirs.some(row => row.id === bill.id), [because]) })
       if (pick.length === 1 && !unsure) return result('clear', `${because}, and ${money(amount)} is exactly what ${pick[0].number} owes.`, { ...settle(pick, amount), customer })
       if (pick.length > 1) return result('question', `${because}, and ${pick.length} of its bills are for ${money(amount)}.`, { customer, candidates: pick.slice(0, 5).map(bill => ({ ...settle([bill], amount), for: ['the amount is exactly what is owed', `issued ${bill.issued}, due ${bill.due}`] })) })
       const sets = pick.length ? [] : exactSets(theirs, amount)

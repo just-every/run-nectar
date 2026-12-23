@@ -109,6 +109,16 @@ export async function bankStatementFlow(h, owner) {
   const paid = row => row.pays.map(pay => [pay.number, pay.amount])
   const number = i => bills[i].number
 
+  // A company that moved here is still paid for bills in its old books, often for the same amount as this month's.
+  const bakery = async words => (await done('statement.match', { content: week(`06/11/2026,FPI,OLD MILL BAKERY ${words},,150.00,1150.00`) })).lines[0]
+  assert.equal((await bakery('NOV INV')).status, 'clear')
+  for (const [words, why] of [['SEP INV', /it says September/], ['INV-1887', /it names invoice 1887/]]) {
+    const old = await bakery(words)
+    assert.equal(old.status, 'question', words)
+    assert.match(old.why, why)
+    assert.deepEqual(old.candidates.map(row => row.pays[0].number), [number(8)], 'the person can still say it pays this bill')
+  }
+
   // Week one. Every line is clear; the direct debit is nobody's payment.
   const first = { content: week(...FIRST) }, seen = await done('statement.match', first)
   assert.deepEqual([seen.statement.currency, seen.statement.dateOrder, seen.statement.moneyIn, seen.counts], ['GBP', 'DMY', 269550, { clear: 4, question: 0, recorded: 0, money_back: 0, not_customer_money: 1 }])
