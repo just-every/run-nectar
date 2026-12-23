@@ -3,11 +3,12 @@ import type { NormalizedCorrection } from './normalized-metrics'
 // Frozen, engine-derived customer explanations. Preparation never queues or sends.
 import { closedPeriods } from './period-close-keys'
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { NectarError, all, canonical, commit, fingerprint, guard, insist, now, one, parseJson, stmt, type Row } from './core'
 import { isDate, parseInstant } from './dates'
 import { canonicalDecimal } from './decimal'
+import { mailOnHold } from './invoice-delivery'
 import { customerText, type CustomerText } from './locale'
+import { customerMail, mailRetryAt } from './mail-kinds'
 import { esc } from './ui/html'
 import { REVENUE_POLICY_VERSION } from './revenue-allocation'
 import { revenuePreview, revenuePeriodDeltas, type RevenuePreview, type RevenuePeriodDelta } from './draft-correction-plan'
@@ -208,20 +209,23 @@ export function draftCorrectionMailStatements(env: Bindings, proposalRow: Row, p
   return statements
 }
 
-/** One claim and one provider attempt per approved proposal/customer. Never retry a claim. */
+/** One claim and one provider attempt per approved proposal/customer. Never retry a claim; mail the relay put off waits. */
 export async function deliverDraftCorrectionMail(env: Bindings, proposalId: string) {
   const outcomes: { customer: string; status: string; providerRef: string | null }[] = []
-  for (const row of await all(env, `SELECT m.* FROM nc_draft_correction_mail m JOIN nc_proposals p ON p.id=m.proposal_id
-    WHERE m.proposal_id=? AND m.status='pending' AND p.status='approved' ORDER BY m.customer_id`, proposalId)) {
+  for (const row of await all(env, `SELECT m.*,c.billing_email FROM nc_draft_correction_mail m JOIN nc_proposals p ON p.id=m.proposal_id JOIN nc_customers c ON c.id=m.customer_id
+    WHERE m.proposal_id=? AND m.status='pending' AND COALESCE(m.retry_at,0)<=? AND p.status='approved' ORDER BY m.customer_id`, proposalId, now())) {
+    if (row.retry_at && await mailOnHold(env)) continue
     try{
       await commit(env,[guard(env,'stale',"EXISTS(SELECT 1 FROM nc_draft_correction_mail m JOIN nc_proposals p ON p.id=m.proposal_id WHERE m.proposal_id=? AND m.customer_id=? AND m.status='pending' AND p.status='approved')",proposalId,row.customer_id),
         stmt(env,"UPDATE nc_draft_correction_mail SET status='sending',updated_at=? WHERE proposal_id=? AND customer_id=? AND status='pending'",now(),proposalId,row.customer_id)],
         {actor:'system:draft-correction',action:'proposal.correction.mail.claim',subject:proposalId,detail:{customer:row.customer_id}})
     }catch(error){if(error instanceof NectarError&&error.code==='stale')continue;throw error}
-    let status = 'failed', provider: string | null = null, code = 'mail_not_configured'
+    let status = 'failed', provider: string | null = null, code: string | null = 'mail_not_configured', retryAt: number | null = null
     try {
-      const mail = operatorMail(env)
-      if (mail && env.MAIL_FROM) {
+      const mail = customerMail(env, row.proposal_kind === 'amendment' ? 'subscription_terms_changed' : 'usage_correction')
+      // While it waited, the address it was written to was corrected.
+      if (row.retry_at && row.billing_email !== row.recipient) code = 'recipient_changed'
+      else if (mail && env.MAIL_FROM) {
         status = 'uncertain'; code = 'provider_outcome_unknown'
         const deliveryId = `draft-correction-${await fingerprint([proposalId, row.customer_id])}`
         const result = await mail.send({ deliveryId, from: env.MAIL_FROM, to: [row.recipient], subject: row.subject,
@@ -230,6 +234,8 @@ export async function deliverDraftCorrectionMail(env: Bindings, proposalId: stri
           : result.status === 'rejected' ? 'rejected' : result.status === 'rate_limited' ? 'failed' : 'uncertain'
         provider = result.providerMessageId ?? null
         code = result.status
+        retryAt = mailRetryAt(result, now())
+        if (retryAt) { status = 'pending'; code = null }
       }
     } catch (error) {
       // Only known preflight failures prove no provider submission occurred.
@@ -240,8 +246,8 @@ export async function deliverDraftCorrectionMail(env: Bindings, proposalId: stri
         status = 'failed'; code = error.name === 'DevelopmentOutboxError' ? 'development_outbox_failed' : 'invalid_mail_configuration'
       }
     }
-    await commit(env, [stmt(env, `UPDATE nc_draft_correction_mail SET status=?,provider_ref=?,outcome_code=?,updated_at=?
-      WHERE proposal_id=? AND customer_id=? AND status='sending'`, status, provider, code, now(), proposalId, row.customer_id)],
+    await commit(env, [stmt(env, `UPDATE nc_draft_correction_mail SET status=?,provider_ref=?,outcome_code=?,retry_at=?,updated_at=?
+      WHERE proposal_id=? AND customer_id=? AND status='sending'`, status, provider, code, retryAt, now(), proposalId, row.customer_id)],
       { actor: 'system:draft-correction', action: 'proposal.correction.mail.delivery', subject: proposalId, detail: { customer: row.customer_id, status, provider, code } })
     outcomes.push({ customer: row.customer_id, status, providerRef: provider })
   }
@@ -251,7 +257,12 @@ export async function deliverDraftCorrectionMail(env: Bindings, proposalId: stri
 /** Resume only never-claimed approved mail after a request boundary or restart. */
 export async function deliverPendingDraftCorrectionMail(env: Bindings) {
   const pending = await all(env, `SELECT DISTINCT m.proposal_id,m.created_at FROM nc_draft_correction_mail m
-    JOIN nc_proposals p ON p.id=m.proposal_id WHERE m.status='pending' AND p.status='approved'
+    JOIN nc_proposals p ON p.id=m.proposal_id WHERE m.status='pending' AND m.retry_at IS NULL AND p.status='approved'
     ORDER BY m.created_at,m.proposal_id LIMIT 100`)
   for (const row of pending) await deliverDraftCorrectionMail(env, row.proposal_id)
+}
+export async function runWaitingCorrections(env: Bindings) {
+  const due = await all(env, `SELECT m.proposal_id FROM nc_draft_correction_mail m JOIN nc_proposals p ON p.id=m.proposal_id
+    WHERE m.status='pending' AND m.retry_at<=? AND p.status='approved' GROUP BY m.proposal_id ORDER BY MIN(m.retry_at),m.proposal_id LIMIT 20`, now())
+  for (const row of due) await deliverDraftCorrectionMail(env, row.proposal_id)
 }

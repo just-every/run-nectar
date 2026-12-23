@@ -10,7 +10,15 @@ async function relayReason(response) {
  clearTimeout(timer)
  const code = [body?.code, body?.error?.code, body?.error].find(value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,62}$/i.test(value))
  return { code: code ? code.toLowerCase().replace(/[.-]/g, '_') : `http_${response.status}`,
-  ...(body?.reason === 'outside_mail_off' ? { reason: 'outside_mail_off' } : {}) }
+  ...(body?.reason === 'outside_mail_off' ? { reason: 'outside_mail_off' } : {}), ...putOff(response) }
+}
+
+/** How long the relay asks to wait at its sending limit: at least a minute, at most two days. */
+function putOff(response) {
+ const value = response.status === 429 && response.headers.get('retry-after')
+ if (!value) return {}
+ const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now()
+ return Number.isFinite(wait) ? { retryAfterMs: Math.min(Math.max(wait, 60_000), 2 * 86400_000) } : {}
 }
 
 /** One relay submission. A message refused before any request is a refusal, never an unknown send. */

@@ -1,0 +1,32 @@
+// The Business mail relay at the network edge, with its rules about people: someone who opted out gets only `auth` and
+// `transactional` mail, someone who did not ask gets none, and past a limit it answers 429 with Retry-After.
+import assert from 'node:assert/strict'
+
+const KINDS = ['auth', 'transactional']
+
+export function businessRelay(mails) {
+  const optedOut = new Set(), didNotAsk = new Set(), limited = new Map(), calls = []
+  const refuse = (status, error, headers) => Response.json({ error }, { status, headers })
+  const answer = ({ to, kind }) => {
+    if (didNotAsk.has(to)) return refuse(403, 'business_mail_recipient_did_not_ask')
+    if (optedOut.has(to) && !kind) return refuse(403, 'business_mail_recipient_opted_out')
+    if (!limited.has(to)) return null
+    const seconds = limited.get(to)
+    limited.delete(to)
+    return refuse(429, 'business_mail_recipient_limit', { 'retry-after': String(seconds) })
+  }
+  return { optedOut, didNotAsk, limited, calls,
+    async fetch(request) {
+      if (!request.url.endsWith('/send')) return new Response(null, { status: 201 })
+      const body = await request.json()
+      assert.deepEqual(Object.keys(body).filter(key => !['to', 'subject', 'text', 'html', 'kind'].includes(key)), [], 'The relay takes no other field')
+      assert.ok(!('kind' in body) || KINDS.includes(body.kind))
+      const refused = answer(body)
+      calls.push({ to: body.to, subject: body.subject, kind: body.kind ?? null, status: refused?.status ?? 202 })
+      if (refused) return refused
+      mails.push({ ...body, to: [body.to] })
+      return Response.json({ messageId: `<business-relay-${mails.length}@mail.relay.example>` }, { status: 202 })
+    } }
+}
+
+export const relayBindings = { MAIL_PROVIDER: 'rer', MAIL_RELAY_URL: 'https://relay.example.test/api/managed-mail/send', MAIL_API_KEY: 'synthetic-relay-key' }

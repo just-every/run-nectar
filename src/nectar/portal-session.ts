@@ -1,11 +1,11 @@
 // PORT-005: installation-signed, short-lived, revocable customer capabilities.
 // Never resolve an operator Actor from one of these tokens.
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { createD1DevelopmentOutbox } from '../modules/mail/src/development/index.mjs'
 import { clockInstant } from './clock'
 import { commit, guard, insist, NectarError, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
 import { customerText } from './locale'
+import { customerMail, type CustomerSender } from './mail-kinds'
 import { b64url, fromB64url } from './mfa-crypto'
 import { esc } from './ui/html'
 
@@ -64,7 +64,7 @@ export async function requestPortalSignIn(env: Bindings, origin: string, email: 
   const policy = await one(env, 'SELECT revision,hosts_json FROM nc_portal_policy WHERE singleton=1')
   insist(policy && parseJson<string[]>(policy.hosts_json, []).includes(origin), 'portal_host_not_approved', 403)
   await signingKey(env)
-  const mail = operatorMail(env)
+  const mail = customerMail(env, 'portal_sign_in')
   const local = env.AUTH_LOCAL === 'true' && env.MAIL_PROVIDER === 'development' && env.RER_DEMO !== '1'
   const from = env.MAIL_FROM || (local ? 'billing@localhost.test' : '')
   insist(mail && from && env.MAIL_PROVIDER !== 'none', 'portal_mail_unavailable', 503)
@@ -76,7 +76,7 @@ export async function requestPortalSignIn(env: Bindings, origin: string, email: 
 }
 
 async function sendPortalSignIn(env: Bindings, { origin, email, revision, mail, from, local }: {
-  origin: string; email: string; revision: string; mail: NonNullable<ReturnType<typeof operatorMail>>; from: string; local: boolean
+  origin: string; email: string; revision: string; mail: CustomerSender; from: string; local: boolean
 }) {
   const at = clockInstant(env)
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)))

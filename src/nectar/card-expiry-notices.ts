@@ -1,7 +1,6 @@
 // Exact owner-reviewed expiry warnings. Preparation never queues a send;
 // claiming is once-only, and provider acceptance never means mailbox delivery.
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { actorLabel, requireRead, type Actor } from './actor'
 import { assertMethodUsable } from './card-lifecycle'
 import { clockInstant } from './clock'
@@ -10,6 +9,7 @@ import { addDays, localDate } from './dates'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import { Input } from './input'
 import { customerText } from './locale'
+import { customerMail } from './mail-kinds'
 import { STEP_UP_MS } from './mfa'
 import { savedCard, stripeForAccount } from './payments/stripe'
 import { issuePortalSession } from './portal-policy'
@@ -144,7 +144,7 @@ export async function sendCardExpiryNotice(env:Bindings,actor:Actor,input:Input)
   if(reason)return view(await notice(env,row.id))
   let outcome='suppressed',provider:string|null=null
   try{
-    const mail=operatorMail(env)
+    const mail=customerMail(env,'card_expiring')
     if(mail && env.MAIL_FROM){
       outcome='uncertain'
       const result=await mail.send({deliveryId:`card-expiry-${row.id}`,from:authority.from_address,to:[row.recipient],subject:authority.subject,text:authority.body,html:authority.html,headers:{'Auto-Submitted':'auto-generated'}})

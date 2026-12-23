@@ -1,8 +1,8 @@
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { all, now, one, stmt } from './core'
 import { decimalText } from './decimal'
 import { customerText } from './locale'
+import { customerMail } from './mail-kinds'
 import { esc } from './ui/html'
 
 export async function deliverPendingUsageAlertMail(env: Bindings) {
@@ -22,7 +22,7 @@ export async function deliverPendingUsageAlertMail(env: Bindings) {
     let status = 'suppressed', provider: string | null = null
     if (row) {
       status = 'failed'
-      const mail = operatorMail(env)
+      const mail = customerMail(env, 'usage_alert')
       if (mail && env.MAIL_FROM) {
         const L = customerText(row.language)
         const message = L.t('portal.usageAlerts.mailBody', {

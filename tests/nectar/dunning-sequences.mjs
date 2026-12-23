@@ -4,6 +4,7 @@ import { hostedSetupEdge } from './customer-payment-methods.mjs'
 import { assertRecoveryBuckets } from './recovery-assertions.mjs'
 import { totp } from './mfa.mjs'
 import { file } from './harness.mjs'
+import { optedOutMail } from './opted-out-mail.mjs'
 let edge,setup,received
 const first=Date.parse('2026-10-22T10:00:00Z'),day=86400000
 export const harnessOptions=()=>{
@@ -335,5 +336,7 @@ export async function dunningSequenceFlow(h,owner,{onState=async()=>{},createPol
  const erased=await api('erasure.approve',{request:erasure.id,confirm:true})
  assert.ok(erased.receipt.changed.some(change=>change.kind==='nc_subscription_states'),'Erasure receipt names the withdrawn operational history')
  await api(`subscriptions/${unpaid.sub}`,undefined,410)
+ await move(30)
+ await optedOutMail(h,owner,{stripe:edge,instant,today:new Date(instant).toISOString().slice(0,10),policy:standard.id})
  console.log('dunningSequenceFlow: four exact dated messages, working update links, consented same-intent cash and stop, scoped restriction and restoration, independent invoice-only policy, recorded-step amounts and rates')
 }

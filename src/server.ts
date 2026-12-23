@@ -1,4 +1,5 @@
-import { runInvoiceDelivery } from './nectar/invoice-delivery'
+import { runInvoiceDelivery } from './nectar/invoice-delivery-queue'
+import { runWaitingMail } from './nectar/waiting-mail'
 import { invoiceDeliveryLink, invoiceMailEvent } from './nectar/invoice-delivery-http'
 import { agentResponse } from './nectar/agent-door/index.ts'
 import { expireReplayCalls } from './modules/agent-door/index.ts'
@@ -83,6 +84,7 @@ export default withDemo(withFirstRun({
       { name: 'invoice-automation', run: () => runInvoiceAutomation(runtimeBindings(env),controller.scheduledTime) },
       { name: 'planned-bills', run: () => runPlannedBills(runtimeBindings(env)) },
       { name: 'invoice-delivery', run: () => runInvoiceDelivery(runtimeBindings(env)) },
+      { name: 'waiting-mail', run: () => runWaitingMail(runtimeBindings(env)) },
       { name: 'tax-nexus-alerts', run: () => deliverNexusAlerts(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ...(controller.cron === '* * * * *' ? [] : [

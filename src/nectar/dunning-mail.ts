@@ -1,7 +1,6 @@
 import { retireExpiredDunningSetups } from './dunning-setup'
 // Each send requires a separate current owner confirmation of the frozen message.
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { actorLabel, type Actor } from './actor'
 import { clockInstant } from './clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, stmt, type Row } from './core'
@@ -11,6 +10,7 @@ import { prepareHostedSetup } from './hosted-setup'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import { Input } from './input'
 import { customerText } from './locale'
+import { customerMail } from './mail-kinds'
 import { STEP_UP_MS } from './mfa'
 import { issuePortalSession } from './portal-policy'
 import { esc } from './ui/html'
@@ -72,7 +72,7 @@ export async function sendDunningMail(env: Bindings,actor: Actor,input: Input) {
   {actor:actorLabel(actor),action:'dunning.mail.claim',subject:row.id,detail:{series:row.series_id,invoice:row.invoice_id,step:row.step,basisHash:row.basis_hash,deliveryId:`dunning-${row.id}`}})
  let status='failed',provider:string|null=null
  try {
-  const mail=operatorMail(env)
+  const mail=customerMail(env,'card_failed')
   if(mail&&env.MAIL_FROM) {
    status='uncertain'
    const result=await mail.send({deliveryId:`dunning-${row.id}`,from:row.from_address,to:[row.recipient],subject:row.subject,text:row.body,html:row.html,headers:{'Auto-Submitted':'auto-generated'}})

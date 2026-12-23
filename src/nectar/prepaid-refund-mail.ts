@@ -1,11 +1,12 @@
 // CAT-012: terminal outcomes reserve one notice in the same database transaction.
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { actorLabel, requireOwner, type Actor } from './actor'
 import { all, commit, guard, insist, NectarError, now, one, stmt, type Row } from './core'
 import { decimalText } from './decimal'
 import type { Input } from './input'
+import { mailOnHold } from './invoice-delivery'
 import { customerText, languageInput, languages } from './locale'
+import { customerMail, mailRetryAt } from './mail-kinds'
 import { canReadPrepaidRefundPrivate } from './prepaid-refund-access'
 import { esc } from './ui/html'
 
@@ -77,7 +78,8 @@ function message(row:Row){
     quantity:L.percent(decimalText(BigInt(row.amount_n))),unit:row.unit_label||L.t('refund.notice.unit')})
   const facts={amount:L.money(row.amount_cents),units,purchase:String(row.purchase_number),credit:row.outcome==='refunded'?String(row.credit_number):L.t('refund.notice.no_credit')}
   insist(row.purchase_number&& (row.outcome!=='refunded'||row.credit_number),'refund_notice_facts_missing',409)
-  return {subject:expand(chosen.subject,facts),body:expand(chosen.body,facts),language:L.tag}
+  const own=templates('{}')[L.tag][row.outcome as Outcome]
+  return {subject:expand(chosen.subject,facts),body:expand(chosen.body,facts),language:L.tag,ownWords:chosen.subject!==own.subject||chosen.body!==own.body}
 }
 export async function deliverPrepaidRefundNotice(env:Bindings,id:string){
   const row=await one(env,`SELECT m.*,m.kind AS outcome,r.amount_n,r.amount_cents,c.billing_email,c.language AS customer_language,
@@ -85,8 +87,8 @@ export async function deliverPrepaidRefundNotice(env:Bindings,id:string){
     FROM nc_prepaid_refund_mail m JOIN nc_prepaid_refunds r ON r.id=m.refund_id JOIN nc_customers c ON c.id=m.customer_id
     JOIN nc_invoices i ON i.id=r.purchase_invoice_id JOIN nc_prepaid_grants g ON g.id=r.grant_id
     LEFT JOIN nc_meters u ON u.id=g.meter_id LEFT JOIN nc_credit_notes n ON n.id=r.credit_id
-    WHERE m.refund_id=? AND m.status='pending' AND r.status=m.kind AND c.erased_at IS NULL`,id)
-  if(!row)return
+    WHERE m.refund_id=? AND m.status='pending' AND COALESCE(m.retry_at,0)<=? AND r.status=m.kind AND c.erased_at IS NULL`,id,now())
+  if(!row||row.retry_at&&await mailOnHold(env))return
   const settings=(await one(env,'SELECT * FROM nc_prepaid_refund_mail_settings WHERE id=1'))!,sender=settings[`${row.outcome}_sender`]
   if(sender!=='nectar'){
     await commit(env,[stmt(env,"UPDATE nc_prepaid_refund_mail SET status=?,updated_at=? WHERE refund_id=? AND status='pending'",sender,now(),id)],{actor:'system:prepaid-refund',action:'prepaid.refund.notice.suppress',subject:id,detail:{sender}})
@@ -101,10 +103,10 @@ export async function deliverPrepaidRefundNotice(env:Bindings,id:string){
       stmt(env,"UPDATE nc_prepaid_refund_mail SET status='sending',recipient=?,mail_subject=?,mail_body=?,language=?,updated_at=? WHERE refund_id=?",row.billing_email,prepared.subject,prepared.body,prepared.language,now(),id)],
       {actor:'system:prepaid-refund',action:'prepaid.refund.notice.claim',subject:id,detail:{outcome:row.outcome}})
   }catch(error){if(error instanceof NectarError&&error.code==='refund_notice_claimed')return;throw error}
-  // No entry point retries sending, failed or uncertain mail, including after a crash.
-  let status='failed',provider:string|null=null
+  // No entry point retries sending, failed or uncertain mail, including after a crash. Mail the relay put off waits.
+  let status='failed',provider:string|null=null,retryAt:number|null=null
   try{
-    const mail=operatorMail(env)
+    const mail=customerMail(env,prepared.ownWords?'own_words':'prepaid_refund')
     const live=await one(env,`SELECT 1 FROM nc_prepaid_refund_mail m JOIN nc_customers c ON c.id=m.customer_id
       JOIN nc_prepaid_refund_mail_settings s ON s.id=1 WHERE m.refund_id=? AND m.status='sending' AND c.erased_at IS NULL
       AND CASE m.kind WHEN 'refunded' THEN s.refunded_sender ELSE s.failed_sender END='nectar'`,id)
@@ -113,18 +115,23 @@ export async function deliverPrepaidRefundNotice(env:Bindings,id:string){
       status='uncertain'
       const result=await mail.send({deliveryId:`prepaid-refund-${id}`,from:env.MAIL_FROM,to:[row.billing_email],subject:prepared.subject,
         text:prepared.body,html:`<pre>${esc(prepared.body)}</pre>`,headers:{'Auto-Submitted':'auto-generated'}})
-      status=result.status==='accepted'?'accepted':result.status==='development'?'suppressed':['failed','rejected','rate_limited'].includes(result.status)?'failed':'uncertain'
+      retryAt=mailRetryAt(result,now())
+      status=retryAt?'pending':result.status==='accepted'?'accepted':result.status==='development'?'suppressed':['failed','rejected','rate_limited'].includes(result.status)?'failed':'uncertain'
       provider=result.providerMessageId??null
     }
   }catch{/* Network entry cannot establish non-acceptance. */}
   // Erasure may have cleared the message while the provider was answering.
-  await commit(env,[stmt(env,`UPDATE nc_prepaid_refund_mail SET status=?,provider_ref=?,updated_at=? WHERE refund_id=? AND status='sending'
-    AND EXISTS(SELECT 1 FROM nc_customers c WHERE c.id=nc_prepaid_refund_mail.customer_id AND c.erased_at IS NULL)`,status,provider,now(),id)],
+  await commit(env,[stmt(env,`UPDATE nc_prepaid_refund_mail SET status=?,provider_ref=?,retry_at=?,updated_at=? WHERE refund_id=? AND status='sending'
+    AND EXISTS(SELECT 1 FROM nc_customers c WHERE c.id=nc_prepaid_refund_mail.customer_id AND c.erased_at IS NULL)`,status,provider,retryAt,now(),id)],
     {actor:'system:prepaid-refund',action:'prepaid.refund.notice.outcome',subject:id,detail:{status}})
   return {status,providerRef:provider}
 }
 
+const PENDING="SELECT refund_id FROM nc_prepaid_refund_mail m JOIN nc_customers c ON c.id=m.customer_id WHERE m.status='pending' AND c.erased_at IS NULL"
 /** Recover reservations never claimed; a claimed attempt is never selected again. */
 export async function deliverPendingPrepaidRefundNotices(env:Bindings){
-  for(const row of await all(env,"SELECT refund_id FROM nc_prepaid_refund_mail m JOIN nc_customers c ON c.id=m.customer_id WHERE m.status='pending' AND c.erased_at IS NULL ORDER BY m.created_at,m.refund_id LIMIT 100"))await deliverPrepaidRefundNotice(env,row.refund_id)
+  for(const row of await all(env,`${PENDING} AND m.retry_at IS NULL ORDER BY m.created_at,m.refund_id LIMIT 100`))await deliverPrepaidRefundNotice(env,row.refund_id)
+}
+export async function runWaitingRefundNotices(env:Bindings){
+  for(const row of await all(env,`${PENDING} AND m.retry_at<=? ORDER BY m.retry_at,m.refund_id LIMIT 20`,now()))await deliverPrepaidRefundNotice(env,row.refund_id)
 }

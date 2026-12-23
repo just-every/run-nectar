@@ -7,7 +7,7 @@
 import type { Bindings } from '../auth.server'
 import { BALANCE_SQL, SETTLED_AT_SQL } from './balance-sql'
 import { all, one, sha256Hex, type Row } from './core'
-import { CLOSED_CODES, deliveryOutcomes, deliveryState, NOT_TAKEN } from './invoice-delivery-status'
+import { DID_NOT_ASK, deliveryOutcomes, deliveryState, NOT_TAKEN } from './invoice-delivery-status'
 
 /** After the invoice owes nothing, or after the send if that is later. */
 export const INVOICE_LINK_LIFETIME = 90 * 86400_000
@@ -24,10 +24,11 @@ export async function invoiceLink(env: Bindings, id: string, key: string, at: nu
   const notice = await one(env, `SELECT n.*,a.basis_json,c.revision,c.status AS customer_status,c.erased_at,${BALANCE_SQL} AS balance_cents,
       EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(n.id,n.invoice_id,n.customer_id)) AS erased
     FROM nc_billing_notices n JOIN nc_billing_notice_authority a ON a.id=n.id JOIN nc_customers c ON c.id=n.customer_id JOIN nc_invoices i ON i.id=n.invoice_id
-    WHERE n.id=? AND n.kind IN ('invoice_issued','invoice_resend') AND a.delivery_key_hash=?`, id, await sha256Hex(key))
+    WHERE n.id=?1 AND n.kind IN ('invoice_issued','invoice_resend') AND (a.delivery_key_hash=?2
+      OR EXISTS(SELECT 1 FROM json_each(n.invoice_message_json,'$.keys') WHERE value=?2))`, id, await sha256Hex(key))
   if (!notice) return null
   const basis = JSON.parse(notice.basis_json), message: Row = notice.kind === 'invoice_issued' ? basis : basis.message
-  const outcomes = deliveryOutcomes(notice), taken = outcomes.filter(item => !NOT_TAKEN.includes(deliveryState(item.status)))
+  const outcomes = deliveryOutcomes(notice), taken = outcomes.filter(item => ![...NOT_TAKEN, 'waiting'].includes(deliveryState(item.status)))
   const sent = ['sending', 'accepted', 'uncertain'].includes(notice.status) || outcomes.some(item => ['accepted', 'uncertain'].includes(item.status))
   const open = sent && notice.customer_status === 'active' && !notice.erased_at && !notice.erased && notice.bounced_at === null && notice.claimed_at !== null && notice.claimed_at <= at
     && (notice.balance_cents > 0 || at < Math.max(notice.claimed_at, (await one(env, `SELECT ${SETTLED_AT_SQL} AS at`, notice.invoice_id))?.at ?? 0) + INVOICE_LINK_LIFETIME)
@@ -38,7 +39,7 @@ export async function invoiceLink(env: Bindings, id: string, key: string, at: nu
 async function stillTheirs(env: Bindings, notice: Row, message: Row, emails: string[]) {
   // A person who said they never asked for this company's mail is not this customer.
   if (await one(env, `SELECT 1 FROM nc_billing_notices n,json_each(n.invoice_message_json,'$.outcomes') o WHERE n.customer_id=?
-    AND json_extract(o.value,'$.code')=? AND json_extract(o.value,'$.email') IN (SELECT value FROM json_each(?))`, notice.customer_id, CLOSED_CODES[1], JSON.stringify(emails))) return false
+    AND json_extract(o.value,'$.code')=? AND json_extract(o.value,'$.email') IN (SELECT value FROM json_each(?))`, notice.customer_id, DID_NOT_ASK,JSON.stringify(emails))) return false
   if (await addressesOnRecord(env, notice.customer_id, emails)) return true
   // A person chose this address although it is not on the record. It holds until a later
   // send corrects it. Sends made before that choice was kept hold while nothing changed.

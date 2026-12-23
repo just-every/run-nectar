@@ -6,8 +6,8 @@ import { all, commit, guard, insist, newId, one, sha256Hex, stmt } from './core'
 import { clockInstant } from './clock'
 import { requireCustomer } from './customers'
 import type { Input } from './input'
-import { operatorMail } from '../mail.server.mjs'
 import { customerText } from './locale'
+import { customerMail } from './mail-kinds'
 import { esc } from './ui/html'
 
 export async function erasureRequests(env: Bindings, actor: Actor) {
@@ -33,7 +33,7 @@ export async function recordErasureRequest(env: Bindings, customerId: string, re
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL)', customer.id, customer.revision),
     stmt(env, `INSERT INTO nc_erasure_requests(id,customer_id,customer_revision,recipient,token_hash,expires_at,requested_by,requested_at,claimed_email) VALUES(?,?,?,?,?,?,?,?,?)`, id, customer.id, customer.revision, customer.billing_email, hash, expires, requestedBy, at,claimed),
   ], { actor: requestedBy, action: 'erasure.request', subject: id, detail: { customer: customer.id, expires } })
-  const mail = operatorMail(env), L = customerText(customer.language)
+  const mail = customerMail(env, 'erasure_confirmation'), L = customerText(customer.language)
   let status = 'not_configured', provider: string | null = null
   if (mail && env.MAIL_FROM) {
     const link = new URL(`/erase/${token}`, env.AUTH_ORIGIN).href

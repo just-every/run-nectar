@@ -2061,7 +2061,7 @@ phone leaves it open. It ends when the address it went to is corrected or taken
 off the customer's record, when its mail bounced, when that person says they
 never asked for it, and when the customer is archived or erased. The page then
 says so and whom to ask, and shows nothing of the invoice. The same rules apply
-to links already sent. An address that opted out gets no more mail, but its link
+to links already sent. The link of a person who opted out of the company's mail
 still opens.
 
 With the Business relay (`MAIL_PROVIDER=rer`), which takes one recipient and no
@@ -2083,7 +2083,7 @@ was refused or never submitted can be reviewed again. To send the invoice again
 to an address that already has it, because it was corrected or the customer lost
 it, add `again: true` to `invoice.delivery.prepare`. Each review sends one
 message: a double press or a retry sends nothing more, and another needs a new
-review. An address that said stop stays refused. An unconfirmed submission is
+review. A person who said they did not ask for the mail stays refused. An unconfirmed submission is
 never retried by itself. Restored history retains the recorded message
 and outcome, with `localAuthority: false` for old links and send approvals.
 
@@ -2091,8 +2091,8 @@ A paid invoice goes out as a paid invoice. The message, page and PDF say it is
 paid, ask for no money, carry no way to pay and name any refund since. Sending it
 starts no reminder. An address that accepted the unpaid invoice can be sent one
 paid copy, by `invoice.delivery.prepare` or an `invoice_copy` proposal. Void,
-disputed, written-off and fully credited invoices are never sent, and an address
-that said stop or bounced stays closed.
+disputed, written-off and fully credited invoices are never sent. An address that
+bounced, or whose owner said they did not ask for the mail, stays closed.
 
 An issued invoice prints the name and address it was issued with, whatever the
 customer's record says later. The invoice read returns them as `billedTo`, with
@@ -2132,12 +2132,44 @@ The Business relay refuses some recipients. Nothing is sent to them:
 | `reason` | `status` | What to do |
 | --- | --- | --- |
 | `business_mail_recipient_forbidden` | `not_sent` | The owner has not turned on mail to customers. Once they do, a person can approve a resend. |
-| `business_mail_recipient_opted_out` | `refused` | The person said stop. Never write to them again. |
-| `business_mail_recipient_did_not_ask` | `refused` | The person used the "I did not ask for this" link. Never write to them again. |
+| `business_mail_recipient_opted_out` | `refused` | The person opted out of the company's mail. Send them no news and no offers, by any route. A bill they owe may still be sent on purpose; Nectar does not repeat a refused one by itself. |
+| `business_mail_recipient_did_not_ask` | `refused` | The person used the "I did not ask for this" link. Send them nothing more, bills included. The bill stays open. |
 
-After either of the last two, Nectar offers no resend to that address and sends it
-no later invoice, whichever mail service the company uses. Other recipients still
-get theirs.
+After the last one Nectar offers no resend to that address, sends it no later
+invoice, whichever mail service the company uses, and opens one follow-up task to
+find who else should receive the bill. Other recipients still get theirs.
+
+### Mail to someone who opted out
+
+The Business relay keeps a company's mail from a person who opted out, except
+mail about something they asked for or bought. Nectar marks that mail with a
+`kind`. One table in `src/nectar/mail-kinds.ts` decides it for every customer mail.
+
+| Mail | `kind` |
+| --- | --- |
+| Portal sign-in link the customer just asked for | `auth` |
+| Issued invoice, its copy or correction, and a reminder of it by an agent | `transactional` |
+| Payment receipt, failed payment, refund of a prepaid term | `transactional` |
+| Failed card on a subscription, card about to expire | `transactional` |
+| Renewal notice, changed terms of a subscription they hold | `transactional` |
+| Reminder schedule, and any receipt, notice or refund text the company rewrote | none |
+| Win-back, trial that ends, usage alert, usage correction, credit correction | none |
+| Certificate reminder, confirmation of an erasure request, the archive copy of an invoice | none |
+
+Mail with no kind does not reach a person who opted out. Text the company writes
+itself carries none, because Nectar cannot tell whether it holds an offer. The
+memo and payment details on an invoice travel with it: keep offers out of them.
+The kind changes no consent of the company. The owner's yes, the switch for
+outside mail, Stop and the usage limits apply as before.
+
+The relay takes 6 `transactional` mails a day to one person, and 50 a day from
+one company to people who opted out. Past a limit Nectar keeps the bill, agent
+reminder, receipt, failed payment, renewal, refund or changed-terms mail and
+sends it once when the relay allows. What was paid or changed in between is read
+again: a reminder of a paid invoice is dropped. A Stop, or mail turned off,
+holds waiting mail. A lasting yes the owner takes back ends it. Sign-in links, failed-card and
+expiring-card mails hold links that end within minutes, so they are recorded as
+refused instead.
 
 
 ### Partial card payment on an issued invoice

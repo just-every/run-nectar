@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { businessRelay } from './business-relay.mjs'
 import { httpListener } from './http-listener.mjs'
 import { createD1DevelopmentOutbox } from '../../src/modules/mail/src/development/index.mjs'
 
@@ -59,7 +60,7 @@ globalThis.Date = new Proxy(Real, {
     }
     return { modulesRoot, modules }
   }
-  const mails = [], mailResponses = []
+  const mails = [], mailResponses = [], relay = businessRelay(mails)
   let nativeMailFetch=null
   const outboundService = async request => {
     if (bucketOrigin && new URL(request.url).origin === bucketOrigin) {
@@ -72,7 +73,7 @@ globalThis.Date = new Proxy(Real, {
     }
     if(nativeMailFetch&&new URL(request.url).hostname==='api.sendgrid.com')return nativeMailFetch(request)
     if (new URL(request.url).hostname==='receiver.nectar-app.com'&&webhookFetch)return webhookFetch(request)
-    if (new URL(request.url).hostname==='relay.example.test'&&relayFetch)return relayFetch(request)
+    if (new URL(request.url).hostname==='relay.example.test')return (relayFetch??relay.fetch)(request)
     if (new URL(request.url).hostname==='api.stripe.com'&&stripeFetch)return stripeFetch(request)
     if (new URL(request.url).hostname==='sandbox-quickbooks.api.intuit.com'&&quickbooksFetch)return quickbooksFetch(request)
     if (settings.PURSE_ORIGIN && new URL(request.url).origin === settings.PURSE_ORIGIN) {
@@ -222,7 +223,7 @@ globalThis.Date = new Proxy(Real, {
     db = await mf.getD1Database('DB')
   }
   const developmentOutbox = () => createD1DevelopmentOutbox({ db }).list()
-  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, get database() { return db }, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
+  return { restart,configureMail,setBindings,origin, vars, raw, api, submit, page, signIn, mintOwnerSignIn, close, mails, mailResponses, relay,developmentOutbox,advanceClock,rejectAudit,assertStorageExcludes, get database() { return db }, dispatch: async request => mf.dispatchFetch(request.url, { redirect: 'manual', method: request.method, headers: Object.fromEntries(request.headers), ...(!['GET','HEAD'].includes(request.method) ? { body: await request.arrayBuffer() } : {}) }) }
 }
 
 export const file = (filename, content, type = 'application/octet-stream') => ({ filename, base64: Buffer.from(content).toString('base64'), type })

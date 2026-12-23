@@ -18,13 +18,13 @@ const relayed = [], relayAnswers = new Map()
 async function relayFetch(request) {
   if (!request.url.endsWith('/send')) return new Response(null, { status: 201 })
   const body = await request.json()
-  assert.deepEqual(Object.keys(body).sort(), ['html', 'subject', 'text', 'to'])
-  assert.equal(typeof body.to, 'string')
+  assert.deepEqual(Object.keys(body).sort(), [...(body.to === archive ? [] : ['kind']), 'html', 'subject', 'text', 'to'].sort(), 'A bill says what it is; the company’s own archive copy says nothing')
+  assert.deepEqual([typeof body.to, body.kind], ['string', body.to === archive ? undefined : 'transactional'])
   relayed.push(body)
   const answer = relayAnswers.get(body.to)
   relayAnswers.delete(body.to)
   await answer?.first?.()
-  return answer ? Response.json(answer.body, { status: answer.status })
+  return answer ? Response.json(answer.body, { status: answer.status, headers: answer.headers })
     : Response.json({ messageId: `<relay-${relayed.length}@mail.relay.example>` }, { status: 202 })
 }
 export const harnessOptions = () => ({
@@ -303,6 +303,29 @@ async function billStaysOpen(h, owner, finance, support, tick) {
   assert.equal((await h.raw(link)).status, 404)
 }
 
+/** At the relay's limit the bill waits and goes once, to the address still without it, with what is owed by then. */
+async function sendingLimit({ api, issue, tick, check, to, page, database, advanceClock }) {
+  const [first, second] = ['ap@relay-full.example', 'second@relay-full.example']
+  relayAnswers.set(first, { status: 429, body: { error: 'business_mail_recipient_limit' }, headers: { 'retry-after': '3600' } })
+  const full = await issue('relay-full', first, [[second, 'billing']])
+  await Promise.all([tick(), tick()])
+  await tick()
+  assert.deepEqual([to(first).length, to(second).length], [1, 1], 'Nothing goes before the relay allows it')
+  const waiting = await check(full.id)
+  assert.deepEqual([waiting.status, waiting.sends.map(row => row.status)], ['waiting', ['waiting', 'accepted', 'accepted']])
+  assert.match(waiting.next, /sending limit.*by itself/)
+  const { payment } = await api('payment.record', { customer: (await api(`invoices/${full.id}`)).customer_id, amount: '234.56', received_on: instant.slice(0, 10), method: 'bank_transfer', reference: 'part of the waiting bill' })
+  await api('payment.allocate', { payment, invoice: full.id, amount: '234.56' })
+  assert.equal((await page(to(second)[0])).status, 200, 'The one who has the bill can open it while the other waits')
+  // The Worker is cut off before it closes the send: who was put off still gets the bill, and nobody else does.
+  await database.prepare("UPDATE nc_billing_notices SET status='sending' WHERE invoice_id=?").bind(full.id).run()
+  await advanceClock('2026-10-21T08:00:00Z')
+  await Promise.all([tick(), tick()])
+  await tick()
+  assert.deepEqual([to(first).length, to(second).length, (await check(full.id)).status], [2, 1, 'accepted'])
+  assert.match(to(first)[1].text, /USD 1,000\.00 is still owed/)
+}
+
 /** INV-002 through the Business relay, which refuses attachments, copies and some recipients. */
 async function relayDelivery(h, owner, finance, tick) {
   const api = (path, body, status) => h.api(path, owner, body, status)
@@ -360,25 +383,28 @@ async function relayDelivery(h, owner, finance, tick) {
   const optedOut = await issue('relay-out', 'ap@relay-out.example'), lost = await issue('relay-lost', 'ap@relay-lost.example')
   await tick()
   await tick()
-  // Someone who said stop, or never asked, is never written to again, on this invoice or a later one.
+  // Someone who opted out may still get a bill they owe, never the refused one again by itself. Someone who never asked gets nothing more.
   relayAnswers.set('ap@relay-unasked.example', { status: 403, body: { error: 'business_mail_recipient_did_not_ask' } })
   relayAnswers.set('ap@relay-new.example', { status: 403, body: { error: 'business_mail_something_new' } })
   const unasked = await issue('relay-unasked', 'ap@relay-unasked.example'), novel = await issue('relay-new', 'ap@relay-new.example')
   await tick()
-  for (const [invoice, address, code, words] of [[optedOut, 'ap@relay-out.example', 'business_mail_recipient_opted_out', /opted out and said stop/],
-    [unasked, 'ap@relay-unasked.example', 'business_mail_recipient_did_not_ask', /did not ask/]]) {
+  const tasks = async invoice => (await api('tasks')).filter(row => row.invoice_id === invoice.id && row.status === 'open').map(row => row.title)
+  for (const [invoice, address, code, words, open] of [[optedOut, 'ap@relay-out.example', 'business_mail_recipient_opted_out', /no news and no offers.*Only a bill they owe/, true],
+    [unasked, 'ap@relay-unasked.example', 'business_mail_recipient_did_not_ask', /did not ask.*Send them nothing more, bills included.*no resend/, false]]) {
     const { status, next, sends } = await check(invoice.id)
     assert.deepEqual([status, sends[0].reason], ['refused', code])
     assert.match(next, words)
-    assert.match(next, /Never write to them again.*no resend/)
-    await h.api('invoice.delivery.prepare', finance, { invoice: invoice.id, recipient: address }, 409)
-    await h.api('invoice.delivery.prepare', finance, { invoice: refused.id, recipient: address }, 409)
-    assert.doesNotMatch(await h.page(`/app/invoices/${invoice.id}`, finance), /Refused address to try again/)
     const later = await issueDeliveryInvoice(h, owner, (await api(`invoices/${invoice.id}`)).customer_id, 'Later service')
     await tick()
-    assert.equal(to(address).length, 1)
-    assert.deepEqual([(await check(later.id)).status, (await check(later.id)).sends[0].reason], ['refused', code])
+    assert.equal(to(address).length, open ? 2 : 1, 'The refused bill is not sent again by itself')
+    const { status: now, sends: [first] } = await check(later.id)
+    assert.deepEqual([now, first.reason], open ? ['accepted', null] : ['refused', code])
+    assert.equal((await tasks(invoice)).length, open ? 0 : 1, 'The company is told to find who else should receive the bill')
+    assert.equal((await h.page(`/app/invoices/${invoice.id}`, finance)).includes(`value="${address}"`), open, 'A person is offered another try only where one may go')
+    if (open) await h.api('invoice.delivery.prepare', finance, { invoice: invoice.id, recipient: address })
+    else for (const id of [invoice.id, refused.id]) await h.api('invoice.delivery.prepare', finance, { invoice: id, recipient: address }, 409)
   }
+  await sendingLimit({ api, issue, tick, check, to, page, database: h.database, advanceClock: h.advanceClock })
   assert.deepEqual([(await check(novel.id)).status, (await check(novel.id)).sends[0].reason], ['refused', 'business_mail_something_new'])
   assert.equal((await check(lost.id)).status, 'unknown')
   assert.equal(to('ap@relay-lost.example').length, 1, 'A lost answer never sends again')
@@ -443,15 +469,15 @@ async function relayDelivery(h, owner, finance, tick) {
   assert.match(extra.result.content[1].text, /does not take recipient, resend\./)
   assert.equal(to('private@example.test').length, 0)
 
-  // The person who said stop stays closed when the company changes its mail service.
+  // The person who did not ask stays closed when the company changes its mail service.
   await h.setBindings({ MAIL_PROVIDER: 'resend' })
   const start = h.mails.length
-  const only = await issueDeliveryInvoice(h, owner, (await api(`invoices/${optedOut.id}`)).customer_id, 'After the change')
-  const copied = await issue('changed', 'ap@changed.example', [['ap@relay-out.example', 'billing_cc']])
+  const only = await issueDeliveryInvoice(h, owner, (await api(`invoices/${unasked.id}`)).customer_id, 'After the change')
+  const copied = await issue('changed', 'ap@changed.example', [['ap@relay-unasked.example', 'billing_cc']])
   await tick()
   const mails = h.mails.slice(start)
   assert.deepEqual(mails.map(mail => [mail.to, mail.cc]), [[['ap@changed.example'], undefined]])
   assert.deepEqual((await check(only.id)).sends.map(({ role, status, reason }) => [role, status, reason]),
-    [['billing', 'refused', 'business_mail_recipient_opted_out'], ['archive', 'not_sent', 'invoice_delivery_recipient_closed']])
+    [['billing', 'refused', 'business_mail_recipient_did_not_ask'], ['archive', 'not_sent', 'invoice_delivery_recipient_closed']])
   assert.deepEqual((await check(copied.id)).sends.map(({ role, status }) => [role, status]), [['billing', 'accepted'], ['copy', 'refused'], ['archive', 'accepted']])
 }

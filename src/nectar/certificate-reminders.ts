@@ -1,7 +1,7 @@
 // Daily expiry/remediation notices through the installation's configured mail.
 import type { Bindings } from '../auth.server'
 import { customerText } from './locale'
-import { operatorMail } from '../mail.server.mjs'
+import { customerMail } from './mail-kinds'
 import { actorLabel, requireMember, requireOwner, type Actor } from './actor'
 import { preparePolicyChange } from './policy-changes'
 import { business } from './business'
@@ -30,7 +30,7 @@ export async function sendCertificateReminders(env: Bindings, instant = Date.now
     // kept for operator investigation, never silently retried after provider acceptance.
     const claimed = await env.DB.prepare("UPDATE nc_certificate_reminders SET status='sending' WHERE delivery_id=? AND status='pending' RETURNING delivery_id").bind(delivery).first()
     if (!claimed) continue
-    const mail = operatorMail(env)
+    const mail = customerMail(env, 'certificate_reminder')
     if (!mail || !env.MAIL_FROM) {
       await env.DB.prepare("UPDATE nc_certificate_reminders SET status='failed' WHERE delivery_id=?").bind(delivery).run()
       continue

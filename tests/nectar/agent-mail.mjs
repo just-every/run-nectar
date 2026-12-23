@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { accessToken, autonomousPolicy, seconds, signJws } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
+import { agentMailAtLimit } from './agent-mail-limit.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { harness } from './harness.mjs'
 import { totp } from './mfa.mjs'
@@ -131,8 +132,8 @@ export async function agentMailFlow(say = () => {}) {
     assert.equal(mailsTo(cy.email).length, 2)
 
     // Reminders are a kind of their own. A payment between the yes and the send stops one, and the yes with it.
-    const dee = await bill('Dee'), eve = await bill('Eve'), fay = await bill('Fay'), gil = await bill('Gil')
-    for (const row of [dee, eve, gil]) await sent(BILL, { invoice: row.invoice })
+    const dee = await bill('Dee'), eve = await bill('Eve'), fay = await bill('Fay'), gil = await bill('Gil'), uma = await bill('Uma')
+    for (const row of [dee, eve, gil, uma]) await sent(BILL, { invoice: row.invoice })
     await refused(REMINDER, { invoice: ada.invoice }, 'not_overdue')
     await h.advanceClock('2026-12-19T09:00:00Z')
     const late = await held(REMINDER, { invoice: ada.invoice })
@@ -177,10 +178,12 @@ export async function agentMailFlow(say = () => {}) {
     assert.equal((await decide(again, 'approve', 'once')).state, 'executed')
     assert.deepEqual([(await lasting()).map(row => row.surface), mailsTo(fay.email).length], [[REMINDER], 2])
 
+    due = '2027-01-02'
+    await agentMailAtLimit({ h, bill, pay, held, decide, sent, refused, read, mailsTo, overdue: [cy, uma], until: '2026-12-19T11:00:00Z' })
+
     // A rule about customer mail decides instead: one that asks each time keeps asking, one that lets it go is the yes.
     const rule = extra => ({ ...autonomousPolicy(), rules: [...autonomousPolicy().rules, { id: 'mail', class: 'external', ...extra }] })
     await agent.adopt(rule({ do: 'approval', approver: ['role:owner'], wait: 'PT1H' }))
-    due = '2027-01-02'
     const hal = await bill('Hal'), ivy = await bill('Ivy')
     for (const row of [hal, ivy]) {
       const each = await held(BILL, { invoice: row.invoice })
@@ -198,11 +201,11 @@ export async function agentMailFlow(say = () => {}) {
       await h.submit('policy.decide', owner, { request, decision: 'approved', confirm_single: 'yes' }, '/app/settings#policy-changes')
     }
     const factor = await api('mfa.totp.start', {})
-    await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse('2026-12-19T09:00:00Z')) })
+    await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse('2026-12-19T11:00:00Z')) })
     await atIssue('nectar')
     const jo = await bill('Jo')
     await refused(BILL, { invoice: jo.invoice }, 'invoice_mail_queued')
-    await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse('2026-12-19T09:01:00Z')}&cron=${encodeURIComponent('* * * * *')}`)
+    await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse('2026-12-19T11:01:00Z')}&cron=${encodeURIComponent('* * * * *')}`)
     await refused(BILL, { invoice: jo.invoice }, 'invoice_already_mailed')
     assert.equal(mailsTo(jo.email).length, 1)
     await atIssue('off')

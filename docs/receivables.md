@@ -181,7 +181,8 @@ The page and PDF then print the new name and say that the bill was corrected and
 when. The bill shows you who changed what and why. The amount, the tax and the
 number never change. The customer's earlier link shows the corrected bill. To
 mail it, use **Send it again** under **Invoice email**, to the same address if
-you like. Each press sends one message, and an address that opted out is refused.
+you like. Each press sends one message. A person who said they did not ask for
+your mail gets none, bills included.
 
 Bills issued before Nectar kept the address print their issued name and no
 address. A correction can add one.

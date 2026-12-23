@@ -27,36 +27,43 @@ export function deliveryOutcomes(row: Row): DeliveryOutcome[] {
     .map(recipient => ({ ...recipient, status: row.status }))
 }
 
+/** The outcomes of a send that was cut off: the message under way then may have gone, and is never sent again by itself. */
+export const cutOff = (outcomes: DeliveryOutcome[]) => outcomes.map(item => item.status === 'sending' ? { ...item, status: 'uncertain' } : item)
+
 const UNSENT: Record<string, string> = {
   business_mail_recipient_forbidden: 'The owner has not turned on mail to customers, so nothing was sent. Ask the owner to turn it on.',
-  invoice_delivery_recipient_closed: 'Every billing recipient told the mail service to stop, so this copy was not sent either.',
+  invoice_delivery_recipient_closed: 'Every billing recipient told the mail service they want none of this company’s mail, so this copy was not sent either.',
   invoice_delivery_stopped: 'The Business was stopped while this message was being sent, so it did not go to this address.',
   invoice_delivery_held: 'The invoice was voided, credited, written off, promised or disputed when Nectar was due to send it. Read its balance and holds first.',
   invoice_delivery_transport_unavailable: 'No usable mail service was configured. Ask the owner to finish the mail settings.',
   invoice_delivery_recipient_required: 'A billing address is not valid. Correct it on the customer.',
   invoice_delivery_source_changed: 'The billing email, billing contacts, company name or mail settings changed after issue, so the queued message was not sent to the earlier address.',
-  invoice_delivery_expired: 'The send was not made within 30 days of issue.',
+  invoice_delivery_words_changed: 'The bill changed while its mail waited for the sending limit, and the yes covered the earlier words only.',
+  invoice_delivery_yes_withdrawn: 'The owner took back the lasting yes to mailing bills while this waited for the sending limit.',
+  invoice_delivery_expired:'The send was not made within 30 days of issue.',
   invoice_pdf_character_unsupported: 'The invoice has a character its PDF cannot show.',
 }
 const RESEND_INVOICE = 'Then a person with approval can review a resend on the invoice in Nectar, or an agent with send.bills calls nectar.invoice.send again with a new idempotency_key.'
 
-/** The relay's codes for a person who must never be written to again. */
-export const CLOSED_CODES = ['business_mail_recipient_opted_out', 'business_mail_recipient_did_not_ask']
+/** The relay's code for a person who said they never asked for this company's mail. The relay sends them nothing, bills included. */
+export const DID_NOT_ASK = 'business_mail_recipient_did_not_ask'
+/** A person who opted out gets no news and no offers. The relay still takes a bill they owe, so a person or an agent may send that again. */
+const OPTED_OUT = 'business_mail_recipient_opted_out'
 /** Such an address stays closed here, whichever mail service the company uses next. */
-export const optedOut = (code?: string) => /did_not_ask|opt(ed)?_?out|unsubscri|suppress|withdrawn|do_not_(mail|contact)|complain/.test(code ?? '')
+export const closedTo = (code?: string) => code !== OPTED_OUT && /did_not_ask|opt(ed)?_?out|unsubscri|suppress|withdrawn|do_not_(mail|contact)|complain/.test(code ?? '')
 
 /** The next step in words. Unrecognised service codes keep the general advice. `RESEND` says how this kind of message is tried again. */
 export function deliveryNext(state: DeliveryState, code?: string, RESEND = RESEND_INVOICE): string {
   if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. By itself it emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. An agent with send.bills sends this one with nectar.invoice.send, or a person shares the PDF another way.'
+  if (state === 'waiting' && code) return 'The mail service is at its sending limit and asked Nectar to wait. Nectar sends this by itself when the limit passes, usually within a day, if it is still true then. Do not send it another way.'
   if (state === 'waiting') return 'Nothing has been sent yet. Nectar sends queued invoices each minute; a payment promise or a dispute holds one back, and so does a Business Stop when mail goes through the Business relay. A prepared resend waits for a person to approve it.'
   if (state === 'accepted') return 'The mail service took the message. That does not show it arrived or was read, and says nothing about payment. Check the invoice balance for payment.'
   if (state === 'suppressed') return 'This installation is in demo or development mode, so nothing was sent.'
   if (state === 'unknown') return 'No clear answer came back, so it may or may not have gone. Nectar will not send it again by itself. Ask the customer or the mail service first; then a person with approval can send it again on the invoice in Nectar.'
   if (state === 'not_sent') return `${UNSENT[code ?? ''] ?? 'Nectar stopped before sending. Check the invoice, its customer and the mail settings.'} ${RESEND}`
   const reason = code ?? ''
-  if (optedOut(code)) {
-    return `${reason === 'business_mail_recipient_did_not_ask' ? 'This person said they did not ask for this company’s mail.' : 'This person opted out and said stop.'} Never write to them again, by any route. Nectar offers no resend to them. Ask the company who else should receive its invoices.`
-  }
+  if (reason === OPTED_OUT) return `This person opted out of this company’s mail. Send them no news and no offers, by any route. Only a bill they owe, or its reminder, may still go to them. Nectar does not send this one again by itself. ${RESEND}`
+  if (closedTo(code)) return `${reason === DID_NOT_ASK ? 'This person said they did not ask for this company’s mail.' : 'This person told the mail service to stop.'} Send them nothing more, bills included, by any route. The bill stays open. Nectar offers no resend to them. Ask the company who else should receive its invoices.`
   if (/invalid_(to|recipient|address)|recipient_invalid/.test(reason)) return `The mail service says the address is not valid. Correct it on the customer. ${RESEND}`
   if (/hours/.test(reason)) return `It is outside the hours this company mails customers. It can go when they open again. ${RESEND}`
   if (/limit|http_429|quota/.test(reason)) return `The mail service is limiting how much this company sends. Wait for the limit to pass. ${RESEND}`

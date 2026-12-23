@@ -81,8 +81,13 @@ Cloudflare and the relay, invoice history reports the submission result. Finance
 the delivery history and approve a resend from the invoice, to a corrected address
 or to one the service refused. The relay sends nothing to customers until the
 owner turns that on; such an invoice stays not sent and can be sent afterwards. A
-person who said stop, or did not ask for the mail, is never written to again. The
-invoice shows the reason and the next step.
+person who opted out gets no news and no offers, but the relay still takes a bill
+they owe. A person who said they did not ask for the mail gets nothing more: the
+bill stays open and Follow-up tasks says to find who else should receive it. The
+invoice shows the reason and the next step. At the relay's sending limit, bills,
+reminders, receipts and renewal notices wait and go once by themselves.
+Use the remit-to, transfer and memo text for payment details only. An offer there
+would travel inside a bill, to people who asked for no offers.
 A Business Stop holds relay invoices, and so does a signed policy that does not
 match the paired Business settings.
 Bounces appear in Receivables → Follow-up tasks. After an archive restore, the

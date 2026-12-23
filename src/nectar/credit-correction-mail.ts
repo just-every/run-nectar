@@ -1,7 +1,7 @@
 // Delivery custody survives request/crash boundaries. Claimed sends are never retried.
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { NectarError, all, commit, guard, now, one, stmt } from './core'
+import { customerMail } from './mail-kinds'
 import { esc } from './ui/html'
 
 export async function deliverCorrectionMail(env: Bindings, proposalId: string) {
@@ -19,7 +19,7 @@ export async function deliverCorrectionMail(env: Bindings, proposalId: string) {
   }
   let status = 'failed', provider: string | null = null
   try {
-    const mail = operatorMail(env)
+    const mail = customerMail(env, 'credit_correction')
     if (mail && env.MAIL_FROM) {
       // Network entry marks the outcome uncertain until the provider answers.
       status = 'uncertain'

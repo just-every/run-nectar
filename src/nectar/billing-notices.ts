@@ -1,5 +1,4 @@
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { createD1DevelopmentOutbox } from '../modules/mail/src/development/index.mjs'
 import { actorLabel, requireOwner, type Actor } from './actor'
 import { requireBillingEntity } from './billing-entities'
@@ -12,7 +11,8 @@ import { collectibleInvoice } from './cadence-holds'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import { customerText, languageInput } from './locale'
 import { preparePolicyChange } from './policy-changes'
-import { INVOICE_MAILBOX, invoiceDeliveryTransportAvailable } from './invoice-delivery'
+import { INVOICE_MAILBOX, invoiceDeliveryTransportAvailable, mailOnHold } from './invoice-delivery'
+import { customerMail, mailRetryAt, type CustomerMail } from './mail-kinds'
 import { STEP_UP_MS } from './mfa'
 import type { Input } from './input'
 import { esc } from './ui/html'
@@ -133,7 +133,8 @@ async function basis(env:Bindings,kind:string,id:string,eventKey?:string) {
   mailBinding:await fingerprint([env.MAIL_PROVIDER??'',env.MAIL_FROM??'',env.MAIL_API_KEY??'',
    ...(kind==='trial_ending'?[env.MAIL_RELAY_URL??'',env.MAIL_ACCOUNT_ID??'',env.RER_DEMO??'',env.AUTH_LOCAL??'']:[])])}
  const endsAt='subscription' in event?zonedStart(event.date,event.sourceEvent.timezone):Infinity
- return {source,basis:canonical(source),endsAt}
+ const ownWords=subject!==L.t(`billing_notice.${kind}.subject`,values)||body!==L.t(`billing_notice.${kind}.body`,values)
+ return {source,basis:canonical(source),endsAt,mailName:(ownWords?'own_words':kind) as CustomerMail}
 }
 
 export async function trialNoticeView(env:Bindings,actor:Actor,subscription:Row) {
@@ -204,9 +205,16 @@ export async function sendBillingNotice(env:Bindings,actor:Actor,input:Input) {
    await one(env,'SELECT 1 FROM nc_trial_ending_notices WHERE id=? AND claimed_at IS NOT NULL',row.id))throw new NectarError('notice_already_claimed',409)
   throw error
  }
- let status='failed',provider:string|null=null
+ return submitNotice(env,row,current.mailName,deliveryId,actorLabel(actor))
+}
+
+/** One provider call for a claimed notice, and the record of what came of it. A receipt or failed payment notice the relay
+ * put off waits in its record. */
+async function submitNotice(env:Bindings,row:Row,mailName:CustomerMail,deliveryId:string,by:string) {
+ const trial=row.kind==='trial_ending',ledger=trial?'nc_trial_ending_notices':'nc_billing_notices'
+ let status='failed',provider:string|null=null,retryAt:number|null=null
  try {
-  const mail=operatorMail(env)
+  const mail=customerMail(env,mailName)
   if(mail&&env.MAIL_FROM) {
    status='uncertain'
    const message={deliveryId,from:env.MAIL_FROM,to:[row.recipient],subject:row.subject,text:row.body,
@@ -215,11 +223,38 @@ export async function sendBillingNotice(env:Bindings,actor:Actor,input:Input) {
    if(trial&&result.status==='development'&&env.AUTH_LOCAL==='true'&&env.MAIL_PROVIDER==='development'&&env.RER_DEMO!=='1') {
     await createD1DevelopmentOutbox({db:env.DB}).put(message)
    }
-   status=result.status==='development'?'suppressed':result.status;provider=result.providerMessageId??null
+   if(!trial)retryAt=mailRetryAt(result,clockInstant(env))
+   status=retryAt?'waiting':result.status==='development'?'suppressed':result.status;provider=result.providerMessageId??null
   }
  }catch { /* A lost provider response cannot authorize another send. */ }
  await commit(env,[guard(env,'notice_outcome_changed',`EXISTS(SELECT 1 FROM ${ledger} WHERE id=? AND status='sending')`,row.id),
-  stmt(env,`UPDATE ${ledger} SET status=?,provider_ref=?,finished_at=? WHERE id=?`,status,provider,clockInstant(env),row.id)],
-  {actor:actorLabel(actor),action:'billing.notice.outcome',subject:row.id,detail:{kind:row.kind,status,provider}})
+  retryAt?stmt(env,"UPDATE nc_billing_notices SET status='waiting',next_attempt_at=? WHERE id=?",retryAt,row.id)
+   :stmt(env,`UPDATE ${ledger} SET status=?,provider_ref=?,finished_at=? WHERE id=?`,status,provider,clockInstant(env),row.id)],
+  {actor:by,action:'billing.notice.outcome',subject:row.id,detail:{kind:row.kind,status,provider}})
  return {id:row.id,status,provider}
+}
+
+/** Sends the notices the relay put off, once their time has come, in the words the owner approved. One whose facts, address
+ * or setting changed meanwhile, or whose payment went back, is not sent, and the owner may prepare it again. A Business
+ * Stop or mail turned off leaves them waiting. */
+export async function runWaitingNotices(env:Bindings) {
+ const rows=await all(env,`SELECT n.*,a.basis_json,a.subject,a.body FROM nc_billing_notices n JOIN nc_billing_notice_authority a ON a.id=n.id
+  WHERE n.kind IN ('payment_receipt','payment_failed') AND n.status='waiting' AND n.next_attempt_at<=? ORDER BY n.next_attempt_at,n.id LIMIT 20`,clockInstant(env))
+ if(!rows.length||await mailOnHold(env))return
+ const owed=(holdBasis:string)=>Number(JSON.parse(holdBasis).balanceCents)
+ for(const row of rows) {
+  const seq=await cadenceSourceSequence(env),by='system:billing-notices',approved=JSON.parse(row.basis_json)
+  const current=await basis(env,row.kind,row.invoice_id,row.event_key).catch(error=>{if(error instanceof NectarError)return null;throw error})
+  const same=current&&owed((current.source as Row).holdBasis)<=owed(approved.holdBasis)&&['recipient','language','amount','date','subject','body'].every(key=>(current.source as Row)[key]===approved[key])
+  try {
+   await commit(env,[cadenceSourceGuard(env,seq),guard(env,'notice_already_claimed',"EXISTS(SELECT 1 FROM nc_billing_notices WHERE id=? AND status='waiting')",row.id),
+    same?stmt(env,"UPDATE nc_billing_notices SET status='sending',claimed_at=?,next_attempt_at=NULL WHERE id=?",clockInstant(env),row.id)
+     :stmt(env,"UPDATE nc_billing_notices SET status='superseded',event_key=event_key||':never-sent:'||id,finished_at=?,next_attempt_at=NULL WHERE id=?",clockInstant(env),row.id)],
+    {actor:by,action:same?'billing.notice.claim':'billing.notice.ended',subject:row.id,detail:{kind:row.kind,invoice:row.invoice_id}})
+  } catch(error) {
+   if(error instanceof NectarError&&['cadence_source_changed','notice_already_claimed','precondition_failed'].includes(error.code))continue
+   throw error
+  }
+  if(same)await submitNotice(env,row,current.mailName,`billing-notice-${row.id}`,by)
+ }
 }

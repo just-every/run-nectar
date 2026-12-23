@@ -1,6 +1,6 @@
 import type { Bindings } from '../auth.server'
 import { customerText } from './locale'
-import { operatorMail } from '../mail.server.mjs'
+import { customerMail } from './mail-kinds'
 import { all, commit, guard, insist, newId, now, one, parseJson, sha256Hex, stmt, type Row } from './core'
 import { business } from './business'
 import { addDays, localDate } from './dates'
@@ -26,7 +26,7 @@ export async function runWinbacks(env:Bindings,instant=clockInstant(env)) {
     try { proposed=await retentionTerms(env,sub.id,'winback') } catch(error) { if(error instanceof Error&&['discount_already_applies','retention_price_required_for_mixed_intervals','retention_price_not_on_subscription','retention_duration_exceeds_service','retention_periods_must_be_contiguous','reactivation_requires_approved_term'].includes(error.message)) continue; throw error }
     const terms:Row={...proposed,percent:policy.winback_percent,months:policy.winback_months,cancelledDate:sub.end_date,sourceRevision:sub.revision,policyId:policy.id}
     try{await commit(env,[guard(env,'stale',"NOT EXISTS(SELECT 1 FROM nc_retention_offers WHERE subscription_id=? AND kind='winback')",sub.id),stmt(env,"INSERT INTO nc_retention_offers(id,subscription_id,kind,policy_id,source_revision,terms_json,from_date,to_date,token_hash,created_at,mail_status) VALUES(?,?,'winback',?,?,?,?,?,?,?,'unconfirmed')",id,sub.id,policy.id,sub.revision,JSON.stringify(terms),day,expires,hash,now())],{actor:'system:retention',action:'retention.winback.reserve',subject:id,detail:{subscription:sub.id,policy:policy.id,day,expires}})}catch(e){if(e instanceof Error&&['already_exists','precondition_failed','stale'].includes(e.message))continue;throw e}
-    const mail=operatorMail(env);let status='not_configured',provider:string|null=null
+    const mail=customerMail(env,'winback');let status='not_configured',provider:string|null=null
     if(mail&&env.MAIL_FROM&&sub.billing_email){
       const L=customerText(sub.language),link=new URL(`/return/${token}`,env.AUTH_ORIGIN).href,text=L.t(terms.billing?'winback.body_periods':'winback.body',{percent:L.percent(terms.percent),months:terms.months,date:L.day(expires),zone:b.timezone,link})
       status='unconfirmed'

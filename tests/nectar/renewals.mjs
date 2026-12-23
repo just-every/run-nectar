@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { relayBindings } from './business-relay.mjs'
 import { publishPrice } from './price-helper.mjs'
 
 // SUB-004: real terms, mail adapter, public cancellation form and scheduled clock.
@@ -193,7 +194,19 @@ async function nativeCalendarRenewals(h, owner, finance) {
   await api('invoice.finalise', { invoice: oldDraft.id, issue_date: '2030-12-01' })
   const oldIssued = await api(`invoices/${oldDraft.id}`)
   const beforeMail = h.mails.length
+  // At the relay's sending limit the notice waits, and goes once within a minute of the time the relay named.
+  const { MAIL_PROVIDER, MAIL_API_KEY } = h.vars
+  await h.setBindings(relayBindings)
+  h.relay.limited.set('calendar@renewals.example', 3600)
   await clock('2030-12-02')
+  assert.equal((await api(`subscriptions/${subscription}`)).renewal.notices[0].status, 'waiting')
+  const minute = () => h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse('2030-12-02T21:00:00Z')}&cron=${encodeURIComponent('* * * * *')}`)
+  await minute()
+  assert.ok(!h.mails.slice(beforeMail).some(mail => mail.to.includes('calendar@renewals.example')))
+  await h.advanceClock('2030-12-02T21:00:00Z')
+  for (const response of await Promise.all([minute(), minute()])) assert.equal(response.status, 200)
+  assert.equal((await api(`subscriptions/${subscription}`)).renewal.notices[0].status, 'accepted')
+  await h.setBindings({ MAIL_PROVIDER, MAIL_API_KEY })
   detail = await api(`subscriptions/${subscription}`)
   const notice = detail.renewal.notices[0], snapshot = JSON.parse(notice.snapshot_json)
   assert.equal(snapshot.invoices.length, 13, 'The complete next annual term contains one annual and twelve monthly documents')

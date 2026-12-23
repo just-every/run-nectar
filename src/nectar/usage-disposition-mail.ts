@@ -1,7 +1,7 @@
 // One durable reservation and claim; a lost response is never automatically retried.
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
 import { all, commit, guard, now, one, stmt, NectarError } from './core'
+import { customerMail } from './mail-kinds'
 import { esc } from './ui/html'
 export async function deliverUsageCorrectionMail(env: Bindings, id: string) {
   const row=await one(env,"SELECT * FROM nc_usage_correction_mail WHERE correction_id=? AND status='pending'",id)
@@ -10,7 +10,7 @@ export async function deliverUsageCorrectionMail(env: Bindings, id: string) {
     stmt(env,"UPDATE nc_usage_correction_mail SET status='sending',updated_at=? WHERE correction_id=?",now(),id)],{actor:'system:usage-correction',action:'usage.correction.mail.claim',subject:id})}
   catch(error){if(error instanceof NectarError&&error.code==='stale')return;throw error}
   let status='failed',provider:string|null=null
-  try{const mail=operatorMail(env);if(mail&&env.MAIL_FROM){status='uncertain';const result=await mail.send({deliveryId:`usage-correction-${id}`,from:env.MAIL_FROM,to:[row.recipient],subject:row.subject,text:row.body,html:`<pre>${esc(row.body)}</pre>`,headers:{'Auto-Submitted':'auto-generated'}});
+  try{const mail=customerMail(env,'usage_correction');if(mail&&env.MAIL_FROM){status='uncertain';const result=await mail.send({deliveryId:`usage-correction-${id}`,from:env.MAIL_FROM,to:[row.recipient],subject:row.subject,text:row.body,html:`<pre>${esc(row.body)}</pre>`,headers:{'Auto-Submitted':'auto-generated'}});
     status=result.status==='accepted'?'accepted':result.status==='development'?'suppressed':['failed','rejected','rate_limited'].includes(result.status)?'failed':'uncertain';provider=result.providerMessageId??null}}
   catch{/* A thrown transport cannot prove non-acceptance. */}
   await commit(env,[stmt(env,"UPDATE nc_usage_correction_mail SET status=?,provider_ref=?,updated_at=? WHERE correction_id=? AND status='sending'",status,provider,now(),id)],{actor:'system:usage-correction',action:'usage.correction.mail.outcome',subject:id,detail:{status,provider}})
