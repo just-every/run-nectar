@@ -41,7 +41,8 @@ Nectar is an invoicing engine. These are its limits.
   them in its home currency, so keep it in your company's currency. A journal in
   another currency is not sent: it stays pending for you to enter by hand.
 - A new monthly plan is billed after each period ends, on billing days 1–28.
-  Prices with an interval, including those moved in from Stripe, are billed ahead.
+  It is billed ahead when its price says **In advance — before service**, as
+  fixed and seat prices moved in from Stripe do.
 - [Bills approved for a later day](/docs/bill-runs#bills-with-a-later-day) go out
   for the approved total or not at all. If the company's tax changes first, a
   person cancels the bill and approves a new one. One plan holds up to 20 bills
@@ -51,6 +52,8 @@ Nectar is an invoicing engine. These are its limits.
 
 - Chargebee move-in covers the customer CSV. Stripe Billing includes catalog,
   subscriptions and billing history. Recurly and Maxio move-in is pending.
+  Repeating invoices in Xero or a spreadsheet are
+  [entered, not imported](/docs/move-in#monthly-bills-from-xero-or-a-spreadsheet).
 - A Stripe move is in your company's own currency. Records in another currency,
   and prices or past invoices that already include tax, stay in Stripe. Chargebee
   subscription and history captures are in US dollars. Nectar can collect an open
