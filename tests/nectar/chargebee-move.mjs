@@ -195,7 +195,7 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.doesNotMatch(invoicePage, /Approve this invoice|Number and issue this invoice/)
   assert.equal((await api('invoice.approve', { invoice: draft.id }, 409)).error, 'shadow_invoice')
   assert.equal((await api('invoice.finalise', { invoice: draft.id }, 409)).error, 'nothing_approved')
-  assert.equal((await api('subscription.adopt', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'chargebee_shadow_only')
+  assert.equal((await api('subscription.adopt', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'cutover_overlaps_previous_biller')
   assert.equal((await api('move.rollback.prepare', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'shadow_subscription_required')
   assert.equal((await api(`invoices/${draft.id}`)).number, null)
   const september = await shadow('2026-09')

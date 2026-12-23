@@ -214,5 +214,34 @@ captured tax-exclusive invoice whose recurring lines all bill the same full
 period of one subscription. One-time charges on that invoice are named and left
 out. Nectar accepts both a line ending when the next period starts and an
 inclusive end one second before it. Chargebee
-continues to handle billing and collection while the imported subscriptions
-stay in shadow.
+continues to bill and collect until the owner starts a subscription here.
+
+### The change-over from Chargebee
+
+1. `GET /api/nectar/shadow/check` (add `?source=chargebee` when Stripe
+   subscriptions wait here too), or **Check what can start here from Chargebee**,
+   rates the last whole term Chargebee billed for every subscription, compares it
+   with Chargebee's invoice and answers `ready`, `held` with its reasons, or
+   `ending`. It gives the first invoice of each one here, the totals per currency
+   and month, the invoices still to be paid in Chargebee, and a `plan`. It writes
+   nothing.
+2. The owner starts everything that is ready with `subscription.adopt` and that
+   `plan`. Each starts at its next renewal, never in a term Chargebee billed. A
+   held one, for example with seats added during the term, is started on its own
+   with `subscription`, `cutover_start` and `acknowledge_unreconciled` once a
+   person has compared its first bill.
+3. The same day, cancel each started subscription in Chargebee **at the end of its
+   term**, so Chargebee sends no renewal. Nectar does not do this for you. The
+   customer keeps the term already paid for.
+4. Capture `subscriptions.json` again and send it to `shadow.handover`. It names
+   every subscription both would bill, or neither. Repeat until `clear` is true.
+5. Grant the credits that the preview named with `balance.prepare` before that
+   customer's next bill, and clear them in Chargebee. Record purchase order numbers
+   and payment terms on the customer.
+6. Leave open Chargebee invoices to be paid there. Saved cards and bank mandates
+   stay with Chargebee and its payment gateway, so decide how each customer pays
+   its first invoice here.
+
+To go back before a subscription's first bill here, take back the cancellation in
+Chargebee and end the subscription here on its cutover date. Until anything has
+started here, **Undo this move** removes the whole import.

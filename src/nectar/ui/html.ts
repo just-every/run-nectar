@@ -246,7 +246,6 @@ const ERRORS: Record<string, string> = {
   nothing_ready_to_adopt: 'nothing is ready to start here yet. Check what is held and why.',
   subscription_ends_before_cutover: 'this subscription ends in Stripe before it could start here.',
   file_size: 'a file is larger than 6 MB. Capture fewer months of invoices, and keep each subscription’s latest one.',
-  chargebee_shadow_only: 'Chargebee subscriptions stay in shadow while Chargebee handles billing.',
   shadow_not_reconciled: 'no shadow period agrees with the previous biller yet. Reconcile, or confirm that you accept the difference.',
   balances_changed: 'the balances changed since this reminder was drafted. Prepare it again.',
   notice_event_changed: 'the billing event changed before the email was confirmed.',

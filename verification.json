@@ -400,7 +400,8 @@
       "hosted": false,
       "commands": [
         "node tests/nectar/feature-journey.mjs chargebee-move chargebeeMoveFlow",
-        "node tests/nectar/feature-journey.mjs chargebee-yearly chargebeeYearlyFlow"
+        "node tests/nectar/feature-journey.mjs chargebee-yearly chargebeeYearlyFlow",
+        "node tests/nectar/feature-journey.mjs chargebee-change-over chargebeeChangeOverFlow"
       ]
     },
     {

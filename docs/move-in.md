@@ -43,7 +43,8 @@ substituting the loopback origin, move ID and exact custom-field header.
 Review the proposed IDs and values before repeating with the displayed
 `--apply DIGEST`.
 
-For a Chargebee capture, follow the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
+To move subscriptions, prices and past invoices as well, follow the [Chargebee capture instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import)
+and then [the change-over from Chargebee](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#the-change-over-from-chargebee).
 
 ## Capture your Stripe records
 

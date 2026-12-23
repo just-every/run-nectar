@@ -1,0 +1,63 @@
+// The change-over from Chargebee: check, one owner decision, a second look at both billers, and the first bill here.
+import assert from 'node:assert/strict'
+import { file } from './harness.mjs'
+import { businessTimezone, yearlyCapture, yearlyUpload } from './chargebee-yearly.mjs'
+export { businessTimezone }
+
+const seconds = iso => Date.parse(iso) / 1000
+
+export async function chargebeeChangeOverFlow(h, owner) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  await h.advanceClock('2026-12-23T18:00:00Z')
+  const capture = yearlyCapture(), subscription = name => capture.subscriptions.list.find(row => row.subscription.id === `${name}-sub`).subscription
+  // Seats added during the last term: a second, part-year invoice beside the renewal's.
+  const juniper = capture.invoices.list.find(row => row.invoice.customer_id === 'juniper').invoice
+  capture.invoices.list.push({ invoice: { ...juniper, id: 'QM-9', date: seconds('2026-06-01T17:00:00Z'), total: 18000, amount_paid: 18000, line_items: [{ ...juniper.line_items[1], id: 'juniper-9', quantity: 1, amount: 18000, discount_amount: 0, date_from: seconds('2026-06-01T17:00:00Z') }] } })
+  // One already sold, starting later, with nothing billed yet; one renewal bill still unpaid.
+  const sold = structuredClone(subscription('larkspur'))
+  Object.assign(sold, { id: 'thistle-sub', status: 'future', start_date: seconds('2027-03-01T08:00:00Z'), next_billing_at: seconds('2027-03-01T08:00:00Z') })
+  for (const key of ['started_at', 'current_term_start', 'current_term_end']) delete sold[key]
+  capture.subscriptions.list.push({ subscription: sold })
+  Object.assign(capture.invoices.list.find(row => row.invoice.customer_id === 'cobalt').invoice, { status: 'payment_due', amount_paid: 0, amount_due: 690000 })
+  for (const name of ['subscriptions', 'invoices']) capture.manifest.files[name].count = capture[name].list.length
+  const upload = yearlyUpload(capture), preview = await api('import.preview', upload)
+  await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
+
+  const check = await api('shadow/check'), named = rows => new Map(rows.map(row => [row.chargebee.replace('-sub', ''), row])), ready = named(check.ready), held = named(check.held)
+  assert.deepEqual([...ready].map(([name, row]) => [name, row.cutover, row.currency, row.firstInvoice.due, row.firstInvoice.totalCents]), [
+    ['larkspur', '2027-01-04', 'USD', '2027-01-04', 469200], ['nordwind', '2027-01-11', 'EUR', '2027-01-11', 370200], ['tamar', '2027-01-14', 'GBP', '2027-01-14', 412500], ['leapday', '2027-02-28', 'USD', '2027-02-28', 226000],
+  ], 'each starts at its renewal, in its own currency, at the amount Chargebee last billed for a whole term')
+  assert.deepEqual(check.summary.firstInvoices, { '2027-01': { USD: { subscriptions: 1, totalCents: 469200 }, EUR: { subscriptions: 1, totalCents: 370200 }, GBP: { subscriptions: 1, totalCents: 412500 } }, '2027-02': { USD: { subscriptions: 1, totalCents: 226000 } } }, 'currencies are never added together')
+  assert.deepEqual([...held.keys()].sort(), ['cobalt', 'juniper', 'thistle'])
+  assert.match(held.get('juniper').reasons.join(' '), /billed its last period in 2 invoices \(QM-4, QM-9\)|billed its last period in 2 invoices \(QM-9, QM-4\)/)
+  assert.match(held.get('cobalt').reasons.join(' '), /Chargebee will change it later \(2027-03-10\)/)
+  assert.match(held.get('thistle').reasons.join(' '), /starts on 2027-03-01 and Chargebee has not billed it yet/)
+  assert.deepEqual(check.ending.map(row => [row.chargebee, row.ends]), [['wicket-sub', '2027-01-17']])
+  assert.deepEqual(check.staysInChargebee.openInvoices.map(row => [row.customer, row.currency, row.remainingCents]), [['cobalt Example', 'USD', 690000]], 'an unpaid old bill is still owed in Chargebee')
+  const page = await h.page('/app/import?check=yes', owner)
+  assert.match(page, /Start all 4 here/)
+  assert.match(page, /Cancel each one in Chargebee at the end of its term/)
+
+  assert.equal((await api('subscription.adopt', { plan: '0'.repeat(64) }, 409)).error, 'cutover_plan_changed')
+  assert.equal((await api('subscription.adopt', { subscription: ready.get('nordwind').subscription, cutover_start: '2026-01-11' }, 409)).error, 'cutover_overlaps_previous_biller')
+  assert.equal((await api('subscription.adopt', { subscription: held.get('juniper').subscription, cutover_start: '2027-01-20' }, 409)).error, 'shadow_not_reconciled')
+  const adopted = await api('subscription.adopt', { plan: check.plan })
+  assert.deepEqual([adopted.adopted, adopted.stopInChargebee.map(row => row.before)], [4, ['2027-01-04', '2027-01-11', '2027-01-14', '2027-02-28']])
+  for (const name of ['juniper', 'cobalt', 'thistle']) await api('subscription.adopt', { subscription: held.get(name).subscription, cutover_start: held.get(name).cutover, acknowledge_unreconciled: true })
+
+  // Until Chargebee is told to stop, both would bill. Cancelling at the end of the term clears it.
+  const send = (rows, extra = {}) => api('shadow.handover', { subscriptions: file('subscriptions.json', JSON.stringify({ list: rows, ...extra }), 'application/json') }, extra.next_offset ? 400 : undefined)
+  const rows = structuredClone(capture.subscriptions.list), before = await send(rows)
+  assert.deepEqual([before.clear, before.billedByBoth.length, before.notMoved], [false, 7, ['pennant-sub']])
+  const live = new Set([...ready.keys(), ...held.keys()].map(name => `${name}-sub`))
+  for (const { subscription: row } of rows) if (live.has(row.id)) Object.assign(row, row.id === 'thistle-sub' ? { status: 'cancelled', cancelled_at: seconds('2026-12-23T18:00:00Z') } : { status: 'non_renewing', cancelled_at: row.current_term_end })
+  const after = await send(rows)
+  assert.deepEqual([after.billedByBoth, after.billedByNeither.map(row => row.chargebee), after.billedHere], [[], ['thistle-sub'], 6], 'a sold subscription that is cancelled before it starts is named, not guessed')
+  assert.equal((await send(rows, { next_offset: '["x"]' })).error, 'capture_incomplete')
+
+  // The first renewal here: one bill at the agreed price, for the year Chargebee did not bill.
+  await h.advanceClock('2027-01-11T18:00:00Z')
+  const run = await api('billrun.prepare', { period: '2027-01' }), bills = (await api(`runs/${run.id}`)).invoices
+  const nordwind = bills.filter(row => row.subscription_id === ready.get('nordwind').subscription)
+  assert.deepEqual(nordwind.map(row => [row.period_start, row.period_end, row.total_cents, row.currency, row.status]), [['2027-01-11', '2028-01-11', 370200, 'EUR', 'draft']])
+}

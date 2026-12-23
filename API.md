@@ -120,7 +120,7 @@ detail again and review it before retrying approval.
 [`planned-bills`](#plan-the-later-bills-of-a-sale), `proposals/ID`, `entitlements/CUSTOMER` (all features held today) and
 `entitlements/CUSTOMER?feature=CODE&date=YYYY-MM-DD` (one decision, explained
 step by step; `CUSTOMER` may be the internal id or the external id), `imports`,
-`shadow`, `shadow/check` (what can start here, what is held and why, and the totals that arrived),
+`shadow`, `shadow/check` (what can start here, what is held and why, and the totals that arrived; `?source=chargebee` or `stripe` when both wait),
 `members` and `roles` (owner), `credentials` (owner or developer), `audit`.
 Each door answers only within the caller's record families (`GOV-001`): a
 collections, sales, support or custom-role member gets 403 `forbidden` on
@@ -243,8 +243,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `planned_bill.move`, `planned_bill.cancel` | a person with approval | `proposal` or `plan`, with `issue_on` / `reason`; only bills [not issued yet](#plan-the-later-bills-of-a-sale) |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
-| `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
-| `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved` |
+| `subscription.adopt` | owner | `plan` from `GET shadow/check` (with its `source` when both Stripe and Chargebee subscriptions wait) starts every ready subscription and returns `stopInStripe` or `stopInChargebee`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
+| `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe or Chargebee subscriptions list, with `site` when several Chargebee sites moved in. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe` or `stillInChargebee`, `notMoved` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member` |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
 | `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]`, optional `orbit_duration` (timed or until_revoked for orbit_status) / `key` / `key`, `api_version` |

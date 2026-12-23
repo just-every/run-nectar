@@ -197,9 +197,10 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const preview: Preview = { source: namespace, fingerprint: plan.fingerprint, counts: plan.counts as unknown as Json, create, mapped, rejected, attention: orderAttention(attention, kept), coverage, carry,
     gaps: [
       'Nectar imports flat-fee and per-unit terms billed every so many days, weeks, months or years, in USD, CAD, EUR, GBP, AUD and NZD. Rejected subscriptions stay in Chargebee.',
-      'Compare each imported subscription with its last Chargebee invoice.',
+      'GET shadow/check compares each imported subscription with its last Chargebee invoice and shows what it bills first here.',
       'Fields outside the supported billing facts remain in the owner-only originals. Source tax settings are reviewed through the invoice tax comparison.',
-      'Chargebee remains responsible for billing and collection. Imported subscriptions stay in shadow.',
+      'Imported subscriptions bill nothing until the owner starts them here, each from a renewal Chargebee has not billed. Until then, and for every invoice Chargebee has issued, Chargebee bills and collects.',
+      'Saved cards and bank mandates stay with Chargebee and its payment gateway. Each customer pays the first invoice here by a payment link or a transfer, and can save a card for the next.',
     ] }
   return { plan, preview }
 }
