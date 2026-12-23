@@ -17,6 +17,7 @@ import { prepaidRefundEdge } from './prepaid-refunds.mjs'
 import { deliverProcessorEvent, webhookSecret } from './processor-events.mjs'
 import { britishMonth } from './sales-ledger-month.mjs'
 import { booksLongWait } from './books-wait.mjs'
+import { salesTaxMonth, taxRefusal } from './books-sales-tax.mjs'
 
 const origin = 'https://pantry.example.test', prefix = '/api/pantry/integration/v1/sales-ledger'
 const month = { from: '2026-11-01', to: '2026-11-30' }
@@ -27,11 +28,11 @@ let edge, stripe
 
 export function pantryEdge(credential) {
   const book = new Map(), posts = []
-  const state = { currency: 'GBP', booksStart: '2026-11-01', incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
+  const state = { currency: 'GBP', booksStart: '2026-11-01', taxCodes: [], incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
     bankAccounts: [{ id: 'bank', code: '1000', name: 'Bank' }, { id: 'payouts', code: '1050', name: 'Stripe payouts', clearing: true }], badDebtAccounts: [{ id: 'bad', code: '6000', name: 'Bad debts' }] }
   let lose = false, turnAway = false, onRecord = null
   const status = entry => !book.has(entry.id) ? 'missing' : JSON.stringify(book.get(entry.id)) === JSON.stringify(entry) ? 'recorded' : 'changed'
-  const record = entry => {
+  const record = (entry, accounts) => {
     const refused = (code, message) => ({ id: entry.id, status: 'refused', code, message, next: 'Read the message.' })
     // An older Pantry has no exchange accounts and takes nothing in another currency.
     if (entry.currency !== state.currency && !state.exchangeAccounts) return refused('other_currency', 'Another currency.')
@@ -44,11 +45,9 @@ export function pantryEdge(credential) {
     if (wait) return refused('waits_for', `Send ${wait} first.`)
     if (entry.lines) {
       assert.equal(sum(entry.lines, line => line.net + (line.tax?.amount ?? 0)), entry.total, 'lines add up to the total')
-      for (const { net, tax, parts = 1 } of entry.lines) if (tax) {
-        assert.deepEqual([tax.country, tax.name, tax.treatment, tax.rate], ['GB', 'VAT', 'standard', '20'])
-        assert.ok(Math.abs(tax.amount - net * 0.2) <= 5 * parts, 'tax follows its rate')
-      }
     }
+    const tax = taxRefusal(entry, accounts, state.taxCodes)
+    if (tax) return refused('choose_account', tax)
     book.set(entry.id, entry)
     return { id: entry.id, status: 'recorded' }
   }
@@ -72,14 +71,14 @@ export function pantryEdge(credential) {
       const url = new URL(request.url)
       if (url.pathname === '/api/pantry/integration/v1/state') return Response.json({ accounts: state.incomeAccounts, bankAccounts: state.bankAccounts, taxCodes: [] })
       assert.ok(url.pathname.startsWith(prefix))
-      if (request.method === 'GET') return Response.json({ ...state, closedMonths: [], taxCodes: [] })
+      if (request.method === 'GET') return Response.json({ ...state, closedMonths: [] })
       const body = await request.json()
       assert.deepEqual([body.shape, body.source], ['sales-ledger/1', 'nectar'])
       assert.equal(new Set(body.entries.map(entry => entry.id)).size, body.entries.length)
       if (url.pathname === prefix) {
         assert.ok(body.entries.length <= 20)
         if (turnAway) { turnAway = false; return Response.json({ error: 'The books are paused.' }, { status: 409 }) }
-        const results = body.entries.map(record)
+        const results = body.entries.map(entry => record(entry, body.accounts))
         posts.push(body)
         await onRecord?.()
         if (lose) { lose = false; return new Response(null, { status: 503 }) }
@@ -444,4 +443,5 @@ export async function dollarSalesFlow(h, owner) {
   assert.deepEqual(upgraded.map(entry => [entry.id, entry.kind, entry.total, entry.lines?.map(line => [line.net, line.tax])]), [[`invoice:${extra}`, 'invoice', 1600, [[1600, null]]]])
 
   await failedCardRefund(h, { api, customer, invoice }, call)
+  await salesTaxMonth(h, owner, { api, customer, invoice, on }, edge, { call, content })
 }

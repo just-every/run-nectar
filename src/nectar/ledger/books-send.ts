@@ -6,6 +6,7 @@ import { clockInstant } from '../clock'
 import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
 import { lastMove, notSent, paymentsIn, paymentsRefused, requireUnmoved, type SendNote } from './books-sent'
+import { salesTaxCode } from './books-tax-code'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
 import { beforeBooks } from './sales-before'
 import { bringIntoBooks, givenInBooks, moneyInBooks, type GivenInBooks } from './sales-currency'
@@ -14,7 +15,7 @@ import { namedEntries, owedChange, type SalesEntry, type SalesKind } from './sal
 
 export const SEND_LIMIT = 200
 
-export interface SendChoices { incomeAccountId?: string; bankAccountId?: string; badDebtAccountId?: string; exchangeAccountId?: string; inBooks?: GivenInBooks[]; recordLateOn?: string; after?: string }
+export interface SendChoices { incomeAccountId?: string; bankAccountId?: string; badDebtAccountId?: string; salesTaxCodeId?: string; exchangeAccountId?: string; inBooks?: GivenInBooks[]; recordLateOn?: string; after?: string }
 export interface SendPlan {
   at: number
   /** The last payment move before the entries were read. */
@@ -111,7 +112,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
     income: await chosen(client, 'income', has('invoice', 'credit'), books.incomeAccounts, choices.incomeAccountId, client.mapping?.incomeAccountId),
     bank: await chosen(client, 'bank', has('payment', 'refund'), books.bankAccounts, choices.bankAccountId, client.mapping?.bankAccountId),
     badDebts: await chosen(client, 'badDebts', has('bad_debt', 'recovery'), books.badDebtAccounts, choices.badDebtAccountId),
-    salesTax: client.mapping?.taxCodeId ?? undefined,
+    salesTax: salesTaxCode(batch, books.taxCodes, choices.salesTaxCodeId, client.mapping?.taxCodeId),
     exchange: await chosen(client, 'exchange', batch.some(movedAbroad), books.exchangeAccounts ?? [], choices.exchangeAccountId, book.sends.findLast(send => send.exchange)?.exchange ?? undefined),
   }
   const money = batch.map(moneyInBooks(entries, books.currency)).reduce((sum, value) => sum + value, 0)

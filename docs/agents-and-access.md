@@ -496,7 +496,7 @@ settings.
 
 | Tool | Grant | The person behind the agent | Arguments | What it does |
 | --- | --- | --- | --- | --- |
-| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `exchangeAccountId`, `inBooks`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, except what is [never sent](#what-the-books-do-not-get). |
+| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `salesTaxCodeId`, `exchangeAccountId`, `inBooks`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, except what is [never sent](#what-the-books-do-not-get). |
 | `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
 | `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
 
@@ -506,7 +506,10 @@ settings.
    with its ID or code. A bank account also goes by the ledger account ID that
    Pantry’s own tools give. The account for card payouts is no second bank when
    Pantry marks it as clearing. A Pantry that does not is asked about on each
-   send, until a person saves the bank account at `/app/pantry`.
+   send, until a person saves the bank account at `/app/pantry`. US sales tax
+   goes to Pantry's one active code at the rate the bills charge. If several
+   fit, the refusal lists them for `salesTaxCodeId`. If none does, Pantry
+   refuses the bill until a person adds the code there.
 2. Follow `next` for each entry in `attention`. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
