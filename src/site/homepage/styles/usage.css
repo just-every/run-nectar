@@ -12,7 +12,7 @@
 .s-usage .src span { font-size: calc(22 * var(--u)); color: #4a5160; }
 .s-api { --x: 45; --y: 278; --w: 335; }
 .s-sdk { --x: 47; --y: 430; --w: 333; }
-.s-s3 { --x: 47; --y: 583; --w: 333; }
+.s-csv { --x: 47; --y: 583; --w: 333; }
 .s-usage .streams { --x: 0; --y: 0; --w: 1536; height: calc(833 * var(--u)); pointer-events: none; }
 .s-usage .streams path { fill: none; stroke: #a3a9b4; stroke-width: 2.4; stroke-dasharray: 7 8; stroke-linecap: round; }
 .s-usage .streams .b1 { fill: #fb5a4a; }

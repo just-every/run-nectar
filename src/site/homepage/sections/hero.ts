@@ -21,11 +21,11 @@ const cards = [
     + `<p class="foot">${pill('Paid by card')}<span class="small">Thu Oct 1</span></p></div></article>`,
   `<article class="hc h-mesa at">${tile('sun', 'yellow')}<div><h3>Mesa Solar</h3><p class="was">${pill('<s>Card declined</s>', 'failed', false)}<span class="arw" aria-hidden="true">→</span></p><p class="small">Retried ${mesa.retried}</p></div>`
     + `<p class="paid">${pill(`${mesa.amount} paid`)}</p>${cursor('dana', 'cu-mesa')}${spark('sp-mesa')}</article>`,
-  `<article class="hc h-pine at">${tile('building', 'blue')}<div><h3>Pinecrest Dental</h3><p class="sub"><b class="fig">${pinecrest.amount}</b> ACH</p></div>`
-    + `<p class="paid">${pill(`Settled ${pinecrest.settled}`)}</p>${cursor('marcus', 'cu-pine')}</article>`,
+  `<article class="hc h-pine at">${tile('building', 'blue')}<div><h3>Pinecrest Dental</h3><p class="sub"><b class="fig">${pinecrest.amount}</b> by bank transfer</p></div>`
+    + `<p class="paid">${pill(`Received ${pinecrest.settled}`)}</p>${cursor('marcus', 'cu-pine')}</article>`,
   `<article class="hc h-api at">${tile('chart', 'pink')}<div><h3>API calls</h3><p class="sub">1.2M this month</p></div>`
     + `<p class="meter"><span class="track"><span class="fill grad"></span></span><span class="pct">60%</span></p></article>`,
-  `<article class="hc h-qbo at"><span class="tile dot" aria-hidden="true"></span><div><h3>QuickBooks Online</h3><p class="sub">209 payments synced</p><p class="sub">0 errors</p></div>${spark('sp-qbo')}</article>`,
+  `<article class="hc h-qbo at">${tile('ledger', 'mint')}<div><h3>Pantry</h3><p class="sub">209 payments synced</p><p class="sub">0 errors</p></div>${spark('sp-qbo')}</article>`,
 ]
 
 export function hero(): string {

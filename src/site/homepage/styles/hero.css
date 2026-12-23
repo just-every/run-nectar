@@ -41,7 +41,6 @@
 .h-pine .cu-pine { --x: 161; --y: 130; }
 .h-api { --x: 729; --y: 612; --w: 298; --r: 2; }
 .h-qbo { --x: 1206; --y: 597; --w: 288; --r: -5; }
-.h-qbo .dot { width: calc(44 * var(--u)); height: calc(44 * var(--u)); margin: calc(6 * var(--u)) calc(4 * var(--u)) 0 calc(2 * var(--u)); background: #22b158; }
 .h-qbo .sp-qbo { --x: 74; --y: 150; --s: 40; --sr: 180; }
 .hero .st-hero { --x: 982; --y: 754; --w: 270; --sr: -5; z-index: 2; padding: calc(24 * var(--u)) calc(22 * var(--u)); font-size: calc(31 * var(--u)); white-space: nowrap; }
 .hero .st-arrow { --x: 1146; --y: 706; --w: 50; height: calc(50 * var(--u)); z-index: 3; fill: none; stroke: #1f2228; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
