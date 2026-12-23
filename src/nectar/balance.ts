@@ -7,12 +7,15 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
+import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { all, commit, fingerprint, guard, insist, newId, one, stmt, type Row } from './core'
+import { all, commit, fingerprint, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { cents } from './decimal'
+import { requireDate, today } from './dates'
 import { Input } from './input'
 import { requireFreshFactor } from './mfa'
+import { countsAt, RETURNED_ON_BILL, startOf, statedDay } from './money-back'
 import { UNALLOCATED_SQL, issuedInvoice } from './receivables'
 import { carriedUsageCredits } from './usage-correction-records'
 import { CREDIT_KIND } from './assurance-credits'
@@ -74,6 +77,17 @@ export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
 // ---- governed grants and returns -------------------------------------------------
 type Kind = 'goodwill' | 'return'
 const RETURN_RECORDED = `EXISTS(SELECT 1 FROM nc_balance_requests WHERE kind='return' AND status='executed' AND payment_id=? AND reference=?)`
+const recordedReturn = (payment: Row, amount: number, reference: string) => [payment.id, reference, payment.customer_id, amount, reference]
+/** The bank reference names one transfer. Only a recorded return counts, never the pending request being approved. */
+const requireNewReturn = async (env: Bindings, payment: Row, amount: number, reference: string) =>
+  insist(!await one(env, `SELECT 1 WHERE ${RETURN_RECORDED} OR ${RETURNED_ON_BILL}`, ...recordedReturn(payment, amount, reference)), 'return_reference_exists', 409)
+/** The day the money left the bank, as a person states it. */
+async function returnDay(env: Bindings, input: Input, payment: Row) {
+  const day = requireDate(input.text('returned_on', { max: 10 }), 'returned_on')
+  insist(day >= payment.received_on && day <= today((await requireBusiness(env)).timezone, clockInstant(env)), 'invalid_returned_on')
+  return day
+}
+
 async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   requireMember(actor, 'approve')
   await requireFreshFactor(env, actor)
@@ -82,34 +96,56 @@ async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   const amount = cents(input.text('amount', { max: 20 }))
   insist(amount > 0, 'invalid_amount')
   const reason = input.text('reason', { max: 500 })
-  let payment: Row | null = null, reference: string | null = null, available = 0
+  let payment: Row | null = null, reference: string | null = null, available = 0, returnedOn: string | null = null
+  insist(kind === 'return' || !input.has('returned_on'), 'invalid_returned_on')
   if (kind === 'return') {
     payment = await one(env, `SELECT p.*,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.id=? AND p.customer_id=?`, input.text('payment', { max: 100 }), customer.id)
     insist(payment, 'payment_not_found', 404)
     reference = input.text('reference', { max: 120 })
-    // The bank reference names one transfer. Only a recorded return counts, never the pending request being approved.
-    insist(!await one(env, `SELECT 1 WHERE ${RETURN_RECORDED}`, payment.id, reference), 'return_reference_exists', 409)
+    await requireNewReturn(env, payment, amount, reference)
     insist(amount <= payment.unallocated, 'exceeds_balance', 409)
     available = payment.unallocated
+    if (input.has('returned_on')) returnedOn = await returnDay(env, input, payment)
   }
   const policy = await creditPolicy(env)
-  const basis = await fingerprint({ kind, customer: customer.id, amount, reason, payment: payment?.id ?? null, reference, available, policyRevision: policy.revision, threshold: policy.two_person_above_cents, ...(customer.currency === 'USD' ? {} : { currency: customer.currency }) })
-  return { kind, customer, amount, reason, payment, reference, available, policy, basis, above: aboveTwoPersonLimit(policy, amount, customer.currency) }
+  const hash = await fingerprint({ kind, customer: customer.id, amount, reason, payment: payment?.id ?? null, reference, available, policyRevision: policy.revision, threshold: policy.two_person_above_cents, ...(customer.currency === 'USD' ? {} : { currency: customer.currency }), ...(returnedOn ? { returnedOn } : {}) })
+  // The day stands behind the hash, so whoever approves later records the day the first person gave.
+  return { kind, customer, amount, reason, payment, reference, available, policy, returnedOn, basis: returnedOn ? `${hash} ${returnedOn}` : hash, above: aboveTwoPersonLimit(policy, amount, customer.currency) }
 }
+/** `statedDay` in SQL reads the same place. */
+const savedDay = (request: Row): string | undefined => request.basis.split(' ')[1]
 type Source = Awaited<ReturnType<typeof source>>
 const activeMember = (env: Bindings, id: string) => guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", id)
 const policyGuard = (env: Bindings, policy: Row) => guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision)
 const cashGuard = (env: Bindings, s: Source) => s.payment ? [
-  guard(env, 'return_reference_exists', `NOT ${RETURN_RECORDED}`, s.payment.id, s.reference),
+  guard(env, 'return_reference_exists', `NOT (${RETURN_RECORDED} OR ${RETURNED_ON_BILL})`, ...recordedReturn(s.payment, s.amount, s.reference!)),
   guard(env, 'balance_stale', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)=?`, s.payment.id, s.available)] : []
+
+/** The day this balance entry counts on. A return without a day left today. */
+async function entryDay(env: Bindings, returnedOn: string | null, at: number) {
+  if (!returnedOn) return { entryAt: at, guards: [] }
+  const { timezone } = await requireBusiness(env), counts = await countsAt(env, startOf(returnedOn, at, timezone), at, timezone)
+  return { entryAt: counts.at, guards: [counts.open] }
+}
+
+/** Two people can record the same transfer at one moment. The batch then takes one and refuses the other
+ * without saying why, so look again and give the same answer as a moment later. */
+async function commitReturn(env: Bindings, s: Source, work: () => Promise<unknown>, request?: string) {
+  try { await work() } catch (error) {
+    if (!(error instanceof NectarError) || error.code !== 'precondition_failed') throw error
+    if (request) insist((await one(env, 'SELECT status FROM nc_balance_requests WHERE id=?', request))?.status === 'pending', 'balance_request_already_executed', 409)
+    if (s.payment) await requireNewReturn(env, s.payment, s.amount, s.reference!)
+    throw error
+  }
+}
 
 function entryStatement(env: Bindings, s: Source, requestId: string, by: string, at: number) {
   return s.kind === 'goodwill'
     ? stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,request_id,created_by,created_at,currency) VALUES(?,?,'goodwill',?,?,?,?,?)", newId(), s.customer.id, s.amount, requestId, by, at, s.customer.currency)
     : stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,payment_id,request_id,created_by,created_at,currency) VALUES(?,?,'return',?,?,?,?,?,?)", newId(), s.customer.id, s.amount, s.payment!.id, requestId, by, at, s.customer.currency)
 }
-const audit = (actor: Actor, id: string, s: Source, mode: string, preparedBy: string) => ({ actor: actorLabel(actor), action: `balance.${s.kind}`, subject: id,
-  detail: { customer: s.customer.id, amount: s.amount, currency: s.customer.currency, reason: s.reason, payment: s.payment?.reference ?? null, reference: s.reference, approval: mode, preparedBy, approvedBy: actorLabel(actor) } })
+const audit = (actor: Actor, id: string, s: Source, mode: string, preparedBy: string, returnedOn = s.returnedOn) => ({ actor: actorLabel(actor), action: `balance.${s.kind}`, subject: id,
+  detail: { customer: s.customer.id, amount: s.amount, currency: s.customer.currency, reason: s.reason, payment: s.payment?.reference ?? null, reference: s.reference, ...(returnedOn ? { returnedOn } : {}), approval: mode, preparedBy, approvedBy: actorLabel(actor) } })
 
 async function direct(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   requireMember(actor, 'approve')
@@ -118,11 +154,11 @@ async function direct(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   // Only a single-person goodwill grant can name an assurance case: paid service that ended is credited back to the balance.
   insist(kind === 'goodwill' || !input.has('assurance_case'), 'assurance_fix_kind_unsupported', 409)
   const linked = kind === 'goodwill' ? await assuranceExecution(env, actor, input, PAID_KIND, proof => proof.customer === s.customer.id && s.amount <= proof.remainingCents) : null
-  const id = newId(), at = clockInstant(env), by = actorLabel(actor)
-  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...(linked?.guards ?? []),
+  const id = newId(), at = clockInstant(env), by = actorLabel(actor), { entryAt, guards } = await entryDay(env, s.returnedOn, at)
+  await commitReturn(env, s, () => commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...guards, ...(linked?.guards ?? []),
     stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,approved_by_id,approved_name,approved_at,approval_mode,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'executed',?,?,?,'single-person',?)",
       id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, by, at, actor.id, by, at, s.customer.currency),
-    entryStatement(env, s, id, by, at)], linked ? { ...audit(actor, id, s, 'single-person', by), detail: { ...audit(actor, id, s, 'single-person', by).detail, assuranceCase: linked.case } } : audit(actor, id, s, 'single-person', by))
+    entryStatement(env, s, id, by, entryAt)], linked ? { ...audit(actor, id, s, 'single-person', by), detail: { ...audit(actor, id, s, 'single-person', by).detail, assuranceCase: linked.case } } : audit(actor, id, s, 'single-person', by)))
   return { id: s.customer.id, request: id, currency: s.customer.currency, amountCents: s.amount }
 }
 export const grantGoodwill = (env: Bindings, actor: Actor, input: Input) => direct(env, actor, input, 'goodwill')
@@ -135,10 +171,10 @@ export async function prepareBalanceRequest(env: Bindings, actor: Actor, input: 
   insist(kind === 'goodwill' || kind === 'return', 'invalid_balance_kind')
   const s = await source(env, actor, input, kind)
   const id = newId()
-  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s),
+  await commitReturn(env, s, () => commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s),
     stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?)",
       id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, actorLabel(actor), clockInstant(env), s.customer.currency)],
-  { actor: actorLabel(actor), action: 'balance.prepare', subject: id, detail: { kind, customer: s.customer.id, amount: s.amount, currency: s.customer.currency, payment: s.payment?.reference ?? null, reference: s.reference, basis: s.basis } })
+  { actor: actorLabel(actor), action: 'balance.prepare', subject: id, detail: { kind, customer: s.customer.id, amount: s.amount, currency: s.customer.currency, payment: s.payment?.reference ?? null, reference: s.reference, ...(s.returnedOn ? { returnedOn: s.returnedOn } : {}), basis: s.basis } }))
   return { id: s.customer.id, request: id, currency: s.customer.currency, amountCents: s.amount }
 }
 
@@ -151,17 +187,21 @@ export async function approveBalanceRequest(env: Bindings, actor: Actor, input: 
   insist(s.basis === request.basis, 'balance_request_stale', 409)
   const different = request.prepared_by_id !== actor.id
   insist(different || !s.above, 'second_approver_required', 409)
-  const mode = different ? 'two-person' : 'single-person', at = clockInstant(env), by = actorLabel(actor)
-  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s),
+  // The first person's day stands. Only a request saved without one takes it from whoever approves.
+  const stated = s.kind === 'return' && input.has('returned_on') ? await returnDay(env, input, s.payment!) : null, returnedOn = s.returnedOn ?? stated
+  insist(!stated || stated === returnedOn, 'returned_on_already_given', 409, { returnedOn })
+  const mode = different ? 'two-person' : 'single-person', at = clockInstant(env), by = actorLabel(actor), { entryAt, guards } = await entryDay(env, returnedOn, at)
+  await commitReturn(env, s, () => commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...guards,
     guard(env, 'balance_request_already_executed', "EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND status='pending')", request.id),
     ...(mode === 'two-person' ? [guard(env, 'second_approver_required', 'EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND prepared_by_id<>?)', request.id, actor.id)] : []),
     stmt(env, "UPDATE nc_balance_requests SET status='executed',approved_by_id=?,approved_name=?,approved_at=?,approval_mode=? WHERE id=? AND status='pending'", actor.id, by, at, mode, request.id),
-    entryStatement(env, s, request.id, by, at)], audit(actor, request.id, s, mode, request.prepared_name))
+    entryStatement(env, s, request.id, by, entryAt)], audit(actor, request.id, s, mode, request.prepared_name, returnedOn)), request.id)
   return { id: request.customer_id, request: request.id }
 }
 
 async function sourceFromRequest(env: Bindings, actor: Actor, request: Row): Promise<Source> {
-  return source(env, actor, Input.of({ customer: request.customer_id, amount: (request.amount_cents / 100).toFixed(2), reason: request.reason, ...(request.payment_id ? { payment: request.payment_id, reference: request.reference } : {}) }), request.kind)
+  const returnedOn = savedDay(request)
+  return source(env, actor, Input.of({ customer: request.customer_id, amount: (request.amount_cents / 100).toFixed(2), reason: request.reason, ...(request.payment_id ? { payment: request.payment_id, reference: request.reference } : {}), ...(returnedOn ? { returned_on: returnedOn } : {}) }), request.kind)
 }
 
 /** The customer's balance with its own ledger, for the customer record and the JSON door. */
@@ -170,16 +210,16 @@ export async function balanceView(env: Bindings, actor: Actor, customerId: strin
   requireRead(actor, 'payments')
   const sources = await balanceSources(env, customerId), currency = (await one(env, 'SELECT currency FROM nc_customers WHERE id=?', customerId))?.currency ?? 'USD'
   const requests = await all(env, 'SELECT * FROM nc_balance_requests WHERE customer_id=? ORDER BY prepared_at,id', customerId)
-  const entries = await all(env, "SELECT e.*,i.number AS invoice_number,p.reference AS payment_reference FROM nc_balance_entries e LEFT JOIN nc_invoices i ON i.id=e.invoice_id LEFT JOIN nc_payments p ON p.id=e.payment_id WHERE e.customer_id=? ORDER BY e.created_at,e.id", customerId)
+  const entries = await all(env, `SELECT e.*,i.number AS invoice_number,p.reference AS payment_reference,${statedDay('q')} AS returned_on FROM nc_balance_entries e LEFT JOIN nc_invoices i ON i.id=e.invoice_id LEFT JOIN nc_payments p ON p.id=e.payment_id LEFT JOIN nc_balance_requests q ON q.id=e.request_id WHERE e.customer_id=? ORDER BY e.created_at,e.id`, customerId)
   const receipts = await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)
   const allocations = await all(env, 'SELECT a.*,i.number AS invoice_number,p.reference FROM nc_allocations a JOIN nc_invoices i ON i.id=a.invoice_id JOIN nc_payments p ON p.id=a.payment_id WHERE p.customer_id=? ORDER BY a.allocated_at,a.id', customerId)
   const ledger = [
     ...receipts.map(p => ({ at: p.received_on, kind: 'receipt', amountCents: p.amount_cents, reference: p.reference, id: p.id })),
     ...allocations.map(a => ({ at: a.allocated_at, kind: 'allocation', amountCents: a.amount_cents, invoice: a.invoice_number, reference: a.reference, id: a.id })),
-    ...entries.filter(e => !(e.kind === 'application' && e.mode === 'cash')).map(e => ({ at: e.created_at, kind: e.kind, amountCents: e.amount_cents, mode: e.mode, invoice: e.invoice_number, reference: e.payment_reference, id: e.id })),
+    ...entries.filter(e => !(e.kind === 'application' && e.mode === 'cash')).map(e => ({ at: e.created_at, kind: e.kind, amountCents: e.amount_cents, mode: e.mode, invoice: e.invoice_number, reference: e.payment_reference, ...(e.returned_on ? { returnedOn: e.returned_on as string } : {}), id: e.id })),
   ]
   const { payments: _p, grants: _g, carried: _c, ...totals } = sources
   return { customer: customerId, currency: currency as string, ...totals, payments: sources.payments.map(p => ({ id: p.id, reference: p.reference, unallocatedCents: p.unallocated })), grants: sources.grants.map(g => ({ id: g.id, remainingCents: g.remaining })), carriedCredits: sources.carried.map(c => ({ id: c.id, number: c.number, availableCents: c.availableCents })),
-    requests: requests.map(r => ({ id: r.id, kind: r.kind, amountCents: r.amount_cents, reason: r.reason, status: r.status, preparedBy: r.prepared_name, approvedBy: r.approved_name, approval: r.approval_mode, payment: r.payment_id, reference: r.reference, availableCents: r.available_cents })),
+    requests: requests.map(r => ({ id: r.id, kind: r.kind, amountCents: r.amount_cents, reason: r.reason, status: r.status, preparedBy: r.prepared_name, approvedBy: r.approved_name, approval: r.approval_mode, payment: r.payment_id, reference: r.reference, ...(r.kind === 'return' ? { returnedOn: savedDay(r) ?? null } : {}), availableCents: r.available_cents })),
     entries: entries.map(e => ({ id: e.id, kind: e.kind, amountCents: e.amount_cents, mode: e.mode, invoice: e.invoice_id, payment: e.payment_id, grant: e.grant_id, request: e.request_id, createdBy: e.created_by })), ledger }
 }

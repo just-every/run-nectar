@@ -14,8 +14,10 @@ export interface Bill {
   held?: string
 }
 export interface Payer { id: string; name: string; also: string[] }
-/** Money already in the books. `line` is set when it came from a bank line, `was` names customers it was moved away from, and `card` marks a card payment taken outside Nectar. */
-export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[]; was: string[]; card?: boolean }
+/** Money already in the books. `line` is set when it came from a bank line, `was` names customers it was moved away from, and `card` marks a card payment taken outside Nectar.
+ * `held` is what is left of it on no bill, and `back` what a person recorded as sent back to the customer: `date` is the day the
+ * money left, or with `dayUnknown` the day somebody recorded it, on or after the day it left. */
+export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[]; was: string[]; card?: boolean; held: number; back: { amount: number; date: string; dayUnknown?: boolean }[] }
 /** `currency` is set only for a bill in another currency than the statement's. */
 export interface Pay { bill: string; number: string; customer: string; customerName: string; amount: number; stillOwed: number; currency?: string }
 export interface OpenBill { number: string; customerName: string; currency: string; owed: number; due: string }
@@ -25,6 +27,8 @@ export interface Match extends StatementLine {
   status: Status; why: string; pays: Pay[]
   /** Money the customer paid beyond the bills in `pays`. It stays to their credit. */
   left: number; customer?: { id: string; name: string }; candidates: Candidate[]; payment?: string
+  /** Where a person records money that went back. */
+  page?: string
   /** Open bills in another currency that the line's words point to. Only an answer can choose one. */
   otherCurrency?: OpenBill[]
 }
@@ -164,6 +168,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
   const { frequency, history } = habits(books.payers, books.received), far = habits(foreign.payers, foreign.received)
   // A payment somebody typed in can explain one bank line, not two.
   const typed = new Set(books.received.filter(row => !row.line && !row.card).map(row => row.id)), payments = new Map([...books.received, ...foreign.received].map(row => [row.id, row]))
+  const explained = new Set<Received['back'][number]>()
   const said = new Map(answers.map(answer => [answer.line, answer])), inFile = new Set(lines.map(line => line.id))
 
   const pay = (bill: Bill, amount: number): Pay => ({ bill: bill.id, number: bill.number, customer: bill.customer, customerName: bill.customerName, amount, stillOwed: bill.balance - amount, ...(bill.currency ? { currency: bill.currency } : {}) })
@@ -293,9 +298,22 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     const refund = /\b(refund|refunded|reimburse\w*|returned|overpa\w+)\b/.test(clean(line.text)), whole = people.filter(match => match.strength === 'full')
     const customer = numbered ? { id: numbered.customer, name: numbered.customerName } : whole.length === 1 ? { id: whole[0].payer.id, name: whole[0].payer.name } : people.length === 1 && refund ? { id: people[0].payer.id, name: people[0].payer.name } : undefined
     if (!customer) return result('not_customer_money', 'Money out that names no customer or bill.')
-    const source = books.received.filter(row => !row.card && row.customer === customer.id && row.date <= line.date && row.amount >= amount).sort((a, b) => Number(b.amount === amount) - Number(a.amount === amount) || b.date.localeCompare(a.date))[0]
+    const paid = books.received.filter(row => !row.card && row.customer === customer.id && row.date <= line.date && row.amount >= amount)
+    // One recorded return explains one bank line, first one of these days.
+    const same = paid.flatMap(payment => payment.back.filter(back => !explained.has(back) && back.amount === amount).map(back => ({ payment, back })))
+    const sent = same.find(({ back }) => daysApart(back.date, line.date) <= 5) ?? same.find(({ back }) => back.dayUnknown && line.date <= back.date)
+    if (sent) {
+      explained.add(sent.back)
+      const near = daysApart(sent.back.date, line.date) <= 5
+      return result('recorded', `The ${money(amount)} sent back to ${customer.name} is recorded, ${near ? `dated ${sent.back.date}.` : `entered on ${sent.back.date} without the day it left the bank. If this line is another transfer, a person records that one too.`}`, { customer, payment: sent.payment.id })
+    }
+    const source = paid.sort((a, b) => Number(b.held >= amount) - Number(a.held >= amount) || Number(b.amount === amount) - Number(a.amount === amount) || b.date.localeCompare(a.date))[0]
     if (!refund && !numbered && source?.amount !== amount) return result('question', `Money went out to ${customer.name}, and the words do not say it is a refund.`, { customer })
-    return result('money_back', `Money back to ${customer.name}${source ? `, who paid ${money(source.amount)} on ${source.date}` : ''}. Nothing is recorded; a person records money back.`, { customer, ...(source ? { payment: source.id } : {}) })
+    const held = !!source && source.held >= amount, bill = source && !held && source.bills.length === 1 ? source.bills[0] : undefined
+    const balance = '“Record return of balance” under Credit balance on the customer’s page. It makes no credit note.'
+    const how = held ? `That money is held on no bill, so a person uses ${balance}`
+      : `For money that paid a bill, a person uses “Record a returned payment” on that bill, and Nectar makes the credit note itself. For a second payment by mistake, first keep that payment to the customer’s credit; then a person uses ${balance}`
+    return result('money_back', `Money back to ${customer.name}${source ? `, who paid ${money(source.amount)} on ${source.date}` : ''}. It is not recorded yet. ${how} Give them the page, the amount, ${line.date} as the day it went back and the bank’s reference.`, { customer, page: bill ? `/app/invoices/${bill}` : `/app/customers/${customer.id}#balance`, ...(source ? { payment: source.id } : {}) })
   }
 
   function answered(line: StatementLine, answer: Answer, result: (status: Status, why: string, rest?: Partial<Match>) => Match): Match {
@@ -354,6 +372,6 @@ export const openBills = (bills: Bill[]) => bills.map((bill): OpenBill => ({ num
 
 /** The plain shape both the read and the record tool return. */
 export function matchView(match: Match) {
-  const { id: line, row, date, amount, text, status, why, pays, left, customer, candidates, payment, otherCurrency } = match
-  return { line, row, date, amount, text, status, why, ...(customer ? { customer } : {}), ...(pays.length ? { pays } : {}), ...(left ? { left } : {}), ...(candidates.length ? { candidates } : {}), ...(payment ? { payment } : {}), ...(otherCurrency?.length ? { otherCurrency } : {}) }
+  const { id: line, row, date, amount, text, status, why, pays, left, customer, candidates, payment, page, otherCurrency } = match
+  return { line, row, date, amount, text, status, why, ...(customer ? { customer } : {}), ...(pays.length ? { pays } : {}), ...(left ? { left } : {}), ...(candidates.length ? { candidates } : {}), ...(payment ? { payment } : {}), ...(page ? { page } : {}), ...(otherCurrency?.length ? { otherCurrency } : {}) }
 }

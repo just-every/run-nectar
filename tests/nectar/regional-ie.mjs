@@ -133,7 +133,8 @@ export async function irishSetup(h, owner, page, capture, submit) {
   for (const [name, value] of Object.entries({ amount: '110.70', returned_on: serviceDate, reference: 'SYNTHETIC-IE-RETURN-1', reason: back.reason })) await control(returning, name).fill(value)
   await submit(form(returning))
   const returned = await api(vatPath.slice('/app/'.length))
-  assert.deepEqual(returned.credits.map(row => [row.currency, row.amount_cents, row.subtotal_cents, row.tax_cents, row.applied_cents]), [['EUR', 2000, 1626, 374, null], ['EUR', 11070, 9000, 2070, 0]])
+  assert.deepEqual(returned.credits.map(row => [row.currency, row.amount_cents, row.subtotal_cents, row.tax_cents, row.applied_cents]), [['EUR', 11070, 9000, 2070, 0], ['EUR', 2000, 1626, 374, null]],
+    'the return is dated the day the money went back, before the credit issued today')
   assert.deepEqual([returned.balanceCents, returned.refunds.map(row => [row.status, row.amountCents])], [0, [['completed', 11070]]])
   assert.equal((await api('payment.return', { ...back, amount: '90.71', reference: 'SYNTHETIC-IE-RETURN-2' }, 409)).detail.returnableCents, 9070)
   await capture('ie-vat-invoice-returned', vatPath)

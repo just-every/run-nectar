@@ -1,6 +1,7 @@
 // Nectar's own records behind the sales ledger, up to a cut-off instant. Reads only.
 import type { Bindings } from '../../auth.server'
 import { all, type Row } from '../core'
+import { statedDay } from '../money-back'
 import { cashRefunds, observedRefunds } from '../processor-reports'
 import { booksSends } from './books-sent'
 
@@ -27,13 +28,15 @@ export async function salesRecords(env: Bindings, to: string, before: number) {
     // `failed` is Nectar's own rule: the processor says so, or its evidence of the money is gone.
     all(env, `SELECT r.id,r.invoice_id,r.payment_id,r.credit_id,r.amount_cents,r.reason,r.completed_at,MAX(COALESCE(r.claimed_at,0),r.completed_at) AS recorded_at,
         COALESCE(r.refund_ref,json_extract(r.quote_json,'$.processorRefund.reference')) AS refund_ref,
-        json_extract(r.quote_json,'$.paymentReturn.returnedOn') AS returned_on,json_extract(r.quote_json,'$.paymentReturn.reference') AS returned_reference,json_type(r.quote_json,'$.processorRefund') IS NOT NULL AS made_in_processor,
+        json_extract(r.quote_json,'$.paymentReturn.returnedOn') AS returned_on,json_extract(r.quote_json,'$.paymentReturn.reference') AS returned_reference,json_extract(r.proof_json,'$.countsOn') AS counts_on,
+        k.number AS credit_number,k.issued_at AS credited_at,json_type(r.quote_json,'$.processorRefund') IS NOT NULL AS made_in_processor,
         COALESCE(o.status IN ('failed','canceled'),0)
           OR (r.id IN (${observedRefunds}) AND NOT EXISTS(SELECT 1 FROM (${cashRefunds}) c WHERE c.native_id=r.id)) AS failed
-      FROM nc_invoice_refunds r LEFT JOIN nc_processor_objects o ON o.kind='refund' AND o.object_ref=COALESCE(r.refund_ref,json_extract(r.quote_json,'$.processorRefund.reference'))
+      FROM nc_invoice_refunds r LEFT JOIN nc_credit_notes k ON k.id=r.credit_id LEFT JOIN nc_processor_objects o ON o.kind='refund' AND o.object_ref=COALESCE(r.refund_ref,json_extract(r.quote_json,'$.processorRefund.reference'))
         AND o.account_ref=COALESCE(json_extract(r.quote_json,'$.proof.accountRef'),json_extract(r.quote_json,'$.processorRefund.accountRef'))
       WHERE r.status='completed' AND r.destination='original' ORDER BY r.completed_at,r.rowid`),
-    all(env, "SELECT id,payment_id,amount_cents,credit_id,reason,refunded_on FROM nc_prepaid_refunds WHERE status='refunded' AND refunded_on<=? ORDER BY refunded_on,id", to),
+    all(env, `SELECT r.id,r.payment_id,r.amount_cents,r.credit_id,r.reason,r.refunded_on,k.number AS credit_number,k.issued_at AS credited_at
+      FROM nc_prepaid_refunds r LEFT JOIN nc_credit_notes k ON k.id=r.credit_id WHERE r.status='refunded' AND r.refunded_on<=? ORDER BY r.refunded_on,r.id`, to),
     // The processor's own movement gives a refund made there one lasting date, before and after its credit.
     all(env, `SELECT r.refund_ref,r.amount,r.payment_id,r.invoice_id,COALESCE((SELECT MIN(e.at) FROM nc_cash_refund_evidence e
         WHERE e.transaction_id IS NOT NULL AND e.account_ref=r.account_ref AND e.refund_ref=r.refund_ref),r.at) AS at
@@ -41,7 +44,7 @@ export async function salesRecords(env: Bindings, to: string, before: number) {
         SELECT 1 FROM nc_invoice_refunds n WHERE n.id=r.native_id AND json_type(n.quote_json,'$.processorRefund') IS NOT NULL)) ORDER BY r.at`),
     all(env, `SELECT r.*,a.payment_id FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id
       ORDER BY r.occurred_at,r.rowid`),
-    all(env, `SELECT e.*,q.reason,q.reference FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id
+    all(env, `SELECT e.*,q.reason,q.reference,${statedDay('q')} AS returned_on FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id
       WHERE e.kind IN ('goodwill','return') AND e.created_at<? ORDER BY e.created_at,e.rowid`, before),
     all(env, 'SELECT * FROM nc_usage_credit_applications WHERE applied_at<? ORDER BY applied_at,rowid', before),
     all(env, "SELECT id FROM nc_pantry_postings WHERE kind='payment'"),

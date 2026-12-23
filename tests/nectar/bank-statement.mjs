@@ -141,6 +141,7 @@ export async function bankStatementFlow(h, owner) {
   assert.deepEqual(two.recorded.map(paid), [[[number(7), 64000]], [[number(3), 50000]]])
   assert.equal(said(two.recorded, number(7)).left, 6000, 'the overpayment stays to the customer’s credit')
   assert.deepEqual(two.moneyBack.map(row => [row.amount, row.customer.name]), [[-48000, 'Saltmarsh Pottery Ltd']])
+  assert.equal(two.moneyBack[0].page, `/app/invoices/${bills[0].id}`, 'the only payment in Nectar is still the one on that bill')
   assert.deepEqual(two.notCustomerMoney.map(row => row.text), ['DD ADOBE SYSTEMS', 'CR INTEREST PAID'])
   assert.equal(two.questions.length, 4)
   assert.deepEqual(said(two.questions, 'KESTREL').candidates.map(row => row.pays[0].number), [number(5), number(6)])
@@ -166,6 +167,14 @@ export async function bankStatementFlow(h, owner) {
   const aside = await done('statement.record', { ...second, answers: [{ line: said(settled.lines, 'TIDEWATER').line, notCustomerMoney: true }] })
   assert.match(said(aside.notCustomerMoney, 'TIDEWATER').why, /^The answer sent for this line set it aside.*record it there/)
   assert.match(said((await done('statement.match', second)).lines, 'TIDEWATER').why, /^An earlier answer set this line aside/)
+
+  // The second payment is held for the customer, so its return belongs there, with no credit note. Once recorded on its own day, the bank line is known.
+  const back = said(settled.lines, 'REFUND SALTMARSH')
+  assert.deepEqual([back.status, back.page], ['money_back', `/app/customers/${customers['Saltmarsh Pottery Ltd']}#balance`])
+  assert.match(back.why, /held on no bill.*Record return of balance.*no credit note.*2026-11-13/)
+  await h.submit('balance.return', owner, { customer: back.customer.id, payment: back.payment, amount: '480.00', returned_on: '2026-11-13', reason: 'Paid twice', reference: 'FPO-1113' }, back.page)
+  const known = await done('statement.match', second)
+  assert.deepEqual([said(known.lines, 'REFUND SALTMARSH').status, known.counts.money_back, known.counts.recorded], ['recorded', 0, 8])
 
   // Kestrel Cycles says it was not theirs: the coffee roasters paid. Both bills are right after one move.
   const wrong = said(settled.lines, 'KESTREL').payment, move = { payment: wrong, to: [{ number: number(6) }], reason: 'The roasters paid this' }

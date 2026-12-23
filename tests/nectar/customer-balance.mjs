@@ -72,6 +72,9 @@ export async function customerBalanceFlow(h, owner) {
   await api('balance.return', { customer, payment: wire, amount: '60.00', reason: 'More than remains', reference: 'WIRE-OUT-0' }, 409)
   await api('balance.return', { customer, payment: wire, amount: '50.00', reason: 'Return the remaining overpayment', reference: 'WIRE-OUT-1' })
   await parity([0, 0, 0])
+  // The same transfer typed again on the bill this payment also paid is still one transfer.
+  assert.equal((await api('payment.return', { payment: wire, invoice: first, amount: '50.00', returned_on: '2026-11-03', reason: 'Typed again', reference: 'WIRE-OUT-1' }, 409)).error, 'return_reference_exists')
+  assert.deepEqual((await api(`invoices/${first}`)).credits, [])
   assert.equal((await api('payments')).find(row => row.id === wire).unallocated_cents, 0)
   // Leaving with the data: the parts of each exported payment add up to what the customer paid.
   const exported = async payment => csvRows(await h.page('/app/exports/payments.csv', owner)).find(row => row.payment_id === payment)
@@ -84,12 +87,16 @@ export async function customerBalanceFlow(h, owner) {
   assert.equal((await exported(big)).unallocated, '1500.00', 'money held for the customer is named')
   await h.api('balance.return', people.finance, { customer, payment: big, amount: '1500.00', reason: 'Direct', reference: 'W2' }, 409)
   await api('balance.return', { customer, payment: big, amount: '1500.00', reason: 'Owner direct', reference: 'W2' }, 409)
-  const request = (await h.api('balance.prepare', people.finance, { kind: 'return', customer, payment: big, amount: '1500.00', reason: 'Return the duplicate wire', reference: 'WIRE-OUT-2' })).request
+  const request = (await h.api('balance.prepare', people.finance, { kind: 'return', customer, payment: big, amount: '1500.00', reason: 'Return the duplicate wire', reference: 'WIRE-OUT-2', returned_on: '2026-11-02' })).request
   assert.equal((await h.api('balance.approve', people.finance, { request }, 409)).error, 'second_approver_required')
   for (const who of [people.accountant, people.collections, agent]) await h.api('balance.approve', who, { request }, 403)
   await parity([150000, 0, 150000])
+  // The money left on 2 November, as the first person said. Whoever approves a day later does not move it.
+  assert.deepEqual((await api('balance.approve', { request, returned_on: '2026-11-03' }, 409)).detail, { returnedOn: '2026-11-02' })
   await h.submit('balance.approve', owner, { request }, `/app/customers/${customer}`)
   await parity([0, 0, 0])
+  const left = (await balance()).ledger.find(row => row.returnedOn)
+  assert.deepEqual([left.amountCents, left.returnedOn, new Date(left.at).toISOString()], [150000, '2026-11-02', '2026-11-02T08:00:00.000Z'], 'Los Angeles midnight of that day')
   assert.equal((await api('balance.approve', { request }, 409)).error, 'balance_request_already_executed')
   const record = (await balance()).requests.find(row => row.id === request)
   assert.deepEqual([record.approval, record.preparedBy, record.approvedBy], ['two-person', 'balance-finance@example.test', 'owner@example.test'])

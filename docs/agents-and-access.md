@@ -223,6 +223,12 @@ due now, or every amount of a sale with several dates. It uses the grant
 records in Nectar: an owner or finance member. It needs no agent credential and
 no Stripe key.
 
+A fixed monthly plan that is no subscription in Nectar is billed the same way,
+one call for each customer. Give the arrangement a lasting name of your own as
+`agreement`, such as `PLAN-BIRCH`, with revision 1 and no `signed_on`, and each
+month its own `reference`. Bill one month a call, or put the coming months in
+`later` if the owner wants to approve them now.
+
 It gives no right to issue, send or collect. It makes proposals. A person
 approves them once at `approve_at`. That issues a bill due now the same day, and
 Nectar issues each later bill on its day. The company's agent policy can also
@@ -474,7 +480,9 @@ same amount in meanwhile, the yes leaves that line out and says so. A line that
 no longer fits at the yes is named with its reason, and the others are
 recorded.
 
-- **`reference`** names one payment. If the machine gives one number for the
+- **`reference`** names one payment. From a list of the company's own Stripe
+  account, take the payment ID that starts with `pi_`: Pantry finds the payment
+  in its payout by that ID. If the machine gives one number for the
   day, or one card payment covers several bills, add the bill number to it.
   Never send a card number.
 - **The customer paid twice.** A bill that a transfer or other money already
@@ -504,9 +512,17 @@ recorded.
 - **What the record says.** The payment keeps who brought it, who said it, who
   approved it and that Nectar did not see the charge. It is never shown as
   confirmed by a card provider.
-- **A mistake.** A card payment cannot be moved to another bill. A person
-  who approves can record money given back with **Record return** on the
-  invoice. That makes the credit note too. Never ask for a second one.
+- **Money given back.** A card payment cannot be moved to another bill. A person
+  who approves records the refund on the invoice, under **Record a returned
+  payment**: the amount, the day it went back and the card company's refund
+  reference. That makes the credit note too, dated that day. Never ask for a
+  second one.
+- **A disputed payment.** While the bank decides, record nothing: the bill stays
+  paid. If the company wins, nothing changes. If it loses, a person records
+  the amount the same way, dated the day it was lost, with the dispute's ID as
+  the reference. Its fee is a cost of the company, not of this bill. With
+  Pantry, call `nectar.books.send` next. Then settle the dispute in Pantry with
+  `pantry.payout.resolve` and the `creditId` of that credit note.
 
 ### Correct the name on a bill
 
@@ -626,7 +642,8 @@ currency of the books. Nectar never works out a rate. It uses:
 - for a payment, the amount that arrived in the bank, as recorded from the
   statement. Without one, or for a refund, `attention` says `amount_needed`.
   Send again with `inBooks`: the entry’s ID and the `amount` on the bank
-  statement, in the smallest unit of the book currency.
+  statement, in the smallest unit of the book currency. The credit note of a
+  refund says `waits_for` until then, and goes with it.
 
 The first such payment asks for `exchangeAccountId`, the account for exchange
 gains and losses. The owner chooses it once. An approval request shows each
@@ -652,8 +669,10 @@ in `other` with the reason, and a check of their period names them:
 - an invoice with a total below zero, or whose tax Nectar cannot state as whole
   sales lines;
 - credit notes, write-offs and recoveries on any of those invoices;
-- a refund that had no credit note by the end of the period, or a credit for
-  money that had not gone back by then;
+- a refund whose credit note is dated after the period, or a credit note whose
+  money went back after it. The check names the credit note and its day, and
+  nothing is left to do: a check that ends later has both. Only when no credit
+  note exists at all does it say to issue one;
 - a refund the payment processor later failed. No money went back. Its credit
   note is sent, and the refund is listed by the processor’s reference. A later
   refund of the same amount on the invoice takes its credit note and is sent
@@ -696,8 +715,18 @@ Each line comes back with one status:
   there.
 - **`recorded`**: Nectar already has this money, from an earlier statement or
   typed in by hand.
-- **`money_back`**: money out to a customer. Nothing is recorded; a person
-  records the return on the invoice, and Nectar makes its credit note itself.
+- **`money_back`**: money out to a customer that is not in Nectar yet. No agent
+  tool records it. Give a person who approves the link in `page` and what to type
+  there: the amount, the day it left, the bank's reference and a reason. There
+  are two forms:
+  - Money that paid a bill goes under **Record a returned payment** on that
+    invoice. Nectar makes the credit note itself, dated the same day.
+  - Money the customer paid too much or twice goes under **Record return of
+    balance** on the customer's page, with no credit note. First keep the second
+    payment to the customer's credit, as an answer to its own line.
+
+  Do this before the month is closed. The next match shows the line as
+  `recorded`.
 - **`not_customer_money`**: fees, interest, tax, card payouts and money out
   that names no customer.
 

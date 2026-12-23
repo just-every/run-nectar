@@ -53,10 +53,10 @@ async function recordedRates(env: Bindings, entries: SalesEntry[], currency: str
  * Give each entry in another currency what it is worth in the books, and name each one that cannot go there.
  * `given` wins over an earlier send, so it holds only entries the books do not have.
  */
-export async function bringIntoBooks(env: Bindings, { entries, arrived }: SalesBook, books: Books, given = new Map<string, InBooks>()) {
+export async function bringIntoBooks(env: Bindings, { entries, arrived, refundsFirst }: SalesBook, books: Books, given = new Map<string, InBooks>()) {
   const abroad = entries.filter(entry => entry.kind !== 'other' && entry.currency !== books.currency), gaps = new Map<string, Gap>()
   const byId = new Map(entries.map(entry => [entry.id, entry])), rates = await recordedRates(env, abroad, books.currency)
-  const number = (id: string) => { const entry = byId.get(id); return entry?.kind === 'payment' ? `payment ${entry.reference}` : entry && 'number' in entry && entry.number ? entry.number : id }
+  const number = (id: string) => { const entry = byId.get(id); return entry?.kind === 'payment' ? `payment ${entry.reference}` : entry?.kind === 'refund' ? `the refund of ${entry.date}` : entry && 'number' in entry && entry.number ? entry.number : id }
   const gap = (entry: SalesEntry): Gap | null => {
     if (!books.exchangeAccounts) return { code: 'other_currency', message: `This is in ${entry.currency}. The books keep ${books.currency}, and this Pantry records nothing in another currency.`, next: 'Tell the owner. A newer Pantry takes it: once Pantry is updated, send again.' }
     if (entry.kind === 'application' || entry.kind === 'recovery' || entry.kind === 'payment' && entry.applied.reduce((sum, row) => sum + row.amount, 0) !== entry.amount) return {
@@ -64,7 +64,9 @@ export async function bringIntoBooks(env: Bindings, { entries, arrived }: SalesB
       next: 'If part of the money is still on account, put it against its invoice in Nectar and send again. Otherwise tell the owner: the accountant posts it in Pantry by hand.' }
     if (entry.kind === 'invoice' && !entry.books) return { code: 'rate_needed', message: `This is in ${entry.currency}. The books keep ${books.currency}, and nobody has recorded a rate for ${entry.date}.`,
       next: `Find the rate published for that day, or ask the owner which one the company uses. Never estimate one. Then send again with inBooks: [{ "entry": "${entry.id}", "rate": "<${books.currency} for one ${entry.currency}>", "source": "<where it is published, and for which day>" }]. A rate the owner records for that day at /app/reports/currency is used by itself.` }
-    const waits = (entry.kind === 'payment' ? entry.applied.map(row => row.invoice) : entry.kind === 'refund' ? [entry.of] : 'invoice' in entry && entry.invoice ? [entry.invoice] : [])
+    // A credit note follows its refund, or it would stand beside a bill the books show as owed again. One that never goes holds nothing up.
+    const refunds = (refundsFirst.get(entry.id) ?? []).filter(id => gaps.has(id) && canSettle(gaps.get(id)!))
+    const waits = (entry.kind === 'payment' ? entry.applied.map(row => row.invoice) : entry.kind === 'refund' ? [entry.of] : 'invoice' in entry && entry.invoice ? [entry.invoice, ...refunds] : [])
       .find(id => gaps.has(id) || !byId.get(id)?.books)
     const cause = waits && gaps.get(waits)
     if (cause && !canSettle(cause)) return { ...cause, message: `It belongs to ${number(waits)}. ${cause.message}` }

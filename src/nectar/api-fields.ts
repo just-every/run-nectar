@@ -87,7 +87,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice": "text"
   },
   "balance.approve": {
-    "request": "text"
+    "request": "text",
+    "returned_on": "text"
   },
   "balance.goodwill": {
     "amount": "text",
@@ -95,7 +96,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "customer": "text",
     "payment": "text",
     "reason": "text",
-    "reference": "text"
+    "reference": "text",
+    "returned_on": "text"
   },
   "balance.prepare": {
     "amount": "text",
@@ -104,7 +106,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "kind": "text",
     "payment": "text",
     "reason": "text",
-    "reference": "text"
+    "reference": "text",
+    "returned_on": "text"
   },
   "balance.return": {
     "amount": "text",
@@ -112,7 +115,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "customer": "text",
     "payment": "text",
     "reason": "text",
-    "reference": "text"
+    "reference": "text",
+    "returned_on": "text"
   },
   "bank.deposit.upload": {
     "bank_source_id": "text",

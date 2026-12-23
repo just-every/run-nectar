@@ -59,7 +59,7 @@ function checkResult(answer: CheckAnswer) {
       cents(row.amount, row.currency), h`${PROBLEMS[row.problem] ?? row.problem.replaceAll('_', ' ')}<span class="sub">${PERSON_NEXT[row.problem] ?? row.message}</span>`]))}` : ''}
     ${answer.currencies.length ? h`<h3>In other currencies</h3>${table(['Currency', 'Customers owe$', 'Pantry$', `Owed in ${currency}$`, 'Exchange gain or loss$'], answer.currencies.map(row => [
       row.currency, cents(row.customersOwe.tool, row.currency), cents(row.customersOwe.pantry, row.currency), cents(row.inBooks.customersOwe, currency), cents(row.inBooks.exchangeGain, currency)]))}` : ''}
-    ${answer.outsideBooks.length ? h`<h3>Not in these books</h3><p>These are no difference. Pantry has no place for them.</p>${table(['Date', 'Record', 'Customer', 'Amount$', 'Why'], answer.outsideBooks.map(row => [
+    ${answer.outsideBooks.length ? h`<h3>Not in these books</h3><p>These are no difference. Pantry has no place for them in this period.</p>${table(['Date', 'Record', 'Customer', 'Amount$', 'Why'], answer.outsideBooks.map(row => [
       row.date, h`${KINDS[row.kind] ?? row.kind}${row.number ? h`<span class="sub">${row.number}</span>` : ''}`, row.customer, cents(row.amount, row.currency), h`${row.message}<span class="sub">${row.next}</span>`]))}` : ''}`
 }
 

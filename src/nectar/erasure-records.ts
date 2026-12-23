@@ -115,8 +115,8 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (!affected && table === 'nc_pantry_postings' && column === 'body_json') continue
       const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.some(v=>value.includes(v)))
       if (!affected && !shared) continue
-      // The account ties a retained refund to its processor movement, so the two stay one cash refund.
-      if (affected && table === 'nc_invoice_refunds' && column === 'proof_json') { const { proof, accountRef } = json(String(value)) ?? {}; updates[column] = JSON.stringify({ proof, accountRef }); continue }
+      // The account ties a retained refund to its processor movement, so the two stay one cash refund. The day it counts on stays with the books.
+      if (affected && table === 'nc_invoice_refunds' && column === 'proof_json') { const { proof, accountRef, countsOn } = json(String(value)) ?? {}; updates[column] = JSON.stringify({ proof, accountRef, countsOn }); continue }
       // A proposal that still names an erased record can never be decided, so a shared list loses those IDs too.
       const nameless = table === 'nc_proposals' && othersToo(json(row.payload_json), customer) ? (_key: string, held: unknown) => typeof held === 'string' && ids.has(held) ? '' : held : undefined
       if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal,table,column), nameless); continue }

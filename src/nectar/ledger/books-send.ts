@@ -104,7 +104,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   const given = givenInBooks(entries, books.currency, choices.inBooks ?? [])
   const gaps = await bringIntoBooks(env, book, books, new Map([...given].filter(([id]) => statusOf(byId.get(id)!) === 'missing')))
 
-  const attention: EntryNote[] = [], missing: SalesEntry[] = [], others = inScope.flatMap(entry => entry.kind === 'other' ? [other(entry, entry.amount, entry.reason)] : [])
+  const attention: EntryNote[] = [], missing: SalesEntry[] = [], others = inScope.flatMap(entry => entry.kind === 'other' ? [{ ...other(entry, entry.amount, entry.reason), ...(entry.next ? { next: entry.next } : {}) }] : [])
   let alreadyInBooks = 0
   for (const entry of inScope) {
     if (entry.kind === 'other') continue

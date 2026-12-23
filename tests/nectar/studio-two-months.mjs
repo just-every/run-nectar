@@ -186,6 +186,13 @@ export async function studioTwoMonthsFlow(h, owner) {
   assert.equal([...edge.book.values()].find(entry => entry.kind === 'payment' && entry.currency === 'USD').date, '2026-12-03', 'on the day the money came')
   assert.deepEqual([(await books('send', {})).recorded, abroad.figures.customersOwe.pantry], [0, AFTER_DECEMBER.customersOwe])
 
+  // Part of Harbor's money goes back. Its credit note waits with it for the pounds that left, so the books never show the paid bill as owed.
+  await api('payment.return', { payment: paid.recorded[0].payments[0], amount: '50', returned_on: '2026-12-04', reference: 'HARBOR-BACK', reason: 'One hour fewer' })
+  const { recorded, attention: [refund, credit] } = await books('send', {})
+  assert.deepEqual([recorded, refund.kind, refund.code, credit.kind, credit.code], [0, 'refund', 'amount_needed', 'credit', 'waits_for'])
+  assert.equal((await books('send', { inBooks: [{ entry: refund.id, amount: 3950 }], exchangeAccountId: 'exchange' })).recorded, 2)
+  assert.deepEqual([...edge.book.values()].slice(-2).map(entry => [entry.kind, entry.date]), [['refund', '2026-12-04'], ['credit', '2026-12-04']])
+
   // The December payment has now left for the books too.
   const last = await call('payment.move', { payment: overlapped.recorded[1].payments[0], customer: deposit.customer_id, reason: 'Keep it as credit' })
   assert.equal(errorCode(last), 'payment_in_company_books', JSON.stringify(last.result ?? last.body))

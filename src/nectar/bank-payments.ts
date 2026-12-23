@@ -10,12 +10,13 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, guard, insist, NectarError, newId, parseJson, stmt, type Audit, type Row } from './core'
 import { billingCurrency, customerCurrencyGuard } from './currency'
-import { addDays, today } from './dates'
+import { addDays, localDate, today } from './dates'
 import { plainMoney } from './decimal'
 import { chargeUnresolvedSql } from './invoice-voids'
+import { statedDay } from './money-back'
 import { invoicePageTakingSql } from './payment-links-invoice'
 import { cardTakenOutside } from './payment-mode'
-import { allocationFactStatements, BALANCE_SQL, paymentFactStatement } from './receivables'
+import { allocationFactStatements, BALANCE_SQL, paymentFactStatement, UNALLOCATED_SQL } from './receivables'
 
 export interface StatementInput { content: string; currency?: string; account?: string; dateOrder?: DateOrder; columns?: StatementOptions['columns']; answers?: Answer[] }
 /** One call records at most this many lines, so each stays one transaction. */
@@ -26,7 +27,7 @@ const lineKey = (line: string) => `bank-line:${line}`
 const moneyIn = (own: string) => (minor: number, currency = own) => `${currency} ${plainMoney(minor)}`
 
 async function books(env: Bindings, statement: Statement) {
-  const { currency } = statement, live = `c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=c.id)`
+  const { timezone } = await requireBusiness(env), { currency } = statement, live = `c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=c.id)`
   const [bills, payers, received, known, work] = await Promise.all([
     all(env, `SELECT * FROM (SELECT i.id,i.number,i.customer_id,i.currency,c.name,i.issue_date,i.due_date,${BALANCE_SQL} AS balance,(SELECT MIN(period_start) FROM nc_invoice_lines WHERE invoice_id=i.id) AS service_from,
         EXISTS(SELECT 1 FROM nc_invoice_partial_reservations r WHERE r.invoice_id=i.id) OR ${invoicePageTakingSql('i.id')} OR ${chargeUnresolvedSql('i.id')} AS reserved
@@ -36,7 +37,10 @@ async function books(env: Bindings, statement: Statement) {
     all(env, `SELECT c.id,c.name,c.currency,(SELECT json_group_array(name) FROM nc_contacts WHERE customer_id=c.id) AS also
       FROM nc_customers c WHERE ${live} ORDER BY c.id`),
     all(env, `SELECT p.id,p.customer_id,p.currency,p.received_on,p.amount_cents,p.reference,p.evidence,p.method,(SELECT json_group_array(invoice_id) FROM nc_allocations WHERE payment_id=p.id) AS bills,
-        (SELECT json_group_array(customer_id) FROM nc_payment_moves WHERE payment_id=p.id) AS was
+        (SELECT json_group_array(customer_id) FROM nc_payment_moves WHERE payment_id=p.id) AS was,${UNALLOCATED_SQL} AS held,
+        (SELECT json_group_array(json_object('amount',e.amount_cents,'at',e.created_at,'day',${statedDay('q')})) FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id WHERE e.kind='return' AND e.payment_id=p.id) AS from_credit,
+        (SELECT json_group_array(json_object('amount',amount_cents,'date',json_extract(quote_json,'$.paymentReturn.returnedOn'))) FROM nc_invoice_refunds
+          WHERE payment_id=p.id AND status='completed' AND json_type(quote_json,'$.paymentReturn')='object') AS from_bill
       FROM nc_payments p JOIN nc_customers c ON c.id=p.customer_id
       WHERE p.received_on>=? AND p.recorded_by<>'' AND (p.method<>'card_external' OR ${cardTakenOutside('p')}) AND ${live} ORDER BY p.received_on,p.id`, addDays(statement.from, -400)),
     all(env, 'SELECT source_key_hash,record_id FROM nc_remittance_source_keys WHERE source_key_hash IN (SELECT value FROM json_each(?))', JSON.stringify(statement.lines.map(line => lineKey(line.id)))),
@@ -47,7 +51,8 @@ async function books(env: Bindings, statement: Statement) {
   const payer = (row: Row) => ({ id: row.id, name: row.name, also: parseJson<string[]>(row.also, []) })
   const money = (row: Row) => {
     const line = row.evidence.startsWith(FROM_LINE)
-    return { id: row.id, customer: row.customer_id, date: row.received_on, amount: row.amount_cents, text: line ? bankWords(row.reference) : row.reference, line: line ? row.evidence.slice(FROM_LINE.length, FROM_LINE.length + 20) : null, bills: parseJson<string[]>(row.bills, []), was: parseJson<string[]>(row.was, []), ...(row.method === 'card_external' ? { card: true } : {}) }
+    const back = [...parseJson<{ amount: number; date: string }[]>(row.from_bill, []), ...parseJson<{ amount: number; at: number; day: string | null }[]>(row.from_credit, []).map(({ amount, at, day }) => ({ amount, date: day ?? localDate(at, timezone), dayUnknown: !day }))]
+    return { held: row.held, back, id: row.id, customer: row.customer_id, date: row.received_on, amount: row.amount_cents, text: line ? bankWords(row.reference) : row.reference, line: line ? row.evidence.slice(FROM_LINE.length, FROM_LINE.length + 20) : null, bills: parseJson<string[]>(row.bills, []), was: parseJson<string[]>(row.was, []), ...(row.method === 'card_external' ? { card: true } : {}) }
   }
   const [mine, others] = [true, false].map(side => (rows: Row[]) => rows.filter(row => (row.currency === currency) === side))
   return {

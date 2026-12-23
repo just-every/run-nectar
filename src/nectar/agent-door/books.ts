@@ -122,7 +122,7 @@ export function booksTools(env: Bindings) {
     sendTool(env),
     booksRead(env, BOOKS_SCOPES.check, {
       name: 'nectar.books.check', title: 'Check a period against the books',
-      description: 'Compare Nectar with Pantry from one day to another, normally a whole month, after nectar.books.send. It changes nothing. agrees is true only when every entry is the same on both sides and all four figures match: what customers owe at the end of to, tax on sales, sales, and money received less refunded. Otherwise differences names each entry, its problem and what it means. currencies compares what is owed in each other currency, and shows what the books hold for it. outsideBooks names what Pantry has no place for in this period, with what to do; it is no difference, so tell the owner once. outsideBefore counts the earlier ones, which the checks of their own months name. elsewhere lists records made in Pantry itself. Never call a month finished while agrees is false. Amounts are whole numbers in the smallest unit, so 12000 is 120.00.',
+      description: 'Compare Nectar with Pantry from one day to another, normally a whole month, after nectar.books.send. It changes nothing. agrees is true only when every entry is the same on both sides and all four figures match: what customers owe at the end of to, tax on sales, sales, and money received less refunded. Otherwise differences names each entry, its problem and what it means. currencies compares what is owed in each other currency, and shows what the books hold for it. outsideBooks names what Pantry has no place for in this period, with what to do; it is no difference, so tell the owner once, or leave it where next says that nothing is left to do. outsideBefore counts the earlier ones, which the checks of their own months name. elsewhere lists records made in Pantry itself. Never call a month finished while agrees is false. Amounts are whole numbers in the smallest unit, so 12000 is 120.00.',
       inputSchema: closed({ from: date, to: date }),
       outputSchema: closed({
         message: text, from: date, to: date, currency: text, booksStart: date, agrees: { type: 'boolean' }, entries: integer,
@@ -134,7 +134,7 @@ export function booksTools(env: Bindings) {
       }),
     }, async ({ from, to }) => {
       const answer = await checkBooks(env, from, to)
-      const outside = answer.outsideBooks.length ? ` ${answer.outsideBooks.length} ${answer.outsideBooks.length === 1 ? 'record has' : 'records have'} no place in these books: tell the owner what outsideBooks says.` : ''
+      const outside = answer.outsideBooks.length ? ` ${answer.outsideBooks.length} ${answer.outsideBooks.length === 1 ? 'record is' : 'records are'} left out of these books: outsideBooks says why, and what next asks of the owner.` : ''
       return { message: `${answer.agrees ? `Nectar and Pantry agree from ${from} to ${to}.`
         : `Nectar and Pantry do not agree from ${from} to ${to}. ${answer.differences.length} differences are named.`}${outside}`, ...answer }
     }),
@@ -146,7 +146,8 @@ export function booksTools(env: Bindings) {
     }, async ({ from, to: asked, cursor }) => {
       const day = today((await requireBusiness(env)).timezone, clockInstant(env)), cutTo = isDate(asked) && asked > day && from <= day ? day : null, to = cutTo ?? asked
       await requirePeriod(env, from, to)
-      const all = (await salesEntries(env, to, { apart: true })).entries.filter(entry => entry.date >= from || entry.kind === 'application' && entry.matched && entry.matched >= from && entry.matched <= to)
+      // What settles by itself on a later day is no entry for a ledger: the refund and its credit note both are.
+      const all = (await salesEntries(env, to, { apart: true })).entries.filter(entry => entry.kind === 'other' && entry.next ? false : entry.date >= from || entry.kind === 'application' && entry.matched && entry.matched >= from && entry.matched <= to)
       const start = cursor ? all.findIndex(entry => entry.id === cursor) + 1 : 0
       if (cursor && !start) throw new ToolRefusal('cursor_unknown', 'That cursor is not in this period.', { next: 'Start again without cursor.' })
       const entries = all.slice(start, start + PAGE)
