@@ -14,7 +14,7 @@ export const run = {
   taxedInvoices: 87,
   total: '$184,320.00',
   card: 131,
-  ach: 37,
+  transfer: 37,
   terms: 44,
   // September billed seats and tax only (its usage was Stripe's, MOVE-010).
   september: { invoices: 206, total: '$146,872.40' },
@@ -32,11 +32,10 @@ export const lakeview = {
   total: '$6,840.00',
   card: 'Visa •• 8817',
   paid: 'Thu Oct 1, 6:02 am',
-  next: 'FN-2253',
 }
 
-export const mesa = { invoice: 'FN-2087', amount: '$1,290.00', card: 'Visa •• 5150', retried: 'Mon Oct 5' }
-export const pinecrest = { invoice: 'FN-2133', amount: '$2,150.00', settled: 'Wed Oct 7', practice: '$2,150', group: '$2,790', prorated: '$412.90', next: '$3,202.90' }
+export const mesa = { invoice: 'FN-2087', amount: '$1,290.00', card: 'Visa •• 5150', retried: 'Sun Oct 4' }
+export const pinecrest = { invoice: 'FN-2133', amount: '$2,150.00', settled: 'Wed Oct 7', practice: '$2,150', group: '$2,790', prorated: '$412.90', next: '$2,562.90' }
 
 export const close = {
   collected: '$174,460.00',
