@@ -9,7 +9,7 @@ import { h, hidden } from './ui/html'
 import { modeOf } from './live-payment-links'
 import { linkTerms, paymentLinkHasCapacity, requireActivePaymentLink } from './payment-links'
 import { attemptCookie, beginPaymentLink, JOIN_SOURCE_FIELDS, newPaymentLinkToken, paymentLinkAttempt, paymentLinkAttemptView, paymentLinkOffer } from './payment-links-state'
-import { createPaymentLinkCustomer, operatePaymentLink } from './payment-links-provider'
+import { createPaymentLinkCustomer, CUSTOMER_REFUSED, operatePaymentLink } from './payment-links-provider'
 import { releaseReason } from './payment-links-payment'
 import { allowLaterCharges, laterCharges, laterChargesPart } from './payment-links-allow'
 import { startChooser } from './payment-links-start'
@@ -77,7 +77,6 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
       const input=await Input.from(request)
       const actor=request.headers.has('authorization')?await currentActor(env,request):null
       const created=await beginPaymentLink(env,link,input,actor);language=created.row.language
-      headers['set-cookie']=attemptCookie(created.row.id,created.token,url.protocol==='https:')
       // Cookie custody survives either lost provider response. Only this initial
       // invocation creates the provider customer; recovery is always GET-only.
       let result:Record<string,unknown>=paymentLinkAttemptView(created.row)
@@ -87,8 +86,11 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
           result=await operatePaymentLink(env,link,ready,origin,'continue')
         }
       } catch(error) {
+        // A refused customer leaves no attempt to return to.
+        if(error instanceof NectarError&&error.code===CUSTOMER_REFUSED)throw error
         result={...result,status:'uncertain',error:error instanceof NectarError?error.code:'payment_link_uncertain'}
       }
+      headers['set-cookie']=attemptCookie(created.row.id,created.token,url.protocol==='https:')
       if(json)return Response.json({...result,returnPath:`/pay-links/attempts/${created.row.id}`},{status:201,headers})
       return new Response(null,{status:303,headers:{...headers,location:typeof result.url==='string'?result.url:`/pay-links/attempts/${created.row.id}`}})
     }
@@ -119,7 +121,8 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
     // The buyer's own page says what became of a second signup.
     if(known&&error.code==='payment_link_existing_customer')return new Response(null,{status:303,headers:{...headers,location:url.pathname.replace(/\/\w+$/,'')}})
     const L=customerText([401,403,404].includes(status)?null:language)
-    const response=portalPage(L.t('paymentLink.unavailable'),h`<h1>${L.t('paymentLink.unavailable')}</h1><p>${L.t('paymentLink.unavailableBody')}</p>`,{lang:L.tag,status,style:'/portal/theme.css'})
+    const [title,body]=(known&&error.code===CUSTOMER_REFUSED?['paymentLink.refused','paymentLink.refusedBody']:['paymentLink.unavailable','paymentLink.unavailableBody']).map(key=>L.t(key))
+    const response=portalPage(title!,h`<h1>${title}</h1><p>${body}</p>`,{lang:L.tag,status,style:'/portal/theme.css'})
     return new Response(request.method==='HEAD'?null:response.body,{status,headers:{...Object.fromEntries(response.headers),...headers}})
   }
 }

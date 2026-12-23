@@ -724,6 +724,13 @@ and `payment`. `status` is `active`, `pending_second_approval`, `rejected`,
 already belonged to a customer, the finished or refused signup also carries
 `existingCustomer` with that customer's ID, `refused` and `next`.
 
+A signup in progress holds its place under `max_uses`. When Stripe refuses the
+buyer's details, the start answers 400 `payment_link_customer_refused`, keeps
+nothing the buyer typed and frees the place at once, so they can correct the
+details and start again. A signup whose answer from Stripe never arrived keeps
+its place for a day while the buyer can still check it. If no Stripe page was
+asked for by then, the place is freed and what the buyer typed is removed.
+
 #### Live payment links
 
 Live links are off until the owner turns them on, also when a live key is

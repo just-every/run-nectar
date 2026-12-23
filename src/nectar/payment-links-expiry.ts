@@ -6,11 +6,12 @@
 // Unresolved claims keep capacity and the evidence needed to reconcile.
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
-import { all, commit, guard, NectarError, newId, one, stmt, type Row } from './core'
+import { all, commit, guard, NectarError, one, stmt, type Row } from './core'
 import { currentLinkMode, linkModeSql, modeOf, retireLiveLinks } from './live-payment-links'
 import { linkTerms } from './payment-links'
 import { linkInvoiceOwedSql } from './payment-links-invoice'
 import { expiredPaymentLinkPayment, paidTwinSql, RELEASED } from './payment-links-payment'
+import { endAttempt } from './payment-links-state'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { expiredHostedSetup } from './payments/hosted-setup'
 import { ref } from './processor-source'
@@ -90,6 +91,18 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
   await retireLiveLinks(env)
   const at=clockInstant(env),expired:string[]=[],settled:string[]=[],removed:string[]=[]
   await closePages(env,at)
+  // No checkout page was asked for yet and, past this time, none can be, so no money can follow and Stripe need not be read.
+  const unopened="status IN ('creating_customer','customer_ready') AND expires_at<=?"
+  for(const row of await all(env,`SELECT * FROM nc_payment_link_attempts WHERE ${unopened} ORDER BY expires_at,id LIMIT 100`,at)) {
+    try {
+      await commit(env,[guard(env,'payment_link_state_changed',`EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE id=? AND revision=? AND ${unopened})`,row.id,row.revision,at),...endAttempt(env,row)],
+        {actor:'system:payment-links',action:'payment_link.expired',subject:row.id,detail:{link:row.link_id}})
+      expired.push(row.id)
+    } catch(error) {
+      // A refused write changed nothing: the next run looks again, and the payments below are still settled now.
+      if(!(error instanceof NectarError))throw error
+    }
+  }
   const candidates=await all(env,`SELECT * FROM nc_payment_link_attempts WHERE (expires_at<=? OR EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND ${closedLink('l')})) AND status='open'
     AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL AND session_ref IS NOT NULL ORDER BY random() LIMIT 20`,at)
   for(const row of candidates) {
@@ -100,9 +113,7 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
       const definitive=terms.kind==='one_time'?await expiredPaymentLinkPayment(stripe,link,row):await expiredHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,sessionRef:row.session_ref,method:'card',livemode})
       if(!definitive)continue
       await commit(env,[guard(env,'payment_link_state_changed',"EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE id=? AND revision=? AND status='open' AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL)",row.id,row.revision),
-        guard(env,'payment_link_state_changed','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND reserved_count>0)',link.id),
-        stmt(env,"UPDATE nc_payment_link_attempts SET status='expired',name='',billing_email='',address='',consent_json='{}',token_hash=NULL,customer_ref=NULL,session_ref=NULL,method_json=NULL,revision=? WHERE id=?",newId(),row.id),
-        stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count-1 WHERE id=?',link.id)],
+        ...endAttempt(env,row)],
         {actor:'system:payment-links',action:'payment_link.expired',subject:row.id,detail:{link:link.id,providerConfirmed:true}})
       expired.push(row.id)
     } catch {

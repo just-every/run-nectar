@@ -16,6 +16,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
       const body=new URLSearchParams(await request.text()),attempt=body.get('metadata[nectar_payment_link_attempt]')
       assert.ok(attempt);assert.equal(request.headers.get('idempotency-key'),`nectar-payment-link-customer-${attempt}`)
       calls.push({operation:'customer',attempt})
+      if(fault==='refuse-customer'){fault=null;return Response.json({error:{type:'invalid_request_error',code:'email_invalid',param:'email'}},{status:400})}
       const row={object:'customer',id:`cus_link_${customers.size+1}`,name:body.get('name'),email:body.get('email'),livemode:false,
         metadata:{nectar_payment_link_attempt:attempt,nectar_payment_link:body.get('metadata[nectar_payment_link]')},invoice_settings:{default_payment_method:null}}
       customers.set(row.id,row);lose('customer');return Response.json(row)
@@ -184,6 +185,19 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   }
   const expires=await create({max_uses:1}),expired=await start(expires.id,'en','pay006-expired@example.test')
   edge.expire(expired.body.id);assert.equal((await post(expired,'reconcile')).status,'expired');assert.ok((await getOffer(expires.id)).offerHash)
+  // Details Stripe refuses hold no place. The buyer reads why, corrects them on the same page and signs up.
+  const corrected=await create({max_uses:1}),shown=await getOffer(corrected.id)
+  const typed={name:'Corrected signup',billing_email:'pay006-typo@example.test',address:'10 Synthetic Lane',language:'en',offer_hash:shown.offerHash,attempt_token:shown.attemptToken,confirm:'true'}
+  edge.setFault('refuse-customer');const refused=await h.raw(`/pay-links/${corrected.id}/start`,{form:new URLSearchParams(typed)})
+  assert.equal(refused.status,400);assert.equal(refused.headers.get('set-cookie'),null);assert.match(await refused.text(),/Your details were not accepted/)
+  edge.setFault('refuse-customer');const refusedJson=await h.raw(`/pay-links/${corrected.id}/start`,{body:{...typed,confirm:true}})
+  assert.deepEqual([refusedJson.status,(await refusedJson.json()).error],[400,'payment_link_customer_refused'])
+  await h.assertStorageExcludes(['pay006-typo@example.test'])
+  const second=await h.raw(`/pay-links/${corrected.id}/start`,{body:{...typed,confirm:true,billing_email:'pay006-corrected@example.test'}})
+  assert.deepEqual([second.status,(await second.json()).status],[201,'open'],'A corrected signup finds its place free')
+  // An answer that never came keeps its place for the buyer's day, checked below, and then frees it.
+  const unanswered=await create({max_uses:1});edge.setFault('lose-customer')
+  assert.equal((await start(unanswered.id,'en','pay006-unanswered@example.test')).body.status,'uncertain');await getOffer(unanswered.id,'en',409)
   const cashLink=await api('payment_link.create',{name:'One-time workshop',kind:'one_time',amount:'50.25',description:'Workshop registration',taxable:true,max_uses:1,confirm:true})
   const cashOffer=await getOffer(cashLink.id,'es-US');assert.deepEqual([cashOffer.terms.subtotalCents,cashOffer.terms.taxCents,cashOffer.terms.totalCents],[5025,251,5276])
   const cash=await start(cashLink.id,'es-US','pay006-cash@example.test',{make_default:false})
@@ -266,6 +280,10 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   assert.ok(account);const accountant=await h.signIn('pay006-accountant@example.test',{requested:true})
   await h.api('payment_link.create',accountant,{name:'Refused'},403);await h.api('payment-links',accountant,undefined,403)
   await h.api('payment_link.create',undefined,{},401)
+  const minuteJob=async at=>{await h.advanceClock(at);assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(at)}&cron=${encodeURIComponent('* * * * *')}`)).status,200)}
+  await minuteJob('2026-10-27T09:55:00Z');await getOffer(unanswered.id,'en',409)
+  await minuteJob('2026-10-27T10:05:00Z');assert.ok((await getOffer(unanswered.id)).offerHash,'A signup without an answer frees its place after a day')
+  await h.assertStorageExcludes(['pay006-unanswered@example.test']);await h.advanceClock(new Date(instant).toISOString())
   for(const [person,attempt,email] of [[completed,signup,'pay006-first@example.test'],[paid,cash,'pay006-cash@example.test']]) {
     const privacy=await api('erasure.request',{customer:person.customer}),mail=h.mails.toReversed().find(value=>[value.to].flat().includes(email))
     const confirmation=new URL(`${mail.text??''} ${mail.html??''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0]).pathname
