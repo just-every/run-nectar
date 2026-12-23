@@ -129,6 +129,9 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const zone = (await business(env))!.timezone
   const asked = url.searchParams.get('source'), source = isMoveSource(asked) ? asked : checking && moved.length ? moved[0] : 'stripe', chargebee = source === 'chargebee', paddle = source === 'paddle'
   const ready = checking && moved.includes(source) ? await shadowCheck(env, actor, source) : null
+  // The check compares the last bill of each without a bill run, and says above why it holds one.
+  const agrees = new Set(ready?.ready.map(row => row.subscription)), held = new Set(ready?.held.map(row => row.subscription))
+  const compared = (sub: any) => agrees.has(sub.id) || sub.reconciled ? tag('Reconciled') : held.has(sub.id) ? tag('Held') : sub.compared ? tag('Not reconciled') : 'Not compared yet'
   const others = ([['stripe', '/app/import', 'Stripe Billing'], ['chargebee', '/app/import?source=chargebee', 'Chargebee'], ['paddle', '/app/import?source=paddle', 'Paddle']] as const).filter(([name]) => name !== source)
   const jobAction = (job: string, action: string, label: string) =>
     form('import.job', '/app/import', h`${hidden('job', job)}${hidden('action', action)}`, label, { secondary: true })
@@ -162,7 +165,7 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       ${moved.includes('stripe') ? h`<p><a href="/app/import/switch">See last month as if you had already switched</a></p>` : ''}
       ${ready ? moveReadiness(ready, owner) : ''}
       ${landing ? h`<p>The move above is not finished. Press <strong>Continue this move</strong> until its state says Completed. Then check what can start here.</p>` : moved.filter(name => !(ready && name === source)).map(name => h`<p><a class="button" href="/app/import?source=${name}&check=yes#shadow">Check what can start here, and how it gets paid${moved.length > 1 ? `: ${moveSourceName(name)}` : ''}</a></p>`)}
-      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), s.lastBilledPeriodStart ? formatDate(s.lastBilledPeriodStart) : '—', s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in ${moveSourceName(s.source)} on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
+      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), s.lastBilledPeriodStart ? formatDate(s.lastBilledPeriodStart) : '—', s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in ${moveSourceName(s.source)} on ${formatDate(s.endDate)}`, compared(s),
         owner && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', s.afterTheirBill ? { type: 'date', hint: `${moveSourceName(s.source)} bills this customer for the period from ${formatDate(s.earliestCutover)}. Once it has, enter the renewal after that, ${formatDate(s.afterTheirBill)}. An earlier date would bill the customer twice.` } : { type: 'date', value: s.earliestCutover })}${!s.reconciled ? check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled') : s.afterTheirBill ? check(`${moveSourceName(s.source)} is stopped and does not bill this renewal`, 'acknowledge_unreconciled') : ''}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>
     ${await handoverSection(env, actor)}`, { current: '/app/import', url })
 }

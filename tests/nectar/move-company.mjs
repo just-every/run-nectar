@@ -92,7 +92,11 @@ export async function moveCompanyFlow(h, owner) {
   for (const row of [...check.held, ...check.ending]) assert.ok(row.reasons?.length || row.ends, 'Whatever stays in Stripe says why')
   assert.deepEqual(check.held.filter(row => row.reasons.some(reason => /No captured Stripe invoice covers/.test(reason))).map(row => row.customer), [], 'A renewal near midnight is matched to its bill')
 
-  assert.match(await h.page('/app/import?check=yes', owner), new RegExp(`Start all ${check.ready.length} here`))
+  assert.match(await h.page('/app/import', owner), /Not compared yet/)
+  const checked = await h.page('/app/import?check=yes', owner)
+  assert.match(checked, new RegExp(`Start all ${check.ready.length} here`))
+  assert.equal(checked.split('>Reconciled</span>').length - 1, check.ready.length, 'A subscription the check calls ready also reads so in the table')
+  assert.doesNotMatch(checked, /Not reconciled/)
 
   // An agent asked about last month passes on Stripe's own October, to the cent, before anything starts here.
   const { agent } = await summaryAgent(h, owner)
