@@ -318,9 +318,12 @@ separate copy with the same entries.
    for the new ones, often for the same amount. When a bank line names an old
    number or month, Nectar asks. Record that payment in the old service.
 
-To go back, take the customers, plans, open bills and payments with you from
+To go back, download customers, subscriptions, invoices and payments from
 **More → Exports**, and start the repeating invoices again from the first day
-Nectar has not billed.
+Nectar has not billed. [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
+says what each file holds. Your own tax rate, tax number and payment wording are
+not in these files; the bill run JSON on the same page has them as each bill
+used them.
 
 ## Recurly accounts
 

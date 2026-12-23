@@ -21,7 +21,9 @@ period is billed twice or missed. These CSV files carry what the next service ne
   `anchor_day` elsewhere: `anchor_day` never goes above 28. Skip rows whose `end_date` or
   `item_to` has passed.
 - `customers.csv`: name, billing email, address, `contacts_json`, `payment_terms_days`,
-  `purchase_order` and tax status.
+  `purchase_order` and tax status. `charges_not_billed_json` holds what you added and
+  have not billed yet: bill it once by hand. A charge there with `not_on_invoice` was
+  closed with that invoice by a version before 0.1.44 without being a line on it.
 - `earlier-invoices.csv`: past bills from the service you came from.
 - `invoices.csv` and `payments.csv`: what each customer still owes, what was sent back
   (`refunds_json`) and money you hold for them (`unallocated`).

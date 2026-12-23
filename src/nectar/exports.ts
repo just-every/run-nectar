@@ -20,6 +20,7 @@ import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { blockedAt } from './lifecycle-math'
 import { isDate, today } from './dates'
 import { filterCustomerSearch } from './customers'
+import { RETIRED_CHARGE } from './planned-bill-sql'
 import { CUSTOMER_TERM_COLUMNS, CUSTOMER_TERM_SQL, customerTerms, PRICE_TERM_COLUMNS, PRICE_TERM_SQL, priceTerms, subscriptionDiscounts } from './export-terms'
 
 export async function invoicesCsv(env: Bindings, actor: Actor,url?:URL) {
@@ -78,6 +79,12 @@ export async function billRunJson(env: Bindings, actor: Actor, id: string) {
 
 export { entitlements, explainEntitlement } from './entitlements'
 
+/** What was added to a customer's account and is a line of no issued invoice: money a company would forget when it leaves.
+ * An invoice of an earlier version can hold a charge as billed without a line for it; not_on_invoice names that invoice. */
+const unbilledCharges = async (env: Bindings, customer: string) => (await all(env, `SELECT id,subscription_id,effective_date,description,quantity,amount_cents,currency,taxable,(SELECT number FROM nc_invoices i WHERE i.id=nc_charges.invoice_id AND i.status='issued') AS not_on_invoice FROM nc_charges
+    WHERE customer_id=? AND NOT ${RETIRED_CHARGE} AND NOT EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_invoice_lines l ON l.invoice_id=i.id WHERE i.id=nc_charges.invoice_id AND i.status='issued' AND json_extract(l.evidence_json,'$.charge')=nc_charges.id) ORDER BY effective_date,id`, customer))
+  .map(({ amount_cents, taxable, not_on_invoice, ...row }) => ({ ...row, amount: plainMoney(amount_cents), taxable: !!taxable, ...(not_on_invoice ? { not_on_invoice } : {}) }))
+
 /** Customer custody export, including every note and mention delivery outcome. */
 export async function customersCsv(env: Bindings, actor: Actor,url?:URL) {
   requireCapability(actor, 'export')
@@ -85,6 +92,6 @@ export async function customersCsv(env: Bindings, actor: Actor,url?:URL) {
   const filter=metadataPredicate('customer','c.id',url?metadataFilter(url):null)
   const customers = await all(env, `SELECT c.id,c.external_id,c.name,c.billing_email,c.address,${CUSTOMER_TERM_SQL} FROM nc_customers c WHERE c.erased_at IS NULL AND ${filter.sql} ORDER BY c.external_id`,...filter.params)
   const matches = await filterCustomerSearch(env, actor, customers, url)
-  const rows = await Promise.all(matches.map(async c => [c.id,c.external_id,c.name,c.billing_email,c.address,JSON.stringify(await customerNotes(env,c.id,actor)),JSON.stringify((await metadataFor(env,'customer',c.id)).metadata),JSON.stringify(await customerHistory(env,actor,c.id)),JSON.stringify(canRead(actor,'invoices') ? await invoiceDisputeRecords(env,'customer',c.id) : []), ...await customerTerms(env, c)]))
-  return file(csv(['customer_id','external_id','name','billing_email','address','notes_json','metadata_json','incumbent_history_json','invoice_disputes_json', ...CUSTOMER_TERM_COLUMNS], rows), 'nectar-customers.csv', 'text/csv; charset=utf-8')
+  const rows = await Promise.all(matches.map(async c => [c.id,c.external_id,c.name,c.billing_email,c.address,JSON.stringify(await customerNotes(env,c.id,actor)),JSON.stringify((await metadataFor(env,'customer',c.id)).metadata),JSON.stringify(await customerHistory(env,actor,c.id)),JSON.stringify(canRead(actor,'invoices') ? await invoiceDisputeRecords(env,'customer',c.id) : []), ...await customerTerms(env, c), canRead(actor,'invoices') ? JSON.stringify(await unbilledCharges(env,c.id)) : '']))
+  return file(csv(['customer_id','external_id','name','billing_email','address','notes_json','metadata_json','incumbent_history_json','invoice_disputes_json', ...CUSTOMER_TERM_COLUMNS, 'charges_not_billed_json'], rows), 'nectar-customers.csv', 'text/csv; charset=utf-8')
 }
