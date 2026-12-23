@@ -10,6 +10,7 @@ import { today } from './dates'
 import { invoiceAutomation } from './invoice-automation'
 import { invoiceDeliveryStatus } from './invoice-delivery'
 import { heldNext } from './planned-bill-reasons'
+import { FAILED_MAIL } from './unsent-bills'
 import { ADD_DETAILS_HOW, companyDetails, NO_DETAILS_HOW } from './way-to-pay'
 
 export const NOT_OWED = 'A planned bill is not an invoice yet. Nothing on it is owed, overdue or revenue until Nectar issues it on its day.'
@@ -17,7 +18,6 @@ export const NOT_OWED = 'A planned bill is not an invoice yet. Nothing on it is 
 const OPEN = "b.status IN ('planned','held')"
 const LIMIT = 500
 const STATES = ['awaiting_approval', 'planned', 'held', 'issued', 'cancelled']
-const FAILED_MAIL = ['refused', 'not_sent', 'unknown']
 const LATE = 'Its day has passed and Nectar has not tried it. The schedule issues it at its next run, dated that day. If it stays here, the schedule is not running: GET /api/nectar/job-runs shows the last runs.'
 
 /** Every planned bill with what became of it: held ones first, then by day. */
@@ -65,11 +65,9 @@ export async function plannedOutside(env: Bindings) {
   return totals.length ? { totals, note: NOT_OWED } : null
 }
 
-/** Planned bills a person must look at today: held, past their day, or issued with mail nobody took. */
-export async function plannedAttention(env: Bindings) {
-  const day = today((await requireBusiness(env)).timezone, clockInstant(env)), rows = await all(env, `SELECT b.status,b.invoice_id FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id AND c.erased_at IS NULL LEFT JOIN nc_invoices i ON i.id=b.invoice_id
-    WHERE b.status='held' OR b.status='planned' AND b.issue_on<? OR b.status='issued' AND i.status='issued' AND ${BALANCE_SQL}>0
-      AND EXISTS(SELECT 1 FROM nc_billing_notices n WHERE n.invoice_id=i.id AND n.kind='invoice_issued' AND (n.status NOT IN ('pending','prepared','accepted','suppressed') OR n.status='pending' AND n.claimed_at IS NOT NULL))`, day)
-  const mail = await Promise.all(rows.filter(row => row.status === 'issued').map(async row => FAILED_MAIL.includes((await invoiceDeliveryStatus(env, row.invoice_id)).status)))
-  return { held: rows.filter(row => row.status !== 'issued').length, unsent: mail.filter(Boolean).length }
+/** How many planned bills a person must look at today: held, or past their day. */
+export async function plannedHeld(env: Bindings) {
+  const day = today((await requireBusiness(env)).timezone, clockInstant(env))
+  return (await all(env, `SELECT b.proposal_id FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id AND c.erased_at IS NULL
+    WHERE b.status='held' OR b.status='planned' AND b.issue_on<?`, day)).length
 }
