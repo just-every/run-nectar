@@ -4,6 +4,7 @@ import { actorLabel, requireOwner, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { WAITING_CREDIT_SQL } from './credit-policy'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
 import type { Input } from './input'
 import { STEP_UP_MS } from './mfa'
@@ -50,7 +51,7 @@ export async function sourceForPartial(env: Bindings, invoice: string, reservati
     && !await one(env, "SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')", invoice)
     && !await one(env, 'SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?', invoice)
     && !await one(env, "SELECT 1 FROM nc_native_collections WHERE invoice_id=? AND status='pending'", invoice)
-    && !await one(env, "SELECT 1 FROM nc_credit_requests WHERE invoice_id=? AND status='pending'", invoice)
+    && !await one(env, WAITING_CREDIT_SQL, invoice)
     && !await one(env, "SELECT 1 FROM nc_processor_objects WHERE invoice_id=? AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review')", invoice),
   'invoice_partial_unsupported_source', 409)
   return source
@@ -64,7 +65,7 @@ export function eligibleGuard(env: Bindings, invoice: string) {
     AND NOT EXISTS(SELECT 1 FROM nc_native_collections WHERE invoice_id=? AND status='pending')
     AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated'))
     AND NOT EXISTS(SELECT 1 FROM nc_invoice_payers WHERE invoice_id=?)
-    AND NOT EXISTS(SELECT 1 FROM nc_credit_requests WHERE invoice_id=? AND status='pending')
+    AND NOT EXISTS(${WAITING_CREDIT_SQL})
     AND NOT EXISTS(SELECT 1 FROM nc_processor_objects WHERE invoice_id=? AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review'))`, invoice, invoice, invoice, invoice, invoice, invoice, invoice, invoice, invoice)
 }
 export function rowGuard(env: Bindings, row: Row) {

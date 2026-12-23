@@ -36,9 +36,19 @@ export async function configureCreditPolicy(env: Bindings, actor: Actor, input: 
 
 export const creditBasis = (invoice: Row, policy: Row) => fingerprint({ invoice: invoice.id, balanceCents: invoice.balance_cents, totalCents: invoice.total_cents, policyRevision: policy.revision, threshold: policy.two_person_above_cents })
 
+/** A request made for a cancellation, a plan change or a correction is decided with it. Once that is no longer
+ *  pending, the request can never be issued. `q` is the request. */
+const DECIDED_WITH_SQL = [['nc_interval_cancel_requests', 'cancellation_id', 'nc_interval_cancellations'], ['nc_plan_change_credit_requests', 'change_id', 'nc_plan_changes'], ['nc_credit_correction_requests', 'proposal_id', 'nc_proposals']]
+  .map(([binding, of, decisions]) => `EXISTS(SELECT 1 FROM ${binding} b JOIN ${decisions} d ON d.id=b.${of} WHERE b.request_id=q.id AND d.status<>'pending')`).join(' OR ')
+/** Credit still asked for on one invoice. A request that needs a new one, because the balance or the policy
+ *  changed since, can no longer be issued and holds nothing up. */
+export const WAITING_CREDIT_SQL = `SELECT 1 FROM nc_credit_requests q JOIN nc_invoices i ON i.id=q.invoice_id WHERE q.invoice_id=? AND q.status='pending'
+  AND q.policy_revision=COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0) AND q.balance_cents=${BALANCE_SQL} AND NOT (${DECIDED_WITH_SQL})`
+
 export async function creditRequests(env: Bindings, actor: Actor, invoice: string) {
   requireRead(actor, 'invoices')
-  return await all(env, 'SELECT * FROM nc_credit_requests WHERE invoice_id=? ORDER BY prepared_at DESC,id', invoice)
+  // One whose cancellation, plan change or correction a person rejected was rejected with it.
+  return await all(env, `SELECT q.*,CASE WHEN q.status='pending' AND (${DECIDED_WITH_SQL}) THEN 'rejected' ELSE q.status END AS status FROM nc_credit_requests q WHERE invoice_id=? ORDER BY prepared_at DESC,id`, invoice)
 }
 
 /** Build preparation and its guards so proposal binding can share the same commit. */

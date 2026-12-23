@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { file } from './harness.mjs'
 import { totp } from './mfa.mjs'
+import { applyPolicy } from './policy-helper.mjs'
 
 export function invoicePartialEdge() {
   const calls=[],sessions=new Map(),intents=new Map(),charges=new Map(),banks=new Map()
@@ -247,7 +248,37 @@ export async function invoicePartialPaymentsFlow(h,owner,{interaction={},onState
   assert.ok(!(await api('invoice-partial-payments')).some(r=>r.customer===customers[2]),'Erasure withdraws partial-payment customer access and operational authority')
   console.log('Partial invoice payment: exact once-only captured cash, current remainder, source and authority refusals, audit rollback, read-only uncertain recovery and erasure passed')
   await invoiceScheduledRemainderFlow(h,owner,{edge,secret:factor.secret,onState,interaction})
+  await rejectedCancellation(h,owner)
   return {customers,first:first.id,second:second.id,completed,prepared,secret:factor.secret}
+}
+
+/** A credit asked for with a cancellation holds up a part payment until somebody decides. A no to the cancellation is a no to its credit. */
+async function rejectedCancellation(h,owner) {
+  const api=(path,body,status)=>h.api(path,owner,body,status)
+  await applyPolicy(h,owner,'lifecycle.policy',{credit_unused:true,reactivation_days:30})
+  const customer=(await api('customer.create',{external_id:'synthetic-nectar-partial-year',name:'Synthetic yearly customer',billing_email:'year@example.test'})).id
+  const product=(await api('product.create',{code:'synthetic-nectar-partial-year',name:'Synthetic yearly service'})).id
+  const price=(await api('price.create',{product,kind:'flat',unit_amount:'1200',taxable:false,billing_interval:'annual',billing_timing:'advance'})).id
+  const subscription=(await api('subscription.create',{customer,start_date:'2026-11-01',price:[price]})).id
+  const invoice=(await api(`runs/${(await api('billrun.prepare',{period:'2026-11'})).id}`)).invoices.find(row=>row.customer_id===customer).id
+  await api('invoice.approve',{invoice,acknowledge:true});await api('invoice.finalise',{invoice,issue_date:'2026-11-01'})
+  await api('collection.customer.bind',{customer,account_ref:'synthetic-nectar-partial-account',stripe_customer_ref:'synthetic-nectar-partial-year',confirm:true})
+  const part=(amount_cents,status)=>api('invoice.partial.prepare',{invoice,amount_cents},status),requests=async()=>(await api(`invoices/${invoice}`)).creditRequests.map(row=>row.status)
+  const cancel=await api('subscription.cancel',{subscription,revision:(await api(`subscriptions/${subscription}`)).revision,mode:'immediate',effective_date:'2026-11-28',reason:'Synthetic service ended'})
+  assert.equal(cancel.status,'pending')
+  assert.equal((await part(40000,409)).error,'invoice_partial_unsupported_source')
+  await api('subscription.cancel.decide',{cancellation:cancel.cancellation,decision:'rejected'})
+  assert.deepEqual(await requests(),['rejected'])
+  // A credit asked for on its own holds it up too, until the balance it was worked out from has changed.
+  const {request}=await api('credit.prepare',{invoice,amount:'20',reason:'Synthetic smaller job'})
+  assert.equal((await part(40000,409)).error,'invoice_partial_unsupported_source')
+  const {payment}=await api('payment.record',{customer,amount:'100',received_on:'2026-11-28',method:'bank_transfer',reference:'synthetic-nectar-partial-year'})
+  await api('payment.allocate',{invoice,payment,amount:'100'})
+  const prepared=await part(40000)
+  assert.deepEqual([prepared.amountCents,prepared.balanceCents],[40000,110000])
+  assert.equal((await api('invoice.partial.confirm',prepared.confirm)).status,'approved')
+  await api('credit.approve',{request},409)
+  await api('invoice.partial.revoke',{request:prepared.id})
 }
 
 // The retained safety floor permits dated instructions, with no unattended
