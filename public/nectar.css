@@ -195,6 +195,7 @@ form { margin: 8px 0; }
 .pair { display: grid; grid-template-columns: 2fr 1fr; gap: 14px 20px; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field .hint { margin: 0; font-size: 13px; }
+.line-answer { min-width: 126px; }
 label { font-size: 14px; font-weight: 600; color: var(--nc-ink); }
 input, select, textarea { font: inherit; font-size: 15px; color: var(--nc-ink); background: var(--nc-surface); border: 1px solid var(--nc-field); border-radius: var(--nc-radius-field); padding: 9px 13px; min-height: 44px; width: 100%; transition: border-color .12s, box-shadow .12s; }
 /* Base #247's chevron: two gradient strokes 14px in from the border, 40px of end padding; lists stay native. */

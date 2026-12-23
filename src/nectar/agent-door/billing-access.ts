@@ -21,6 +21,7 @@ const families = {
   'read.trial_outcomes': ['customers', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.retention_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
+  'read.open_bills': ['customers', 'invoices', 'payments'],
   'read.bank_matches': ['customers', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],
   'prepare.bills': ['customers', 'invoices'],

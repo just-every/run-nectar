@@ -1221,6 +1221,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "note": "text",
     "proposal": "text",
     "recipient": "text",
+    "seen": "list",
     "subject": "text",
     "why": "list"
   },

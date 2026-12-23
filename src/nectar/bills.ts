@@ -14,6 +14,7 @@ import { proposeDraft } from './proposals'
 import { heldNext } from './planned-bill-reasons'
 import { CANCELLED } from './planned-bill-sql'
 import { refusalNext } from './refusal-next'
+import { SET_ASIDE_NEXT } from './set-aside'
 
 type Stated = { bill: Row; reference: string | null; title: string; payload: Row }
 
@@ -33,7 +34,7 @@ async function saidCard(env: Bindings, bill: Row, proposal: string) {
   const card = await saidCardPayment(env, proposal, bill?.card_payment)
   return card && { state: card.state, amount_cents: card.amountCents, ...(card.creditCents ? { credit_cents: card.creditCents } : {}), received_on: card.receivedOn, reference: card.reference,
     ...(card.payment ? { payment: { id: card.payment.id, reference: card.payment.reference, received_on: card.payment.receivedOn } } : {}),
-    ...(card.code ? { refused: card.code } : {}), ...(card.detail ? { detail: card.detail } : {}), ...(card.next ? { next: card.next } : {}) }
+    ...(card.code ? { refused: card.code } : {}), ...(card.sharedReceipt ? { same_reference: card.sharedReceipt } : {}),...(card.detail ? { detail: card.detail } : {}), ...(card.next ? { next: card.next } : {}) }
 }
 
 async function prepared(env: Bindings, { bill, reference }: Stated, made: Row) {
@@ -46,6 +47,7 @@ async function prepared(env: Bindings, { bill, reference }: Stated, made: Row) {
     ...(invoice.stillPlanned && (!made.plan || made.plan === made.id) ? { still_planned: invoice.stillPlanned, still_planned_note: invoice.stillPlannedNote } : {}),
     currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), ...(invoice.creditNote ? { credit_note: invoice.creditNote } : {}),
     total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: planned?.due_on ?? invoice.dueDate, customer: invoice.customer, signed: invoice.signed, ...(card ? { card_payment: card } : {}),
+    ...(made.setAside ? { set_aside: true, next: SET_ASIDE_NEXT } : {}),
     ...(['rejected', 'cancelled'].includes(made.status) ? { ...(made.why ? { why: made.why } : {}), next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
 }
 

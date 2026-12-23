@@ -9,6 +9,7 @@ import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
 import { draftCorrectionPlan, draftCorrectionMailStatements, deliverDraftCorrectionMail } from './draft-correction-mail'
 import { approveCardPayments, cardPaymentLines, lineAnswers } from './card-payments'
+import { setAsides, WHOLE } from './set-aside'
 import { setupPlan } from './setup-plan'
 import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPlan, subscriptionChangePlan } from './subscription-proposals'
 import { invoiceCopyPlan, sendInvoiceCopy } from './invoice-copy'
@@ -16,7 +17,7 @@ import { billCorrectionStatements, invoiceCorrectionPlan } from './bill-to'
 import { invoiceDeliveryStatus } from './invoice-delivery'
 import { ONE_PER_PLAN } from './planned-bill-sql'
 import { setupStatements } from './setup-apply'
-import { billImpactNow, deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice, saidCardPayment } from './invoice-proposals'
+import { billChanges, billImpactNow, deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice, saidCardPayment } from './invoice-proposals'
 import { billedLater, decideBillPlan, planBills, proposeBillPlan } from './bill-plans'
 import { offerPlan, offerState, offerStatements } from './offer-proposals'
 import { alertStatements } from './notifications'
@@ -239,6 +240,7 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
       if (current?.restated) { payload = current.normalized; impact = current.impact }
     } catch { stale = true }
   }
+  const changes = stale && payload.one_off_invoice === true ? await billChanges(env, payload, impact.invoice, parseJson(row.basis_json, {})) : []
   if (payload.one_off_invoice === true) impact = await billImpactNow(env, payload.bill_plan && row.status === 'approved' ? 'planned' : row.status, payload, impact)
   const assurance = parseJson<Row>(row.evidence_json, {}).assurance
   if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
@@ -255,12 +257,12 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   if(payload.invoice_refund===true&&parseJson<Row>(row.impact_json,{}).refund?.needsSecondApprover&&refundRequest?.prepared_by_id===actor.id)needsOtherApprover=true
   const needsCreditPreparation=payload.invoice_credit===true && impact.credit?.needsSecondApprover && !binding
   needsOtherApprover=needsOtherApprover || payload.invoice_credit===true && impact.credit?.needsSecondApprover && binding?.prepared_by===actor.id
-  const result = parseJson<Row | null>(row.result_json, null)
+  const result = row.status === 'pending' ? null : parseJson<Row | null>(row.result_json, null), aside = setAsides(row)[WHOLE]
   const offer = payload.payment_link === true && result?.link ? { paymentLink: await offerState(env, result.link) }
-    : payload.one_off_invoice === true ? { ...(payload.bill_plan ? { bills: await planBills(env, payload.bill_plan) } : {}), ...(result?.invoice ? await oneOffInvoiceState(env, result.invoice) : {}), ...(payload.card_payment ? { cardPayment: await saidCardPayment(env, id) } : {}) }
-    : payload.card_payments === true ? { cardPayments: await cardPaymentLines(env, row.status, payload, result) }
+    : payload.one_off_invoice === true ? { ...(payload.bill_plan ? { bills: await planBills(env, payload.bill_plan) } : {}), ...(result?.invoice ? await oneOffInvoiceState(env, result.invoice) : {}), ...(payload.card_payment ? { cardPayment: await saidCardPayment(env, id) } : {}), ...(aside ? { setAside: aside } : {}) }
+    : payload.card_payments === true ? { cardPayments: await cardPaymentLines(env, row, payload) }
     : payload.invoice_copy === true && result?.notice ? { delivery: await invoiceDeliveryStatus(env, result.invoice, result.notice) } : {}
-  return { ...row, ...offer, needsRefundPreparation,refundRequest, needsCreditPreparation,correctionMail,creditRequest:binding?.request_id??null,customerMessages,needsPreparation, needsOtherApprover, payload, evidence: parseJson(row.evidence_json, {}), impact, basis: parseJson(row.basis_json, {}), result, stale, payload_json: undefined, evidence_json: undefined, impact_json: undefined, basis_json: undefined, result_json: undefined }
+  return { ...row, ...offer, needsRefundPreparation,refundRequest, needsCreditPreparation,correctionMail,creditRequest:binding?.request_id??null,customerMessages,needsPreparation, needsOtherApprover, payload, evidence: parseJson(row.evidence_json, {}), impact, basis: parseJson(row.basis_json, {}), result, stale, ...(changes.length ? { changes } : {}), payload_json: undefined, evidence_json: undefined, impact_json: undefined, basis_json: undefined, result_json: undefined }
 }
 
 /** A person approves or rejects. Approval re-reads the basis and applies the typed change through the normal records. */

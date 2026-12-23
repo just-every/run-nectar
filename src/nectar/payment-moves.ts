@@ -17,6 +17,9 @@ export interface MovePlan {
   to: Pay[]; owner: { id: string; name: string }; newOwner: { id: string; name: string }; left: number; already: boolean
 }
 
+/** In place of a bill number: the money on no bill, which is the customer's credit. */
+const CREDIT = 'credit'
+
 // Money with a processor, a bank file, a return or another ledger behind it is
 // corrected where that record lives, so those records keep agreeing.
 const ELSEWHERE: [string, string][] = [
@@ -28,6 +31,9 @@ const ELSEWHERE: [string, string][] = [
     UNION ALL SELECT 1 FROM nc_automatic_collections WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_native_collections WHERE payment_id=?1`, 'payment_from_processor'],
   [`SELECT 1 FROM nc_ach_payment_evidence WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_invoice_partial_payments WHERE payment_id=?1 UNION ALL SELECT 1 FROM nc_payment_link_attributions WHERE payment_id=?1`, 'payment_from_processor'],
 ]
+
+/** Whether a payment, `p`, can be moved at all. The same rules as `planMove` reads one by one, for a list. */
+export const MOVABLE_SQL = `(p.recorded_by<>'' AND p.method IN ('bank_transfer','check','other')${ELSEWHERE.map(([sql]) => ` AND NOT EXISTS(${sql.replaceAll('?1', 'p.id')})`).join('')})`
 
 export async function planMove(env: Bindings, actor: Actor, input: MoveInput): Promise<MovePlan> {
   requireCapability(actor, 'receivables')
@@ -53,8 +59,10 @@ export async function planMove(env: Bindings, actor: Actor, input: MoveInput): P
   const newOwner = await one(env, 'SELECT id,name,currency FROM nc_customers WHERE id=? AND erased_at IS NULL', wanted)
   insist(newOwner, 'customer_not_found', 404)
   insist(newOwner.currency === payment.currency, 'currency_mismatch', 409)
-  const source = input.from ? places.filter(place => place.number === input.from || place.invoice_id === input.from) : places
-  insist(!input.from || source.length, 'payment_not_on_invoice', 409)
+  // What the payment holds on no bill can go on one alone, and the bills it already pays stay paid.
+  insist(input.from !== CREDIT || payment.unallocated > 0, 'payment_holds_nothing', 409)
+  const source = input.from === CREDIT ? [] : input.from ? places.filter(place => place.number === input.from || place.invoice_id === input.from) : places
+  insist(!input.from || input.from === CREDIT || source.length, 'payment_not_on_invoice', 409)
   // A payment has one customer, so it goes to another customer whole.
   insist(newOwner.id === payment.customer_id || source.length === places.length, 'move_whole_payment', 409)
   let left = payment.unallocated + source.reduce((sum, place) => sum + place.amount_cents, 0)

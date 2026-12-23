@@ -14,6 +14,7 @@ import { canonical, fingerprint, guard, insist, NectarError, newId, now, one, pa
 import { assertSameCurrency, billingCurrency, customerCurrencyGuard, foreignBill } from './currency'
 import { customerAudit, customerStatement, newCustomer } from './customers'
 import { requireDate, today } from './dates'
+import { plainMoney } from './decimal'
 import { Input } from './input'
 import { contentForSettings, invoiceContent, invoiceSettings } from './invoice-content'
 import { invoiceDeliverySettings, invoiceDeliveryStatus } from './invoice-delivery'
@@ -22,6 +23,7 @@ import { CHARGE_REFERENCE, chargeTerms, insertCharge, INVOICE_REFERENCE, type Ch
 import { CANCELLED } from './planned-bill-sql'
 import { billCustomer, comparedTotal, relatedBills, signedBill, type SignedBill } from './signed-bill'
 import { heldCreditNote } from './held-credit'
+import { setAsides, WHOLE } from './set-aside'
 import { withStillPlanned } from './standing-bills'
 import { issuedPaymentNote, plannedWayToPay } from './way-to-pay'
 
@@ -74,7 +76,9 @@ export async function repeatedOneOffInvoice(env: Bindings, payload: Row) {
     const saved = parseJson<Row>(same.payload_json, {}), plan = saved.bill_plan as string | undefined
     const planned = plan ? await one(env, 'SELECT status,issue_on,due_on,reason,detail_json FROM nc_planned_bills WHERE proposal_id=?', same.id) : undefined
     const read = ['planned', 'held'].includes(planned?.status) ? 'planned' : same.status as string
-    return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, read, saved, parseJson(same.impact_json, {})), invoice: await invoiceOf(same), plan, planned, ...(same.status === 'rejected' && same.decision_note ? { why: same.decision_note as string } : {}), replayed: true }
+    // A plan is one line for whoever answers it, so "not now" stands on its first bill.
+    const aside = setAsides(plan && plan !== same.id ? (await one(env, 'SELECT status,result_json FROM nc_proposals WHERE id=?', plan)) ?? same : same)[WHOLE]
+    return { id: same.id as string, kind: same.kind as string, status: same.status as string, impact: await billImpactNow(env, read, saved, parseJson(same.impact_json, {})), invoice: await invoiceOf(same), plan, planned, ...(same.status === 'rejected' && same.decision_note ? { why: same.decision_note as string } : {}), ...(aside ? { setAside: true } : {}), replayed: true }
   }
   const latest = await one(env, `${own} ORDER BY created_at DESC,rowid DESC LIMIT 1`, request.reference)
   const charge = await one(env, CHARGE_REFERENCE, request.reference)
@@ -210,6 +214,21 @@ export async function oneOffInvoicePlan(env: Bindings, business: Business, paylo
     // A bill prepared without payment details stays good when the owner adds them, so the cure costs no second
     // preparation. Details that were changed or removed make it stale, like any other change.
     sameFacts: async (row: Row) => canonical(basis(await undetailed())) === canonical(parseJson(row.basis_json, {})) }
+}
+
+/** What is different since a waiting bill was prepared, for its approver: each fact as it was and as it is now. */
+export async function billChanges(env: Bindings, payload: Row, was: Row, basis: Row): Promise<string[]> {
+  try {
+    const plan = await oneOffInvoicePlan(env, await requireBusiness(env), payload, true), is: Row = plan.impact.invoice
+    const facts: [string, (sale: Row) => string][] = [['The customer’s name', sale => sale.customer.name], ['The customer’s email', sale => sale.customer.billing_email], ['The tax', sale => `${sale.currency} ${plainMoney(sale.taxCents)}`],
+      ['The total', sale => `${sale.currency} ${plainMoney(sale.totalCents)}`], ['The address this bill is emailed to', sale => sale.emailTo ?? 'none']]
+    const told = facts.filter(([, fact]) => fact(was) !== fact(is)).map(([name, fact]) => `${name} was ${fact(was)} and is now ${fact(is)}.`)
+    return told.length ? told : [plan.basis.customer !== basis.customer ? 'The customer’s record changed, for example the address or tax number. The amounts are the same.' : 'Your own company, tax or invoice settings changed, or a customer field this bill prints. The amounts are the same.']
+  } catch (error) {
+    if (!(error instanceof NectarError) || error.status >= 500) throw error
+    return [({ external_id_in_use: `A customer with the ID ${was.customer.external_id} was added since, so this bill cannot add them again.`, customer_not_found: 'The customer is no longer active.', price_retired: 'A price on this bill was retired.',
+      due_date_in_past: `The due date ${was.dueDate} has passed.`, tax_review_required: 'Your tax settings wait for a review.', consolidation_required: 'The customer is now billed together with others.' } as Record<string, string>)[error.code] ?? `It can no longer be issued as prepared (${error.code}).`]
+  }
 }
 
 /** The records of one approved bill. `approver` is the person who approved it earlier as part of a plan, whose customer already exists. */

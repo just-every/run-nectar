@@ -247,6 +247,18 @@
       ]
     },
     {
+      "name": "nectar.bills.open",
+      "scope": "read.open_bills",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-11",
+        "NEC-12"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -718,6 +730,19 @@
       "expect": [
         {
           "class": "standard"
+        }
+      ]
+    },
+    {
+      "id": "bills-open",
+      "tool": "nectar.bills.open",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "open_bills"
+          }
         }
       ]
     },

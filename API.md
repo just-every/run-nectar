@@ -236,14 +236,14 @@ page with `limit` and `next_cursor` to read all of them.
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
 | `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire, a check or a card payment a person recorded, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency than USD waits the same way |
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount`. A customer has one payment for each `reference`; another under it answers `409 payment_reference_exists`, and `detail` names the earlier `payment`, `amountCents`, `currency`, `receivedOn` and `repeat` (same amount, currency and day) to callers who read payments. A repeat is not recorded again; different money takes the reference followed by the date received. Typing the bank's words, amount and day of a payment already recorded from a statement answers the same way |
-| `payment.move` | owner, finance | `payment`, `invoice` (the right bill's number), optional `from` (the wrong bill's ID; default the whole payment), `reason`; also moves to another customer's bill. The old bill is owed again and keeps the move. A payment already sent to the company's books answers `409 payment_in_company_books`. An agent reads and records a bank statement with [`nectar.statement.record`](docs/agents-and-access.md#record-a-bank-statement) |
+| `payment.move` | owner, finance | `payment`, `invoice` (the right bill's number), optional `from` (the wrong bill's ID, or `credit` for only the money on no bill; default the whole payment), `reason`; also moves to another customer's bill. The old bill is owed again and keeps the move. A payment already sent to the company's books answers `409 payment_in_company_books`. An agent reads and records a bank statement with [`nectar.statement.record`](docs/agents-and-access.md#record-a-bank-statement) |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
 | `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool), for today or [each on its later day](#plan-the-later-bills-of-a-sale) |
 | `planned_bill.move`, `planned_bill.cancel` | a person with approval | `proposal` or `plan`, with `issue_on` / `reason`; only bills [not issued yet](#plan-the-later-bills-of-a-sale) |
 | `card_payments.propose` | owner, finance, `prepare` credential | `payments`, 1 to 40 [taken by card outside Nectar](#card-payments-taken-outside-nectar), optional `replaces` |
 | `proposals.decide` | a person with approval | parallel lists with one place for each line: `proposal`, `line`, `seen`, `answer`, `why`, as `/app/proposals/waiting` sends them ([below](#card-payments-taken-outside-nectar)). Answers `results`, one for each line |
-| `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer` and `why`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
+| `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer`, `why` and optional `seen`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved` |
@@ -517,14 +517,24 @@ with the reason for a no, or `""`. A no is `rejected`, and the agent reads its
 proposal, named in `waiting`. When every answer is no, the proposal is
 `rejected`. Without `line`, `approved` covers the whole list.
 
+`later` is kept. `cardPayments` then shows `setAside` with who and when, and
+the page starts that line at **Not now** for everyone until a person answers
+yes or no. When no answer is yes or no, the same proposal goes on waiting and
+`status` stays `pending`. Send an optional fourth list, `seen`, with the value
+that the page gave for each payment, `""` when nobody had set it aside. A yes
+with another value is not done: the payment stays aside, with
+`code: "set_aside_meanwhile"`.
+
 `proposals.decide` answers several one-off invoices and card payment lists in
 one request. Its lists `proposal`, `line`, `seen`, `answer` and `why` have one
 place for each line. `line` is the payment's `reference`, or `""` for an
 invoice. `seen` is the value that the page `/app/proposals/waiting` gave for
-that invoice, or `""` for a payment. Each proposal is decided in its own
+that line. For a payment it is `""` until somebody sets it aside. `later` is
+kept for invoices too. Each proposal is decided in its own
 transaction. `results` gives each line a `state`: `issued` with its `number`,
-`recorded`, `rejected`, `waiting`, `changed` or `stale` when the invoice is no
-longer what the page showed, `not_issued` for an approved invoice that could
+`recorded`, `rejected`, `waiting`, `changed` or `stale` when the line is no
+longer what the page showed (`changes` says what is different for an invoice,
+also in `proposals/ID`), `not_issued` for an approved invoice that could
 not be issued, `already_approved`, `already_rejected`, `already_recorded`,
 `not_recorded` or `refused` with a `code`. Send the same request again after a
 lost answer: nothing is issued or recorded twice.

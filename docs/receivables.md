@@ -105,7 +105,8 @@ goodwill applies first, then the oldest cash. The credit balances report, its
 source pages, CSV and scheduled snapshots equal this ledger.
 
 An unpaid bill of a customer whose money you hold shows **Credit held** with the
-amount. **Use this credit** applies it to that bill. Until someone does, the bill
+amount. **Use this credit** applies it to that bill in one step, and **Use this
+customer's credit** below it applies one payment that you choose. Until someone does, the bill
 asks for its full amount, and its email and the customer's page say what is held.
 **Issue credit note** is something else: it lowers what the bill asks for and
 leaves the customer's money unused.
@@ -120,8 +121,11 @@ the same reference every month, such as their name or account number, needs the
 date received added to it, for example `ACME 2026-11-05`. A second payment under
 a reference already used is refused. First check the earlier one: the same
 amount, currency and day is the same money, so do not record it again.
-Then allocate it on the invoice with **Allocate payment**. An allocation never
-exceeds the payment's unallocated amount or the invoice's balance.
+Then open the invoice and choose **Use this customer's credit**. The box stands
+there whenever the customer has money on no invoice, from this payment or an
+earlier one. It never uses more than the payment has left or the invoice owes.
+Do not issue a credit note for it: a credit note lowers the invoice for good
+and leaves the customer's money unused.
 
 An agent can do this from the bank's own export: see
 [Record a bank statement](/docs/agents-and-access#record-a-bank-statement).
