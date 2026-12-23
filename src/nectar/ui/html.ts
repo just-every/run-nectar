@@ -142,6 +142,7 @@ const ERRORS: Record<string, string> = {
   invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',
   invoice_delivery_source_changed: 'the invoice, recipient, mail settings or attachment changed after review.',
   invoice_delivery_recipient_unchanged: 'this address was already sent the invoice, or may have been. To send it there once more on purpose, use Send it again. A person who said they did not ask for your mail gets no more of it, bills included.',
+  invoice_never_mailed: 'this invoice was never emailed, so there is nothing to send again.',
   invoice_delivery_resend_unavailable: 'an email of this invoice is still on its way, or this one was already sent. Read the outcome under Invoice email.',
   invoice_details_unchanged: 'the bill already shows this name and address.',
   invoice_pdf_character_unsupported: 'the invoice’s PDF cannot print a character in this name.',
