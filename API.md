@@ -898,6 +898,8 @@ Billed MRR sums issued monthly flat, seat, current-period usage and recurring di
 
 `GET /app/exports/subscriptions.csv` requires export capability and has one row for each subscription item. Beside `unit_amount` and `quantity` it names `currency`, `billing_interval` with `billing_interval_count`, `billing_timing`, `price_name`, the pricing model with its tiers, and `discounts_json`: every approved discount, credit, price override and coupon amount with its dates. Another biller can bill the same amounts from this file and `customers.csv`.
 
+`GET /app/exports/payments.csv` requires export capability and read access to payments and invoices. Each row is one payment recorded here: date, amount, `currency`, method, reference, the invoices it paid with the part for each (`invoices_json`), `unallocated`, `refunded` and `refunds_json`. `GET /app/exports/earlier-invoices.csv` lists the invoices and credit notes that a move brought from an earlier biller, with their lines, `paid` and `unpaid` as that biller stated them when they were imported.
+
 ## Live usage and upcoming invoices (`USE-006`)
 
 `GET /api/nectar/subscriptions/ID/upcoming` requires the existing read capability and defaults to the anchor period containing today in the business timezone. Optional `period=YYYY-MM` chooses the period starting in that month. Invalid months are refused; periods outside the subscription's service dates or owned by the previous biller are refused. Reads write nothing and are never cached.

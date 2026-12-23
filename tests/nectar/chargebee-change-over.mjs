@@ -105,4 +105,16 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.deepEqual(preview2027.invoices.map(row => [row.state, row.totalCents]), [['issued', 370200]])
   assert.deepEqual(late.invoices.map(row => [row.customer, row.invoice, row.currency, row.balanceCents]), [[customer, bill, 'EUR', 370200]])
   assert.deepEqual([plan.currency, plan.balanceCents], ['EUR', 370200])
+
+  // Leaving takes more than what is owed: when each payment came and what it paid, and the bills Chargebee issued.
+  const received = await api('payment.record', { customer, method: 'bank_transfer', amount: '3702.00', reference: 'NORDWIND QN', received_on: '2027-03-19' })
+  await api('payment.allocate', { payment: received.payment, invoice: bill, amount: '3702.00' })
+  const rowsOf = async name => { const [names, ...lines] = (await h.page(`/app/exports/${name}.csv`, owner)).trim().split('\r\n'); return { names, lines } }
+  const [payments, earlier] = await Promise.all([rowsOf('payments'), rowsOf('earlier-invoices')])
+  assert.match(payments.names, /,received_on,amount,currency,method,reference,invoices,/)
+  assert.equal(payments.lines.length, 1); assert.match(payments.lines[0], /,2027-03-19,3702\.00,EUR,bank_transfer,NORDWIND QN,[A-Z]+-\d+,/)
+  assert.equal(earlier.lines.length, capture.invoices.list.length, 'every invoice that came over leaves again')
+  assert.match(earlier.lines.find(line => line.startsWith('QM-9,')), /^QM-9,chargebee,invoice,paid,[^,]+,[^,]+,2026-06-01,.*,180\.00,0\.00,180\.00,0\.00,USD,/)
+  assert.ok(earlier.lines.some(line => /,open,.*,6900\.00,0\.00,0\.00,6900\.00,/.test(line)), 'an unpaid one says what is unpaid')
+  for (const name of ['payments', 'earlier-invoices']) assert.equal((await h.raw(`/app/exports/${name}.csv`)).status === 200, false)
 }

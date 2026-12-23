@@ -13,6 +13,7 @@ import { all, insist, one, parseJson, type Row } from './core'
 import { metadataFor,withMetadata } from './metadata'
 import { metadataFilter,metadataPredicate } from './metadata-query'
 import { customerNotes } from './note-records'
+import { csv, file } from './csv-file'
 import { plainMoney } from './decimal'
 import { contractsFor,contractBurnDown } from './contract-terms'
 import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
@@ -20,15 +21,6 @@ import { blockedAt } from './lifecycle-math'
 import { isDate, today } from './dates'
 import { filterCustomerSearch } from './customers'
 import { CUSTOMER_TERM_COLUMNS, CUSTOMER_TERM_SQL, customerTerms, PRICE_TERM_COLUMNS, PRICE_TERM_SQL, priceTerms, subscriptionDiscounts } from './export-terms'
-
-const cell = (value: unknown) => {
-  const text = value === null || value === undefined ? '' : String(value)
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
-}
-const csv = (header: string[], rows: unknown[][]) => [header, ...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
-
-const file = (body: string, name: string, type: string) => new Response(body, { headers: { 'content-type': type, 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
 
 export async function invoicesCsv(env: Bindings, actor: Actor,url?:URL) {
   requireCapability(actor, 'export')
