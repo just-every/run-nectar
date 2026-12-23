@@ -85,7 +85,7 @@ async function deliverMentions(env: Bindings, noteId: string, by: string, href: 
       status = 'uncertain'
       try {
         const result = await mail.send({ deliveryId: `note-${noteId}-${mention.member_id}`, from: env.MAIL_FROM, to: [member.email],
-          subject: `Mention on ${note.record_label}`, text, html: `<p>${esc(note.author)} mentioned you on ${esc(note.record_label)}:</p><pre>${esc(note.body)}</pre><p><a href="${esc(link)}">Open record</a></p>`, headers: { 'Auto-Submitted': 'auto-generated' } })
+          subject: `Mention on ${note.record_label.replace(/\s+/g, ' ')}`, text, html: `<p>${esc(note.author)} mentioned you on ${esc(note.record_label)}:</p><pre>${esc(note.body)}</pre><p><a href="${esc(link)}">Open record</a></p>`, headers: { 'Auto-Submitted': 'auto-generated' } })
         status = result.status === 'accepted' ? 'accepted' : result.status === 'development' ? 'suppressed' : result.status === 'rejected' ? 'failed' : result.status
         provider = result.providerMessageId ?? null
       } catch { status = 'uncertain' }

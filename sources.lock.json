@@ -5158,11 +5158,11 @@
       "executable": false
     },
     "src/nectar/bank-matching.ts": {
-      "sha256": "53c4d2f9a3139dc97f9e7400122adf279482a1d2db2eed310753942e30b6b088",
+      "sha256": "dba0f1bafca2d5b444dbdd7816b86d9beef460dc7b7665bc00d394d34d61802e",
       "executable": false
     },
     "src/nectar/bank-payments.ts": {
-      "sha256": "c6d5542788dcef75ac2088d974f65a198beb4909e70ad20ab5d3c4f4bacb7f1b",
+      "sha256": "1860d149d8f5b760076f45e74b0327362ee4b989a151b099107a641237a8a571",
       "executable": false
     },
     "src/nectar/bank-reference.ts": {
@@ -5574,7 +5574,7 @@
       "executable": false
     },
     "src/nectar/input.ts": {
-      "sha256": "9adb91641c2088fe7c2325a9f12260737710b20acb95c4ae0cb591cb3c9783ca",
+      "sha256": "14f1c7bf4e0e3f2f2463857905840b7dfc383f5c6c97e5a484f101d93e30ec2e",
       "executable": false
     },
     "src/nectar/inputs.ts": {
@@ -6054,7 +6054,7 @@
       "executable": false
     },
     "src/nectar/notes.ts": {
-      "sha256": "f8dc4e4dab5c24d4b422016c69045eba13d7674e2ffe8dc797f06bbc42d16b54",
+      "sha256": "ff0e5ae1f1c0839bb64a9c5f34e5a62634a54ccfc365b7699773d1194424e55e",
       "executable": false
     },
     "src/nectar/notification-mail.ts": {
@@ -7130,7 +7130,7 @@
       "executable": false
     },
     "src/nectar/ui/invoice-proposal.ts": {
-      "sha256": "d040cd05838ed4444ea2885ed5795edce0ef6ae9051f17d621f99e3ad8b801c4",
+      "sha256": "f7db9f44282b6ad7999dc4df70b7b06fd75e4f1608c37661b8458f938109da2f",
       "executable": false
     },
     "src/nectar/ui/invoice-series.ts": {
