@@ -51,6 +51,7 @@ export async function customerBalanceFlow(h, owner) {
   // A $200 wire overpayment and a $100 goodwill credit.
   const wire = await pay('1200.00', 'INV006-WIRE')
   await api('payment.allocate', { payment: wire, invoice: first, amount: '1000.00' })
+  assert.match(await h.page('/app/receivables', owner), /Money not on a bill yet[^]*?INV006-WIRE[^]*?200\.00[^]*?Ageing on/, 'the receivables page names money that no bill has taken')
   await parity([20000, 0, 20000])
   for (const who of [people.accountant, people.collections, agent]) for (const [action, body] of [['balance.goodwill', { customer, amount: '100', reason: 'x' }], ['balance.return', { customer, payment: wire, amount: '10', reason: 'x', reference: 'r' }], ['balance.prepare', { kind: 'goodwill', customer, amount: '1', reason: 'x' }], ['balance.approve', { request: 'none' }], ['balance.apply', { invoice: first }]]) await h.api(action, who, body, 403)
   await h.api('balance.goodwill', undefined, {}, 401)
