@@ -60,6 +60,17 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.deepEqual([after.billedByBoth, after.billedByNeither.map(row => row.chargebee), after.billedHere], [[], [], 7], 'a sold subscription that begins here on its agreed first day leaves no gap when it is cancelled there')
   assert.equal((await send(rows, { next_offset: '["x"]' })).error, 'capture_incomplete')
 
+  // An uplift agreed for this renewal: every line of a yearly plan with a discount, in one proposal.
+  const uplifted = held.get('juniper').subscription, lines = (await api(`subscriptions/${uplifted}`)).items, quote = 'Juniper Example renews on 20 January 2027 with 5% on every line: Team USD 2,520.00, each extra seat USD 189.00.'
+  const helper = { bearer: (await api('credential.issue', { name: 'Helper', scopes: ['prepare'] })).key }
+  const agreed = await h.api('proposal.create', helper, { kind: 'amendment', title: 'Juniper: 5% from 20 January 2027', payload: { setup: true, source: { name: 'renewal letter', text: quote, execution_reference: 'countersigned 2 December 2026' },
+    customer: { id: (await api(`subscriptions/${uplifted}`)).customer_id, quote: 'Juniper Example' }, subscription: { id: uplifted, effective_date: '2027-01-20', quote }, catalog: lines.map(line => ({ key: line.quantity === 1 ? 'team' : 'seat', existing: line.price_id, quote })),
+    exceptions: [['team', '2520.00'], ['seat', '189.00']].map(([price, value]) => ({ kind: 'price_override', price, value, from: '2027-01-20', quote })) } })
+  assert.equal(agreed.impact.periods[0].calculation.totalCents, 310590)
+  assert.match(await h.page(`/app/proposals/${agreed.id}`, owner), /36 bills are previewed, because the plan has no end date/)
+  await api('proposal.decide', { proposal: agreed.id, decision: 'approved' })
+  assert.equal((await api(`subscriptions/${uplifted}/upcoming?period=2027-01`)).calculation.totalCents, 310590)
+
   // The first renewal here: one bill at the agreed price, for the year Chargebee did not bill.
   await h.advanceClock('2027-01-11T18:00:00Z')
   const billing = await (await h.raw('/app/billing', { cookie: owner })).text()
