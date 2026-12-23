@@ -96,6 +96,11 @@ already carry minus signs. `movementCustomers` counts distinct customers in
 each movement. Each rate includes the numerator, denominator and fractional
 value. A null value or ARPA has no basis. `currency` names the money.
 
+Only subscriptions count. `customersOnDatedBills` is the number of customers
+with an approved bill dated in that month, as `nectar.bills.planned` lists
+them. Those bills are in no other figure here. When it is not zero, MRR is not
+all that customers pay the company regularly: say so when you quote it.
+
 Coverage describes currently retained, unerased contracts. Before any
 history exists, `no_source` gives no figures. A month still open or in
 the future returns `partial` with `month_not_ended`. Unsupported prices,
