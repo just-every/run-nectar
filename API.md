@@ -446,7 +446,8 @@ with the fields of [a one-off invoice](#propose-a-one-off-invoice) and no
   the call after a lost answer plans nothing twice.
 - **What approval covers.** Exactly the amounts, tax, total, currency and
   customer shown. A bill dated today is issued at once. Approval gives no
-  permission to charge a card.
+  permission to charge a card. Until a person decides, a change to the customer makes
+  the plan out of date for good, so change the customer first and then prepare.
 - **The day.** The company's own calendar, from the hour set for automatic
   invoices (06:00 unless changed). If the schedule was down, the bill goes out
   once at the next run with that day's date, and is due no earlier than that.
