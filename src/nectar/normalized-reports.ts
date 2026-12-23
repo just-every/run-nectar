@@ -18,6 +18,11 @@ const title = (metric: NormalizedMetric) => metric === 'normalized-mrr' ? 'Norma
 const amount = (snapshot: NormalizedSnapshot, metric: NormalizedMetric) => metric === 'normalized-mrr' ? snapshot.mrrCents : snapshot.arrCents
 export const monthEnd = (month: string) => addDays(addMonths(`${month}-01`, 1), -1)
 interface Source { provider: string; reference: string; href: string; eventCreated?: number; status?: string }
+/** Why a month has no figure. `subscription` and `exclusions` repeat the first of `unsupported`. */
+export interface UnsupportedMonth {
+  subscription?: string; exclusions?: string[]; month: string; currency: string
+  unsupported: { subscription: string; currency: string; exclusions: string[] }[]
+}
 interface Contribution { sub: Row; snapshot: NormalizedSnapshot; source: Source; trial: boolean }
 
 async function sources(env: Bindings, through: string, selected: ReturnType<typeof selection>) {
@@ -52,7 +57,7 @@ async function sources(env: Bindings, through: string, selected: ReturnType<type
 }
 
 async function contributions(data: Awaited<ReturnType<typeof sources>>, month: string): Promise<Contribution[]> {
-  const asOf = monthEnd(month), through = addDays(asOf, 1), result: Contribution[] = []
+  const asOf = monthEnd(month), through = addDays(asOf, 1), result: Contribution[] = [], unsupported: UnsupportedMonth['unsupported'] = []
   for (const sub of data.subs) {
     if (sub.start_date > asOf) continue
     const useSource = usesCapturedContract(sub, asOf)
@@ -63,11 +68,14 @@ async function contributions(data: Awaited<ReturnType<typeof sources>>, month: s
     if (data.selected.plan && !planPrices.some(price => [price, data.priceAliases.get(price)].includes(data.selected.plan!)
       || data.priceAliases.get(data.selected.plan!) === price)) continue
     const snapshot = await normalizedSnapshot(input, asOf, data.currency)
-    insist(snapshot.supported, 'normalized_instrument_unsupported', 409, { subscription: sub.id, exclusions: snapshot.exclusions })
+    if (!snapshot.supported) { unsupported.push({ subscription: sub.id, currency: input.currency ?? 'USD', exclusions: snapshot.exclusions }); continue }
     const source: Source = captured?.source ?? { provider: 'nectar', reference: sub.id, href: `/app/subscriptions/${sub.id}` }
     // Zero-rate trials and cancellations remain drillable, with their operands.
     result.push({ sub, snapshot, source, trial: !!input.subscription.trialEnd })
   }
+  // One of these leaves the whole month without a figure, so name them all at once.
+  insist(!unsupported.length, 'normalized_instrument_unsupported', 409, { subscription: unsupported[0]?.subscription, exclusions: unsupported[0]?.exclusions,
+    month, currency: data.currency, unsupported } satisfies UnsupportedMonth)
   return result
 }
 

@@ -6,7 +6,7 @@ import { NectarError } from '../core'
 import { BILLING_CURRENCIES } from '../currency'
 import { today } from '../dates'
 import { NORMALIZED_POLICY } from '../normalized-metrics'
-import { normalizedReport } from '../normalized-reports'
+import { normalizedReport, type UnsupportedMonth } from '../normalized-reports'
 import type { SaasMonth } from '../saas-metrics'
 import { requireBillingRead } from './billing-access'
 import { billingSnapshot, billingTarget, changed, checkBillingTarget, confirmBillingRead } from './billing-evidence'
@@ -52,6 +52,17 @@ async function evidence(env: Bindings, ctx: ToolContext, period: string) {
   return { ...row, id, ended }
 }
 
+/** What the report cannot count, by reason, without saying whose subscription it is. */
+function unsupportedWords(period: string, { month, currency, unsupported }: UnsupportedMonth) {
+  const bill = (count: number, one: string, more: string) => count === 1 ? `1 subscription ${one}` : `${count} subscriptions ${more}`
+  const priced = unsupported.filter(row => row.exclusions.includes('nonsimple_fixed_or_seat_price')).length
+  const others = [...new Set(unsupported.map(row => row.currency))].filter(code => code !== currency).sort()
+    .map(code => `${bill(unsupported.filter(row => row.currency === code).length, 'bills', 'bill')} in ${code}, and the report adds only ${currency}`)
+  const reasons = [...others, ...(priced ? [`${bill(priced, 'has', 'have')} a seat price in tiers or blocks, and the report counts only one plain amount for each seat`] : [])]
+  return `There is no MRR or retention for ${period}. ${month === period ? 'At its end' : `It builds on ${month}, when`} ${reasons.join('; ')}.`
+}
+const namedAt = (period: string) => `Tell the owner this reason, and give no MRR, churn or retention figure for the month. Never estimate one or add two currencies. Asking again changes nothing while such a subscription is on record. A signed-in person who may read reports finds each one under detail.unsupported at /api/nectar/reports/normalized-mrr?period=${period}. With &plan= and the ID of a supported price, the same address answers for that plan alone.`
+
 type Basis = Awaited<ReturnType<typeof evidence>>
 
 async function readMonth(env: Bindings, actor: Actor, origin: string, period: string, basis: Basis) {
@@ -96,8 +107,9 @@ export const retentionMonth = (env: Bindings) => defineTool({
       return { result }
     } catch (error) {
       if (error instanceof ToolRefusal) throw error
-      // Native errors can carry a subscription ID and exclusion details.
+      // Native errors can carry a subscription ID and exclusion details. This grant gets counts and reasons only.
       if (error instanceof NectarError && error.code.startsWith('normalized_')) {
+        if (error.code === 'normalized_instrument_unsupported') throw new ToolRefusal(error.code, unsupportedWords(period, error.detail as UnsupportedMonth), { next: namedAt(period) })
         throw new ToolRefusal(error.code, 'The normalized report cannot cover this month. Check that each subscription has a supported price in the company’s one billing currency, and its retained contract history, in Nectar.')
       }
       throw new ToolRefusal('book_read_unavailable', 'Nectar could not verify monthly retention.')

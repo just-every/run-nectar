@@ -100,7 +100,10 @@ Coverage describes currently retained, unerased contracts. Before any
 history exists, `no_source` gives no figures. A month still open or in
 the future returns `partial` with `month_not_ended`. Unsupported prices,
 a second currency and missing captured contract evidence refuse the
-report as a whole. Check the native report before quoting any figure.
+report as a whole. For `normalized_instrument_unsupported` the refusal counts
+the subscriptions in another currency or with a seat price in tiers or blocks,
+and `next` says where a person with the report finds each one. Check the native
+report before quoting any figure.
 
 A positive month-end balance can come from a subscription with no invoice.
 `paid_starts` counts first qualifying payment applications. Applied cash

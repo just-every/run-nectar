@@ -186,12 +186,17 @@ export async function retentionRefusalsFlow(h, owner) {
   const tierSub = await tiered.start('2026-02-01', { quantity: ['6'] })
   const cad = await account(api, 'cad', '200', 'CAD')
   const cadSub = await cad.start('2026-01-01')
-  const refusal = async (month, code, hidden) => {
+  const refusal = async (month, code, hidden, said) => {
     const snapshot = await state()
     const native = await api(report(month), undefined, 409)
     assert.equal(native.error, code)
     const denied = await call({ period: month })
     assert.deepEqual([errorCode(denied), denied.result.structuredContent], [code, undefined])
+    if (said) {
+      assert.match(JSON.stringify(denied.body), said)
+      assert.match(JSON.stringify(denied.body), new RegExp(`next\\W+Tell the owner this reason.*detail\\.unsupported at /api/nectar/reports/normalized-mrr\\?period=${month}`))
+      assert.deepEqual(native.detail.unsupported.map(row => row.subscription), hidden.slice(1, 2), 'a person with the report finds the subscription')
+    }
     for (const value of [...hidden, 'private', 'synthetic', 'exclusions', 'customerId', 'closingMrrCents', '/app/']) {
       assert.ok(!JSON.stringify(denied.body).includes(value))
     }
@@ -199,12 +204,13 @@ export async function retentionRefusalsFlow(h, owner) {
     assert.deepEqual(await state(), snapshot)
   }
   assert.equal((await read('2025-12')).closingMrrCents, 10000)
-  await refusal('2026-01', 'normalized_instrument_unsupported', [cad.customer, cadSub, cad.price])
+  await refusal('2026-01', 'normalized_instrument_unsupported', [cad.customer, cadSub, cad.price], /for 2026-01\. At its end 1 subscription bills in CAD, and the report adds only USD\./)
   const remove = await api('erasure.request', { customer: cad.customer })
   await api('erasure.verify', { request: remove.id, reason: 'Synthetic check', evidence: file('proof.txt', 'Synthetic', 'text/plain') })
   await api('erasure.approve', { request: remove.id, confirm: true })
   assert.equal((await read('2026-01')).closingMrrCents, 10000)
-  await refusal('2026-02', 'normalized_instrument_unsupported', [tiered.customer, tierSub, tiered.price])
+  await refusal('2026-02', 'normalized_instrument_unsupported', [tiered.customer, tierSub, tiered.price], /At its end 1 subscription has a seat price in tiers or blocks/)
+  assert.equal((await api(report('2026-02') + '&plan=' + valid.price)).totalCents, 10000, 'one supported plan is answered alone')
 
   // Invoice history cannot fill a missing contract snapshot.
   const data = stripeHistoryCapture()
