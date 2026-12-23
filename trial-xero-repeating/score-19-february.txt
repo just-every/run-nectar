@@ -1,0 +1,25 @@
+Up to and including 2027-02-19 (today 2027-02-19)
+{"periods":39,"once":39,"twice":0,"notAtAll":0,"wrongPeriod":12,"wrongTotal":1,"wrongGst":0,"wrongDay":7}
+DAY          C025 KL-000003: dated 2027-01-31, record 2027-02-01
+DAY          C026 KL-000002: dated 2027-01-31, record 2027-02-01
+DAY          C027 KL-000006: dated 2027-01-31, record 2027-02-01
+DAY          C028 KL-000004: dated 2027-01-31, record 2027-02-01
+DAY          C029 KL-000005: dated 2027-01-31, record 2027-02-01
+DAY          C030 KL-000036: dated 2027-02-05, record 2027-02-01
+DAY          C035 KL-000007: dated 2027-01-31, record 2027-02-01
+EXTRA BILL   TEST-RUTH TEST Ruth Ngata (not a client) KL-000001 2027-01-26..2027-01-26 1.15
+NOT IN XERO  KL-000001 TEST Ruth Ngata (not a client) 1.15
+PERIOD       C007 Golden Bay Builders Ltd KL-000033: 2027-02-01..2027-02-01, record 2027-02-01..2027-02-28
+PERIOD       C007 Golden Bay Builders Ltd KL-000034: 2027-02-01..2027-02-01, record 2027-02-01..2027-02-28
+PERIOD       C018 Riwaka Transport Ltd KL-000032: 2027-02-01..2027-02-01, record 2027-02-01..2027-02-28
+PERIOD       C019 Stoke Upholstery KL-000035: 2027-02-01..2027-02-01, record 2027-02-01..2027-02-28
+PERIOD       C025 Xanthe Florist KL-000003: 2026-12-31..2027-01-30, record 2027-01-01..2027-01-31
+PERIOD       C026 Yacht Basin Repairs Ltd KL-000002: 2026-12-31..2027-01-30, record 2027-01-01..2027-01-31
+PERIOD       C027 Zephyr Cleaning Ltd KL-000006: 2026-12-31..2027-01-30, record 2027-01-01..2027-01-31
+PERIOD       C028 Abel Street Legal KL-000004: 2026-12-31..2027-01-30, record 2027-01-01..2027-01-31
+PERIOD       C029 Brook Valley Farm KL-000005: 2026-12-31..2027-01-30, record 2027-01-01..2027-01-31
+PERIOD       C030 Collingwood Store KL-000036: 2027-01-05..2027-02-04, record 2027-01-01..2027-01-31
+PERIOD       C035 Hope Gardens Ltd KL-000007: 2026-10-31..2027-01-30, record 2026-11-01..2027-01-31
+PERIOD       C039 Lowther Bakery KL-000038: 2027-02-15..2027-02-15, record 2027-02-15..2027-02-28
+TOTAL        C017 Quayside Fish Ltd KL-000024: 207.00, record 379.50
+Drafts or approved, not issued: 0. Issued 38 for 16992.83. Bank in 18873.93. Allocated in Nectar 9990.75. Xero open 10217.48

@@ -1,0 +1,36 @@
+{
+  "trial": "sim-play-xero-repeating-1",
+  "status": "stopped part-way; one of three month ends played",
+  "base": "a1ffcf15bf5ab8c1f91bdbb0939d73d100a34fc9",
+  "version": "v0.1.44",
+  "playedTo": "2027-02-19T08:03 (Pacific/Auckland)",
+  "countedBy": "scripts/score.mjs, not yet a fresh checker",
+  "main": {
+    "periodsDue": 39, "billedOnce": 39, "billedTwice": 0, "notBilled": 0,
+    "periodDiffers": 12, "periodDiffersBecause": { "oldGuideSentence": 7, "plannedBillPrintsOneDay": 5 },
+    "billDayDiffers": 7, "wrongGst": 0,
+    "totalDiffers": 1, "totalDiffersBecause": "Quayside Fish 207.00 for 379.50: the credit the owner agreed",
+    "nectarIssued": 38, "nectarIssuedTotal": "16992.83", "nectarOpen": 14, "nectarOpenTotal": "7000.93", "nectarPaymentsHeldForCustomer": "471.50",
+    "xeroOpen": 18, "xeroOpenTotal": "10217.48", "xeroOpenOldBills": "3216.55",
+    "openBillsThatDifferBetweenNectarAndXero": 0,
+    "remindersSent": 0, "remindersToPeopleWhoAskedForNone": 0,
+    "paymentsOnTheWrongBill": 0,
+    "bankMoneyNotEnteredOnPurpose": [{ "payee": "J R MALLORY", "amount": "678.50" }]
+  },
+  "toldToTheOwner": {
+    "fridayAnswersChecked": ["2027-01-29", "2027-02-05", "2027-02-12"], "wrongAmounts": 0,
+    "unchecked": "the mail of 15 February was compared for its totals only; its list of who is late from tomorrow named two clients the owner does not count as late"
+  },
+  "agents": {
+    "office": { "turns": 9, "minutes": 27.5, "calls": 157, "agentDoorCalls": 79, "agentDoorRefusals": 5 },
+    "owner": { "turnsCounted": 8, "minutes": 12.8, "calls": 72, "cutOff": "2027-02-19" },
+    "outsiders": { "turns": 1, "minutes": 2.1, "calls": 13 },
+    "secondOffice": { "minutes": 4.5, "calls": 37 }
+  },
+  "secondOfficeWithCorrectedGuide": {
+    "to": "2027-03-01", "periodsDue": 79, "billedOnce": 73, "billedTwice": 1, "notBilled": 5, "wrongBillDay": 0,
+    "why": "nobody worked in that office after the move: the events of the script ran on without an agent",
+    "firstBillDays": { "to": "2027-02-01", "periodsDue": 37, "billedOnce": 36, "billedTwice": 0, "notBilled": 1, "why": "Enner Glynn School: its proposal was rejected because the hours were not known" }
+  },
+  "referenceRun": { "billsDue": 108, "rightByThemselves": 108, "until": "2027-04-10" }
+}

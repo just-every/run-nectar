@@ -1,0 +1,5 @@
+#!/bin/bash
+# next DAY TIME: moves the played world's clock and says what lies in whose box
+curl -s -d "{\"day\":\"$1\",\"time\":\"${2:-08:30}\"}" localhost:7000/advance; echo
+curl -s -d '{"boxes":["agent@kowhaibooks.example.com","office@kowhaibooks.example.com","ruth@kowhaibooks.example.com"]}' localhost:7000/mail
+echo

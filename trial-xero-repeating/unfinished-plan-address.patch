@@ -1,0 +1,22 @@
+diff --git a/src/nectar/bill-plans.ts b/src/nectar/bill-plans.ts
+index 7b0069d..d5bae54 100644
+--- a/src/nectar/bill-plans.ts
++++ b/src/nectar/bill-plans.ts
+@@ -60,13 +60,15 @@ export async function proposeBillPlan(env: Bindings, actor: Actor, bills: PlanBi
+ 
+ /** The bills of one plan in the order they fall due, for the person who decides and for the agent that prepared them. */
+ export async function planBills(env: Bindings, plan: string) {
+-  const rows = await all(env, `SELECT p.id,p.status,p.impact_json,json_type(p.payload_json,'$.card_payment') AS card,b.status AS planned,b.issue_on,b.due_on,b.reason FROM nc_proposals p LEFT JOIN nc_planned_bills b ON b.proposal_id=p.id
++  const rows = await all(env, `SELECT p.id,p.status,p.impact_json,json_type(p.payload_json,'$.card_payment') AS card,b.status AS planned,b.issue_on,b.due_on,b.reason,
++      CASE WHEN b.status IN ('planned','held') THEN c.billing_email END AS email_now FROM nc_proposals p LEFT JOIN nc_planned_bills b ON b.proposal_id=p.id
++      LEFT JOIN nc_customers c ON c.id=json_extract(p.payload_json,'$.customer') AND c.erased_at IS NULL
+     WHERE json_extract(p.payload_json,'$.bill_plan')=? ORDER BY COALESCE(b.issue_on,json_extract(p.payload_json,'$.service_date')),p.rowid`, plan)
+   return await Promise.all(rows.map(async row => {
+     const { invoice } = parseJson<Row>(row.impact_json, {})
+     return { proposal: row.id as string, reference: invoice.reference as string, stage: (invoice.signed?.stage ?? null) as string | null, status: (row.planned ?? row.status) as string, reason: row.reason as string | null,
+       issueOn: (row.issue_on ?? invoice.serviceDate) as string, dueOn: (row.due_on ?? invoice.dueDate) as string, currency: invoice.currency as string,
+-      subtotalCents: invoice.subtotalCents as number, taxCents: invoice.taxCents as number, totalCents: invoice.totalCents as number, tax: invoice.tax as Row, emailTo: invoice.emailTo as string | null, customer: invoice.customer as Row, lines: invoice.lines as Row[], signed: invoice.signed as Row | undefined,
++      subtotalCents: invoice.subtotalCents as number, taxCents: invoice.taxCents as number, totalCents: invoice.totalCents as number, tax: invoice.tax as Row, emailTo: (invoice.emailTo ? row.email_now ?? invoice.emailTo : null) as string | null, customer: invoice.customer as Row, lines: invoice.lines as Row[], signed: invoice.signed as Row | undefined,
+       ...(row.card ? { cardPayment: await saidCardPayment(env, row.id) } : {}) }
+   }))
+ }
