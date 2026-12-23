@@ -22,6 +22,11 @@ function quarter() {
   const silent = files.customers.data.find(row => row.name === 'Trial Amber Studio').id
   const latest = new Set(files.subscriptions.data.map(row => row.latest_invoice))
   const invoices = files.invoices.data.filter(row => mine(row) && (latest.has(row.id) || row.created >= Date.parse('2026-09-01') / 1000))
+  // One customer signed up on a winter night just before midnight, so its summer renewals fall a day later.
+  const late = files.subscriptions.data.find(row => mine(row) && row.status === 'active' && row.items.data[0].price.recurring.interval === 'month' && !row.discounts.length && [11, 0, 1].includes(new Date(row.billing_cycle_anchor * 1000).getUTCMonth()) && new Date(row.billing_cycle_anchor * 1000).getUTCDate() < 28)
+  const atNight = value => Number.isInteger(value) && value > 1e9 ? value - value % 86400 + 4.5 * 3600 : Array.isArray(value) ? value.map(atNight) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, part]) => [key, atNight(part)])) : value
+  for (const [list, key] of [[files.subscriptions.data, row => row.id], [invoices, row => row.parent.subscription_details.subscription], [next, row => row.subscription]])
+    list.forEach((row, index) => { if (key(row) === late.id) list[index] = atNight(row) })
   const kept = new Set(invoices.map(row => row.id)), intents = new Set(invoices.flatMap(row => row.payments.data.map(paid => paid.payment.payment_intent)))
   const payments = files.payments.data.filter(row => intents.has(row.payment_intent)), charges = new Set(payments.map(row => row.id))
   const data = { customers: files.customers.data.filter(row => customers.has(row.id)).map(row => row.id === silent ? { ...row, email: null } : row), subscriptions: files.subscriptions.data.filter(mine), invoices, payments,
@@ -71,6 +76,7 @@ export async function moveCompanyFlow(h, owner) {
     assert.ok(Math.abs(Date.parse(row.cutover) - Date.parse(dayOf(stripe.at))) <= 86400000, `${row.customer} keeps the renewal date`)
   }
   for (const row of [...check.held, ...check.ending]) assert.ok(row.reasons?.length || row.ends, 'Whatever stays in Stripe says why')
+  assert.deepEqual(check.held.filter(row => row.reasons.some(reason => /No captured Stripe invoice covers/.test(reason))).map(row => row.customer), [], 'A renewal near midnight is matched to its bill')
 
   assert.match(await h.page('/app/import?check=yes', owner), new RegExp(`Start all ${check.ready.length} here`))
 
