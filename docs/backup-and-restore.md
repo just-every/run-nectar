@@ -23,12 +23,14 @@ draft** before you change over.
   `end_date` or `item_to` has passed is history. So is a trial whose `trial_end`
   has passed with `none` in `trial_payment`: no card was ever given for it.
 - **Customers.** `payment_terms_days`, `purchase_order` and `language` go with
-  each customer. `stripe_customers_json` names the Stripe account and customer
+  each customer. `goodwill_credit` is credit not yet used: take it off the next
+  bill. `stripe_customers_json` names the Stripe account and customer
   Nectar charges.
 - **Cards** stay in your Stripe account. A service that charges through the same
   account can use them; with any other, ask Stripe to transfer them first.
-- **Not in these files:** paused Stripe subscriptions that the import refused,
-  sent PDFs and mail texts. Keep the restore package below as the full record.
+- **Not in these files:** one-time charges not billed yet, paused Stripe
+  subscriptions that the import refused, bills still open in Stripe, sent PDFs
+  and mail texts. Keep the restore package below as the full record.
 
 ## Save the whole installation
 

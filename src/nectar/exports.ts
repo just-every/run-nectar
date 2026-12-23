@@ -21,6 +21,7 @@ import { isDate, today } from './dates'
 import { filterCustomerSearch } from './customers'
 import { paymentFacts, type PaymentFacts } from './payment-matching'
 import { UNALLOCATED_SQL } from './receivables'
+import { GRANT_REMAINING_SQL } from './balance'
 
 const cell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value)
@@ -114,9 +115,11 @@ export async function customersCsv(env: Bindings, actor: Actor,url?:URL) {
   const filter=metadataPredicate('customer','c.id',url?metadataFilter(url):null)
   // The next biller charges the same saved card through Stripe's own customer, on the terms agreed with this one.
   const linked = canRead(actor, 'payments') ? `(SELECT json_group_array(json_object('account',b.account_ref,'customer',b.stripe_customer_ref)) FROM nc_stripe_customer_bindings b WHERE b.customer_id=c.id)` : `'[]'`
+  // Credit a customer still has comes off their next bill, whoever sends it.
+  const credit = canRead(actor, 'payments') ? `(SELECT COALESCE(SUM(${GRANT_REMAINING_SQL}),0) FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=c.id)` : 'NULL'
   const { payment_terms_days: usualTerms } = await requireBusiness(env)
-  const customers = await all(env, `SELECT c.id,c.external_id,c.name,c.billing_email,c.address,c.language,COALESCE(json_extract(c.invoice_settings_json,'$.paymentTermsDays'),${Number(usualTerms)}) AS terms,json_extract(c.invoice_settings_json,'$.poNumber') AS po,${linked} AS linked FROM nc_customers c WHERE c.erased_at IS NULL AND ${filter.sql} ORDER BY c.external_id`,...filter.params)
+  const customers = await all(env, `SELECT c.id,c.external_id,c.name,c.billing_email,c.address,c.language,COALESCE(json_extract(c.invoice_settings_json,'$.paymentTermsDays'),${Number(usualTerms)}) AS terms,json_extract(c.invoice_settings_json,'$.poNumber') AS po,${linked} AS linked,${credit} AS credit FROM nc_customers c WHERE c.erased_at IS NULL AND ${filter.sql} ORDER BY c.external_id`,...filter.params)
   const matches = await filterCustomerSearch(env, actor, customers, url), together = readsTogether(env)
-  const rows = await Promise.all(matches.map(async c => [c.id,c.external_id,c.name,c.billing_email,c.address,JSON.stringify(await customerNotes(together,c.id,actor)),JSON.stringify((await metadataFor(together,'customer',c.id)).metadata),JSON.stringify(await customerHistory(together,actor,c.id)),JSON.stringify(canRead(actor,'invoices') ? await invoiceDisputeRecords(together,'customer',c.id) : []),c.language,c.terms,c.po,c.linked]))
-  return file(csv(['customer_id','external_id','name','billing_email','address','notes_json','metadata_json','incumbent_history_json','invoice_disputes_json','language','payment_terms_days','purchase_order','stripe_customers_json'], rows), 'nectar-customers.csv', 'text/csv; charset=utf-8')
+  const rows = await Promise.all(matches.map(async c => [c.id,c.external_id,c.name,c.billing_email,c.address,JSON.stringify(await customerNotes(together,c.id,actor)),JSON.stringify((await metadataFor(together,'customer',c.id)).metadata),JSON.stringify(await customerHistory(together,actor,c.id)),JSON.stringify(canRead(actor,'invoices') ? await invoiceDisputeRecords(together,'customer',c.id) : []),c.language,c.terms,c.po,c.linked,c.credit === null ? '' : plainMoney(c.credit)]))
+  return file(csv(['customer_id','external_id','name','billing_email','address','notes_json','metadata_json','incumbent_history_json','invoice_disputes_json','language','payment_terms_days','purchase_order','stripe_customers_json','goodwill_credit'], rows), 'nectar-customers.csv', 'text/csv; charset=utf-8')
 }

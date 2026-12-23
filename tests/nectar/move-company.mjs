@@ -136,7 +136,10 @@ export async function moveCompanyFlow(h, owner) {
     const [head, ...body] = rows.slice(0, -1).map(row => row.slice(1))
     return { rows: body.map(row => Object.fromEntries(head.map((key, n) => [key, row[n]]))), queries: Math.max(...h.invocations.slice(from).map(row => row.queries)) }
   }
+  const { customer_id: credited } = (await api(`runs/${again.id}`)).invoices[0]
+  await api('balance.goodwill', { customer: credited, amount: '15.00', reason: 'Credit left in Stripe' })
   const out = await table('subscriptions'), people = await table('customers')
+  assert.deepEqual(people.rows.filter(row => row.goodwill_credit !== '0.00').map(row => [row.customer_id, row.goodwill_credit]), [[credited, '15.00']], 'Credit a customer still has goes along')
   assert.ok(Math.max(out.queries, people.queries) < 200, `A company of any size can take its files: ${out.queries} and ${people.queries} queries for ${out.rows.length} subscriptions`)
   for (const source of files.subscriptions.data.filter(row => live.has(row.id))) {
     const rows = out.rows.filter(row => row.provider_ref === source.id), { price } = source.items.data[0]
