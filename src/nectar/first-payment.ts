@@ -5,6 +5,7 @@ import type { Bindings } from '../auth.server'
 import { BALANCE_SQL } from './balance-sql'
 import { business } from './business'
 import { all, one, type Row } from './core'
+import { invoiceDeliverySettings, invoiceDeliveryTransportAvailable } from './invoice-delivery'
 import { currentLinkMode, LIVE_LINKS_PATH, liveLinksState, providerKey } from './live-payment-links'
 import { linkStatus } from './offer-proposals'
 import { testPayments } from './payment-mode'
@@ -17,6 +18,12 @@ export const OFFER_HOW = 'POST /api/nectar/proposal.create with the prepare cred
 const CONFIRM_TAX_HOW = 'Under Policy changes the owner then ticks that they have reviewed it and presses “Confirm single-approver change”. If another owner or finance member exists, that person presses “Approve policy change” instead, and the owner then presses “I have reviewed this tax policy”.'
 const SIGNED_HOW = 'To bill what a customer has already signed, call nectar.bills.propose under the grant prepare.bills, once, with every amount of the sale: what is due now as the bill, and each later amount in later with the service_date it goes out on. A person approves once at /app/proposals. That issues what is due now, and Nectar issues each later bill on its day by itself: do not prepare it again on that day, and keep no follow-up task for it. nectar.bills.planned (grant read.planned_bills) says what went out and what is held. No Stripe key, payment link or separate credential is needed. Without prepare.bills, a prepare credential from /app/access does the same with every bill in one POST /api/nectar/bills.propose.'
 const STRIPE_HOW = 'Set the installation secret STRIPE_BILLING_SECRET to a secret key from the company’s own Stripe account, through the private setup answers or rer deploy --set-secret STRIPE_BILLING_SECRET. Never send the key to an agent. A test-mode key (sk_test_) rehearses with test cards and takes no real money. A live key (sk_live_) takes real money through payment links only after the owner turns live links on at /app/payment-links/live. Offers and links keep the mode they were prepared in.'
+
+/** Whether an approved bill reaches the customer by itself, and how the owner turns that on. */
+async function billEmail(env: Bindings) {
+  if ((await invoiceDeliverySettings(env)).sender === 'nectar') return { on: true, turnOn: null }
+  return { on: false, turnOn: { step: 'turn_on_bill_email', who: 'owner', where: '/app/billing#invoice-delivery', how: `${invoiceDeliveryTransportAvailable(env) ? '' : 'First this installation needs a mail service with a verified sender. '}Under Delivery choose “Send newly issued invoices”, tick the confirmation and press “Prepare email delivery policy”. That needs a security check at /app/security within the last 15 minutes. The page then says “Saved.” and email is still off: under Policy changes at /app/settings#policy-changes tick the confirmation and press “Confirm single-approver change”. If another owner or finance member exists, that person presses “Approve policy change” instead. A bill issued while it is off is not mailed later, so do this before the first bill is approved, or give each customer their bill another way.` } satisfies NextStep }
+}
 
 export async function firstPayment(env: Bindings) {
   // On a live key a rehearsal does not count: test offers, signups and payments are left out.
@@ -84,7 +91,7 @@ export async function firstPayment(env: Bindings) {
     step(link && !facts.customer, { step: 'share_link', who: 'buyer', where: link!, how: 'Send this address to the buyer. A one-time link takes the payment on Stripe’s page. A subscription link saves a card and takes no payment.' })
     step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: `${facts.owed ? `A bill is issued and unpaid. Collect that one; do not prepare it again. ${withoutDetails}` : 'Prepare, approve and finalize the bill run for the first billed period, then collect it. '}A saved card can be charged only if the customer allowed that: nectar.customer.card or customers/ID/saved-card says so. If not, an agent prepares a page that pays this invoice, or a person records a payment received elsewhere. ${INVOICE_PAGE_HOW}` })
   }
-  return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax, billsSayHowToPay: saysHow,
+  return { address: env.AUTH_ORIGIN, billEmail: await billEmail(env), ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax, billsSayHowToPay: saysHow,
     paymentProviderKey: provider, livePaymentLinks: await liveLinksState(env), offerAwaitingApproval: !!facts.offer || !!facts.second, paymentLinkUrl: link, firstPaymentRecorded: !!facts.paid, next,
     billSignedOffer: { step: 'bill_signed_offer', who: 'agent', where: 'nectar.bills.propose', how: `${facts.tax ? '' : 'First the owner takes the steps in next up to the tax policy. '}${facts.identity && !saysHow ? `${NO_DETAILS_HOW} Tell the company that before you prepare one. ${ADD_DETAILS_HOW} It is not required. ` : ''}${SIGNED_HOW}` } satisfies NextStep }
 }

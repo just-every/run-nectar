@@ -4958,7 +4958,7 @@
       "executable": false
     },
     "src/nectar/agent-door/setup-status.ts": {
-      "sha256": "76fe84aaff79ca263f8b426ab5a6bab8019dfc5145bfc3011c0960a012444123",
+      "sha256": "a47bf49b6f95b0424974e05e0806b06dfdd634b46db01808eb05a2d2b53ff9df",
       "executable": false
     },
     "src/nectar/agent-door/trial-approvals.ts": {
@@ -5394,7 +5394,7 @@
       "executable": false
     },
     "src/nectar/first-payment.ts": {
-      "sha256": "7f3970ba7fcbd26444892ee341d3095800f9ebaf6a21f8d842de5a7880a9149f",
+      "sha256": "f6e79d4d6f010eebf69d397d30a405132dce06167e8d1516f295f164a9cfe14f",
       "executable": false
     },
     "src/nectar/first-run.ts": {
@@ -7786,7 +7786,7 @@
       "executable": false
     },
     "tests/nectar/first-bill.mjs": {
-      "sha256": "8d48a61f34a9c079860f94153f7afabff16f4d48fbeef18ff2e97262d42307be",
+      "sha256": "a6293038c86e302f0700ec0c2fb6d651143d9390c9a6fff02c438a68dbec324d",
       "executable": false
     },
     "tests/nectar/first-close-gaps.mjs": {
