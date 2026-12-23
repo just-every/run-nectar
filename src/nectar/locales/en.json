@@ -477,7 +477,7 @@
   "paymentLink.unavailableBody": "Contact the business if you need help. If you already started, keep your original return page; do not begin another checkout while its outcome is unknown.",
   "paymentLink.refused": "Your details were not accepted",
   "paymentLink.refusedBody": "Nothing was charged and no checkout was started. Go back, check your email address and try again. If this happens again, contact the business.",
-  "paymentLink.taxPolicy":"Reviewed tax policy: {jurisdiction}; declared rate {rate}% on taxable items.",
+  "paymentLink.taxPolicy": "Reviewed tax policy: {jurisdiction}; declared rate {rate}% on taxable items.",
   "paymentLink.oneTime.heading": "One-time payment",
   "paymentLink.oneTime.pending": "Your payment is not confirmed yet",
   "paymentLink.oneTime.terms": "You authorize one card payment for the exact total shown, including the declared tax. Stripe processes the payment and Nectar records a numbered invoice and receipt. Your card is not saved as a default and this does not authorize future charges.",

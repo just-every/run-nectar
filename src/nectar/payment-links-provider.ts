@@ -43,7 +43,7 @@ export async function providerCustomer(stripe:StripeClient,row:Row,livemode:bool
   checkedCustomer(customer,row,livemode);return customer
 }
 
-export const CUSTOMER_REFUSED='payment_link_customer_refused'
+export const CUSTOMER_REFUSED='payment_link_customer_refused',COMPANY_REFUSED='payment_link_provider_refused'
 /** First attempt only, after beginPaymentLink has durably claimed capacity. */
 export async function createPaymentLinkCustomer(env: Bindings,link:Row,row:Row) {
   insist(row.status==='creating_customer','payment_link_state_changed',409)
@@ -55,8 +55,10 @@ export async function createPaymentLinkCustomer(env: Bindings,link:Row,row:Row) 
       'metadata[nectar_payment_link_attempt]':row.id,'metadata[nectar_payment_link]':link.id}),`nectar-payment-link-customer-${row.id}`)
   } catch(error) {
     if(!(error instanceof NativeStripeError&&error.refused))throw error
-    // Stripe made no customer, so there is nothing to recover: the buyer can correct the details and start again.
-    await commit(env,[attemptGuard(env,row),...endAttempt(env,row)],{actor:'customer:payment-link',action:'payment_link.customer.refused',subject:row.id,detail:{link:link.id}})
+    // Stripe made no customer, so there is nothing to recover and the place is free again.
+    await commit(env,[attemptGuard(env,row),...endAttempt(env,row)],{actor:'customer:payment-link',action:'payment_link.customer.refused',subject:row.id,detail:{link:link.id,status:error.refused}})
+    // Other refusals are about the company's own key or account, which no buyer can correct.
+    if(![400,402].includes(error.refused))throw new NectarError(COMPANY_REFUSED,503)
     throw new NectarError(CUSTOMER_REFUSED,400)
   }
   const ref=checkedCustomer(customer,row,modeOf(terms)==='live')
