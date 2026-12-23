@@ -15,6 +15,7 @@ export async function withdrawnPlan({ h, api, agent, propose }, sale) {
   assert.deepEqual(await h.api('proposal.withdraw', agent, { proposal, note: 'The customer chose another offer' }), { id: proposal, status: 'rejected', withdrawn: 4 })
   assert.equal(await waiting(), before - 1, 'the whole plan leaves the owner’s list')
   assert.match((await api(`proposals/${proposal}`)).decision_note, /^Withdrawn: The customer chose/)
+  assert.match((await propose(spare))[0].next, /^This bill was taken back before a person decided it\. To propose it again, add replaces/)
   assert.equal((await api('proposal.decide', { proposal, decision: 'approved' }, 409)).error, 'already_decided')
   assert.equal((await h.api('proposal.withdraw', agent, { proposal }, 409)).error, 'already_decided')
 }

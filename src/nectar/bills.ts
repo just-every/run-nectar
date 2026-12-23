@@ -13,6 +13,7 @@ import { cashRefunds } from './processor-reports'
 import { proposeDraft } from './proposals'
 import { heldNext } from './planned-bill-reasons'
 import { CANCELLED } from './planned-bill-sql'
+import { withdrawn } from './proposal-withdraw'
 import { refusalNext } from './refusal-next'
 import { SET_ASIDE_NEXT } from './set-aside'
 
@@ -48,7 +49,7 @@ async function prepared(env: Bindings, { bill, reference }: Stated, made: Row) {
     currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), ...(invoice.creditNote ? { credit_note: invoice.creditNote } : {}),
     total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: planned?.due_on ?? invoice.dueDate, customer: invoice.customer, signed: invoice.signed, ...(card ? { card_payment: card } : {}),
     ...(made.setAside ? { set_aside: true, next: SET_ASIDE_NEXT } : {}),
-    ...(['rejected', 'cancelled'].includes(made.status) ? { ...(made.why ? { why: made.why } : {}), next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
+    ...(['rejected', 'cancelled'].includes(made.status) ? { ...(made.why ? { why: made.why } : {}), next: `${withdrawn(made.why) ? 'This bill was taken back before a person decided it.' : `A person ${made.status} this bill. Ask why.`} To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
 }
 
 /** Each bill due today is its own proposal with its own approval, so one that cannot be made never holds back the others.

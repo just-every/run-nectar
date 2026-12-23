@@ -6,6 +6,9 @@ import { actorLabel, requireCapability, type Actor } from './actor'
 import { all, commit, guard, insist, now, one, parseJson, stmt, type Row } from './core'
 import type { Input } from './input'
 
+/** A proposal taken back was refused by nobody, so whoever sends it again is not told to ask a person why. */
+export const withdrawn = (note: unknown) => /^Withdrawn(:|$)/.test(String(note ?? ''))
+
 export async function withdrawProposal(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'propose')
   const chosen = await one(env, 'SELECT * FROM nc_proposals WHERE id=?', input.text('proposal', { max: 100 }))
