@@ -49,6 +49,7 @@ function standing(line: Row, amount: Amount): Html | string {
 const WHY: Record<string, string> = {
   invoice_not_found: 'The bill or its customer is no longer here.', invoice_not_issued: 'The bill is not issued.', invoice_already_settled: 'The bill is already paid with other money.',
   invoice_not_owed: 'The bill was voided, credited or written off.', invoice_payment_in_progress: 'The customer is paying the bill online now.', currency_mismatch: 'The bill is in another currency.',
+  bill_cancelled: 'The bill was cancelled before it was issued, so this payment was not recorded.',
   card_payment_waiting: 'Another card payment in this list already covers it.', exceeds_balance: 'It is more than the bill still owes.', credit_changed: 'The bill owes something else than when this was brought.', not_offered: 'It did not fit when the list was opened, so nobody said yes to it.', reference_in_use: 'This reference already names another payment.', payment_may_be_recorded: 'The same amount from this customer is already in and may be this money.',
 }
 const TWICE = 'Did the customer pay twice? If so, tell whoever brought this that it is other money. They send it again, and it then stays as the customer’s credit.'

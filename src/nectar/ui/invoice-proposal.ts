@@ -10,7 +10,7 @@ import { h, table } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
 
 /** The card payment said with this bill leaves nothing to pay, so nobody is charged for it. */
-export const paidByCard = (p: Row) => p.cardPayment?.state === 'waiting' && p.cardPayment.amountCents >= p.impact.invoice.totalCents
+export const paidByCard = (p: Row) => p.cardPayment?.state === 'waiting' && p.cardPayment.amountCents >= p.cardPayment.owedCents
 
 export const AUTOMATIC = 'If the customer agreed to automatic payment, a yes also charges them what the bill still asks for.'
 /** What is different since a bill was prepared. */

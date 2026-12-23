@@ -358,7 +358,8 @@ the bill is paid, void, written off, disputed, promised or being collected, or
 when a reminder schedule the owner set up sends it. None goes for a bill
 Nectar never mailed, unless you know the customer got it another way and say so
 with `has_bill: true`. A payment that arrives between the yes and the sending
-stops the reminder.
+stops the reminder. When the company holds credit for the customer that is on no
+bill, the reminder says how much, as the bill's own mail and page do.
 
 **Read the answer.**
 
@@ -470,7 +471,8 @@ company name. `nectar.bill.correct` prepares that. It uses the same grant,
 ```
 
 - `invoice` is the number the customer sees, or the ID. `name` and `reason` are
-  required. Leave `address` out to keep the address the bill has.
+  required. Leave `address` out to keep the address the bill has, or
+  send `""` to print none.
 - `update_customer: true` puts the same name and address on the customer's
   record, for later bills.
 - After approval the page and PDF print the new name and say that the bill was

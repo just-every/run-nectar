@@ -158,6 +158,12 @@ export async function brisbaneFirstBill() {
     const right = await api(`invoices/${billed.id}`)
     assert.deepEqual([right.billedTo.name, right.billedTo.corrected.from.name, right.number, right.total_cents, right.customer_name], [wish.name, first.customer.name, billed.number, 31500, first.customer.name])
     assert.equal(errorCode(await correct()), 'invoice_details_unchanged')
+    // An empty address is an answer: the approver reads that none is printed, and the bill then prints none.
+    const unaddressed = () => call('bill.correct', { ...wish, address: '', idempotency_key: randomUUID() }), without = (await unaddressed()).result.structuredContent
+    assert.deepEqual([without.from.address, without.to.address], [wish.address, ''])
+    assert.match(await h.page(`/app/proposals/${without.proposal}`, owner), /5 Wattle Lane.*None printed/s)
+    await api('proposal.decide', { proposal: without.proposal, decision: 'approved' })
+    assert.deepEqual([(await api(`invoices/${billed.id}`)).billedTo.address, errorCode(await unaddressed())], ['','invoice_details_unchanged'])
     // Money the customer already has here is named before the next bill is approved, and after.
     await api('payment.record', { customer, currency: 'USD', amount: '40.00', received_on: '2026-12-23', method: 'bank_transfer', reference: 'synthetic-early' })
     const next2 = { ...offer('OFFER-8', 'USD', '100.00', null, '100.00'), customer: first.customer }, credited = (await propose(next2)).result.structuredContent
@@ -299,6 +305,15 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   assert.equal(structured(await use(transfer, ned)).left, 1000)
   assert.deepEqual(await owes(nedId), [[0, 1000, ['nectar.payment.move']]])
   assert.equal(errorCode(await use((await api('payments')).find(row => row.reference === 'T-9').id, oda)), 'payment_from_processor')
+
+  // Card money typed in after the bill's page was opened: that page's yes issues nothing, because the bill would now go out unpaid.
+  const wes = visit('WES', { customer: visit('MIA').customer, card_payment: said('T-22', '95.00') }), { proposal: waits } = structured(await propose(wes))
+  const opened = async () => { const html = await h.page(`/app/proposals/${waits}`, owner); return { html, seen: html.match(/name="cards_seen" value="([^"]+)"/)[1] } }
+  const { seen: first } = await opened(), count = (await api('invoices')).length
+  await api('payment.record', { customer: (await api(`invoices/${mia.invoice.id}`)).customer_id, amount: '95.00', received_on: '2026-12-22', method: 'card_external', reference: 'typed meanwhile' })
+  assert.equal((await api('proposal.decide', { proposal: waits, decision: 'approved', cards_seen: first }, 409)).error, 'card_payment_changed')
+  assert.deepEqual([(await api('invoices')).length, structured(await propose(wes)).status], [count, 'pending'])
+  assert.match((await opened()).html, /Not recorded\..*may be this money/s)
 
   // The money reaching the bank is not counted again, and a named line asks.
   const bank = await read('statement.match', { content: 'Date,Description,Amount\n23/12/2026,TYRO SETTLEMENT,180.00\n23/12/2026,CARD SYNTHETIC BO,90.00\n23/12/2026,CARDPOINT SETTLEMENT 22-23 DEC,181.00' })

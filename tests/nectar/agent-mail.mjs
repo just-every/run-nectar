@@ -145,9 +145,11 @@ export async function agentMailFlow(say = () => {}) {
     const stopped = await decide(late, 'approve', 'standing')
     assert.deepEqual([stopped.state, stopped.code, mailsTo(ada.email).length], ['refused', 'invoice_paid', 1])
     assert.deepEqual((await lasting()).map(row => row.surface), [BILL])
+    // Money of his that is on no bill is named in the reminder too, as on the bill's page.
+    await api('payment.record', { customer: ben.customer, amount: '20.00', received_on: '2026-12-01', method: 'bank_transfer', reference: 'BEN EXTRA' })
     const reminder = await held(REMINDER, { invoice: ben.invoice })
     await decide(reminder, 'approve', 'standing')
-    assert.match(mailsTo(ben.email).at(-1).text, /You have paid GBP 46\.00 of this invoice\. GBP 46\.00 is still owed\./)
+    assert.match(mailsTo(ben.email).at(-1).text, /You have paid GBP 46\.00 of this invoice\. GBP 46\.00 is still owed\.\s+[^\n]* holds GBP 20\.00 of credit for you\. It has not been used on this invoice\./)
     assert.equal((await read('nectar.reminder.delivery', { invoice: ben.invoice, stage: 1 })).status, 'accepted')
     assert.match(await refused(REMINDER, { invoice: ben.invoice }, 'reminder_already_sent'), /2026-12-22/)
     // Nobody is reminded of a bill they never had, have promised to pay, or dispute, nor when a schedule does it.

@@ -8,7 +8,7 @@ import { amendmentPlan, correctionPlan } from './draft-correction-plan'
 import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
 import { draftCorrectionPlan, draftCorrectionMailStatements, deliverDraftCorrectionMail } from './draft-correction-mail'
-import { approveCardPayments, cardPaymentLines, lineAnswers } from './card-payments'
+import { approveCardPayments, cardPaymentLines, cardsSeen, lineAnswers } from './card-payments'
 import { setAsides, WHOLE } from './set-aside'
 import { setupPlan } from './setup-plan'
 import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPlan, subscriptionChangePlan } from './subscription-proposals'
@@ -282,6 +282,8 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_proposals WHERE id = ? AND status = 'pending')", row.id),
     stmt(env, 'UPDATE nc_proposals SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, result_json = ? WHERE id = ?', status, by, at, note, JSON.stringify(result ?? null), row.id),
   ]
+  // The page says what becomes of the card money. A yes given there covers that and nothing else.
+  if (decision === 'approved' && input.sent('cards_seen')) insist(input.text('cards_seen', { max: 4000, optional: true }) === cardsSeen(await proposalDetail(env, actor, row.id)), 'card_payment_changed', 409)
   if (parseJson<Row>(row.payload_json, {}).bill_plan) return await decideBillPlan(env, actor, row, decision, note)
   if (decision === 'rejected') {
     await commit(env, close(null), { actor: by, action: 'proposal.reject', subject: row.id, detail: { note } })

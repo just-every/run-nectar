@@ -155,7 +155,8 @@ export async function billImpactNow(env: Bindings, status: string, payload: Row,
   try {
     const { customer, created } = await billedCustomer(env, payload, status === 'planned'), card = payload.card_payment as CardFacts | undefined
     // Paid in full by the card payment it comes with, the bill asks for nothing and needs no way to pay.
-    if (card && card.amountCents >= impact.invoice.totalCents && (await plannedCardVerdict(env, payload, impact.invoice.totalCents)).state === 'fits') return impact
+    const verdict = card ? await plannedCardVerdict(env, payload, impact.invoice.totalCents) : null
+    if (verdict?.state === 'fits' && card!.amountCents >= verdict.owedCents) return impact
     const [paying, credit] = await Promise.all([plannedWayToPay(env, business, await printedContent(env, business, customer, !!created), impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned'),
       created ? null : heldCreditNote(env, customer.id, impact.invoice.currency, false)])
     return { ...impact, invoice: { ...impact.invoice, ...paying, ...(credit ? { creditNote: credit } : {}) } }
@@ -283,11 +284,11 @@ export async function oneOffInvoiceState(env: Bindings, id: string) {
 
 /** What became of the card payment a bill was prepared with. `sent` is what the caller says now, which may not be what the bill holds. */
 export async function saidCardPayment(env: Bindings, proposal: string, sent?: unknown): Promise<Row | null> {
-  const row = (await one(env, 'SELECT status,payload_json,impact_json,result_json FROM nc_proposals WHERE id=?', proposal))!
+  const row = (await one(env, `SELECT CASE WHEN ${CANCELLED} THEN 'cancelled' ELSE status END AS status,payload_json,impact_json,result_json FROM nc_proposals WHERE id=?`, proposal))!
   const payload = parseJson<Row>(row.payload_json, {}), made = parseJson<Row | null>(row.result_json, null)?.invoice
   const invoice = made ? await one(env, 'SELECT id,number,status,customer_id AS customer FROM nc_invoices WHERE id=?', made) : null
   const held = await billCardPayment(env, row.status, payload, invoice, parseJson<Row>(row.impact_json, {}).invoice?.totalCents ?? 0)
-  if (sent === undefined || row.status === 'rejected') return held
+  if (sent === undefined || ['rejected', 'cancelled'].includes(row.status)) return held
   const facts = await plannedCardPayment(env, sent)
   if (held && canonical({ ...facts, separateFrom: undefined }) === canonical({ ...payload.card_payment, separateFrom: undefined, creditCents: undefined })) return held
   return { ...facts, state: 'not_on_this_bill', next: `${held ? 'This bill holds another card payment; it stays as it was prepared.' : 'This bill was prepared without a card payment.'} ${row.status === 'pending'

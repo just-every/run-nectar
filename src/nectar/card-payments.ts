@@ -20,6 +20,7 @@ import { invoicePageTakingSql } from './payment-links-invoice'
 import { cardTakenOutside } from './payment-mode'
 import { allocationFactStatements, paymentFactStatement, UNALLOCATED_SQL } from './receivables'
 import { asideSeen, keepAside, SET_ASIDE_NEXT, setAsideJson, setAsides, type SetAside } from './set-aside'
+import { carriedUsageCredits, usageCreditAllocations } from './usage-correction-records'
 
 /** One list stays one transaction and one page a person can read. */
 export const MAX_CARD_PAYMENTS = 40
@@ -53,6 +54,7 @@ export const CARD_NEXT: Record<string, string> = {
   reference_in_use: 'This reference already names another payment; detail shows it. If it is the same money, leave it. If one card payment covered several bills, or the machine gives one number for the day, add the bill number to each reference.',
   payment_may_be_recorded: 'A payment of the same amount from this customer around the same day is already in; detail shows it. Ask whether it is the same money. If it is, leave it: a person puts it on the right bill when it is on none. If it really is other money, send it again with separate_from set to detail.separate_from.',
   received_on_in_future: 'The day has not come yet in the company’s timezone. Send the day on the card receipt.',
+  bill_cancelled: 'A person cancelled this bill before it was issued, so its card payment was not recorded either. Ask what the customer paid for. If a new bill takes its place, say the payment with that one, as card_payment in nectar.bills.propose.',
   card_payments_changed: 'Other records changed at the same moment, and nothing was recorded. Send the same request again.',
   card_payments_required: 'Send payments: a list of 1 to 40, each with bill, amount, currency, received_on, reference, told and told_by.',
 }
@@ -360,12 +362,20 @@ export async function plannedCardPayment(env: Bindings, stated: unknown): Promis
 
 const billLine = (payload: Row, number: string): CardLine => held({ invoice: payload.invoice, number, customer: payload.customer, customerName: '', currency: payload.currency, ...payload.card_payment })
 
-/** Whether the payment would go on this bill if it were issued now. While the bill is being prepared, what the
- * payment leaves as credit is not `fixed` yet. */
+const unissuedVerdict = async (env: Bindings, payload: Row, line: CardLine, owed: number): Promise<Verdict> =>
+  (await verdicts(env, [line], { id: payload.invoice, number: '', status: 'issued', currency: payload.currency, customer: payload.customer, balance: owed, paying: false }))[0]
+
+/** Whether the payment would go on this bill if it were issued now. Credit carried from corrections pays the bill first,
+ * as it does at issue. While the bill is being prepared, what the payment leaves as credit is not `fixed` yet. */
 export async function plannedCardVerdict(env: Bindings, payload: Row, totalCents: number, fixed = true): Promise<Verdict> {
-  const line = billLine(payload, '')
-  return (await verdicts(env, [fixed ? line : { ...line, creditCents: undefined }], { id: payload.invoice, number: '', status: 'issued', currency: payload.currency, customer: payload.customer, balance: totalCents, paying: false }))[0]
+  const line = billLine(payload, ''), carried = usageCreditAllocations(await carriedUsageCredits(env, payload.customer), totalCents)
+  return await unissuedVerdict(env, payload, fixed ? line : { ...line, creditCents: undefined }, totalCents - carried.reduce((sum, credit) => sum + credit.amountCents, 0))
 }
+
+/** The card payment said with a bill, or with any bill of its plan. */
+export const saidCards = (p: Row): Row[] => p.bills ? p.bills.flatMap((bill: Row) => bill.cardPayment ? [bill.cardPayment] : []) : p.cardPayment ? [p.cardPayment] : []
+/** What a bill's page said would become of its card payments. A yes given on that page covers only this. */
+export const cardsSeen = (p: Row) => saidCards(p).map(card => [card.state, card.code ?? '', card.owedCents ?? '', card.creditCents ?? 0].join(':')).join(',')
 
 /** Inside the issue transaction, so the bill never exists unpaid and its mail never asks. If the money no longer
  * fits, the bill is issued as it is and its reader is told why. `owed` is what earlier credit leaves of the total. */
@@ -374,7 +384,7 @@ export async function issueCardPayment(env: Bindings, actor: Actor, invoice: Row
   if (!proposal) return null
   const payload = parseJson<Row>(proposal.payload_json, {}), line = billLine({ ...payload, customer: invoice.customer_id }, number)
   const count = Number((await one(env, 'SELECT COUNT(*) AS n FROM nc_payments WHERE customer_id=?', line.customer))!.n)
-  const verdict = await plannedCardVerdict(env, payload, owed)
+  const verdict = await unissuedVerdict(env, payload, billLine(payload, ''), owed)
   if (verdict.state !== 'fits') return null
   const made = cardStatements(env, actor, line, verdict.creditCents, proposal, proposal.decided_by)
   return { amountCents: line.amountCents - verdict.creditCents, audits: made.audits,
@@ -386,6 +396,7 @@ export async function billCardPayment(env: Bindings, status: string, payload: Ro
   if (!payload.card_payment || status === 'rejected') return null
   const { amountCents, receivedOn, reference, told, toldBy, creditCents = 0 } = payload.card_payment as CardFacts
   const said = { amountCents, receivedOn, reference, told, toldBy, ...(creditCents ? { creditCents, ...await creditUse(env, true) } : {}) }
+  if (status === 'cancelled') return { ...said, state: 'not_recorded', code: 'bill_cancelled', next: CARD_NEXT.bill_cancelled }
   if (invoice?.status !== 'issued') {
     const verdict = await plannedCardVerdict(env, payload, totalCents), { state, ...rest } = outcome(verdict)
     const line = { invoice: payload.invoice as string, reference }, shared = status === 'pending' ? (await sharedReceipts(env, [line]))(line) : []

@@ -40,8 +40,8 @@ export async function billCorrectionPlan(env: Bindings, input: Input) {
   insist(invoice, 'invoice_not_found', 404)
   const before = await billedTo(env, invoice as Row & { id: string; legal_name: string | null }, invoice.customer_name)
   const name = input.text('name', { max: 160 }), reason = input.text('reason', { max: 500 })
-  // Left out, the address stays as the bill shows it.
-  const address = input.has('address') ? text(input.text('address', { max: 400, optional: true })) : before.address
+  // Left out, the address stays as the bill shows it. Sent empty, the bill prints none.
+  const address = input.sent('address') ? text(input.text('address', { max: 400, optional: true })) : before.address
   const updateCustomer = input.flag('update_customer')
   insist(printable(name), 'invoice_pdf_character_unsupported', 409)
   insist(name !== before.name || address !== text(before.address), 'invoice_details_unchanged', 409)

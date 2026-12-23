@@ -370,5 +370,17 @@ async function invoiceRefundCorrectionFlow(h,owner,{invoice,customer,finance,rea
     await onState({label:'refund-correction-suppressed',id:late.id,kind:'proposal',owner})
     await api('customer.update',{...await api(`customers/${customer}`),customer,billing_email:recipient})
   }
+  // The credit pays the customer's next bill first. Card money brought with that bill goes on what is left, and the
+  // approver reads what then stays as credit: the bill never goes out unpaid because the credit came first.
+  const {carriedCents}=await api(`customers/${customer}/balance`),{external_id,name,billing_email}=await api(`customers/${customer}`),day=h.vars.NECTAR_LOCAL_TIME.slice(0,10),total=(carriedCents+10000)/100
+  assert.ok(carriedCents>0)
+  const visit={reference:'synthetic-visit/1',source:{agreement:'synthetic-visit',revision:1,title:'Synthetic visit'},customer:{external_id,name,billing_email},currency:'USD',lines:[{description:'Synthetic visit',amount:total.toFixed(2),taxable:false}],total:total.toFixed(2),due_date:day,
+    card_payment:{amount:total.toFixed(2),received_on:day,reference:'synthetic-slip-1',told:'Paid by card at the desk',told_by:'Synthetic desk'}}
+  const send=async()=>(await h.api('bills.propose',owner,{bills:[visit]})).results[0],waiting=await send()
+  assert.deepEqual([waiting.card_payment?.state,waiting.card_payment?.credit_cents],['waiting',carriedCents],JSON.stringify(waiting))
+  assert.match(await text(`/app/proposals/${waiting.proposal}`),/100\.00 goes on this bill and.*stays as the customer’s credit/s)
+  await decide(waiting.proposal)
+  const issued=await send(),paidBill=await api(`invoices/${issued.invoice}`)
+  assert.deepEqual([issued.card_payment.state,paidBill.balanceCents,paidBill.paidCents,paidBill.heldCreditCents,(await api(`customers/${customer}/balance`)).carriedCents],['recorded',0,10000,carriedCents,0])
   console.log('INV-005 refund correction: cited exact preview, refusal and rejection, human preparation, independent approval, recipient staleness, audit rollback, atomic credit and frozen mail, and once-only reconciliation passed')
 }

@@ -77,6 +77,8 @@ export async function decideBillPlan(env: Bindings, actor: Actor, chosen: Row, d
   const plan = parseJson<Row>(chosen.payload_json, {}).bill_plan as string, by = actorLabel(actor), at = now()
   const seq = (await one(env, 'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq
   const rows = await all(env, "SELECT * FROM nc_proposals WHERE status='pending' AND json_extract(payload_json,'$.bill_plan')=? ORDER BY rowid", plan)
+  // Someone else may have decided the plan since it was read as waiting.
+  insist(rows.length, 'already_decided', 409)
   const close = (row: Row, result: unknown) => [
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_proposals WHERE id=? AND status='pending')", row.id),
     stmt(env, 'UPDATE nc_proposals SET status=?,decided_by=?,decided_at=?,decision_note=?,result_json=? WHERE id=?', decision, by, at, note, JSON.stringify(result), row.id)]

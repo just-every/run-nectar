@@ -6,6 +6,7 @@ import type { Bindings } from '../auth.server'
 import { requireCapability, requireMember, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
 import { planBills } from './bill-plans'
+import { saidCards } from './card-payments'
 import { all, fingerprint, insist, NectarError, now, one, parseJson, type Row } from './core'
 import { Input } from './input'
 import { deliverOneOffInvoice, oneOffInvoiceState } from './invoice-proposals'
@@ -18,9 +19,6 @@ export const WAITING_PATH = '/app/proposals/waiting'
 /** What one person reads at once, and one request can finish. */
 const PROPOSALS_A_PAGE = 20
 const WAITS = `(json_extract(payload_json,'$.one_off_invoice')=1 OR json_extract(payload_json,'$.card_payments')=1) AND ${ONE_PER_PLAN}`
-
-/** The card payment said with a bill, or with any bill of its plan. */
-const saidCards = (p: Row): Row[] => p.bills ? p.bills.flatMap((bill: Row) => bill.cardPayment ? [bill.cardPayment] : []) : p.cardPayment ? [p.cardPayment] : []
 
 /** What a yes to a bill covers: all the page showed of it and of every other bill of its plan, and whether somebody had
  * set it aside. What other lines wait with the same receipt is left out, because an answer to one of them in the same

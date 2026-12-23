@@ -341,7 +341,7 @@ result with the signed total. If they differ, no bill is made.
 | `reference` | Required. The other tool's lasting ID for this amount, such as one stage of one revision. It is billed once. |
 | `source` | Required. `agreement`, `revision` (a whole number); optional `stage`, `title`, `signed_on`, and `changes`, the agreement this one changes. |
 | `customer` | Required. `external_id`, `name`, `billing_email`; optional `address` and the tax fields of `customer.create`. |
-| `card_payment` | Only when the customer already paid by card outside Nectar: `amount`, `received_on`, `reference`, `told` and `told_by`. The approval that issues the bill records it, so the bill goes out as paid. |
+| `card_payment` | Only when the customer already paid by card outside Nectar: `amount`, `received_on`, `reference`, `told` and `told_by`. The approval that issues the bill records it, so the bill goes out as paid. Credit carried from a correction or refund pays the bill first; `credit_cents` in the answer is the part of the card money that then stays as the customer's credit. The approval page sends what it showed as `cards_seen`: if that has changed, `proposal.decide` answers `card_payment_changed` and issues nothing. When a person cancels the bill before it is issued, the payment is `not_recorded` with `bill_cancelled`. |
 | `currency`, `lines` | Required. 1 to 20 of `{"description","amount","taxable"}`, without tax. |
 | `tax` | `{"label","rate","amount"}` as signed. Leave it out when the offer states none. If the line amounts already contain the tax, send `{"label","rate","included":true}` and Nectar takes it out of them. |
 | `total` | Required. Lines plus tax, as signed. |

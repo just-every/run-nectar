@@ -207,6 +207,7 @@ const ERRORS: Record<string, string> = {
   price_override_needs_preparation: 'this older contract price has no saved preparer identity. Reject it and propose it again.',
   price_proposal_needs_preparation: 'this older price proposal has no saved preparer identity. Reject it and prepare a new proposal.',
   proposal_stale: 'the records changed after this proposal was prepared. Ask for a new proposal.',
+  card_payment_changed: 'what becomes of the card payment changed after you opened this page. Nothing was issued or recorded. Read it again before you answer.',
   orbit_review_stale: 'the customer or billing entity changed. Review the updated draft and confirm the terms again.',
   orbit_price_unavailable: 'the mapped price is unavailable. Ask the owner to check the catalog.',
   orbit_flat_quantity: 'a flat-rate Orbit quote requires a quantity of one.',

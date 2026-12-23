@@ -249,7 +249,8 @@ async function doorSale() {
     assert.match(page, /USD 1,000\.00.*Pay into account A/s); assert.doesNotMatch(page, /\$1,000\.00/)
     // Each bill prints the details of its own day, so changing them asks nobody to prepare or approve again.
     await save('Pay into account B')
-    await api('proposal.decide', { proposal: made.proposal, decision: 'approved' })
+    const both = await Promise.all([0, 1].map(() => h.raw('/api/nectar/proposal.decide', { cookie: owner, body: { proposal: made.proposal, decision: 'approved' } })))
+    assert.deepEqual(both.map(row => row.status).toSorted(), [200, 409], 'two answers at one moment decide once')
     assert.deepEqual((await answer('setup.status')).next.map(row => row.step), ['await_planned_bill'])
     const [{ id: customer }] = await api('customers')
     assert.match((await answer('customer.card', { customer })).next, /never bill those amounts again/)
@@ -280,6 +281,16 @@ async function doorSale() {
     assert.doesNotMatch(await h.page(its, owner), /Still going out|Check before approving/)
     await api('proposal.decide', { proposal: second.proposal, decision: 'approved' })
     assert.deepEqual((await answer('bills.planned', {})).bills.filter(row => row.reference.startsWith('OFFER-9/')).map(row => [row.reference, row.status]).sort(), [['OFFER-9/1/0', 'cancelled'], ['OFFER-9/2/0', 'planned']])
+    // Issuing breaks off, and a person cancels that bill. The card money said with it went nowhere, and both readers are told.
+    const desk = { ...sale, ...part(0, '2026-12-23', '70.00'), reference: 'OFFER-10/1/0', source: { agreement: 'OFFER-10', revision: 1 }, later: [{ ...part(1, '2027-04-01', '30.00'), reference: 'OFFER-10/1/1' }],
+      card_payment: { amount: '70.00', received_on: '2026-12-22', reference: 'T-1', told: 'Paid at the desk', told_by: 'Synthetic desk' } }
+    const taken = await answer('bills.propose', { ...desk, idempotency_key: randomUUID() })
+    await h.rejectAudit('invoice.issue')
+    try { await h.raw('/api/nectar/proposal.decide', { cookie: owner, body: { proposal: taken.proposal, decision: 'approved' } }) } finally { await h.rejectAudit() }
+    await api('planned_bill.cancel', { proposal: taken.proposal, reason: 'Sale ended' })
+    const { card_payment: lost } = await answer('bills.propose', { ...desk, idempotency_key: randomUUID() })
+    assert.deepEqual([taken.card_payment.state, lost.state, lost.refused, (await api('payments')).length], ['waiting', 'not_recorded', 'bill_cancelled', 0])
+    assert.match(await h.page(`/app/proposals/${taken.proposal}`, owner), /cancelled before it was issued, so this payment was not recorded/)
     // A plan that stops on one bill says that only nothing new was made.
     const bare = (n, extra) => ({ reference: `OFFER-8/1/${n}`, customer: 'crm-7', lines: [{ description: 'Extra', amount: '10.00', taxable: false }], service_date: '2027-04-01', due_date: '2027-04-01', ...extra })
     const [kept] = await propose([bare(0)])

@@ -15,6 +15,7 @@ import {
 import { deliveryState, NOT_TAKEN, type DeliveryOutcome } from './invoice-delivery-status'
 import { customerText } from './locale'
 import { portalData } from './portal-data'
+import { heldText } from './portal-page'
 import { lastingYesStands, type SendYes } from './send-yes'
 
 /** A saved card or bank account is being charged for this invoice, will be, or has an answer still to come. */
@@ -59,9 +60,11 @@ export async function planReminder(env: Bindings, invoiceId: string, hasBill: bo
   const mailed = (await invoiceEmailHistory(env, invoiceId)).filter(row => (row.outcomes as DeliveryOutcome[]).some(item => item.role === 'billing' && ![...NOT_TAKEN, 'waiting'].includes(deliveryState(item.status))))
   if (!hasBill && !mailed.some(row => row.bounced_at === null)) return noSend(mailed.length ? 'invoice_bounced' : 'invoice_never_mailed')
   const L = customerText(invoice.language, invoice.currency), values = { invoice: invoice.number, merchant: invoice.business.legal_name }
-  const payment = paymentDetails(await portalData(env, { customer: found.customer_id }, invoiceId), L)
+  const data = await portalData(env, { customer: found.customer_id }, invoiceId), payment = paymentDetails(data, L), held = data.invoices[0].held_credit_cents
   const subject = L.t('reminder.subject', values), body = [
     `${L.t('reminder.due', { ...values, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date) })} ${await partPaid(env, invoice, L) ?? L.t('reminder.owed', { owed: L.money(invoice.balance_cents) })}`,
+    // As the bill's own mail and page say it.
+    ...(held ? [heldText(held, data.merchant!.legal_name, L)] : []),
     ...(payment.length ? [`${L.t('billing_notice.invoice_issued.pay')}\n${payment.join('\n\n')}`] : []), L.t('reminder.already_paid')].join('\n\n')
   return { seq, stage, hasBill, existing: existing?.id as string | undefined, recipients: [recipient], subject, text: body, hold: invoice.basis,
     invoice: { id: invoiceId, number: invoice.number as string, customer: found.name as string, currency: invoice.currency as string, owedCents: invoice.balance_cents as number } }
@@ -94,7 +97,7 @@ async function claimReminder(env: Bindings, by: string, plan: ReminderPlan, guar
 const PASSING = ['mail_off', 'business_stopped', 'invoice_disputed', 'payment_promised', 'payment_under_way']
 /** One that is held is looked at again after this, so held ones never keep the others from their turn. */
 const HELD_RECHECK = 15 * 60_000
-const CLAIM_LOST =['cadence_source_changed', 'cadence_already_claimed', 'precondition_failed']
+const CLAIM_LOST = ['cadence_source_changed', 'cadence_already_claimed', 'precondition_failed']
 
 /** Sends the agents' reminders the relay put off, once its time has come, with what is owed now. One that is paid, whose
  * stage is over or whose words the owner's yes no longer covers is not sent. It never went, so the stage stays open. */
