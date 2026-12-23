@@ -82,7 +82,7 @@ export async function moveCompanyFlow(h, owner) {
   assert.deepEqual(last.measures.slice(0, 2).map(row => row.old), [String(october.length), `$${(sum(october, 'total') / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`])
   assert.doesNotMatch(JSON.stringify(last), /@|Bakery|Clinic/)
 
-  const paidAfter = await firstPaymentFlow(h, owner, { check, edge, instant: Date.parse(instant) })
+  const paidAfter = await firstPaymentFlow(h, owner, { check, edge, instant: Date.parse(instant), agent })
 
   // One owner decision starts them all; a stale plan starts none.
   const stale = await api('subscription.adopt', { plan: '0'.repeat(64) }, 409)

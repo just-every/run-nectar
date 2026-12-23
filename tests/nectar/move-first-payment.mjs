@@ -6,7 +6,6 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { stripeCompany } from '../fixtures/stripe-company.mjs'
-import { pairedAgent } from './billing-summary.mjs'
 import { totp } from './mfa.mjs'
 
 const account = 'acct_Tr_live', scope = 'read.move_check', tool = 'nectar.move.check'
@@ -33,8 +32,8 @@ export function cardsEdge() {
   return edge
 }
 
-/** Runs between the check and the switch. Returns the look after it. */
-export async function firstPaymentFlow(h, owner, { check, edge, instant }) {
+/** Runs between the check and the switch, with the company's own agent. Returns the look after it. */
+export async function firstPaymentFlow(h, owner, { check, edge, instant, agent }) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   const ways = pay => [pay.savedCard.customers, pay.payPage.customers, pay.bankTransfer.customers, pay.withoutAWay], looked = async () => (await api('shadow/check')).howCustomersPay
   const billed = new Map(check.ready.filter(row => row.firstInvoice?.totalCents > 0).map(row => [row.customerId, row])), all = billed.size, stripeOf = new Map((await api('customers')).map(row => [row.id, row]))
@@ -87,7 +86,7 @@ export async function firstPaymentFlow(h, owner, { check, edge, instant }) {
   // The company's agent reads the same through its own door. The person's door stays a person's.
   const { key } = await api('credential.issue', { name: 'Preparing agent', scopes: ['prepare'] })
   assert.equal((await h.raw('/api/nectar/shadow/check', { bearer: key })).status, 403)
-  const agent = await pairedAgent(h, owner), token = await accessToken(agent, { scope })
+  const token = await accessToken(agent, { scope })
   const offered = (await agent.mcp('tools/list', {}, { token })).result.tools
   assert.deepEqual(offered.map(row => row.name), [tool])
   const read = async args => {

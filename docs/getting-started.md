@@ -49,8 +49,8 @@ Before anything else, Nectar opens **Business and tax**:
   details it was issued with.
 - **Billing timezone:** billing periods start and end at midnight in this
   timezone. It cannot change once an invoice is issued.
-- **Tax policy:** choose your state and either **No sales tax applies to what
-  we sell** or **Charge one flat rate on taxable lines**, with the rate and the
+- **Tax policy:** choose your country, your state in the United States, and
+  either **No tax applies** or the tax you charge with its one rate, and the
   basis for the declaration (for example, who advised it and when). Press
   **Prepare tax policy**. It then waits under **Policy changes** on the same
   page. If you are the only owner or finance member, tick **I have reviewed
@@ -58,6 +58,12 @@ Before anything else, Nectar opens **Business and tax**:
   **Confirm single-approver change**. Otherwise another owner or finance
   member presses **Approve policy change**, and you press **I have reviewed
   this tax policy**.
+- **Customer portal:** press **Turn on the customer portal** so customers can
+  sign in at `/portal` with their billing email, see their bills and replace a
+  card. It is off until you do, and needs a security check at
+  **Sign-in security** within the last 15 minutes.
+
+Payment terms can be 0 days: a bill is then due on the day it is issued.
 
 Nectar applies the policy you declare; it does not work out where you owe tax
 or file returns. Invoices cannot be finalized until the owner has reviewed the

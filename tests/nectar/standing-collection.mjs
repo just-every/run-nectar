@@ -22,7 +22,18 @@ export async function standingCollectionFlow(h, owner) {
   await move(first)
   const factor = await own('mfa.totp.start', {}); secret = factor.secret
   await own('mfa.totp.confirm', { factor: factor.factor, code: totp(secret, first) }); verified = first
-  await own('portal.configure', { hosts: [h.origin], parents: [] })
+  // The owner turns customer sign-in on and off from the page; another approved address and the brand stay.
+  await own('portal.configure', { hosts: ['https://billing.example.test'], parents: [], brand_name: 'Cedar' })
+  const press = async label => {
+    const page = await h.page('/app/settings', owner), form = page.match(/<form[^>]*portal\.configure[\s\S]*?<\/form>/g).find(row => row.includes(`>${label}</button>`)), fields = {}
+    for (const [, name, value] of form.matchAll(/name="([^"]*)" value="([^"]*)"/g)) (fields[name] ??= []).push(value)
+    assert.equal((await h.submit('portal.configure', owner, fields)).searchParams.has('error'), false)
+    return h.page('/app/settings', owner)
+  }
+  assert.match(await press('Turn on the customer portal'), /Turn off the customer portal/)
+  assert.match(await press('Turn off the customer portal'), /nobody can replace a card/)
+  await press('Turn on the customer portal')
+  assert.deepEqual(await h.database.prepare('SELECT hosts_json,brand_name FROM nc_portal_policy').first(), { hosts_json: JSON.stringify(['https://billing.example.test', h.origin]), brand_name: 'Cedar' })
   const bearer = { bearer: (await own('credential.issue', { name: 'Offer agent', scopes: ['prepare'] })).key }
   const plan = { payment_link: true, months: 1, auto_renew: true, notice_days: 7, uplift_percent: '0' }
   const propose = (payload, code) => h.api('proposal.create', bearer, { kind: 'amendment', title: 'Offer', payload: { ...plan, ...payload } }, code)

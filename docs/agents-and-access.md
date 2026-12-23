@@ -1558,8 +1558,9 @@ commit the company.
    refunds it. Never give the key to an agent.
 4. **The agent prepares the offer** with `proposal.create`
    ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
-   It can hold a new product and its first monthly price, or a one-time
-   amount. Nothing is created yet.
+   It can hold a new product and its first price, or a one-time amount.
+   Nothing is created yet. A second plan for the same new product, such as a
+   yearly one, is a `new_price` offer: prepare it after the first is approved.
 5. **The owner approves** on the proposal page after confirming a second
    factor at **Sign-in security**. Where another owner or finance member
    exists, a subscription link also waits for that person under **Payment
@@ -1573,16 +1574,19 @@ commit the company.
    prepare, approve and finalize the bill run, then collect the invoice from
    its page. On a live link that card is real and collecting charges it. If the
    offer had `automatic_charges: true`, nobody collects: Nectar charges each
-   invoice within minutes after it is issued. With the owner's
-   invoice automation policy (`invoice.automation.prepare`) issuing needs no
-   person either. With `billing_timing: "advance"` the first period can be billed
+   invoice within minutes after it is issued. Issuing needs no person either
+   once the owner turns it on: under **Automatic clean invoices** at
+   **Billing**, tick **Enable automatic issue of clean invoices**, press
+   **Prepare policy change** and then **Approve exact policy**. With `billing_timing: "advance"` the first period can be billed
    on the day the customer joins.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
    again by itself unless the owner has set a retry policy or the buyer
    authorized automatic charges; those are tried again within the limits the
    buyer agreed to. The owner reviews the retained outcome on the invoice.
    To pay with another card, the customer signs in at `/portal` with their
-   billing email, opens **Payment methods** and replaces it. Automatic charges
+   billing email. The owner turns that on once, under **Customer portal** at
+   **Business and tax**; `customerPortal` in `nectar.setup.status` says whether
+   it is on. The customer opens **Payment methods** and replaces it. Automatic charges
    go on with the new card, and it pays the invoice the old one did not. An
    agent only tells the customer where that is; `customers/ID/saved-card` says
    when a card can no longer be charged.
