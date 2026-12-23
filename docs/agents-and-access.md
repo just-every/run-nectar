@@ -58,7 +58,8 @@ factor for chosen roles (the suggested selection includes Owner, Finance, Suppor
 required member opens **More → Sign-in security**, adds an authenticator app or
 a passkey, and keeps the ten one-time recovery codes shown once. Until they
 have a factor and have confirmed it in their current session, every page,
-form, API call and download sends them back there.
+form, API call, download and account setting under `/auth/` sends them back
+there; signing in and signing out stay open.
 
 Credits, access and credential changes, changing the requirement and adopting
 a moved-in subscription ask for a fresh code once the last check is more than

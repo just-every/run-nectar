@@ -57,6 +57,10 @@ export async function mfaFlow(h, owner) {
     assert.equal((await h.api('customers', who, undefined, 403)).error, code, 'GOV-007 JSON read refused')
     assert.equal((await h.api('customer.create', who, { external_id: 'GOV007-HELD', name: 'Held Co', billing_email: 'held@example.test' }, 403)).error, code, 'GOV-007 JSON write refused')
     assert.ok(!(await h.api('customers', owner, undefined, (await h.api('mfa', owner)).state ? 403 : 200))?.some?.(c => c.external_id === 'GOV007-HELD'), 'GOV-007 nothing was written while held')
+    for (const [path, body] of [['/auth/invite', { email: 'gov007-side@example.test', displayName: 'Side', role: 'owner', returnTo: '/app' }], ['/auth/email', { email: 'gov007-side@example.test' }], ['/auth/operators']]) {
+      const account = await h.raw(path, { cookie: who, body })
+      assert.deepEqual([account.status, (await account.json()).error], [403, code], `GOV-007 ${path} refused`)
+    }
   }
   await held(finance, 'mfa_enrollment_required')
   const enrolling = await h.page('/app/security', finance)
@@ -113,6 +117,7 @@ export async function mfaFlow(h, owner) {
   // Twenty more minutes: the owner's access change asks again too.
   await at(clock + 20 * 60 * 1000)
   assert.equal((await h.api('access.give', owner, { email: 'gov007-late@example.test', name: 'Late', role: 'accountant' }, 403)).error, 'mfa_step_up_required')
+  assert.equal((await (await h.raw('/auth/invite', { cookie: owner, body: { email: 'gov007-late@example.test', displayName: 'Late', role: 'owner', returnTo: '/app' } })).json()).error, 'mfa_step_up_required')
   await h.api('mfa.verify', owner, { code: totp(ownerSecret, clock) })
   await h.api('access.give', owner, { email: 'gov007-late@example.test', name: 'Late', role: 'accountant' })
 
