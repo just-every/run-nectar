@@ -56,7 +56,7 @@ export async function paymentsCsv(env: Bindings, actor: Actor) {
       UNION ALL SELECT payment_id, 2, 'returned', '', amount_cents, created_at, id FROM nc_balance_entries WHERE kind = 'return'
       UNION ALL SELECT p.id, 3, 'customer_credit', '', ${UNALLOCATED_SQL}, p.recorded_at, p.id FROM nc_payments p WHERE ${UNALLOCATED_SQL} > 0)
     SELECT p.id, p.received_on, c.external_id, c.name, c.erased_at, p.method, p.reference, p.amount_cents AS received_cents, part.applied_to, part.number, part.amount_cents, p.currency, ${paymentMode('p.id')} AS mode
-    FROM nc_payments p JOIN nc_customers c ON c.id = p.customer_id JOIN part ON part.payment_id = p.id ORDER BY p.received_on, p.recorded_at, p.id, part.place, part.at, part.id`)
+    FROM nc_payments p JOIN nc_customers c ON c.id = p.customer_id JOIN part ON part.payment_id = p.id ORDER BY p.received_on, p.recorded_at, p.id, part.place, part.number, part.at, part.id`)
   return file(csv(['payment_id', 'received_on', 'customer_external_id', 'customer', 'method', 'reference', 'payment_total', 'applied_to', 'invoice_number', 'amount', 'currency', 'card_mode'],
     rows.map(r => [r.id, r.received_on, r.external_id, r.name, r.method, r.erased_at ? '' : r.reference, plainMoney(r.received_cents), r.applied_to, r.number, plainMoney(r.amount_cents), r.currency, r.mode])), 'nectar-payments.csv', 'text/csv; charset=utf-8')
 }
