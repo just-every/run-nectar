@@ -49,6 +49,8 @@ export async function existingCustomerFlow(h, owner, { api, decide, read, edge, 
   assert.match(html, /USD 120\.00/); assert.doesNotMatch(html, /name="billing_email"|name="make_default"/)
   for (const shown of [html, json]) assert.doesNotMatch(shown, new RegExp(`club@example\\.test|${customer}|Buyer`), 'The public page never says whose invoice it is')
   const paying = await openPage(h, link), late = await openPage(h, link)
+  const waiting = await (await h.raw(`/pay-links/attempts/${paying.id}`, { cookie: paying.cookie })).text()
+  assert.match(waiting, /Your payment is not confirmed yet/); assert.doesNotMatch(waiting, /signup/i, 'Somebody paying a bill signs up for nothing')
   takeCard(paying)
   const paid = await paying.finish()
   assert.deepEqual([paid.code, paid.status, paid.customer, paid.invoice], [200, 'complete', null, work], JSON.stringify(paid))

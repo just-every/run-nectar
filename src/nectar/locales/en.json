@@ -430,6 +430,7 @@
   "paymentLink.unavailableBody": "Contact the business if you need help. If you already started, keep your original return page; do not begin another checkout while its outcome is unknown.",
   "paymentLink.taxPolicy": "Reviewed tax policy: {jurisdiction}; declared rate {rate}% on taxable items.",
   "paymentLink.oneTime.heading": "One-time payment",
+  "paymentLink.oneTime.pending": "Your payment is not confirmed yet",
   "paymentLink.oneTime.terms": "You authorize one card payment for the exact total shown, including the declared tax. Stripe processes the payment and Nectar records a numbered invoice and receipt. Your card is not saved as a default and this does not authorize future charges.",
   "paymentLink.oneTime.pay": "I accept these terms and authorize this exact one-time total through Stripe.",
   "paymentLink.oneTime.noRecurring": "This is one payment only. No subscription or future automatic charge is authorized.",
