@@ -120,7 +120,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       const keep = (reason: string) => kept.push({ file: source.location.artifact, location, reason })
       const id = targetId(source.kind, o.id)
       const external = externalId(o.id)
-      if (['customer', 'subscription'].includes(source.kind)) for (const reason of [...source.kind === 'customer' ? paymentTerms(o) : [], ...ownFields(o)]) said.push({ file: source.location.artifact, location, reason })
+      if (['customer', 'subscription'].includes(source.kind)) for (const reason of [...paymentTerms(o), ...ownFields(o)]) said.push({ file: source.location.artifact, location, reason })
       const retained = originalOnlyFields(o, source.kind as CapturedKind)
       if (retained.length) keep(`Source fields retained in the original file only: ${retained.join(', ')}.`)
       if (source.kind === 'customer') {
