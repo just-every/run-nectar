@@ -68,4 +68,13 @@ export async function chargebeeChangeOverFlow(h, owner) {
   const nordwind = bills.filter(row => row.subscription_id === ready.get('nordwind').subscription)
   assert.deepEqual(nordwind.map(row => [row.period_start, row.period_end, row.total_cents, row.currency, row.status]), [['2027-01-11', '2028-01-11', 370200, 'EUR', 'draft']])
   assert.deepEqual((await api(`invoices/${nordwind[0].id}`)).lines.map(row => row.description.replace(/ \(v\d+\)/, '')).sort(), ['Extra seat — Yearly × 8 seats', 'Team — Yearly'], 'the customer reads names, never Chargebee ids')
+
+  // The way back out: a file with an amount says in which money and for how long.
+  const [subscriptions, customers] = await Promise.all(['subscriptions', 'customers'].map(name => h.page(`/app/exports/${name}.csv`, owner)))
+  const [header, ...items] = subscriptions.trim().split('\r\n'), last = header.split(',').slice(-9)
+  assert.deepEqual(last, ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'discounts_json'])
+  const theirs = items.filter(line => line.includes('nordwind-sub'))
+  assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,\[\]$/)
+  assert.match(items.find(line => line.includes('juniper-sub')), /discount_percent/)
+  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,invoice_settings_json,contacts_json$/)
 }
