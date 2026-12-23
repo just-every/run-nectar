@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { joinedReference } from './joined-reference.mjs'
 import { totp } from './mfa.mjs'
 
 /** A customer who joined is not billed until a person acts, or the owner has once turned on automatic bills. The agent
  * that sent the join page reads which of the two holds. */
-export async function joinedBillsFlow(h, owner, { status, edge, link, visit, finance, financeFactor, factor, at }) {
+export async function joinedBillsFlow(h, owner, { status, edge, link, visit, finance, financeFactor, factor, agent, at }) {
   const own = (path, body) => h.api(path, owner, body), later = Date.parse(at)
   const bills = async () => (await status()).subscriptionBills
   const { how, ...off } = await bills()
@@ -27,4 +28,5 @@ export async function joinedBillsFlow(h, owner, { status, edge, link, visit, fin
   assert.equal(await issued(), 1, 'the bill went out with no further press')
   await change(false)
   assert.equal((await bills()).automatic, false)
+  await joinedReference(h, owner, agent, customer)
 }

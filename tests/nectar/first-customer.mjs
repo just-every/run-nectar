@@ -306,7 +306,7 @@ export async function firstCustomerFlow(h, owner) {
   const moved = [['charge', 4900], ['charge', 4900], ['charge', 4900], ['refund', 4900], ['refund', 2000]]
   assert.deepEqual(edge.writes.slice(4), moved)
   await existingCustomerFlow(h, owner, { api, decide: id => decide(id), read, edge, plan: approved.link, offer: offer.id, visit, now: '2026-10-27T17:00:00Z' })
-  await joinedBillsFlow(h, owner, { status, edge, link: approved.link, visit, finance, financeFactor, factor, at: '2026-10-27T18:00:00Z' })
+  await joinedBillsFlow(h, owner, { status, edge, link: approved.link, visit, finance, financeFactor, factor, agent: bearer, at: '2026-10-27T18:00:00Z' })
   const team = await propose({ ...plan, name: 'Team', new_product: undefined, prices: [{ price: approved.price }] })
   assert.equal((await h.api('proposal.decide', finance, { proposal: team.id, decision: 'approved' }, 403)).error, 'owner_required')
   const waiting = await decide(team.id, { confirm_single: true })

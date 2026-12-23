@@ -1577,7 +1577,10 @@ commit the company.
    while `next` shows `second_approval` or `activate_link`.
 6. **The agent reads the link** from `proposals/ID` (`paymentLink.url`) and
    the company sends it to the buyer. The same read lists each signup with its
-   customer, subscription, invoice and payment.
+   customer, subscription, invoice and payment. The new customer's
+   `external_id` starts with `PL-`. If your other tools already have an ID for
+   this customer, ask the owner to enter it once on the customer's page under
+   **Your own customer ID**. Until then, name the customer by the `PL-` ID.
 7. **Money.** A one-time link takes the payment on Stripe's page and issues
    the invoice and receipt. A subscription link saves a card and takes nothing:
    prepare, approve and finalize the bill run, then the owner

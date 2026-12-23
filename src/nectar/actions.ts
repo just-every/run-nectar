@@ -109,6 +109,7 @@ import { configureBusiness, declareTax, reviewTax } from './business'
 import { createMeter, createPrice, createProduct, grantFeature, retirePrice } from './catalog'
 import { approveReminder, completeTask, createTask, discardReminder, prepareReminder } from './collections'
 import { addContact, createCustomer, updateCustomer } from './customers'
+import { setCustomerReference } from './customer-reference'
 import { claimExemption, collectCertificate, validateCertificate } from './certificates'
 import { configureCertificatePolicy, remindCertificates } from './certificate-reminders'
 import type { Input } from './input'
@@ -351,6 +352,7 @@ export const actions: Record<string, Handler> = {
   'notification.preferences': setNotificationPreferences,
   'customer.create': createCustomer,
   'customer.update': updateCustomer,
+  'customer.reference': setCustomerReference,
   'contact.add': addContact,
   'product.create': createProduct,
   'meter.create': createMeter,

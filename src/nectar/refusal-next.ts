@@ -95,6 +95,7 @@ const NEXT: Record<string, string> = {
   missing_due_date: 'The agreement has no date for this amount. Ask a person when it is payable and add due_date, today or later.',
   bills_required: 'Send bills: a list of 1 to 20, each as the tool that holds the agreement gave it. API.md shows one.',
   customer_or_new_customer_required: 'Send either customer (its ID or external_id, from GET /api/nectar/customers) or new_customer {"external_id","name","billing_email"}.',
+  external_id_fixed: 'Only a customer who joined through a payment link, whose external_id still starts with PL-, can be given the company’s own ID, once. This one already has it: use that ID.',
   missing_taxable: 'State taxable true or false for this amount. Ask the company if it has not decided; do not assume.',
   quoted_clause_required: `A change to signed terms quotes them in evidence.clauses. ${INVOICE_HOW}`,
   due_date_before_issue: 'The approved due date is before the issue date. A person issues it with an earlier issue_date, no earlier than its service date.',
