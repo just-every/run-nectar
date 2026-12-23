@@ -37,7 +37,7 @@ import { customerView } from '../views'
 import { addresses, area, cents, check, details, field, form, h, hidden, page, select, table, tag, type Html } from './html'
 import { personName } from './shell'
 import { addonSection, chargeSection } from './charges'
-import { upcomingSection } from './upcoming'
+import { upcomingReview, upcomingSection } from './upcoming'
 import { notesSection } from './notes'
 import { certificateSection } from './certificates'
 import { contractSection } from './contracts'
@@ -129,7 +129,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
     ${c.upcoming ? h`<section class="card" aria-labelledby="customer-upcoming"><h2 id="customer-upcoming">Upcoming invoices</h2>
       <p class="hint">Each subscription keeps its own billing period. Preview totals use recorded usage and full-period fixed charges; future usage is not forecast. Issued rows keep their saved calculation. Reading this list prepares no invoices.</p>
       <form method="get" class="row-form">${field('Preview month', 'preview_period', { type: 'month', value: url.searchParams.get('preview_period') ?? '', required: false, hint: 'Leave empty to use each subscription’s current billing period.' })}<button class="secondary" type="submit">Show previews</button></form>
-      ${table(['Subscription', 'Period', 'State', 'Subtotal$', 'Tax$', 'Total$', 'Review'], c.upcoming.map((row: any) => [h`<a href="${row.sourcePath}">${row.externalId || `Subscription from ${formatDate(row.startDate)}`}</a>`, formatPeriod(row.period.start, row.period.end), tag(row.state === 'unavailable' ? 'Unavailable' : row.state === 'issued' ? 'Issued' : row.state === 'shadow' ? 'Shadow' : 'Preview'), row.subtotalCents === null ? '—' : cents(row.subtotalCents), row.taxCents === null ? '—' : cents(row.taxCents), row.totalCents === null ? '—' : cents(row.totalCents), row.reason === 'previous_biller_period' ? 'Previous biller owns this period.' : row.reason === 'subscription_not_in_period' ? 'Outside service dates.' : row.exceptions.map((e: any) => e.message).join(' · ') || 'No calculation exceptions.']), { empty: 'No subscriptions to preview.' })}
+      ${table(['Subscription', 'Period', 'State', 'Subtotal$', 'Tax$', 'Total$', 'Review'], c.upcoming.map((row: any) => [h`<a href="${row.sourcePath}">${row.externalId || `Subscription from ${formatDate(row.startDate)}`}</a>`, formatPeriod(row.period.start, row.period.end), tag(row.state === 'unavailable' ? 'Unavailable' : row.state === 'issued' ? 'Issued' : row.state === 'shadow' ? 'Shadow' : 'Preview'), row.subtotalCents === null ? '—' : cents(row.subtotalCents), row.taxCents === null ? '—' : cents(row.taxCents), row.totalCents === null ? '—' : cents(row.totalCents), upcomingReview(row)]), { empty: 'No subscriptions to preview.' })}
     </section>` : ''}
     ${await customerPaymentMethodsSection(env,actor,c)}${await achPaymentEvidenceSection(env,actor,c)}${customerBillingRecordSection(c,actor)}${customerChildRecordsSection(c,actor,today)}${newSubscription}
     ${c.billingRecord.invoiceDisputes?.length ? h`<section class="card"><h2>Customer invoice disputes</h2>
