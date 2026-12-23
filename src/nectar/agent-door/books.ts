@@ -10,6 +10,7 @@ import { kindCounts, planSend, SEND_LIMIT, sendBooks, type SendChoices, type Sen
 import { inBooksWords } from '../ledger/sales-currency'
 import { salesEntries } from '../ledger/sales-entries'
 import { SHAPE, SOURCE } from '../ledger/sales-shape'
+import { quoted } from '../outside-text'
 import { booksAuthority, requireBooksAccess } from './books-authority'
 import { BILLING_CURRENCIES } from '../currency'
 import type { Capability } from '../actor'
@@ -79,7 +80,7 @@ function sendTool(env: Bindings) {
       const which = plan.batch.length
         ? [`Dated ${dates[0]} to ${dates.at(-1)}, batch ${(await fingerprint(plan.batch.map(entry => entry.id))).slice(0, 32)}`] : []
       // Whoever says yes sees each rate and each amount an agent may have supplied.
-      const abroad = plan.batch.flatMap(entry => { const words = inBooksWords(entry, plan.books.currency); return words ? [`${entry.customer.name}, ${entry.kind} of ${entry.date}: ${words}`] : [] })
+      const abroad = plan.batch.flatMap(entry => { const words = inBooksWords(entry, plan.books.currency); return words ? [`${quoted(entry.customer.name)}, ${entry.kind} of ${entry.date}: ${words}`] : [] })
       return {
         items: [`${plan.batch.length} new entries for Pantry${counts.length ? `: ${counts.join(', ')}` : ''}`, ...which, ...abroad,
           ...(plan.more ? ['More entries wait for a later call'] : []),

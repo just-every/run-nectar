@@ -7,6 +7,7 @@ import { MAX_CARD_PAYMENTS, proposeCardPayments } from '../card-payments'
 import type { Row } from '../core'
 import { BILLING_CURRENCIES } from '../currency-codes'
 import { Input } from '../input'
+import { quoted } from '../outside-text'
 import { CARD_FACTS_NEEDED, cardFacts, cardScope, proposalFenced } from './bill-tools'
 import { requireBillingRead } from './billing-access'
 
@@ -29,7 +30,7 @@ export const cardPaymentTool = (env: Bindings) => defineTool({
     const payments = args.payments as Row[], currencies = [...new Set(payments.map(line => line.currency))]
     return { target: { name: `${payments.length} card payment${payments.length === 1 ? '' : 's'} taken outside Nectar` },
       ...(currencies.length === 1 ? { amount: { value: Math.round(payments.reduce((sum, line) => sum + Number(line.amount) * 100, 0)) / 100, currency: currencies[0] } } : {}),
-      items: ['Prepare these for one approval; nothing is recorded before it', ...payments.map(line => `${line.bill}: ${line.currency} ${line.amount} on ${line.received_on}, reference ${line.reference}, told by ${line.told_by}`)] }
+      items: ['Prepare these for one approval; nothing is recorded before it', ...payments.map(line => `${line.bill}: ${line.currency} ${line.amount} on ${line.received_on}, reference ${quoted(line.reference)}, told by ${quoted(line.told_by)}`)] }
   },
   async run(args, ctx) {
     const reads = await requireBillingRead(env, ctx, cardScope)
