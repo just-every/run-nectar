@@ -36,7 +36,9 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
   insist(input.setup === true, 'invalid_setup')
   const prior = saved ? object(payload.plan, 'saved_setup_plan') : {}
   const source = await setupSource(input), quotes: Row[] = []
-  const basis: Row = { sourceSha256: source.sha256, business, customer: null, products: [], prices: [], meters: [], productVersions: [], newProducts: [], ownership: [] }
+  // The next free numbers move with every bill anybody gets. Nothing previewed here depends on them, so they never make it out of date.
+  const { next_invoice_number: _invoice, next_credit_number: _credit, ...company } = business
+  const basis: Row = { sourceSha256: source.sha256, business: company, customer: null, products: [], prices: [], meters: [], productVersions: [], newProducts: [], ownership: [] }
   const c = object(input.customer, 'customer'); fields(c, ['id', 'external_id', 'name', 'billing_email', 'address', 'tax_exempt', 'tax_exempt_ref', 'quote']); quoted(source, c, 'customer', quotes)
   let customer: Row
   if (c.id) {

@@ -94,8 +94,15 @@ export async function chargebeeChangeOverFlow(h, owner) {
 
   // Their agent reads a moved customer like any other, by its ID or its Chargebee reference, also in the list of late bills.
   const [{ id: bill, customer_id: customer }] = nordwind
+  // A raise prepared for one customer is still good after another customer's bill took the next number.
+  const tamar = await api(`subscriptions/${ready.get('tamar').subscription}`), note = 'tamar Example pays GBP 2,028.00 for the Team plan from 14 January 2027.'
+  const raise = await h.api('proposal.create', helper, { kind: 'amendment', title: 'Tamar: 4% on the plan', payload: { setup: true, source: { name: 'renewal letter', text: note, execution_reference: 'agreed 8 January 2027' },
+    customer: { id: tamar.customer_id, quote: 'tamar Example' }, subscription: { id: tamar.id, effective_date: '2027-01-14', quote: note }, catalog: tamar.items.map(line => ({ key: line.quantity === 1 ? 'team' : 'seat', existing: line.price_id, quote: note })),
+    exceptions: [{ kind: 'price_override', price: 'team', value: '2028.00', from: '2027-01-14', quote: note }] } })
   await api('invoice.approve', { invoice: bill, acknowledge: true })
   await api('invoice.finalise', { invoice: bill, issue_date: '2027-01-11' })
+  assert.equal((await api(`proposals/${raise.id}`)).stale, false, 'somebody else’s bill does not undo a prepared raise')
+  await api('proposal.decide', { proposal: raise.id, decision: 'approved' })
   await h.advanceClock('2027-03-20T18:00:00Z')
   const agent = await pairedAgent(h, owner), token = await accessToken(agent, { scope: 'read.customers read.subscriptions read.invoices read.payments read.reminder_due read.reminder_plan read.invoice_preview' })
   const ask = async (name, args) => { const { result } = await agent.tool(name, args, { token }); assert.ok(!result.isError, JSON.stringify(result)); return result.structuredContent }
