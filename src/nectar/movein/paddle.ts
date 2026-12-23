@@ -8,7 +8,7 @@ import { all, insist, type Row } from '../core'
 import { decimalText } from '../decimal'
 import type { Input } from '../input'
 import { duplicateCapturedSource, readCapture, type Preview } from './capture'
-import { paddleInvoice } from './paddle-invoice'
+import { paddleInvoice, taxInsidePrice } from './paddle-invoice'
 import { paddleTerms, type PaddleItem, type PaddleTerms } from './paddle-terms'
 import { paddleReference } from './sources'
 
@@ -104,6 +104,8 @@ export async function buildPaddleImport(env: Bindings, input: Input, context: D1
         const day = Number(terms.anchor.slice(8)), { discount } = terms, itemId = (key: string) => targetId('item', `${o.id}:${key}`)
         if (terms.end && terms.end <= terms.start) return reject('it ends on the day it started, so there is nothing left to bill')
         if (o.status === 'past_due') note('its last payment failed at Paddle. That bill stays there; settle it before you stop the subscription at Paddle')
+        const last = lists.transactions.filter(row => row.subscription_id === o.id && row.billed_at).sort((a, b) => b.billed_at.localeCompare(a.billed_at))[0]
+        if (last && taxInsidePrice(last, terms.items)) note('its price at Paddle has tax inside it. It comes over but cannot start here until you agree a price without tax; the check after the move holds it')
         if (o.status === 'trialing') note('it is on trial, so there is no bill to compare its price with')
         return effect({ customerId: targetId('customer', o.customer_id), externalId: o.id, anchorDay: Math.min(day, 28), startDate: terms.start, trialEnd: terms.trialEnd, endDate: terms.end, providerRef: o.id, scheduleRef: null,
           collection: o.collection_mode === 'manual' ? 'send_invoice' : 'charge_automatically', source: namespace,

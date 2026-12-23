@@ -30,6 +30,7 @@ export async function paddleMoveFlow(h, owner) {
   assert.deepEqual(preview.create, { product: 1, price: 2, customer: 8, subscription: 8, invoice: 7 })
   assert.deepEqual(preview.rejected.map(row => row.reason.replace(/^\d+ /, '')).sort(), ['it is billed in EUR, and this company moves in USD', 'no subscription of this customer can move, so the customer stays at Paddle', 'transactions belong to customers who stay at Paddle; none was read'])
   assert.ok(preview.attention.some(row => /order number UUP-2271/.test(row.reason)))
+  assert.equal(preview.attention.filter(row => /has tax inside it/.test(row.reason)).length, 1, 'The one price with tax inside is named before the move, not after')
   assert.match(preview.gaps[0], /your company is the seller and owes that tax itself/)
   const move = async () => {
     let job = await api('import.apply', { ...files, fingerprint: preview.fingerprint })

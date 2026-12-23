@@ -27,6 +27,11 @@ capture.
 Lemon Squeezy has no import here yet. What this page says about the seller, tax and
 cards is true for it too.
 
+> **Imports of real books are on hold**, from Paddle too. Rehearse with invented data
+> only, until everything listed in [Moving in](/docs/move-in) is true with a capture
+> from a Paddle sandbox account in place of the Stripe one. Until then you can enter a
+> few customers by hand: [Catalog and customers](/docs/catalog-and-customers).
+
 ## Capture your Paddle records
 
 Make a Paddle API key that can only read. Ask `https://api.paddle.com` for these lists
@@ -35,7 +40,7 @@ merge the pages into one `data` array with `"has_more": false`.
 
 | File | Request |
 | --- | --- |
-| `subscriptions.json` | `GET /subscriptions?per_page=200` |
+| `subscriptions.json` | `GET /subscriptions?per_page=200&status=active,trialing,past_due,paused,canceled` |
 | `customers.json` | `GET /customers?per_page=200&status=active,archived` |
 | `addresses.json` | `GET /customers/{customer_id}/addresses`, for every customer, in one file |
 | `businesses.json` | `GET /customers/{customer_id}/businesses`, for every customer, in one file |
@@ -70,9 +75,20 @@ billed before that, such as a yearly one: it proves the price.
 Set the company up first ([Getting started](/docs/getting-started)), with Paddle's
 currency for the customers who move, and declare your tax policy with your
 accountant's words. Then open **More → Move in → Move in from Paddle**, or send
-`import.preview` with `"source": "paddle"` and the files, as the owner or a finance
-operator. The preview writes nothing. **Apply this exact move** and **Undo this move**
-work as described in [Moving in](/docs/move-in).
+`import.preview` as the owner or a finance operator, each file in base64:
+
+```json
+{
+  "source": "paddle",
+  "manifest": { "filename": "manifest.json", "base64": "…" },
+  "subscriptions": { "filename": "subscriptions.json", "base64": "…" }
+}
+```
+
+Add `customers`, `addresses`, `businesses`, `transactions` and `discounts` the same way.
+The preview writes nothing. `import.apply` takes the same body with the preview's
+`fingerprint`. **Apply this exact move** and **Undo this move** work as described in
+[Moving in](/docs/move-in). An agent's credential cannot do either: a person presses them.
 
 What moves:
 
@@ -86,12 +102,15 @@ What moves:
 - **Transactions** as read-only history. Their numbers and their tax are Paddle's.
 
 What stays at Paddle, each with its reason in the preview: ended and paused
-subscriptions, other currencies, prices that already include tax, one-time purchases,
-fixed-amount discounts, refunds and credits, and every customer without a subscription
-that moves.
+subscriptions, other currencies, one-time purchases, fixed-amount discounts, refunds and
+credits, and every customer without a subscription that moves.
 
-Order numbers and payment terms are named in the preview but not filled in. Enter them
-on the customer before the first bill.
+A price with tax inside it, as private buyers abroad often pay, is named in the preview.
+It comes over, but cannot start here until you agree a price without tax.
+
+Order numbers and payment terms are named in the preview but not filled in. Before the
+first bill, open the customer, then **Edit details → Invoice terms**, and enter
+**Purchase order number** and **Customer payment terms**.
 
 ## Start here, stop there
 

@@ -7,6 +7,16 @@ import { cents, instant } from './paddle-terms'
 
 const statuses: Record<string, string> = { completed: 'paid', paid: 'paid', billed: 'open', past_due: 'open', canceled: 'void' }
 
+/** Whether this bill took its tax out of the price, instead of adding it on top. Paddle decides that per
+ * account and country, so a subscription's own price does not always say it. */
+export function taxInsidePrice(transaction: Row, items: { price: Row; quantity: number; amount: number }[]) {
+  return (transaction.details?.line_items ?? []).some((line: Row) => {
+    const item = items.find(row => row.price.id === line.price_id && row.quantity === line.quantity)
+    const [subtotal, tax] = [cents(line.totals?.subtotal), cents(line.totals?.tax)]
+    return !!item && !line.proration && subtotal !== null && !!tax && subtotal + tax === item.amount * item.quantity
+  })
+}
+
 export function paddleInvoice(transaction: Row, currency: string, zone: string): Record<string, Json> | string {
   const status = Object.hasOwn(statuses, transaction.status) ? statuses[transaction.status] : null
   if (!status) return `its status is "${transaction.status}", so it was never a bill`
