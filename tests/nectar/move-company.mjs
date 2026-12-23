@@ -117,6 +117,22 @@ export async function moveCompanyFlow(h, owner) {
   }
   assert.deepEqual([numbers.length, new Set(numbers).size, issued.refused], [rest.length, rest.length, []])
   assert.equal((await api(`runs/${again.id}`)).status, 'finalised')
+  // The way out: from its own files alone another biller knows what each customer pays, how often, and through when it is paid for.
+  const table = async name => {
+    const from = h.invocations.length, text = await h.page(`/app/exports/${name}.csv`, owner), rows = [['']]
+    for (const [, quoted, plain, end] of text.matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n)/g)) { rows.at(-1).push(quoted?.replace(/""/g, '"') ?? plain); if (end !== ',') rows.push(['']) }
+    const [head, ...body] = rows.slice(0, -1).map(row => row.slice(1))
+    return { rows: body.map(row => Object.fromEntries(head.map((key, n) => [key, row[n]]))), queries: Math.max(...h.invocations.slice(from).map(row => row.queries)) }
+  }
+  const out = await table('subscriptions'), people = await table('customers')
+  assert.ok(Math.max(out.queries, people.queries) < 200, `A company of any size can take its files: ${out.queries} and ${people.queries} queries for ${out.rows.length} subscriptions`)
+  for (const source of files.subscriptions.data.filter(row => live.has(row.id))) {
+    const rows = out.rows.filter(row => row.provider_ref === source.id), { price } = source.items.data[0]
+    assert.deepEqual([rows.length, rows[0].price_provider_ref, rows[0].currency, Number(rows[0].billing_interval_count)], [source.items.data.length, price.id, 'USD', price.recurring.interval_count * (price.recurring.interval === 'year' ? 12 : 1)], source.id)
+    const lasting = [...source.discounts, files.customers.data.find(row => row.id === source.customer).discount].some(row => row && (row.end === null || row.end > source.items.data[0].current_period_end))
+    assert.ok(!lasting || JSON.parse(rows[0].discounts_json).some(row => !row.to || row.to > rows[0].cutover_start), `${source.id} takes its discount along`)
+  }
+  assert.ok(out.rows.filter(row => row.billed_through).length >= numbers.length, 'The next biller sees what is already paid for')
   assert.ok(h.invocations.every(row => !row.refused), 'No request passes 1,000 database queries')
   console.log(`Issued ${rest.length} invoices in ${requests} requests; at most ${Math.max(...h.invocations.map(row => row.queries))} queries in one`)
   console.log(`Moved ${preview.create.customer} customers from Stripe Billing: ${live.size} subscriptions start here, undo, renewal dates, amounts, hand-over and first month passed`)
