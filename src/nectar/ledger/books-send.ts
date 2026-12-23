@@ -7,9 +7,10 @@ import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
 import { lastMove, notSent, paymentsIn, paymentsRefused, requireUnmoved, type SendNote } from './books-sent'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
+import { beforeBooks } from './sales-before'
 import { bringIntoBooks, givenInBooks, moneyInBooks, type GivenInBooks } from './sales-currency'
 import { salesEntries } from './sales-entries'
-import { namedEntries, type SalesEntry, type SalesKind } from './sales-shape'
+import { namedEntries, owedChange, type SalesEntry, type SalesKind } from './sales-shape'
 
 export const SEND_LIMIT = 200
 
@@ -27,7 +28,7 @@ export interface SendPlan {
   alreadyInBooks: number; attention: EntryNote[]; other: OtherNote[]
 }
 export interface EntryNote { id: string; kind: SalesKind; number: string | null; customer: string; date: string; status: string; code: string; message: string; next: string }
-export interface OtherNote { id: string; number: string | null; customer: string; date: string; amount: number; currency: string; reason: string }
+export interface OtherNote { id: string; number: string | null; customer: string; date: string; amount: number; currency: string; reason: string; next?: string }
 
 const numberOf = (entry: SalesEntry) => 'number' in entry && entry.number ? entry.number : entry.kind === 'payment' ? entry.reference : null
 const note = (entry: SalesEntry, status: string, code: string, message: string, next: string): EntryNote =>
@@ -79,6 +80,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   const inScope = entries.filter(entry => wanted.has(entry.id))
   const statuses = await client.statuses(inScope.filter(entry => entry.kind !== 'other' && (books.exchangeAccounts || entry.currency === books.currency)))
   const statusOf = (entry: SalesEntry) => statuses.get(entry.id)?.status ?? 'missing'
+  const byHand = beforeBooks(inScope, books.booksStart, entry => statusOf(entry) !== 'missing')
   // A rate or an amount given again for what the books already hold changes nothing.
   const given = givenInBooks(entries, books.currency, choices.inBooks ?? [])
   const gaps = await bringIntoBooks(env, book, books, new Map([...given].filter(([id]) => statusOf(byId.get(id)!) === 'missing')))
@@ -87,9 +89,12 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   let alreadyInBooks = 0
   for (const entry of inScope) {
     if (entry.kind === 'other') continue
-    const status = statusOf(entry), gap = gaps.get(entry.id)
+    const status = statusOf(entry), gap = gaps.get(entry.id), hand = byHand.get(entry.id)
     if (status === 'missing') {
+      // What is older than the books is in their opening balances already.
+      if (hand && entry.date < books.booksStart) continue
       if (held.has(entry.id)) others.push(other(entry, 0, 'This customer was erased in Nectar before the entry was sent. It is not sent now.'))
+      else if (hand) others.push({ ...other(entry, owedChange(entry), hand.message), next: hand.next })
       else if (gap) attention.push(note(entry, 'refused', gap.code, gap.message, gap.next))
       else missing.push(entry)
     } else if (status === 'changed') attention.push(note(entry, status, 'changed', 'Pantry holds this entry with different figures. Its record stays as it was.', 'Compare the two, then correct it in Nectar with a credit or a new entry.'))

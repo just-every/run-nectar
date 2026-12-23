@@ -7,10 +7,11 @@ import { insist } from '../core'
 import { addDays, isDate, today } from '../dates'
 import { pantryRecord } from './pantry'
 import { customersOwe } from './sales-balance'
-import { CHECK_LIMIT, salesClient } from './sales-client'
+import { beforeBooks } from './sales-before'
+import { CHECK_LIMIT, salesClient, type Books } from './sales-client'
 import { bringIntoBooks, canSettle } from './sales-currency'
 import { salesEntries } from './sales-entries'
-import { owedChange, type SalesEntry } from './sales-shape'
+import { namedEntries, owedChange, type SalesEntry } from './sales-shape'
 
 const FIGURES = ['customersOwe', 'taxOnSales', 'sales', 'money'] as const
 export interface Figure { tool: number; pantry: number; elsewhere: number; difference: number }
@@ -40,6 +41,14 @@ export async function requirePeriod(env: Bindings, from: string, to: string) {
   insist(to <= today((await requireBusiness(env)).timezone, clockInstant(env)), 'books_period_ahead', 409)
 }
 
+/** What a person records by hand because it belongs to a time before the books. Pantry is asked only about those. */
+async function recordedByHand(client: Awaited<ReturnType<typeof salesClient>>, books: Books, entries: SalesEntry[], since: SalesEntry[]) {
+  const may = beforeBooks(entries, books.booksStart, () => false), referred = new Set(since.flatMap(namedEntries))
+  const asked = entries.filter(entry => may.has(entry.id) && (entry.date >= books.booksStart || referred.has(entry.id)) && (books.exchangeAccounts || entry.currency === books.currency))
+  const statuses = asked.length ? await client.statuses(asked) : new Map<string, { status: string }>()
+  return beforeBooks(entries, books.booksStart, entry => (statuses.get(entry.id)?.status ?? 'missing') !== 'missing')
+}
+
 export async function checkBooks(env: Bindings, from: string, to: string) {
   await requirePeriod(env, from, to)
   const client = await salesClient(env)
@@ -47,13 +56,17 @@ export async function checkBooks(env: Bindings, from: string, to: string) {
   insist(to >= booksStart, 'books_period_before_books', 409, { booksStart })
   const book = await salesEntries(env, to, { booksStart, closed: books.closedMonths }), gaps = await bringIntoBooks(env, book, books)
   const since = book.entries.filter(entry => entry.date >= booksStart)
+  const byHand = await recordedByHand(client, books, book.entries, since)
   // What Pantry cannot compare is named here. Only what somebody can still settle and send is a difference.
-  const left = (entry: SalesEntry) => entry.currency !== currency && (entry.kind === 'other' || gaps.has(entry.id))
+  const left = (entry: SalesEntry) => byHand.has(entry.id) || entry.currency !== currency && (entry.kind === 'other' || gaps.has(entry.id))
   const open: Difference[] = [], outsideBooks: Outside[] = []
+  let outsideBefore = 0
   for (const entry of since.filter(left)) {
-    const gap = gaps.get(entry.id), row = { id: entry.id, kind: entry.kind, date: entry.date, number: 'number' in entry && entry.number ? entry.number : entry.kind === 'payment' ? entry.reference : null, customer: entry.customer.name, amount: owedChange(entry), currency: entry.currency }
-    if (gap && canSettle(gap)) open.push({ problem: gap.code, ...row, message: `${gap.message} ${gap.next}` })
-    else outsideBooks.push({ ...row, message: gap?.message ?? (entry.kind === 'other' ? entry.reason : ''), next: gap?.next ?? 'Pantry has no record for this. The accountant posts it by hand if the books need it.' })
+    const hand = byHand.get(entry.id), gap = gaps.get(entry.id), why = hand ?? gap, row = { id: entry.id, kind: entry.kind, date: entry.date, number: 'number' in entry && entry.number ? entry.number : entry.kind === 'payment' ? entry.reference : null, customer: entry.customer.name, amount: owedChange(entry), currency: entry.currency }
+    if (!hand && gap && canSettle(gap)) open.push({ problem: gap.code, ...row, message: `${gap.message} ${gap.next}` })
+    // The check of its own month names it. A later one only counts it.
+    else if (entry.date < from) outsideBefore += 1
+    else outsideBooks.push({ ...row, message: why?.message ?? (entry.kind === 'other' ? entry.reason : ''), next: why?.next ?? 'Pantry has no record for this. The accountant posts it by hand if the books need it.' })
   }
   const entries = since.filter(entry => !left(entry))
   insist(entries.length <= CHECK_LIMIT, 'books_check_too_large', 409, { entries: entries.length, limit: CHECK_LIMIT })
@@ -79,7 +92,7 @@ export async function checkBooks(env: Bindings, from: string, to: string) {
       return { problem: text(row.problem) ?? 'unknown', id: text(row.id), kind: text(row.kind), date: text(row.date), number: text(row.number),
         customer: named(row.customer), amount: amount(row.amount), currency: own.get(text(row.id) ?? '') ?? text(row.currency) ?? currency, message: text(row.message) ?? '' }
     }), ...open],
-    outsideBooks,
+    outsideBooks, outsideBefore,
     // Records made in Pantry itself or by another tool, as Pantry describes them.
     elsewhere: answer.elsewhere.map(pantryRecord), elsewhereCount: amount(answer.elsewhereCount) ?? answer.elsewhere.length,
   }

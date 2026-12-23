@@ -71,7 +71,7 @@ function sendResult(answer: SendAnswer) {
       h`${KINDS[row.kind]}${row.number ? h`<span class="sub">${row.number}</span>` : ''}`, row.customer, row.message, PERSON_NEXT[row.code] ?? row.next]))}` : ''}
     ${late.length ? h`<h3>Recorded in a later month</h3>${table(['Record', 'Its date', 'Recorded on'], late.map(row => [row.number ?? row.id, row.date, row.recordedOn]))}` : ''}
     ${other.length ? h`<h3>Not sent</h3><p>These change what customers owe, but have no matching record in Pantry. Record them there by hand if the books need them.</p>${table(['Date', 'Customer', 'Amount$', 'Why'], other.map(row => [
-      h`${row.date}${row.number ? h`<span class="sub">${row.number}</span>` : ''}`, row.customer, cents(row.amount, row.currency), row.reason]))}` : ''}`
+      h`${row.date}${row.number ? h`<span class="sub">${row.number}</span>` : ''}`, row.customer, cents(row.amount, row.currency), h`${row.reason}${row.next ? h`<span class="sub">${row.next}</span>` : ''}`]))}` : ''}`
 }
 
 export async function booksSection(env: Bindings, actor: Actor, url: URL, sent?: { answer?: SendAnswer; result: unknown }) {

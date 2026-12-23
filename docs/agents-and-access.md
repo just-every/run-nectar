@@ -504,13 +504,16 @@ settings.
    several accounts of one kind, the refusal lists them, accounts for sales
    before interest and other income. Ask the owner which to use and call again
    with its ID or code. A bank account also goes by the ledger account ID that
-   Pantry’s own tools give.
+   Pantry’s own tools give. The account for card payouts is no second bank when
+   Pantry marks it as clearing. A Pantry that does not is asked about on each
+   send, until a person saves the bank account at `/app/pantry`.
 2. Follow `next` for each entry in `attention`. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
    `agrees` is true. Otherwise settle each entry in `differences`. Tell the
    owner what `outsideBooks` names: Pantry has no place for it, so it is no
-   difference.
+   difference. It names only this period’s records; `outsideBefore` counts the
+   earlier ones.
 
 A payment settles its invoice on the day the money came, however late it was
 matched, and never before the invoice’s own date. Two cases use the day it was
@@ -533,8 +536,15 @@ of new entries and `commitment` for their total in the currency of the books.
 Pause, Stop, a policy change and withdrawn access are checked again before
 every 20 entries.
 
-A payment that settles an invoice from before the books started needs that
-invoice in Pantry’s opening balances first.
+An invoice from before the books start is inside Pantry’s opening balances, so
+Pantry refuses it as an invoice. A payment of it is therefore never sent, and
+never waits. A send lists it in `other`, and the check of its month in
+`outsideBooks`. `next` gives the amount and the day: the person who keeps the
+books records that receipt in Pantry once, into the bank and against the
+customer’s opening receivable, and leaves the payment on its invoice in Nectar.
+The same holds for a refund of that payment, and for a credit, write-off or
+recovery on that invoice. Nectar cannot see that it was done, so later sends
+still list it.
 
 A company policy can hold a send for a person. The request shows the number and
 total of each kind, the dates and a batch reference. It waits as long as the

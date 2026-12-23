@@ -39,6 +39,7 @@ export function pantryEdge(credential) {
     else assert.equal(entry.books, undefined)
     const now = status(entry)
     if (now !== 'missing') return now === 'recorded' ? { id: entry.id, status: 'already' } : refused('changed', 'Different figures.')
+    if (entry.date < state.booksStart) return refused('before_books', 'This is from before the books start.')
     const wait = names(entry).find(id => !book.has(id))
     if (wait) return refused('waits_for', `Send ${wait} first.`)
     if (entry.lines) {
@@ -302,6 +303,13 @@ export async function salesLedgerFlow(h, owner) {
   // Several banks need a choice, and an owner may hold a send for approval.
   await on('2026-12-02')
   await payment(birch, '2026-12-02', '50', 'BIRCH-4')
+  // An account for payouts is no second bank only while Pantry marks it so. Its name alone decides nothing.
+  const payouts = edge.state.bankAccounts[1]
+  payouts.clearing = undefined
+  const unmarked = await call('send')
+  assert.equal(errorCode(unmarked), 'books_choose_account')
+  assert.match(JSON.stringify(unmarked.result ?? unmarked.body), /bankAccountId.*1000 Bank.*1050 Stripe payouts/)
+  payouts.clearing = true
   edge.state.bankAccounts.push({ id: 'savings', code: '1010', name: 'Savings' })
   const choose = await call('send')
   assert.equal(errorCode(choose), 'books_choose_account')
@@ -327,9 +335,28 @@ export async function salesLedgerFlow(h, owner) {
   assert.match(await h.page('/app/pantry?month=2026-12', owner), /Nectar and Pantry agree/)
   assert.match(await h.page('/app/pantry?month=2026-11', owner), /Nectar and Pantry agree[\s\S]*Not in these books[\s\S]*>\$120\.00<[\s\S]*records nothing in another currency/)
 
+  // A bill from before the books is part of their opening balance. The money for it never waits for that bill.
+  const older = await invoice(birch, '2026-10-20', ['1208.33']), olderNumber = (await api(`invoices/${older}`)).number
+  const receipt = await payment(birch, '2026-12-02', '1450', 'BIRCH-OLD')
+  await allocate(receipt, older, '1450')
+  await api('payment.return', { payment: receipt, amount: '50', returned_on: '2026-12-02', reason: 'Synthetic part refund', reference: 'BIRCH-OLD-BACK' })
+  const december = { from: '2026-12-01', to: '2026-12-02' }, posted = edge.posts.length, already = edge.book.size
+  const byHand = content(await call('send'))
+  assert.deepEqual([byHand.recorded, byHand.attention.map(row => row.code), byHand.other.map(row => [row.id.split(':')[0], row.amount])],
+    [0, ['other_currency'], [['payment', -145000], ['refund', 5000], ['credit', -5000]]], JSON.stringify(byHand))
+  assert.deepEqual([edge.posts.length, edge.book.size], [posted, already], 'nothing leaves that the books would refuse')
+  assert.match(byHand.other[0].reason, new RegExp(`${olderNumber} is from before the books start on 2026-11-01`))
+  assert.match(byHand.other[0].next, new RegExp(`GBP 1450\\.00 into the bank on 2026-12-02, against the opening receivable of Birch \\(GBP 1450\\.00 for ${olderNumber}\\)`))
+  assert.match(byHand.other[1].next, /refund of GBP 50\.00 on 2026-12-02/)
+  const named = content(await call('check', december))
+  assert.deepEqual([named.agrees, named.differences, named.outsideBooks.map(row => [row.id, row.amount, row.next]), named.outsideBefore],
+    [true, [], byHand.other.map(row => [row.id, row.amount, row.next]), 1], 'and November’s dollar bill is only counted: its own month named it')
+  assert.match(await h.page('/app/pantry?month=2026-12', owner), /Nectar and Pantry agree[\s\S]*Not in these books[\s\S]*opening receivable of Birch/)
+
   // Goodwill in pounds has no kind in the ledger. It is named with its amount and never sent.
   await api('balance.goodwill', { customer: birch, amount: '10', reason: 'Synthetic apology' })
   const given = content(await call('send'))
+  given.other = given.other.filter(row => row.id.startsWith('goodwill:'))
   assert.deepEqual([given.recorded, given.other.map(row => [row.customer, row.amount, row.currency, row.date])], [0, [['Birch', -1000, 'GBP', '2026-12-02']]])
   const short = content(await call('check', { from: '2026-12-01', to: '2026-12-02' }))
   assert.deepEqual([short.agrees, short.differences.map(row => [row.id, row.problem, row.currency]), short.figures.customersOwe.difference],
