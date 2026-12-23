@@ -34,7 +34,7 @@ const UNSENT: Record<string, string> = {
   invoice_delivery_held: 'The invoice was voided, credited, written off, promised or disputed when Nectar was due to send it. Read its balance and holds first.',
   invoice_delivery_transport_unavailable: 'No usable mail service was configured. Ask the owner to finish the mail settings.',
   invoice_delivery_recipient_required: 'A billing address is not valid. Correct it on the customer.',
-  invoice_delivery_source_changed: 'The customer, billing contacts, mail settings or delivery policy changed after issue.',
+  invoice_delivery_source_changed: 'The billing email, billing contacts, company name or mail settings changed after issue, so the queued message was not sent to the earlier address.',
   invoice_delivery_expired: 'The send was not made within 30 days of issue.',
   invoice_pdf_character_unsupported: 'The invoice has a character its PDF cannot show.',
 }

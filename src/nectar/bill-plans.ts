@@ -10,7 +10,7 @@ import { all, canonical, commit, guard, insist, NectarError, newId, now, one, pa
 import { customerCurrencyGuard } from './currency'
 import { customerAudit, customerStatement } from './customers'
 import { isDate, today } from './dates'
-import { billImpactNow, oneOffInvoicePlan, oneOffReferenceGuard, readRequest, repeatedOneOffInvoice, type Party } from './invoice-proposals'
+import { billImpactNow, oneOffInvoicePlan, oneOffReferenceGuard, readRequest, repeatedOneOffInvoice, saidCardPayment, type Party } from './invoice-proposals'
 import { deliverAlerts } from './notification-mail'
 import { alertStatements, approverAlert } from './notifications'
 import { issuePlannedBill } from './planned-bills'
@@ -60,14 +60,15 @@ export async function proposeBillPlan(env: Bindings, actor: Actor, bills: PlanBi
 
 /** The bills of one plan in the order they fall due, for the person who decides and for the agent that prepared them. */
 export async function planBills(env: Bindings, plan: string) {
-  const rows = await all(env, `SELECT p.id,p.status,p.impact_json,b.status AS planned,b.issue_on,b.due_on,b.reason FROM nc_proposals p LEFT JOIN nc_planned_bills b ON b.proposal_id=p.id
+  const rows = await all(env, `SELECT p.id,p.status,p.impact_json,json_type(p.payload_json,'$.card_payment') AS card,b.status AS planned,b.issue_on,b.due_on,b.reason FROM nc_proposals p LEFT JOIN nc_planned_bills b ON b.proposal_id=p.id
     WHERE json_extract(p.payload_json,'$.bill_plan')=? ORDER BY COALESCE(b.issue_on,json_extract(p.payload_json,'$.service_date')),p.rowid`, plan)
-  return rows.map(row => {
+  return await Promise.all(rows.map(async row => {
     const { invoice } = parseJson<Row>(row.impact_json, {})
     return { proposal: row.id as string, reference: invoice.reference as string, stage: (invoice.signed?.stage ?? null) as string | null, status: (row.planned ?? row.status) as string, reason: row.reason as string | null,
       issueOn: (row.issue_on ?? invoice.serviceDate) as string, dueOn: (row.due_on ?? invoice.dueDate) as string, currency: invoice.currency as string,
-      subtotalCents: invoice.subtotalCents as number, taxCents: invoice.taxCents as number, totalCents: invoice.totalCents as number, emailTo: invoice.emailTo as string | null, customer: invoice.customer as Row, lines: invoice.lines as Row[], signed: invoice.signed as Row | undefined }
-  })
+      subtotalCents: invoice.subtotalCents as number, taxCents: invoice.taxCents as number, totalCents: invoice.totalCents as number, tax: invoice.tax as Row, emailTo: invoice.emailTo as string | null, customer: invoice.customer as Row, lines: invoice.lines as Row[], signed: invoice.signed as Row | undefined,
+      ...(row.card ? { cardPayment: await saidCardPayment(env, row.id) } : {}) }
+  }))
 }
 
 /** One decision for every waiting bill of the plan. Approval records each bill and its day; bills due today are issued at once. */

@@ -5,7 +5,7 @@ const SELF = 'Nectar then issues this bill by itself, on the approved terms.'
 const AGAIN = 'or a person cancels this bill and the agent sends it again for approval, with replaces set to the cancelled proposal'
 
 const REASONS: Record<string, { why: string; next: string }> = {
-  approved_total_differs: { why: 'The company’s tax now gives another total than the one a person approved.',
+  approved_total_differs: { why: 'The company’s tax now gives another total or rate than the one a person approved.',
     next: `Nectar never issues another total. If the tax change was a mistake, the owner corrects the tax policy or the customer’s tax status and this bill goes out by itself; ${AGAIN}. For a signed total, agree the new total with the buyer first.` },
   tax_review_required: { why: 'The tax policy is waiting for the owner’s review.', next: `The owner reviews it at /app/settings. ${SELF}` },
   customer_not_found: { why: 'The customer is no longer active.', next: 'A person makes sure who owes this. Cancel this bill if the sale ended.' },

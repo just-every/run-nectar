@@ -11,6 +11,7 @@ import { PAYMENT_DETAILS_PATH } from '../way-to-pay'
 import { answerFields, asideNote, billCard, cardAnswer, cardNeedsLook, cardPaymentTable, NOT_SEEN, together } from './card-payments'
 import { form, h, hidden, page, table, type Html } from './html'
 import { AUTOMATIC, billChanged, otherBills, paidByCard } from './invoice-proposal'
+import { planBecame, planCells, taxNotes, taxSaid } from './plan-line'
 import { personName } from './shell'
 
 const list = (parts: unknown[]) => parts.filter(Boolean).map(part => h`<span class="sub">${part}</span>`)
@@ -20,14 +21,15 @@ export async function waitingPage(env: Bindings, actor: Actor, url: URL) {
   const { bills, lists, days, more, decided } = await waitingLines(env, actor), { currency: own, timezone } = (await business(env))!
   const decider = actor.kind === 'member' && can(actor, 'approve'), aside = asideNote(actor, timezone)
   // A bill that needs a look starts at "Not now", so the button alone never approves it.
-  const look = (p: Row) => !!(p.stale || p.impact.invoice.signed?.otherRevision?.length || p.impact.invoice.signed?.original?.length || p.cardPayment && (p.cardPayment.state !== 'waiting' || cardNeedsLook(p.cardPayment)) || foreignBill(p.impact.invoice.currency, own))
+  const cardsOf = (p: Row): Row[] => (p.bills ?? [p]).flatMap((bill: Row) => bill.cardPayment ? [bill.cardPayment] : []), signedOf = (p: Row): Row[] => [p.impact.invoice, ...(p.bills ?? [])].flatMap((bill: Row) => bill.signed ? [bill.signed] : [])
+  const look = (p: Row) => !!(p.stale || signedOf(p).some(signed => signed.otherRevision?.length || signed.original?.length) || cardsOf(p).some(card => card.state !== 'waiting' || cardNeedsLook(card)) || foreignBill(p.impact.invoice.currency, own))
   const place = (p: Row) => p.setAside ? 2 : look(p) ? 0 : 1
   const billRow = (p: Row) => {
-    const sale = p.impact.invoice, amount = inCurrency(sale.currency, own), card = p.cardPayment as Row | null
-    return [h`<a href="/app/proposals/${p.id}">${p.title}</a>${list([`${sale.customer.name}, ${sale.customer.billing_email}${sale.customer.new ? ' (new customer)' : ''}`, ...sale.lines.map((line: Row) => `${line.description}: ${amount(line.amountCents)}`)])}`,
-      h`${amount(sale.totalCents)}${list([sale.taxCents ? `with ${amount(sale.taxCents)} tax` : 'no tax', `due ${formatDate(sale.dueDate)}`])}`,
-      card ? billCard(card, amount) : 'No payment said. The bill asks for the money.',
-      h`${aside(p.setAside)}${p.stale ? h`<strong>${billChanged(p)}</strong> Say no and ask for a new one.` : ''}${foreignBill(sale.currency, own) ?? ''}${sale.signed ? h`${list([sale.signed.note])}${otherBills(sale.signed)}` : ''}${sale.paymentNote ? h`<strong>${sale.paymentNote}</strong>` : ''}${list([sale.emailTo ? `Emailed to ${sale.emailTo}` : 'Not emailed: issued-invoice email is off'])}`,
+    const sale = p.impact.invoice, amount = inCurrency(sale.currency, own), card = p.cardPayment as Row | null, plan = p.bills ? planCells(p.bills, amount) : null
+    return [h`<a href="/app/proposals/${p.id}">${p.title}</a>${list([`${sale.customer.name}, ${sale.customer.billing_email}${sale.customer.new ? ' (new customer)' : ''}`, ...(plan?.lines ?? sale.lines.map((line: Row) => `${line.description}: ${amount(line.amountCents)}`))])}`,
+      plan ? plan.total : h`${amount(sale.totalCents)}${list([taxSaid(sale, amount), `due ${formatDate(sale.dueDate)}`])}`,
+      plan ? plan.card : card ? billCard(card, amount) : 'No payment said. The bill asks for the money.',
+      h`${aside(p.setAside)}${p.stale ? h`<strong>${billChanged(p)}</strong> Say no and ask for a new one.` : ''}${foreignBill(sale.currency, own) ?? ''}${sale.signed ? h`${list([sale.signed.note])}${otherBills(sale.signed)}` : ''}${sale.paymentNote ? h`<strong>${sale.paymentNote}</strong>` : ''}${sale.creditNote ? h` <strong>${sale.creditNote}</strong>` : ''}${list([...taxNotes(p.bills ?? [sale]), ...(plan?.mailed ?? [sale.emailTo ? `Emailed to ${sale.emailTo}` : 'Not emailed: issued-invoice email is off'])])}`,
       ...(decider ? [h`${hidden('proposal', p.id)}${hidden('line', '')}${hidden('seen', p.seen)}${answerFields({ start: p.setAside || look(p) ? 'later' : 'yes', yes: !p.stale })}`] : [])]
   }
   const details = [...new Set(bills.map(p => p.impact.invoice.paymentDetails as string | undefined).filter(Boolean))]
@@ -38,7 +40,7 @@ export async function waitingPage(env: Bindings, actor: Actor, url: URL) {
   const lines = h`${bills.length ? h`<section class="card" aria-labelledby="bills"><h2 id="bills">New bills</h2>
       ${table(['Bill', 'Total$', 'Paid by card', 'Before you say yes', ...(decider ? ['Your answer'] : [])], bills.toSorted((a, b) => place(a) - place(b)).map(p => billRow(p).map((cell, index) => index ? together(cell) : cell)))}
       ${details.map(text => h`<p>These payment details print on each bill above that still asks for money:</p><pre class="message">${text}</pre>`)}
-      <p>A yes issues that bill today under its own number and records the card payment shown with it. ${bills.some(p => !paidByCard(p)) ? `${AUTOMATIC} ` : ''}<a href="${PAYMENT_DETAILS_PATH}">Payment details</a></p></section>` : ''}
+      <p>A yes issues that bill today under its own number and records the card payment shown with it. ${bills.some(p => p.bills) ? 'For a plan of bills one yes covers all of them, and each goes out once on the day shown. ' : ''}${bills.some(p => p.bills || !paidByCard(p)) ? `${AUTOMATIC} ` : ''}<a href="${PAYMENT_DETAILS_PATH}">Payment details</a></p></section>` : ''}
     ${lists.map(p => h`<section class="card"><h2><a href="/app/proposals/${p.id}">${p.title}</a></h2>
       ${cardPaymentTable(p.cardPayments, own, 'If you say yes', aside, decider ? line => h`${line.reference ? hidden('proposal', p.id) : ''}${cardAnswer(line)}` : undefined)}</section>`)}`
   return page('Waiting for your answer', actor, h`<p class="crumbs"><a href="/app/proposals">Proposals</a></p><h1>Waiting for your answer</h1>
@@ -65,6 +67,7 @@ function became(p: Row, own: string): Html | string {
   if (missed) return h`${counts(p.payments)}. <strong>Not recorded: ${missed}.</strong> <a href="/app/proposals/${p.id}">See why.</a>`
   if (p.payments) return counts(p.payments)
   if (p.status === 'rejected') return p.decision_note ? `Refused: “${p.decision_note}”` : 'Refused'
+  if (p.bills) return planBecame(p)
   if (p.invoice_status !== 'issued') return h`<strong>Approved but not issued.</strong> <a href="/app/invoices/${p.invoice}">Open it to issue it.</a>`
   const amount = inCurrency(p.currency, own), issued = h`Issued as <a href="/app/invoices/${p.invoice}">${p.number}</a>`
   return !p.balance_cents ? h`${issued}, paid.` : p.card_cents ? h`${issued}. ${amount(p.card_cents)} paid by card, ${amount(p.balance_cents)} still to pay.`

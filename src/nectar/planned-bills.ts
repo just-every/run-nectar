@@ -23,7 +23,7 @@ const SYSTEM = 'system:planned-bills'
 /** The scheduler. The person's saved approval of each bill is its authority. */
 const scheduler = (): Actor => ({ id: SYSTEM, kind: 'member', role: 'owner', name: 'Planned bills', email: SYSTEM, sessionId: null, capabilities: memberCapabilities('owner', null) })
 /** Another run is at work on the same bill. It stays planned, and the next minute reads it again. */
-const RACE = ['stale', 'already_exists', 'record_is_immutable', 'reference_in_use']
+const RACE = ['stale', 'already_exists', 'record_is_immutable', 'reference_in_use', 'card_payment_changed', 'number_already_used']
 const INVOICE = '(SELECT i.status FROM nc_invoices i WHERE i.id=b.invoice_id) AS invoice_state'
 const OPEN = "status IN ('planned','held')"
 /** Open, and not already issued by hand from an interrupted run. */
@@ -103,9 +103,9 @@ async function refreshInvoice(env: Bindings, actor: Actor, company: Business, bi
     { actor: actorLabel(actor), action: 'invoice.approve', subject: invoice.id, detail: { fingerprint: current.fingerprint, acknowledged: [], approvedBy: bill.decided_by, plan: bill.plan_id } })
 }
 
-/** The approval covers exactly these amounts. */
-function asApproved(bill: Row, rating: { subtotalCents: number; taxCents: number; totalCents: number; exceptions: Row[] }) {
-  const { invoice } = parseJson<Row>(bill.impact_json, {}), money = (of: Row) => ({ subtotal_cents: of.subtotalCents, tax_cents: of.taxCents, total_cents: of.totalCents })
+/** The approval covers exactly these amounts, and the rate printed beside a tax. A small bill can come to the same cents at another rate. */
+function asApproved(bill: Row, rating: { subtotalCents: number; taxCents: number; totalCents: number; tax?: Row; exceptions: Row[] }) {
+  const { invoice } = parseJson<Row>(bill.impact_json, {}), money = (of: Row) => ({ subtotal_cents: of.subtotalCents, tax_cents: of.taxCents, total_cents: of.totalCents, ...(of.taxCents ? { tax_rate: Number(of.tax?.rate) } : {}) })
   const approved = money(invoice), current = money(rating)
   insist(canonical(approved) === canonical(current), 'approved_total_differs', 409, { currency: invoice.currency, approved, now: current })
   insist(!rating.exceptions.length, 'invoice_blocked', 409, rating.exceptions)

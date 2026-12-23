@@ -403,6 +403,14 @@ export async function sendPlannedInvoice(env: Bindings, actor: Actor, plan: Invo
   return invoiceDeliveryStatus(env, invoiceId, id)
 }
 
+/** Whether a queued bill still goes to the same people by the same service. As for its link, a new name, postal address,
+ * phone or language of the customer changes nothing, and a corrected billing email does. The subject names the invoice
+ * and merchant. The body's wording may be a newer version's. */
+function sameSend(now: Envelope, reserved: Envelope) {
+  const facts = ({ customerRevision: _, body: __, language, subject, linkLabel, ...send }: Envelope) => canonical({ ...send, ...(now.language === reserved.language ? { language, subject, linkLabel } : {}) })
+  return facts(now) === facts(reserved)
+}
+
 export async function runInvoiceDelivery(env: Bindings) {
   const at = clockInstant(env)
   const pending = await all(env, `${noticeSql} WHERE n.kind='invoice_issued' AND n.status='pending'
@@ -414,8 +422,7 @@ export async function runInvoiceDelivery(env: Bindings) {
     try {
       insist(row.expires_at > clockInstant(env), 'invoice_delivery_expired', 409)
       const current = await currentInvoiceMail(env, row.invoice_id)
-      // The subject names the invoice and merchant. The body's wording may be a newer version's.
-      insist(canonical({ ...current.asIssued, body: '' }) === canonical({ ...JSON.parse(row.basis_json), body: '' }), 'invoice_delivery_source_changed', 409)
+      insist(sameSend(current.asIssued, JSON.parse(row.basis_json)), 'invoice_delivery_source_changed', 409)
       await submitInvoiceMail(env, row, current, seq)
     } catch (error) {
       if (!(error instanceof NectarError)) throw error

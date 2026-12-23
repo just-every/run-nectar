@@ -230,7 +230,14 @@ async function billStaysOpen(h, owner, finance, support, tick) {
   const pdfOf = async link => Buffer.from(await (await h.raw(`${link}&format=pdf`)).arrayBuffer()), says = (pdf, words) => pdf.toString().includes(Buffer.from(words).toString('hex'))
   await api('payment.record', { customer, amount: '72.50', received_on: '2026-10-15', method: 'bank_transfer', reference: 'fern-early' })
   const bill = await issueDeliveryInvoice(h, owner, customer, 'Fern service'), screen = `/app/invoices/${bill.id}`
+  // While the bill is queued a new postal address holds nothing back. A corrected billing email does.
+  const { id: moss } = await api('customer.create', { external_id: 'moss', name: 'Moss', billing_email: 'wrong@moss.example', address: '1 Old Road', language: 'en' })
+  const mossBill = await issueDeliveryInvoice(h, owner, moss, 'Moss service'), { revision } = await api(`customers/${moss}`)
+  await api('customer.update', { customer: moss, revision, name: 'Moss', address: '1 Old Road', language: 'en', billing_email: 'right@moss.example' })
+  await change({ address: '1b Old Road' })
   await tick()
+  assert.equal(mails().length, 1)
+  assert.deepEqual([(await api(`invoices/${mossBill.id}`)).emailDeliveries.map(row => [row.status, row.outcomes[0].code]), h.mails.filter(mail => /moss/.test(mail.to?.[0])).length], [[['blocked', 'invoice_delivery_source_changed']], 0])
   const link = linkOf(mails()[0]), issued = await pdfOf(link)
   // The customer's own money is named wherever the full amount is, and spent by nobody.
   assert.match(mails()[0].text, /USD 1,234\.56.*holds USD 72\.50 of credit for you/s)

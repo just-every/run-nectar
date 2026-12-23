@@ -123,6 +123,17 @@ async function brisbane() {
     assert.deepEqual([again[0].status, !!again[0].next], ['cancelled', true])
     assert.equal((await api('ageing')).totals.total, 325926 + 244444)
     assert.doesNotMatch(await h.page('/app/receivables', owner), /Not included/)
+
+    // Ten cents carry one cent of tax at either rate. The rate printed beside it was approved too. Each bill keeps its own words about tax.
+    const small = (part, note) => ({ ...offer(part, '0.11', '2027-04-01', '2027-04-15'), reference: `hook/${part}`, source: { agreement: 'hook', revision: 1, stage: `Part ${part}` }, tax_note: note })
+    const [hook] = await propose([small(0, 'GST as signed'), small(1, 'Second words about GST')])
+    for (const path of [`/app/proposals/${hook.proposal}`, '/app/proposals/waiting']) assert.match(await h.page(path, owner), /AU, 10\.00%.*GST as signed.*Second words about GST/s)
+    await api('proposal.decide', { proposal: hook.proposal, decision: 'approved' })
+    await declare('12')
+    await at('2027-03-31T20:00:00Z')
+    const other = (await planned(`?plan=${hook.plan}`)).bills
+    assert.deepEqual(other.map(bill => [bill.status, bill.held.reason, bill.held.detail.approved.tax_rate, bill.held.detail.now.tax_rate]), [['held', 'approved_total_differs', 10, 12], ['held', 'approved_total_differs', 10, 12]])
+    assert.match(await h.page('/app/planned-bills', owner), /0\.11 with 10% tax.*0\.11 with 12% tax/s)
   } finally { await h.close() }
 }
 
@@ -138,7 +149,18 @@ async function losAngeles() {
     // This owner switched the email for held bills off. Approval leaves it off and says so.
     await api('notification.preferences', { mentions: true })
     assert.match(await h.page(`/app/proposals/${proposal}`, owner), /Your email for bills that did not go out is off/)
-    await api('proposal.decide', { proposal, decision: 'approved' })
+    // The page that answers many shows the plan as one line with every bill, and one yes there covers them all.
+    const sheet = await h.page('/app/proposals/waiting', owner), line = sheet.match(new RegExp(`<tr>(?:(?!</tr>).)*value="${proposal}"(?:(?!</tr>).)*</tr>`, 's'))[0]
+    for (const words of ['Dec 10, 2026', 'Jan 1, 2027', 'Mar 1, 2027', '$12,000.00', '4 bills, one yes', 'No payment said']) assert.ok(line.includes(words), words)
+    assert.ok(made.slice(1).every(row => !sheet.includes(row.proposal)), 'One plan is one line')
+    const decided = async seen => (await api('proposals.decide', { proposal: [proposal], line: [''], seen: [seen], answer: ['yes'], why: [''] })).results[0]
+    const seen = line.match(/name="seen" value="(\w+)"/)[1]
+    assert.equal((await decided('0')).state, 'changed')
+    const pressed = await Promise.all([decided(seen), decided(seen)])
+    assert.deepEqual(pressed.map(row => row.state), ['planned', 'planned'])
+    const answer = await decided(seen)
+    assert.deepEqual([answer.state, answer.bills.map(row => [row.status, row.total_cents])], ['planned', [['issued', 300000], ['planned', 360000], ['planned', 270000], ['planned', 270000]]])
+    assert.match(await h.page('/app/proposals/waiting', owner), /1 issued, 3 planned for later/)
     await tick()
 
     // Nothing ran on 1 and 2 January. The next run bills once, dated the day it went out.

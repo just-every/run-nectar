@@ -304,17 +304,18 @@ export async function approveCardPayments(env: Bindings, actor: Actor, row: Row,
   const aside = setAsides(row), markOf = (line: CardLine) => aside[lines.indexOf(line)], given = (line: CardLine) => answers?.get(line.reference)
   // A yes from a page opened before somebody set the line aside did not see that. The line stays aside.
   const unseen = (line: CardLine) => { const answer = given(line); return answer?.answer === 'yes' && answer.seen !== undefined && answer.seen !== asideSeen(markOf(line)) }
-  const said = (line: CardLine) => !answers ? 'yes' : unseen(line) ? 'later' : given(line)?.answer ?? (line.reference ? 'later' : 'left_out')
+  // One yes to the whole list names no line, so it leaves what a person set aside where it is.
+  const said = (line: CardLine) => !answers ? markOf(line) ? 'later' : 'yes' : unseen(line) ? 'later' : given(line)?.answer ?? (line.reference ? 'later' : 'left_out')
   for (const reference of answers?.keys() ?? []) insist(lines.some(line => line.reference === reference), 'card_payment_not_on_list', 404, { reference })
   const later = lines.filter(line => said(line) === 'later'), decided = lines.filter(line => said(line) !== 'later')
-  const about = (line: CardLine) => ({ invoice: line.invoice, number: line.number, reference: line.reference }), changed = (line: CardLine) => unseen(line) ? { code: 'set_aside_meanwhile' } : {}
+  const about = (line: CardLine) => ({ invoice: line.invoice, number: line.number, reference: line.reference }), changed = (line: CardLine) => unseen(line) ? { code: 'set_aside_meanwhile' } : !answers && markOf(line) ? { code: 'set_aside' } : {}
   // Nobody said yes or no. The list goes on waiting as it is, and each “not now” is kept on it.
   if (answers && later.length && decided.every(line => said(line) === 'left_out')) {
     const left = later.filter(line => given(line)?.answer === 'later')
     await keepAside(env, actor, row, left.map(line => String(lines.indexOf(line))), { kind: 'card_payments', payments: left.map(line => line.reference) })
     return { id: row.id as string, status: 'pending', recorded: 0, rejected: 0, payments: lines.map((line): Row => ({ ...about(line), state: said(line) === 'left_out' ? 'left_out' : 'waiting', ...changed(line) })), waiting: { proposal: row.id as string, payments: later.length } }
   }
-  insist(decided.length, 'nothing_decided')
+  insist(decided.length, answers ? 'nothing_decided' : 'card_payments_set_aside', answers ? 400 : 409)
   const status = decided.every(line => said(line) === 'no') ? 'rejected' : 'approved'
   return await settled(async () => {
     const seq = await lastAudit(env)

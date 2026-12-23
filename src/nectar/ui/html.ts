@@ -134,6 +134,7 @@ export function page(title: string, actor: Actor | null, body: Html, { current =
 
 const ERRORS: Record<string, string> = {
   nothing_decided: 'no line had an answer, so nothing was changed.',
+  card_payments_set_aside: 'every payment on this list was set aside. Answer each one by itself.',
   invoice_delivery_settings_changed: 'the invoice email policy changed. Reload and try issuing the invoice again.',
   invoice_delivery_held: 'this invoice was voided, credited or written off, or has a promise or dispute hold. Review the receivables record.',
   invoice_delivery_unavailable: 'invoice email is off, or this customer is not active. The owner turns invoice email on under Billing.',

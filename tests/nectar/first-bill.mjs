@@ -222,7 +222,7 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
 
   // A customer who paid too much, or twice, keeps the rest as credit. A transfer is never taken for the card payment.
   const send = async (...payments) => structured(await call('card_payments.propose', { payments, idempotency_key: randomUUID() })).results
-  const credits = async () => Object.fromEntries((await api('payments')).filter(row => row.unallocated_cents > 0).map(row => [row.reference, row.unallocated_cents]))
+  const credits = async () => Object.fromEntries((await api('payments')).filter(row => row.method === 'card_external' && row.unallocated_cents > 0).map(row => [row.reference, row.unallocated_cents]))
   assert.match(await h.page(`/app/proposals/${after.results[2].proposal}`, owner), /AUD 40\.00 goes on this bill|\$40\.00 goes on this bill/)
   await api('proposal.decide', { proposal: after.results[2].proposal, decision: 'approved' })
   const eli = await issue(visit('ELI')), other = line(eli, 'T-8')
@@ -275,6 +275,12 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   assert.deepEqual((await press(['T-16', 'T-17'], 'later')).results.map(row => row.state), ['waiting', 'waiting'])
   await press(['T-16', 'T-17'], 'yes')
   assert.deepEqual([(await starts())['T-16'], (await send(line(mia, 'T-16')))[0].set_aside, (await api('payments')).some(row => row.reference === 'T-16')], ['later', true, false])
+  // One yes to a whole list names no line, so it records only what nobody set aside.
+  assert.equal((await api('proposal.decide', { proposal: mixed, decision: 'approved' }, 409)).error, 'card_payments_set_aside')
+  const [pat, quy] = [await issue(visit('PAT')), await issue(visit('QUY'))], [{ proposal: both }] = await send(line(pat, 'T-18'), line(quy, 'T-19'))
+  await api('proposal.decide', { proposal: both, decision: 'approved', line: ['T-19'], answer: ['later'], why: [''] })
+  assert.deepEqual((await api('proposal.decide', { proposal: both, decision: 'approved' })).payments.map(row => [row.reference, row.state, row.code]), [['T-18', 'recorded', undefined], ['T-19', 'moved', 'set_aside']])
+  assert.equal((await starts())['T-19'], 'later')
 
   // One read names who owes what and whose money is held. A transfer may go on the customer's own bill; card money waits for a person.
   const [nedId, fayId] = await Promise.all([ned, over].map(async bill => (await api(`invoices/${bill.invoice.id}`)).customer_id))

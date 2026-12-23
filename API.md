@@ -515,7 +515,9 @@ To answer each payment by itself, send `proposal.decide` with
 with the reason for a no, or `""`. A no is `rejected`, and the agent reads its
 `why`. A payment you leave out or answer with `later` goes on waiting in a new
 proposal, named in `waiting`. When every answer is no, the proposal is
-`rejected`. Without `line`, `approved` covers the whole list.
+`rejected`. Without `line`, `approved` covers the whole list except payments
+that somebody set aside. Those go on waiting with `code: "set_aside"`; if all
+are set aside, the answer is refused with `card_payments_set_aside`.
 
 `later` is kept. `cardPayments` then shows `setAside` with who and when, and
 the page starts that line at **Not now** for everyone until a person answers
@@ -531,8 +533,10 @@ place for each line. `line` is the payment's `reference`, or `""` for an
 invoice. `seen` is the value that the page `/app/proposals/waiting` gave for
 that line. For a payment it is `""` until somebody sets it aside. `later` is
 kept for invoices too. Each proposal is decided in its own
-transaction. `results` gives each line a `state`: `issued` with its `number`,
-`recorded`, `rejected`, `waiting`, `changed` or `stale` when the line is no
+transaction. Several bills of one sale are one line, under the ID of their
+first bill, and one answer covers them all. `results` gives each line a
+`state`: `issued` with its `number`, `planned` for such a plan with each of its
+`bills`, `recorded`, `rejected`, `waiting`, `changed` or `stale` when the line is no
 longer what the page showed (`changes` says what is different for an invoice,
 also in `proposals/ID`), `not_issued` for an approved invoice that could
 not be issued, `already_approved`, `already_rejected`, `already_recorded`,

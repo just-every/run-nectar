@@ -14,6 +14,7 @@ import { heldWhy } from '../planned-bill-reasons'
 import { plannedBills, plannedOutside, type PlannedBill } from '../planned-bill-records'
 import { NOT_BILLED } from '../standing-bills'
 import { PAYMENT_DETAILS_PATH } from '../way-to-pay'
+import { billCardNote } from './card-payments'
 import { field, form, h, hidden, page, table, tag, type Html } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
 
@@ -33,17 +34,18 @@ export function billPlanBody(p: Row, day: string, own: string) {
   const sum = (key: 'subtotalCents' | 'taxCents' | 'totalCents') => amount(bills.reduce((total, bill) => total + bill[key], 0)), notes = [...new Set(bills.flatMap(bill => bill.signed ? [bill.signed.note as string] : []))]
   // The bill opened here knows what became of the later ones since. Those still going out have their own card.
   const others = [...new Map([...bills.map(bill => bill.signed), p.impact.invoice.signed].flatMap(signed => [...(signed?.otherRevision ?? []), ...(signed?.original ?? [])]).map((row: Row) => [row.proposal, row])).values()].filter(row => !NOT_BILLED.includes(row.planned)), sale = bills.find(bill => bill.signed)?.signed, signedAs = bills.find(bill => bill.signed?.customer)?.signed?.customer as Row | undefined
-  const recipients = [...new Set(bills.map(bill => bill.emailTo))], tax = p.impact.invoice.tax
+  const recipients = [...new Set(bills.map(bill => bill.emailTo))], taxes = [...new Set(bills.map(bill => `${bill.tax.jurisdiction}${bill.tax.rate ? `, ${bill.tax.rate}%` : ', none'}`))], taxNotes = [...new Set(bills.flatMap(bill => bill.tax.note ? [bill.tax.note as string] : []))]
   return h`<h2>${bills.length === 1 ? 'A bill for a later day' : `${bills.length} bills, one approval`}</h2>
     <p>${customer.new ? h`Approval adds the customer ${customer.name} (${customer.external_id}), billed at ${customer.billing_email}.${made?.address ? h` Address: ${made.address}.` : ''}${made?.tax_exempt ? h` Recorded as tax exempt, reference ${made.tax_exempt_ref}.` : ''}`
       : h`For <a href="/app/customers/${customer.id}">${customer.name}</a> (${customer.external_id}), billed at ${customer.billing_email}.`} ${foreign ? h`<strong>${foreign}</strong>` : `All amounts are in ${currency}.`}</p>
     ${table(['Issue day', 'Bill', 'Due', 'Before tax$', 'Tax$', 'Total$', 'Emailed to', 'Status'], [...bills.map(bill => [formatDate(bill.issueOn), h`${bill.lines.map(line => h`<div>${line.description}${line.taxable ? '' : ' (not taxed)'}</div>`)}<span class="sub">${bill.reference}</span>`, formatDate(bill.dueOn),
       amount(bill.subtotalCents), amount(bill.taxCents), amount(bill.totalCents), bill.emailTo ?? 'Not emailed', h`${tag(LABELS[bill.status])}${bill.reason ? h`<span class="sub">${bill.status === 'held' ? heldWhy(bill.reason) : bill.reason}</span>` : ''}`]),
       ...(bills.length > 1 ? [[h`<strong>All bills</strong>`, '', '', sum('subtotalCents'), sum('taxCents'), h`<strong>${sum('totalCents')}</strong>`, '', '']] : [])])}
-    <p>Tax: ${tax.jurisdiction}${tax.rate ? `, ${tax.rate}%` : ', none'}.</p>
+    <p>Tax: ${taxes.join('; ')}.</p>${taxNotes.length ? h`<p>The bills print this about tax: ${taxNotes.join(' ')}</p>` : ''}
+    ${bills.map(bill => billCardNote({ cardPayment: bill.cardPayment }, amount))}
     ${sale ? h`<h3>What was signed</h3><p>${sale.title || sale.agreement}, revision ${sale.revision}${sale.signedOn ? h`, signed ${formatDate(sale.signedOn)}` : ''}. ${notes.join(' ')}</p>${signedAs ? h`<p>The buyer signed as ${signedAs.name}, ${signedAs.billing_email}. These bills go to the customer record above.</p>` : ''}
       ${others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting for the same sale:</p>${table(['Reference', 'Status', 'Total$'], others.map(row => [h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, (foreign ? namedMoney : money)(row.total_cents, row.currency)]))}` : ''}` : ''}
-    ${waits ? payingLater(p.impact.invoice) : ''}
+    ${waits ? payingLater(p.impact.invoice) : ''}${waits && p.impact.invoice.creditNote ? h`<h3>Credit held</h3><p><strong>${p.impact.invoice.creditNote}</strong></p>` : ''}
     ${p.status === 'pending' ? h`<h3>What approval does</h3><p>Nectar issues each bill once, on its day, without asking again.${bills.some(bill => bill.issueOn <= day) ? ' A bill whose day has come is issued now.' : ''} ${recipients.some(Boolean) ? 'It emails each one as shown if invoice email is still on that day.' : 'It does not email them, because issued-invoice email is off.'}
       Approval covers these amounts only. If a total would differ on its day, Nectar holds that bill and says why. It gives no new permission to charge a card; a customer who already authorised automatic payment is charged under that authorisation. You can move or cancel a bill until it is issued.</p>`
       : p.status === 'approved' ? h`<p><a href="/app/planned-bills?plan=${p.payload.bill_plan}">Move or cancel the bills not issued yet</a></p>` : ''}`
@@ -74,7 +76,10 @@ export async function besideApproval(env: Bindings, actor: Actor, p: Row) {
       : h`<p class="hint"><strong>Your email for bills that did not go out is off</strong>, so Nectar will not write to you if it holds one. <a href="/app/more#notifications">Turn it on</a></p>`}`
 }
 
-const amounts = (detail: Row | undefined, currency: string, money: Money) => detail?.approved ? ` Approved: ${money(detail.approved.total_cents, currency)}. Now: ${money(detail.now.total_cents, currency)}.` : ''
+const amounts = (detail: Row | undefined, currency: string, money: Money) => {
+  const said = (of: Row) => `${money(of.total_cents, currency)}${detail!.approved.tax_rate !== detail!.now.tax_rate ? ` with ${of.tax_rate ? `${of.tax_rate}%` : 'no'} tax` : ''}`
+  return detail?.approved ? ` Approved: ${said(detail.approved)}. Now: ${said(detail.now)}.` : ''
+}
 const outcome = (bill: PlannedBill, money: Money) => h`${bill.held ? h`<span class="sub">${heldWhy(bill.held.reason)}${amounts(bill.held.detail, bill.currency, money)}</span>`
   : bill.invoice ? h`<span class="sub"><a href="/app/invoices/${bill.invoice.id}">${bill.invoice.number}</a>, issued ${formatDate(bill.invoice.issue_date)}, ${money(bill.invoice.balance_cents, bill.currency)} unpaid. ${DELIVERY_LABELS[bill.invoice.delivery!.status as DeliveryState]}.</span>`
   : bill.cancelled?.reason ? h`<span class="sub">${bill.cancelled.reason}</span>` : ''}${bill.next ? h`<p>${bill.next}</p>` : ''}`

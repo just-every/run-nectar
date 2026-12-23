@@ -229,18 +229,21 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   const row = await one(env, 'SELECT * FROM nc_proposals WHERE id = ?', id)
   insist(row, 'proposal_not_found', 404)
   let payload = parseJson<Row>(row.payload_json, {}), impact = parseJson<any>(row.impact_json, {})
-  let stale = false
+  let stale = false, changed = row
   // A list never goes stale as a whole: each payment is judged by itself, now and at the yes.
   if (payload.card_payments !== true && (row.status === 'pending' || (row.status === 'approved' && row.kind === 'collection' && payload.invoice))) {
     try {
       if (row.kind === 'collection') await collectionProposerGuards(env, row)
-      const current = await currentPlan(env, row, payload)
-      stale = !current
+      // One yes covers every bill of a plan, so one that changed makes the whole plan stale.
+      const others = payload.bill_plan ? await all(env, "SELECT * FROM nc_proposals WHERE status='pending' AND id<>? AND json_extract(payload_json,'$.bill_plan')=?", id, payload.bill_plan) : []
+      const [current, ...rest] = await Promise.all([currentPlan(env, row, payload), ...others.map(bill => currentPlan(env, bill, parseJson(bill.payload_json, {})).catch(() => null))])
+      const lost = current ? others[rest.findIndex(other => !other)] : row
+      if (lost) { stale = true; changed = lost }
       // The approver reads what approval will do and send now, not an earlier version's wording.
       if (current?.restated) { payload = current.normalized; impact = current.impact }
     } catch { stale = true }
   }
-  const changes = stale && payload.one_off_invoice === true ? await billChanges(env, payload, impact.invoice, parseJson(row.basis_json, {})) : []
+  const changes = stale && payload.one_off_invoice === true ? await billChanges(env, parseJson(changed!.payload_json, {}), parseJson<Row>(changed!.impact_json, {}).invoice, parseJson(changed!.basis_json, {})) : []
   if (payload.one_off_invoice === true) impact = await billImpactNow(env, payload.bill_plan && row.status === 'approved' ? 'planned' : row.status, payload, impact)
   const assurance = parseJson<Row>(row.evidence_json, {}).assurance
   if (row.status === 'pending' && (assurance?.moveBasis || payload.ramp_catchup === true)) {
