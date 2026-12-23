@@ -4,7 +4,29 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { pairedAgent } from './billing-summary.mjs'
 import { file } from './harness.mjs'
 import { businessTimezone, yearlyCapture, yearlyUpload } from './chargebee-yearly.mjs'
+import { cardsEdge } from './move-first-payment.mjs'
 export { businessTimezone }
+
+// The company's own Stripe account, through which Chargebee charged these cards.
+const cards = cardsEdge(['larkspur', 'nordwind'].map(name => ({ object: 'customer', id: `cus_${name}`, livemode: true, invoice_settings: { default_payment_method: `pm_${name}` } })))
+export const harnessOptions = () => ({ stripeFetch: cards.fetch })
+
+/** Who paid by card in Chargebee is named with that card in the check, and linked with one yes. */
+async function cardsGoOn(h, owner) {
+  const api = (path, body, status) => h.api(path, owner, body, status), looked = async () => (await api('shadow/check')).howCustomersPay
+  assert.equal((await looked()).cardsToLink.customers, 0, 'no Stripe account is connected yet')
+  await h.setBindings({ STRIPE_BILLING_SECRET: 'sk_live_fakeMove' })
+  const { cardsToLink: { list }, noWay } = await looked(), why = name => noWay.find(row => row.customer === `${name} Example`)
+  assert.deepEqual(list.map(row => [row.customer, row.stripe_customer_ref, row.paysByInvoice]).sort(), [['larkspur Example', 'cus_larkspur', false], ['nordwind Example', 'cus_nordwind', true]], 'an old card of somebody who pays by transfer is shown, and not ticked')
+  assert.match(why('larkspur').do, /links their Stripe card/)
+  assert.match(why('tamar').why, /^Chargebee names no Stripe card for them/, 'a card at another gateway cannot be charged from here')
+  assert.match(await h.page('/app/import?check=yes', owner), /value="[^"]+ cus_larkspur" checked[\s\S]*Link the ticked cards/)
+  const [{ customerId, account_ref, stripe_customer_ref }] = list.filter(row => !row.paysByInvoice)
+  assert.equal((await api('collection.customers.bind', { customers: [`${customerId} ${account_ref} ${stripe_customer_ref}`], confirm: true })).linked, 1)
+  const after = await looked()
+  assert.deepEqual([after.savedCard.customers, after.cardsToLink.list.map(row => row.stripe_customer_ref)], [1, ['cus_nordwind']])
+  await h.setBindings({ STRIPE_BILLING_SECRET: '' })
+}
 
 const seconds = iso => Date.parse(iso) / 1000
 
@@ -21,6 +43,11 @@ export async function chargebeeChangeOverFlow(h, owner) {
   for (const key of ['started_at', 'current_term_start', 'current_term_end']) delete sold[key]
   capture.subscriptions.list.push({ subscription: sold })
   Object.assign(capture.invoices.list.find(row => row.invoice.customer_id === 'cobalt').invoice, { status: 'payment_due', amount_paid: 0, amount_due: 690000 })
+  // Two of them saved a card in the company's own Stripe, one of whom pays by transfer today; a third card is at another gateway.
+  for (const [name, gateway, auto_collection] of [['larkspur', 'stripe', 'on'], ['nordwind', 'stripe', 'off'], ['tamar', 'adyen', 'on']]) {
+    Object.assign(capture.customers.list.find(row => row.customer.id === name).customer, { payment_method: { type: 'card', gateway, reference_id: `cus_${name}/pm_${name}`, status: 'valid' } })
+    subscription(name).auto_collection = auto_collection
+  }
   for (const name of ['subscriptions', 'invoices']) capture.manifest.files[name].count = capture[name].list.length
   const upload = yearlyUpload(capture), preview = await api('import.preview', upload)
   await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
@@ -42,6 +69,7 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.match(page, /Start all 4 here/)
   assert.match(page, /does not stop Chargebee\. Set each one there to cancel at the end of its period/)
 
+  await cardsGoOn(h, owner)
   assert.equal((await api('subscription.adopt', { plan: '0'.repeat(64) }, 409)).error, 'cutover_plan_changed')
   assert.equal((await api('subscription.adopt', { subscription: ready.get('nordwind').subscription, cutover_start: '2026-01-11' }, 409)).error, 'cutover_overlaps_previous_biller')
   assert.equal((await api('subscription.adopt', { subscription: held.get('juniper').subscription, cutover_start: '2027-01-20' }, 409)).error, 'shadow_not_reconciled')

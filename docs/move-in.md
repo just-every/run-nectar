@@ -257,6 +257,8 @@ here in each way, and names those with no way and what would give them one:
 - **Saved card**: your own Stripe account is connected here, the owner has linked the
   customer to their Stripe customer, and Stripe holds a live default card. **Move in**
   lists the matches the capture brought, and the owner links the ticked ones together.
+  That goes for customers from Chargebee too, if Chargebee charged their cards through
+  this Stripe account.
   A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
   together. Nothing is charged on a day nobody does.

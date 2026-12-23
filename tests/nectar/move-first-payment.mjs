@@ -11,8 +11,8 @@ import { totp } from './mfa.mjs'
 const account = 'acct_Tr_live', scope = 'read.move_check', tool = 'nectar.move.check'
 
 /** Answers a live key with the company's own customers and their default cards, 100 at a time as Stripe does. */
-export function cardsEdge() {
-  const customers = [...new Map(stripeCompany().files.customers.data.map(row => [row.id, row])).values()], expired = new Set(), none = new Set(), reads = []
+export function cardsEdge(people = stripeCompany().files.customers.data) {
+  const customers = [...new Map(people.map(row => [row.id, row])).values()], expired = new Set(), none = new Set(), reads = []
   const method = row => ({ object: 'payment_method', id: row.invoice_settings.default_payment_method, type: 'card', customer: row.id, livemode: true, card: { brand: 'visa', last4: '4242', exp_month: 12, exp_year: expired.has(row.id) ? 2025 : 2030 } })
   const shown = (row, expand) => ({ ...row, invoice_settings: { ...row.invoice_settings, default_payment_method: none.has(row.id) || !row.invoice_settings.default_payment_method ? null : expand ? method(row) : row.invoice_settings.default_payment_method } })
   const edge = { expired, none, reads, silent: false, async fetch(request) {
