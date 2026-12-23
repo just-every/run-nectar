@@ -4,6 +4,7 @@ import type { Bindings } from '../auth.server'
 import type { CustomerSession } from './portal-session'
 import { all, insist, one, parseJson, type Row } from './core'
 import { BALANCE_SQL } from './receivables'
+import { PORTAL_INVOICE_VISIBLE } from './portal-data'
 import { customerReportLine } from './report-lines'
 
 export const customerInvoiceSource = (id: string) => `/portal/evidence/invoices/${encodeURIComponent(id)}`
@@ -11,7 +12,7 @@ export const customerInvoiceSource = (id: string) => `/portal/evidence/invoices/
 export async function customerAnswerInvoice(env: Bindings, session: CustomerSession, id: string) {
   const row = await one(env, `SELECT i.id,i.customer_id,i.subscription_id,i.invoice_kind,i.number,i.period_start,i.period_end,i.issue_date,i.due_date,
     i.subtotal_cents,i.tax_cents,i.total_cents,i.calculation_json,${BALANCE_SQL} AS balanceCents
-    FROM nc_invoices i WHERE i.id=? AND i.customer_id=? AND i.status='issued'`, id, session.customer)
+    FROM nc_invoices i WHERE i.id=? AND ${PORTAL_INVOICE_VISIBLE}`, id, session.customer)
   insist(row, 'invoice_not_found', 404)
   const calculation = parseJson<Row>(row.calculation_json, {}), inputs = calculation.inputs ?? {}
   insist(!inputs.invoiceContent?.hideUsageDetail,'invoice_detail_hidden',403)
@@ -36,7 +37,7 @@ export async function customerAnswerInvoice(env: Bindings, session: CustomerSess
 }
 
 export async function customerAnswerLine(env: Bindings, session: CustomerSession, invoice: string, line: string) {
-  const saved=await one(env,"SELECT calculation_json FROM nc_invoices WHERE id=? AND customer_id=? AND status='issued'",invoice,session.customer)
+  const saved=await one(env,`SELECT i.calculation_json FROM nc_invoices i WHERE i.id=? AND ${PORTAL_INVOICE_VISIBLE}`,invoice,session.customer)
   insist(saved,'invoice_not_found',404)
   insist(!parseJson<Row>(saved.calculation_json,{}).inputs?.invoiceContent?.hideUsageDetail,'invoice_detail_hidden',403)
   const record = await customerReportLine(env, session, invoice, line)
