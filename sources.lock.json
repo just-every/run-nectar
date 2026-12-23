@@ -6130,7 +6130,7 @@
       "executable": false
     },
     "src/nectar/payment-links-renewals.ts": {
-      "sha256": "2bdf5830897f52ae452289b9b74bc33ed6b95634ab85bba0ce798e5d76f114d3",
+      "sha256": "64a5bc784c6ae5fa7cfdb8bf7b0c43611c04a748f47b8ba7017a6d8e0bf28873",
       "executable": false
     },
     "src/nectar/payment-links-state.ts": {
@@ -7770,7 +7770,7 @@
       "executable": false
     },
     "tests/nectar/automatic-collection.mjs": {
-      "sha256": "6cc22907bcb821ffe8927dceb8427dda57f769a4c53c5b692edda6a5ac28e0c6",
+      "sha256": "7edb123e66f456cd02bdc8f2bf95ee2373b161729d9a8c33548ea69c6c18855c",
       "executable": false
     },
     "tests/nectar/bank-statement.mjs": {
@@ -8323,6 +8323,10 @@
     },
     "tests/nectar/native-collection.mjs": {
       "sha256": "c90f539f987c900e4f472b2e3578eee2120ab838d886845f0be16e3f3ce026de",
+      "executable": false
+    },
+    "tests/nectar/new-card.mjs": {
+      "sha256": "b5b08b5d95e52f3bc295ecc8991254214ad2cd898e216120bc1634774fca5bbb",
       "executable": false
     },
     "tests/nectar/normalized-browser.mjs": {
