@@ -14,7 +14,7 @@ import { seal, unseal } from './mfa-crypto'
 export const IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /** Actions whose answer holds something Nectar shows once and keeps no readable copy of. */
-const SHOWN_ONCE = ['credential.issue', 'mfa.passkey.register', 'mfa.totp.confirm', 'mfa.totp.start', 'portal.session.issue', 'sso.configure', 'webhook.register', 'webhook.rotate']
+const SHOWN_ONCE = ['credential.issue', 'mfa.passkey.register', 'mfa.totp.confirm', 'mfa.totp.start', 'portal.session.issue', 'sso.configure', 'term.link', 'webhook.register', 'webhook.rotate']
 
 /** Discards stored results past their window, also when nobody sends another key. */
 export const expireIdempotency = async (env: Bindings) => { await stmt(env, 'DELETE FROM nc_idempotency WHERE created_at < ?', now() - IDEMPOTENCY_WINDOW_MS).run() }
