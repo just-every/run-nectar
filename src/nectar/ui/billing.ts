@@ -147,7 +147,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${i.comparison.previous ? h`<p>Previous invoice ${i.comparison.previous.number}: subtotal ${cents(i.comparison.previous.subtotalCents)}; change ${cents(i.comparison.previous.deltaCents)}.</p>` : ''}
       ${incumbent?.found ? h`<p>${incumbent.source === 'chargebee' ? 'Chargebee' : 'Previous biller'} (${incumbent.invoices.join(', ')}): ${incumbent.source === 'chargebee'
         ? (incumbent.reconciled ? 'agrees on every line and the invoice total.' : 'differs; review the lines, tax and total below.')
-        : (incumbent.reconciled ? 'agrees on every price.' : 'differs; reconcile each price below.')}</p>
+        : (incumbent.reconciled ? 'agrees on every price.' : 'differs; reconcile each price below.')}${incumbent.oneTimeCents ? ` One-time charges of ${cents(incumbent.oneTimeCents)} on that invoice do not renew and are left out here.` : ''}</p>
         ${table(['Price', 'Nectar$', incumbent.source === 'chargebee' ? 'Chargebee$' : 'Previous biller$', 'Difference$', ...(incumbent.source === 'chargebee' ? ['Line match'] : [])],
           incumbent.rows.map((r: any) => [r.price, cents(r.nectarCents), cents(r.incumbentCents), cents(r.nectarCents - r.incumbentCents),
             ...(incumbent.source === 'chargebee' ? [r.matches ? 'Agrees' : r.differences?.join(', ') || 'Differs'] : [])]))}

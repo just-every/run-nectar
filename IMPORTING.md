@@ -155,6 +155,7 @@ wrapped records. Omit `next_offset` from the merged files.
 | `item_prices.json` | `GET /api/v2/item_prices` |
 | `subscriptions.json` | `GET /api/v2/subscriptions` |
 | `invoices.json` | `GET /api/v2/invoices`, including each invoice's `line_items` |
+| `coupons.json` (needed when any subscription has a coupon) | `GET /api/v2/coupons` |
 
 Add `manifest.json` with the actual count of rows in each file. For example:
 
@@ -175,7 +176,7 @@ Use the site name from `your-site-name.chargebee.com` in lowercase and keep
 it the same on subsequent captures. Nectar scopes imported IDs and invoice
 references to that site. An invoice retains its original displayed number.
 
-Open **More → Move in → Move in from Chargebee**. Upload the five files, review
+Open **More → Move in → Move in from Chargebee**. Upload the files, review
 the coverage, rejected records and fields kept only in the original files,
 then select **Apply this exact move**.
 For the JSON API, send `source: "chargebee"` with both `import.preview` and
@@ -185,16 +186,33 @@ journal, and the batch can be undone while its records are untouched. A
 capture that changes a previously imported source record requires a separate
 review. Undo the earlier batch first if its records are still untouched.
 
-The adapter supports monthly USD flat-fee and per-unit plan and add-on prices
-in integer cents, with anchors on days 1–28 in the Nectar business timezone.
+What moves, and what stays in Chargebee with a reason beside it:
+
+- **Prices**: flat-fee and per-unit plan and add-on prices in whole cents, every
+  so many days, weeks, months or years, billed at the start of the period as
+  Chargebee does. Tiered, volume, metered and one-time prices stay. A price a
+  customer agreed that differs from the list price (`unit_price`) becomes one
+  further version of that item price.
+- **Currency**: USD, CAD, EUR, GBP, AUD and NZD. Each customer is billed in the
+  currency of its running subscriptions. Nothing is converted.
+- **Subscriptions**: active, in trial, not renewing, cancelled and future ones,
+  with their billing day, including the 29th to 31st. Paused ones stay. An item
+  whose period differs from the subscription's keeps that subscription there.
+- **Coupons and discounts**: a percentage or an amount off the whole invoice,
+  for good or until a date, and a percentage off one item. One Nectar cannot
+  keep exactly keeps the subscription in Chargebee, so nobody loses a discount.
+- **Left behind and named first under Check after the move**: credits, refundable
+  credits and overpayments with their amount, unbilled charges, scheduled
+  changes, contract terms and purchase order numbers.
+
 Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
 
-Under **Billing**, prepare a bill run for a completed service month. Open
-the **Shadow drafts** section and select a draft to compare each price line,
-tax and invoice total. Choose a month covered by one captured tax-exclusive
-invoice containing full-period, undiscounted recurring lines for one
-subscription. A full period runs between midnights in the Nectar business
-timezone. Nectar accepts both a line ending at the next midnight and an
+Under **Billing**, prepare a bill run for the month in which the last period
+started. Open the **Shadow drafts** section and select a draft to compare each
+price line, discount, tax and invoice total. Choose a month covered by one
+captured tax-exclusive invoice whose recurring lines all bill the same full
+period of one subscription. One-time charges on that invoice are named and left
+out. Nectar accepts both a line ending when the next period starts and an
 inclusive end one second before it. Chargebee
 continues to handle billing and collection while the imported subscriptions
 stay in shadow.
