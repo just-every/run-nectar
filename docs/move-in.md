@@ -505,12 +505,21 @@ separate copy with the same entries.
    waits for approval; two agreed prices can also be two products with one name.
 4. **Start each plan** on the first day the old service has not billed. Through
    the API, send quantities as text, such as `"12"`.
-   - **Billed in advance:** that is the next date of the repeating invoice.
-   - **Billed after the period:** that is the day the last billed period ended, one
-     period before the next date. Starting on the next date leaves a period unbilled.
-   - **Billed on the 29th, 30th or 31st:** also give an earlier date with that day, such
-     as 2026-08-31, as **Full billing anchor date** (`billing_anchor_date`). Without it, a
-     plan that starts on 28 February stays on the 28th.
+     Go by the days the last bill was for, not by its date: a bill prints the days it
+     covers, and Nectar dates it on their first day in advance, or on the day after
+     their last.
+   - **Billed in advance:** that is most often the next date of the repeating invoice. A
+     bill that is made earlier, such as on 25 February for March, starts on 1 March and is
+     then dated 1 March.
+   - **Billed after the period:** that is the day after the last billed day. If the bill of
+     31 December was for December, start on 1 January; the next bill is for January and
+     is dated 1 February. If it was for the month up to 30 December, start on
+     31 December. Starting on the next date of the repeating invoice leaves a period
+     unbilled.
+   - **Periods that start on the 29th, 30th or 31st:** also give an earlier date with that
+     day, such as 2026-08-31, as **Full billing anchor date** (`billing_anchor_date`).
+     Without it, a plan that starts on 28 February stays on the 28th. A bill dated on
+     the last day of the month for that month needs none: its periods start on the 1st.
    - **A fee in advance and usage after the month on one bill:** these have two first
      days. Start the plan with the usage price on the first day whose usage is not billed.
      Then add the fee under **Attach an add-on** (`subscription.addon`) from its own first
