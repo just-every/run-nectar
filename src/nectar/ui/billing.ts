@@ -25,7 +25,7 @@ import { invoiceDetail, runDetail, runs } from '../billruns'
 import { monthToBill } from '../bill-run-month'
 import { business } from '../business'
 import { clockInstant } from '../clock'
-import { addDays, formatDate, formatInstant, formatPeriod, today } from '../dates'
+import { addDays, formatDate, formatInstant, formatPeriod, isMonth, today } from '../dates'
 import { invoiceAutomation, invoicePreviewHour, upcomingInvoicePreviews } from '../invoice-automation'
 import { money, plainMoney, quantityText } from '../decimal'
 import { payments } from '../receivables'
@@ -45,7 +45,7 @@ import { companyDetails, draftPaymentNote, PAYMENT_DETAILS_PATH } from '../way-t
 const taxDestination = (state: string | null, tax: Row | undefined) => state || (tax?.mode === 'flat_rate' && !valueAddedTax(tax))
   ? h`<div><dt>Tax destination at issue</dt><dd>${state ?? h`Not recorded<span class="sub">No US state was confirmed for this customer.</span>`}</dd></div>` : ''
 const taxNumbers = (tax: Row | undefined) => customerTaxLines(tax, customerText('en').t).map(line => h`<p>${line}</p>`)
-const monthName = (period: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${period}-01T00:00:00Z`))
+export const monthName = (period: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(new Date(`${period}-01T00:00:00Z`))
 const statusLabel = (status: string, exceptions = 0) => status === 'draft' && exceptions ? 'Needs review' : ({ draft: 'Draft', approved: 'Approved', issued: 'Issued', shadow: 'Shadow', discarded: 'Discarded', finalised: 'Finalized' } as Record<string, string>)[status] ?? status
 const EXCEPTION_TITLES: Record<string, string> = { po_required: 'Purchase order required', exemption_certificate: 'Exemption certificate needs review', usage_reconciliation: 'Source usage does not reconcile', missing_usage: 'Missing usage', large_change: 'Large change', incumbent_mismatch: 'Previous biller mismatch', unrated_usage: 'Unrated usage', no_billing_email: 'No billing email', tax_undeclared: 'Tax not declared', negative_total: 'Credits exceed charges' }
 
@@ -54,7 +54,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
   const list = await runs(env, actor)
   const policy = await invoiceAutomation(env)
   const previews = await upcomingInvoicePreviews(env, b, policy)
-  const month = await monthToBill(env, today(b.timezone, clockInstant(env)))
+  const asked = url.searchParams.get('period'), month = isMonth(asked) ? asked : await monthToBill(env, today(b.timezone, clockInstant(env)))
   return page('Billing', actor, h`<h1>Billing</h1><p><a href="/app/planned-bills">Planned bills</a> · <a href="/app/revenue">Revenue schedules</a> · <a href="/app/reports/mrr">MRR report</a> · <a href="/app/reports/billings">Billings report</a> · <a href="/app/reports/ar">AR report</a></p>
     ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Legacy monthly subscriptions use completed periods starting in the selected month. Interval plans use the service components due in that month, including advance fees and completed usage separately. A person approves and finalizes manual runs; a separately confirmed automatic policy may issue clean drafts. Preparing again replaces the draft.</p>
       ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: month }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}

@@ -13,7 +13,9 @@ import { business, taxReady, type Business } from '../business'
 import { COUNTRY_OPTIONS, EU_VAT_COUNTRIES, US_STATES, countryName } from '../regions'
 import { clockInstant } from '../clock'
 import { BILLING_CURRENCIES } from '../currency'
-import { localDate } from '../dates'
+import { formatDate, localDate } from '../dates'
+import { billsNotIssued } from '../bills-due'
+import { monthName } from './billing'
 import { all, one, parseJson } from '../core'
 import { money } from '../decimal'
 import { plannedAttention } from '../planned-bill-records'
@@ -55,6 +57,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
   // The evening preview also prepares months that turn out empty: those leave nothing to review.
   const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs r WHERE status = 'draft' AND EXISTS (SELECT 1 FROM nc_invoices WHERE bill_run_id = r.id)")
+  const late = can(actor, 'approve') ? await billsNotIssued(env) : null
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
   const cancellations = await all<{ subscription_id: string }>(env, "SELECT subscription_id FROM nc_interval_cancellations WHERE status = 'pending' ORDER BY prepared_at")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
@@ -67,6 +70,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     planned.unsent && { icon: 'alert', label: `${planned.unsent} planned bill${planned.unsent === 1 ? ' was' : 's were'} issued, but the email did not go through`, href: '/app/planned-bills?status=issued' },
     orbitPending && { icon: 'customers', label: `${orbitPending} Orbit subscription draft${orbitPending === 1 ? '' : 's'} awaiting approval`, href: '/app/orbit-drafts' },
     drafts && { icon: 'billing', label: `${drafts} draft bill run${drafts === 1 ? '' : 's'} to review`, href: '/app/billing' },
+    late?.subscriptions ? { icon: 'alert', label: `${late.subscriptions} subscription${late.subscriptions === 1 ? '' : 's'} had a bill due on or before ${formatDate(late.dueThrough)} that has not been issued or drafted. Prepare ${monthName(late.months[0].month)}`, href: `/app/billing?period=${late.months[0].month}#prepare` } : 0,
     changes && { icon: 'clock', label: `${changes} contract exception${changes === 1 ? '' : 's'} or scheduled change${changes === 1 ? '' : 's'} awaiting approval`, href: '/app/customers' },
     cancellations.length && { icon: 'alert', label: `${cancellations.length} cancellation${cancellations.length === 1 ? ' waits' : 's wait'} for approval. Billing goes on until then`, href: `/app/subscriptions/${cancellations[0].subscription_id}` },
     chargeable && { icon: 'card', label: `${chargeable} due invoice${chargeable === 1 ? '' : 's'} to charge to saved cards`, href: '/app/collect' },

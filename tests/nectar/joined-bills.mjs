@@ -7,7 +7,7 @@ import { totp } from './mfa.mjs'
 export async function joinedBillsFlow(h, owner, { status, edge, link, visit, finance, financeFactor, factor, agent, at }) {
   const own = (path, body) => h.api(path, owner, body), later = Date.parse(at)
   const bills = async () => (await status()).subscriptionBills
-  const { how, ...off } = await bills()
+  const { how, notIssued, ...off } = await bills()
   assert.deepEqual(off, { automatic: false, hour: null })
   assert.match(how, /gets no bill.*\/app\/billing#invoice-automation/)
   const buyer = await visit(link, 'automatic@example.test')
@@ -15,6 +15,8 @@ export async function joinedBillsFlow(h, owner, { status, edge, link, visit, fin
   const { customer } = await buyer.finish()
   const issued = async () => (await own('invoices')).data.filter(row => row.customer_id === customer && row.status === 'issued').length
   assert.equal(await issued(), 0)
+  // The plan is billed ahead, so the first bill is due on the day of the join. One customer before this one waits too.
+  assert.deepEqual([notIssued.subscriptions, (await bills()).notIssued], [1, { dueThrough: '2026-10-27', subscriptions: 2, inDraft: 0, months: [{ month: '2026-10', subscriptions: 2 }] }])
 
   await h.advanceClock(at)
   await own('mfa.verify', { code: totp(factor.secret, later) })
@@ -27,6 +29,7 @@ export async function joinedBillsFlow(h, owner, { status, edge, link, visit, fin
   await own('invoice.automation.run', {})
   assert.equal(await issued(), 1, 'the bill went out with no further press')
   await change(false)
-  assert.equal((await bills()).automatic, false)
+  const after = await bills()
+  assert.deepEqual([after.automatic, after.notIssued.subscriptions], [false, 0])
   await joinedReference(h, owner, agent, customer)
 }
