@@ -241,6 +241,7 @@ const ERRORS: Record<string, string> = {
   sandbox_usage_amount_too_large: 'the combined charges for that period are too large. Try a smaller usage quantity.',
   sandbox_usage_changed: 'usage changed during the request. Review the recorded events and try again.',
   period_already_invoiced: 'that period is already invoiced; record a credit note instead.',
+  precondition_failed: 'something this rests on is no longer as it was when it was prepared, so nothing was done. Open it again, read what it says now, and prepare it anew if this repeats. Do not go on with a step that depends on it.',
   cutover_overlaps_previous_biller: 'the previous biller already billed that period. Choose a later cutover.',
   move_unfinished: 'the move is not finished. Press Continue this move until its state says Completed, then check again.',
   cutover_plan_changed: 'what is ready changed since that check. Check again and review it.',

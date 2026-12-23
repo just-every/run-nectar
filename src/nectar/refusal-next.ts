@@ -15,6 +15,7 @@ const NEXT: Record<string, string> = {
   refund_credit_amount_mismatch: 'A refund is credited in full. Send detail.amountCents as decimal text.',
   refund_already_credited: 'This refund already has its credit; detail names it. Nothing more is needed.',
   invoice_refund_already_returned: 'This money already went back. Approve its credit with credit.approve, or a recorded return with payment.return.',
+  precondition_failed: 'A record this rests on changed before it was saved, so nothing was done. Read the record again. If it still looks right, send the same request once more; otherwise prepare it anew. Do not send a step that depends on it.',
   authentication_required: 'Send Authorization: Bearer with a key the owner issued at /app/access, or use a signed-in session.',
   invalid_credential: 'This key was withdrawn, expired or mistyped. Ask the owner to issue another at /app/access.',
   business_not_configured: 'The owner enters the billing details at /app/settings.',
