@@ -127,4 +127,21 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.match(earlier.lines.find(line => line.startsWith('QM-9,')), /^QM-9,chargebee,invoice,paid,[^,]+,[^,]+,2026-06-01,.*,180\.00,0\.00,180\.00,0\.00,USD,/)
   assert.ok(earlier.lines.some(line => /,open,.*,6900\.00,0\.00,0\.00,6900\.00,/.test(line)), 'an unpaid one says what is unpaid')
   for (const name of ['payments', 'earlier-invoices']) assert.equal((await h.raw(`/app/exports/${name}.csv`)).status === 200, false)
+
+  // A monthly customer follows in March. It signed up on 28 February at 19:00 here, 1 March in Chargebee, so it renews on the last evening of every month.
+  // Taken for "the 28th", it would start here on 28 April, and nobody would bill the 28 days from 31 March.
+  const [began, from, to] = ['2026-03-01T03:00:00Z', '2027-03-01T03:00:00Z', '2027-04-01T03:00:00Z'].map(seconds), line = { quantity: 1, unit_price: 5500, amount: 5500 }
+  const lists = { customers: { customer: { id: 'evening', company: 'evening Example', email: 'evening@example.test', preferred_currency_code: 'USD' } },
+    item_prices: { item_price: { id: 'monthly-USD', external_name: 'Monthly', item_type: 'plan', pricing_model: 'flat_fee', price: 5500, currency_code: 'USD', period_unit: 'month', period: 1, status: 'active' } },
+    subscriptions: { subscription: { id: 'evening-sub', customer_id: 'evening', status: 'active', currency_code: 'USD', billing_period: 1, billing_period_unit: 'month', started_at: began, current_term_start: from, current_term_end: to, next_billing_at: to, auto_collection: 'on', subscription_items: [{ item_price_id: 'monthly-USD', item_type: 'plan', ...line }] } },
+    invoices: { invoice: { id: 'QM-77', customer_id: 'evening', subscription_id: 'evening-sub', status: 'paid', currency_code: 'USD', date: from, tax: 0, total: 5500, amount_paid: 5500, amount_due: 0, price_type: 'tax_exclusive', line_items: [{ id: 'evening-0', entity_id: 'monthly-USD', entity_type: 'plan_item_price', subscription_id: 'evening-sub', quantity: 1, unit_amount: 5500, amount: 5500, discount_amount: 0, date_from: from, date_to: to }] } } }
+  const later = yearlyUpload({ manifest: { source: 'chargebee', site: 'quill', files: Object.fromEntries(Object.keys(lists).map(name => [name, { count: 1, has_more: false }])) }, ...Object.fromEntries(Object.entries(lists).map(([name, row]) => [name, { list: [row] }])) })
+  await api('import.apply', { ...later, fingerprint: (await api('import.preview', later)).fingerprint })
+  const evening = await api('shadow/check')
+  assert.deepEqual(evening.ready.map(row => [row.chargebee, row.cutover, row.firstInvoice.totalCents]), [['evening-sub', '2027-03-31', 5500]], JSON.stringify(evening.held))
+  await api('subscription.adopt', { plan: evening.plan })
+  await h.advanceClock('2027-05-31T18:00:00Z')
+  const evenings = []
+  for (const period of ['2027-03', '2027-04', '2027-05']) for (const draft of (await api(`runs/${(await api('billrun.prepare', { period })).id}`)).invoices) if (draft.subscription_id === evening.ready[0].subscription) evenings.push([draft.period_start, draft.period_end, draft.total_cents])
+  assert.deepEqual(evenings, [['2027-03-31', '2027-04-30', 5500], ['2027-04-30', '2027-05-31', 5500], ['2027-05-31', '2027-06-30', 5500]], 'the last evening of each month here too, and no day is missed')
 }

@@ -43,7 +43,7 @@ export function mapSubscription(o: Row, capture: Capture): { reason: string } | 
   const start = date(o.started_at ?? o.start_date ?? o.activated_at), term = date(o.current_term_start ?? o.next_billing_at ?? o.started_at ?? o.start_date ?? o.activated_at)
   const trialEnd = date(o.trial_end)
   if (!start || !term || (o.status === 'in_trial' && (!trialEnd || trialEnd <= start))) return { reason: 'missing service dates' }
-  const anchor = chargebeeAnchor(start, term, terms), day = Number(anchor.slice(8)), cycles = o.remaining_billing_cycles
+  const anchor = chargebeeAnchor(start, term, terms, lineEnd(o.current_term_end, zone)), day = Number(anchor.slice(8)), cycles = o.remaining_billing_cycles
   const limited = ['active', 'in_trial', 'future'].includes(o.status) && !o.contract_term && Number.isSafeInteger(cycles)
   const end = o.status === 'non_renewing' ? lineEnd(o.current_term_end, zone) : o.status === 'cancelled' ? date(o.cancelled_at)
     : limited ? intervalBoundary(anchor, terms, billingPeriodContaining(anchor, terms, term).index + (o.current_term_start ? 1 : 0) + cycles)

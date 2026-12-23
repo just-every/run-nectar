@@ -23,7 +23,10 @@ export function chargebeeBillingTerms(unit: unknown, count: unknown): BillingTer
 export const sameTerms = (left: BillingTerms, right: BillingTerms) => left.unit === right.unit && left.count === right.count
 
 /** The start date is the anchor while today's term still follows from it, so a 31st or 29 February keeps its day. */
-export function chargebeeAnchor(start: string, termStart: string, terms: BillingTerms) {
+export function chargebeeAnchor(start: string, termStart: string, terms: BillingTerms, termEnd: string | null) {
+  // A term from 28 February to 31 March renews on the last day of the month, not the 28th: there the end tells the day.
+  const from = (anchor: string) => billingPeriodContaining(anchor, terms, termStart)
+  if (termEnd && termEnd > termStart && from(termEnd).start === termStart && from(termEnd).end === termEnd && from(termStart).end !== termEnd && from(start).end !== termEnd) return termEnd
   return start <= termStart && billingPeriodContaining(start, terms, termStart).start === termStart ? start : termStart
 }
 
