@@ -1593,7 +1593,9 @@ commit the company.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
    again by itself unless the owner has set a retry policy or the buyer
    authorized automatic charges; those are tried again within the limits the
-   buyer agreed to. The owner reviews the retained outcome on the invoice.
+   buyer agreed to. A person cannot simply charge the saved card a second time
+   for the same bill: the owner reviews the retained outcome on the invoice. To
+   let the customer pay with any card, prepare that bill's own pay page.
    To pay with another card, the customer signs in at `/portal` with their
    billing email. The owner turns that on once, under **Customer portal** at
    **Business and tax**; `customerPortal` in `nectar.setup.status` says whether
