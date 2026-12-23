@@ -8809,6 +8809,26 @@
       "sha256": "0071cbe1ca11859a45f5c101712abdff12acdff6b1319d13bba503c747b187b2",
       "executable": false
     },
+    "together-stops/COUNT.md": {
+      "sha256": "31e5364147953d68b61d5154339d653dd6a5a8c1db201c5656e095a962e7942f",
+      "executable": false
+    },
+    "together-stops/LETTERS.md": {
+      "sha256": "b3efde0940960a1250d5f1c6c241e5704c82042e418dcd84caa8cb6c0ddbc3d8",
+      "executable": false
+    },
+    "together-stops/patches.tar.xz.b85": {
+      "sha256": "981dfc825b0fc4d3cae88b269a825b9373f55e1ce4436b7a656cfbfc5969378f",
+      "executable": false
+    },
+    "together-stops/README.md": {
+      "sha256": "2a1920dfca131e7da15c5b6ad8dbdd0e08dea887a6bea38a396e02fc8dbd8fd7",
+      "executable": false
+    },
+    "together-stops/TRUE-TABLE.md": {
+      "sha256": "c69b5d660f02d8f8b5e04e940d1823b21633e90277e6d62cbae3427e736008cd",
+      "executable": false
+    },
     "tsconfig.json": {
       "sha256": "722b028ab0c49191f72308e69f2079d3a62cd6489d0405de50f97ded2f9a4c08",
       "executable": false
