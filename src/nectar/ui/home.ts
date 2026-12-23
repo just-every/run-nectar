@@ -164,8 +164,9 @@ export async function accessPage(env: Bindings, actor: Actor, url: URL, issued?:
     ${issued ? h`<section class="card key" aria-labelledby="new-key"><h2 id="new-key">Credential for ${issued.name}</h2><p>Credential ID <code>${issued.id}</code></p><p>Copy it now; Nectar keeps only its fingerprint and cannot show it again.</p><p><code class="secret">${issued.key}</code></p><p class="hint">Send it as <code>Authorization: Bearer …</code> to <code>/api/nectar/</code>.</p></section>` : ''}
     ${owner ? await ownerSections() : ''}
     <section class="card" aria-labelledby="agents"><h2 id="agents">Agent credentials</h2><p class="hint">A credential lets your own agent read and prepare proposals, lets a metering pipeline submit usage, or lets an Orbit workflow submit subscription drafts. Financial approval stays with a signed-in member.</p>
-    ${table(['Name', 'Scopes', 'API version', 'Last used', 'Status', ''], keys.map(k => [
+    ${table(['Name', 'Scopes', 'Issued by', 'API version', 'Last used', 'Status', ''], keys.map(k => [
       k.scopes === 'orbit_status' ? h`${k.name}<span class="sub">Credential ID ${k.id}</span>` : k.name, k.scopes,
+      k.issuer_ended && !k.revoked_at ? h`${k.created_by}<span class="sub">Their access has ended. Revoke this if they may still hold it.</span>` : k.created_by,
       (k.revoked_at || k.requires_reissue) ? k.api_version : form('credential.version', '/app/access', h`${hidden('key', k.id)}${versionSelect(k.api_version)}`, 'Pin version', { secondary: true }),
       when(k.last_used_at, zone),
       k.revoked_at ? tag('Revoked') : k.requires_reissue ? tag(k.renewable_preparer ? 'Expired' : 'Needs reissue')

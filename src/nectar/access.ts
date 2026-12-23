@@ -71,6 +71,7 @@ const renewalSource = `FROM nc_agent_keys k JOIN nc_orbit_key_authority a ON a.k
 export async function agentKeys(env: Bindings, actor: Actor) {
   requireCapability(actor, 'credentials')
   return await all(env, `SELECT k.id,k.name,k.scopes,k.api_version,k.created_by,k.created_at,k.last_used_at,k.revoked_at,
+    EXISTS(SELECT 1 FROM nc_members m WHERE m.email=k.created_by AND m.status='ended') AS issuer_ended,
     COALESCE(a.expires_at,a.renewed_until) AS expires_at, a.until_revoked,
     CASE WHEN ${renewableStatus}
       THEN COALESCE(k.orbit_preparer_id,k.id) END AS renewable_preparer,
@@ -169,7 +170,13 @@ export async function endAccess(env: Bindings, actor: Actor, input: Input, reque
     guard(env, 'stale', "NOT EXISTS(SELECT 1 FROM oa_operators WHERE email=? AND status IN ('active','invited'))", member.email),
     stmt(env, "UPDATE nc_members SET status = 'ended', updated_at = ? WHERE id = ?", now(), member.id),
   ], { actor: actorLabel(actor), action: 'access.end', subject: member.id })
-  return { id: member.id, status: 'ended' }
+  // A credential or webhook belongs to the installation, so a running pipeline
+  // is never cut here. The owner learns which ones this person set up.
+  const credentials = await all(env, 'SELECT id, name FROM nc_agent_keys WHERE created_by = ? AND revoked_at IS NULL ORDER BY created_at, id', member.email)
+  const webhooks = await all(env, 'SELECT id, url FROM nc_webhook_endpoints WHERE created_by = ? AND enabled = 1 ORDER BY created_at, id', member.email)
+  const kept = [credentials.length && `credentials (${credentials.map(k => k.name).join(', ')}): revoke below any they may still hold`,
+    webhooks.length && `webhooks (${webhooks.map(w => new URL(w.url).hostname).join(', ')}): disable under Outbound webhooks any that are not yours`].filter(Boolean)
+  return { id: member.id, status: 'ended', credentials, webhooks, ...(kept.length ? { said: `Access ended. They set up these, which still work — ${kept.join('; ')}.` } : {}) }
 }
 
 /** The owner, or a developer (GOV-001); credentials never approve or move money. */

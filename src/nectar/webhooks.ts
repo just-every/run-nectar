@@ -22,7 +22,7 @@ export function webhookUrl(value: string) {
     !host.endsWith('.localhost') && host!=='metadata.google.internal','invalid_webhook_url')
   return url.href
 }
-const endpointSelect='id,url,enabled,overlap_until,created_by,created_at,revision'
+const endpointSelect="id,url,enabled,overlap_until,created_by,created_at,revision,EXISTS(SELECT 1 FROM nc_members m WHERE m.email=created_by AND m.status='ended') AS registrant_ended"
 export async function webhookList(env: Bindings, actor: Actor) {
   requireMember(actor,'credentials')
   return { endpoints:await all(env,`SELECT ${endpointSelect} FROM nc_webhook_endpoints ORDER BY created_at,id`), deliveries:await all(env,

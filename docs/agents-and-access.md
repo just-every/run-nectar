@@ -20,7 +20,10 @@ and press **Invite**. For someone who reconciles the books, choose
 **Accountant**. Choose a custom role if they should see only selected
 record types. In a hosted installation with mail configured, the member
 opens the invitation and subsequently signs in with their own email.
-**End access** ends their access and every session they hold.
+**End access** ends their access and every session they hold. Credentials and
+webhooks they set up keep running, so a metering pipeline does not stop: the
+answer lists them, and Access and Outbound webhooks show who set up each one.
+Revoke or disable any that person may still hold.
 
 ### Rehearse locally with the invited member
 

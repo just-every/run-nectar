@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "55f9989516a0dc1d1a015d25f9735774e1722552a6cc8f831f8fe4d0d129bbc0",
+      "sha256": "f8bb5b9f43ddea1d6c861707a77eacd9feb37b2f3c2333b72184762497812255",
       "executable": false
     },
     "base-copies.json": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "cdf308d63358997f0ee9fa460d73f53c8631f31f237690afbbaa2396d69de771",
+      "sha256": "5b16b235e83a015229682dbc69146a804f8c1244f6d9f5259c22f5660208ac60",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -4938,7 +4938,7 @@
       "executable": false
     },
     "src/nectar/access.ts": {
-      "sha256": "0ea6b7ea7cf6faa2896decfb046b6a9f94ee339326f3f1d254ac8a5c73aa9681",
+      "sha256": "445fc3d43a23a190b326b7c5a221ea648ce3e36813762819a19a67b53064478a",
       "executable": false
     },
     "src/nectar/ach-payment-evidence.ts": {
@@ -7090,7 +7090,7 @@
       "executable": false
     },
     "src/nectar/ui/home.ts": {
-      "sha256": "fe4ba946adf8b874a0fbacbb7df4ae1cc26e21b5196d4e7ae5eb8e32954c0d1c",
+      "sha256": "21bba68f07c2af00c0f0caabe23964ab5567fad7791ad09b8cc5d845fc27c34a",
       "executable": false
     },
     "src/nectar/ui/html.ts": {
@@ -7398,7 +7398,7 @@
       "executable": false
     },
     "src/nectar/ui/webhooks.ts": {
-      "sha256": "c3a5d75b05ae3c110b8c0e33cd90f114ebdcad0755e978a08dfba25c6ee542ef",
+      "sha256": "c2fdea460e51facff75c5484ceb5d88d6bbd52e2a2d0b9bd48311e72b3d9f8d8",
       "executable": false
     },
     "src/nectar/ui/work.ts": {
@@ -7474,7 +7474,7 @@
       "executable": false
     },
     "src/nectar/webhooks.ts": {
-      "sha256": "720244c8a36bb62aa775f1fa803673c42b25df444f9cae8581bcb4c5271d6384",
+      "sha256": "55b48577f2db1279b6288fb1a612f13fa2724d532738d2c1eca425e62d3c8548",
       "executable": false
     },
     "src/nectar/write-off-tax.ts": {
@@ -7810,7 +7810,7 @@
       "executable": false
     },
     "tests/nectar/billing-roles.mjs": {
-      "sha256": "77ac4474a597f83b11f9d3f7ac50e5da7254653a8a564701dfd2dfdd00448336",
+      "sha256": "740ab903d5f2cea5fd448bd446475792e41dcf26c5d9f9dfab5e3f0311c97d69",
       "executable": false
     },
     "tests/nectar/billing-summary.mjs": {
