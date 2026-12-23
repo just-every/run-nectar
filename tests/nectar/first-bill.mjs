@@ -102,6 +102,9 @@ export async function brisbaneFirstBill() {
     const local = offer('OFFER-2', 'AUD', '200.00', '20.00', '220.00'), second = (await propose(local)).result.structuredContent
     assert.equal(second.currency_note, undefined)
     // The owner adds the details while this bill waits. The same proposal then carries them, and the issued bill is unchanged.
+    // A misspelt field is refused by name, not saved without the bank details.
+    const misspelt = await api('business.configure', { ...await api('business'), payment_details: 'IBAN' }, 400)
+    assert.deepEqual([misspelt.error, misspelt.detail?.fields ?? misspelt.fields], ['unexpected_input', ['payment_details']])
     const save = async remitTo => api('business.configure', { ...await api('business'), invoice_branding: { remitTo } })
     const printed = async id => (await api(`invoices/${id}`)).calculation.inputs.invoiceContent.branding.remitTo, details = 'Pay by bank transfer to Synthetic Bank\nQuote the invoice number'
     await save(details)

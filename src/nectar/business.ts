@@ -3,6 +3,7 @@
 // it is reviewed, no invoice can be finalised (unknown tax is never zero).
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireOwner, type Actor } from './actor'
+import { API_FIELDS } from './api-fields'
 import { commit, guard, insist, now, one, parseJson, stmt } from './core'
 import { canonicalDecimal, micros } from './decimal'
 import { EU_VAT_COUNTRIES, REGION_LISTS, US_STATES, countryCode, taxNumber } from './regions'
@@ -45,6 +46,9 @@ export async function businessView(env: Bindings, actor: Actor) {
 export async function configureBusiness(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor)
   const current = await business(env)
+  // A misspelt field must not pass for saved: these are the seller and the payment details on every
+  // bill. What GET business returned may be sent back whole.
+  input.only([...Object.keys(API_FIELDS['business.configure']), 'returnTo', ...Object.keys(current ?? {}), 'taxReady'])
   const legalName = input.text('legal_name', { max: 160 })
   const timezone = input.text('timezone', { max: 60 })
   insist(validTimeZone(timezone), 'invalid_timezone')
