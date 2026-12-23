@@ -73,9 +73,10 @@ export async function chargePrepaidTopup(env:Bindings,actor:Actor,id:string){
     return outcome(env,actor,row,{status:'uncertain',error_code:row.charge_ref?'topup_payment_record_pending':'topup_payment_unconfirmed'})
   }
 }
-export async function reconcilePrepaidTopup(env:Bindings,actor:Actor,input:Input){
+export const reconcilePrepaidTopup=(env:Bindings,actor:Actor,input:Input)=>settlePrepaidTopup(env,actor,input.text('claim',{max:100}))
+export async function settlePrepaidTopup(env:Bindings,actor:Actor,id:string){
   topupRuntimeOwner(env,actor)
-  let row=await stored(env,input.text('claim',{max:100}));if(terminal(row))return row
+  let row=await stored(env,id);if(terminal(row))return row
   insist(['claimed','uncertain'].includes(row.status),'topup_not_reconcilable',409)
   const q=topupQuote(await storedTopupAuthorization(env,row.authorization_id))
   try{const selected=await stripeForAccount(env,q.accountRef),intent=await readIntent(selected.stripe,identity(row,q),row.payment_intent_ref,row.claimed_at,clockInstant(env));return await recordIntent(env,actor,row,selected.stripe,intent)}

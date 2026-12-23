@@ -173,7 +173,10 @@ export async function prepaidTopupFlow(h,owner,{onState=async()=>{},acceptAuthor
   instant='2026-11-04T18:00:00Z';await h.advanceClock(instant)
   proofIntent.status='succeeded';proofIntent.amount_received=500000
   Object.assign(proofCharge,{status:'succeeded',paid:true,captured:true,created:Math.floor(Date.parse(instant)/1000)})
-  const beforeRecovery=posts(),funded=await api('prepaid.topup.reconcile',{claim:waiting.id})
+  const beforeRecovery=posts(),nextDay=await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(instant)}&cron=${encodeURIComponent('0 14 * * *')}`)
+  assert.equal(nextDay.status,200,await nextDay.text())
+  assert.equal((await api(`prepaid/topup-claims?subscription=${delayed.subscription}`))[0].status,'collected','The next daily job gives the credit the customer paid for')
+  const funded=await api('prepaid.topup.reconcile',{claim:waiting.id})
   assert.equal(funded.status,'collected');assert.equal(posts(),beforeRecovery)
   const delayedGrant=(await api(`prepaid/${delayed.subscription}`)).grants.find(grant=>grant.purchaseInvoice===waiting.invoice_id)
   assert.equal(delayedGrant.effectiveDate,'2026-11-04');assert.equal(delayedGrant.expiresDate,'2027-02-01')
