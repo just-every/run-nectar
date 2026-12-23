@@ -83,7 +83,7 @@ try {
   assert.deepEqual((await read()).stops, [{ email: 'ada@cedar.example', at: '2026-10-20T23:59:59.999Z', said_to: 'On the phone to the owner' }])
 
   // An old list of a thousand, with one more behind it, read in two pages.
-  const old = Array.from({ length: 1000 }, (_, i) => ({ email: `old-${i}@list.example`, at: '2024-01-31', said_to: 'The list of the old tool' }))
+  const old = Array.from({ length: 1000 }, (_, i) => ({ email: i ? `old-${i}@list.example` : "Pat.O'Brien@list.example", at: '2024-01-31', said_to: 'The list of the old tool' }))
   assert.equal((await take({ stops: old })).taken, 1000)
   const first = await read({ since: '0' }), second = await read({ since: first.mark })
   assert.deepEqual([first.stops.length, first.more, second.stops.length, second.more], [1000, true, 1, false])
