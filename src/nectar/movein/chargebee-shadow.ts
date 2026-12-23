@@ -10,7 +10,7 @@ import { billingContacts, customerMoney, orderAttention, ownFields, paymentTerms
 import { object, originalOnlyFields, text, type CapturedKind } from './chargebee-fields'
 import { billsWholePeriod, captureDate, invoiceLines, sourceRef } from './chargebee-invoice'
 import { mapSubscription, type MappedPrice, type MappedSubscription } from './chargebee-subscription'
-import { agreedAmounts, cents, chargebeeBillingTerms, dollars, supportedCurrency } from './chargebee-terms'
+import { agreedAmounts, cents, chargebeeBillingTerms, dollars, periodName, supportedCurrency } from './chargebee-terms'
 import { chargebeeReference, chargebeeSite, MOVE_SOURCES } from './sources'
 
 const REQUIRED = ['manifest', 'customers', 'item_prices', 'subscriptions', 'invoices'] as const
@@ -137,7 +137,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         return { effects: [
           { targetKind: 'product', targetId: productId, value: { code, name: (text(o.external_name) || text(o.name) || o.id).slice(0, 120), description: '', providerRef: o.id } },
           ...[...amounts].map(([amount, priceId], index) => ({ targetKind: 'price', targetId: priceId, value: { productId, version: index + 1, kind, unitAmount: dollars(amount),
-            meterId: null, taxable: 1, nickname: index ? `${o.id.slice(0, 60)} (agreed price)` : o.id.slice(0, 80), providerRef: o.id, ...moneyIn(o.currency_code),
+            meterId: null, taxable: 1, nickname: periodName(terms), providerRef: o.id, ...moneyIn(o.currency_code),
             ...(nonMonthlyArrears(terms) ? { billing: { ...terms } } : {}), source: namespace } })),
         ] }
       }

@@ -10,6 +10,10 @@ export const cents = (value: unknown): value is number => typeof value === 'numb
 export const dollars = (value: number) => decimalText(BigInt(value) * 10_000n)
 export const supportedCurrency = (value: unknown): value is string => typeof value === 'string' && (BILLING_CURRENCIES as readonly string[]).includes(value)
 
+const EVERY: Record<string, string> = { 'day 1': 'Daily', 'week 1': 'Weekly', 'month 1': 'Monthly', 'month 3': 'Quarterly', 'month 6': 'Every 6 months', 'month 12': 'Yearly' }
+/** The name a customer reads beside the product on a bill. Chargebee's own price id stays the provider reference. */
+export const periodName = (terms: BillingTerms) => EVERY[`${terms.unit} ${terms.count}`] ?? (terms.unit === 'month' && terms.count % 12 === 0 ? `Every ${terms.count / 12} years` : `Every ${terms.count} ${terms.unit}s`)
+
 /** Chargebee bills a plan and its add-ons at the start of every period. A year is twelve months. */
 export function chargebeeBillingTerms(unit: unknown, count: unknown): BillingTerms | null {
   const every = Number.isSafeInteger(count) ? (count as number) * (unit === 'year' ? 12 : 1) : 0, base = unit === 'year' ? 'month' : unit
