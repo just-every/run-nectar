@@ -27,13 +27,16 @@ export async function cancellationTerms(env: Bindings, sub: Row, input: Input) {
   const mode = input.text('mode',{max:20})
   insist(mode === 'immediate' || mode === 'term_end', 'invalid_cancel_mode')
   const business = await requireBusiness(env)
-  const requested = requireDate(input.text('effective_date',{max:10,optional:true}) || today(business.timezone,clockInstant(env)),'effective_date')
+  const day = today(business.timezone,clockInstant(env)), unbegun = day < sub.start_date
+  const asked = requireDate(input.text('effective_date',{max:10,optional:true}) || day,'effective_date')
+  // One that has not begun can end on its first day: it never runs, so no bill is made for it.
+  const requested = unbegun && asked < sub.start_date ? sub.start_date : asked
   const cadences = await all(env, "SELECT c.* FROM nc_items i JOIN nc_prices p ON p.id=i.price_id JOIN nc_price_intervals c ON c.price_id=i.price_id WHERE i.subscription_id=? AND p.kind<>'unit' AND i.effective_from<=? AND (i.effective_to IS NULL OR i.effective_to>?)", sub.id, requested, requested)
   const fallbackEnd = cadences.map(cadence => billingPeriodContaining(sub.billing_anchor_date ?? periodContaining(sub.anchor_day, sub.start_date).start, storedBillingTerms(cadence) ?? MONTHLY_ARREARS, requested).end).sort().at(-1) ?? periodContaining(sub.anchor_day,requested).end
   const date = mode === 'term_end' ? term?.end_date ?? sub.contract_end_date ?? fallbackEnd : requested
   insist(!term||date<=term.end_date,'invalid_end_date')
   insist(!sub.contract_end_date || term || date <= sub.contract_end_date, 'invalid_end_date')
-  insist(date > sub.start_date, 'invalid_end_date')
+  insist(date > sub.start_date || unbegun && cadences.length && date === sub.start_date, 'invalid_end_date')
   const reason = input.text('reason',{max:500}), policy = await lifecyclePolicy(env)
   const id = newId()
   const plan = await cancellationPlan(env, sub.id, date, id, policy.creditUnused)

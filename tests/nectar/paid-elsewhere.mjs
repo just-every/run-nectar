@@ -49,5 +49,13 @@ export async function paidElsewhereFlow(h, owner, { api, decide, edge, price, pl
   }
   assert.deepEqual(await mover('2026-10'), [[], 1])
   assert.deepEqual(await mover('2026-11'), [[['2026-11-09', '2026-12-09']], 0])
+
+  // A member who changes their mind before the first day leaves without a bill for a day that never ran.
+  const leaving = await api('proposal.create', { kind: 'amendment', title: 'Stays with the old service', payload: { subscription_cancel: true, subscription: joined.subscription, mode: 'immediate', reason: 'Changed their mind' } })
+  assert.deepEqual([leaving.impact.cancellation.endDate, leaving.impact.cancellation.neverBegins, leaving.impact.cancellation.items.length], ['2026-11-09', true, 1])
+  assert.match(await h.page(`/app/proposals/${leaving.id}`, owner), /It never begins and nothing is billed for it/)
+  await decide(leaving.id)
+  assert.deepEqual((await mover('2026-11'))[0], [])
+  assert.deepEqual((await mover('2026-12'))[0], [])
   await own('payment_link.deactivate', { link, revision: (await own('payment-links')).find(row => row.id === link).revision })
 }
