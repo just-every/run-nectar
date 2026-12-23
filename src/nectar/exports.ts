@@ -14,6 +14,8 @@ import { metadataFor,withMetadata } from './metadata'
 import { metadataFilter,metadataPredicate } from './metadata-query'
 import { customerNotes } from './note-records'
 import { plainMoney } from './decimal'
+import { paymentMode } from './payment-mode'
+import { UNALLOCATED_SQL } from './receivables'
 import { contractsFor,contractBurnDown } from './contract-terms'
 import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { blockedAt } from './lifecycle-math'
@@ -41,6 +43,21 @@ export async function invoicesCsv(env: Bindings, actor: Actor,url?:URL) {
   const meta=await withMetadata(env,'invoice',rows)
   return file(csv(['number', 'status', 'customer_external_id', 'customer', 'period_start', 'period_end', 'issue_date', 'due_date', 'subtotal', 'tax', 'total', 'credited', 'paid', 'balance', 'calculation_version', 'source_fingerprint', 'approved_by', 'issued_by', 'invoice_id','metadata_json','written_off','tax_destination_state','billing_entity_id','currency'],
     meta.map(r => [r.number, r.status, r.external_id, r.name, r.period_start, r.period_end, r.issue_date, r.due_date, plainMoney(r.subtotal_cents), plainMoney(r.tax_cents), plainMoney(r.total_cents), plainMoney(r.credited), plainMoney(r.paid), plainMoney(r.total_cents - r.credited - r.paid - r.written_off), r.calc_version, r.approved_fingerprint, r.approved_by, r.issued_by, r.id,JSON.stringify(r.metadata),plainMoney(r.written_off),r.tax_destination_state,r.billing_entity_id,r.currency])), 'nectar-invoices.csv', 'text/csv; charset=utf-8')
+}
+
+/** Every payment, one row for each bill it pays and one for what no bill has taken yet or went back. */
+export async function paymentsCsv(env: Bindings, actor: Actor) {
+  requireCapability(actor, 'export')
+  requireRead(actor, 'payments')
+  requireRead(actor, 'invoices')
+  const rows = await all(env, `WITH part AS (
+      SELECT a.payment_id, 1 AS place, 'invoice' AS applied_to, i.number, a.amount_cents, a.allocated_at AS at, a.id FROM nc_allocations a JOIN nc_invoices i ON i.id = a.invoice_id
+      UNION ALL SELECT payment_id, 2, 'returned', '', amount_cents, created_at, id FROM nc_balance_entries WHERE kind = 'return'
+      UNION ALL SELECT p.id, 3, 'customer_credit', '', ${UNALLOCATED_SQL}, p.recorded_at, p.id FROM nc_payments p WHERE ${UNALLOCATED_SQL} > 0)
+    SELECT p.id, p.received_on, c.external_id, c.name, c.erased_at, p.method, p.reference, p.amount_cents AS received_cents, part.applied_to, part.number, part.amount_cents, p.currency, ${paymentMode('p.id')} AS mode
+    FROM nc_payments p JOIN nc_customers c ON c.id = p.customer_id JOIN part ON part.payment_id = p.id ORDER BY p.received_on, p.recorded_at, p.id, part.place, part.at, part.id`)
+  return file(csv(['payment_id', 'received_on', 'customer_external_id', 'customer', 'method', 'reference', 'payment_total', 'applied_to', 'invoice_number', 'amount', 'currency', 'card_mode'],
+    rows.map(r => [r.id, r.received_on, r.external_id, r.name, r.method, r.erased_at ? '' : r.reference, plainMoney(r.received_cents), r.applied_to, r.number, plainMoney(r.amount_cents), r.currency, r.mode])), 'nectar-payments.csv', 'text/csv; charset=utf-8')
 }
 
 export async function usageCsv(env: Bindings, actor: Actor) {

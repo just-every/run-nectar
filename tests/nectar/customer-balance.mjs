@@ -71,6 +71,14 @@ export async function customerBalanceFlow(h, owner) {
   await api('balance.return', { customer, payment: wire, amount: '50.00', reason: 'Return the remaining overpayment', reference: 'WIRE-OUT-1' })
   await parity([0, 0, 0])
   assert.equal((await api('payments')).find(row => row.id === wire).unallocated_cents, 0)
+  // The file a company leaves with tells the whole story of that wire: two bills and what went back, adding up to the bank line.
+  const spare = await pay('30.00', 'INV006-SPARE')
+  const paid = csvRows(await (await h.raw('/app/exports/payments.csv', { cookie: owner })).text())
+  const told = id => paid.filter(row => row.payment_id === id).map(row => [row.reference, row.payment_total, row.applied_to, row.invoice_number, row.amount])
+  const numbers = [(await api(`invoices/${first}`)).number, applied.number]
+  assert.deepEqual(told(wire), [['INV006-WIRE', '1200.00', 'invoice', numbers[0], '1000.00'], ['INV006-WIRE', '1200.00', 'invoice', numbers[1], '150.00'], ['INV006-WIRE', '1200.00', 'returned', '', '50.00']])
+  assert.deepEqual(told(spare), [['INV006-SPARE', '30.00', 'customer_credit', '', '30.00']])
+  await api('balance.return', { customer, payment: spare, amount: '30.00', reason: 'Not needed', reference: 'WIRE-OUT-SPARE' })
 
   // GOV-002 on the balance doors: a $1,500 return needs a second person; $900 needs one.
   const big = await pay('1500.00', 'INV006-BIG')

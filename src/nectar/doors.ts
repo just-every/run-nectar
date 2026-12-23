@@ -118,7 +118,7 @@ export const PAGE_DOORS: [string, string][] = [
   ['^/app/billing/([\\w-]+)\\.json$', 'runFile'], ['^/app/billing/([\\w-]+)$', 'run'], ['^/app/invoices/([\\w-]+)\\.pdf$', 'invoiceFile'], ['^/app/invoices/([\\w-]+)$', 'invoice'], ['^/app/receivables$', 'receivables'],
   ['^/app/notices/([\\w-]+)\\.txt$', 'noticeFile'], ['^/app/proposals$', 'proposals'], ['^/app/planned-bills$', 'plannedBills'], ['^/app/proposals/([\\w-]+)$', 'proposal'], ['^/app/import$', 'import'],
   ['^/app/exports/customers\\.csv$', 'customersFile'],
-  ['^/app/exports$', 'exports'], ['^/app/exports/invoices\\.csv$', 'invoicesFile'], ['^/app/exports/usage\\.csv$', 'usageFile'], ['^/app/exports/subscriptions\\.csv$', 'subscriptionsFile'],
+  ['^/app/exports$', 'exports'], ['^/app/exports/invoices\\.csv$', 'invoicesFile'], ['^/app/exports/payments\\.csv$', 'paymentsFile'], ['^/app/exports/usage\\.csv$', 'usageFile'], ['^/app/exports/subscriptions\\.csv$', 'subscriptionsFile'],
   ['^/app/certificates/([\\w-]+)$', 'certificateFile'],
   ['^/app/reports/recovery$', 'retryRecovery'],
   ['^/app/reports/([\\w-]+)$', 'report'], ['^/app/reports/([\\w-]+/[\\w-]+)$', 'reportInvoice'], ['^/app/invoices/([\\w-]+/lines/[\\w-]+)$', 'reportLine'],
