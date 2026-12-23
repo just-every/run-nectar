@@ -1,6 +1,7 @@
 // PAY-003: a buyer authorizes automatic charges at signup, and the minute job
 // charges each issued invoice once. Only the Stripe network edge is faked.
 import assert from 'node:assert/strict'
+import { saidStopElsewhere } from './business-relay.mjs'
 import { file } from './harness.mjs'
 import { totp } from './mfa.mjs'
 import { keys, standingEdge } from './standing-edge.mjs'
@@ -150,6 +151,9 @@ export async function standingCollectionFlow(h, owner) {
   // Closing the link stops new signups, not the customers who already signed up.
   await own('payment_link.deactivate', { link, revision: (await own('payment-links')).find(row => row.id === link).revision })
   const before = edge.writes.length
+  // Ada and Bo tell another tool of the company to stop. That takes back neither the notice of a declined card below nor
+  // their yes to automatic charges: one of them is charged by it again further on.
+  await saidStopElsewhere(h, 'ada@example.test', 'bo@example.test')
   await own('standing.collection.withdraw', { subscription: cy.subscription }, 400)
   await h.api('standing.collection.withdraw', bearer, { subscription: cy.subscription, confirm: true }, 403)
   assert.equal((await own('standing.collection.withdraw', { subscription: cy.subscription, confirm: true })).status, 'stopped')

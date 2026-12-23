@@ -2,14 +2,13 @@
 // where it leaves the Worker for the Business relay.
 import assert from 'node:assert/strict'
 import { applyPolicy } from './policy-helper.mjs'
-import { relayBindings } from './business-relay.mjs'
+import { saidStopElsewhere } from './business-relay.mjs'
 
 /** `stripe` is the processor fake of the calling journey, `today` its local day, and `policy` a card recovery policy. */
 export async function optedOutMail(h, owner, { stripe, today, instant, policy }) {
   const api = (path, body, status) => h.api(path, owner, body, status), { relay } = h
   const email = 'left-the-newsletter@example.test', ref = 'synthetic-nectar-opted-out', method = `${ref}-card`
-  await h.setBindings(relayBindings)
-  relay.optedOut.add(email)
+  await saidStopElsewhere(h, email)
   const configure = async (kind, extra = {}) => {
     const { revision } = (await api('billing-notices')).settings.find(row => row.kind === kind)
     return { kind, sender: 'nectar', revision, confirm: true, ...extra }
@@ -67,7 +66,7 @@ export async function optedOutMail(h, owner, { stripe, today, instant, policy })
   await Promise.all([tick('* * * * *'), tick('* * * * *')])
   await tick('* * * * *')
 
-  // The offer to come back is news, so this person never sees it.
+  // The offer to come back is news, so this person never sees it: Nectar asks the relay and does not write.
   const prior = (await api('retention')).policy
   const saved = await api('retention.policy.prepare', { ...prior, save_kind: 'discount', save_percent: 50, save_months: 2, winback_enabled: true, winback_days: 60, winback_percent: 30, winback_months: 3, enabled: true })
   await api('retention.policy.decide', { request: saved.request, decision: 'approved', confirm_single: true })
@@ -75,7 +74,7 @@ export async function optedOutMail(h, owner, { stripe, today, instant, policy })
   await tick('0 14 * * *')
 
   const theirs = relay.calls.filter(call => call.to === email)
-  assert.deepEqual(theirs.map(call => [call.kind, call.status]), [['transactional', 202], ['transactional', 202], ['transactional', 429], ['transactional', 429], ['transactional', 202], [null, 403]])
-  assert.match(theirs.at(-1).subject, /return offer/)
+  assert.deepEqual(theirs.map(call => [call.kind, call.status]), [['transactional', 202], ['transactional', 202], ['transactional', 429], ['transactional', 429], ['transactional', 202]])
+  assert.ok(relay.list.asked.some(emails => emails.includes(email)))
   assert.equal((await api('retention')).offers.find(row => row.subscription_id === sub && row.kind === 'winback').mail_status, 'rejected')
 }

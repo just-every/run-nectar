@@ -48,4 +48,10 @@ export function businessRelay(mails) {
     } }
 }
 
+/** From now on mail goes through the company's relay, and these people told another of its tools to stop. */
+export async function saidStopElsewhere(h, ...emails) {
+  await h.setBindings(relayBindings)
+  h.relay.list.on = true
+  for (const email of emails) h.relay.optedOut.add(email)
+}
 export const relayBindings = { MAIL_PROVIDER: 'rer', MAIL_RELAY_URL: 'https://relay.example.test/api/managed-mail/send', MAIL_API_KEY: 'synthetic-relay-key' }
