@@ -12,6 +12,14 @@ import { decimalText, quantityText } from '../decimal'
 import { upcoming } from '../upcoming'
 import { cents as amountText, details, field, h, table, tag, when } from './html'
 
+const NO_PREVIEW: Record<string, string> = {
+  previous_biller_period: 'Previous biller owns this period.',
+  subscription_not_in_period: 'Outside service dates.',
+  billing_window_not_due: 'No bill is due in this month.',
+}
+/** What a row of customer previews says about its figure, or why it has none. */
+export const upcomingReview = (row: Row) => NO_PREVIEW[row.reason] ?? (row.exceptions.map((e: Row) => e.message).join(' · ') || 'No calculation exceptions.')
+
 export async function upcomingSection(env: Bindings, actor: Actor, sub: Row, url: URL) {
   const id=sub.id,cents=(value:number)=>amountText(value,sub.currency)
   const month=url.searchParams.get('preview_period')

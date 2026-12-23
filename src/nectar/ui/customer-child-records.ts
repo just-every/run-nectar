@@ -3,6 +3,7 @@ import type { Row } from '../core'
 import { formatDate, formatPeriod } from '../dates'
 import { customerBillingRecordSection } from './customer-billing-record'
 import { cents, h, table } from './html'
+import { upcomingReview } from './upcoming'
 
 const subscriptionState = (s: Row, today: string) => s.billing_mode === 'shadow' ? 'Shadow' : s.end_date && s.end_date <= today ? 'Ended' : s.intervals?.some((i: Row) => i.from <= today && (!i.to || i.to > today)) ? 'Paused' : s.trial_end && s.trial_end > today ? 'Trial' : 'Active'
 
@@ -23,7 +24,7 @@ export function customerChildRecordsSection(customer: Row, actor: Actor, today: 
         <h4>Subscriptions</h4>
         ${table(['Subscription', 'Started', 'Billing day', 'State'], child.subscriptions.map((s: Row) => [subscriptions ? h`<a href="/app/subscriptions/${s.id}">${s.external_id || `Subscription from ${formatDate(s.start_date)}`}</a>` : s.external_id || `Subscription from ${formatDate(s.start_date)}`, formatDate(s.start_date), s.anchor_day, subscriptionState(s, today)]), { empty: 'No subscriptions.' })}
         ${child.upcoming ? h`<h4>Upcoming invoices</h4><p>Preview totals use recorded usage and full-period fixed charges; future usage is not forecast.</p>
-          ${table(['Subscription', 'Period', 'State', 'Subtotal', 'Tax', 'Total', 'Review'], child.upcoming.map((r: Row) => [subscriptions ? h`<a href="${r.sourcePath}">${r.externalId || `Subscription from ${formatDate(r.startDate)}`}</a>` : r.externalId || `Subscription from ${formatDate(r.startDate)}`, formatPeriod(r.period.start, r.period.end), r.state, amount(r.subtotalCents), amount(r.taxCents), amount(r.totalCents), r.reason === 'previous_biller_period' ? 'Previous biller owns this period.' : r.reason === 'subscription_not_in_period' ? 'Outside service dates.' : r.exceptions.map((e: Row) => e.message).join(' · ') || 'No calculation exceptions.']), { empty: 'No subscriptions to preview.' })}` : ''}
+          ${table(['Subscription', 'Period', 'State', 'Subtotal', 'Tax', 'Total', 'Review'], child.upcoming.map((r: Row) => [subscriptions ? h`<a href="${r.sourcePath}">${r.externalId || `Subscription from ${formatDate(r.startDate)}`}</a>` : r.externalId || `Subscription from ${formatDate(r.startDate)}`, formatPeriod(r.period.start, r.period.end), r.state, amount(r.subtotalCents), amount(r.taxCents), amount(r.totalCents), upcomingReview(r)]), { empty: 'No subscriptions to preview.' })}` : ''}
         ${invoices?h`<h4>Invoices</h4>
         ${table(['Invoice', 'Issued', 'Due', 'Total', 'Credited', 'Paid', 'Written off', 'Owed'], ledger.invoices.map((i: Row) => [invoice(i.id, i.number), formatDate(i.issue_date), formatDate(i.due_date), amount(i.total_cents), amount(i.credited_cents), amount(i.paid_cents), amount(i.written_off_cents), amount(i.balance_cents)]), { empty: 'No issued invoices.' })}`:''}
         ${payments?h`<h4>Payments</h4>
