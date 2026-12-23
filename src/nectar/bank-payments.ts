@@ -26,7 +26,7 @@ const moneyIn = (currency: string) => (minor: number) => `${currency} ${plainMon
 async function books(env: Bindings, statement: Statement) {
   const { currency } = statement, live = `c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=c.id)`
   const [bills, payers, received, known, work] = await Promise.all([
-    all(env, `SELECT * FROM (SELECT i.id,i.number,i.customer_id,c.name,i.issue_date,i.due_date,${BALANCE_SQL} AS balance,
+    all(env, `SELECT * FROM (SELECT i.id,i.number,i.customer_id,c.name,i.issue_date,i.due_date,${BALANCE_SQL} AS balance,(SELECT MIN(period_start) FROM nc_invoice_lines WHERE invoice_id=i.id) AS service_from,
         EXISTS(SELECT 1 FROM nc_invoice_partial_reservations r WHERE r.invoice_id=i.id) OR ${invoicePageTakingSql('i.id')} AS reserved
       FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id
       WHERE i.status='issued' AND i.currency=? AND i.number IS NOT NULL AND ${live})
@@ -43,7 +43,7 @@ async function books(env: Bindings, statement: Statement) {
   ])
   return {
     work: work.map(row => row.words as string).filter(Boolean),
-    bills: bills.map((row): Bill => ({ id: row.id, number: row.number, customer: row.customer_id, customerName: row.name, issued: row.issue_date, due: row.due_date, balance: row.balance, ...(row.reserved ? { held: 'an online payment for it is under way' } : {}) })),
+    bills: bills.map((row): Bill => ({ id: row.id, number: row.number, customer: row.customer_id, customerName: row.name, issued: row.issue_date, due: row.due_date, balance: row.balance, ...(row.service_from ? { from: row.service_from } : {}), ...(row.reserved ? { held: 'an online payment for it is under way' } : {}) })),
     payers: payers.map(row => ({ id: row.id, name: row.name, also: parseJson<string[]>(row.also, []) })),
     received: received.map(row => {
       const line = row.evidence.startsWith(FROM_LINE)
