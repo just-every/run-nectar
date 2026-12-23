@@ -113,6 +113,8 @@ export async function firstCustomerFlow(h, owner) {
     [{ name: 'Mixed', kind: 'one_time', amount: '50', description: 'Seat', taxable: false, months: 1 }, 'unexpected_input'],
     [{ name: 'Tiny', kind: 'one_time', amount: '0.10', description: 'Seat', taxable: false }, 'payment_link_one_time_terms_invalid'],
   ]) assert.equal((await propose(payload, 400)).error, error)
+  // The refusal names the field, so an agent does not guess which one it was.
+  assert.deepEqual((await propose({ ...plan, billing_timing: 'advance' }, 400)).detail, { fields: ['billing_timing'] })
 
   const offer = await propose(plan)
   assert.deepEqual([offer.impact.offer.terms.totalCents, offer.impact.offer.creates.product], [4900, 'pro'])

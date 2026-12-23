@@ -30,7 +30,8 @@ export class Input {
 
   only(names: string[]) {
     const keys = this.form ? [...this.form.keys()] : Object.keys(this.values)
-    insist(keys.every(key => names.includes(key)), 'unexpected_input')
+    const fields = [...new Set(keys)].filter(key => !names.includes(key)).slice(0, 20).map(key => key.slice(0, 80))
+    insist(!fields.length, 'unexpected_input', 400, { fields })
   }
 
   has(name: string) {
