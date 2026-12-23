@@ -37,10 +37,10 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.deepEqual(check.ending.map(row => [row.chargebee, row.ends]), [['wicket-sub', '2027-01-17']])
   assert.deepEqual(check.staysInChargebee.openInvoices.map(row => [row.customer, row.currency, row.remainingCents]), [['cobalt Example', 'USD', 690000]], 'an unpaid old bill is still owed in Chargebee')
   assert.match(await h.page('/app/receivables', owner), /Not included: one Chargebee invoice that was still unpaid[\s\S]*cobalt Example<\/a>: [^<]*USD 6,900\.00/, 'nothing owed here never reads as nothing owed at all')
-  assert.deepEqual((await api('ageing')).notIncluded.openInChargebee.map(row => [row.customer, row.currency, row.remainingCents]), [['cobalt Example', 'USD', 690000]], 'an agent that asks who owes what hears of it too')
+  assert.deepEqual((await api('ageing')).notIncluded.openAtPreviousBillers.map(row => [row.source, row.customer, row.currency, row.remainingCents]), [['chargebee', 'cobalt Example', 'USD', 690000]], 'an agent that asks who owes what hears of it too')
   const page = await h.page('/app/import?check=yes', owner)
   assert.match(page, /Start all 4 here/)
-  assert.match(page, /Cancel each one in Chargebee at the end of its term/)
+  assert.match(page, /does not stop Chargebee\. Set each one there to cancel at the end of its period/)
 
   assert.equal((await api('subscription.adopt', { plan: '0'.repeat(64) }, 409)).error, 'cutover_plan_changed')
   assert.equal((await api('subscription.adopt', { subscription: ready.get('nordwind').subscription, cutover_start: '2026-01-11' }, 409)).error, 'cutover_overlaps_previous_biller')
@@ -56,7 +56,7 @@ export async function chargebeeChangeOverFlow(h, owner) {
   // The same answer for an owner with a browser and nothing else.
   assert.match(await h.page('/app/import', owner), /Check who bills whom/)
   const onScreen = async list => { const form = new FormData(); form.set('subscriptions', new File([JSON.stringify({ list })], 'subscriptions.json', { type: 'application/json' })); return (await h.raw('/app/import/handover', { cookie: owner, form })).text() }
-  assert.match(await onScreen(rows), /Not finished yet[\s\S]*Both would bill[\s\S]*nordwind-sub[\s\S]*Cancel it in Chargebee[\s\S]*Never moved here[\s\S]*pennant-sub/)
+  assert.match(await onScreen(rows), /Not finished yet[\s\S]*Both would bill[\s\S]*nordwind-sub[\s\S]*Set it to cancel at the end of its current period in Chargebee[\s\S]*Never moved here[\s\S]*pennant-sub/)
   const live = new Set([...ready.keys(), ...held.keys()].map(name => `${name}-sub`))
   for (const { subscription: row } of rows) if (live.has(row.id)) Object.assign(row, row.id === 'thistle-sub' ? { status: 'cancelled', cancelled_at: seconds('2026-12-23T18:00:00Z') } : { status: 'non_renewing', cancelled_at: row.current_term_end })
   const after = await send(rows)
@@ -86,12 +86,12 @@ export async function chargebeeChangeOverFlow(h, owner) {
 
   // The way back out: a file with an amount says in which money and for how long.
   const [subscriptions, customers] = await Promise.all(['subscriptions', 'customers'].map(name => h.page(`/app/exports/${name}.csv`, owner)))
-  const [header, ...items] = subscriptions.trim().split('\r\n'), last = header.split(',').slice(-9)
-  assert.deepEqual(last, ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'discounts_json'])
+  const [header, ...items] = subscriptions.trim().split('\r\n'), last = header.split(',').slice(-11)
+  assert.deepEqual(last, ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'product_name', 'billing_anchor_date', 'discounts_json'])
   const theirs = items.filter(line => line.includes('nordwind-sub'))
-  assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,\[\]$/)
+  assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,[^,]+,\d{4}-\d\d-\d\d,\[\]$/)
   assert.match(items.find(line => line.includes('juniper-sub')), /discount_percent/)
-  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,invoice_settings_json,contacts_json$/)
+  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,payment_terms_days,purchase_order,invoice_settings_json,contacts_json$/)
 
   // Their agent reads a moved customer like any other, by its ID or its Chargebee reference, also in the list of late bills.
   const [{ id: bill, customer_id: customer }] = nordwind

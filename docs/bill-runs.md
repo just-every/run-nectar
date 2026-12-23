@@ -51,6 +51,12 @@ unchanged. The invoice date can be any day from the end of the billed period up
 to today (it defaults to today); the due date follows your payment terms. Each
 period is billed once, and each usage event is billed on one invoice only.
 
+To send a bill from your own mail, open the invoice and press **Download the bill
+(PDF)**. An agent with a credential reads the same file at
+`GET /api/nectar/invoices/ID/pdf`. A download is not recorded as a delivery. To
+have Nectar email new invoices, turn on **Invoice email delivery** under
+**Billing** first: a bill issued before that is not emailed later by itself.
+
 Issued invoices never change. To reduce one, issue a credit note
 ([Credits, payments and reminders](/docs/receivables)).
 

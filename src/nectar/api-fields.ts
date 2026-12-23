@@ -146,6 +146,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "bills": "json"
   },
   "business.configure": {
+    "*": "has",
     "address": "text",
     "address_country": "text",
     "address_region": "text",
@@ -168,6 +169,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "legal_name": "text",
     "payment_terms_days": "integer",
     "revision": "integer",
+    "taxReady": "has",
     "timezone": "text"
   },
   "cadence.approve": {
@@ -1411,6 +1413,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "shadow.handover": {
     "site": "text",
+    "source": "text",
     "subscriptions": "file"
   },
   "sso.configure": {

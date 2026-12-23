@@ -2,8 +2,11 @@ Nectar moves your records in from Stripe Billing and compares its own invoices
 with Stripe's before you switch. It moves records, not billing: nothing is
 billed twice, and card details stay with Stripe.
 
-> **Imports of real books are on hold.** Use invented data only, or a Stripe test
-> account. What is still open:
+Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? Read
+[Coming from Paddle](/docs/from-paddle) first: you become the seller.
+
+> **Imports of real books are on hold.** Use invented data only. The hold can be
+> lifted when each of these is true, on an installation of the release you will run:
 >
 > - **Not yet run against Stripe itself.** The [one-command rehearsal](#rehearse-the-whole-move-with-one-command)
 >   has passed only over an invented company. One run with a key from a real Stripe

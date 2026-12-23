@@ -4,10 +4,10 @@ import type { Bindings } from '../auth.server'
 import { all, parseJson, type Row } from './core'
 import { amountCouponTerms } from './promotions'
 
-export const PRICE_TERM_COLUMNS = ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'discounts_json']
+export const PRICE_TERM_COLUMNS = ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'product_name', 'billing_anchor_date', 'discounts_json']
 /** Columns of a subscription item's price. One without an interval of its own is on the ordinary monthly bill and names no timing. */
-export const PRICE_TERM_SQL = `p.currency, COALESCE(b.interval_unit, p.billing_interval) AS interval_unit, COALESCE(b.interval_count, 1) AS interval_count, b.billing_timing, p.nickname, p.pricing_model, p.tiers_json, p.package_size`
-export const priceTerms = (row: Row, discounts: Row[]) => [row.currency, row.interval_unit, row.interval_count, row.billing_timing, row.nickname, row.pricing_model, row.tiers_json, row.package_size, JSON.stringify(discounts)]
+export const PRICE_TERM_SQL = `p.currency, COALESCE(b.interval_unit, p.billing_interval) AS interval_unit, COALESCE(b.interval_count, 1) AS interval_count, b.billing_timing, p.nickname, p.pricing_model, p.tiers_json, p.package_size, pr.name AS product_name, s.billing_anchor_date`
+export const priceTerms = (row: Row, discounts: Row[]) => [row.currency, row.interval_unit, row.interval_count, row.billing_timing, row.nickname, row.pricing_model, row.tiers_json, row.package_size, row.product_name, row.billing_anchor_date, JSON.stringify(discounts)]
 
 /** Every approved discount, credit and price override of a subscription, and its coupons of a fixed amount. */
 export async function subscriptionDiscounts(env: Bindings, subscription: string): Promise<Row[]> {
@@ -18,9 +18,11 @@ export async function subscriptionDiscounts(env: Bindings, subscription: string)
   return [...amendments, ...coupons]
 }
 
-export const CUSTOMER_TERM_COLUMNS = ['currency', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'language', 'invoice_settings_json', 'contacts_json']
-export const CUSTOMER_TERM_SQL = 'c.currency, c.tax_exempt, c.tax_exempt_ref, c.tax_country, c.tax_number, c.language, c.invoice_settings_json'
+export const CUSTOMER_TERM_COLUMNS = ['currency', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'language', 'payment_terms_days', 'purchase_order', 'invoice_settings_json', 'contacts_json']
+/** The days to pay are the customer's own, or the company's usual ones. */
+export const CUSTOMER_TERM_SQL = `c.currency, c.tax_exempt, c.tax_exempt_ref, c.tax_country, c.tax_number, c.language, c.invoice_settings_json,
+  COALESCE(json_extract(c.invoice_settings_json, '$.paymentTermsDays'), (SELECT payment_terms_days FROM nc_business WHERE singleton = 1)) AS payment_terms_days, json_extract(c.invoice_settings_json, '$.poNumber') AS purchase_order`
 export async function customerTerms(env: Bindings, row: Row) {
   const contacts = await all(env, 'SELECT name, email, role FROM nc_contacts WHERE customer_id = ? ORDER BY role, email, id', row.id)
-  return [row.currency, row.tax_exempt ? 'yes' : 'no', row.tax_exempt_ref, row.tax_country, row.tax_number, row.language, JSON.stringify(parseJson(row.invoice_settings_json, {})), JSON.stringify(contacts)]
+  return [row.currency, row.tax_exempt ? 'yes' : 'no', row.tax_exempt_ref, row.tax_country, row.tax_number, row.language, row.payment_terms_days, row.purchase_order, JSON.stringify(parseJson(row.invoice_settings_json, {})), JSON.stringify(contacts)]
 }

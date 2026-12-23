@@ -12,6 +12,8 @@ import { KEY_REASONS, confirmTotp, mfaView, startTotp, verifyFactor } from '../m
 import { failure } from '../http'
 import { field, form, h, hidden, page, table, tag, when, type Html } from './html'
 
+/** Browsers refuse a passkey for an IP address, such as 127.0.0.1 on the owner's own computer. */
+const passkeysWork = (env: Bindings) => !/^(\[.*\]|[\d.]+)$/.test(new URL(env.AUTH_ORIGIN).hostname)
 const returnOf = (value: string | null | undefined) => safeReturnTo(value || '/app', '/app')
 
 const codesCard = (codes: string[] | null): Html => codes ? h`<section class="card" aria-labelledby="codes"><h2 id="codes">Recovery codes</h2><p>Each code signs you in once if you lose your authenticator. Copy them somewhere safe now; Nectar keeps only their fingerprints and cannot show them again.</p><ol class="recovery-codes">${codes.map(code => h`<li><code>${code}</code></li>`)}</ol></section>` : h``
@@ -31,7 +33,8 @@ export async function securityPage(env: Bindings, actor: Actor, url: URL, extra:
   const enrollable = !usable || view.verified_at !== null
   const add = enrollable ? h`<section class="card" aria-labelledby="add"><h2 id="add">Add a second factor</h2>
     <form method="post" action="/app/security/totp" class="columns">${hidden('returnTo', returnTo)}${field('Authenticator app name', 'label', { value: 'Authenticator app', required: false })}<button type="submit">Set up an authenticator app</button></form>
-    <div class="columns">${field('Passkey name', 'passkey-label', { value: 'Passkey', required: false })}<button type="button" data-passkey="register" data-return-to="${returnTo}">Add a passkey</button></div></section>` : h``
+    ${passkeysWork(env) ? h`<div class="columns">${field('Passkey name', 'passkey-label', { value: 'Passkey', required: false })}<button type="button" data-passkey="register" data-return-to="${returnTo}">Add a passkey</button></div>`
+      : h`<p class="hint">A passkey belongs to a domain name, and this app runs at a numeric address. Use an authenticator app here.</p>`}</section>` : h``
   const providerLink = actor.role !== 'owner' && actor.role !== 'custom' && !view.state && await ssoConfig(env) && !await one(env, 'SELECT 1 FROM nc_scim_users WHERE member_id=?', actor.id) ? h`<section class="card"><h2>Link your provider identity</h2><p>Prove your provider identity while signed in here, then ask the owner to approve the exact account and role. Approval ends your old sessions.</p><p><a class="button" href="/sso/start?link=1">Prove provider identity</a></p></section>` : h``
   const factors = h`<section class="card" aria-labelledby="factors"><h2 id="factors">Your factors</h2>${table(['Factor', 'Kind', 'Added', 'Status', ''], view.factors.map(f => [f.label, f.kind === 'totp' ? 'Authenticator app' : 'Passkey', when(f.created_at, zone), tag(f.usable ? 'Active' : 'Needs enrolling again'), view.state ? '' : form('mfa.remove', '/app/security', hidden('factor', f.id), 'Remove', { secondary: true })]), { empty: 'No second factor yet.' })}
     <p class="hint">${view.recovery_codes_left} unused recovery codes. Removing a factor signs you out everywhere.</p></section>`

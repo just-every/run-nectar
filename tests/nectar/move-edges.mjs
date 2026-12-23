@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { EURO_MOVE_DAY, EURO_ZONE, euroManifest, stripeEuroCompany } from '../fixtures/stripe-euro-company.mjs'
 import { file } from './harness.mjs'
 import { moveYear } from './move-year.mjs'
+import { runIsolated } from './isolated.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
 export const businessTimezone = EURO_ZONE
@@ -117,5 +118,6 @@ export async function moveEdgesFlow(h, owner) {
     await (await h.raw('/app/answers', { cookie: owner, form })).text()]
   for (const page of pages) { assert.match(page, /EUR \d/); assert.equal(page.match(/.{0,80}\$\d.{0,20}/g), null) }
   await moveYear()
+  await runIsolated('paddle-move', 'paddleMoveFlow', () => import('./paddle-move.mjs'))
   console.log('Move edges: same-day cancellation, renewal day, trial coupons and tax, weekly amounts, hand-over gaps, a late start and euro pages passed')
 }

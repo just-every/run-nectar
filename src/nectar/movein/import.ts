@@ -8,12 +8,14 @@ import { buildChargebeeImport } from './chargebee'
 import { CHARGEBEE_CUSTOMERS_FIELD } from './chargebee-csv'
 import { buildChargebeeShadowImport } from './chargebee-shadow'
 import { billingDestination, importContext, importSources, knownImportSource } from './import-context'
+import { buildPaddleImport } from './paddle'
+import { isMoveSource, type MoveSource } from './sources'
 import { buildStripeImport } from './stripe'
 import { customerUndoBlockers } from './target'
 import { undoBlockers } from './undo-blockers'
 
 export interface Preview {
-  source?: 'stripe' | 'chargebee'
+  source?: MoveSource
   mapped?: { location: string; targets: string[]; existing: boolean }[]
   fingerprint: string
   counts: Json
@@ -29,10 +31,10 @@ export interface Preview {
   }
 }
 
-export function importSourceName(input: Input) {
-  const source = input.text('source', { optional: true })
-  insist(!source || source === 'stripe' || source === 'chargebee', 'unknown_import_source')
-  return source || 'stripe'
+export function importSourceName(input: Input): MoveSource {
+  const source = input.text('source', { optional: true }) || 'stripe'
+  insist(isMoveSource(source), 'unknown_import_source')
+  return source
 }
 
 async function buildImport(env: Bindings, actor: Actor, input: Input) {
@@ -40,9 +42,9 @@ async function buildImport(env: Bindings, actor: Actor, input: Input) {
   if (source === 'chargebee' && (input.has(CHARGEBEE_CUSTOMERS_FIELD) || input.has(`${CHARGEBEE_CUSTOMERS_FIELD}_b64`))) {
     return buildChargebeeImport(env, actor, input)
   }
-  const context = importContext(env, actor, source === 'chargebee' ? importSources.chargebeeShadow : importSources.stripe)
-  const result = source === 'chargebee'
-    ? await buildChargebeeShadowImport(env, input, context)
+  const context = importContext(env, actor, source === 'chargebee' ? importSources.chargebeeShadow : importSources[source])
+  const result = source === 'chargebee' ? await buildChargebeeShadowImport(env, input, context)
+    : source === 'paddle' ? await buildPaddleImport(env, input, context)
     : await buildStripeImport(env, input, context)
   return { ...result, context }
 }

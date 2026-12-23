@@ -20,7 +20,7 @@ export async function paymentsCsv(env: Bindings, actor: Actor) {
     const { allocations, refunds } = facts.get(row.id)!
     return [row.id, row.external_id, row.name, row.received_on, plainMoney(row.amount_cents), row.currency, row.method, row.reference, allocations.map(part => part.invoice_number).join(' '),
       JSON.stringify(allocations.map(part => ({ number: part.invoice_number, amount: plainMoney(part.amount_cents) }))), plainMoney(row.unallocated), plainMoney(paymentTotals({ allocations, refunds }).refunded_cents),
-      JSON.stringify(refunds.map(part => ({ kind: part.kind, date: part.date, amount: plainMoney(part.amount_cents) }))), row.recorded_by]
+      JSON.stringify(refunds.map(part => ({ kind: part.kind, date: part.date, amount: plainMoney(part.amount_cents), reference: part.reference }))), row.recorded_by]
   })), 'nectar-payments.csv', 'text/csv; charset=utf-8')
 }
 

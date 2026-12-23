@@ -59,7 +59,10 @@ export async function mfaFlow(h, owner) {
     assert.ok(!(await h.api('customers', owner, undefined, (await h.api('mfa', owner)).state ? 403 : 200))?.some?.(c => c.external_id === 'GOV007-HELD'), 'GOV-007 nothing was written while held')
   }
   await held(finance, 'mfa_enrollment_required')
-  assert.match(await h.page('/app/security', finance), /Enroll an authenticator app or a passkey/)
+  const enrolling = await h.page('/app/security', finance)
+  assert.match(enrolling, /Enroll an authenticator app or a passkey/)
+  assert.doesNotMatch(enrolling, /data-passkey="register"/, 'no passkey is offered at a numeric address, where every browser refuses it')
+  assert.match(enrolling, /Use an authenticator app here/)
   const started = await h.api('mfa.totp.start', finance, { label: 'Farah phone' })
   assert.match(started.uri, /^otpauth:\/\/totp\/.*secret=[A-Z2-7]+.*period=30/)
   assert.equal((await h.api('mfa.totp.confirm', finance, { factor: started.factor, code: wrong(totp(started.secret, clock)) }, 403)).error, 'mfa_code_invalid')

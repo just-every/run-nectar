@@ -30,7 +30,7 @@ import { providerKey } from '../live-payment-links'
 import { companyDetails, PAYMENT_DETAILS_PATH } from '../way-to-pay'
 
 // GOV-001: a work item or first-run step shows only to a member who can open it.
-const opens = (actor: Actor, href: string) => href === '/app/customers' ? canRead(actor, 'customers') : href.startsWith('/app/planned-bills') ? canRead(actor, 'customers') && canRead(actor, 'invoices') : href === '/app/receivables' ? canRead(actor, 'customers') && canRead(actor, 'invoices') && canRead(actor, 'payments') : href === '/app/catalog' ? canRead(actor, 'catalog') : can(actor, 'read')
+const opens = (actor: Actor, href: string) => href === '/app/customers' ? canRead(actor, 'customers') : href.startsWith('/app/planned-bills') ? canRead(actor, 'customers') && canRead(actor, 'invoices') : href === '/app/receivables' ? canRead(actor, 'customers') && canRead(actor, 'invoices') && canRead(actor, 'payments') : href.startsWith('/app/subscriptions/') ? canRead(actor, 'subscriptions') : href === '/app/catalog' ? canRead(actor, 'catalog') : can(actor, 'read')
 
 const count = async (env: Bindings, sql: string, ...params: unknown[]) => (await one<{ n: number }>(env, sql, ...params))!.n
 
@@ -52,8 +52,10 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const pending = await count(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`), planned = await plannedAttention(env)
   const orbitPending = can(actor, 'approve') ? await count(env, `SELECT COUNT(*) AS n FROM nc_orbit_drafts d
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
-  const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs WHERE status = 'draft'")
+  // The evening preview also prepares months that turn out empty: those leave nothing to review.
+  const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs r WHERE status = 'draft' AND EXISTS (SELECT 1 FROM nc_invoices WHERE bill_run_id = r.id)")
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
+  const cancellations = await all<{ subscription_id: string }>(env, "SELECT subscription_id FROM nc_interval_cancellations WHERE status = 'pending' ORDER BY prepared_at")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
   const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' and ')}
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
@@ -64,6 +66,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     orbitPending && { icon: 'customers', label: `${orbitPending} Orbit subscription draft${orbitPending === 1 ? '' : 's'} awaiting approval`, href: '/app/orbit-drafts' },
     drafts && { icon: 'billing', label: `${drafts} draft bill run${drafts === 1 ? '' : 's'} to review`, href: '/app/billing' },
     changes && { icon: 'clock', label: `${changes} contract exception${changes === 1 ? '' : 's'} or scheduled change${changes === 1 ? '' : 's'} awaiting approval`, href: '/app/customers' },
+    cancellations.length && { icon: 'alert', label: `${cancellations.length} cancellation${cancellations.length === 1 ? ' waits' : 's wait'} for approval. Billing goes on until then`, href: `/app/subscriptions/${cancellations[0].subscription_id}` },
     overdue.n && { icon: 'receivables', label: `${overdue.n} overdue invoice${overdue.n === 1 ? '' : 's'}, ${overdue.amounts} outstanding`, href: '/app/receivables' },
     tasksOpen && { icon: 'check', label: `${tasksOpen} open follow-up task${tasksOpen === 1 ? '' : 's'}`, href: '/app/receivables' },
   ] satisfies (0 | { icon: IconName; label: string; href: string })[]).filter(item => item !== 0).filter(item => opens(actor, item.href))

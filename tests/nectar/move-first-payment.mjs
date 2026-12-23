@@ -96,7 +96,7 @@ export async function firstPaymentFlow(h, owner, { check, edge, instant, agent }
     return response.result.structuredContent
   }
   const first = await read({})
-  assert.deepEqual([first.summary, ways(first.howCustomersPay)], [{ ready: ready.ready.length, held: ready.held.length, endingInStripe: ready.ending.length, started: 0 }, ways(pay)])
+  assert.deepEqual([first.summary, ways(first.howCustomersPay)], [{ ready: ready.ready.length, held: ready.held.length, endingThere: ready.ending.length, started: 0 }, ways(pay)])
   assert.deepEqual([first.names.list, first.names.total, first.names.nextPage, first.names.rows], ['no_way', 1, null, [left]])
   assert.match(first.next, /Only the owner starts/); assert.ok(JSON.stringify(first).length < 6000)
   const every = async list => {

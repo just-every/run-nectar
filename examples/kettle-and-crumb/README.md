@@ -7,9 +7,9 @@ accounts represent two of its runs.
 
 Use an empty, disposable checkout for the example. The dates, accounts and
 mailboxes are fictional. Leave the tax policy undeclared in this walkthrough.
-Nectar's supported billing currencies and US sales-tax rules do not cover NZD
-invoicing or New Zealand GST. The automated check uses an isolated USD
-fixture to exercise invoice calculation and customer presentation.
+Nectar can bill in NZD, and an owner can declare a GST rate, but this example
+does neither. The automated check uses an isolated USD fixture to exercise
+invoice calculation and customer presentation.
 
 ## Apply the example
 

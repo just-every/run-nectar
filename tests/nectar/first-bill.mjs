@@ -42,7 +42,8 @@ export async function brisbaneFirstBill() {
     assert.equal((await read('setup.status')).next[0].step, 'declare_tax')
     const propose = (bill, options) => call('bills.propose', { ...bill, idempotency_key: options?.key ?? randomUUID() }, options)
     const first = offer('OFFER-1', 'USD', '315.00', null, '315.00')
-    await h.submit('tax.declare', owner, { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' }, '/app/settings')
+    const prepared = await h.submit('tax.declare', owner, { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' }, '/app/settings')
+    assert.equal(prepared.searchParams.get('notice'), 'Prepared. Nothing changes until this is approved.', 'a change that still waits is not called saved')
     assert.equal((await read('setup.status')).next[0].step, 'confirm_tax')
     const [{ id: request }] = await api('policies')
     assert.match(await h.page('/app/settings', owner), /name="tax_reviewed" value="yes"/)
@@ -108,6 +109,9 @@ export async function brisbaneFirstBill() {
     const local = offer('OFFER-2', 'AUD', '200.00', '20.00', '220.00'), second = (await propose(local)).result.structuredContent
     assert.equal(second.currency_note, undefined)
     // The owner adds the details while this bill waits. The same proposal then carries them, and the issued bill is unchanged.
+    // A misspelt field is refused by name, not saved without the bank details.
+    const misspelt = await api('business.configure', { ...await api('business'), payment_details: 'IBAN' }, 400)
+    assert.deepEqual([misspelt.error, misspelt.detail?.fields ?? misspelt.fields], ['unexpected_input', ['payment_details']])
     const save = async remitTo => api('business.configure', { ...await api('business'), invoice_branding: { remitTo } })
     const printed = async id => (await api(`invoices/${id}`)).calculation.inputs.invoiceContent.branding.remitTo, details = 'Pay by bank transfer to Synthetic Bank\nQuote the invoice number'
     await save(details)

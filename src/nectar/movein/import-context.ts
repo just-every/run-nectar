@@ -11,6 +11,7 @@ export const importSources = {
   chargebeeShadow: { namespace: 'chargebee', mappingVersion: MOVE_SOURCES.chargebee, label: 'Chargebee' },
   stripe: { namespace: 'stripe', mappingVersion: 'stripe-billing-1', label: 'Stripe Billing' },
   chargebee: { namespace: 'chargebee', mappingVersion: 'chargebee-customers-1', label: 'Chargebee' },
+  paddle: { namespace: 'paddle', mappingVersion: MOVE_SOURCES.paddle, label: 'Paddle' },
 } as const
 
 export type ImportSource = typeof importSources[keyof typeof importSources]

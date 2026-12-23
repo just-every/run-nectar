@@ -33,8 +33,8 @@ export function stripeBillingTerms(price: Row): BillingTerms | null {
   if (!['day', 'week', 'month'].includes(unit) || !Number.isSafeInteger(count) || count < 1 || count > 1200) return null
   return { unit, count, timing: usage === 'metered' ? 'arrears' : 'advance' }
 }
-/** The first billing boundary at or after a moment. Stripe steps its cycle in UTC, clamped to the month's last day. */
-function boundaryFrom(anchor: number, anchorDate: string, terms: BillingTerms, moment: number) {
+/** The first billing boundary at or after a moment. Stripe and Paddle step their cycle in UTC, clamped to the month's last day. */
+export function boundaryFrom(anchor: number, anchorDate: string, terms: BillingTerms, moment: number) {
   const at = (index: number) => {
     if (terms.unit !== 'month') return anchor + index * terms.count * (terms.unit === 'week' ? 7 : 1) * 86_400
     const from = new Date(anchor * 1000), month = from.getUTCMonth() + terms.count * index

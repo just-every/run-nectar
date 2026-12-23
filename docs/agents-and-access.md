@@ -1521,7 +1521,8 @@ The key is shown once; Nectar keeps only its fingerprint. Send it as
 `Authorization: Bearer …` to `/api/nectar/`. **Revoke** ends it immediately.
 
 A credential never approves, finalizes, issues a credit, changes a record
-directly or manages access.
+directly or manages access. It cannot preview or apply a move from another
+service either: that needs an owner or finance member who is signed in.
 
 ## From a new installation to the first paying customer
 

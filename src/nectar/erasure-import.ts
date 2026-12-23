@@ -5,7 +5,7 @@ import { insist, NectarError, type Row } from './core'
 import { chargebeeCustomerId } from './movein/chargebee'
 import { readChargebeeCustomers } from './movein/chargebee-csv'
 import { billingDestination, importSources } from './movein/import-context'
-import { chargebeeCustomerSource } from './movein/sources'
+import { chargebeeCustomerSource, isPaddleReference } from './movein/sources'
 import { nectarTargets } from './movein/target'
 
 /** Exact leaves, including object keys, cover expanded Stripe customer objects
@@ -54,7 +54,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
   }
   const chargebee = customer.origin === 'import' ? chargebeeCustomerSource(customer.provider_ref) : null
   const context: D1ImportContext = {
-    destination: billingDestination, ...(chargebee ? importSources.chargebeeShadow : importSources.stripe),
+    destination: billingDestination, ...(chargebee ? importSources.chargebeeShadow : isPaddleReference(customer.provider_ref) ? importSources.paddle : importSources.stripe),
     originalErasurePolicy: 'withdraw-affected-artifacts',
     storage: { database: env.DB, targets: erasureTargets(customer.id) },
     authorization: {

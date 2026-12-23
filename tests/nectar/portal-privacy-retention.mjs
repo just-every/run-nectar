@@ -88,7 +88,7 @@ export async function portalPrivacyRetention(h, owner) {
   assert.deepEqual(frozen.reports.map(row => [row.metric, row.totalCents]), report.reports.map(row => [row.metric, row.totalCents]), 'PORT-005 erasure preserves frozen report totals')
   const projections = [erased, retained, frozen, await api('customers'), await api('payments'), await api(`notes/customer/${customer}`), await api(`metadata/customer/${customer}`), await api('audit')]
   for (const projection of projections) for (const value of privateValues) assert.ok(!JSON.stringify(projection).includes(value), 'PORT-005 ordinary API projections withdraw personal values')
-  for (const path of [`/app/customers/${customer}`, '/app/customers', '/app/audit', '/app/erasures', '/app/exports/customers.csv', '/app/exports/invoices.csv']) {
+  for (const path of [`/app/customers/${customer}`, '/app/customers', '/app/audit', '/app/erasures', '/app/exports/customers.csv', '/app/exports/invoices.csv', '/app/exports/payments.csv']) {
     const response = await h.raw(path, { cookie: owner })
     assert.equal(response.status, 200)
     const text = (await response.text()).replaceAll('<wbr>', '')

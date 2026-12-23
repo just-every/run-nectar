@@ -51,6 +51,7 @@ export async function customerBalanceFlow(h, owner) {
   // A $200 wire overpayment and a $100 goodwill credit.
   const wire = await pay('1200.00', 'INV006-WIRE')
   await api('payment.allocate', { payment: wire, invoice: first, amount: '1000.00' })
+  assert.match(await h.page('/app/receivables', owner), /Money not on a bill yet[^]*?INV006-WIRE[^]*?200\.00[^]*?Ageing on/, 'the receivables page names money that no bill has taken')
   await parity([20000, 0, 20000])
   for (const who of [people.accountant, people.collections, agent]) for (const [action, body] of [['balance.goodwill', { customer, amount: '100', reason: 'x' }], ['balance.return', { customer, payment: wire, amount: '10', reason: 'x', reference: 'r' }], ['balance.prepare', { kind: 'goodwill', customer, amount: '1', reason: 'x' }], ['balance.approve', { request: 'none' }], ['balance.apply', { invoice: first }]]) await h.api(action, who, body, 403)
   await h.api('balance.goodwill', undefined, {}, 401)
@@ -70,9 +71,15 @@ export async function customerBalanceFlow(h, owner) {
   await api('balance.return', { customer, payment: wire, amount: '50.00', reason: 'Return the remaining overpayment', reference: 'WIRE-OUT-1' })
   await parity([0, 0, 0])
   assert.equal((await api('payments')).find(row => row.id === wire).unallocated_cents, 0)
+  // Leaving with the data: the parts of each exported payment add up to what the customer paid.
+  const exported = async payment => csvRows(await h.page('/app/exports/payments.csv', owner)).find(row => row.payment_id === payment)
+  const amounts = text => JSON.parse(text).reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0), mine = await exported(wire)
+  assert.deepEqual(JSON.parse(mine.refunds_json).map(row => [row.kind, row.amount, row.reference]), [['return', '50.00', 'WIRE-OUT-1']])
+  assert.equal(amounts(mine.invoices_json) + amounts(mine.refunds_json) + Math.round(Number(mine.unallocated) * 100), Math.round(Number(mine.amount) * 100))
 
   // GOV-002 on the balance doors: a $1,500 return needs a second person; $900 needs one.
   const big = await pay('1500.00', 'INV006-BIG')
+  assert.equal((await exported(big)).unallocated, '1500.00', 'money held for the customer is named')
   await h.api('balance.return', people.finance, { customer, payment: big, amount: '1500.00', reason: 'Direct', reference: 'W2' }, 409)
   await api('balance.return', { customer, payment: big, amount: '1500.00', reason: 'Owner direct', reference: 'W2' }, 409)
   const request = (await h.api('balance.prepare', people.finance, { kind: 'return', customer, payment: big, amount: '1500.00', reason: 'Return the duplicate wire', reference: 'WIRE-OUT-2' })).request

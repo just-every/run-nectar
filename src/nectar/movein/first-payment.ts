@@ -12,6 +12,7 @@ import { LIVE_LINKS_PATH, liveLinks, providerKey } from '../live-payment-links'
 import { NativeStripeError, savedCards, stripeForAccount } from '../payments/stripe'
 import { chosenCardState, type SavedCardState } from '../saved-card'
 import { ADD_DETAILS_HOW, companyDetails, payPageBill } from '../way-to-pay'
+import { customerSourceSql } from './sources'
 
 export const PAY_WAYS = ['saved_card', 'pay_page', 'bank_transfer'] as const
 export type PayWay = typeof PAY_WAYS[number]
@@ -76,7 +77,7 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
   const [people, live, settings] = await Promise.all([
     // A consolidated bill goes to the parent. A parent that pays a division's own bill pays it by card, never on a page.
     all(env, `SELECT c.id, b.billing_email, b.currency, b.billing_entity_id, e.processor_account_ref AS entity_account, h.billing_mode AS parent_mode,
-        p.id AS payer, p.name AS payer_name, CASE WHEN p.origin = 'import' THEN p.provider_ref END AS stripe_ref
+        p.id AS payer, p.name AS payer_name, CASE WHEN p.origin = 'import' AND ${customerSourceSql('p.provider_ref')} = 'stripe' THEN p.provider_ref END AS stripe_ref
       FROM json_each(?) j JOIN nc_customers c ON c.id = j.value LEFT JOIN nc_customer_hierarchies h ON h.customer_id = c.id
       JOIN nc_customers b ON b.id = CASE WHEN h.billing_mode = 'consolidated' THEN h.parent_id ELSE c.id END
       JOIN nc_customers p ON p.id = COALESCE(h.parent_id, c.id) LEFT JOIN nc_billing_entities e ON e.id = b.billing_entity_id`, JSON.stringify([...due.keys()])),
@@ -101,7 +102,7 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
     const other = [...reached ? [] : ['add their billing email'],
       ...details || page && live ? [] : [`the owner adds the company’s payment details${page ? ' or turns on live pay pages' : ''}`]].join(', and ')
     const text = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}.`
-    noWay.push({ customer, customerId: person.id, due: firstInvoice.due, totalCents: firstInvoice.totalCents, why: text(why.join('; ')), do: text(link ? `the owner links their Stripe card here. Or ${other}` : other) })
+    noWay.push({ customer, customerId: person.id, due: firstInvoice.due, currency: person.currency, totalCents: firstInvoice.totalCents, why: text(why.join('; ')), do: text(link ? `the owner links their Stripe card here. Or ${other}` : other) })
   }
   const byDue = (a: Row, b: Row) => a.due.localeCompare(b.due) || a.customerId.localeCompare(b.customerId)
   const count = (way: PayWay) => [...ways.values()].filter(list => list.includes(way)).length, unread = [...cards.values()].filter(card => card.state === 'unknown').length

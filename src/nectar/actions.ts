@@ -112,7 +112,8 @@ import { claimExemption, collectCertificate, validateCertificate } from './certi
 import { configureCertificatePolicy, remindCertificates } from './certificate-reminders'
 import type { Input } from './input'
 import { applyImport, importAction, previewImport } from './movein/import'
-import { handover, startMoved } from './movein/change-over'
+import { adopt } from './movein/cutover'
+import { handoverCheck } from './movein/handover'
 import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-accounts'
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decideLines } from './proposal-lines'
@@ -446,6 +447,6 @@ export const actions: Record<string, Handler> = {
   'import.preview': previewMoveIn,
   'import.apply': applyMoveIn,
   'import.job': importAction,
-  'subscription.adopt': startMoved,
-  'shadow.handover': handover,
+  'subscription.adopt': adopt,
+  'shadow.handover': handoverCheck,
 }

@@ -53,6 +53,7 @@ import { retentionReport } from './retention-offers'
 import { reportSchedule,reportDelivery } from './report-schedules'
 import { receivablesExport } from './receivables-export'
 import { setupSourceDownload } from './setup-download'
+import { invoiceFile } from './invoice-file'
 // Read models served at GET /api/nectar/... Every view checks the actor's
 // capability itself and applies the same rules as the pages that render it.
 import type { Bindings } from '../auth.server'
@@ -71,8 +72,7 @@ import { plannedBills } from './planned-bill-records'
 import { changes, subscriptionList } from './changes'
 import { entitlements, explainEntitlement } from './exports'
 import { importJobs } from './movein/import'
-import { changeOverCheck } from './movein/change-over'
-import { shadowSubscriptions } from './movein/cutover'
+import { shadowCheck, shadowSubscriptions } from './movein/cutover'
 import { policyChanges, policySettings } from './policy-changes'
 import { collectionPlan, proposalDetail, proposals } from './proposals'
 import { customerLedger, payments } from './receivables'
@@ -168,6 +168,7 @@ export const views: Record<string, View> = {
   receivablesExport:(env,actor)=>receivablesExport(env,actor),
   reportDelivery:(env,actor,_r,id)=>reportDelivery(env,actor,id),
   setupSource:(env,actor,_r,id)=>setupSourceDownload(env,actor,id),
+  invoiceFile: (env, actor, _r, id) => invoiceFile(env, actor, id),
   notifications: (env,actor) => notifications(env,actor),
   metadata: (env,actor,_r,id) => {const [kind,record]=id.split('/');return metadataView(env,actor,kind,record)},
   metadataObjects: (env,actor,_r,id,url) => metadataObjects(env,actor,id,url),
@@ -212,7 +213,7 @@ export const views: Record<string, View> = {
   entitlement: (env, actor, _request, id, url) => url.searchParams.get('feature') ? explainEntitlement(env, actor, id, url.searchParams.get('feature')!, url.searchParams.get('date') ?? undefined) : entitlements(env, actor, id),
   imports: (env, actor) => importJobs(env, actor),
   shadow: (env, actor) => shadowSubscriptions(env, actor),
-  shadowCheck: (env, actor, _r, _id, url) => changeOverCheck(env, actor, url.searchParams.get('source')),
+  shadowCheck: (env, actor, _r, _id, url) => shadowCheck(env, actor, url.searchParams.get('source')),
   members: (env, actor) => members(env, actor),
   roles: (env, actor) => customRoles(env, actor),
   credentials: (env, actor) => agentKeys(env, actor),
