@@ -9,6 +9,7 @@ import { pairedAgent } from './billing-summary.mjs'
 import { harnessOptions as persistent } from './delegated-reads.mjs'
 import { file } from './harness.mjs'
 import { retentionControls } from './retention-authority.mjs'
+import { datedBillsLeftOut } from './retention-dated-bills.mjs'
 
 const name = 'nectar.retention.month', scope = 'read.retention_month', period = '2026-03'
 const args = { period }, base = process.env.NECTAR_RETENTION_BASE
@@ -178,9 +179,10 @@ export async function retentionMonthFlow(h, owner) {
 }
 
 export async function retentionRefusalsFlow(h, owner) {
-  const { agent, api, call, read, state } = await manager(h, owner)
+  const lab = await manager(h, owner), { agent, api, call, read, state } = lab
   const valid = await account(api, 'valid', '100')
   await valid.start('2025-12-01')
+  await datedBillsLeftOut(h, lab)
   const tiered = await account(api, 'tiered', null, 'USD', { kind: 'seat', pricing_model: 'graduated',
     tiers: [{ up_to: '5', unit_amount: '8' }, { up_to: null, unit_amount: '6' }] })
   const tierSub = await tiered.start('2026-02-01', { quantity: ['6'] })

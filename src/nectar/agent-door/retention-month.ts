@@ -2,7 +2,7 @@ import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
 import type { Actor } from '../actor'
 import { clockInstant } from '../clock'
-import { NectarError } from '../core'
+import { NectarError, one } from '../core'
 import { BILLING_CURRENCIES } from '../currency'
 import { today } from '../dates'
 import { NORMALIZED_POLICY } from '../normalized-metrics'
@@ -32,7 +32,12 @@ const definition = [
   'First positive MRR is new. A return after a zero month is reactivation. Add all five movements to opening MRR.',
   'Contraction and churn are negative. Retention covers opening customers only. Null means no denominator.',
   'Contract run rate is independent of paid_starts, applied cash, collections and recognized revenue.',
+  'Only subscriptions count. customersOnDatedBills is how many customers have an approved bill dated in this month (nectar.bills.planned); those bills are in no other figure here.',
 ].join(' ')
+
+const datedBills = async (env: Bindings, period: string) => (await one<{ customers: number }>(env, `SELECT COUNT(DISTINCT b.customer_id) AS customers
+  FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id
+  WHERE b.status<>'cancelled' AND substr(b.issue_on,1,7)=? AND c.erased_at IS NULL`, period))!.customers
 
 // Only project native totals. Movement rows, cohorts and source operands are private.
 function aggregate(month: SaasMonth) {
@@ -71,10 +76,10 @@ async function readMonth(env: Bindings, actor: Actor, origin: string, period: st
   if (!ended) return { period, available: false, coverage: 'partial', reason: 'month_not_ended' }
   const url = new URL('/app/reports/normalized-mrr', origin)
   url.searchParams.set('period', period)
-  const report = await normalizedReport(env, actor, 'normalized-mrr', url)
+  const [report, customersOnDatedBills] = await Promise.all([normalizedReport(env, actor, 'normalized-mrr', url), datedBills(env, period)])
   const month = report.saas?.months.find(row => row.period === period)
   if (!month) return { period, available: false, coverage: 'no_source', reason: 'no_contract_history' }
-  return { period, timezone, available: true, coverage: 'complete', currency: report.reportingCurrency ?? 'USD', definition, ...aggregate(month) }
+  return { period, timezone, available: true, coverage: 'complete', currency: report.reportingCurrency ?? 'USD', definition, ...aggregate(month), customersOnDatedBills }
 }
 
 export const retentionMonth = (env: Bindings) => defineTool({
@@ -87,7 +92,7 @@ export const retentionMonth = (env: Bindings) => defineTool({
       reason: { enum: ['business_not_configured', 'no_contract_history', 'month_not_ended'] } }),
     closed({ period: periodSchema, timezone: { type: 'string' }, available: { const: true }, coverage: { const: 'complete' },
       currency: { enum: [...BILLING_CURRENCIES] }, definition: { const: definition },
-      ...totals, movementCustomers: closed(movementCounts) }),
+      ...totals, movementCustomers: closed(movementCounts), customersOnDatedBills: count }),
   ] },
   async target({ period }, ctx) {
     await requireBillingRead(env, ctx, retentionScope)
