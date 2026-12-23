@@ -10,13 +10,13 @@ const LINK_STATUS: Record<string, string> = { active: 'Open to buyers', pending_
 /** The words this approval sends. One text serves both emails, so a second one shows only its subject. */
 export function signupMailShown(terms: LinkTerms) {
   const [first, second] = signupMailSamples(terms)
-  return first ? h`<p>Approval also sends each buyer ${second ? 'two emails' : 'one email'}, in the buyer’s language. After the signup, “${first.subject}”:</p><pre>${first.text}</pre>
+  return first ? h`<p>Approval also sends each buyer ${second ? 'two emails' : 'one email'}, in the buyer’s language. After the signup, “${first.subject}”:</p><pre class="message">${first.text}</pre>
     ${second ? h`<p>${second.when}, the same text as “${second.subject}”.</p>` : ''}${terms.debitAuthority ? declinedMailShown(terms.merchant) : ''}` : ''
 }
 
 export function declinedMailShown(merchant: string) {
   const mail = declinedMailSample(merchant)
-  return h`<p>When a card is declined for an invoice, one email for that invoice, “${mail.subject}”. It leaves out the next try when there is none, and names you instead of the portal while that is off:</p><pre>${mail.text}</pre>`
+  return h`<p>When a card is declined for an invoice, one email for that invoice, “${mail.subject}”. It leaves out the next try when there is none, and names you instead of the portal while that is off:</p><pre class="message">${mail.text}</pre>`
 }
 
 export function offerBody(p: Row) {
