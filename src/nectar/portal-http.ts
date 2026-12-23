@@ -278,7 +278,7 @@ export async function portalResponse(request: Request, env: Bindings, execution:
     }
     const invoice = url.pathname.match(/^\/portal\/invoices\/([\w-]+)$/)?.[1]
     if (!['/portal/payment-methods','/portal','/portal/data','/portal/privacy','/portal/answers','/portal/upcoming','/portal/adjustments','/portal/prepaid'].includes(url.pathname) && !invoice && !proposal && !prepaidSource && !topupAuthorization) throw new NectarError('not_found', 404)
-    const data = await portalData(env, session, invoice), L = customerText(data.customer.language,data.customer.currency)
+    const data = await portalData(env, session, invoice), L = customerText(data.customer.language,data.customer.currency,data.merchant.day_first)
     if (url.pathname === '/portal/data') return Response.json(data, { headers: { ...headers, 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" } })
     if(invoice&&url.searchParams.get('format')==='pdf')return new Response(request.method==='HEAD'?null:invoicePdf(data).buffer as ArrayBuffer,{headers:{...headers,'content-type':'application/pdf','content-disposition':'attachment; filename=invoice.pdf','content-security-policy':"default-src 'none'; frame-ancestors 'none'"}})
     if(invoice&&url.searchParams.get('format')==='logo')return new Response(request.method==='HEAD'?null:Uint8Array.from(atob(data.content!.branding.logo),c=>c.charCodeAt(0)),{headers:{...headers,'content-type':'image/jpeg'}})

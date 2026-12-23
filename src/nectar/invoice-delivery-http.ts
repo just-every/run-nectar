@@ -42,7 +42,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
   const { notice } = found
   try {
     const data = await portalData(env, { customer: notice.customer_id }, notice.invoice_id)
-    const row = data.invoices[0], L = customerText(data.customer.language, row.currency)
+    const row = data.invoices[0], L = customerText(data.customer.language, row.currency, data.merchant.day_first)
     const format = url.searchParams.get('format'), head = request.method === 'HEAD'
     if (format === 'pdf') return new Response(head ? null : invoicePdf(data).buffer as ArrayBuffer, {
       headers: { ...headers, 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename=invoice.pdf' },
