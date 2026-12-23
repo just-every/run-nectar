@@ -187,6 +187,14 @@ wrapped records. Omit `next_offset` from the merged files.
 | `invoices.json` | `GET /api/v2/invoices`, including each invoice's `line_items` |
 | `coupons.json` (needed when any subscription has a coupon) | `GET /api/v2/coupons` |
 
+Read these as well. They are not uploaded, and the preview cannot name what stands
+only there:
+
+- `GET /api/v2/comments`: a request such as "no bills by email" is often just a note.
+- `GET /api/v2/unbilled_charges`: what each amount is for, and for which bill.
+- `GET /api/v2/subscriptions/ID/retrieve_with_scheduled_changes` for each
+  subscription with `has_scheduled_changes`: what changes, and to which price.
+
 Add `manifest.json` with the actual count of rows in each file. For example:
 
 ```json
@@ -239,7 +247,9 @@ What moves, and what stays in Chargebee with a reason beside it:
   runs out, so check it there. Every other client Chargebee charged no tax, such as
   one outside the EU, needs your reason: put it in **Why customers Chargebee does not
   tax are not taxed** (`untaxed_reference`), and they arrive exempt under those
-  words. Without it the check holds them, because Nectar would add your rate.
+  words. Without it the check holds them, because Nectar would add your rate. A bill
+  prints a reverse charge by itself, but not the reason or number of an exemption:
+  where your bills must say it, put it in the customer's **Invoice memo**.
 - **Subscriptions**: active, in trial, not renewing, cancelled and future ones,
   with their billing day, including the 29th to 31st. Paused ones stay. An item
   whose period differs from the subscription's keeps that subscription there.
@@ -274,8 +284,10 @@ continues to bill and collect until the owner starts a subscription here.
    with Chargebee's invoice and answers `ready`, `held` with its reasons, or
    `ending`. It gives the first invoice of each one here, the totals per currency
    and month, the invoices still to be paid in Chargebee, and a `plan`. It writes
-   nothing. An agent's own credential cannot read this check: a signed-in person
-   opens it and hands on what it says. To compare the bills itself, the agent reads
+   nothing. An agent connected through a Business reads the same with
+   `nectar.move.check` when the owner grants `read.move_check`. A `prepare`
+   credential cannot: then a signed-in person opens the check and hands on what it
+   says. To compare the bills itself, the agent reads
    `GET /api/nectar/subscriptions/ID/upcoming?period=YYYY-MM` for the month of each
    renewal; that also works before anything has started here.
 2. The owner starts everything that is ready with `subscription.adopt` and that
