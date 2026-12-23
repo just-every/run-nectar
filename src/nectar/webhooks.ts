@@ -1,4 +1,5 @@
 import { observeWebhookEntitlements } from './webhook-entitlements'
+import { observeWebhookOrders, ORDER_DAYS } from './webhook-orders'
 // Outbound webhooks: explicit owner consent, immutable snapshots and durable
 // at-least-once delivery. A receiver must deduplicate the stable event id.
 import type { Bindings } from '../auth.server'
@@ -22,7 +23,9 @@ export function webhookUrl(value: string) {
     !host.endsWith('.localhost') && host!=='metadata.google.internal','invalid_webhook_url')
   return url.href
 }
-const endpointSelect='id,url,enabled,overlap_until,created_by,created_at,revision'
+// The same secret as a Standard Webhooks library reads it: whsec_ and the key's bytes in base64.
+const standardSecret=(secret:string)=>`whsec_${btoa(secret)}`
+const endpointSelect='id,url,orders,enabled,overlap_until,created_by,created_at,revision'
 export async function webhookList(env: Bindings, actor: Actor) {
   requireMember(actor,'credentials')
   return { endpoints:await all(env,`SELECT ${endpointSelect} FROM nc_webhook_endpoints ORDER BY created_at,id`), deliveries:await all(env,
@@ -37,14 +40,19 @@ export async function webhookDetail(env: Bindings, actor: Actor, id: string) {
 }
 export async function registerWebhook(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'credentials');await requireFreshFactor(env,actor)
-  input.only(['url','consent','returnTo'])
+  input.only(['url','consent','orders','returnTo'])
+  const orders=input.flag('orders')
   insist(input.flag('consent'),'webhook_consent_required')
   insist(env.MFA_KEY,'mfa_key_missing',409)
   const url=webhookUrl(input.text('url',{max:1000})),id=newId(),at=clockInstant(env),secret=b64url(crypto.getRandomValues(new Uint8Array(32)))
   insist((await one<{n:number}>(env,'SELECT COUNT(*) n FROM nc_webhook_endpoints'))!.n<20,'endpoint_limit',409)
-  await commit(env,[stmt(env,'INSERT INTO nc_webhook_endpoints(id,url,secret_sealed,created_by,created_at) VALUES(?,?,?,?,?)',id,url,await seal(env.MFA_KEY,new TextEncoder().encode(secret),`webhook:${id}`),actorLabel(actor),at)],
-    {actor:actorLabel(actor),action:'webhook.register',subject:id,detail:{url,consent:true,payload:'typed identifiers,amounts and event-time metadata'}})
-  return {id,url,secret}
+  await commit(env,[stmt(env,'INSERT INTO nc_webhook_endpoints(id,url,secret_sealed,created_by,created_at,orders) VALUES(?,?,?,?,?,?)',id,url,await seal(env.MFA_KEY,new TextEncoder().encode(secret),`webhook:${id}`),actorLabel(actor),at,orders?1:0),
+    // An orders receiver also gets the recent ones an earlier receiver was sent.
+    ...(orders?[stmt(env,`INSERT INTO nc_webhook_deliveries(id,endpoint_id,event_id,customer_id,next_at,deadline,updated_at)
+      SELECT lower(hex(randomblob(16))),?1,e.id,e.customer_id,?2,?2+259200000,?2 FROM nc_webhook_events e JOIN nc_customers c ON c.id=e.customer_id
+      WHERE e.type IN ('order.paid','order.refunded') AND e.created_at>=?3 AND c.erased_at IS NULL`,id,at,at-ORDER_DAYS*86400000)]:[])],
+    {actor:actorLabel(actor),action:'webhook.register',subject:id,detail:{url,consent:true,payload:orders?'paid orders and refunds':'typed identifiers,amounts and event-time metadata'}})
+  return {id,url,secret,standard_secret:standardSecret(secret)}
 }
 export async function rotateWebhook(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'credentials');await requireFreshFactor(env,actor)
@@ -55,7 +63,7 @@ export async function rotateWebhook(env: Bindings, actor: Actor, input: Input) {
   const at=clockInstant(env),secret=b64url(crypto.getRandomValues(new Uint8Array(32)))
   await commit(env,[guard(env,'stale','EXISTS(SELECT 1 FROM nc_webhook_endpoints WHERE id=? AND revision=?)',id,revision),stmt(env,'UPDATE nc_webhook_endpoints SET previous_sealed=secret_sealed,secret_sealed=?,overlap_until=?,revision=revision+1 WHERE id=?',await seal(env.MFA_KEY,new TextEncoder().encode(secret),`webhook:${id}`),at+seconds*1000,id)],
     {actor:actorLabel(actor),action:'webhook.rotate',subject:id,detail:{overlap_until:at+seconds*1000}})
-  return {id,secret,overlap_until:at+seconds*1000}
+  return {id,secret,standard_secret:standardSecret(secret),overlap_until:at+seconds*1000}
 }
 export async function disableWebhook(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'credentials');await requireFreshFactor(env,actor)
@@ -71,13 +79,23 @@ export async function replayWebhook(env: Bindings, actor: Actor, input: Input) {
   await commit(env,[guard(env,'not_replayable',`EXISTS(SELECT 1 FROM nc_webhook_deliveries d JOIN nc_webhook_endpoints p ON p.id=d.endpoint_id LEFT JOIN nc_customers c ON c.id=d.customer_id WHERE d.id=? AND d.status<>'sending' AND p.enabled=1 AND c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=d.event_id))`,id),stmt(env,"UPDATE nc_webhook_deliveries SET status='pending',next_at=?,deadline=?,updated_at=? WHERE id=?",at,at+259200000,at,id)],{actor:actorLabel(actor),action:'webhook.replay',subject:id})
   return {id}
 }
-async function signature(secret: Uint8Array, timestamp: number, body: string) {
+async function signature(secret: Uint8Array, content: string) {
   const key=await crypto.subtle.importKey('raw',secret as BufferSource,{name:'HMAC',hash:'SHA-256'},false,['sign'])
-  return [...new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(`${timestamp}.${body}`)))].map(v=>v.toString(16).padStart(2,'0')).join('')
+  return new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(content)))
+}
+/** Nectar's own header and the three of standardwebhooks.com, over the same body with the same secrets. */
+async function signedHeaders(secrets: Uint8Array[], id: string, timestamp: number, body: string) {
+  const own=[],standard=[]
+  for(const secret of secrets){
+    own.push(`v1=${[...await signature(secret,`${timestamp}.${body}`)].map(v=>v.toString(16).padStart(2,'0')).join('')}`)
+    standard.push(`v1,${btoa(String.fromCharCode(...await signature(secret,`${id}.${timestamp}.${body}`)))}`)
+  }
+  return {'nectar-event-id':id,'nectar-signature':[`t=${timestamp}`,...own].join(','),'webhook-id':id,'webhook-timestamp':String(timestamp),'webhook-signature':standard.join(' ')}
 }
 const delays=[60000,300000,1800000,3600000,21600000,86400000]
 export async function dispatchWebhooks(env: Bindings) {
   await observeWebhookEntitlements(env)
+  await observeWebhookOrders(env)
   const dueAt=clockInstant(env)
   await env.DB.prepare('UPDATE nc_webhook_endpoints SET previous_sealed=NULL,overlap_until=NULL WHERE overlap_until<=?').bind(dueAt).run()
   const due=await all(env,`SELECT d.*,p.url,p.secret_sealed,p.previous_sealed,p.overlap_until,e.payload_json,e.type FROM nc_webhook_deliveries d JOIN nc_webhook_endpoints p ON p.id=d.endpoint_id JOIN nc_webhook_events e ON e.id=d.event_id LEFT JOIN nc_customers c ON c.id=d.customer_id WHERE p.enabled=1 AND c.erased_at IS NULL AND ((d.status='pending' AND d.next_at<=?) OR (d.status='sending' AND d.next_at<=?)) ORDER BY d.next_at,d.id LIMIT 50`,dueAt,dueAt)
@@ -92,9 +110,9 @@ export async function dispatchWebhooks(env: Bindings) {
       insist(secret,'webhook_key_unavailable',409)
       webhookUrl(d.url)
       const timestamp=Math.floor(at/1000),body=JSON.stringify({id:d.event_id,created_at:JSON.parse(d.payload_json).created_at??(await one(env,'SELECT created_at FROM nc_webhook_events WHERE id=?',d.event_id))!.created_at,...JSON.parse(d.payload_json)})
-      const signatures=[await signature(secret,timestamp,body)]
-      if(d.previous_sealed&&d.overlap_until>at){const previous=await unseal(env.MFA_KEY,d.previous_sealed,`webhook:${d.endpoint_id}`);if(previous)signatures.push(await signature(previous,timestamp,body))}
-      const response=await fetch(d.url,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{'content-type':'application/json','nectar-event-id':d.event_id,'nectar-signature':`t=${timestamp},${signatures.map(s=>`v1=${s}`).join(',')}`},body})
+      const previous=d.previous_sealed&&d.overlap_until>at?await unseal(env.MFA_KEY,d.previous_sealed,`webhook:${d.endpoint_id}`):null
+      const signed=await signedHeaders(previous?[secret,previous]:[secret],d.event_id,timestamp,body)
+      const response=await fetch(d.url,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),headers:{'content-type':'application/json',...signed},body})
       code=response.status;ok=response.ok;outcome=ok?'accepted':'refused'
       await response.body?.cancel()
     }catch{outcome='uncertain'}

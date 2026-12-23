@@ -1655,6 +1655,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "webhook.dispatch": {},
   "webhook.register": {
     "consent": "flag",
+    "orders": "flag",
     "url": "text"
   },
   "webhook.replay": {

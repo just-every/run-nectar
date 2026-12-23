@@ -15,7 +15,7 @@ async function eventMetadata(env: Bindings, customer: string, state: Row[]) {
   return [{kind:'customer',id:customer,...await metadataFor(env,'customer',customer)},...subscriptions,{kind:'prices',objects:await withMetadata(env,'price',prices.map(p=>({kind:'price',id:p.price_id})))}]
 }
 export async function observeWebhookEntitlements(env: Bindings) {
-  if(!await one(env,'SELECT 1 FROM nc_webhook_endpoints WHERE enabled=1'))return
+  if(!await one(env,'SELECT 1 FROM nc_webhook_endpoints WHERE enabled=1 AND orders=0'))return
   const cursor=(await one(env,'SELECT customer_id FROM nc_webhook_observation_cursor WHERE singleton=1'))!.customer_id
   const customers=await all(env,`SELECT c.id FROM nc_customers c WHERE c.id>? AND c.erased_at IS NULL AND c.status='active' AND
     (EXISTS(SELECT 1 FROM nc_webhook_entitlement_state old WHERE old.customer_id=c.id) OR EXISTS(SELECT 1 FROM nc_subscriptions s JOIN nc_items i ON i.subscription_id=s.id JOIN nc_prices p ON p.id=i.price_id JOIN nc_features f ON f.product_id=p.product_id WHERE s.customer_id=c.id)) ORDER BY c.id LIMIT 100`,cursor)

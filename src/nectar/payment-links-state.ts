@@ -24,7 +24,7 @@ export async function paymentLinkOffer(env: Bindings, link: Row, language: strin
 }
 // A join link may carry the source of the visit that led to it (utm_source, utm_medium, utm_campaign, as an analytics
 // script or a campaign link writes them). It is a coarse label every visitor from that source shares; it grants
-// nothing and is kept only to count joins and first paid starts by source.
+// nothing and is kept only to count joins, first paid starts and paid orders by source.
 export const JOIN_SOURCE_FIELDS=['utm_source','utm_medium','utm_campaign']
 export function joinSource(input: Input) {
   const [source,medium,campaign]=JOIN_SOURCE_FIELDS.map(field=>input.text(field,{max:100,optional:true}))
@@ -58,7 +58,7 @@ export async function beginPaymentLink(env: Bindings, link: Row, input: Input, a
   insist(input.text('offer_hash',{max:100})===offer.hash,'payment_link_terms_changed',409)
   // The invoice already belongs to its customer, so whoever pays it is not asked who they are.
   const invoice=offer.terms.invoice
-  if(invoice)input.only(['language','offer_hash','attempt_token','confirm'])
+  if(invoice)input.only(['language','offer_hash','attempt_token','confirm',...JOIN_SOURCE_FIELDS])
   const name=invoice?offer.terms.oneTime!.description:input.text('name',{max:160}),email=invoice?'':input.text('billing_email',{max:200}).toLowerCase(),address=invoice?'':input.text('address',{max:400})
   insist(invoice||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_billing_email')
   const token=input.text('attempt_token',{max:64});insist(/^[a-f0-9]{64}$/.test(token),'payment_link_return_required',401)
