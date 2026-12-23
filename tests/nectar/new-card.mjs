@@ -36,4 +36,136 @@ export async function newCardFlow(h, owner) {
   await own('payment_link.activate', { link: shared.id, revision: (await row()).revision, confirm: true })
   const approved = await signup(shared.id, 'two@example.test')
   assert.deepEqual([approved.status, approved.mode, !!approved.subscription], ['complete', 'live', true])
+
+  // Customers billed by hand, who never used a signup link. Each has a real card that the bank refuses for good.
+  const byHand = async name => {
+    const method = `pm_${name}`, ref = `cus_${name}`
+    store.methods.set(method, { object: 'payment_method', id: method, type: 'card', livemode: true, customer: ref, card: { brand: 'visa', last4: '1111', exp_month: 12, exp_year: 2030 } })
+    store.customers.set(ref, { object: 'customer', id: ref, livemode: true, name, email: `${name}@example.test`, metadata: {}, invoice_settings: { default_payment_method: method } })
+    const customer = (await own('customer.create', { external_id: name, name, billing_email: `${name}@example.test` })).id
+    const { id: binding } = await own('collection.customer.bind', { customer, account_ref: 'acct_live', stripe_customer_ref: ref, confirm: true })
+    return { customer, ref, binding }
+  }
+  const bill = async customer => {
+    const { charge } = await own('charge.add', { customer, amount: '100', description: 'Work', effective_date: '2026-10-01', taxable: false }), { id } = await own('invoice.manual', { customer, charges: [charge], service_date: '2026-10-01' })
+    await own('invoice.approve', { invoice: id, acknowledge: true }); await own('invoice.finalise', { invoice: id, issue_date: '2026-10-01' }); return id
+  }
+  const charge = async (invoice, code) => { if (code) edge.declineNext(code); return own('collection.confirm', (await own('collection.prepare', { invoice })).instructions.confirm) }
+  const portal = async customer => `/portal/payment-methods?session=${encodeURIComponent((await own('portal.session.issue', { customer, origin: h.origin, audience: 'hosted' })).token)}`
+  const read = async at => { const response = await h.raw(at), text = await response.text(); assert.equal(response.status, 200, text); return text }
+  const value = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1]
+  const send = async (at, path, body, status = 200) => { const response = await h.raw(at.replace('/payment-methods?', `/payment-methods/${path}?`), { body }), result = await response.json(); assert.equal(response.status, status, JSON.stringify(result)); return result }
+  /** The new card is entered on Stripe. The page then shows the button that puts it in use. */
+  const enter = async at => {
+    const html = await read(at), form = html.slice(html.indexOf('/replace?'))
+    const started = await send(at, 'replace', { binding: value(form, 'binding'), consent_hash: value(form, 'consent_hash'), confirm: true, ...(form.includes('name="automatic_charges"') ? { automatic_charges: true } : {}) })
+    edge.save(started.url); return { ...started, card: started.url.split('/').at(-1).replace('cs_', 'pm_') }
+  }
+  const inUse = ref => store.customers.get(ref).invoice_settings.default_payment_method, owed = async invoice => (await own(`invoices/${invoice}`)).balanceCents
+  const charged = () => [...store.charges.values()].at(-1).payment_method
+
+  const hand = await byHand('hand'), refused = await bill(hand.customer), lost = await charge(refused, 'stolen_card'), at = await portal(hand.customer)
+  assert.equal(lost.status, 'declined')
+  assert.ok(!(await read(at)).includes('name="pay"'), 'The refused card itself is not offered again')
+  const entered = await enter(at), ticked = value(await read(at), 'pay')
+  assert.match(await read(at), /Also charge invoice [\w-]+, USD 100\.00, to my new card now, once\./)
+  let writes = edge.writes.length
+  // The page is sent twice at one moment while the owner tries the bill as well. It is charged once, to the new card.
+  const body = { setup: entered.id, pay: [ticked] }, rival = () => h.raw('/api/nectar/collection.recovery.prepare', { cookie: owner, body: { request: lost.id } })
+  await Promise.all([send(at, 'replaced', body), h.raw(at.replace('?', '/replaced?'), { body }), rival()])
+  const twice = await send(at, 'replaced', body)
+  assert.deepEqual([twice.status, twice.bills.map(row => row.status)], ['complete', ['paid']])
+  assert.deepEqual([edge.writes.slice(writes), charged(), inUse(hand.ref), await owed(refused)], [[['live', 10000, 'paid']], entered.card, entered.card, 0])
+  assert.match(await read(at), /data-bill="paid"/)
+  // The next bill goes to the new card too.
+  const next = await bill(hand.customer); await charge(next)
+  assert.deepEqual([charged(), await owed(next)], [entered.card, 0])
+
+  // Without the tick only the card changes. The bill can be paid later from the same page, and an old page pays nothing.
+  // Stripe takes the money, no answer comes, and nobody can charge again. The owner's check settles it.
+  const slow = await byHand('slow'), open = await bill(slow.customer), first1 = await charge(open, 'lost_card'), there = await portal(slow.customer), put = await enter(there)
+  writes = edge.writes.length
+  assert.equal((await send(there, 'replaced', { setup: put.id })).bills, undefined)
+  assert.deepEqual([edge.writes.length, await owed(open)], [writes, 10000])
+  const shown = await read(there), payment = { binding: value(shown, 'binding'), card: value(shown, 'card'), pay: [value(shown, 'pay')] }
+  assert.equal((await send(there, 'pay', { ...payment, pay: [`${first1.id}.${'0'.repeat(64)}`] })).bills[0].error, 'native_recovery_basis_changed')
+  assert.equal((await send(await portal(hand.customer), 'pay', payment, 404)).error, 'native_customer_binding_required', 'A customer pays only their own')
+  edge.loseNext()
+  assert.equal((await send(there, 'pay', payment)).bills[0].status, 'checking')
+  assert.equal((await send(there, 'pay', payment)).bills[0].status, 'checking')
+  assert.match(await read(there), /Do not pay it again/)
+  assert.deepEqual([edge.writes.length, await owed(open)], [writes + 1, 10000])
+  edge.setLost(false)
+  assert.equal((await own('collection.reconcile', { request: first1.id })).status, 'collected')
+  assert.deepEqual([edge.writes.length, await owed(open), charged()], [writes + 1, 0, put.card])
+  assert.match(await read(there), /data-bill="paid"/)
+  const trail = (await own('audit')).find(row => row.action === 'collection.recovery.claim' && row.subject === first1.id)
+  assert.equal(trail.actor, `customer:portal:${slow.customer}`)
+
+  // The bank refuses the new card as well: that was the one other try.
+  const twiceNo = await byHand('twice'), again = await bill(twiceNo.customer), no = await charge(again, 'insufficient_funds'), where = await portal(twiceNo.customer), other = await enter(where)
+  edge.declineNext('insufficient_funds'); writes = edge.writes.length
+  const answer = { setup: other.id, pay: [value(await read(where), 'pay')] }
+  assert.equal((await send(where, 'replaced', answer)).bills[0].status, 'refused')
+  assert.equal((await send(where, 'replaced', answer)).bills[0].status, 'refused')
+  assert.equal((await rivalOf(h, owner, no.id)).status, 409)
+  assert.deepEqual([edge.writes.length, await owed(again)], [writes + 1, 10000])
+
+  // The box about later charges was left empty at signup. The customer agrees here, in the same words, and the card can be charged.
+  const empty = await signup(plain.id, 'empty@example.test'), mine = await portal(empty.customer), asked = await read(mine)
+  const ref = (await h.database.prepare('SELECT stripe_customer_ref FROM nc_stripe_customer_bindings WHERE customer_id=?').bind(empty.customer).first()).stripe_customer_ref
+  assert.equal(inUse(ref), null)
+  assert.match(asked, /the business may charge it for my later invoices; a person there confirms each charge/)
+  // A second subscription: the page names both, and so does the evidence.
+  await own('subscription.create', { customer: empty.customer, price: [price], start_date: '2026-11-01', anchor_day: 1 })
+  const agree = { binding: value(asked, 'binding'), consent_hash: value(asked, 'consent_hash'), confirm: true }
+  assert.equal((await send(mine, 'agree', agree, 409)).error, 'hosted_setup_consent_changed')
+  const both = await read(mine)
+  assert.match(both, /Pro plan, from October 1, 2026: a person at the business confirms each charge\./); assert.match(both, /Pro plan, from November 1, 2026/)
+  agree.consent_hash = value(both, 'consent_hash')
+  assert.equal((await send(mine, 'agree', { ...agree, confirm: false }, 400)).error, 'hosted_setup_confirmation_required')
+  const agreed = await send(mine, 'agree', agree)
+  assert.deepEqual(await send(mine, 'agree', agree), agreed, 'Sent twice, agreed once')
+  const kept = await h.database.prepare('SELECT consent_json,accepted_at,default_choice FROM nc_hosted_setup_history WHERE id=?').bind(agreed.id).first(), consent = JSON.parse(kept.consent_json)
+  assert.deepEqual([consent.covers.length, kept.default_choice, kept.accepted_at > 0], [2, 1, true])
+  assert.match(await read(mine), /Your saved card is now in use for later invoices\./)
+  const later = await bill(empty.customer); await charge(later)
+  assert.deepEqual([charged(), await owed(later)], [inUse(ref), 0])
+
+  // An agent prepares a link to the card page. It opens after a person's yes, for this customer and this page only, and it ends.
+  const bearer = { bearer: (await own('credential.issue', { name: 'Agent', scopes: ['prepare'] })).key }
+  const wanted = await byHand('link'), ask = () => h.api('proposal.create', bearer, { kind: 'amendment', title: 'New card', payload: { card_link: true, customer: 'link' } })
+  const proposal = await ask(); assert.equal((await ask()).id, proposal.id, 'Asked twice, it waits once')
+  assert.equal((await h.api(`proposals/${proposal.id}`, bearer)).cardLink, undefined)
+  await h.api('proposal.decide', bearer, { proposal: proposal.id, decision: 'approved' }, 403)
+  await own('proposal.decide', { proposal: proposal.id, decision: 'approved' })
+  const { cardLink } = await h.api(`proposals/${proposal.id}`, bearer), address = new URL(cardLink.address), token = address.searchParams.get('token')
+  assert.equal(cardLink.status, 'open')
+  await own('access.give', { email: 'reader@example.test', name: 'Reader', role: 'accountant' })
+  assert.equal((await h.api(`proposals/${proposal.id}`, await h.signIn('reader@example.test', { requested: true }))).cardLink.address, null, 'Who only reads cannot open the page')
+  assert.match(await h.page(`/app/proposals/${proposal.id}`, owner), /End this link now/)
+  const door = await read(address.pathname + address.search)
+  assert.match(door, /sent you this page to put in a new card/); assert.ok(!door.includes('link@example.test'))
+  const opened = async (proof, status = 303) => { const response = await h.raw('/portal/card', { form: new URLSearchParams({ token: proof }), headers: { origin: h.origin }, redirect: 'manual' }); assert.equal(response.status, status); return response.headers.get('location') }
+  const only = await opened(token), page = await read(only)
+  assert.match(page, /Save a card/)
+  for (const gone of ['href="/portal?', 'automatic?', 'hand@example.test']) assert.ok(!page.includes(gone), gone)
+  for (const path of ['/portal', '/portal/data', '/portal/privacy', '/portal/payment-methods/actions', '/portal/changes', '/portal/usage-alerts']) assert.equal((await h.raw(path + only.slice(only.indexOf('?')))).status, 401, path)
+  const byLink = await enter(only); await send(only, 'replaced', { setup: byLink.id })
+  assert.equal(inUse(wanted.ref), byLink.card)
+  await opened(token, 401)
+  assert.deepEqual(((state) => [state.status, state.address])((await h.api(`proposals/${proposal.id}`, bearer)).cardLink), ['ended', null])
+  const spare = await ask(); assert.notEqual(spare.id, proposal.id)
+  const { cardLink: fresh } = await own('proposal.decide', { proposal: spare.id, decision: 'approved' }), held = await opened(new URL(fresh.address).searchParams.get('token'))
+  await h.api('card_link.end', bearer, { proposal: spare.id }, 403)
+  assert.equal((await own('card_link.end', { proposal: spare.id })).status, 'ended')
+  assert.equal((await h.raw(held)).status, 401, 'Pages it opened end with it')
+
+  // A card saved in the old way, with test keys, stays what it was: nothing real is offered for it.
+  const old = await byHand('old'), saved = JSON.stringify({ methodRef: 'pm_old', kind: 'card', brand: 'visa', last4: '1111', expMonth: 12, expYear: 2030 }), before = await h.database.prepare('SELECT revision FROM nc_stripe_customer_bindings WHERE id=?').bind(old.binding).first()
+  await h.database.prepare("INSERT INTO nc_hosted_setups(id,customer_id,binding_id,binding_revision,method,status,livemode,method_json,created_by,created_at,completed_at,account_ref,customer_ref,default_choice) VALUES('old-test',?,?,?,'card','complete',0,?,'owner@example.test',1,1,'acct_live',?,1)").bind(old.customer, old.binding, before.revision, saved, old.ref).run()
+  const untouched = await read(await portal(old.customer))
+  assert.ok(!untouched.includes('data-saved-card')); assert.ok(!untouched.includes('/replace?'))
+  assert.equal((await send(await portal(old.customer), 'replace', { binding: old.binding, consent_hash: 'x', confirm: true }, 409)).error, 'payment_link_test_mode_required')
 }
+const rivalOf = (h, owner, request) => h.raw('/api/nectar/collection.recovery.prepare', { cookie: owner, body: { request } })

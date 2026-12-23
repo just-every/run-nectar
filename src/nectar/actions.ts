@@ -32,6 +32,7 @@ import { preparePortalMethodAction } from './portal-method-actions'
 import { configureSso } from './sso-config'
 import { withdrawCheckoutAttribution } from './checkout-orders'
 import { approvePaymentLink } from './payment-links-approval'
+import { endCardLink } from './card-link'
 import { createPaymentLink,deactivatePaymentLink,activatePaymentLink,setPaymentLinkPricing } from './payment-links'
 import { disableLivePaymentLinks, enableLivePaymentLinks } from './live-payment-links'
 import { configureRetryPolicy } from './retry-policy'
@@ -205,6 +206,7 @@ export const actions: Record<string, Handler> = {
   'transfer.instructions.confirm': confirmTransferInstructions,
   'collection.customer.bind': bindNativeCollectionCustomer,
   'collection.customers.bind': bindListedCustomers,
+  'card_link.end': endCardLink,
   'payment_link.approve': approvePaymentLink,
   'payment_link.activate': activatePaymentLink,
   'payment_link.create': createPaymentLink,

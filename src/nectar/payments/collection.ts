@@ -13,6 +13,7 @@ import { collectedPaymentStatements } from '../receivables'
 import { prepaidFundingForInvoice } from '../prepaid-records'
 import { prepaidFundingStatements } from '../prepaid-funding'
 import { billingCurrency } from '../currency'
+import { replacedBy } from '../standing-authority'
 import { nativeCollectionSource, nativeSourceGuard } from './source'
 import { NOT_SENT, notSent, bindingGuard, currentNativeCollection, nativeCollectionRows, nativeCollectionView, paymentIdentity, storedNativeCollection, type NativeCollectionBasis } from './state'
 import { NativeStripeError, capturedPayment, providerUnavailable, readIntent, savedCard, stripeForAccount, verifyIntent } from './stripe'
@@ -47,9 +48,17 @@ export async function prepareNativeCollection(env: Bindings, actor: Actor, input
   return nativeCollectionView(await storedNativeCollection(env, id))
 }
 
+/** A customer who asked in the portal to pay a refused bill with a new card. The owner who confirmed that bill's charge stays its
+ * principal, so the owner can settle a lost answer; the records name the customer. No request becomes this actor by itself. */
+export const customerPayer = (owner: string, customer: string): Actor => ({ id: owner, kind: 'member', name: replacedBy(customer), email: replacedBy(customer), role: null, sessionId: null, capabilities: new Set(['receivables']) })
+/** What is recorded about a charge stands on the owner's session, or on the claim the customer's own yes made. */
+const outcomeAuthority = (env: Bindings, actor: Actor, row: Row) => actor.role !== null || actor.sessionId !== null ? collectionAuthority(env, actor)
+  : guard(env, 'authority', `EXISTS(SELECT 1 FROM nc_native_reconfirmations r JOIN nc_native_reconfirmation_authority a ON a.id=r.id
+    WHERE r.collection_id=? AND r.claimed_at IS NOT NULL AND r.prepared_by=? AND a.factor_reference=?)`, row.id, actor.id, actor.name)
+
 export async function changeOutcome(env: Bindings, actor: Actor, row: Row, values: Row, action: string) {
   const entries = Object.entries({ ...values, revision: newId(), reconciled_at: clockInstant(env) })
-  await commit(env, [collectionAuthority(env, actor),
+  await commit(env, [outcomeAuthority(env, actor, row),
     guard(env, 'native_collection_state_changed', "EXISTS(SELECT 1 FROM nc_native_collections WHERE id=? AND revision=? AND status IN ('claimed','uncertain'))", row.id, row.revision),
     stmt(env, `UPDATE nc_native_collections SET ${entries.map(([name]) => `${name}=?`).join(',')} WHERE id=?`, ...entries.map(([, value]) => value), row.id),
   ], { actor: actorLabel(actor), action: `collection.${action}`, subject: row.id, detail: { invoice: row.invoice_id, status: values.status ?? row.status, errorCode: values.error_code ?? null } })
@@ -70,7 +79,7 @@ async function recordCaptured(env: Bindings, actor: Actor, row: Row, proof: Capt
   const funding = await prepaidFundingForInvoice(env, held.invoice_id)
   const fundingStatements = funding ? await prepaidFundingStatements(env, funding.id, { paymentId: financial.paymentId,
     invoiceId: held.invoice_id, amountCents: held.amount_cents, providerRef: proof.paymentIntentRef }) : []
-  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), bindingGuard(env, basis),
+  await commit(env, [outcomeAuthority(env, actor, held), nativeSourceGuard(env, source), bindingGuard(env, basis),
     guard(env,'prepaid_topup_invoice_managed','NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)',source.row.id),
     guard(env, 'native_collection_state_changed', "EXISTS(SELECT 1 FROM nc_native_collections WHERE id=? AND revision=? AND status='uncertain') AND EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=? AND request_id=?)", held.id, held.revision, held.invoice_id, held.id),
     ...financial.statements,

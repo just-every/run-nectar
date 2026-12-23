@@ -218,6 +218,9 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "outcome": "text"
   },
   "cadence.run": {},
+  "card_link.end": {
+    "proposal": "text"
+  },
   "card_payments.propose": {
     "payments": "json",
     "replaces": "text"

@@ -73,6 +73,7 @@ export async function resolveSetupReturn(env: Bindings, request: Request): Promi
   insist(row, 'invalid_customer_session', 401)
   // Claims are reconstructed solely from live, scoped rows after validation.
   const session: CustomerSession = {
+    ...(String(row.portal_session_id).startsWith('card-') ? { only: 'card' as const } : {}),
     v: 1, iss: env.AUTH_ORIGIN, jti: row.portal_session_id, customer: row.customer_id,
     origin: row.origin, audience: row.audience, parent: row.parent_origin,
     iat: row.issued_at, exp: row.expires_at, language: row.language, currency: row.currency,

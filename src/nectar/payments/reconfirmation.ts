@@ -1,7 +1,8 @@
 // One explicit recovery of a definitive refusal: on the same card after a soft
 // refusal and its delay, or on another card the customer has since made their
-// default. The original invoice claim and intent identity survive every
-// preparation, timeout and replay.
+// default. The owner's second yes and the customer's own yes on the card page
+// (customer-recovery.ts) make the same one claim. The original invoice claim and
+// intent identity survive every preparation, timeout and replay.
 import type { Bindings } from '../../auth.server'
 import { actorLabel, type Actor } from '../actor'
 import { assertMethodUsable, unusableMethodGuard } from '../card-lifecycle'
@@ -18,16 +19,16 @@ import { nativeCollectionSource, nativeSourceGuard } from './source'
 import { bindingGuard, nativeCollectionView, paymentIdentity, storedNativeCollection, type NativeCollectionBasis } from './state'
 import { changeOutcome, recordIntentOutcome } from './collection'
 import { chosenCardState } from '../saved-card'
-import { NativeStripeError, confirmExistingCardIntent, providerUnavailable, readIntent, refusedPayment, savedCard, stripeForAccount, type DefaultCard } from './stripe'
+import { NativeStripeError, confirmExistingCardIntent, providerUnavailable, readIntent, refusedPayment, savedCard, stripeForAccount, type DefaultCard, type PaymentIdentity, type StripeClient } from './stripe'
 
-/** `newCard` is the customer's present default card when the owner asked to charge that one instead of the refused card. */
-async function recoverySource(env: Bindings, actor: Actor, row: Row, newCard: DefaultCard | null) {
+/** `newCard` is the customer's present default card, put in place of the refused one: the owner asked to charge it, or the customer did. */
+export async function recoverySource(env: Bindings, actor: Actor, row: Row, newCard: DefaultCard | null) {
   insist(row.status === 'declined' && row.payment_intent_ref && !row.payment_id && !row.charge_ref
     && !row.reconfirmation?.claimed_at, 'native_recovery_not_eligible', 409)
   const original = parseJson<NativeCollectionBasis | null>(row.basis_json, null), failure = parseJson<Row>(row.proof_json, {})
   const code = failure.declineCode ?? failure.errorCode
   insist(original, 'native_recovery_not_eligible', 409)
-  // What a bank says against one card says nothing about another one.
+  // The bank refused one card. That is no answer about another one.
   if (newCard) insist(newCard.paymentMethodRef !== original.paymentMethodRef && newCard.customerRef === original.customerRef && newCard.livemode === original.livemode, 'native_recovery_new_card_required', 409)
   else insist(['insufficient_funds','do_not_honor','processing_error'].includes(code) && !failure.retryProhibited,
     'native_recovery_soft_decline_required', 409)
@@ -55,10 +56,12 @@ async function recoverySource(env: Bindings, actor: Actor, row: Row, newCard: De
   await assertMethodUsable(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef)
   return { source, hold, selection, original, basis, failure, code, newCard: !!newCard, day: today((await requireBusiness(env)).timezone,at) }
 }
+export type RecoverySource = Awaited<ReturnType<typeof recoverySource>>
 
-function recoveryGuards(env: Bindings, actor: Actor, row: Row, current: Awaited<ReturnType<typeof recoverySource>>) {
-  const { source, hold, basis, selection } = current
-  return [...setupOwnerFence(env,actor),nativeSourceGuard(env,source),bindingGuard(env,basis),selection.fence,
+/** `authority` says who asks: the owner's fresh session, or the customer's own in the portal. */
+export function recoveryGuards(env: Bindings, authority: D1PreparedStatement[], row: Row, current: RecoverySource) {
+  const { source, basis, selection } = current
+  return [...authority,nativeSourceGuard(env,source),bindingGuard(env,basis),selection.fence,
     unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
     guard(env,'native_recovery_state_changed',`EXISTS(SELECT 1 FROM nc_native_collections WHERE id=? AND revision=? AND status='declined' AND payment_intent_ref=?)
       AND NOT EXISTS(SELECT 1 FROM nc_native_reconfirmations WHERE collection_id=? AND claimed_at IS NOT NULL)`,row.id,row.revision,row.payment_intent_ref,row.id),
@@ -78,7 +81,7 @@ async function replacementCard(env: Bindings, row: Row): Promise<DefaultCard> {
   return card
 }
 
-async function providerBasis(env: Bindings, row: Row, current: Awaited<ReturnType<typeof recoverySource>>) {
+export async function providerBasis(env: Bindings, row: Row, current: RecoverySource) {
   const { basis, code, original, newCard } = current
   const selected = await stripeForAccount(env,basis.accountRef).catch(providerUnavailable)
   const card = await savedCard(selected.stripe,basis.customerRef).catch(providerUnavailable)
@@ -99,7 +102,7 @@ export async function prepareNativeReconfirmation(env: Bindings, actor: Actor, i
   const current = await recoverySource(env,actor,row,input.flag('new_card') ? await replacementCard(env,row) : null)
   await providerBasis(env,row,current)
   const id = newId(), at = clockInstant(env), basis = {...current.basis, factorReference:factor.reference}, hash = await fingerprint(basis)
-  await commit(env,[...recoveryGuards(env,actor,row,current),
+  await commit(env,[...recoveryGuards(env,setupOwnerFence(env,actor),row,current),
     stmt(env,`INSERT INTO nc_native_reconfirmations(id,collection_id,invoice_id,customer_id,original_revision,payment_intent_ref,amount_cents,
       first_failed_at,failure_json,basis_json,basis_hash,hold_basis,policy_json,prepared_by,prepared_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     id,row.id,row.invoice_id,row.customer_id,row.revision,row.payment_intent_ref,row.amount_cents,row.reconciled_at,canonical(current.failure),canonical(basis),hash,current.hold.basis,canonical(current.selection.policy),actor.id,at),
@@ -127,25 +130,32 @@ export async function confirmNativeReconfirmation(env: Bindings, actor: Actor, i
     && input.text('account_ref',{max:255}) === basis.accountRef && input.text('stripe_customer_ref',{max:255}) === basis.customerRef
     && input.text('payment_method_ref',{max:255}) === basis.paymentMethodRef,'native_collection_confirmation_changed',409)
   const selected = await providerBasis(env,row,current), at = clockInstant(env), revision = newId()
-  await commit(env,[...recoveryGuards(env,actor,row,current),
+  await commit(env,[...recoveryGuards(env,setupOwnerFence(env,actor),row,current),
     guard(env,'native_recovery_basis_changed',`EXISTS(SELECT 1 FROM nc_native_reconfirmations r JOIN nc_native_reconfirmation_authority a ON a.id=r.id
       WHERE r.id=? AND r.claimed_at IS NULL AND r.basis_hash=? AND a.session_id=? AND a.factor_reference=?)`,proposal.id,proposal.basis_hash,actor.sessionId,factor.reference),
     stmt(env,'UPDATE nc_native_reconfirmations SET claimed_at=? WHERE id=?',at,proposal.id),
     stmt(env,"UPDATE nc_native_collections SET status='claimed',revision=? WHERE id=?",revision,row.id)],
   {actor:actorLabel(actor),action:'collection.recovery.claim',subject:row.id,detail:{recovery:proposal.id,paymentIntentRef:row.payment_intent_ref,basisHash:proposal.basis_hash,attempt:2}})
+  return sendClaimedRecovery(env,actor,row,{id:proposal.id,holdBasis:proposal.hold_basis,basis},selected,() => setupOwner(env,actor))
+}
+
+/** The one confirmation a claimed recovery allows. A lost answer leaves it uncertain, and only reads settle it. */
+export async function sendClaimedRecovery(env: Bindings, actor: Actor, row: Row, recovery: { id: string; holdBasis: string; basis: NativeCollectionBasis },
+  selected: { stripe: StripeClient; identity: PaymentIdentity }, authority: () => Promise<unknown>) {
+  const { basis } = recovery
   let claimed = await storedNativeCollection(env,row.id)
   try {
     // Recheck current authority and source after the durable claim, before POST.
-    await setupOwner(env,actor)
+    await authority()
     const { currentNativeCollection } = await import('./state')
     await currentNativeCollection(env,actor,claimed)
     await prepaidFundingForInvoice(env,row.invoice_id)
     const hold = await collectionHold(env,row.invoice_id)
-    insist(!hold.hold && !hold.disputedCents && hold.basis === proposal.hold_basis,'native_recovery_held',409)
+    insist(!hold.hold && !hold.disputedCents && hold.basis === recovery.holdBasis,'native_recovery_held',409)
     const card = await savedCard(selected.stripe,basis.customerRef)
     insist(card.paymentMethodRef === basis.paymentMethodRef && canonical(card.card) === canonical(basis.card),'native_collection_card_changed',409)
     await assertMethodUsable(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef)
-    const intent = await confirmExistingCardIntent(selected.stripe,selected.identity,row.payment_intent_ref,`nectar-native-reconfirm-${proposal.id}`)
+    const intent = await confirmExistingCardIntent(selected.stripe,selected.identity,row.payment_intent_ref,`nectar-native-reconfirm-${recovery.id}`)
     return await recordIntentOutcome(env,actor,claimed,selected.stripe,intent,selected.identity)
   } catch(error) {
     claimed = await storedNativeCollection(env,row.id)
