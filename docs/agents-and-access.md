@@ -1274,8 +1274,10 @@ commit the company.
    in `nectar.setup.status` says which of the two holds. A person still confirms
    each charge.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
-   again by itself unless the owner has set a retry policy. The owner reviews
-   the retained outcome on the invoice.
+   again by itself unless the owner has set a retry policy, and a person cannot
+   simply charge the saved card a second time for the same bill. The owner
+   reviews the retained outcome on the invoice. To let the customer pay with any
+   card, prepare that bill's own pay page.
 9. **A refund** starts as an agent's proposal with `invoice_refund: true`. A
    person approves it, and up to the owner's second-approver limit that one
    approval sends it. Above the limit one person prepares it and a different
