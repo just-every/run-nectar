@@ -3,6 +3,7 @@ import { defineTool, prepareBearerWrite, ToolRefusal, type ClassAndFacts, type J
 import { withMoneyDisplay } from '../../modules/agent-door/page-words.ts'
 import type { Actor } from '../actor'
 import { matchView } from '../bank-matching'
+import { quoted } from '../outside-text'
 import { MAX_RECORDED, matchStatement, recordable, recordStatement, type Matched, type StatementInput } from '../bank-payments'
 import { movePayment, paymentMoves, planMove, type MoveInput, type MovePlan } from '../payment-moves'
 import { MAX_CONTENT, StatementProblem } from '../bank-statement'
@@ -122,8 +123,9 @@ export function bankTools(env: Bindings): ToolDefinition[] {
       async summary(args, ctx) {
         const matched = matches.get(args) ?? await read(args, ctx, recordScope), { clear, dismissed, total, currency: settled } = recordable(matched), { currency } = matched.statement
         return { amount: { value: total / 100, currency: settled }, items: [
-          ...clear.map(line => `${line.date} ${amount(line.amount, currency)} “${line.text.slice(0, 60)}” to ${line.pays.map(pay => `${pay.number} (${pay.customerName}) ${amount(pay.amount, settled)}`).join(', ') || line.customer!.name}${line.left ? `, ${amount(line.left, currency)} to credit` : ''}. ${line.why}`),
-          ...dismissed.map(line => `${line.date} ${amount(line.amount, currency)} “${line.text.slice(0, 60)}”: no customer’s money`),
+          'The agent sent this bank file. Nectar has not checked it with the bank.',
+          ...clear.map(line => `${line.date} ${amount(line.amount, currency)} ${quoted(line.text, 60)} to ${line.pays.map(pay => `${pay.number} (${quoted(pay.customerName)}) ${amount(pay.amount, settled)}`).join(', ') || quoted(line.customer!.name)}${line.left ? `, ${amount(line.left, currency)} to credit` : ''}. ${line.why}`),
+          ...dismissed.map(line => `${line.date} ${amount(line.amount, currency)} ${quoted(line.text, 60)}: the agent says this is no customer’s money`),
         ] }
       },
       async run(args, ctx) {
@@ -137,7 +139,7 @@ export function bankTools(env: Bindings): ToolDefinition[] {
           next: later ? 'Call again with the same statement and answers and a new idempotency key to record the rest.' : questions.length ? 'Show a person the questions with their candidates. Then call again with the same statement and their answers.' : `Every line is dealt with. ${BOOKS_NEXT}` } }
       },
     }), { commitment: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'minor' as const])), summary: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'major' as const])) }),
-    defineTool({
+    withMoneyDisplay(defineTool({
       name: 'nectar.payment.move', title: 'Move a payment to the right bill', scope: recordScope, readOnly: false, untrusted: true, clauses: ['NEC-11'], classes: ['standard', 'commitment'],
       description: `Take a recorded payment off the wrong bill and put it on the right one, also when that bill is another customer’s. The old bill is owed again and keeps a note of the move. Name to for bills, or only customer to keep the money to a customer’s credit. It also puts a customer’s held money on that same customer’s own open bill, without a person: send from "credit" with to. Only what is held is used, up to what the bill owes; bills the payment already pays stay paid, and the rest stays held. nectar.bills.read with open true lists held money. This is for bank transfers, checks and other payments a person or a statement recorded. Held card money stays with a person, who opens the bill in Nectar and chooses “Use this customer’s credit”. No money leaves the bank. It is refused for a payment already sent to the company’s books, partly returned, used from the credit balance, or recorded by a processor or a remittance file. ${instructions.replace('statement.currency', 'the payment’s currency')}`,
       inputSchema: object({ payment: text, from: { ...text, description: 'The wrong bill, or "credit" to use only what is held on no bill. Leave out to move the whole payment, also off the bills it pays now.' }, to: { type: 'array', maxItems: 30, items: object({ number: text, amount: minor }, ['number']) }, customer: text, reason: { ...text, description: 'Why, in a few words.' } }, ['payment', 'reason']),
@@ -149,13 +151,20 @@ export function bankTools(env: Bindings): ToolDefinition[] {
         if (!input.to?.length && !input.customer) throw new ToolRefusal('destination_required', 'The move has no destination.', { next: 'Name the right bills in to, or the customer who keeps the credit.' })
         const plan = await checked(() => planMove(env, actor, input))
         moves.set(args, plan)
-        const moved = Math.max(plan.from.reduce((sum, place) => sum + place.amount, 0), plan.to.reduce((sum, pay) => sum + pay.amount, 0))
+        // Another customer gets the whole payment, with what stays on no bill.
+        const moved = plan.owner.id !== plan.newOwner.id ? plan.payment.amount_cents : Math.max(plan.from.reduce((sum, place) => sum + place.amount, 0), plan.to.reduce((sum, pay) => sum + pay.amount, 0))
         return [{ class: 'standard', facts: { measure: 1 } }, { class: 'commitment', facts: { measure: moved, currency: plan.currency, counterparty: 'known' } }] satisfies ClassAndFacts[]
       },
       async target(args) { return { kind: 'payment', id: String(args.payment) } },
       summary(args) {
         const plan = moves.get(args)!, places = (rows: { number: string; amount: number }[]) => rows.map(row => `${row.number} ${amount(row.amount, plan.currency)}`).join(', ')
-        return { target: { id: plan.payment.id, name: plan.reference }, items: [`From ${places(plan.from) || 'credit'} (${plan.owner.name})`, `To ${places(plan.to) || 'credit'} (${plan.newOwner.name})`, `Reason: ${args.reason}`] }
+        const transfer = plan.owner.id !== plan.newOwner.id
+        return { target: { id: plan.payment.id, name: plan.reference }, items: [
+          ...(transfer ? [`The whole payment of ${amount(plan.payment.amount_cents, plan.currency)} becomes another customer’s money`] : []),
+          `From ${places(plan.from) || 'credit'} (${quoted(plan.owner.name)})`,
+          `To ${[places(plan.to), plan.left && (transfer || !plan.to.length) ? `credit ${amount(plan.left, plan.currency)}` : ''].filter(Boolean).join(', ') || 'credit'} (${quoted(plan.newOwner.name)})`,
+          `The agent’s reason: ${quoted(args.reason, 300)}`,
+        ] }
       },
       async run(args, ctx) {
         const plan = moves.get(args)
@@ -165,6 +174,6 @@ export function bankTools(env: Bindings): ToolDefinition[] {
         return { result: { payment: plan.payment.id, reference: plan.reference, currency: plan.currency, moved: !plan.already, from: plan.from.map(({ bill, number, amount }) => ({ bill, number, amount })), fromCustomer: plan.owner, to: plan.to, customer: plan.newOwner, left: plan.left,
           moves: (await paymentMoves(env, 'payment_id', plan.payment.id)).map(row => ({ from: row.from_invoice, fromCustomer: row.from_customer, amount: row.amount_cents, at: new Date(row.moved_at).toISOString(), by: row.moved_by })) } }
       },
-    }),
+    }), { commitment: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'minor' as const])) }),
   ]
 }
