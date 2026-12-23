@@ -242,6 +242,7 @@ const ERRORS: Record<string, string> = {
   sandbox_usage_changed: 'usage changed during the request. Review the recorded events and try again.',
   period_already_invoiced: 'that period is already invoiced; record a credit note instead.',
   cutover_overlaps_previous_biller: 'the previous biller already billed that period. Choose a later cutover.',
+  move_unfinished: 'the move is not finished. Press Continue this move until its state says Completed, then check again.',
   cutover_plan_changed: 'what is ready changed since that check. Check again and review it.',
   nothing_ready_to_adopt: 'nothing is ready to start here yet. Check what is held and why.',
   subscription_ends_before_cutover: 'this subscription ends in Stripe before it could start here.',

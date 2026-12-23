@@ -19,7 +19,7 @@ import { clockInstant } from '../clock'
 import { formatDate, formatPeriod, today } from '../dates'
 import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
-import { changeOverCheck } from '../movein/change-over'
+import { changeOverCheck, LANDING } from '../movein/change-over'
 import { shadowSubscriptions, type cutoverCheck } from '../movein/cutover'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { moveSourceName } from '../movein/sources'
@@ -124,7 +124,8 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const jobs = await importJobs(env, actor)
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
-  const ready = shadow.length && url.searchParams.has('check') ? await changeOverCheck(env, actor, url.searchParams.get('source')) : null
+  const landing = jobs.some(job => LANDING.includes(job.state))
+  const ready = shadow.length && !landing && url.searchParams.has('check') ? await changeOverCheck(env, actor, url.searchParams.get('source')) : null
   const zone = (await business(env))!.timezone
   const chargebee = url.searchParams.get('source') === 'chargebee' || !url.searchParams.has('source') && !!ready && 'staysInChargebee' in ready
   const jobAction = (job: string, action: string, label: string) =>
@@ -153,7 +154,7 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
     }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner starts them here, each from a renewal the source has not billed.</p>
       ${!ready ? '' : 'staysInChargebee' in ready ? chargebeeReadiness(ready, owner) : readiness(ready, owner)}
-      ${(['stripe', 'chargebee'] as const).filter(source => shadow.some(row => row.source === source) && !(ready && chargebee === (source === 'chargebee'))).map(source => h`<p><a class="button" href="/app/import?source=${source}&check=yes#shadow">Check what can start here${source === 'chargebee' ? ' from Chargebee' : ''}</a></p>`)}
+      ${landing ? h`<p>The move above is not finished. Press <strong>Continue this move</strong> until its state says Completed. Then check what can start here.</p>` : (['stripe', 'chargebee'] as const).filter(source => shadow.some(row => row.source === source) && !(ready && chargebee === (source === 'chargebee'))).map(source => h`<p><a class="button" href="/app/import?source=${source}&check=yes#shadow">Check what can start here${source === 'chargebee' ? ' from Chargebee' : ''}</a></p>`)}
       ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in ${moveSourceName(s.source)} on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
         owner && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
 }

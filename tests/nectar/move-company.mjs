@@ -34,6 +34,11 @@ export async function moveCompanyFlow(h, owner) {
     const preview = await api('import.preview', capture)
     const applied = await api('import.apply', { ...capture, fingerprint: preview.fingerprint })
     let job = applied
+    // The invoices land last: until then the check must not call the book unproven.
+    if (job.state === 'applying') {
+      assert.equal((await api('shadow/check', undefined, 409)).error, 'move_unfinished')
+      assert.match(await h.page('/app/import?check=yes', owner), /The move above is not finished/)
+    }
     while (job.state === 'applying') { assert.equal(job.next.action, 'import.job'); job = await api('import.job', job.next.body) }
     assert.equal(job.state, 'completed')
     return { preview, job: applied.job }

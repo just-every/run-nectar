@@ -178,7 +178,8 @@ references to that site. An invoice retains its original displayed number.
 
 Open **More → Move in → Move in from Chargebee**. Upload the files, review
 the coverage, rejected records and fields kept only in the original files,
-then select **Apply this exact move**.
+then select **Apply this exact move**. A large book lands in several steps: press
+**Continue this move** in the journal until its state says Completed.
 For the JSON API, send `source: "chargebee"` with both `import.preview` and
 `import.apply`. Use the reviewed fingerprint for apply. Applying it again
 returns the same job. The owner can download the original files from the
@@ -238,11 +239,14 @@ continues to bill and collect until the owner starts a subscription here.
 4. Capture `subscriptions.json` again and send it to `shadow.handover`. It names
    every subscription both would bill, or neither. Repeat until `clear` is true.
 5. Grant the credits that the preview named with `balance.prepare` before that
-   customer's next bill, and clear them in Chargebee. Record purchase order numbers
-   and payment terms on the customer.
+   customer's next bill, and clear them in Chargebee. Once that bill is issued,
+   **Take … credit off this invoice** on it uses the credit. Record purchase order
+   numbers and payment terms on the customer.
 6. Leave open Chargebee invoices to be paid there. Saved cards and bank mandates
    stay with Chargebee and its payment gateway, so decide how each customer pays
-   its first invoice here.
+   its first invoice here. Save your bank details under **How customers pay you** in
+   **Business and tax** before you approve the first one: a bill keeps the details
+   it was approved with.
 
 To go back before a subscription's first bill here, take back the cancellation in
 Chargebee and end the subscription here on its cutover date. Until anything has

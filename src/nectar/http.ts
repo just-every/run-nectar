@@ -121,8 +121,9 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
     const input = await Input.from(request)
     const returnTo = safeReturnTo(input.text('returnTo', { optional: true, max: 300 }) || '/app', '/app')
     try {
-      const result = await action(env, actor, input, request) as { id?: string } | null
-      return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', 'Saved.')
+      const result = await action(env, actor, input, request) as { id?: string; next?: { action?: string } } | null
+      return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice',
+        result?.next?.action === 'import.job' ? 'Not finished yet. Press Continue this move until its state says Completed.' : 'Saved.')
     } catch (error) {
       const { code, status } = failure(error)
       if (status >= 500) throw error
