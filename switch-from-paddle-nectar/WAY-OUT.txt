@@ -1,0 +1,29 @@
+Copperfield Legal: next 2027-01-30, 8 x 12.00 every 1 month(s) in advance = 96.00 USD; Team seat monthly; terms 30, order none, mail accounts@copperfieldlegal.example.com
+Quarry Hill Farm: next 2027-02-16, 2 x 12.00 every 1 month(s) in advance = 24.00 USD; Team seat monthly; terms 30, order none, mail accounts@quarryhillfarm.example.com
+Ironwood Labs: next 2027-02-06, 12 x 12.00 every 1 month(s) in advance = 115.20 USD; Team seat monthly; terms 30, order none, mail accounts@ironwoodlabs.example.com
+Eastmoor Clinic: ended or changed 2027-01-02, quantity 10
+Eastmoor Clinic: next 2027-02-02, 12 x 12.00 every 1 month(s) in advance = 144.00 USD; Team seat monthly; terms 30, order none, mail accounts@eastmoorclinic.example.com
+Osprey Charter: next 2027-02-13, 3 x 12.00 every 1 month(s) in advance = 36.00 USD; Team seat monthly; terms 30, order none, mail accounts@ospreycharter.example.com
+Harbor Row Realty: next 2027-02-05, 7 x 12.00 every 1 month(s) in advance = 84.00 USD; Team seat monthly; terms 30, order none, mail accounts@harborrowrealty.example.com
+Vale County Library: next 2027-01-29, 15 x 12.00 every 1 month(s) in advance = 180.00 USD; Team seat monthly; terms 30, order VCL-0088, mail accounts@valecountylibrary.example.com
+Yarrow Health Trust: next 2027-02-15, 30 x 12.00 every 1 month(s) in advance = 360.00 USD; Team seat monthly; terms 30, order YHT/26/117, mail accounts@yarrowhealthtrust.example.com
+Westbrook College: next 2027-02-09, 25 x 12.00 every 1 month(s) in advance = 300.00 USD; Team seat monthly; terms 30, order WBC-514, mail accounts@westbrookcollege.example.com
+Larkspur Schools: next 2027-02-10, 14 x 12.00 every 1 month(s) in advance = 168.00 USD; Team seat monthly; terms 30, order none, mail accounts@larkspurschools.example.com
+Granary Foods: next 2027-02-04, 5 x 12.00 every 1 month(s) in advance = 60.00 USD; Team seat monthly; terms 30, order none, mail accounts@granaryfoods.example.com
+Birchline Studio: next 2027-01-29, 3 x 12.00 every 1 month(s) in advance = 36.00 USD; Team seat monthly; terms 30, order none, mail accounts@birchlinestudio.example.com
+Kestrel Outfitters: ended or changed 2027-01-16, quantity 4
+Juniper & Pine: next 2027-02-07, 3 x 12.00 every 1 month(s) in advance = 36.00 USD; Team seat monthly; terms 30, order none, mail accounts@juniperpine.example.com
+Northgate Dental: next 2028-01-12, 6 x 120.00 every 12 month(s) in advance = 720.00 USD; Team seat yearly; terms 30, order none, mail accounts@northgatedental.example.com
+Foxglove Media: next 2027-02-03, 2 x 12.00 every 1 month(s) in advance = 24.00 USD; Team seat monthly; terms 30, order none, mail accounts@foxglovemedia.example.com
+Umber University Press: next 2028-01-04, 40 x 120.00 every 12 month(s) in advance = 4800.00 USD; Team seat yearly; terms 30, order UUP-2271, mail accounts@umberuniversitypress.example.com
+Alder Press Co: next 2027-01-28, 4 x 12.00 every 1 month(s) in advance = 48.00 USD; Team seat monthly; terms 30, order none, mail accounts@alderpressco.example.com
+Redwood Notary: next 2027-02-18, 3 x 12.00 every 1 month(s) in advance = 36.00 USD; Team seat monthly; terms 30, order none, mail accounts@redwoodnotary.example.com
+Pinecrest Vets: next 2027-02-14, 5 x 12.00 every 1 month(s) in advance = 60.00 USD; Team seat monthly; terms 30, order none, mail accounts@pinecrestvets.example.com
+Saltbox Homes: next 2027-02-19, 4 x 12.00 every 1 month(s) in advance = 48.00 USD; Team seat monthly; terms 30, order none, mail accounts@saltboxhomes.example.com
+Timberlane Audio: next 2027-02-20, 6 x 12.00 every 1 month(s) in advance = 72.00 USD; Team seat monthly; terms 30, order none, mail accounts@timberlaneaudio.example.com
+Dovetail Architects: next 2027-01-31, 6 x 12.00 every 1 month(s) in advance = 72.00 USD; Team seat monthly; terms 30, order none, mail accounts@dovetailarchitects.example.com
+Zephyr Freight: next 2027-02-14, 3 x 12.00 every 1 month(s) in advance = 36.00 USD; Team seat monthly; terms 30, order none, mail accounts@zephyrfreight.example.com
+monthly bills next round 2035.20
+owed 996.00 Foxglove Media 24.00; Harbor Row Realty 36.00; Westbrook College 300.00; Pinecrest Vets 60.00; Zephyr Freight 36.00; Yarrow Health Trust 360.00; Quarry Hill Farm 24.00; Redwood Notary 36.00; Saltbox Homes 48.00; Timberlane Audio 72.00
+received 6667.20 sent back 48.00 held Granary Foods 60.00
+old bills kept 380
