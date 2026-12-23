@@ -365,6 +365,8 @@ async function soldElsewhere(h, owner, finance, agent, api) {
   assert.equal((await api('payment.return', { ...back, reference: 'SYNTHETIC-RETURN-10', amount: '480.01' }, 409)).detail.returnableCents, 48000)
   assert.equal((await read(`invoices/${invoice.id}`)).balanceCents, 0, 'The paid invoice stays settled')
   assert.deepEqual((await matched())[5], [{ kind: 'refund', invoice: invoice.id, reference: 'SYNTHETIC-RETURN-9', date: '2026-06-10', amount_cents: 12000 }])
+  const taken = (await (await h.raw('/app/exports/payments.csv', { cookie: owner })).text()).split('\r\n').find(line => line.startsWith(wire))
+  assert.match(taken, /,600\.00,paid_invoice,[^,]+,600\.00,120\.00,.*SYNTHETIC-RETURN-9/, 'the payments file says what was sent back')
   const refunds = (await read(`reports/refunds?period=2026-06&customer=${invoice.customer_id}`)).entries
   assert.deepEqual(refunds.map(e => [e.amountCents, e.date, e.sourceReference]), [[-12000, '2026-06-10', 'SYNTHETIC-RETURN-9']])
   assert.equal((await api('reports/tax?period=2026-06')).totalCents, taxBefore - 2000)

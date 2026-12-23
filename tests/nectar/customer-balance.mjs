@@ -80,7 +80,7 @@ export async function customerBalanceFlow(h, owner) {
 
   // GOV-002 on the balance doors: a $1,500 return needs a second person; $900 needs one.
   const big = await pay('1500.00', 'INV006-BIG')
-  assert.deepEqual((await exported()).filter(row => row[0] === big).map(row => row.slice(7)), [['1500.00', 'held_for_customer', '', '1500.00']])
+  assert.deepEqual((await exported()).filter(row => row[0] === big).map(row => row.slice(7)), [['1500.00', 'held_for_customer', '', '1500.00', '0.00', '[]']])
   await h.api('balance.return', people.finance, { customer, payment: big, amount: '1500.00', reason: 'Direct', reference: 'W2' }, 409)
   await api('balance.return', { customer, payment: big, amount: '1500.00', reason: 'Owner direct', reference: 'W2' }, 409)
   const request = (await h.api('balance.prepare', people.finance, { kind: 'return', customer, payment: big, amount: '1500.00', reason: 'Return the duplicate wire', reference: 'WIRE-OUT-2' })).request
