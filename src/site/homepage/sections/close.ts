@@ -10,7 +10,7 @@ const item = (icon: IconName, label: string, value: string, open = false) =>
 
 export const monthEnd = () => story('month-end', 's-close',
   `<div class="copy at">${eyebrow('Month-end · Mon Nov 2')}${heading('month-end-title', 'October,', 'tied out by&nbsp;Monday.')}`
-  + '<p class="body">The close page ties invoices, payments, payouts and revenue into one packet. QuickBooks gets only bad-debt and month-close journals.</p></div>'
+  + '<p class="body">The close page ties invoices, payments, payouts and revenue into one packet. Pantry and Purse are separate tools you connect. QuickBooks gets only bad-debt and month-close journals.</p></div>'
   + `<article class="card c-mrr at"><p class="k">MRR</p><p class="mrr fig">${close.mrrFrom} → ${close.mrrTo}</p>`
   + `<p class="bar up"><span class="track"><span class="fill"></span></span><span class="txt"><b class="fig">${close.expansion}</b> expansion</span></p>`
   + `<p class="bar down"><span class="track"><span class="fill"></span></span><span class="txt"><b class="fig">${close.churn}</b> churn</span></p>${spark('sp-mrr')}</article>`

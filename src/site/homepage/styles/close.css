@@ -16,7 +16,7 @@
 .c-mrr .txt b { font-weight: 700; }
 .c-mrr .up .txt { color: #1e9e55; }
 .c-mrr .down .txt { color: #ef4433; }
-.c-mrr .sp-mrr { --x: -30; --y: -42; --s: 44; }
+.c-mrr .sp-mrr { --x: -52; --y: -30; --s: 44; }
 .cn-close { --x: 527; --y: 524; --w: 120; --hh: 138; }
 
 .c-close { --x: 646; --y: 172; --w: 831; padding: calc(26 * var(--u)) calc(30 * var(--u)) calc(22 * var(--u)); }

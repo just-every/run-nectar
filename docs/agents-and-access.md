@@ -1699,7 +1699,7 @@ commit the company.
    go on with the new card, and it pays the invoice the old one did not. An
    invoice that a person had charged is paid there when the customer ticks it.
    An agent tells the customer where that is, or prepares a
-   [card link](../API.md#a-customers-page-for-a-new-card) for one customer that
+   [card link](https://github.com/just-every/run-nectar/blob/main/API.md#a-customers-page-for-a-new-card) for one customer that
    the owner approves. `nectar.cards.attention` lists whose card was declined or
    expires soon, and `customers/ID/saved-card` says when a card can no longer be
    charged.

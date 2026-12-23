@@ -183,6 +183,10 @@ export async function newCardFlow(h, owner) {
   await h.database.prepare("UPDATE nc_customers SET origin='import',provider_ref='cus_link' WHERE id=?").bind(wanted.customer).run()
   const spare = await ask(); assert.notEqual(spare.id, proposal.id); assert.equal(proposal.impact.cardLink.warning, undefined)
   assert.match(spare.impact.cardLink.warning, /still running or an invoice still open there/); assert.match(await h.page(`/app/proposals/${spare.id}`, owner), /Stop those in Stripe before you send the link/)
+  // Where owners need a second factor, the yes asks for it again, as a portal session does.
+  const late = first + 20 * 60_000; await own('mfa.policy', { scope: 'roles', roles: ['owner'] }); edge.setTime(late); await h.advanceClock(new Date(late).toISOString())
+  assert.equal((await own('proposal.decide', { proposal: spare.id, decision: 'approved' }, 403)).error, 'mfa_step_up_required')
+  await own('mfa.verify', { code: totp(factor.secret, late) })
   const { cardLink: fresh } = await own('proposal.decide', { proposal: spare.id, decision: 'approved' }), held = await opened(new URL(fresh.address).searchParams.get('token'))
   await h.api('card_link.end', bearer, { proposal: spare.id }, 403)
   assert.equal((await own('card_link.end', { proposal: spare.id })).status, 'ended')

@@ -32,6 +32,7 @@ import { deliverAlerts } from './notification-mail'
 // approves no invoice: those still need their own approval.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireMember, type Actor } from './actor'
+import { requireFreshFactor } from './mfa'
 import { requireBusiness, type Business } from './business'
 import { all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { addDays } from './dates'
@@ -342,6 +343,8 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     return { id: row.id, status: 'approved', ...applied.result }
   }
   if (payload.card_link === true) {
+    // It lets somebody in as the customer, as a portal session does, so it asks for the same fresh factor.
+    await requireFreshFactor(env, actor)
     const opened = await openCardLink(env, row.id, payload.customer)
     await commit(env, [guard(env, 'proposal_stale', '(SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?', simulationSeq), ...opened.statements, ...close(opened.result)], audit)
     return { id: row.id, status: 'approved', cardLink: await cardLinkState(env, actor, row.id, opened.result.expiresAt) }

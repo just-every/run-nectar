@@ -8,20 +8,6 @@ archive preserves portable data of a copy on your own computer. For a deployed c
 [save its database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
 before every update.
 
-## Moving from 0.1.43 to 0.1.44
-
-A company that bills with Stripe Billing, Chargebee, Paddle, PayPal, Xero or a sheet can bring its customers, plans, prices and open bills over, is billed by one side only on the day of the change, and knows how to go back. No real book has been moved yet.
-
-1. Settle waiting approvals. A prepared contract change that still waits is prepared once more after the update.
-2. [Save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
-3. Apply `0196_webhook_orders.sql` and `0197_mail_stops.sql` once, in that order, then switch the whole Worker on the same stores. No bill, payment or endpoint changes. Keep the minute schedule running.
-4. List the tools again. Give an agent `stops:read` or `stops:write` only if it should carry the stops: a company whose mail goes through its own relay needs neither.
-5. Read [what changed and which bills to look at once](CHANGELOG.md): charges added to a plan paid in advance, and old bills' money on new bills.
-
-Bills are past due from the day after their due date. `/app/collect` is now `/app/card-charges`, and a script that called `collection.batch.*` calls `collection.charge`.
-
-To undo, first follow the five steps under **Before the undo** in [the changelog](CHANGELOG.md): among them, issue approved bills, bill waiting added charges on their own, and close links that let a member choose the first day. Then copy `0196_webhook_orders.sql` and `0197_mail_stops.sql` unchanged into `migrations/core` of the signed v0.1.43 and deploy that on the same stores. Without the two files `rer deploy` refuses. The changelog also says what not to do on the older version, and what to check after moving forward again.
-
 ## Several versions at once
 
 Go straight from the version you run to the newest one. Do not install the versions between. Two filled synthetic companies went from 0.1.30 and from 0.1.36 to 0.1.43 this way, on a local store: every record, balance, key, sign-in, link, schedule and waiting request was kept, and the month after brought the same bills, reminders and mails as the old version, each once. For a start older than 0.1.30, read the older sections below too.
@@ -71,6 +57,8 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.41](#moving-from-0140-to-0141) | | New: `prepare.bills`, `read.planned_bills` | Cancel each planned bill you need in the meantime, and bill it there under a new reference |
 | [0.1.42](#moving-from-0141-to-0142) | The owner reads the policy's rule on `external`. Update Nectar before Platter with GST or VAT | New: `send.bills`, `send.reminders`, `prepare.card_payments`, `read.bills`, `read.open_bills` | Turn off mail to customers, unless it was already on in your old version |
 | [0.1.43](#moving-from-0142-to-0143) | Hosted: keep `PORTAL_KEY`, or add one | Prepare offers that still wait again. New: `read.switch_preview`, `read.move_check` | Close signup links with automatic charges, a choice of people or a yearly price, and wait until no charge is in progress |
+| [0.1.44](#moving-from-0143-to-0144) | Decide contract changes that wait | Look once at bills already made, as the changelog says. Prepare approved drafts that hold an added charge again. New: `stops:read`, `stops:write` | Issue approved bills, bill waiting added charges on their own, close links with a choice of the first day, charge again what says Stripe was too busy, decide plan changes, let webhooks finish, turn off reminders and receipts in your own words |
+| [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
@@ -88,12 +76,26 @@ Go straight back to the version you came from. "Restore only signed v0.1.N" in a
    git commit -m "Keep the applied migrations"
    ```
 
-4. Run `rer install` and `rer build`, then `rer setup` or `rer deploy` as in the update. `rer deploy --put-back` refuses when an update brought a migration, and every jump across 0.1.34, 0.1.38, 0.1.39, 0.1.41 or 0.1.42 does.
+4. Run `rer install` and `rer build`, then `rer setup` or `rer deploy` as in the update. `rer deploy --put-back` refuses when an update brought a migration, and every jump across 0.1.34, 0.1.38, 0.1.39, 0.1.41, 0.1.42, 0.1.44 or 0.1.46 does.
 5. Private bill links older than 30 days are closed again below 0.1.42. New permissions do nothing there.
 
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Moving from 0.1.43 to 0.1.44
+
+A company that bills with Stripe Billing, Chargebee, Paddle, PayPal, Xero or a sheet can bring its customers, plans, prices and open bills over, is billed by one side only on the day of the change, and knows how to go back. No real book has been moved yet.
+
+1. Settle waiting approvals. A prepared contract change that still waits is prepared once more after the update.
+2. [Save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
+3. Apply `0196_webhook_orders.sql` and `0197_mail_stops.sql` once, in that order, then switch the whole Worker on the same stores. No bill, payment or endpoint changes. Keep the minute schedule running.
+4. List the tools again. Give an agent `stops:read` or `stops:write` only if it should carry the stops: a company whose mail goes through its own relay needs neither.
+5. Read [what changed and which bills to look at once](CHANGELOG.md): charges added to a plan paid in advance, and old bills' money on new bills.
+
+Bills are past due from the day after their due date. `/app/collect` is now `/app/card-charges`, and a script that called `collection.batch.*` calls `collection.charge`.
+
+To undo, first follow the five steps under **Before the undo** for 0.1.44 in [the changelog](CHANGELOG.md): among them, issue approved bills, bill waiting added charges on their own, and close links that let a member choose the first day. Then copy `0196_webhook_orders.sql` and `0197_mail_stops.sql` unchanged into `migrations/core` of the signed v0.1.43 and deploy that on the same stores. Without the two files `rer deploy` refuses. The changelog also says what not to do on the older version, and what to check after moving forward again.
 
 ## Moving from 0.1.42 to 0.1.43
 

@@ -78,7 +78,7 @@ of these answers and the owner approves it:
 | PayPal took the month after the member had joined | Cancel PayPal the same day. Credit the whole card bill (`invoice_credit`) before the list is charged: the member pays from the next month. |
 | The second box was empty and the finish page is gone | Close the signup before its first day (`subscription_cancel`, `immediate`): no bill is made. An address that already has a record is refused at the end of a signup, so a person first changes the billing email on the old record. Then send the link again. |
 | A member says they joined twice | A second signup with the same address is refused and never charged. With another address it stands: close one of the two. |
-| The card was declined | Prepare [a pay page for that bill](https://github.com/just-every/run-nectar/blob/main/API.md#take-a-one-time-payment-from-an-existing-customer). It takes one payment and does not replace the saved card. |
+| The card was declined | Prepare [a card link](https://github.com/just-every/run-nectar/blob/main/API.md#a-customers-page-for-a-new-card): the member puts in a new card there and can pay that bill with it. [A pay page for that bill](https://github.com/just-every/run-nectar/blob/main/API.md#take-a-one-time-payment-from-an-existing-customer) takes one payment and does not replace the saved card. |
 | A member wants to go back to PayPal | Close the signup before its first day: no bill is made. If their PayPal subscription is already cancelled, it cannot be started again, and they have to agree to a new one there. |
 | A member never answers | Leave PayPal alone. They keep paying there, and ending it would lose them. |
 
