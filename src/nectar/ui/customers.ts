@@ -39,6 +39,8 @@ import { notesSection } from './notes'
 import { certificateSection } from './certificates'
 import { contractSection } from './contracts'
 import { priceRate } from './pricing'
+import { standingState } from '../standing-collection'
+import { standingCollectionSection } from './standing-collection'
 
 // PORT-006: the language this customer's mail and pages use; options are the complete translation files.
 const taxFields = (c?: Record<string, any>) => h`${select('Tax country', 'tax_country', COUNTRY_OPTIONS, c?.tax_country ?? '', { blank: 'Not recorded', required: false, hint: 'Where the customer is registered for tax. With a VAT number in another EU member state, an EU VAT business that opted in reverse-charges its invoices.' })}${field('VAT or tax number', 'tax_number', { value: c?.tax_number ?? '', required: false, hint: 'As the customer gave it, for example DE123456789. Nectar does not validate it.' })}`
@@ -159,7 +161,7 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
   const s = await subscriptionDetail(env, actor, id,true), unit = s.currency === 'USD' ? '$' : `${s.currency} `
   const { timezone } = await requireBusiness(env), today = localDate(clockInstant(env), timezone)
   const approver = actor.kind === 'member' && can(actor, 'approve'), records = can(actor, 'records')
-  const open = s.items.filter((i: any) => !i.effective_to)
+  const open = s.items.filter((i: any) => !i.effective_to), standing = await standingState(env, s.id)
   const prices = records || can(actor,'draft')&&canRead(actor,'catalog') ? await all(env, "SELECT p.id,p.currency, pr.name, p.version, p.kind, p.unit_amount, p.pricing_model, p.nickname,b.interval_unit,b.interval_count,b.billing_timing FROM nc_prices p JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id WHERE p.status = 'active' AND p.kind <> 'unit' ORDER BY pr.name, p.version DESC") : []
   return page('Subscription', actor, h`<p class="crumbs"><a href="/app/customers/${s.customer_id}">${s.customer_name}</a></p><h1>Subscription ${s.external_id ? h`<span>${s.external_id}</span>` : ''}</h1><p>${metadataLink('subscription',s.id)}${canRead(actor,'invoices')?h` · <a href="/app/prepaid/${s.id}">Prepaid credits</a>`:''}</p>
     <section class="card summary"><dl class="figures"><div><dt>Status</dt><dd>${tag(s.billing_mode === 'shadow' ? 'Shadow' : (s.state??subscriptionState(s,today)).replaceAll('_',' '))}</dd></div><div><dt>Started</dt><dd>${formatDate(s.start_date)}</dd></div>
@@ -169,7 +171,8 @@ export async function subscriptionPage(env: Bindings, actor: Actor, id: string, 
       ${details({ 'Internal id': s.id, Revision: s.revision, 'Provider reference': s.provider_ref ?? '—', 'Provider schedule': s.provider_schedule_ref ?? '—', 'Provider collection': s.provider_collection ?? '—' })}</section>
     <section class="card" aria-labelledby="state-history"><h2 id="state-history">State history</h2>${table(['Previous','State','Observed','Cause'],s.stateHistory.map((event:any)=>[event.previous_state?.replaceAll('_',' ')??'Initial',event.state.replaceAll('_',' '),new Date(event.observed_at).toISOString(),details(event.cause,'Source facts')]),{empty:'No scheduled state observations yet.'})}</section>
     ${await trialSection(env, s, actor, today)}
-    ${await trialCollectionSection(env,actor,s)}
+    ${standingCollectionSection(standing,actor)}
+    ${await trialCollectionSection(env,actor,s,standing?.status==='active')}
     <section class="card" aria-labelledby="items"><h2 id="items">Plan</h2>${table(['Price', 'Quantity$', 'From', 'Until'], s.items.map((i: any) => [`${i.product_name}${i.nickname ? ` — ${i.nickname}` : ''} v${i.version} (${priceRate(i)} · ${intervalLabel(i)})`, i.quantity, formatDate(i.effective_from), formatDate(i.effective_to)]))}</section>
     ${await upcomingSection(env,actor,s,url)}
     ${addonSection(s, prices, actor)}

@@ -36,15 +36,18 @@ export interface Audit { actor: string; action: string; subject: string; detail?
 
 /** The same database for work that reads many records side by side: reads asked
  * for together travel as one D1 batch, which D1 counts as one of the 1,000
- * queries a request may make. */
+ * queries a request may make. A door that fences an agent's one write asks
+ * `onlyReads`, so that reading together never passes for that write. */
+export const onlyReads = new WeakSet<D1PreparedStatement[]>()
 export function readsTogether(env: Bindings): Bindings {
   type Waiting = { statement: D1PreparedStatement; done: (value: D1Result) => void; failed: (error: unknown) => void }
   let waiting: Waiting[] = []
   const flush = async () => {
     const group = waiting; waiting = []
     for (let at = 0; at < group.length; at += 100) {
-      const part = group.slice(at, at + 100)
-      try { (await env.DB.batch(part.map(entry => entry.statement))).forEach((result, index) => part[index].done(result)) }
+      const part = group.slice(at, at + 100), reads = part.map(entry => entry.statement)
+      onlyReads.add(reads)
+      try { (await env.DB.batch(reads)).forEach((result, index) => part[index].done(result)) }
       catch (error) { part.forEach(entry => entry.failed(error)) }
     }
   }

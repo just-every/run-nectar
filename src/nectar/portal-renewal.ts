@@ -12,7 +12,7 @@ import { customerSessionGuard, type CustomerSession } from './portal-session'
 import { retentionPolicy } from './retention-policy'
 import { retentionTerms } from './retention-terms'
 import { acceptSave, savedOffer } from './retention-offers'
-import { cancelRenewal, renewalManagement } from './renewal-management'
+import { cancelledText, cancelRenewal, renewalManagement, trialExit } from './renewal-management'
 import { h } from './ui/html'
 
 async function renewalBasis(env: Bindings, session: CustomerSession, subscription: string) {
@@ -59,8 +59,8 @@ async function optionalSave(env: Bindings, data: Awaited<ReturnType<typeof renew
 }
 
 export async function portalRenewalData(env: Bindings, session: CustomerSession, subscription: string) {
-  const data=await renewalBasis(env,session,subscription),save=await optionalSave(env,data),terms=save?parseJson<Row>(save.offer.terms_json,{}):null
-  return {subscription,basis:data.basis,term:{start:data.term.start_date,end:data.term.end_date,autoRenew:!!data.term.auto_renew,cancelled:!!data.term.cancelled_at,upliftPercent:data.term.uplift_percent},
+  const data=await renewalBasis(env,session,subscription),save=await optionalSave(env,data),terms=save?parseJson<Row>(save.offer.terms_json,{}):null,freeUntil=await trialExit(env,data.term)
+  return {subscription,basis:data.basis,term:{start:data.term.start_date,end:data.term.end_date,...(freeUntil?{freeUntil}:{}),autoRenew:!!data.term.auto_renew,cancelled:!!data.term.cancelled_at,upliftPercent:data.term.uplift_percent},
     save:save&&terms?{id:save.offer.id,kind:terms.kind,percent:terms.percent,periods:terms.months,from:terms.from,to:terms.to,targetLabel:terms.targetLabel,
       preview:terms.preview.map((row:Row)=>({period:row.period,beforeCents:row.before.totalCents,afterCents:row.after.totalCents}))}:null}
 }
@@ -68,7 +68,7 @@ export async function portalRenewalData(env: Bindings, session: CustomerSession,
 export async function portalRenewalPage(env: Bindings, session: CustomerSession, subscription: string, link:(path:string)=>string) {
   const data=await renewalBasis(env,session,subscription),L=customerText(session.language,session.currency)
   const back=h`<p><a href="${link('/portal/changes')}">${L.t('portal.change.heading')}</a></p>`
-  if(data.term.cancelled_at||!data.term.auto_renew)return h`${back}<h1>${L.t('renewal.cancelled.title')}</h1><p>${L.t('renewal.cancelled.body',{date:L.day(data.term.end_date)})}</p>`
+  if(data.term.cancelled_at||!data.term.auto_renew)return h`${back}<h1>${L.t('renewal.cancelled.title')}</h1><p>${cancelledText(L,{date:data.term.end_date,trial:data.sub.trial_end===data.term.end_date})}</p>`
   const save=await optionalSave(env,data)
   return h`${back}${await renewalManagement(env,data.term,link(`/portal/renewal/${subscription}`),L,h`<input type="hidden" name="basis" value="${data.basis}">`,save?.offer??null)}`
 }
@@ -88,8 +88,8 @@ export async function operatePortalRenewal(env: Bindings, request: Request, sess
     // displayed offer's decline atomically, without making a save mandatory.
     const offered=input.text('offer',{max:100,optional:true}),save=offered?await optionalSave(env,data):null
     if(save?.prepared&&save.offer.id===offered)guards.push(stmt(env,"INSERT INTO nc_retention_offers(id,subscription_id,kind,policy_id,source_revision,terms_json,from_date,to_date,status,reason,created_at,decided_at) VALUES(?,?,'save',?,?,?,?,?,'declined',?,?,?)",save.offer.id,subscription,save.offer.policy_id,save.offer.source_revision,save.offer.terms_json,save.offer.from_date,save.offer.to_date,reason,now(),now()))
-    await cancelRenewal(env,data.term,reason,guards,`customer:portal:${session.customer}`)
-    return {subscription,status:'cancelled',end:data.term.end_date}
+    const end=await cancelRenewal(env,data.term,reason,guards,`customer:portal:${session.customer}`)
+    return {subscription,status:'cancelled',end:end.date}
   }
   insist(operation==='save','confirmation_required')
   const save=await optionalSave(env,data)

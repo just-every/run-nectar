@@ -16,22 +16,38 @@ import { collectionAuthority } from './movein/collection-state'
 import { linkInvoiceGuard, linkInvoiceOwed } from './payment-links-invoice'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { paymentLinkPromotion, paymentLinkPromotionGuard } from './payment-links-promotions'
+import { standingRetry, type StandingRetry } from './standing-terms'
 
 export interface LinkItem { price: string; product: string; description: string; quantity: number; unitAmount: string; taxable: boolean; timing: 'advance'|'arrears'; amountCents: number }
-export interface LinkTerms { v: 1; kind:'subscription'|'one_time'; /** Set when the link pays an invoice already issued. */ invoice?:{id:string;number:string}; merchant: string; timezone: string; currency: 'USD'; items: LinkItem[]; oneTime:{description:string;amountCents:number;taxable:boolean}|null; trialDays: number; renewal:{months:number;auto_renew:number;notice_days:number;uplift_percent:string}|null; promotionCode: string|null; promotion:Row|null; tax: { mode: string; rate: string; jurisdiction: string; reviewedAt: number }; subtotalCents: number; taxCents: number; totalCents: number; debitAuthority: false; livemode?: true }
+export interface LinkTerms { v: 1; kind:'subscription'|'one_time'; /** Set when the link pays an invoice already issued. */ invoice?:{id:string;number:string}; merchant: string; timezone: string; currency: 'USD'; items: LinkItem[]; oneTime:{description:string;amountCents:number;taxable:boolean}|null; /** Set when every price is billed once a year; absent means monthly. */ yearly?: true; /** Set when the buyer chooses how many seats; the item then carries the number shown first. */ seats?: {min:number;max:number}; trialDays: number; renewal:{months:number;auto_renew:number;notice_days:number;uplift_percent:string}|null; promotionCode: string|null; promotion:Row|null; tax: { mode: string; rate: string; jurisdiction: string; reviewedAt: number }; subtotalCents: number; taxCents: number; totalCents: number; /** True when the buyer must authorize automatic charges at signup; `retry` then limits them. */ debitAuthority: boolean; retry?: StandingRetry; /** Set when the approval page showed the words of the emails after signup. A link approved before that sends none. */ signupMail?: true; livemode?: true }
 
 export async function paymentLinkPrices(env: Bindings) {
   return all(env, `SELECT p.*,pr.name AS product_name,b.interval_unit,b.interval_count,b.billing_timing
     FROM nc_prices p JOIN nc_products pr ON pr.id=p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id
     WHERE p.status='active' AND p.currency='USD' AND p.kind IN ('flat','seat') AND p.pricing_model='simple'
-    AND (b.price_id IS NULL OR (b.interval_unit='month' AND b.interval_count=1)) ORDER BY pr.name,p.version`)
+    AND (b.price_id IS NULL OR (b.interval_unit='month' AND b.interval_count IN (1,12))) ORDER BY pr.name,p.version`)
 }
 export const linkTerms = (row: Row) => parseJson<LinkTerms>(row.terms_json, null as never)
+const itemCents = (unitAmount: string, quantity: number) => Number(lineCents(micros(unitAmount),BigInt(quantity)*SCALE))
+function linkTotals(taxed: {mode:string;rate:string}, subtotalCents: number, taxableCents: number) {
+  const taxCents=taxed.mode==='flat_rate'?Number(percentOf(BigInt(taxableCents),micros(taxed.rate))):0
+  insist(Number.isSafeInteger(subtotalCents+taxCents)&&subtotalCents+taxCents<=99999999,'invalid_amount')
+  return {subtotalCents,taxCents,totalCents:subtotalCents+taxCents}
+}
+/** The approved terms for the number of seats this buyer chose. */
+export function termsForSeats(terms: LinkTerms, quantity: number|null): LinkTerms {
+  if(!terms.seats) { insist(quantity===null,'payment_link_quantity_not_offered',400);return terms }
+  const [item]=terms.items,seats=quantity??item.quantity
+  insist(Number.isSafeInteger(seats)&&seats>=terms.seats.min&&seats<=terms.seats.max,'payment_link_quantity_out_of_range',400,{seats:terms.seats})
+  const amountCents=itemCents(item.unitAmount,seats)
+  return {...terms,items:[{...item,quantity:seats,amountCents}],...linkTotals(terms.tax,amountCents,item.taxable?amountCents:0)}
+}
 export async function frozenPaymentLinkTerms(row:Row,attempt:Row) {
   const terms=linkTerms(row),consent=parseJson<Row>(attempt.consent_json,{})
-  insist(await fingerprint(terms)===row.basis_hash&&consent.basis===row.basis_hash&&consent.link===row.id
-    &&consent.monthlyTotal===terms.totalCents,'payment_link_terms_changed',409)
-  return terms
+  insist(await fingerprint(terms)===row.basis_hash&&consent.basis===row.basis_hash&&consent.link===row.id,'payment_link_terms_changed',409)
+  const accepted=termsForSeats(terms,terms.seats?consent.items?.[0]?.quantity:null)
+  insist(consent.monthlyTotal===accepted.totalCents,'payment_link_terms_changed',409)
+  return accepted
 }
 /** The buyer paid the tax and total they accepted. A later change to the business's policy never re-rates that sale. */
 export const acceptedBusiness=(business:Business,terms:LinkTerms):Business=>({...business,timezone:terms.timezone,
@@ -61,6 +77,7 @@ export async function currentLinkTerms(env: Bindings, row: Row, requireActivatio
   return checkedLinkTerms(env,row,await requireBusiness(env),await paymentLinkPrices(env))
 }
 
+const yearly = (price: Row) => price.interval_count === 12
 async function checkedLinkTerms(env: Bindings, row: Row, business: Business, prices: Row[]) {
   const saved=linkTerms(row)
   if(saved.invoice) {
@@ -75,7 +92,7 @@ async function checkedLinkTerms(env: Bindings, row: Row, business: Business, pri
   for(const item of saved.items) {
     const price=prices.find(price=>price.id===item.price)
     insist(price && price.unit_amount===item.unitAmount && price.product_id===item.product && !!price.taxable===item.taxable
-      && (price.billing_timing??'arrears')===item.timing,'payment_link_terms_changed',409)
+      && (price.billing_timing??'arrears')===item.timing && yearly(price)===!!saved.yearly,'payment_link_terms_changed',409)
   }
   const promotion=await paymentLinkPromotion(env,saved.promotionCode??'',saved.items,saved.timezone)
   insist(canonical(promotion)===canonical(saved.promotion),'payment_link_terms_changed',409)
@@ -87,11 +104,11 @@ export function paymentLinkHasCapacity(link: Row) {
   return link.max_uses === null || link.used_count + link.reserved_count < link.max_uses
 }
 
+/** The paid term follows the free trial, so the first bill is for a whole period. */
 export function paymentLinkCheckoutDates(terms: LinkTerms, at: number) {
   const start = today(terms.timezone, at)
   const trialEnd = terms.trialDays ? addDays(start, terms.trialDays) : null
-  const termEnd = terms.renewal ? addMonthsClamped(start, terms.renewal.months) : null
-  insist(!trialEnd || (termEnd && trialEnd < termEnd), 'invalid_trial_end', 409)
+  const termEnd = terms.renewal ? addMonthsClamped(trialEnd ?? start, terms.renewal.months) : null
   return { start, trialEnd, termEnd }
 }
 
@@ -107,7 +124,7 @@ export async function pricingTableOffers(env: Bindings) {
       await requireLinkMode(env, linkTerms(row), row.account_ref)
       const terms = await checkedLinkTerms(env, row, business, prices)
       paymentLinkCheckoutDates(terms, at)
-      offers.push({ id: row.id, name: row.name, mode: modeOf(terms), kind: terms.kind, currency: terms.currency,
+      offers.push({ id: row.id, name: row.name, mode: modeOf(terms), kind: terms.kind, yearly: !!terms.yearly, seats: terms.seats ? terms.items[0].unitAmount : null, currency: terms.currency,
         totalCents: terms.totalCents, hasPromotion: terms.promotion !== null })
     } catch (error) {
       if (!(error instanceof NectarError && [404, 409].includes(error.status))) throw error
@@ -118,7 +135,7 @@ export async function pricingTableOffers(env: Bindings) {
 export function linkTermsGuards(env: Bindings, terms: LinkTerms) {
   if(terms.invoice)return [guard(env,'payment_link_terms_changed','EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND legal_name=? AND timezone=?)',terms.merchant,terms.timezone),linkInvoiceGuard(env,terms)]
   return [guard(env,'payment_link_terms_changed',`EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND legal_name=? AND timezone=? AND tax_mode=? AND tax_rate=? AND tax_jurisdiction=? AND tax_reviewed_at=?)`,terms.merchant,terms.timezone,terms.tax.mode,terms.tax.rate,terms.tax.jurisdiction,terms.tax.reviewedAt),
-    ...terms.items.map(item=>guard(env,'payment_link_terms_changed',`EXISTS(SELECT 1 FROM nc_prices p LEFT JOIN nc_price_intervals b ON b.price_id=p.id WHERE p.id=? AND p.status='active' AND p.currency='USD' AND p.product_id=? AND p.unit_amount=? AND p.taxable=? AND COALESCE(b.billing_timing,'arrears')=? AND (b.price_id IS NULL OR (b.interval_unit='month' AND b.interval_count=1)))`,item.price,item.product,item.unitAmount,item.taxable?1:0,item.timing)),
+    ...terms.items.map(item=>guard(env,'payment_link_terms_changed',`EXISTS(SELECT 1 FROM nc_prices p LEFT JOIN nc_price_intervals b ON b.price_id=p.id WHERE p.id=? AND p.status='active' AND p.currency='USD' AND p.product_id=? AND p.unit_amount=? AND p.taxable=? AND COALESCE(b.billing_timing,'arrears')=? AND COALESCE(b.interval_unit,'month')='month' AND COALESCE(b.interval_count,1)=?)`,item.price,item.product,item.unitAmount,item.taxable?1:0,item.timing,terms.yearly?12:1)),
     ...(terms.promotion?[paymentLinkPromotionGuard(env,terms.promotion)]:[])]
 }
 
@@ -135,22 +152,32 @@ export async function newLinkTerms(env: Bindings, business: Business, input: Inp
     const price=prices.find(price=>price.id===id);insist(price,'payment_link_price_unsupported',409)
     const quantity=price.kind==='seat'?Number(lines[index].quantity??'1'):1
     insist(Number.isSafeInteger(quantity)&&quantity>=1&&quantity<=1000000,'invalid_quantity')
-    return {price:id,product:price.product_id,description:`${price.product_name} · ${price.nickname}`,quantity,unitAmount:price.unit_amount,taxable:!!price.taxable,timing:price.billing_timing??'arrears',amountCents:Number(lineCents(micros(price.unit_amount),BigInt(quantity)*SCALE))}
+    return {price:id,product:price.product_id,description:`${price.product_name} · ${price.nickname}`,quantity,unitAmount:price.unit_amount,taxable:!!price.taxable,timing:price.billing_timing??'arrears',amountCents:itemCents(price.unit_amount,quantity)}
   })
+  // One link bills on one rhythm: the buyer reads a single price per month or per year.
+  const perYear=ids.filter(id=>yearly(prices.find(price=>price.id===id)!)).length
+  insist(!perYear||perYear===ids.length,'payment_link_interval_mixed',409)
+  const seatsMax=input.integer('seats_max',{min:1,max:1000000,optional:true}),seatsMin=input.integer('seats_min',{min:1,max:1000000,optional:true})
+  insist(seatsMax!==null||seatsMin===null,'missing_seats_max')
+  insist(seatsMax===null||ids.length===1&&prices.find(price=>price.id===ids[0])!.kind==='seat','payment_link_seats_need_one_seat_price',409)
+  const seats=seatsMax===null?undefined:{min:seatsMin??1,max:seatsMax}
+  insist(!seats||seats.min<=items[0].quantity&&items[0].quantity<=seats.max,'payment_link_quantity_out_of_range',400,{seats})
   const oneTime=kind==='one_time'?{description:input.text('description',{max:300}),amountCents:cents(input.text('amount',{max:20})),taxable:input.flag('taxable')}:null
   const subtotalCents=oneTime?.amountCents??items.reduce((sum,item)=>sum+item.amountCents,0)
   const taxable=oneTime?(oneTime.taxable?subtotalCents:0):items.filter(item=>item.taxable).reduce((sum,item)=>sum+item.amountCents,0)
-  const taxCents=business.tax_mode==='flat_rate'?Number(percentOf(BigInt(taxable),micros(business.tax_rate))):0
-  insist(Number.isSafeInteger(subtotalCents+taxCents)&&subtotalCents+taxCents<=99999999,'invalid_amount')
+  const totals=linkTotals({mode:business.tax_mode,rate:business.tax_rate},subtotalCents,taxable)
   // Promotion application remains the existing native redemption path; checkout
   // never independently discounts the same subscription at the processor.
   const promotion=await paymentLinkPromotion(env,input.text('promotion_code',{max:40,optional:true}),items,business.timezone)
   const promotionCode=promotion?.code??null
   const trialDays=input.integer('trial_days',{min:0,max:365,optional:true})??0
-  insist(kind==='subscription'||trialDays===0&&!promotionCode&&subtotalCents>=50,'payment_link_one_time_terms_invalid')
-  return {v:1,kind,merchant:business.legal_name,timezone:business.timezone,currency:'USD',items,oneTime,
-    trialDays,renewal:kind==='subscription'?paymentLinkRenewalSettings(input):null,promotionCode,promotion,
-    tax:{mode:business.tax_mode,rate:business.tax_rate,jurisdiction:business.tax_jurisdiction,reviewedAt:business.tax_reviewed_at!},subtotalCents,taxCents,totalCents:subtotalCents+taxCents,debitAuthority:false,...((await currentLinkMode(env)).mode==='live'?{livemode:true as const}:{})}
+  const automatic=input.flag('automatic_charges')
+  insist(kind==='subscription'||trialDays===0&&!promotionCode&&!automatic&&subtotalCents>=50,'payment_link_one_time_terms_invalid')
+  const renewal=kind==='subscription'?paymentLinkRenewalSettings(input):null
+  insist(!perYear||renewal!.months%12===0,'payment_link_yearly_term_required',409)
+  return {v:1,kind,merchant:business.legal_name,timezone:business.timezone,currency:'USD',items,oneTime,...(perYear?{yearly:true as const}:{}),...(seats?{seats}:{}),
+    trialDays,renewal,promotionCode,promotion,
+    tax:{mode:business.tax_mode,rate:business.tax_rate,jurisdiction:business.tax_jurisdiction,reviewedAt:business.tax_reviewed_at!},...totals,debitAuthority:automatic,...(automatic?{retry:await standingRetry(env)}:{}),...(renewal?{signupMail:true as const}:{}),...((await currentLinkMode(env)).mode==='live'?{livemode:true as const}:{})}
 }
 
 /** An owner with a fresh factor authorizes exact terms. Subscription terms still
@@ -172,12 +199,12 @@ export async function paymentLinkAuthorization(env: Bindings, actor: Actor, link
     ...(approved?[stmt(env,'INSERT INTO nc_payment_link_activations(id,link_id,created_by,factor_ref,created_at) VALUES(?,?,?,?,?)',newId(),id,actor.id,factor.reference,at)]:[]),
     guard(env,'payment_link_test_mode_required',`EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=? AND ${linkModeSql('l')})`,id)]
   return {id,path:`/pay-links/${id}`,revision,approved,statements,
-    audit:{actor:actorLabel(actor),action:'payment_link.create',subject:id,detail:{basis,account:selected.account,testMode:modeOf(terms)==='test',debitAuthority:false,approval:approved?'approved':'pending'}}}
+    audit:{actor:actorLabel(actor),action:'payment_link.create',subject:id,detail:{basis,account:selected.account,testMode:modeOf(terms)==='test',debitAuthority:terms.debitAuthority,approval:approved?'approved':'pending'}}}
 }
 
 export async function createPaymentLink(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor);await setupOwner(env,actor)
-  input.only(['name','kind','price','quantity','amount','description','taxable','trial_days','promotion_code','max_uses','confirm','confirm_single','months','auto_renew','notice_days','uplift_percent','returnTo'])
+  input.only(['name','kind','price','quantity','seats_min','seats_max','amount','description','taxable','trial_days','promotion_code','max_uses','confirm','confirm_single','months','auto_renew','notice_days','uplift_percent','automatic_charges','returnTo'])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
   const terms=await newLinkTerms(env,await requireBusiness(env),input,await paymentLinkPrices(env))
   const {id,path,revision,statements,audit}=await paymentLinkAuthorization(env,actor,{name:input.text('name',{max:160}),terms,

@@ -5,8 +5,13 @@ Nectar is an invoicing engine. These are its limits.
 - It never holds a customer's full card or bank account number. The company's
   own payment details are text the owner types to print on bills; Nectar does
   not check that the account exists. Collection goes through your
-  own Stripe account, and only after you set it up. Automatic collection and its
-  retries run in Stripe test mode only. Record payments that arrive elsewhere.
+  own Stripe account, and only after you set it up. Record payments
+  that arrive elsewhere.
+- Automatic collection prepared for one invoice runs in Stripe test mode only.
+  Automatic charges a buyer authorized at signup also run on live links. They
+  cover US dollar invoices of that subscription and only the card saved at
+  signup. Signing up is the only way to give this authorization. It is proven
+  only against a simulated Stripe.
 - It emails an invoice or a reminder only after you set up mail and turn that
   sending on. Otherwise reminders download for you to send from your own mail.
 - It is not a merchant of record.

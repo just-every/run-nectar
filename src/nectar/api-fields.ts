@@ -912,6 +912,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "*": "has",
     "amount": "text",
     "auto_renew": "json",
+    "automatic_charges": "flag",
     "confirm": "flag",
     "confirm_single": "flag",
     "description": "text",
@@ -923,6 +924,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "price": "list",
     "promotion_code": "text",
     "quantity": "list",
+    "seats_max": "integer",
+    "seats_min": "integer",
     "taxable": "flag",
     "trial_days": "integer",
     "uplift_percent": "text"
@@ -1419,6 +1422,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "sso.link.approve": {
     "basis": "text",
     "link": "text"
+  },
+  "standing.collection.withdraw": {
+    "confirm": "flag",
+    "subscription": "text"
   },
   "subscription.addon": {
     "effective_date": "text",

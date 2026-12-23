@@ -8,6 +8,7 @@ import { pairedAgent } from './billing-summary.mjs'
 import { existingCustomerFlow } from './existing-customer.mjs'
 import { agentMailFlow } from './agent-mail.mjs'
 import { brisbaneFirstBill } from './first-bill.mjs'
+import { runIsolated } from './isolated.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
 import { paidAndReturnedFlow } from './paid-and-returned.mjs'
@@ -315,5 +316,6 @@ export async function firstCustomerFlow(h, owner) {
   await brisbaneFirstBill()
   await plannedBillsFlow()
   await agentMailFlow()
+  await runIsolated('signup-plans', 'signupPlansFlow', () => import('./signup-plans.mjs'))
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

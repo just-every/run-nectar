@@ -28,7 +28,7 @@ export async function authenticateRetryRecovery(env:Bindings,request:Request,inp
   const identity=await identityFor(env,row),at=clockInstant(env)
   const observed=await readIntent(stripe,identity,row.payment_intent_ref,row.claimed_at,at),refusal=await refusedPayment(stripe,observed,identity)
   insist(refusal&&!refusal.retryProhibited&&row.retry_advice_code!=='do_not_try_again'&&(refusal.declineCode??refusal.errorCode)==='authentication_required','retry_authentication_not_eligible',409)
-  insist(canonical(await savedCollectionMethod(stripe,quote.method.customerRef))===canonical(quote.method),'retry_method_changed',409)
+  insist(canonical(await savedCollectionMethod(stripe,quote.method.customerRef,undefined,quote.livemode===true))===canonical(quote.method),'retry_method_changed',409)
   const source=await nativeCollectionSource(env,row.invoice_id),series=await one(env,'SELECT * FROM nc_retry_series WHERE collection_id=?',row.id)
   insist(series&&series.status==='blocked'&&at<=series.deadline,'retry_authentication_not_eligible',409)
   const attempt=series.attempts+1

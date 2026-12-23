@@ -60,9 +60,11 @@ async function trialNoticeSection(env: Bindings, actor: Actor, subscription: Row
 }
 
 /** A separate exact-term policy; ordinary invoices retain manual collection. */
-export async function trialCollectionSection(env: Bindings, actor: Actor, subscription: Row) {
+export async function trialCollectionSection(env: Bindings, actor: Actor, subscription: Row, automatic: boolean) {
   if (!subscription.trial_end || actor.kind !== 'member' || !can(actor, 'approve')) return ''
   const rows = await readTrialCollections(env, actor, subscription.id), back = `/app/subscriptions/${subscription.id}`
+  // The buyer already authorized every invoice, the first one after the trial included.
+  if (automatic && !rows.length) return ''
   return h`<section class="card" id="trial-collection"><h2>First trial payment</h2>
     <p>Automatic collection starts only after the owner confirms the exact invoice, saved card, amount and trial end date below. Another active approver confirms the policy when available. Changed dates or terms require new approval. An uncertain payment is never retried automatically.</p>
     ${actor.role === 'owner' && !subscription.trial_outcome && !rows.some(row => ['pending_owner','pending_approval','active','claimed','uncertain'].includes(row.status)) ? form('trial.collection.prepare',back,h`${hidden('subscription',subscription.id)}`,'Review first trial payment',{secondary:true}) : ''}

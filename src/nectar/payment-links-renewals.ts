@@ -6,7 +6,7 @@ import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, parseJson, stmt, type Audit, type Row } from './core'
 import { requireDate, today } from './dates'
 import { Input } from './input'
-import { frozenPaymentLinkTerms, activeLinkGuard, linkOwnerGuard } from './payment-links'
+import { frozenPaymentLinkTerms, activeLinkGuard, linkOwnerGuard, linkTerms } from './payment-links'
 import { attemptGuard } from './payment-links-state'
 import { newCancellationLink, renewalSettings } from './renewal-terms'
 import { prepareSaveOffer } from './retention-offers'
@@ -60,9 +60,10 @@ function renewalPolicyGuard(env:Bindings,link:Row) {
 export async function paymentLinkRenewalStatements(env:Bindings,link:Row,row:Row,customerId:string,subscriptionId:string,subRevision:string,at:number) {
   const terms=await frozenPaymentLinkTerms(link,row) as unknown as Row
   insist(terms.kind==='subscription'&&row.link_id===link.id,'payment_link_terms_changed',409)
-  const settings=configuredRenewal(terms,row.start_date),consent=parseJson<Row>(row.consent_json,{})
+  // The committed months follow the free trial; service itself starts at signup.
+  const billingStart=row.trial_end??row.start_date,settings={...configuredRenewal(terms,billingStart),start_date:row.start_date},consent=parseJson<Row>(row.consent_json,{})
   insist(canonical(consent.renewal)===canonical(terms.renewal),'payment_link_terms_changed',409)
-  insist(!row.trial_end||row.trial_end<settings.end_date,'invalid_trial_end')
+  insist(consent.termEnd===settings.end_date,'payment_link_terms_changed',409)
   insist(typeof link.approved_by==='string'&&link.approved_by&&Number.isSafeInteger(link.approved_at)
     &&link.approved_at>0&&link.approved_at<=at&&['single-approver','two-person'].includes(link.approval_mode),'payment_link_approval_required',409)
   insist(link.approval_mode==='single-approver'?link.approved_by===link.created_by:link.approved_by!==link.created_by,'second_approver_required',409)
@@ -77,14 +78,14 @@ export async function paymentLinkRenewalStatements(env:Bindings,link:Row,row:Row
       WHERE s.id=? AND s.customer_id=? AND s.revision=? AND s.start_date=? AND s.billing_anchor_date=?
       AND s.end_date=? AND s.billing_mode='live' AND c.status='active' AND c.erased_at IS NULL)
       AND NOT EXISTS(SELECT 1 FROM nc_renewal_terms WHERE subscription_id=? AND status='active')`,
-      subscriptionId,customerId,subRevision,row.start_date,row.start_date,settings.end_date,subscriptionId),
+      subscriptionId,customerId,subRevision,row.start_date,billingStart,settings.end_date,subscriptionId),
     stmt(env,`INSERT INTO nc_renewal_terms(id,subscription_id,subscription_revision,start_date,end_date,months,auto_renew,notice_days,uplift_percent,status,prepared_by_id,prepared_by,created_at,revision,quote,decided_by,decided_at,approval_mode)
       VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,?)`,termId,subscriptionId,subRevision,settings.start_date,settings.end_date,settings.months,settings.auto_renew,settings.notice_days,settings.uplift_percent,
       preparer.id,preparer.email,at,revision,quote,approver.email,link.approved_at,link.approval_mode)]
   const audits:Audit[]=[
     {actor:preparer.email,action:'term.prepare',subject:termId,detail:{subscription:subscriptionId,link:link.id,policyBasis:link.basis_hash,...settings}},
     {actor:approver.email,action:'term.approved',subject:termId,detail:{subscription:subscriptionId,link:link.id,mode:link.approval_mode,preparedBy:preparer.id,approvedBy:approver.id,policyApprovedAt:link.approved_at,consentHash:row.consent_hash}},
-    {actor:'customer:payment-link',action:'payment_link.renewal.install',subject:subscriptionId,detail:{term:termId,link:link.id,end:settings.end_date,debitAuthority:false}},
+    {actor:'customer:payment-link',action:'payment_link.renewal.install',subject:subscriptionId,detail:{term:termId,link:link.id,end:settings.end_date,debitAuthority:linkTerms(link).debitAuthority}},
   ]
   return {statements,audits,termId,endDate:settings.end_date}
 }

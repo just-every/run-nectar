@@ -38,6 +38,10 @@
       "environment": "MFA_KEY"
     },
     {
+      "binding": "PORTAL_KEY",
+      "environment": "PORTAL_KEY"
+    },
+    {
       "binding": "MAIL_PROVIDER",
       "environment": "MAIL_PROVIDER",
       "optional": true
@@ -65,6 +69,11 @@
     {
       "binding": "STRIPE_BILLING_SECRET",
       "environment": "STRIPE_BILLING_SECRET",
+      "optional": true
+    },
+    {
+      "binding": "STRIPE_WEBHOOK_SECRET",
+      "environment": "STRIPE_WEBHOOK_SECRET",
       "optional": true
     },
     {

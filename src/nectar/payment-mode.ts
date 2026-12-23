@@ -10,7 +10,8 @@ export const jsonMode = (json: string) => `CASE json_extract(${json},'$.livemode
 const paymentModes = `SELECT a.payment_id,${jsonMode('l.terms_json')} AS mode FROM nc_payment_link_attributions a JOIN nc_payment_links l ON l.id=a.link_id WHERE a.payment_id IS NOT NULL
   UNION SELECT payment_id,${jsonMode('proof_json')} FROM (SELECT payment_id,proof_json FROM nc_native_collections UNION ALL SELECT payment_id,proof_json FROM nc_prepaid_topup_claims
     UNION ALL SELECT payment_id,proof_json FROM nc_processor_cash_applications) WHERE payment_id IS NOT NULL AND json_type(proof_json,'$.livemode') IS NOT NULL
-  UNION SELECT payment_id,'test' FROM (SELECT payment_id FROM nc_automatic_collections UNION ALL SELECT payment_id FROM nc_invoice_partial_payments) WHERE payment_id IS NOT NULL
+  UNION SELECT payment_id,${jsonMode('basis_json')} FROM nc_automatic_collections WHERE payment_id IS NOT NULL
+  UNION SELECT payment_id,'test' FROM nc_invoice_partial_payments WHERE payment_id IS NOT NULL
   UNION SELECT id,${jsonMode('evidence')} FROM nc_payments WHERE recorded_by='' AND CASE WHEN json_valid(evidence) THEN json_extract(evidence,'$.kind')='verified_processor_capture' END`
 export const testPayments = `SELECT payment_id FROM (${paymentModes}) WHERE mode='test'`
 /** The mode of the payment link that started a subscription; null when a person created it. */

@@ -3,13 +3,17 @@ import type { Bindings } from '../auth.server'
 import type { Actor } from './actor'
 import { requireRead } from './actor'
 import { all, fingerprint, guard, insist, one, parseJson, type Row } from './core'
+import { modeOf } from './live-payment-links'
 import type { savedCollectionMethod } from './payments/default-method'
+import { standingAuthorityParams, standingAuthoritySql, type StandingEvidence } from './standing-authority'
 
 export interface AutomaticQuote {
  invoice: string; customer: string; customerRevision: string; fingerprint: string; calculation: string;
  amountCents: number; currency: 'usd'; accountRef: string; bindingId: string; bindingRevision: string;
  method: Awaited<ReturnType<typeof savedCollectionMethod>>; owner: string; issueDate: string; businessRevision: number;
  wording: string; wordingVersion: string; attempts: 1; retryPolicy?: RetryPolicy; retryFactor?: {verifiedAt:number;reference:string}
+ /** Only a charge the buyer authorized at signup can be live, and it names that signup. */
+ livemode?: true; standing?: StandingEvidence
 }
 export const automaticQuote = (row: Row) => parseJson<AutomaticQuote>(row.basis_json, null as never)
 export async function storedAutomaticCollection(env: Bindings, id: string) {
@@ -29,7 +33,8 @@ export function automaticAuthority(env: Bindings, row: Row, approved = true) {
  AND b.customer_id=c.id AND b.revision=? AND b.account_ref=? AND b.stripe_customer_ref=?
  AND EXISTS(SELECT 1 FROM nc_business WHERE singleton=1 AND revision=?)
  ${approved ? "AND a.accepted_at IS NOT NULL AND a.approved_at IS NOT NULL AND EXISTS(SELECT 1 FROM nc_members f JOIN oa_operators fo ON lower(fo.email)=f.email WHERE f.id=a.approved_by AND f.role IN ('owner','finance') AND f.status='active' AND fo.status='active' AND ((f.role='owner' AND fo.role='owner') OR (f.role='finance' AND fo.role IN ('owner','member'))))" : ''})
- AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?,?))`, q.bindingId,row.id,row.revision,row.status,row.basis_hash,q.fingerprint,q.calculation,q.customerRevision,q.bindingRevision,q.accountRef,q.method.customerRef,q.businessRevision,row.id,row.customer_id,row.invoice_id)
+ ${q.standing ? `AND ${standingAuthoritySql()}` : q.livemode ? 'AND 0' : ''}
+ AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?,?))`, q.bindingId,row.id,row.revision,row.status,row.basis_hash,q.fingerprint,q.calculation,q.customerRevision,q.bindingRevision,q.accountRef,q.method.customerRef,q.businessRevision,...(q.standing?standingAuthorityParams(q.standing,row.customer_id):[]),row.id,row.customer_id,row.invoice_id)
 }
 export async function validateAutomaticBasis(row: Row) {
  const q=automaticQuote(row)
@@ -40,7 +45,7 @@ export async function validateAutomaticBasis(row: Row) {
 export function automaticView(row: Row) {
  const q=automaticQuote(row)
  return {id:row.id,historical:!row.authorized,invoice:row.invoice_id,customer:row.customer_id,status:row.status,basis:row.basis_hash,quote:q,
- amountCents:row.amount_cents,method:row.method_kind,paymentIntentRef:row.payment_intent_ref,payment:row.payment_id,
+ amountCents:row.amount_cents,mode:modeOf(q),method:row.method_kind,paymentIntentRef:row.payment_intent_ref,payment:row.payment_id,
  acceptedAt:row.accepted_at,approvedAt:row.approved_at,approvalMode:row.approval_mode,claimedAt:row.claimed_at,settledAt:row.settled_at,errorCode:row.error_code}
 }
 export async function automaticCollections(env: Bindings, actor: Actor, customer?: string) {

@@ -17,6 +17,9 @@ const KINDS = {
   prepaid_refund: 'transactional',
   subscription_renewal: 'transactional',
   subscription_terms_changed: 'transactional',
+  /** What the buyer agreed to at signup, and again before their free trial becomes a paid term. Nectar's own words, with no offer. */
+  signup_terms: 'transactional',
+  trial_terms: 'transactional',
   /** Any of the above in the company's own words: a collections cadence, a notice or refund template. */
   own_words: null,
   /** The company's own archive copy of a bill goes to no customer. */
@@ -25,6 +28,7 @@ const KINDS = {
   credit_correction: null,
   usage_correction: null,
   usage_alert: null,
+  /** The company's own notice, which can carry an offer. */
   trial_ending: null,
   winback: null,
   certificate_reminder: null,

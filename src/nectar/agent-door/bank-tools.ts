@@ -5,7 +5,7 @@ import { matchView } from '../bank-matching'
 import { MAX_RECORDED, matchStatement, recordable, recordStatement, type Matched, type StatementInput } from '../bank-payments'
 import { movePayment, paymentMoves, planMove, type MoveInput, type MovePlan } from '../payment-moves'
 import { MAX_CONTENT, StatementProblem } from '../bank-statement'
-import { NectarError } from '../core'
+import { NectarError, onlyReads } from '../core'
 import { BILLING_CURRENCIES } from '../currency-codes'
 import { requireBillingRead, type BillingScope } from './billing-access'
 
@@ -32,7 +32,7 @@ const REFUSALS: Record<string, [string, string]> = {
   answer_repeated: ['Two answers name the same line.', 'Send one answer for each line.'],
   payment_not_found: ['Nectar has no such payment.', 'Use the payment ID from nectar.statement.match, nectar.statement.record or the customer’s record.'],
   payment_from_processor: ['This payment was taken by card or recorded by a processor, so it cannot be moved here.', 'For a processor payment, a person corrects it where the processor’s record is. Card money a person recorded stays with a person too: for held card money, ask them to open the customer’s bill in Nectar and choose “Use this customer’s credit”.'],
-  payment_holds_nothing: ['No part of this payment is held: all of it pays bills or was returned.', 'Look for held money with nectar.bills.read and open true.To take the payment off a wrong bill, name that bill in from.'],
+  payment_holds_nothing: ['No part of this payment is held: all of it pays bills or was returned.', 'Look for held money with nectar.bills.read and open true. To take the payment off a wrong bill, name that bill in from.'],
   payment_from_remittance: ['This payment came from an uploaded remittance file, which fixes where it goes.', 'A person reviews it under Remittances on the Receivables page.'],
   payment_partly_returned: ['Some of this payment was returned to the customer, or was applied to a bill from their credit balance.', 'It cannot be moved. Ask a person to check the customer’s balance and returns.'],
   payment_recovers_write_off: ['This payment recovered a written-off invoice.', 'It cannot be moved. Ask a person to check the write-off and its recovery.'],
@@ -69,6 +69,7 @@ export function fenced(env: Bindings, ctx: ToolContext): Bindings {
   const DB = new Proxy(env.DB, { get(db, name) {
     if (name !== 'batch') { const value = Reflect.get(db, name); return typeof value === 'function' ? value.bind(db) : value }
     return async (statements: D1PreparedStatement[]) => {
+      if (onlyReads.has(statements)) return db.batch(statements)
       // This row also makes one agent operation commit at most once.
       const row = 'INSERT INTO nc_remittance_source_keys(source_key_hash,payload_hash,record_id) SELECT ?,?,? WHERE', values = [`agent-operation:${ctx.operationId}`, ctx.agent.id, ctx.operationId]
       if (ctx.approvalBatch) return (await ctx.approvalBatch(db.prepare(`${row} 1`).bind(...values), statements)).slice(1)

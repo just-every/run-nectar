@@ -6,7 +6,7 @@ import { defineTool, ToolRefusal, type JsonSchema, type ToolContext } from '../.
 import type { Actor, Capability } from '../actor'
 import { billedLater } from '../bill-plans'
 import { proposeBills } from '../bills'
-import { NectarError, type Row } from '../core'
+import { NectarError, onlyReads, type Row } from '../core'
 import { BILLING_CURRENCIES } from '../currency-codes'
 import { plainMoney } from '../decimal'
 import { Input } from '../input'
@@ -82,7 +82,7 @@ export function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
   let proposed = false
   const DB = new Proxy(env.DB, { get(db, name) {
     if (name === 'batch') return async (statements: D1PreparedStatement[]) => {
-      if (proposed) return db.batch(statements)
+      if (proposed || onlyReads.has(statements)) return db.batch(statements)
       const results = await admitted.DB.batch(statements)
       proposed = true
       return results
