@@ -2,10 +2,10 @@
 // interactive factor. Crossing and monthly exposure are reserved atomically.
 import type { Bindings } from '../auth.server'
 import { actorLabel, type Actor } from './actor'
-import { all, commit, guard, insist, newId, one, stmt } from './core'
+import { all, commit, guard, insist, NectarError, newId, one, stmt } from './core'
 import { clockInstant } from './clock'
 import { prepaidFundingIntentStatements, prepaidRevisionGuard } from './prepaid-records'
-import { chargePrepaidTopup } from './prepaid-topup-charge'
+import { chargePrepaidTopup, settlePrepaidTopup } from './prepaid-topup-charge'
 import { issueAuthorizedPrepaidTopupPurchase } from './prepaid-topup-purchase'
 import { currentTopupAuthorization, topupAuthorizationGuard, topupRuntimeOwner } from './prepaid-topup-records'
 export async function runPrepaidTopup(env:Bindings,actor:Actor,authorization:string){
@@ -42,6 +42,10 @@ export async function runPrepaidTopup(env:Bindings,actor:Actor,authorization:str
 }
 export async function runPrepaidTopups(env:Bindings,actor:Actor){
   topupRuntimeOwner(env,actor)
+  // A charge whose answer was lost is looked up at Stripe, never sent again. A fresh claim may still be waiting for its own answer.
+  for(const claim of await all(env,"SELECT x.id FROM nc_prepaid_topup_claims x JOIN nc_customers c ON c.id=x.customer_id WHERE x.status IN ('claimed','uncertain') AND x.claimed_at<=? AND c.erased_at IS NULL ORDER BY x.claimed_at,x.id",clockInstant(env)-600_000)){
+    try{await settlePrepaidTopup(env,actor,claim.id)}catch(error){if(!(error instanceof NectarError))throw error}
+  }
   const authorizations=await all(env,"SELECT a.id FROM nc_prepaid_topup_authorizations a JOIN nc_customers c ON c.id=a.customer_id WHERE a.status='active' AND c.erased_at IS NULL ORDER BY a.id"),results=[]
   for(const row of authorizations){
     try{results.push(await runPrepaidTopup(env,actor,row.id))}catch(error){if(error instanceof Error&&'code' in error)results.push({authorization:row.id,status:'refused',error:(error as {code:unknown}).code});else throw error}
