@@ -50,6 +50,8 @@ export async function hierarchiesFlow(h,owner,{onState=async()=>{},configure,con
   assert.equal(revenue.schedules.reduce((n,s)=>n+s.amountCents,0),36000)
   assert.equal(revenue.schedules.flatMap(s=>s.entries).reduce((n,e)=>n+e.amountCents,0),36000,'one exact revenue source for all divisions')
   assert.equal((await api(`invoices/${invoice}`)).total_cents,36000)
+  const {csvRows}=await import('./financial-reports.mjs')
+  assert.deepEqual(csvRows(await h.page('/app/exports/subscriptions.csv',owner)).filter(row=>subscriptions.includes(row.subscription_id)&&row.price_kind==='flat').map(row=>row.billed_through),['2026-10-01','2026-10-01','2026-10-01'],'the next biller sees what the parent’s bill covers')
   await onState({label:'consolidated-issued',parent,invoice,children})
   await link({customer:children[2],parent,billing_mode:'separate',revision:1,consent:true})
   await api('usage.submit',{events:children.map((_,i)=>({event_id:`synthetic-nectar-hierarchy-next-${i}`,customer:`synthetic-nectar-hierarchy-${i+1}`,meter:'synthetic-nectar-hierarchy-calls',quantity:'10',occurred_at:'2026-10-15T12:00:00Z'}))})

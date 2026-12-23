@@ -40,6 +40,8 @@ export async function planChangesFlow(h,owner,{onState=async()=>{},prepare,decid
   await onState({label:'upgrade-preview',subscription:fixtures[0].subscription})
   const upgraded=await approve({change:first.change,decision:'approved'},finance)
   const debit=await api(`invoices/${upgraded.invoice}`)
+  const {csvRows}=await import('./financial-reports.mjs')
+  assert.deepEqual(csvRows(await h.page('/app/exports/subscriptions.csv',owner)).filter(row=>row.subscription_id===fixtures[0].subscription).map(row=>[row.item_from,row.billed_through]),[['2026-01-01','2027-01-01'],['2026-07-01','2027-01-01']],'the next biller sees that the new plan is paid for the year')
   assert.match(debit.lines.find(l=>l.kind==='plan_change').description,/^Prorated plan change: .+ to .+/,'The proration names the old and new plan')
   assert.equal(debit.status,'issued');assert.equal(debit.total_cents,delta)
   assert.deepEqual((await api(`invoices/${fixtures[0].invoice}`)).lines,fixtures[0].original.lines,'original issued invoice never changes')

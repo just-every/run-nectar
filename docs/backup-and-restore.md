@@ -20,8 +20,8 @@ it needs:
   `discounts_json` and how often each is billed (`billing_interval_count` times
   `billing_interval`). `bill_day` is the day of the month a customer pays; `anchor_day`
   stops at 28. `billed_through` is the first day no bill covers yet, so the new service
-  starts there; when it is empty, start at `cutover_start`, or at `start_date` for a
-  customer who began here. Skip rows whose `end_date` or `item_to` has passed, and
+  starts there; when it is empty, start at the later of `cutover_start` and `item_from`.
+  Skip rows whose `end_date` or `item_to` has passed, and
   trials whose `trial_end` has passed with `none` in `trial_payment`: no card was ever
   given for those.
 - `customers.csv`: name, billing email, address, `contacts_json`, `payment_terms_days`,

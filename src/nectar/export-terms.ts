@@ -9,10 +9,12 @@ import { amountCouponTerms } from './promotions'
 
 export const PRICE_TERM_COLUMNS = ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'product_name', 'billing_anchor_date', 'discounts_json', 'price_provider_ref', 'collection', 'billed_through', 'bill_day', 'trial_payment']
 /** Columns of a subscription item's price. One without an interval of its own is on the ordinary monthly bill and names no timing.
- * `billed_through` is the first day of the item that no issued bill covers yet. */
+ * `billed_through` is the first day of the item that no issued bill covers yet. The bill can be the item's own, the one of its
+ * parent account, or the one that billed a plan change. */
 export const PRICE_TERM_SQL = `p.currency, COALESCE(b.interval_unit, p.billing_interval) AS interval_unit, COALESCE(b.interval_count, 1) AS interval_count, b.billing_timing, p.nickname, p.pricing_model, p.tiers_json, p.package_size, pr.name AS product_name, s.billing_anchor_date,
   p.provider_ref AS price_provider_ref, s.provider_collection, s.trial_payment,
-  (SELECT MAX(l.period_end) FROM nc_invoice_lines l JOIN nc_invoices n ON n.id = l.invoice_id WHERE n.subscription_id = s.id AND n.status = 'issued' AND l.price_id = p.id AND json_extract(l.evidence_json, '$.item') = i.id) AS billed_through`
+  NULLIF(MAX(COALESCE((SELECT MAX(l.period_end) FROM nc_invoice_lines l JOIN nc_invoices n ON n.id = l.invoice_id WHERE (n.subscription_id = s.id OR n.id IN (SELECT invoice_id FROM nc_hierarchy_consumed WHERE subscription_id = s.id)) AND n.status = 'issued' AND l.price_id = p.id AND json_extract(l.evidence_json, '$.item') = i.id), ''),
+    COALESCE((SELECT MAX(t.service_end) FROM nc_billing_components t JOIN nc_plan_changes x ON x.new_item_id = t.item_id AND x.status = 'approved' WHERE t.subscription_id = s.id AND t.item_id = i.id), '')), '') AS billed_through`
 export const priceTerms = (row: Row, discounts: Row[]) => [row.currency, row.interval_unit, row.interval_count, row.billing_timing, row.nickname, row.pricing_model, row.tiers_json, row.package_size, row.product_name, row.billing_anchor_date, JSON.stringify(discounts),
   row.price_provider_ref, row.provider_collection, row.billed_through, row.billing_anchor_date ? Number(row.billing_anchor_date.slice(8)) : row.anchor_day, row.trial_payment]
 
