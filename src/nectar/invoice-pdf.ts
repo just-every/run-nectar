@@ -37,9 +37,10 @@ export function invoiceReceiptPdf(receipt: CustomerInvoiceReceipt, language: str
 
 const EXTRA: Record<string, number> = { '€': 128, '‘': 145, '’': 146, '“': 147, '”': 148, '–': 150, '—': 151, '…': 133, '™': 153, 'œ': 156, 'Œ': 140, 'Ÿ': 159, 'Š': 138, 'š': 154, 'Ž': 142, 'ž': 158 }
 /** The long vowels of Māori and other Pacific names, with each plain letter's Helvetica width. The standard font has no
- * such letters, and some readers leave them out without a word, so the font's own bar is drawn over the plain letter. */
+ * such letters, and some readers leave them out without a word, so a bar is drawn over the plain letter. The bar is a
+ * short en dash: readers swap Helvetica for fonts that share its width, but not the width of the macron sign. */
 const LONG_VOWELS: Record<string, [string, number]> = { 'Ā': ['A', 667], 'ā': ['a', 556], 'Ē': ['E', 667], 'ē': ['e', 556], 'Ī': ['I', 278], 'ī': ['i', 222], 'Ō': ['O', 778], 'ō': ['o', 556], 'Ū': ['U', 722], 'ū': ['u', 556] }
-const MACRON_WIDTH = 333
+const DASH_WIDTH = 556
 const hex = (code: number) => code.toString(16).padStart(2, '0')
 
 /** One line as PDF text. A character the font cannot show still refuses the document. */
@@ -51,9 +52,9 @@ function shownText(line: string) {
       insist(code >= 32 && code <= 255, 'invoice_pdf_character_unsupported', 409)
       return hex(code)
     }).join('')}> Tj`
-    const [letter, width] = vowel, rise = /[a-hj-z]/.test(letter) ? 0 : 2.1
-    // Copied or searched text gets the real letter back.
-    return `/Span << /ActualText <FEFF${run.codePointAt(0)!.toString(16).padStart(4, '0')}> >> BDC [<${hex(letter.codePointAt(0)!)}> ${(width + MACRON_WIDTH) / 2}] TJ ${rise} Ts [<af> ${(MACRON_WIDTH - width) / 2}] TJ 0 Ts EMC`
+    const [letter, width] = vowel, rise = /[a-hj-z]/.test(letter) ? 4 : 6, scale = Math.round(Math.max(width - 180, 200) / DASH_WIDTH * 100), bar = DASH_WIDTH * scale / 100
+    // Copied or searched text gets the real letter back. A bar much shorter than its letter would read as a space after it.
+    return `/Span << /ActualText <FEFF${run.codePointAt(0)!.toString(16).padStart(4, '0')}> >> BDC [<${hex(letter.codePointAt(0)!)}> ${(width + bar) / 2}] TJ ${rise} Ts ${scale} Tz <96> Tj 100 Tz 0 Ts [${(bar - width) / 2}] TJ EMC`
   }).join(' ')
 }
 
