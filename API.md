@@ -707,8 +707,13 @@ and `payment`. `status` is `active`, `pending_second_approval`, `rejected`,
 already belonged to a customer, the finished or refused signup also carries
 `existingCustomer` with that customer's ID, `refused` and `next`.
 
-A signup in progress holds its place under `max_uses`. When Stripe refuses the
-buyer's details, the start answers 400 `payment_link_customer_refused`, keeps
+A signup in progress holds its place under `max_uses`, so on a link with that
+limit the Stripe page stays open for one hour. Within minutes of Stripe
+confirming that the page expired unpaid, the place is free again and the buyer
+can start anew. A buyer who finished on Stripe in time keeps the place and can
+return for the rest of the day.
+
+When Stripe refuses the buyer's details, the start answers 400 `payment_link_customer_refused`, keeps
 nothing the buyer typed and frees the place at once, so they can correct the
 details and start again. A signup whose answer from Stripe never arrived keeps
 its place for a day while the buyer can still check it. If no Stripe page was

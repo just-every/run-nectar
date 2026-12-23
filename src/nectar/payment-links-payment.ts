@@ -22,7 +22,7 @@ const taken="AND twin.status<>'open'"
 export const RELEASED='released-card-hold'
 export type ReleaseReason='already_paid'|'link_off'|'released_at_stripe'|'existing_customer'|'invoice_changed'
 
-export async function createPaymentLinkCheckout(stripe:StripeClient,link:Row,row:Row,returnUrl:string) {
+export async function createPaymentLinkCheckout(stripe:StripeClient,link:Row,row:Row,returnUrl:string,expiresAt:number|null) {
   const terms=JSON.parse(link.terms_json),L=customerText(row.language)
   const body=new URLSearchParams({mode:'payment',customer:row.customer_ref,locale:L.tag.startsWith('es')?'es':'en',success_url:returnUrl,cancel_url:returnUrl,
     'payment_method_types[0]':'card','adaptive_pricing[enabled]':'false','metadata[nectar_payment_link_attempt]':row.id,
@@ -31,6 +31,7 @@ export async function createPaymentLinkCheckout(stripe:StripeClient,link:Row,row
     'line_items[0][price_data][currency]':'usd','line_items[0][price_data][unit_amount]':String(terms.subtotalCents),
     'line_items[0][price_data][product_data][name]':terms.oneTime.description,'line_items[0][quantity]':'1'})
   if(terms.taxCents){body.set('line_items[1][price_data][currency]','usd');body.set('line_items[1][price_data][unit_amount]',String(terms.taxCents));body.set('line_items[1][price_data][product_data][name]',L.t('paymentLink.oneTime.tax'));body.set('line_items[1][quantity]','1')}
+  if(expiresAt)body.set('expires_at',String(expiresAt))
   const session=await stripe('/checkout/sessions',body,`nectar-payment-link-payment-${row.id}`)
   checkPaymentLinkSession(session,row,terms)
   return {sessionRef:providerReference(session.id),url:session.url as string}

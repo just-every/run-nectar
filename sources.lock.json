@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "e930a46572e3508a2cb4312f7284da792384c47d5fdf963bbd9e07680b7222d5",
+      "sha256": "ec2d4cd339c9beacce22564fa9ba68ae01b059d1c0f43febe7b5cb47a748bc26",
       "executable": false
     },
     "base-copies.json": {
@@ -6110,7 +6110,7 @@
       "executable": false
     },
     "src/nectar/payment-links-expiry.ts": {
-      "sha256": "b22dc37cdb32388e44055477763a1155708e17e3044ecf35d7ae5c7adff9ea07",
+      "sha256": "efc1ad6c73dfb409c298d587891271dde75a880d9ef2f7c3d73c045f0203bcbc",
       "executable": false
     },
     "src/nectar/payment-links-http.ts": {
@@ -6126,7 +6126,7 @@
       "executable": false
     },
     "src/nectar/payment-links-payment.ts": {
-      "sha256": "e1a1e3bce8ea41adde27d9248504cac896a9a389985a45553ac812a0c7a99d87",
+      "sha256": "78a714db642f3939c226e1ce29915db9bc4a707a9263a2644131f68d06af616d",
       "executable": false
     },
     "src/nectar/payment-links-promotions.ts": {
@@ -6134,7 +6134,7 @@
       "executable": false
     },
     "src/nectar/payment-links-provider.ts": {
-      "sha256": "a50dd268a209d497eb22225bdade8dd52543ca8960b766a5e7dc72f1df75181c",
+      "sha256": "62912d4972238bf6bba26516326bad35ab481ec610c3d3c65acda2b707bebd87",
       "executable": false
     },
     "src/nectar/payment-links-renewals.ts": {
@@ -6142,7 +6142,7 @@
       "executable": false
     },
     "src/nectar/payment-links-state.ts": {
-      "sha256": "3cafb73409c7af33088e9863b550d517a40f676297acddefa0132dd31370ad88",
+      "sha256": "f433d18522ba6691dd33d3bcb1adb4e04251870a20a685416267afd059b6caa5",
       "executable": false
     },
     "src/nectar/payment-links-stripe.ts": {
@@ -6186,7 +6186,7 @@
       "executable": false
     },
     "src/nectar/payments/hosted-setup.ts": {
-      "sha256": "c534624009b249e9c46d6743f9a14c49628e816e281d8368b95fcb331edc7ca6",
+      "sha256": "3b2e8002980c2b3036bdd4516da3657cab1dd4e6574395010ec8d3cf1327b767",
       "executable": false
     },
     "src/nectar/payments/reconfirmation.ts": {
@@ -8406,7 +8406,7 @@
       "executable": false
     },
     "tests/nectar/payment-links.mjs": {
-      "sha256": "8f92732cdd2284b434dfa0272fee02215e4a22b17e13ce1d96fd85470d336d3d",
+      "sha256": "45d6b40670c7211b50d6f93bb94e1a893c2c000f58b781856743df59854ef0d2",
       "executable": false
     },
     "tests/nectar/payment-receipts.mjs": {

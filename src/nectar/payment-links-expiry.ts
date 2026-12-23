@@ -11,7 +11,7 @@ import { currentLinkMode, linkModeSql, modeOf, retireLiveLinks } from './live-pa
 import { linkTerms } from './payment-links'
 import { linkInvoiceOwedSql } from './payment-links-invoice'
 import { expiredPaymentLinkPayment, paidTwinSql, RELEASED } from './payment-links-payment'
-import { endAttempt } from './payment-links-state'
+import { endAttempt, LIMITED_PAGE_LIFE } from './payment-links-state'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { expiredHostedSetup } from './payments/hosted-setup'
 import { ref } from './processor-source'
@@ -103,8 +103,10 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
       if(!(error instanceof NectarError))throw error
     }
   }
-  const candidates=await all(env,`SELECT * FROM nc_payment_link_attempts WHERE (expires_at<=? OR EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND ${closedLink('l')})) AND status='open'
-    AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL AND session_ref IS NOT NULL ORDER BY random() LIMIT 20`,at)
+  // A link with limited uses gets its place back when the page's hour is over, inside the buyer's day.
+  const over=`(expires_at<=? OR EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND ${closedLink('l')}))`
+  const candidates=await all(env,`SELECT *,NOT ${over} AS returnable FROM nc_payment_link_attempts WHERE (${over} OR created_at<=? AND EXISTS(SELECT 1 FROM nc_payment_links l WHERE l.id=link_id AND l.max_uses IS NOT NULL)) AND status='open'
+    AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL AND session_ref IS NOT NULL ORDER BY random() LIMIT 20`,at,at,at-LIMITED_PAGE_LIFE)
   for(const row of candidates) {
     const link=await one(env,'SELECT * FROM nc_payment_links WHERE id=?',row.link_id)
     if(!link)continue
@@ -113,7 +115,7 @@ export async function expirePaymentLinkAttempts(env:Bindings) {
       const definitive=terms.kind==='one_time'?await expiredPaymentLinkPayment(stripe,link,row):await expiredHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,sessionRef:row.session_ref,method:'card',livemode})
       if(!definitive)continue
       await commit(env,[guard(env,'payment_link_state_changed',"EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE id=? AND revision=? AND status='open' AND customer_id IS NULL AND payment_id IS NULL AND proof_json IS NULL)",row.id,row.revision),
-        ...endAttempt(env,row)],
+        ...endAttempt(env,row,!!row.returnable)],
         {actor:'system:payment-links',action:'payment_link.expired',subject:row.id,detail:{link:link.id,providerConfirmed:true}})
       expired.push(row.id)
     } catch {

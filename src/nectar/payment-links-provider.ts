@@ -1,9 +1,9 @@
 // Every external mutation has a durable claim. Recovery reads the original
 // customer, session and default only; a missing search result never releases it.
 import type { Bindings } from '../auth.server'
-import { commit, guard, insist, NectarError, one, stmt, type Row } from './core'
+import { commit, insist, NectarError, one, type Row } from './core'
 import { currentLinkTerms, activeLinkGuard, frozenPaymentLinkTerms, linkOwnerGuard, linkTerms, requireActivePaymentLink } from './payment-links'
-import { attemptGuard, changePaymentLinkAttempt, endAttempt, paymentLinkAttemptView } from './payment-links-state'
+import { attemptGuard, changePaymentLinkAttempt, endAttempt, pageExpiry, paymentLinkAttemptView } from './payment-links-state'
 import { completePaymentLink } from './payment-links-complete'
 import { createHostedSetup, expiredHostedSetup, readHostedSetup, setHostedDefault } from './payments/hosted-setup'
 import { NativeStripeError, providerReference, type StripeClient } from './payments/stripe'
@@ -80,7 +80,8 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
     await providerCustomer(stripe,row,livemode)
     row=await changePaymentLinkAttempt(env,link,row,{status:'creating_checkout'},'checkout.claim',terms)
     const returnUrl=`${origin}/pay-links/attempts/${row.id}`
-    const created=oneTime?await createPaymentLinkCheckout(stripe,link,row,returnUrl):await createHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,method:'card',livemode,language:row.language,currency:terms.currency,returnUrl})
+    const expiresAt=pageExpiry(env,link)
+    const created=oneTime?await createPaymentLinkCheckout(stripe,link,row,returnUrl,expiresAt):await createHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,method:'card',livemode,language:row.language,currency:terms.currency,returnUrl,expiresAt})
     row=await changePaymentLinkAttempt(env,link,row,{session_ref:created.sessionRef,status:'open'},'checkout.open')
     return {...paymentLinkAttemptView(row),url:checkoutDestination(created.url)}
   }
@@ -104,10 +105,7 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
     return {...paymentLinkAttemptView(row),url:checkoutDestination(session.url)}
   }
   if(row.status==='open'&&(oneTime?await expiredPaymentLinkPayment(stripe,link,row):await expiredHostedSetup(stripe,identity))) {
-    await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),attemptGuard(env,row),
-      guard(env,'payment_link_state_changed','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND reserved_count>0)',link.id),
-      stmt(env,"UPDATE nc_payment_link_attempts SET status='expired',revision=? WHERE id=?",crypto.randomUUID(),row.id),
-      stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count-1 WHERE id=?',link.id)],
+    await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),attemptGuard(env,row),...endAttempt(env,row,true)],
       {actor:'customer:payment-link',action:'payment_link.expired',subject:row.id,detail:{link:link.id}})
     return paymentLinkAttemptView((await one(env,'SELECT * FROM nc_payment_link_attempts WHERE id=?',row.id))!)
   }
