@@ -41,7 +41,7 @@
   "renewal.accept_save": "Accept optional save",
   "renewal.notice.subject": "Subscription renewal on {date}",
   "renewal.notice.renews": "Your subscription renews on {date} through {end}. Renewal uplift: {percent}%.",
-  "renewal.notice.charges": "Next monthly charges (recorded usage only):",
+  "renewal.notice.charges": "Charges for the new period (usage recorded so far):",
   "renewal.notice.totals": "Subtotal {subtotal}, tax {tax}, total {total}.",
   "renewal.notice.cancel": "Cancel renewal online with one confirmation, no sign-in or call: {link}",
   "return.unavailable.title": "Offer unavailable",

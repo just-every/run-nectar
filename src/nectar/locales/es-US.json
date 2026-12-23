@@ -41,7 +41,7 @@
   "renewal.accept_save": "Aceptar la oferta opcional",
   "renewal.notice.subject": "Renovación de la suscripción el {date}",
   "renewal.notice.renews": "Su suscripción se renueva el {date} hasta el {end}. Aumento en la renovación: {percent} %.",
-  "renewal.notice.charges": "Próximos cargos mensuales (solo el uso registrado):",
+  "renewal.notice.charges": "Cargos del nuevo período (uso registrado hasta ahora):",
   "renewal.notice.totals": "Subtotal {subtotal}, impuestos {tax}, total {total}.",
   "renewal.notice.cancel": "Cancele la renovación en línea con una sola confirmación, sin iniciar sesión ni llamar: {link}",
   "return.unavailable.title": "Oferta no disponible",
