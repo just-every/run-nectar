@@ -165,7 +165,7 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
-| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. |
+| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. `subscriptionBills` says whether a customer who joined through a link is billed by itself or waits for a person. |
 | `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans and last charge, with its refunds. |
 | `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. For a customer who already has a card in the company’s Stripe account, `none` says where the owner connects the two and confirms the charge. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
@@ -1265,7 +1265,11 @@ commit the company.
    the invoice and receipt. A subscription link saves a card and takes nothing:
    prepare, approve and finalize the bill run, then collect the invoice from
    its page. On a live link that card is real and collecting charges it. With `billing_timing: "advance"` the first period can be billed
-   on the day the customer joins.
+   on the day the customer joins. The owner can turn on **Automatic clean
+   invoices** once under **Billing**. Nectar then issues each subscription bill
+   that has no exception on its day, the first one included. `subscriptionBills`
+   in `nectar.setup.status` says which of the two holds. A person still confirms
+   each charge.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
    again by itself unless the owner has set a retry policy. The owner reviews
    the retained outcome on the invoice.

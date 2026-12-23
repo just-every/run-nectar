@@ -54,6 +54,11 @@ const ACTIVE_POLICY = `EXISTS(SELECT 1 FROM nc_invoice_automation p
   JOIN nc_members maker ON maker.id=p.prepared_by AND maker.status='active' AND maker.role='owner'
   JOIN nc_members approver ON approver.id=p.approved_by AND approver.status='active' AND approver.role IN ('owner','finance')
   WHERE p.singleton=1 AND p.enabled=1 AND p.revision=?)`
+/** The hour from which clean invoices issue by themselves, or null while no policy holds that both its people may still give. */
+export async function automaticInvoiceHour(env: Bindings): Promise<number|null> {
+  const policy=await invoiceAutomation(env)
+  return await one(env,`SELECT 1 WHERE ${ACTIVE_POLICY}`,policy.revision)?policy.hour:null
+}
 export const invoiceAutomationGuard=(env: Bindings, policy: Row)=>guard(env,'invoice_automation_changed',ACTIVE_POLICY,policy.revision)
 
 const billRunMonths = (day: string) => [addMonths(`${day.slice(0,7)}-01`,-1).slice(0,7), day.slice(0,7)]

@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { defineTool } from '../../modules/agent-door/index.ts'
 import { firstPayment } from '../first-payment'
+import { subscriptionBills } from '../subscription-bills'
 
 const text = { type: 'string' }
 const step = { type: 'object', additionalProperties: false, required: ['step', 'who', 'where', 'how'],
@@ -9,7 +10,7 @@ const step = { type: 'object', additionalProperties: false, required: ['step', '
 export const setupStatus = (env: Bindings) => defineTool({
   name: 'nectar.setup.status',
   title: 'Nectar setup status',
-  description: 'Read which setup steps are complete and what remains before the first paid invoice. next lists the remaining steps in order: who takes each one, where, and how. billSignedOffer says how to bill a customer who has already signed, which needs no payment link. billsSayHowToPay is false while the company has saved no payment details to print on its bills; only the owner adds them, and no bill waits for them. paymentLinkUrl is a link a buyer can open now. paymentProviderKey reports only whether a Stripe key is saved and its mode. livePaymentLinks says whether links take real money: on, the Stripe account that receives it, and what is missing; only the owner turns it on. firstPaymentRecorded means a payment is applied to an issued invoice; on a live key test payments do not count.',
+  description: 'Read which setup steps are complete and what remains before the first paid invoice. next lists the remaining steps in order: who takes each one, where, and how. billSignedOffer says how to bill a customer who has already signed, which needs no payment link. billsSayHowToPay is false while the company has saved no payment details to print on its bills; only the owner adds them, and no bill waits for them. subscriptionBills says whether a customer who joined through a link is billed by itself or waits for a person, and how the owner changes that once. paymentLinkUrl is a link a buyer can open now. paymentProviderKey reports only whether a Stripe key is saved and its mode. livePaymentLinks says whether links take real money: on, the Stripe account that receives it, and what is missing; only the owner turns it on. firstPaymentRecorded means a payment is applied to an issued invoice; on a live key test payments do not count.',
   scope: 'setup:read',
   readOnly: true,
   classes: ['standard'],
@@ -30,10 +31,15 @@ export const setupStatus = (env: Bindings) => defineTool({
       firstPaymentRecorded: { type: 'boolean' },
       next: { type: 'array', items: step },
       billSignedOffer: step,
+      subscriptionBills: { type: 'object', additionalProperties: false, required: ['automatic', 'hour', 'how'],
+        properties: { automatic: { type: 'boolean' }, hour: { type: ['integer', 'null'] }, how: text } },
     },
-    required: ['billSignedOffer', 'ownerConfirmed', 'billingIdentityConfigured', 'taxPolicyReviewed', 'billsSayHowToPay', 'paymentProviderKey', 'livePaymentLinks', 'offerAwaitingApproval', 'paymentLinkUrl', 'firstPaymentRecorded', 'next'],
+    required: ['billSignedOffer', 'subscriptionBills', 'ownerConfirmed', 'billingIdentityConfigured', 'taxPolicyReviewed', 'billsSayHowToPay', 'paymentProviderKey', 'livePaymentLinks', 'offerAwaitingApproval', 'paymentLinkUrl', 'firstPaymentRecorded', 'next'],
     additionalProperties: false,
   },
   classify: () => [{ class: 'standard', facts: { measure: 1 } }],
-  run: async () => ({ result: await firstPayment(env) }),
+  async run() {
+    const [status, bills] = await Promise.all([firstPayment(env), subscriptionBills(env)])
+    return { result: { ...status, subscriptionBills: bills } }
+  },
 })
