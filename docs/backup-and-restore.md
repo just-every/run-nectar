@@ -12,7 +12,10 @@
 ## Bill from another service
 
 Before you leave, stop automatic bills and automatic charges here, then take the files,
-so no period is billed twice or missed. Compare the new service's first month with
+so no period is billed twice or missed. Turning automatic issue off does not stop approved
+[bills with a later day](/docs/bill-runs#bills-with-a-later-day): each still goes out on its
+day. Cancel them in **Billing tools → Planned bills** once you have the files, because
+a cancelled bill is no longer in them. Compare the new service's first month with
 **Billing → Month → Prepare draft** before you change over. These CSV files carry what
 it needs:
 
@@ -29,7 +32,9 @@ it needs:
   take it off the next bill. `stripe_customers_json` names the Stripe account and
   customer Nectar charges. `charges_not_billed_json` holds what you added and have not
   billed yet: bill it once by hand. A charge there with `not_on_invoice` was closed with
-  that invoice by a version before 0.1.44 without being a line on it.
+  that invoice by a version before 0.1.44 without being a line on it. `planned_bills_json`
+  holds the approved bills with a later day, each with its day, due date, lines, tax and
+  total. They belong to no subscription, so `subscriptions.csv` does not name them.
 - `earlier-invoices.csv`: past bills from the service you came from.
 - `invoices.csv` and `payments.csv`: what each customer still owes, what was sent back
   (`refunds_json`) and money you hold for them (`unallocated`).
