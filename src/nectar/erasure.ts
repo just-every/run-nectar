@@ -67,6 +67,6 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
   // Every request for this customer loses its recipient/token, not just the one
   // approved. No pending mail or public link can revive an erased identity.
   statements.push(sql(`UPDATE nc_erasure_requests SET recipient='',claimed_email='',token_hash=NULL,evidence_base64=NULL,evidence_name=CASE WHEN evidence_sha256 IS NULL THEN NULL ELSE 'verification-evidence' END,verification_reason=CASE WHEN id=? THEN ? ELSE '' END WHERE customer_id=?`,id,redact(request.verification_reason??''),customer.id),sql(`UPDATE nc_erasure_requests SET status='complete',receipt_json=?,retain_until=? WHERE id=?`,JSON.stringify(receipt),until,id),sql('DELETE FROM nc_guard'),sql('INSERT INTO nc_audit(at,actor,action,subject,detail) VALUES(?,?,?,?,?)',at,actorLabel(actor),'erasure.complete',id,JSON.stringify({customer:customer.id,request:id,verification:receipt.verification,changed:plan.changes,retainUntil:until})))
-  const result=await eraseImportCopies(env,actor,customer,statements,await privacyCheckpoint(env))
+  const result=await eraseImportCopies(env,actor,customer,plan.ownWords,statements,await privacyCheckpoint(env))
   return {id,receipt:parseJson((await one(env,'SELECT receipt_json FROM nc_erasure_requests WHERE id=?',id))!.receipt_json,receipt),importCustody:{receipt:result.receiptId}}
 }

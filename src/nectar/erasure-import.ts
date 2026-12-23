@@ -10,12 +10,13 @@ import { nectarTargets } from './movein/target'
 
 /** Exact leaves, including object keys, cover expanded Stripe customer objects
  * and references inside metadata without selecting another customer's ID prefix. */
-function holdsIdentity(value: unknown, identities: ReadonlySet<string>): boolean {
-  if (typeof value === 'string') return identities.has(value)
-  if (Array.isArray(value)) return value.some(item => holdsIdentity(item, identities))
-  if (value && typeof value === 'object') return Object.entries(value).some(([key, item]) => identities.has(key) || holdsIdentity(item, identities))
+function holdsIdentity(value: unknown, identities: ReadonlySet<string>, name?: string, field = ''): boolean {
+  if (typeof value === 'string') return identities.has(value) || value.includes('@') && identities.has(value.toLowerCase()) || value === name && /name|company/i.test(field)
+  if (Array.isArray(value)) return value.some(item => holdsIdentity(item, identities, name, field))
+  if (value && typeof value === 'object') return Object.entries(value).some(([key, item]) => identities.has(key) || holdsIdentity(item, identities, name, key))
   return false
 }
+const importers = new Set<string>(Object.values(importSources).map(source => source.namespace))
 
 /** The normal move-in adapter deliberately refuses strict undo after billing.
  * Erasure instead fences every customer column and permits the anonymous parent
@@ -39,14 +40,16 @@ function erasureTargets(customerId: string): D1TargetAdapter {
 }
 
 /** Native erasure, all import originals/before-images and the portability
- * checkpoint commit together; no erased customer value enters the kit receipt. */
-export async function eraseImportCopies(env: Bindings, actor: Actor, customer: Row, nativeStatements: D1Sql[], checkpoint: D1Sql[]) {
+ * checkpoint commit together; no erased customer value enters the kit receipt.
+ * A customer writes its own name and address, so neither selects a whole import:
+ * the name counts only where a name stands, and only while nobody else has it. */
+export async function eraseImportCopies(env: Bindings, actor: Actor, customer: Row, ownWords: readonly string[], nativeStatements: D1Sql[], checkpoint: D1Sql[]) {
   requireOwner(actor)
   insist(actor.sessionId && customer.id && checkpoint.length > 0, 'erasure_context_required', 409)
   const identities = new Set<string>([customer.id, customer.provider_ref, customer.external_id].filter((value): value is string => typeof value === 'string' && value.length > 0))
-  const values = [...new Set([...identities, customer.name, customer.billing_email, customer.address, customer.tax_exempt_ref]
-    .filter((value): value is string => typeof value === 'string' && value.length > 0))]
-  const personalValues = new Set(values)
+  const personalValues = new Set<string>([...identities, ...(customer.billing_email ? [customer.billing_email] : [])])
+  const values = [...personalValues].filter(value => !importers.has(value))
+  const ownName = ownWords.includes(customer.name) ? customer.name : undefined
   const selectedColumns = ['id', 'external_id', 'provider_ref', 'name', 'billing_email', 'address', 'tax_exempt_ref', 'revision']
   const selectionGuard: D1Sql = {
     sql: `INSERT INTO ik_d1_assertions(ok) SELECT CASE WHEN EXISTS(SELECT 1 FROM nc_customers WHERE erased_at IS NULL AND ${selectedColumns.map(column => `${column} IS ?`).join(' AND ')}) THEN 1 ELSE 0 END`,
@@ -80,7 +83,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
         if (!record.sourceId.startsWith(`${record.kind}:${chargebee.site}:`)) return false
         const data = record.payload as Row
         const ownerRef = record.kind === 'customer' ? data.id : data.customer_id
-        return ownerRef === chargebee.ref || holdsIdentity(data, personalValues)
+        return ownerRef === chargebee.ref || holdsIdentity(data, personalValues, ownName)
       },
       original: (bytes, { name }) => {
         let json: unknown
@@ -91,7 +94,7 @@ export async function eraseImportCopies(env: Bindings, actor: Actor, customer: R
           if (!/\.csv$/i.test(name)) throw error
           return readChargebeeCustomers(bytes).some(({ cells }) => chargebeeCustomerId(cells['customer[id]'].trim()) === customer.id)
         }
-        return holdsIdentity(json, personalValues)
+        return holdsIdentity(json, personalValues, ownName)
       },
     },
   }, [selectionGuard, ...nativeStatements], context, checkpoint).catch(error=>{
