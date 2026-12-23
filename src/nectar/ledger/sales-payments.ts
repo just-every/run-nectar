@@ -11,10 +11,14 @@ export interface LaterApplication { id: string; of: string; date: string; applie
 
 const latest = (...dates: string[]) => dates.reduce((a, b) => a > b ? a : b)
 
+/** Nectar files a payment it read from Stripe as stripe:ACCOUNT:PAYMENT. Stripe's payout names only the
+ * payment, and the books match the two by that ID, so they are given the ID alone. */
+const processorId = (reference: string) => /^stripe:[^:]+:(.+)$/.exec(reference)?.[1] ?? reference
+
 /** `billed` names the entry an allocation settles, or null when its invoice is not sent as one. */
 export function paymentPieces(records: SalesRecords, payment: Row, timezone: string, billed: (allocation: Row) => { id: string; date: string } | null) {
   const later: LaterApplication[] = [], pieces: PaymentPiece[] = []
-  const own: PaymentPiece = { id: `payment:${payment.id}`, reference: payment.reference, amount: payment.amount_cents, applied: [], left: 0 }
+  const own: PaymentPiece = { id: `payment:${payment.id}`, reference: processorId(payment.reference), amount: payment.amount_cents, applied: [], left: 0 }
   // What Pantry was already told stays as it was: an allocation made after a
   // send that included this payment is a later application, even on the same day.
   const told = records.sends.find(at => at >= payment.recorded_at) ?? Infinity

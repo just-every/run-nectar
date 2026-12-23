@@ -39,9 +39,7 @@ export function pantryEdge(credential) {
     if (now !== 'missing') return now === 'recorded' ? { id: entry.id, status: 'already' } : refused('changed', 'Different figures.')
     const wait = names(entry).find(id => !book.has(id))
     if (wait) return refused('waits_for', `Send ${wait} first.`)
-    if (entry.lines) {
-      assert.equal(sum(entry.lines, line => line.net + (line.tax?.amount ?? 0)), entry.total, 'lines add up to the total')
-    }
+    if (entry.lines) assert.equal(sum(entry.lines, line => line.net + (line.tax?.amount ?? 0)), entry.total, 'lines add up to the total')
     const tax = taxRefusal(entry, accounts, state.taxCodes)
     if (tax) return refused('choose_account', tax)
     book.set(entry.id, entry)
@@ -116,7 +114,8 @@ async function failedCardRefund(h, { api, customer, invoice }, call) {
   const factor = await api('mfa.totp.start', {})
   await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse(at)) })
   await api('collection.customer.bind', { customer: holly, account_ref: account, stripe_customer_ref: 'synthetic-nectar-native-customer-1', confirm: true })
-  assert.equal((await api('collection.confirm', (await api('collection.prepare', { invoice: bill })).instructions.confirm)).status, 'collected')
+  const charged = await api('collection.confirm', (await api('collection.prepare', { invoice: bill })).instructions.confirm)
+  assert.equal(charged.status, 'collected')
   const request = { invoice: bill, amount: '30', destination: 'original' }
   const sent = await api('invoice.refund.execute', { ...request, basis: (await api('invoice.refund.preview', request)).basis, reason: 'Synthetic return', confirm: true })
   assert.equal(sent.status, 'completed')
@@ -129,6 +128,7 @@ async function failedCardRefund(h, { api, customer, invoice }, call) {
   const books = async () => content(await call('entries', { from: day, to: day })).entries.filter(entry => entry.customer.name === 'Holly')
   const kinds = async () => (await books()).map(entry => [entry.kind, effect(entry)])
   const paidOut = () => [...edge.book.values()].filter(entry => entry.customer.name === 'Holly' && entry.kind === 'refund').map(entry => [entry.id, entry.amount])
+  assert.equal((await books()).find(entry => entry.kind === 'payment').reference, charged.payment_intent_ref, 'the ID that the card payout names, so the books can match the two')
   // The books hear of the refund while Stripe still has it as sent.
   assert.ok(content(await call('send')).recorded >= 4)
   assert.deepEqual(paidOut(), [[`refund:${sent.id}`, 3000]])
