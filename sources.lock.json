@@ -210,7 +210,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "4bdf3b2f2891fd0d34ea64f184b33128a0b9dceee5a4cc515ea5615ada382d1e",
+      "sha256": "69e7ae782e91f7aedc59470990f3844687cb2f003e0e0e62c92cd59d9a864f9c",
       "executable": false
     },
     "CONTRACT.md": {
@@ -8714,7 +8714,7 @@
       "executable": false
     },
     "tests/nectar/portal-embedding.mjs": {
-      "sha256": "754a58ec8b32c843bf624df8fc7109fc1750530d8a2a405b71dff3923960e7fb",
+      "sha256": "4edc0f376202a104ece4e536502852891bdafb4ed18aaef521bbaff94812a51c",
       "executable": false
     },
     "tests/nectar/portal-journey.mjs": {

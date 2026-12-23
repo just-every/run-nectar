@@ -24,7 +24,7 @@
 - **Credit for unused days** is not given again for money that already went back.
 - **Payment links.** A place on a limited link is free again at once when Stripe refuses the buyer's details, and soon after an unpaid page ends.
 - **Erasing a customer** removes that customer's words everywhere, also from the records of a move and of card charges, and changes nobody else's.
-- **The customer portal** answers only about the customer who asks, and a later signup with the same address changes nobody's sign-in. One address holds at most three unused sign-in links.
+- **The customer portal** answers only about the customer who asks, and a later signup with the same address changes nobody's sign-in. One address holds at most three unused sign-in links. A privacy request sent again the same day, or the same credit request sent again, is the one that already waits, with one mail.
 - **Secrets shown once** and cancellation links are not kept readable.
 - **Usage** dated before the year 2000 is refused in its own row. One that is already stored no longer holds up any bill.
 - **Write-offs.** When a later customer has the name of an earlier one, the write-off is recorded and its posting to the ledger waits until the names differ.
