@@ -166,6 +166,19 @@ export async function writeOffFlow(h, owner, {onRecord=async()=>{}}={}) {
   assert.deepEqual((await h.api('ledger.post', owner, {})).postings, [])
   for (const who of [people.accountant, people.collections, agent]) await h.api('ledger.post', who, {}, 403)
   assert.equal((await h.api('ledger-postings', people.accountant)).postings.length, 5)
+  // A later buyer under the same name never lands on the first one's account in the ledger.
+  const namesake = (await h.api('customer.create', owner, { external_id: 'AR004-NAMESAKE', name: 'harbor freight software', billing_email: 'other@namesake.example' })).id
+  const { charge } = await h.api('charge.add', owner, { customer: namesake, amount: '70', description: 'One service', effective_date: '2026-09-05' })
+  const bill = (await h.api('invoice.manual', owner, { customer: namesake, charges: [charge], service_date: '2026-09-05' })).id
+  await h.api('invoice.approve', owner, { invoice: bill, acknowledge: true })
+  await h.api('invoice.finalise', owner, { invoice: bill, issue_date: '2026-09-05' })
+  const held = (await h.api('writeoff.issue', owner, { invoice: bill, amount: '70', reason: 'Never paid' })).posting
+  assert.deepEqual([held.status, held.error, journals().length], ['pending', 'ledger_customer_name_shared', before + 3])
+  const { revision } = await h.api(`customers/${namesake}`, owner).then(view => view.customer ?? view)
+  await h.api('customer.update', owner, { customer: namesake, revision, name: 'Harbor Two', billing_email: 'other@namesake.example' })
+  edge.addCustomer('Harbor Two')
+  assert.deepEqual((await h.api('ledger.post', owner, {})).postings.map(row => row.status), ['posted'])
+  assert.notEqual(edge.entries.at(-1).Line[1].JournalEntryLineDetail.Entity.EntityRef.value, 'synthetic-customer-1')
   const receivables = await h.page('/app/receivables', owner)
   assert.match(receivables, /Written off/)
   console.log('AR-004 write-offs, recoveries, ledger posting and GOV-002 approvals passed')

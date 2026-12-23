@@ -5722,7 +5722,7 @@
       "executable": false
     },
     "src/nectar/ledger-postings.ts": {
-      "sha256": "32d7f4b6d1cea2e016add8fd4af0fce0b63e028e21ebb545f3576db35e0b4ac0",
+      "sha256": "0876aa9675ab7beba834442fee05e8c6e043aaf813108e0bcc897cd00214ca9f",
       "executable": false
     },
     "src/nectar/ledger/books-check.ts": {
@@ -7414,7 +7414,7 @@
       "executable": false
     },
     "src/nectar/ui/write-offs.ts": {
-      "sha256": "506922ee6b784cbc5a0b3ecbe8f48b90d51481531f7362efc8cf3e172b009a0e",
+      "sha256": "37e5eab841bba9ef6b1d660a562746fb4bcdd66e02d3c2fb5fbad962bd04e71e",
       "executable": false
     },
     "src/nectar/upcoming-meter-periods.ts": {
@@ -8986,7 +8986,7 @@
       "executable": false
     },
     "tests/nectar/write-offs.mjs": {
-      "sha256": "39f711a462889c3c86459b3264555b78c66d225ccce000326dbfe430e0ab3dbe",
+      "sha256": "8354b476649091a9e02091460f855817b3113d772565837318348e6937e4da15",
       "executable": false
     },
     "tests/runtime.mjs": {
