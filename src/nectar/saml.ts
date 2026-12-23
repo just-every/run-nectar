@@ -12,6 +12,19 @@ const cookieName = (env: Bindings) => 'nectar_saml_' + (new URL(env.AUTH_ORIGIN)
 const cookie = (env: Bindings, value: string) => `${cookieName(env)}=${value}; Path=/sso; HttpOnly; SameSite=Lax; Max-Age=300${env.AUTH_ORIGIN.startsWith('https:') ? '; Secure' : ''}`
 const redirect = (path: string, headers: Record<string, string> = {}) => new Response(null, { status: 303, headers: { location: path, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...headers } })
 
+/** One client, such as a whole office behind one address, starts this many sign-ins in the window. */
+const CLIENT_STARTS = 300
+/** The window of the sign-in link counters in the same table, whose clean-up counts in it. */
+const START_WINDOW_MS = 15 * 60_000
+/** Counts this start for its client alone. Only a keyed fingerprint of the address is kept, until the window ends. */
+async function clientStarts(env: Bindings, request: Request): Promise<number> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`nectar-sso-start-v1.${request.headers.get('CF-Connecting-IP') ?? ''}`))
+  const client = [...new Uint8Array(mac)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return (await one<{ count: number }>(env, `INSERT INTO oa_limits(key,window,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET
+    count=CASE WHEN oa_limits.window=excluded.window THEN oa_limits.count+1 ELSE 1 END,window=excluded.window RETURNING count`, client, Math.floor(now() / START_WINDOW_MS)))!.count
+}
+
 function verifier(env: Bindings, config: SsoConfig, transaction: Transaction) {
   return new SAML({ issuer: ssoEntity(env), audience: ssoEntity(env), callbackUrl: ssoCallback(env), entryPoint: config.entry_point,
     idpCert: config.certificate, idpIssuer: config.issuer, wantAssertionsSigned: true, wantAuthnResponseSigned: true,
@@ -69,8 +82,7 @@ export async function samlResponse(request: Request, env: Bindings): Promise<Res
     if (request.method === 'GET' && url.pathname === '/sso/start') {
       const link = url.searchParams.get('link') === '1' ? await linkingBasis(env, request) : null
       const state = ssoToken(), binding = ssoToken(), hash = await sha256Hex(state)
-      const limits = await one<{ n: number }>(env, 'SELECT COUNT(*) AS n FROM nc_saml_transactions WHERE expires_at>?', now())
-      insist(limits!.n < 100, 'sign_in_busy', 429)
+      insist(await clientStarts(env, request) <= CLIENT_STARTS, 'sign_in_busy', 429)
       await env.DB.batch([stmt(env, 'DELETE FROM nc_saml_transactions WHERE expires_at<=?', now()), stmt(env, 'INSERT INTO nc_saml_transactions(state_hash,binding_hash,config_revision,expires_at,link_basis) VALUES(?,?,?,?,?)', hash, await sha256Hex(binding), config.revision, now() + 300000, link ? JSON.stringify(link) : null)])
       const transaction = (await one<Transaction>(env, 'SELECT * FROM nc_saml_transactions WHERE state_hash=?', hash))!
       const target = await verifier(env, config, transaction).getAuthorizeUrlAsync(state, undefined, {})
