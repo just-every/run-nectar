@@ -51,12 +51,16 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const pending = await count(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`), planned = await plannedAttention(env)
   const orbitPending = can(actor, 'approve') ? await count(env, `SELECT COUNT(*) AS n FROM nc_orbit_drafts d
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
+  const policies = can(actor, 'approve') ? await count(env, "SELECT COUNT(*) AS n FROM nc_policy_changes WHERE status='pending'") : 0
+  const asked = actor.role === 'owner' ? await count(env, "SELECT COUNT(*) AS n FROM agent_door_approvals WHERE state='pending' AND json_extract(saved,'$.expires_at')>?", new Date(clockInstant(env)).toISOString()) : 0
   const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs WHERE status = 'draft'")
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
   const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' and ')}
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = ([
+    asked && { icon: 'alert', label: `Your agent asks for ${asked} decision${asked === 1 ? '' : 's'}`, href: '/agents' },
+    policies && { icon: 'check', label: `${policies} policy change${policies === 1 ? '' : 's'} waiting for confirmation`, href: '/app/settings#policy-changes' },
     pending && { icon: 'proposals', label: `${pending} proposal${pending === 1 ? '' : 's'} waiting for a decision`, href: '/app/proposals' },
     planned.held && { icon: 'alert', label: `${planned.held} approved bill${planned.held === 1 ? '' : 's'} did not go out on ${planned.held === 1 ? 'its' : 'their'} day`, href: '/app/planned-bills' },
     planned.unsent && { icon: 'alert', label: `${planned.unsent} planned bill${planned.unsent === 1 ? ' was' : 's were'} issued, but the email did not go through`, href: '/app/planned-bills?status=issued' },

@@ -21,7 +21,9 @@ export async function agentMailFlow(say = () => {}) {
     await api('business.configure', { legal_name: 'Invented Joinery Ltd', timezone: 'Europe/London', currency: 'GBP', address_country: 'GB', address_region: '', invoice_prefix: 'INV', payment_terms_days: 14, invoice_branding: { remitTo: 'Invented Bank 00-00-00 12345678' } })
     await h.submit('tax.declare', owner, { tax_country: 'GB', tax_mode: 'no_tax', tax_rate: '', tax_registration: '', tax_note: 'Synthetic' }, '/app/settings')
     const settle = async () => { const [{ id: request }] = await api('policies'); await h.submit('policy.decide', owner, { request, decision: 'approved', confirm_single: 'yes', tax_reviewed: 'yes' }, '/app/settings') }
+    assert.match(await h.page('/app', owner), /href="\/app\/settings#policy-changes">.*?1 policy change waiting for confirmation</s, 'the first page names what waits for the owner')
     await settle()
+    assert.doesNotMatch(await h.page('/app', owner), /waiting for confirmation/)
 
     const agent = await pairedAgent(h, owner), scope = agent.resourceScopes.join(' ')
     const { tools } = (await agent.mcp('tools/list', {}, { token: await accessToken(agent, { scope }) })).result
@@ -99,7 +101,9 @@ export async function agentMailFlow(say = () => {}) {
     await decide(no, 'reject')
     assert.equal((await today(no)).state, 'rejected')
     const yes = await held(BILL, { invoice: ada.invoice })
+    assert.match(await h.page('/app', owner), /href="\/agents">.*?Your agent asks for 1 decision</s)
     assert.equal((await decide(yes, 'approve', 'standing')).state, 'executed')
+    assert.doesNotMatch(await h.page('/app', owner), /Your agent asks/)
     const [mail, ...more] = mailsTo(ada.email)
     assert.deepEqual([more.length, mail.attachments[0].filename], [0, 'invoice.pdf'])
     // Whoever answers the customer's call opens the very document the customer holds.
