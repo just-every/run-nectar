@@ -38,12 +38,15 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const issued = await count(env, "SELECT COUNT(*) AS n FROM nc_invoices WHERE status = 'issued'") > 0
   // Shown only while it can still help the first bill. It never holds the checklist open: some customers pay in cash.
   const sayHow = !companyDetails(b) && providerKey(env) === 'missing' && !issued
+  const priced = await count(env, 'SELECT COUNT(*) AS n FROM nc_prices') > 0, subscribed = await count(env, 'SELECT COUNT(*) AS n FROM nc_subscriptions') > 0
+  // A company that has billed without a price or a subscription bills single jobs: those steps are not its own.
+  const singleJobs = issued && !priced && !subscribed
   const steps = [
     { done: true, label: 'Enter the business billing details', href: '/app/settings' },
     { done: taxReady(b), label: b.tax_mode === 'undeclared' ? 'Declare the tax policy' : 'Have the owner review the declared tax policy', href: '/app/settings' },
-    { done: await count(env, 'SELECT COUNT(*) AS n FROM nc_prices') > 0, label: 'Add a product and its price', href: '/app/catalog' },
+    ...(singleJobs ? [] : [{ done: priced, label: 'Add a product and its price', href: '/app/catalog' }]),
     { done: await count(env, 'SELECT COUNT(*) AS n FROM nc_customers') > 0, label: 'Add a customer, or move in from Stripe', href: '/app/customers' },
-    { done: await count(env, 'SELECT COUNT(*) AS n FROM nc_subscriptions') > 0, label: 'Start a subscription', href: '/app/customers' },
+    ...(singleJobs ? [] : [{ done: subscribed, label: 'Start a subscription', href: '/app/customers' }]),
     ...(sayHow ? [{ done: false, label: 'Say how customers pay you, unless they pay in cash or already know', href: PAYMENT_DETAILS_PATH }] : []),
     { done: issued, label: 'Prepare, approve and finalize a bill run', href: '/app/billing' },
   ]
@@ -66,7 +69,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     overdue.n && { icon: 'receivables', label: `${overdue.n} overdue invoice${overdue.n === 1 ? '' : 's'}, ${overdue.amounts} outstanding`, href: '/app/receivables' },
     tasksOpen && { icon: 'check', label: `${tasksOpen} open follow-up task${tasksOpen === 1 ? '' : 's'}`, href: '/app/receivables' },
   ] satisfies (0 | { icon: IconName; label: string; href: string })[]).filter(item => item !== 0).filter(item => opens(actor, item.href))
-  const checklist = remaining.length ? h`<section class="card checklist" aria-labelledby="first-run"><h2 id="first-run">Finish your first billing cycle</h2><ol>${steps.map(step => h`<li class="${step.done ? 'done' : ''}">${marker(step.done ? 'done' : 'open')}${step.done ? h`<span>${step.label}</span><span class="sr"> (done)</span>` : h`<a href="${step.href}">${step.label}</a>`}</li>`)}</ol></section>` : ''
+  const checklist = remaining.length ? h`<section class="card checklist" aria-labelledby="first-run"><h2 id="first-run">Finish your first billing cycle</h2><ol>${steps.map(step => h`<li class="${step.done ? 'done' : ''}">${marker(step.done ? 'done' : 'open')}${step.done ? h`<span>${step.label}</span><span class="sr"> (done)</span>` : h`<a href="${step.href}">${step.label}</a>`}</li>`)}</ol><p class="hint">Billing single jobs or signed offers, not subscriptions? You need only the billing details, the tax policy and how customers pay you. An agent then prepares each bill, and it waits for you under <a href="/app/proposals">Proposals</a>.</p></section>` : ''
   const today = h`<section class="card" aria-labelledby="today"><h2 id="today">Your work</h2>${work.length ? h`<ul class="work">${work.map(item => h`<li><a href="${item.href}"><span class="work-icon">${icon(item.icon)}</span><span>${item.label}</span>${marker('plain')}</a></li>`)}</ul>` : emptyState('Nothing is waiting for you. New proposals, draft bill runs and overdue invoices appear here.')}</section>`
   return page('Home', actor, checklist ? h`<div class="split home">${checklist}${today}</div>` : today, { current: '/app', heading: h`<h1>${b.legal_name}</h1>`, url })
 }

@@ -98,6 +98,8 @@ export async function brisbaneFirstBill() {
     assert.ok(advice.indexOf('do not bill the same thing again') > 0 && advice.indexOf('do not bill the same thing again') < advice.indexOf('one_off_invoice'), advice)
     assert.doesNotMatch(await h.page(`/app/invoices/${billed.id}`, owner), /Tax destination at issue|Unknown/)
 
+    assert.doesNotMatch(await h.page('/app', owner), /Start a subscription/, 'a company that bills single jobs is not asked to start a subscription')
+
     // Beside a bill in the company's own currency, each is totalled by itself.
     const local = offer('OFFER-2', 'AUD', '200.00', '20.00', '220.00'), second = (await propose(local)).result.structuredContent
     assert.equal(second.currency_note, undefined)
@@ -110,6 +112,12 @@ export async function brisbaneFirstBill() {
     await api('proposal.decide', { proposal: second.proposal, decision: 'approved' })
     const issued = (await propose(local)).result.structuredContent.invoice
     assert.deepEqual([issued.paymentNote, await printed(issued.id), await printed(billed.id)], [undefined, details, ''])
+    // With no email the owner hands the bill over, so its page gives the file the customer would get.
+    assert.match(await h.page(`/app/invoices/${issued.id}`, owner), new RegExp(`href="/app/invoices/${issued.id}\\.pdf"`))
+    const file = await h.raw(`/app/invoices/${issued.id}.pdf`, { cookie: owner }), pdf = Buffer.from(await file.arrayBuffer()).toString('latin1')
+    assert.deepEqual([file.status, file.headers.get('content-type'), pdf.slice(0, 5)], [200, 'application/pdf', '%PDF-'])
+    for (const line of [issued.number, 'Pay by bank transfer to Synthetic Bank']) assert.ok(pdf.includes(Buffer.from(line, 'latin1').toString('hex')), line)
+    assert.notEqual((await h.raw(`/app/invoices/${issued.id}.pdf`)).status, 200)
     // Details that change under a waiting bill are never swapped in: the approver read other ones.
     const third = (await propose(offer('OFFER-4', 'AUD', '10.00', '1.00', '11.00'))).result.structuredContent
     await save('Pay by bank transfer to another account')

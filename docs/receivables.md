@@ -119,6 +119,8 @@ exceeds the payment's unallocated amount or the invoice's balance.
 
 An agent can do this from the bank's own export: see
 [Record a bank statement](/docs/agents-and-access#record-a-bank-statement).
+That needs an agent connected through Business. Without Business, record each
+payment here, or have the agent use `payment.record` and `payment.allocate`.
 
 **On the wrong invoice?** Open that invoice and use **Move payment** with the
 right invoice's number and a reason. It may belong to another customer. The old

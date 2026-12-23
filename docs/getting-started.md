@@ -77,6 +77,13 @@ Home lists the steps that remain:
 Until the first invoice is issued, Home also asks a company without payment
 details or a Stripe key to say how customers pay. That step is optional.
 
+**If you bill single jobs, not monthly plans,** leave out steps 3 to 6. Your agent
+prepares a [one-off invoice](https://github.com/just-every/run-nectar/blob/main/API.md#propose-a-one-off-invoice),
+you approve it on its own page and Nectar issues it that day. If Nectar sends no
+email, open the bill, choose **Download this bill (PDF)** and send the file to
+the customer yourself. When the money arrives, record it under
+[Payments](/docs/receivables#payments).
+
 To sell to a new customer through a link instead, with an agent preparing the
 offer, follow
 [From a new installation to the first paying customer](/docs/agents-and-access#from-a-new-installation-to-the-first-paying-customer).

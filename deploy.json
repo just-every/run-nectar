@@ -38,6 +38,10 @@
       "environment": "MFA_KEY"
     },
     {
+      "binding": "PORTAL_KEY",
+      "environment": "PORTAL_KEY"
+    },
+    {
       "binding": "MAIL_PROVIDER",
       "environment": "MAIL_PROVIDER",
       "optional": true

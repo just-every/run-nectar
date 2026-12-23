@@ -20,6 +20,7 @@ import { disputeHref, invoiceDisputeRecords } from '../invoice-dispute-records'
 import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import { invoiceDetail, runDetail, runs } from '../billruns'
+import { canDownloadInvoice } from '../invoice-file'
 import { business } from '../business'
 import { addDays, formatDate, formatInstant, formatPeriod, today } from '../dates'
 import { invoiceAutomation, invoicePreviewHour, upcomingInvoicePreviews } from '../invoice-automation'
@@ -121,7 +122,8 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
   const payNote = i.status === 'draft' ? draftPaymentNote(i.calculation.inputs?.invoiceContent, i.total_cents ?? 0) : null
   const entity = i.status === 'issued' ? parseJson<Row>(i.billing_route_json, {}) : i.calculation.inputs?.invoiceContent?.billingEntity?.route
   return page(title, actor, h`<p class="crumbs">${can(actor, 'read') ? h`<a href="/app/billing/${i.bill_run_id}">Bill run</a> · ` : ''}<a href="/app/customers/${i.customer_id}">${i.customer_name}</a></p>
-    <div class="title-row"><h1>${title}</h1>${tag(i.voidedBy ? 'Voided' : statusLabel(i.status, i.status === 'draft' ? i.exceptions.length : 0))}</div><p>${metadataLink('invoice',i.id)}</p><p>Invoice currency: ${i.currency}. ${canRead(actor,'reports')?h`<a href="/app/reports/currency">Daily-rate USD reporting</a>`:''}</p>${i.currency!=='USD'?details({transactionAmount:money(i.total_cents,i.currency),usdReporting:i.reporting},'Recorded USD reporting value'):''}
+    <div class="title-row"><h1>${title}</h1>${tag(i.voidedBy ? 'Voided' : i.paidInFull ? 'Paid' : statusLabel(i.status, i.status === 'draft' ? i.exceptions.length : 0))}</div><p>${metadataLink('invoice',i.id)}</p><p>Invoice currency: ${i.currency}. ${canRead(actor,'reports')?h`<a href="/app/reports/currency">Daily-rate USD reporting</a>`:''}</p>${i.currency!=='USD'?details({transactionAmount:money(i.total_cents,i.currency),usdReporting:i.reporting},'Recorded USD reporting value'):''}
+    ${canDownloadInvoice(actor, i) ? h`<p><a class="download" href="/app/invoices/${i.id}.pdf">Download this bill (PDF)</a></p>${i.delivery?.status === 'not_emailed' ? h`<p class="hint">Nectar has not emailed it. Send the PDF to the customer yourself.</p>` : ''}` : ''}
     ${i.status === 'issued' ? h`<p>${[canRead(actor, 'customers') ? h`<a href="/app/answers?customer=${i.customer_id}&invoice=${i.id}">Ask about this invoice</a>` : null,
       i.subscription_id && can(actor, 'read') ? h`<a href="/app/usage/replay?subscription=${i.subscription_id}&period=${i.period_start.slice(0,7)}">Preview usage correction</a>` : null,
       canRead(actor, 'reports') ? h`<a href="/app/revenue/${i.id}">Revenue schedule</a>` : null,

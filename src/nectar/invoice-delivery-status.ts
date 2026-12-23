@@ -47,7 +47,7 @@ export const optedOut = (code?: string) => /did_not_ask|opt(ed)?_?out|unsubscri|
 
 /** The next step in words. Unrecognised service codes keep the general advice. */
 export function deliveryNext(state: DeliveryState, code?: string): string {
-  if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. It emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. A person can share the PDF another way.'
+  if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. It emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. A person can download the PDF on the invoice page and share it another way.'
   if (state === 'waiting') return 'Nothing has been sent yet. Nectar sends queued invoices each minute; a payment promise or a dispute holds one back, and so does a Business Stop when mail goes through the Business relay. A prepared resend waits for a person to approve it.'
   if (state === 'accepted') return 'The mail service took the message. That does not show it arrived or was read, and says nothing about payment. Check the invoice balance for payment.'
   if (state === 'suppressed') return 'This installation is in demo or development mode, so nothing was sent.'
