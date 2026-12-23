@@ -75,9 +75,9 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
 }
 
 /** The sign-in mail is prepared after the answer, which never says whether the address is known. */
-async function expectSignIn(h,customer) {
+async function expectSignIn(h,customer,email='pay006-first@example.test') {
   for(let tries=0;tries<50;tries++) {
-    const rows=(await h.database.prepare('SELECT customer_id FROM nc_portal_sign_in_links').all()).results
+    const rows=(await h.database.prepare('SELECT customer_id FROM nc_portal_sign_in_links WHERE recipient=?').bind(email).all()).results
     if(rows.length)return assert.deepEqual(rows,[{customer_id:customer}])
     await new Promise(done=>setTimeout(done,100))
   }
@@ -208,6 +208,11 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   edge.complete(bought.body.id);const separate=await post(bought,'finish');assert.equal(separate.status,'complete');assert.notEqual(separate.customer,completed.customer)
   await api('portal.configure',{hosts:[h.origin],parents:[]});assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:'pay006-first@example.test'})})).status,202)
   await expectSignIn(h,completed.customer)
+  // Nor does a later signup under a billing contact's address take that contact's sign-in.
+  const contact='pay006-contact@example.test';await api('contact.add',{customer:completed.customer,name:'Books',email:contact,role:'billing'})
+  const own=await start(taken.id,'en',contact);edge.complete(own.body.id);const theirs=await post(own,'finish');assert.notEqual(theirs.customer,completed.customer)
+  assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:contact})})).status,202)
+  await expectSignIn(h,completed.customer,contact)
   // Interrupt allocation after captured cash and invoice issue. The original
   // capture remains owed to that invoice and cannot fund a void and reissue.
   const interruptedLink=await api('payment_link.create',{name:'Synthetic interrupted capture',kind:'one_time',amount:'100',description:'Synthetic service with saved capture',taxable:false,max_uses:1,confirm:true})
