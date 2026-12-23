@@ -133,7 +133,9 @@ Customer detail, child accounts and customer exports project invoice facts only 
 `ageing` lists who owes what: every open invoice and customer row names its
 `currency`, and `byCurrency` totals each currency by itself. `totals` and
 `currency` are null when open invoices use more than one, because Nectar never
-adds two currencies.
+adds two currencies. `notIncluded.openInChargebee` names the invoices that were
+still unpaid in Chargebee when its records were taken. They are paid there and
+Nectar hears of no payment, so look there before you say who is late.
 
 ### Keep another tool in step
 
