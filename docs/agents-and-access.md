@@ -220,6 +220,12 @@ due now, or every amount of a sale with several dates. It uses the grant
 records in Nectar: an owner or finance member. It needs no agent credential and
 no Stripe key.
 
+A fixed monthly plan that is no subscription in Nectar is billed the same way,
+one call for each customer. Give the arrangement a lasting name of your own as
+`agreement`, such as `PLAN-BIRCH`, with revision 1 and no `signed_on`, and each
+month its own `reference`. Bill one month a call, or put the coming months in
+`later` if the owner wants to approve them now.
+
 It gives no right to issue, send or collect. It makes proposals. A person
 approves them once at `approve_at`. That issues a bill due now the same day, and
 Nectar issues each later bill on its day. The company's agent policy can also
@@ -427,7 +433,9 @@ same amount in meanwhile, the yes leaves that line out and says so. A line that
 no longer fits at the yes is named with its reason, and the others are
 recorded.
 
-- **`reference`** names one payment. If the machine gives one number for the
+- **`reference`** names one payment. From a list of the company's own Stripe
+  account, take the payment ID that starts with `pi_`: Pantry finds the payment
+  in its payout by that ID. If the machine gives one number for the
   day, or one card payment covers several bills, add the bill number to it.
   Never send a card number.
 - **The customer paid twice.** A bill that a transfer or other money already
@@ -641,8 +649,9 @@ Each line comes back with one status:
 - **`recorded`**: Nectar already has this money, from an earlier statement or
   typed in by hand.
 - **`money_back`**: money out to a customer that is not in Nectar yet. No agent
-  tool records it. Give a person who approves the link in `page`, the amount,
-  the day and the bank's reference. There are two places:
+  tool records it. Give a person who approves the link in `page` and what to type
+  there: the amount, the day it left, the bank's reference and a reason. There
+  are two forms:
   - Money that paid a bill goes under **Record a returned payment** on that
     invoice. Nectar makes the credit note itself, dated the same day.
   - Money the customer paid too much or twice goes under **Record return of
