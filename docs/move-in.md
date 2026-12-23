@@ -230,6 +230,8 @@ What moves:
 - **One currency**: the move is in the currency your company is set up with, USD,
   CAD, EUR, GBP, AUD or NZD, so set it before you preview. Prices, coupons,
   invoices and credit notes in another currency stay in Stripe, each with a reason.
+  Customers who pay in one are still listed here, without a subscription: Stripe goes
+  on billing them.
 - **Prices that already include tax** stay in Stripe when the customer is taxed,
   because Nectar adds tax on top. So do past invoices whose amounts include tax.
 - **Subscriptions** keep their start date, renewal date (also the 29th to 31st),
@@ -359,7 +361,9 @@ This informs; it does not stop the switch. Your agent reads the same with
    check's `plan`) only if every included account is cleared. If anything
    changed since the check, nothing starts. A single cleared subscription
    can still be adopted on its own, with a cutover date: press **Adopt**
-   in its row of the table under **3. Shadow and cutover** on Move in. If Stripe
+   in its row of the table under **3. Shadow and cutover** on Move in. Do that for each
+   one when only some customers move, because **Start all here** starts everybody who is
+   ready. If Stripe
    has billed it again since the capture, give its next renewal that Stripe has
    not billed, compare the prices yourself and send `acknowledge_unreconciled`.
    A start today or earlier needs it too: send it only if Stripe was stopped before
@@ -372,12 +376,15 @@ This informs; it does not stop the switch. Your agent reads the same with
    `stopInStripe`, and delete the key once step 3 is clear.
 3. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
    Move in page, or send it to `shadow.handover`. It names every subscription both
-   would bill, or neither. Repeat until `clear` is true.
+   would bill, or neither. Repeat until `clear` is true. It knows what was imported from
+   Stripe: a subscription you typed in here yourself is not in its count.
    `node scripts/stripe-move.mjs --subscriptions FILE` takes that list for you.
    A customer can take back a planned cancellation on Stripe's own customer page, and
    Stripe then bills again. Take cancelling off that page, or repeat this step before
    each day's renewals until the last subscription has moved. Leave card changes on
-   it, unless your customers replace their card in Nectar's portal.
+   it, unless your customers replace their card in Nectar's portal. Until the end date
+   that page says that the plan is cancelled. Tell your customers before they read it
+   that only the billing through Stripe ends.
    Repeat this step too while a customer is past due. When Stripe's retries run out it
    can end the subscription before its cutover date, and Nectar would still bill it.
 4. For a verified unused Stripe balance, check for earlier transfers
