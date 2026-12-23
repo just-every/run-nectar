@@ -54,9 +54,9 @@ pages into one `data` array):
 | --- | --- |
 | `customers.json` | `GET /v1/customers` |
 | `products.json` | `GET /v1/products` |
-| `prices.json` | `GET /v1/prices` |
-| `coupons.json` (needed when any subscription has a discount) | `GET /v1/coupons?expand[]=data.applies_to` |
-| `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts` (items are included) |
+| `prices.json` | `GET /v1/prices?active=true` and `GET /v1/prices?active=false`: customers go on paying archived prices, which Stripe leaves out of its list. A plan you deleted is in neither: add the `price` object of each subscription item that names it |
+| `coupons.json` (needed when any subscription has a discount) | `GET /v1/coupons?expand[]=data.applies_to`. A coupon you deleted is not listed: it is read from the subscription |
+| `subscriptions.json` | `GET /v1/subscriptions?status=all&expand[]=data.discounts.source.coupon` (items are included) |
 | `invoices.json` (optional, needed for shadow comparison) | `GET /v1/invoices` |
 | `credit_notes.json` (optional, needed for captured credit-note continuation) | `GET /v1/credit_notes` |
 | `meters.json` (needed for metered prices) | `GET /v1/billing/meters` |

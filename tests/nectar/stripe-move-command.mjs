@@ -29,7 +29,9 @@ export async function stripeMoveCommand(h, owner) {
     assert.deepEqual(await nectar('imports'), [])
 
     // A key that can only read may not ask for the POST preview; the older GET one answers it.
-    at({ previewNeedsWrite: true, waiting: { [owes]: [{ description: 'Extra training hour', cents: 2500 }] } })
+    // One old plan and its coupon were deleted in Stripe, and another plan was archived. Their customers still pay.
+    const deleted = ['price_TrTeam7', 'EARLY20'], priceOf = row => row.items.data[0].price.id
+    at({ deleted, previewNeedsWrite: true, waiting: { [owes]: [{ description: 'Extra training hour', cents: 2500 }] } })
     const found = await run(), { rows, check } = found
     assert.ok(found.repeatable, 'The second move brings what the first one did')
     assert.equal(found.previewDoor, 'GET /v1/invoices/upcoming')
@@ -43,6 +45,10 @@ export async function stripeMoveCommand(h, owner) {
     for (const row of rows.filter(row => row.verdict === 'same')) assert.deepEqual([row.nectar.totalCents, row.nectar.taxCents], [bills.get(row.subscription).total, bills.get(row.subscription).taxCents], `${row.customer} is billed what Stripe would bill`)
     assert.deepEqual(rows.filter(row => row.verdict === 'different').map(row => row.subscription), [owes], 'Only the bill with something waiting differs')
     assert.match(rows.find(row => row.subscription === owes).why, /Extra training hour 25\.00/)
+    // A third one is taxed at another country's rate, which is its own reason to stay.
+    const onOld = running.filter(row => ['price_TrTeam7', 'price_TrStudio99'].includes(priceOf(row)) && bills.get(row.id).tax !== 'gb')
+    assert.deepEqual(new Set(onOld.flatMap(row => [priceOf(row), ...row.discounts.map(discount => discount.source.coupon)])), new Set(['price_TrTeam7', 'EARLY20', 'price_TrStudio99']))
+    for (const row of onOld) assert.equal(rows.find(found => found.subscription === row.id).verdict, 'same', 'A customer on a retired price or coupon moves too')
     assert.ok(rows.some(row => row.verdict === 'stays in Stripe' && /collection is paused/.test(row.why)), 'A paused subscription says why it stays')
     assert.equal(rows.filter(row => row.verdict === 'not billed here').length, 2, 'Two trials without a card end unpaid')
     assert.ok(rows.some(row => row.verdict === 'same' && row.nectar.taxCents > 0) && rows.some(row => row.verdict === 'same' && row.nectar.totalCents > 50_000), 'Tax and yearly bills are compared')

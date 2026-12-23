@@ -5,6 +5,8 @@
 //   - lists inside an object stop at ten and say has_more
 //   - discounts, payments and applies_to appear only when expanded
 //   - a list of subscriptions leaves canceled ones out unless status=all
+//   - a list of prices holds the active ones, and the archived ones only on active=false
+//   - a deleted plan or coupon is in no list, and stays inside the subscriptions that use it
 //   - some requests are turned away with 429 and must be asked again
 const PERMISSIONS = { customers: 'rak_customer_read', products: 'rak_product_read', prices: 'rak_plan_read', coupons: 'rak_coupon_read', 'billing/meters': 'rak_billing_meter_read', subscriptions: 'rak_subscription_read', subscription_items: 'rak_subscription_read',
   invoices: 'rak_invoice_read', invoice_payments: 'rak_invoice_read', credit_notes: 'rak_credit_note_read', charges: 'rak_charge_read', refunds: 'rak_charge_read', disputes: 'rak_dispute_read' }
@@ -12,8 +14,8 @@ const NESTED = 10
 const idOf = value => typeof value === 'string' ? value : value?.id
 const problem = (status, error) => Response.json({ error: { type: 'invalid_request_error', ...error } }, { status })
 
-/** `without` are permissions the key lacks; `previewNeedsWrite` refuses a read-only key the POST preview; `waiting` are items a subscription's next bill will add. */
-export function stripeAccount({ files, next }, { key, without = [], previewNeedsWrite = false, busyEvery = 25, waiting: owed = {} }) {
+/** `without` are permissions the key lacks; `previewNeedsWrite` refuses a read-only key the POST preview; `waiting` are items a subscription's next bill will add; `deleted` are ids of plans and coupons no list holds any more. */
+export function stripeAccount({ files, next }, { key, without = [], previewNeedsWrite = false, busyEvery = 25, waiting: owed = {}, deleted = [] }) {
   // One row for each id: the fixture's own lists hold one twice, as a hand-made capture can.
   const rows = name => [...new Map((files[name]?.data ?? []).map(row => [row.id, row])).values()]
   const lists = { customers: rows('customers'), products: rows('products'), prices: rows('prices'), coupons: rows('coupons'), 'billing/meters': rows('meters'), subscriptions: rows('subscriptions'), invoices: rows('invoices'), credit_notes: rows('credit_notes'), charges: rows('payments'), refunds: rows('refunds'), disputes: rows('disputes') }
@@ -25,7 +27,9 @@ export function stripeAccount({ files, next }, { key, without = [], previewNeeds
     const seen = structuredClone(row)
     if ('livemode' in seen) seen.livemode = false
     if (name === 'coupons' && !expand.includes('data.applies_to')) delete seen.applies_to
-    if (name === 'subscriptions') { seen.items = cut(seen.items, seen.items.url); if (!expand.includes('data.discounts')) seen.discounts = seen.discounts.map(idOf) }
+    if (name === 'subscriptions') { seen.items = cut(seen.items, seen.items.url); if (!expand.some(path => path.startsWith('data.discounts'))) seen.discounts = seen.discounts.map(idOf)
+      // The coupon's own expandable field, the products it is limited to, stays out at this depth.
+      else if (expand.includes('data.discounts.source.coupon')) for (const discount of seen.discounts) { const { applies_to: _, ...coupon } = lists.coupons.find(row => row.id === discount.source.coupon); discount.source.coupon = { ...coupon, livemode: false } } }
     if (name === 'invoices') { seen.lines = cut(seen.lines, seen.lines.url); if (expand.includes('data.payments')) seen.payments = cut(seen.payments, seen.payments.url); else delete seen.payments }
     if (name === 'credit_notes') seen.lines = cut(seen.lines, seen.lines.url)
     return seen
@@ -72,7 +76,8 @@ export function stripeAccount({ files, next }, { key, without = [], previewNeeds
     if (path === 'invoice_payments') return page(`/v1/${path}`, lists.invoices.filter(row => !query.has('invoice') || row.id === query.get('invoice')).flatMap(row => row.payments.data), query)
     if (path === 'subscription_items') return page(`/v1/${path}`, lists.subscriptions.find(row => row.id === query.get('subscription'))?.items.data ?? [], query)
     if (!lists[path]) return problem(404, { message: `Unrecognized request URL (${request.method}: /v1/${path}). Please see https://stripe.com/docs.` })
-    const found = path === 'subscriptions' && query.get('status') !== 'all' ? lists[path].filter(row => row.status !== 'canceled') : lists[path]
+    const held = lists[path].filter(row => !deleted.includes(row.id))
+    const found = path === 'subscriptions' && query.get('status') !== 'all' ? held.filter(row => row.status !== 'canceled') : path === 'prices' ? held.filter(row => String(row.active) === (query.get('active') ?? 'true')) : held
     return page(`/v1/${path}`, found, query, row => shown(path, row, expand))
   }
   return { answer, asked }
