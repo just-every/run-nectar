@@ -31,4 +31,19 @@ export async function allowLaterChargesFlow(h, owner, { edge, link }) {
   const kept = await h.database.prepare("SELECT action,detail FROM nc_audit WHERE subject=? AND action LIKE 'payment_link.default.%' ORDER BY seq").bind(id).all()
   assert.deepEqual(kept.results.map(row => row.action), ['payment_link.default.claim', 'payment_link.default.complete'])
   assert.match(JSON.parse(kept.results[0].detail).wording.text, /may charge this saved card for my later invoices/)
+  await joinedTwice(h, { edge, link, email: 'empty-box@example.test' })
+}
+
+/** Somebody unsure whether it worked fills in the page again. Their own page says that nothing was added or charged. */
+async function joinedTwice(h, { edge, link, email }) {
+  const shown = await (await h.raw(`/pay-links/${link}`, { headers: { accept: 'application/json' } })).json()
+  const started = await h.raw(`/pay-links/${link}/start`, { body: { name: 'Empty Box', billing_email: email, address: '10 Synthetic Lane', language: 'en',
+    offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, make_default: true } })
+  const { id } = await started.json(), cookie = started.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+  edge.complete(id)
+  const finished = await h.raw(`/pay-links/attempts/${id}/finish`, { cookie, form: new URLSearchParams({ confirm: 'true' }) })
+  assert.deepEqual([finished.status, finished.headers.get('location')], [303, `/pay-links/attempts/${id}`])
+  const page = await (await h.raw(`/pay-links/attempts/${id}`, { cookie })).text()
+  assert.match(page, /already a record for this email address.*signup was not added, and the card you just entered is not charged/s)
+  assert.doesNotMatch(page, /<button/, 'Nothing is left to press')
 }

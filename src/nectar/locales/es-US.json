@@ -429,6 +429,8 @@
   "paymentLink.allow": "Permitir esta tarjeta para mis facturas posteriores",
   "paymentLink.allowed": "Permitiste a la empresa cobrar tus facturas posteriores en esta tarjeta. Una persona de la empresa confirma cada cobro.",
   "paymentLink.expired": "Este proceso de pago ha caducado",
+  "paymentLink.known": "Ya existe un registro con esta dirección de correo electrónico",
+  "paymentLink.knownBody": "Esta inscripción no se añadió y no se cobra por ella en la tarjeta que acabas de indicar. Si ya te inscribiste antes con esta dirección, esa inscripción sigue igual y no tienes que hacer nada. Para cambiar tu tarjeta o tu plan, escribe a la empresa.",
   "paymentLink.pending": "Tu alta está pendiente de confirmación",
   "paymentLink.reconcile": "Consultar el proceso de pago original",
   "paymentLink.finish": "Verificar el pago y finalizar",

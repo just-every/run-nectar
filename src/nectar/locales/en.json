@@ -429,6 +429,8 @@
   "paymentLink.allow": "Allow this card for my later invoices",
   "paymentLink.allowed": "You allowed the business to charge this card for your later invoices. A person there confirms each charge.",
   "paymentLink.expired": "This checkout expired",
+  "paymentLink.known": "There is already a record for this email address",
+  "paymentLink.knownBody": "This signup was not added, and the card you just entered is not charged for it. If you signed up before with this address, that signup stays as it is and you do not need to do anything. To change your card or your plan, write to the business.",
   "paymentLink.pending": "Your signup is awaiting confirmation",
   "paymentLink.reconcile": "Check the original checkout",
   "paymentLink.finish": "Verify checkout and finish",
