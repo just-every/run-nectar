@@ -8,7 +8,7 @@ import { aboveTwoPersonLimit } from '../credit-policy'
 import { money as moneyIn } from '../decimal'
 import { cents, field, form, h, hidden, select, table, tag, who } from './html'
 
-const posting = (rows: Row[]) => rows.length ? rows.map(p => h`${p.kind === 'bad_debt' ? 'Bad debt' : 'Recovery'} ${p.docNumber}: ${p.status === 'posted' ? h`posted, ledger entry ${p.ledgerRef}` : h`pending${p.error ? h` (${p.error})` : ''}${p.error === 'ledger_currency_mismatch' ? '. Not sent: your ledger would read this amount in the company’s own currency. Enter it there by hand.' : ''}`}`).map(x => h`<span class="sub">${x}</span>`) : '—'
+const posting = (rows: Row[]) => rows.length ? rows.map(p => h`${p.kind === 'bad_debt' ? 'Bad debt' : 'Recovery'} ${p.docNumber}: ${p.status === 'posted' ? h`posted, ledger entry ${p.ledgerRef}` : h`pending${p.error ? h` (${p.error})` : ''}${p.error === 'ledger_currency_mismatch' ? '. Not sent: your ledger would read this amount in the company’s own currency. Enter it there by hand.' : p.error === 'ledger_customer_name_shared' ? '. Not sent: an earlier customer has the same name, and your ledger finds customers by name. Give this customer its own name here and in the ledger, then post again.' : ''}`}`).map(x => h`<span class="sub">${x}</span>`) : '—'
 
 export function writeOffSection(i: Row, actor: Actor, pays: Row[]) {
   const back = `/app/invoices/${i.id}`, threshold = i.creditPolicy.two_person_above_cents, approver = can(actor, 'approve') && actor.kind === 'member'
