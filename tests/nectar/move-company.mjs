@@ -137,6 +137,17 @@ export async function moveCompanyFlow(h, owner) {
     assert.ok(!lasting || JSON.parse(rows[0].discounts_json).some(row => !row.to || row.to > rows[0].cutover_start), `${source.id} takes its discount along`)
   }
   assert.ok(out.rows.filter(row => row.billed_through).length >= numbers.length, 'The next biller sees what is already paid for')
+  // A customer takes a dearer plan in the middle of a paid month. The only owner confirms the exact difference in a second step.
+  await applyPolicy(h, owner, 'lifecycle.policy', { credit_unused: true, reactivation_days: 30, proration_policy: 'invoice_now' })
+  await h.advanceClock('2026-12-15T15:00:00Z')
+  const [paid] = (await api(`runs/${again.id}`)).invoices.filter(row => row.status === 'issued' && row.lines?.length !== 0 && row.period_start <= '2026-12-01' && row.period_end > '2026-12-20' && row.period_end < '2027-01-15')
+  const [item] = (await api(`subscriptions/${paid.subscription_id}`)).items, dear = (await api('product.create', { code: 'lone-owner-upgrade', name: 'Larger plan' })).id
+  const price = (await api('price.create', { product: dear, kind: item.kind, unit_amount: '490', interval_unit: 'month', billing_timing: 'advance', taxable: true })).id
+  const { change, quote } = await api('plan.change.prepare', { subscription: paid.subscription_id, item: item.id, price, quantity: item.quantity, mode: 'immediate' })
+  assert.ok((await h.page(`/app/subscriptions/${paid.subscription_id}`, owner)).includes('name="confirm_single"'))
+  assert.equal((await api('plan.change.decide', { change, decision: 'approved' }, 409)).error, 'single_confirmation_required')
+  const upgrade = await api('plan.change.decide', { change, decision: 'approved', confirm_single: true })
+  assert.deepEqual([(await api(`invoices/${upgrade.invoice}`)).status, (await api(`invoices/${upgrade.invoice}`)).total_cents], ['issued', quote.delta.totalCents])
   assert.ok(h.invocations.every(row => !row.refused), 'No request passes 1,000 database queries')
   console.log(`Issued ${rest.length} invoices in ${requests} requests; at most ${Math.max(...h.invocations.map(row => row.queries))} queries in one`)
   console.log(`Moved ${preview.create.customer} customers from Stripe Billing: ${live.size} subscriptions start here, undo, renewal dates, amounts, hand-over and first month passed`)

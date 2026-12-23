@@ -980,6 +980,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "plan.change.decide": {
     "change": "text",
+    "confirm_single": "flag",
     "decision": "text"
   },
   "plan.change.prepare": {
