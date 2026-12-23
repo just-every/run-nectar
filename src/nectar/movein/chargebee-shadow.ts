@@ -1,6 +1,6 @@
 // Chargebee Product Catalog 2.0 list captures for a single company's shadow run.
 import type { Bindings } from '../../auth.server'
-import { canonicalJson, planD1Import, sha256, type D1ImportContext, type Json, type MappingResult, type SourceRecord } from '../../modules/import-kit/src/d1/index'
+import { canonicalJson, planD1Import, sha256, type D1ImportContext, type Json, type MappingResult, type SourceRecord, type TargetEffect } from '../../modules/import-kit/src/d1/index'
 import { nonMonthlyArrears } from '../billing-calendar'
 import { requireBusiness } from '../business'
 import { all, insist, type Row } from '../core'
@@ -10,9 +10,10 @@ import { chargebeeBillingContacts } from './billing-contacts'
 import { billingContactNotes, customerMoney, orderAttention, ownFields, paymentTerms, subscriptionNotes } from './chargebee-attention'
 import { object, originalOnlyFields, text, type CapturedKind } from './chargebee-fields'
 import { billsWholePeriod, captureDate, invoiceLines, sourceRef } from './chargebee-invoice'
+import { AGREED_PRICE, priceVersions, type PriceVersion } from './chargebee-prices'
 import { chargebeeCustomerTax, taxedCustomers } from './chargebee-tax'
 import { mapSubscription, type MappedPrice, type MappedSubscription } from './chargebee-subscription'
-import { agreedAmounts, cents, chargebeeBillingTerms, dollars, periodName, supportedCurrency } from './chargebee-terms'
+import { agreedAmounts, cents, chargebeeBillingTerms, dollars, itemPriceRefusal, periodName, supportedCurrency } from './chargebee-terms'
 import { chargebeeReference, chargebeeSite, MOVE_SOURCES } from './sources'
 
 const REQUIRED = ['manifest', 'customers', 'item_prices', 'subscriptions', 'invoices'] as const
@@ -83,6 +84,26 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   const moneyIn = (currency: string): Record<string, Json> => currency === 'USD' ? {} : { currency }
   const taxed = taxedCustomers(captured.get('invoice')!.values())
   const agreed = agreedAmounts(captured.get('subscription')!.values(), captured.get('item_price')!)
+  const productOf = (o: Row) => { const id = targetId('product', o.id); return { id, code: `chargebee-${id}` } }
+  const versionEffect = (o: Row, { id, amount, version }: PriceVersion): TargetEffect => {
+    const terms = chargebeeBillingTerms(o.period_unit, o.period)!
+    return { targetKind: 'price', targetId: id, value: { productId: productOf(o).id, version, kind: o.pricing_model === 'flat_fee' ? 'flat' : 'seat', unitAmount: dollars(amount),
+      meterId: null, taxable: 1, nickname: periodName(terms), providerRef: o.id, ...moneyIn(o.currency_code),
+      ...(nonMonthlyArrears(terms) ? { billing: { ...terms } } : {}), source: namespace } }
+  }
+  const itemPriceEffects = (o: Row, versions: PriceVersion[]): TargetEffect[] => [
+    { targetKind: 'product', targetId: productOf(o).id, value: { code: productOf(o).code, name: (text(o.external_name) || text(o.name) || o.id).slice(0, 120), description: '', providerRef: o.id } },
+    ...versions.filter(row => !row.later).map(row => versionEffect(o, row)),
+  ]
+  // Rejected ones, such as a tiered price, never arrive, so they need no versions.
+  const versions = await priceVersions(env, records.filter(source => source.kind === 'item_price' && !itemPriceRefusal(source.payload as Row)).map(source => {
+    const o = source.payload as Row, amounts = new Map([o.price as number, ...agreed.get(o.id) ?? []].map((amount, index) => [amount, index ? targetId('price', canonicalJson([o.id, amount])) : targetId('item_price', o.id)]))
+    return { source, productId: productOf(o).id, amounts, effects: rows => itemPriceEffects(o, rows) }
+  }))
+  records.splice(0, records.length, ...records.flatMap(source => [source, ...(versions.get(source.sourceId) ?? []).filter(row => source.kind === 'item_price' && row.later).map((row): SourceRecord => {
+    const payload = { id: (source.payload as Row).id, unit_price: row.amount }
+    return { ...source, kind: AGREED_PRICE, sourceId: `${AGREED_PRICE}:${site}:${payload.id}:${row.amount}`, payload, payloadHash: sha256(canonicalJson(payload)) }
+  })]))
 
   const rejected: Preview['rejected'] = [], attention: Preview['attention'] = [], said: { file: string; location: string; reason: string }[] = [], kept: typeof said = []
   const create = { customer: 0, product: 0, price: 0, subscription: 0, invoice: 0 }
@@ -92,6 +113,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
     version: MOVE_SOURCES.chargebee,
     map(source): MappingResult {
       const o = source.payload as Row
+      if (source.kind === AGREED_PRICE) return { effects: [versionEffect(captured.get('item_price')!.get(o.id)!, versions.get(`item_price:${site}:${o.id}`)!.find(row => row.amount === o.unit_price)!)] }
       const location = locationOf(source)
       const reject = (reason: string) => { rejected.push({ location, reason }); return { effects: [], rejection: reason } }
       const note = (reason: string) => attention.push({ location, reason })
@@ -127,27 +149,16 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         } }] }
       }
       if (source.kind === 'item_price') {
-        if (!supportedCurrency(o.currency_code)) return reject(`Nectar does not bill in ${text(o.currency_code).slice(0, 10)}`)
-        if (!['plan', 'addon'].includes(o.item_type)) return reject('a one-time charge is not a subscription price; bill it here when it is due')
-        const terms = chargebeeBillingTerms(o.period_unit, o.period)
-        if (!terms) return reject('its period is not a number of days, weeks, months or years')
-        if (!['flat_fee', 'per_unit'].includes(o.pricing_model) || o.is_metered)
-          return reject(`${o.is_metered ? 'metered' : text(o.pricing_model).slice(0, 40)} pricing is not imported; only flat-fee and per-unit plan or add-on prices are`)
-        if (!cents(o.price) || o.price_in_decimal != null) return reject('the item price must be captured in integer cents')
+        const refusal = itemPriceRefusal(o)
+        if (refusal) return reject(refusal)
         // The capture has price resources, so each one supplies its own catalogue entry.
-        const productId = targetId('product', o.id), code = `chargebee-${productId}`
-        if (products.has(code) && products.get(code) !== productId) return reject('the catalogue code is already in use')
-        if (!products.has(code)) create.product++
-        const kind = o.pricing_model === 'flat_fee' ? 'flat' : 'seat'
-        const amounts = new Map([o.price as number, ...agreed.get(o.id) ?? []].map((amount, index) => [amount, index ? targetId('price', canonicalJson([o.id, amount])) : id]))
-        create.price += [...amounts.values()].filter(price => !prices.has(price)).length
-        mappedPrices.set(o.id, { kind, currency: o.currency_code, terms, amounts, list: o.price })
-        return { effects: [
-          { targetKind: 'product', targetId: productId, value: { code, name: (text(o.external_name) || text(o.name) || o.id).slice(0, 120), description: '', providerRef: o.id } },
-          ...[...amounts].map(([amount, priceId], index) => ({ targetKind: 'price', targetId: priceId, value: { productId, version: index + 1, kind, unitAmount: dollars(amount),
-            meterId: null, taxable: 1, nickname: periodName(terms), providerRef: o.id, ...moneyIn(o.currency_code),
-            ...(nonMonthlyArrears(terms) ? { billing: { ...terms } } : {}), source: namespace } })),
-        ] }
+        const product = productOf(o), mine = versions.get(source.sourceId)!
+        if (products.has(product.code) && products.get(product.code) !== product.id) return reject('the catalogue code is already in use')
+        if (!products.has(product.code)) create.product++
+        create.price += mine.filter(row => !prices.has(row.id)).length
+        mappedPrices.set(o.id, { kind: o.pricing_model === 'flat_fee' ? 'flat' : 'seat', currency: o.currency_code, terms: chargebeeBillingTerms(o.period_unit, o.period)!,
+          amounts: new Map(mine.map(row => [row.amount, row.id])), list: o.price })
+        return { effects: itemPriceEffects(o, mine) }
       }
       if (source.kind === 'subscription') {
         const result = mapSubscription(o, { customers: mappedCustomers, prices: mappedPrices, itemPrices: captured.get('item_price')!, coupons: captured.get('coupon') ?? null,

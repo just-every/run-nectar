@@ -217,6 +217,12 @@ journal, and the batch can be undone while its records are untouched. A
 capture that changes a previously imported source record requires a separate
 review. Undo the earlier batch first if its records are still untouched.
 
+A book may move in parts, for example the customers who pay by transfer first.
+Give every part the same `site` and the whole price list, and only its own
+customers, with all their subscriptions and invoices. Agreed prices a later part
+brings are added to the ones already here. To take it all back, undo the last
+part first.
+
 What moves, and what stays in Chargebee with a reason beside it:
 
 - **Prices**: flat-fee and per-unit plan and add-on prices in whole cents, every

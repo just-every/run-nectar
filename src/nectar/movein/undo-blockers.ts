@@ -8,13 +8,19 @@ import { DEPENDENTS, DOCUMENT_COLLECTIONS, NUMBERING_SOURCES } from './target'
 
 export interface UndoBlocker { kind: string; target: string; reason: string }
 
+/** Invoices and credit notes share a table. */
+const DOCUMENTS = "'invoice','credit_note'"
+/** Records another move brought that stand on this one, as when a book moves in parts. That move is undone first. */
+const elsewhere = (from: string, kinds: string, id: string) => ` + (SELECT COUNT(*) FROM ${from} AND NOT EXISTS(SELECT 1 FROM ik_provenance o
+  WHERE o.destination = p.destination AND o.target_kind IN (${kinds}) AND o.target_id = ${id} AND o.reversed = 0 AND o.job_id = p.job_id))`
+
 /** Where each kind lives, and which of its rows an import may own. */
 const RECORDS: Record<string, { table: string; own: string; dependents: string }> = {
-  meter: { table: 'nc_meters', own: "t.origin = 'import'", dependents: DEPENDENTS.meter },
-  product: { table: 'nc_products', own: "t.origin = 'import'", dependents: DEPENDENTS.product },
-  price: { table: 'nc_prices', own: "t.origin = 'import'", dependents: DEPENDENTS.price },
-  customer: { table: 'nc_customers', own: "t.origin = 'import'", dependents: DEPENDENTS.customer },
-  subscription: { table: 'nc_subscriptions', own: "t.origin = 'import'", dependents: DEPENDENTS.subscription },
+  meter: { table: 'nc_meters', own: "t.origin = 'import'", dependents: DEPENDENTS.meter + elsewhere("nc_prices d WHERE d.meter_id = ?1 AND d.origin = 'import'", "'price'", 'd.id') },
+  product: { table: 'nc_products', own: "t.origin = 'import'", dependents: DEPENDENTS.product + elsewhere("nc_prices d WHERE d.product_id = ?1 AND d.origin = 'import'", "'price'", 'd.id') },
+  price: { table: 'nc_prices', own: "t.origin = 'import'", dependents: DEPENDENTS.price + elsewhere("nc_items d WHERE d.price_id = ?1 AND d.origin = 'import'", "'subscription'", 'd.subscription_id') },
+  customer: { table: 'nc_customers', own: "t.origin = 'import'", dependents: DEPENDENTS.customer + elsewhere("nc_subscriptions d WHERE d.customer_id = ?1 AND d.origin = 'import'", "'subscription'", 'd.id') + elsewhere('nc_incumbent_invoices d WHERE d.customer_id = ?1', DOCUMENTS, 'd.id') },
+  subscription: { table: 'nc_subscriptions', own: "t.origin = 'import'", dependents: DEPENDENTS.subscription + elsewhere('nc_incumbent_invoices d WHERE d.subscription_id = ?1', DOCUMENTS, 'd.id') },
   // The number register's choices are few and have no index: they are read once, not once per document.
   invoice: { table: 'nc_incumbent_invoices', own: "t.document_kind = 'invoice'", dependents: `${DOCUMENT_COLLECTIONS} + (?1 IN (SELECT source FROM numbered))` },
   credit_note: { table: 'nc_incumbent_invoices', own: "t.document_kind = 'credit-note'", dependents: `${DOCUMENT_COLLECTIONS} + (?1 IN (SELECT source FROM numbered))` },
