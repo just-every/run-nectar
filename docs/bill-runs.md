@@ -14,7 +14,10 @@ The bill run shows the month on one page:
 - **Exceptions**: missing usage, a large change against the customer's previous
   invoice, unrated usage, no billing email, tax not declared, credits that
   exceed charges, and a mismatch with the previous biller. Tax not declared and
-  credits exceeding charges block approval until they are fixed.
+  credits exceeding charges block approval until they are fixed. A change of
+  seats or plan that a person approved since the last invoice is not a large
+  change when the invoice holds flat and seat prices only. Automatic invoices
+  leave every draft with an exception here for a person.
 - **Draft invoices**, each with its change against the last invoice. **Review →**
   opens one.
 

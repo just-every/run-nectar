@@ -117,7 +117,10 @@ export async function draftFor(env: Bindings, business: Business, sub: Row, peri
   const incumbent = await incumbentComparison(env, sub, period, rating, window)
   if (missesUsage(input, rating, period, window)) exceptions.push({ code: 'missing_usage', message: 'This subscription has a metered price but no usage was recorded for the period. Check the usage feed before approving.' })
   if (!sub.billing_email) exceptions.push({ code: 'no_billing_email', message: 'The customer has no billing email.' })
-  if (previous && previous.subtotal_cents > 0 && Math.abs(rating.subtotalCents - previous.subtotal_cents) * 4 > previous.subtotal_cents) exceptions.push({ code: 'large_change', message: `The subtotal changed by more than a quarter from invoice ${previous.number}.` })
+  // A person who approved more seats or another plan since the last invoice has seen this amount. Usage, discounts and credits are still questioned.
+  const agreed = !!previous && rating.lines.every(line => line.priceId && line.amountCents >= 0 && ['flat', 'seat'].includes(input.prices[line.priceId]?.kind))
+    && !!await one(env, "SELECT 1 FROM nc_changes WHERE subscription_id=? AND status='approved' AND effective_date>? AND effective_date<=? LIMIT 1", sub.id, previous.period_start, period.start)
+  if (previous && previous.subtotal_cents > 0 && !agreed && Math.abs(rating.subtotalCents - previous.subtotal_cents) * 4 > previous.subtotal_cents) exceptions.push({ code: 'large_change', message: `The subtotal changed by more than a quarter from invoice ${previous.number}.` })
   if (incumbent?.found && !incumbent.reconciled) exceptions.push({ code: 'incumbent_mismatch', message: 'Nectar does not agree with the previous biller for this period; reconcile each price before cutover.' })
   const comparison = { previous: previous ? { number: previous.number, periodStart: previous.period_start, subtotalCents: previous.subtotal_cents, totalCents: previous.total_cents, deltaCents: rating.subtotalCents - previous.subtotal_cents } : null, incumbent }
   return { sub, period, rating, fingerprint, input, comparison, exceptions }

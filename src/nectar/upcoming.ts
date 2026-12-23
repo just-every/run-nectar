@@ -10,7 +10,10 @@ import type { Bindings } from '../auth.server'
 import { requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { draftFor, invoiceDetail } from './billruns'
-import { all, insist, now, one, type Row } from './core'
+import { all, fingerprint, insist, now, one, type Row } from './core'
+import { ratingInputs } from './inputs'
+import { rate } from './rating'
+import { afterRenewals, renewingTerm } from './renewal-outlook'
 import { isMonth, periodContaining, periodStartingIn, today, zonedStart } from './dates'
 import { cents, decimalText, micros } from './decimal'
 import { addRational,rational,type Rational } from './metric-plan'
@@ -25,7 +28,9 @@ async function upcomingOne(env: Bindings, actor: Actor, subscriptionId: string, 
   const sub = await requireSubscription(env, subscriptionId)
   insist(month === undefined || month === null || isMonth(month), 'invalid_period')
   const period = window?.period??(month ? periodStartingIn(sub.anchor_day,month) : periodContaining(sub.anchor_day,today(business.timezone,clockInstant(env))))
-  insist(sub.start_date < period.end && (!sub.end_date || sub.end_date > period.start), 'subscription_not_in_period', 409)
+  // A term that renews by itself bills again from its last day, before the daily job has recorded the renewal.
+  const renewing = window && sub.end_date && sub.end_date <= period.start ? await renewingTerm(env, sub) : null
+  insist(sub.start_date < period.end && (!sub.end_date || sub.end_date > period.start || renewing), 'subscription_not_in_period', 409)
   insist(!sub.cutover_start || period.end > sub.cutover_start, 'previous_biller_period', 409)
   const issued = await one(env, "SELECT id FROM nc_invoices WHERE subscription_id=? AND invoice_kind='recurring' AND period_start=? AND status='issued' AND billing_key=?",sub.id,period.start,window?.key??'legacy-monthly-arrears')
   const generatedAt = now()
@@ -39,6 +44,10 @@ async function upcomingOne(env: Bindings, actor: Actor, subscriptionId: string, 
       subtotalCents:invoice.subtotal_cents,taxCents:invoice.tax_cents,totalCents:invoice.total_cents,
       exceptions:invoice.exceptions }
     state='issued';invoiceId=invoice.id
+  } else if (renewing) {
+    const inputs=afterRenewals(await ratingInputs(env,business,sub.id,period,undefined,window),sub,renewing)
+    calculation={inputs,fingerprint:await fingerprint(inputs),version:inputs.version,...rate(inputs)}
+    state=sub.billing_mode==='shadow' ? 'shadow' : 'preview'
   } else {
     const customer=await one(env,'SELECT billing_email FROM nc_customers WHERE id=?',sub.customer_id)
     const draft=await draftFor(env,business,{...sub,billing_email:customer?.billing_email},period,window)

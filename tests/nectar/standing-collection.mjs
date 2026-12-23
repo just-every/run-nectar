@@ -244,6 +244,11 @@ export async function standingCollectionFlow(h, owner) {
   assert.deepEqual([edge.writes.slice(quiet + 3), chargedCard(real), await balance(march[eve.customer])], [[['live', owed, 'paid']], second.card, 0])
   const april = await bill(Date.parse('2027-04-02T17:00:00Z')); await minute(); await minute()
   assert.deepEqual([edge.writes.slice(quiet + 4), chargedCard(real), await balance(april[eve.customer])], [[['live', owed, 'paid']], second.card, 0])
+  // Money an automatic charge took can go back to that card, also after a declined first try.
+  for (const month of [march, april]) {
+    const { stripe } = await own('invoice.refund.preview', { invoice: month[eve.customer], amount: '49.00', destination: 'original' })
+    assert.deepEqual(stripe, { checked: true, refundedCents: 0, disputed: false, refundableCents: owed })
+  }
 
   // Stripe took the money and its answer was lost. A transfer for the same invoice is typed in meanwhile. Both are in the
   // books once Stripe answers, and next month nothing is charged while the company holds what was paid twice.

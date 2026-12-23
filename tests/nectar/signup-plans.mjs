@@ -108,4 +108,18 @@ export async function signupPlansFlow(h, owner) {
   assert.deepEqual(first[stays.customer], ['2026-11-09', '2026-12-09', 2400], 'the first bill is a whole month from the end of the trial')
   assert.deepEqual(first[year.customer], ['2026-11-09', '2027-11-09', 16800])
   assert.equal(first[leaves.customer], undefined, 'a customer who left inside the trial is not billed')
+
+  // The term ends on the day of the next bill and renews by itself, so that bill is foreseen, not refused.
+  const coming = await own(`subscriptions/${year.subscription}/upcoming?period=2027-11`)
+  assert.deepEqual([coming.state, coming.billingDueDate, coming.calculation.totalCents], ['preview', '2027-11-09', 16800])
+
+  // Two more people from the next bill, approved. That bill is no surprise, so nothing holds it back from automatic invoices.
+  const bill = async period => (await own(`runs/${(await own('billrun.prepare', { period })).id}`)).invoices.find(row => row.customer_id === stays.customer)
+  const { id: invoice } = await bill('2026-11')
+  await own('invoice.approve', { invoice }); await own('invoice.finalise', { invoice, issue_date: '2026-11-10' })
+  await own('change.prepare', { subscription: stays.subscription, item: (await own(`subscriptions/${stays.subscription}`)).items[0].id, quantity: 5, effective_date: '2026-12-09' })
+  await own('change.decide', { change: (await own(`subscriptions/${stays.subscription}`)).changes[0].id, decision: 'approved' })
+  await h.advanceClock('2026-12-09T18:00:00Z')
+  const grown = await bill('2026-12')
+  assert.deepEqual([grown.total_cents, grown.exceptions], [4000, []])
 }

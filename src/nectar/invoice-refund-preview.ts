@@ -40,10 +40,12 @@ export async function requireRefundable(env: Bindings, quote: Awaited<ReturnType
 }
 
 /** The saved evidence of the one card capture behind a payment: a native
- * collection, or a one-time payment link the buyer completed. Both save the
- * same proof, and a refund re-reads the charge before it moves money. */
-export const cardCapture = (env: Bindings, payment: string, invoice: string) => one(env, `SELECT id,proof_json FROM nc_native_collections WHERE payment_id=? AND invoice_id=? AND status='collected'
-  UNION ALL SELECT id,proof_json FROM nc_payment_link_attempts WHERE payment_id=? AND invoice_id=? AND status='complete'`, payment, invoice, payment, invoice)
+ * collection, a one-time payment link the buyer completed, or an automatic
+ * charge, whose proof is kept on its payment. All save the same proof, and a
+ * refund re-reads the charge before it moves money. */
+export const cardCapture = (env: Bindings, payment: string, invoice: string) => one(env, `SELECT id,proof_json FROM nc_native_collections WHERE payment_id=?1 AND invoice_id=?2 AND status='collected'
+  UNION ALL SELECT id,proof_json FROM nc_payment_link_attempts WHERE payment_id=?1 AND invoice_id=?2 AND status='complete'
+  UNION ALL SELECT a.id,p.evidence FROM nc_automatic_collections a JOIN nc_payments p ON p.id=a.payment_id WHERE a.payment_id=?1 AND a.invoice_id=?2 AND a.status='collected' AND a.method_kind='card'`, payment, invoice)
 
 /** Internal calculation; public callers enforce record authority first. */
 export async function invoiceRefundQuote(env: Bindings, input: Input) {
