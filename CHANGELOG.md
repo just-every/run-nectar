@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.1.46 — 2026-12-23
+
+A customer whose card was declined, lost or has expired puts in a new one alone and pays the refused bill with it, once. Money given back counts in the month it left. **Nothing here was tried against the real Stripe:** new cards, refused charges and lost answers were played with a stand-in, and so were the automatic charges of customers who joined by a payment link. Try your first new card with a customer you know.
+
+**One new agent tool, one new grant.** The owner gives the grant to the agents that should have it. **No existing grant gains it.** Clients should list the tools again: several descriptions, fields and answers changed too.
+
+| Grant | What it opens |
+| --- | --- |
+| `read.card_attention` | `nectar.cards.attention`: whose card was declined, has expired or expires this month or next, and who had a new one put in use in the last 90 days. Without names |
+
+**An existing `prepare` credential can also prepare a card link** (`proposal.create` with `card_link`): the address of one customer's card page. The owner or a finance person approves it, with a fresh second factor where the owner requires one. Nectar sends nothing: the agent or a person sends the address. It ends when a new card is in use, after 7 days, when a newer link is approved, or with `card_link.end`. Whoever holds the address can open the page, so send it to the customer's own address only.
+
+**A new card.** Under **Payment methods** in the portal, or by a card link, the customer agrees to the words shown, enters the card at Stripe and comes back. Then the new card is the one charged. The page names each subscription it is for. Somebody who left the box about later charges empty at signup can agree to it there. How the customer joined does not matter, but a Stripe customer has to be linked. See [a customer's page for a new card](API.md#a-customers-page-for-a-new-card).
+
+**The refused bill.** A bill that a person charged and the bank refused in the last 14 days is offered beside the new card. The customer ticks it and it is charged once. Each refused bill has one such second charge, whether the customer or the owner asks for it. Whoever is first makes it, the other is refused, and the page tells the customer how the bill stands either way. An answer from Stripe that got lost shows as not confirmed yet, and nothing is charged again until the owner has asked Stripe with `collection.reconcile`.
+
+**Money given back** counts on the day it left, also when it is typed after the month's end or approved later by a second person. The credit note, the tax report, the statement and the entry for the books carry the same day. When that month is closed in Nectar, it counts in the first open one, and the reason names the day it left. The credit note of a refund in another currency waits and goes to the books with its refund. A bank line for a return that is already recorded is recognised, and for one that is not, the answer names the page, the form, the amount and the day for a person to type.
+
+**A stop said again.** Somebody who said stop, said yes to another tool and then said stop again reaches that tool with the later time. `nectar.stops.take` counts it as `taken` and lists it again after every mark given out so far, and the mail relay is told again. The same time or an earlier one stays `already`. An erased person stays a one-way mark.
+
+**A move from Stripe that was only compared** can be undone and imported again. The bills Nectar rated only for the comparison go with it.
+
+**Erasing one customer** leaves the card and link words of all others alone. Before, a common word such as the make of a card could also be blanked in another customer's records.
+
+**The upgrade page** now begins with going over [several versions at once](UPGRADING.md#several-versions-at-once), with one table of what to do before and after. The homepage shows an overdue bill, a card that fails and a correction as they look today, and says that Pantry and Purse are separate tools you connect.
+
+**What changed for a company that already uses Nectar.**
+
+- A second return under the same `reference` for the same customer and amount answers `409 return_reference_exists`, also when the first was recorded on a bill and the second out of the balance.
+- An approver who gives another `returned_on` than the one the return was prepared with gets `409 returned_on_already_given`.
+- Money given back that was recorded before this version keeps its day.
+
+**Look once at money given back before this version.** One transfer typed both on a bill and out of the customer's balance at the same moment could count twice. Compare the returns of the same customer, amount and bank reference with your bank statement. If one is there twice, tell your accountant before you change anything.
+
+**What a person still does.**
+
+- Approve each card link, and send its address or let the agent send it.
+- Ask Stripe about each charge that is not confirmed.
+- Record and approve money given back, and close and lock months.
+- Give the bank amount of a refund in another currency.
+
+**Known money faults, and what to do about each.**
+
+- **An old subscription in Stripe can be charged to the new card.** Nectar never charges the old service. But the new card becomes the customer's default in Stripe, and Stripe itself uses it for a subscription still running there or an invoice still open there. Stop those before you send a card link. The approval page says so. The customer's own page in the portal gives you no such warning.
+- **A customer without a linked Stripe customer** has no card page. Those are customers from Chargebee, Paddle, PayPal or Xero who were not linked or did not join by a signup link. The page tells them to contact the business. Send them the bill's own pay page, which takes one payment and saves no card.
+- **A bank that wants the customer to confirm** a charge refuses the new card's charge, and the page cannot ask for that confirmation. Send the bill's pay page.
+- **A parent account that pays for its divisions** was not tried with a new card. Send the pay page of the bill.
+- **A charge that Stripe never received** leaves the bill owed after `collection.reconcile`, and it is not charged again by itself. Send its pay page.
+- **A bill refused more than 14 days ago**, one whose retry rules allow a single attempt, or one whose first charge was confirmed by somebody who is no longer an owner is not offered beside the new card. Send its pay page.
+- A card changed in Stripe itself shows in `nectar.cards.attention` only after the next charge.
+- One bank transfer that covers two equal returns, one on a bill and one out of the balance, needs a reference of its own for each.
+- A return prepared with a wrong day cannot be changed. Prepare another one and leave the first undecided.
+- A month that is locked in Pantry but open in Nectar takes the return late there, and the check of each month names it.
+- A move from Chargebee or Paddle that was already compared still cannot be undone. Rehearse on a separate installation.
+- The other faults listed under the versions before are still there, except that a customer without automatic charges now has a page for a new card.
+
+**Upgrade and undo.** Apply `0198_mail_stops_said_again.sql` and `0199_undo_compared_move.sql` once, in that order. They replace three triggers and change no record. Follow [the upgrade steps](UPGRADING.md#moving-from-0145-to-0146).
+
+An undo was tried there and back once, on one invented store with a record of each new kind. No bill was charged twice, and what each customer owed and the sums of October and November were the same on both versions. No real deployment was put back.
+
+**Before the undo, on 0.1.46:**
+
+1. Decide or reject every proposal for a card link, and end the open links with `card_link.end`.
+2. Ask Stripe about each charge that is not confirmed. The older version can do this too, but its pages tell the customer nothing about it.
+3. Approve the returns that wait for a second person, or prepare them again on the older version.
+4. Give the later stops to the other tools, or let the relay take them.
+
+**The undo:** copy the two migration files unchanged into `migrations/core` of the signed older version and deploy that on the same stores. Without them `rer deploy` refuses with `changed-or-uncertain-migration-history`. Never edit the table of migrations.
+
+**On the older version:** money given back keeps its day, and a new card stays the one charged. A bill that was paid or is not confirmed cannot be charged again there, and the owner can still charge a refused one once. A card link does not open, the page of a proposal for one answers 500 while the list of proposals works, and one that waits cannot be approved. A return that waits answers `balance_request_stale`. A stop said again is answered with `already` and keeps the time it had.
+
+**After moving forward again:** a link that was not ended opens again within its 7 days, and the page shows how each bill stands. Give the stops that were said again in the meantime once more.
+
 ## 0.1.44 — 2026-12-23
 
 A company that bills with another service can bring its customers, plans, prices and open bills over: from Stripe Billing, Chargebee and Paddle by a move, from PayPal by a link for each member, and from Xero or a sheet by hand. On the day of the change each period is billed by one side only, a check names every subscription that both or neither would bill, and the files to go back are written down. **No real book has been moved yet:** every move so far was of an invented company, with Stripe, mail and the bank played by stand-ins. Rehearse on a separate installation first. See [the move](docs/move-in.md).

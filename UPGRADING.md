@@ -83,6 +83,17 @@ Steps 3 and 4 also hold for going back one version when that update brought a mi
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
 
+## Moving from 0.1.45 to 0.1.46
+
+A customer whose card was declined, lost or has expired puts in a new one and pays the refused bill with it, once. Money given back counts in the month it left. Nothing of this was tried against the real Stripe.
+
+1. Settle waiting approvals and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
+2. Apply `0198_mail_stops_said_again.sql` and `0199_undo_compared_move.sql` once, in that order, then switch the whole Worker on the same stores. No record changes. Keep the minute schedule running.
+3. List the tools again. Give an agent `read.card_attention` only if it should see whose card needs a new one.
+4. Read [the known money faults and what to look at once](CHANGELOG.md). Stop what still runs in Stripe for a customer who moved here before you send them a card link.
+
+To undo, first follow the steps under **Before the undo** for 0.1.46 in [the changelog](CHANGELOG.md): decide the proposals for a card link, end the open links and check each charge that is not confirmed. Then copy both files unchanged into `migrations/core` of the signed v0.1.45 and deploy that on the same stores. Without them `rer deploy` refuses.
+
 ## Moving from 0.1.43 to 0.1.44
 
 A company that bills with Stripe Billing, Chargebee, Paddle, PayPal, Xero or a sheet can bring its customers, plans, prices and open bills over, is billed by one side only on the day of the change, and knows how to go back. No real book has been moved yet.
