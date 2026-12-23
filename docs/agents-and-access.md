@@ -173,7 +173,6 @@ disclosing customer information.
 | `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
-| [`nectar.bills.open`](#see-who-owes-what) | `read.open_bills` | Customers, invoices, payments | Optional `limit`, returned `cursor`, or one `customer` | Every open bill, due or not, and the money held for each customer, with totals per currency. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
@@ -181,6 +180,7 @@ disclosing customer information.
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
 | [`nectar.bills.read`](#bill-a-signed-offer) | `read.bills` | Invoices, payments | `since`, a day or the last `next_since`, or up to 40 of `reference` | Each bill made from a signed offer as it stands now, with its tax, balance, payments, refunds and credits. |
+| [`nectar.bills.read` with `open: true`](#see-who-owes-what) | `read.bills` and `read.open_bills` together | Customers, invoices, payments | Optional `limit`, returned `cursor`, or one `customer` | Every open bill, due or not, and the money held for each customer, with totals per currency. |
 | `nectar.refund.status` | `read.refund_status` | Invoices, payments | `invoice` UUID | Requests, destinations and states, in the invoice's currency. A balance credit has no cash effect. `delivery: sent` means the processor accepted it at `completedAt`; the customer's bank may not have posted it. `failed` includes a later processor failure. `mode` is `live` or `test` for the card that paid, and null for a returned wire, check or card payment a person recorded. A refund made in the processor is listed once a person prepares or issues its credit. Escalate claimed or uncertain requests for reconciliation. Never initiate a replacement refund. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local pretax opening position, in the company's one `currency`, plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. When `refundsNotCreditedCents` is present, that much cash was refunded and no credit has taken it out of this revenue yet, so the month is not final. |
@@ -603,8 +603,8 @@ You may put it on that same customer's own open bill yourself:
 {"payment":"PAYMENT_ID","from":"credit","to":[{"number":"INV-000009"}],"reason":"Paid too much on INV-000006","idempotency_key":"NEW_UUID"}
 ```
 
-`nectar.bills.open` lists held money. Use a payment whose `usedBy` is
-`nectar.payment.move`. The limits:
+`nectar.bills.read` with `open: true` lists held money. Use a payment whose
+`usedBy` is `nectar.payment.move`. The limits:
 
 - Only held money is used, up to what the bill owes. Bills that the payment
   already pays stay paid. Without `from`, the whole payment leaves those bills.
@@ -619,9 +619,10 @@ You may put it on that same customer's own open bill yourself:
 
 ### See who owes what
 
-`nectar.bills.open`, under the grant `read.open_bills`, answers in one call who
-owes what and whose money is held. No other grant includes it. It lists every
-customer with an open bill, due or not, and every customer with held money.
+`nectar.bills.read` with `open: true` answers in one call who owes what and whose
+money is held. It needs the grants `read.bills` and `read.open_bills` together;
+no other grant includes the second. It lists every customer with an open bill,
+due or not and however it was made, and every customer with held money.
 
 - **`bills`**: what each open bill `billed`, and how much is paid, credited,
   written off and still owed, with its due date. A card payment that waits for
@@ -637,7 +638,7 @@ Reading it is no permission to contact anyone. For reminders use
 `nectar.reminder.due`, which respects promises and disputes.
 
 Statements and bills name customers. Erasing any customer deletes every saved
-call, approval and review of `nectar.bills.open`, of the three statement and
+call, approval and review of `nectar.bills.read`, of the three statement and
 payment tools, of `nectar.bills.propose`, of `nectar.card_payments.propose` and
 of the two that mail customers. The owner's lasting yes names no customer and
 stays.

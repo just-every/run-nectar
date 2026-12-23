@@ -2,7 +2,7 @@
  * paid by card, who owes, and the addresses and words of a mail that waits for the owner. The other door table, agent_door_standing_approvals, is the
  * owner's lasting yes to a kind of customer mail. It names no customer, so an erasure leaves it, and it travels in archives
  * and exports. */
-export const BANK_TOOLS = ['nectar.statement.match', 'nectar.statement.record', 'nectar.payment.move', 'nectar.bills.propose', 'nectar.card_payments.propose', 'nectar.bills.open', 'nectar.invoice.send', 'nectar.reminder.send']
+export const BANK_TOOLS = ['nectar.statement.match', 'nectar.statement.record', 'nectar.payment.move', 'nectar.bills.propose', 'nectar.card_payments.propose', 'nectar.bills.read', 'nectar.invoice.send', 'nectar.reminder.send']
 const names = BANK_TOOLS.map(name => `'${name}'`).join(',')
 
 /** One customer's erasure clears every saved bank call, approval and review, since

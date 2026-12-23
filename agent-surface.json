@@ -232,6 +232,8 @@
         "sensitive"
       ],
       "clauses": [
+        "NEC-11",
+        "NEC-12",
         "NEC-14"
       ]
     },
@@ -244,18 +246,6 @@
       ],
       "clauses": [
         "NEC-11"
-      ]
-    },
-    {
-      "name": "nectar.bills.open",
-      "scope": "read.open_bills",
-      "readOnly": true,
-      "classes": [
-        "sensitive"
-      ],
-      "clauses": [
-        "NEC-11",
-        "NEC-12"
       ]
     },
     {
@@ -735,8 +725,10 @@
     },
     {
       "id": "bills-open",
-      "tool": "nectar.bills.open",
-      "args": {},
+      "tool": "nectar.bills.read",
+      "args": {
+        "open": true
+      },
       "expect": [
         {
           "class": "sensitive",

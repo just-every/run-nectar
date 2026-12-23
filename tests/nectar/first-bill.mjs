@@ -279,9 +279,13 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   // One read names who owes what and whose money is held. A transfer may go on the customer's own bill; card money waits for a person.
   const [nedId, fayId] = await Promise.all([ned, over].map(async bill => (await api(`invoices/${bill.invoice.id}`)).customer_id))
   const { payment: transfer } = await api('payment.record', { customer: nedId, amount: '100.00', received_on: '2026-12-22', method: 'bank_transfer', reference: 'NED EARLY' })
-  const owes = async customer => (await read('bills.open', { customer })).customers.map(row => [row.owedCents, row.heldCents, row.held.map(held => held.usedBy)])
+  const owes = async customer => (await read('bills.read', { open: true, customer })).customers.map(row => [row.owedCents, row.heldCents, row.held.map(held => held.usedBy)])
   assert.deepEqual([await owes(nedId), await owes(fayId)], [[[9000, 10000, ['nectar.payment.move']]], [[0, 1000, ['person']]]])
-  const everyone = await read('bills.open'), page = await read('bills.open', { limit: 1 })
+  const everyone = await read('bills.read', { open: true }), page = await read('bills.read', { open: true, limit: 1 })
+  // Who owes what needs its own grant beside read.bills. Either one alone opens nothing of it.
+  for (const [scope, code] of [['read.bills', 'forbidden'], ['read.open_bills', 'insufficient_scope']])
+    assert.equal(errorCode(await agent.tool('nectar.bills.read', { open: true }, { token: await accessToken(agent, { scope }) })), code)
+  assert.equal(errorCode(await call('bills.read', { limit: 1 })), 'open_or_signed')
   assert.deepEqual([page.totals, page.customersLeft], [everyone.totals, everyone.customers.length - 1], 'the totals cover everyone, whatever the page')
   assert.deepEqual(everyone.totals.map(row => [row.currency, row.owedCents]).toSorted(), (await api('ageing')).byCurrency.map(row => [row.currency, row.totals.total]).toSorted())
   const use = (payment, bill) => call('payment.move', { payment, from: 'credit', to: [{ number: bill.invoice.number }], reason: 'Paid before the bill', idempotency_key: randomUUID() })
