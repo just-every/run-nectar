@@ -379,6 +379,9 @@ This informs; it does not stop the switch. Your agent reads the same with
 4. For a verified unused Stripe balance, check for earlier transfers
    and pending requests. Prepare it once with `balance.prepare` for a person
    to approve. Record both references and clear it in Stripe the same day.
+   It comes off the next bill only if the owner has pressed **Take credit off the
+   next bill by itself** under the customer's **Credit balance**. Otherwise that
+   bill asks for its full amount until a person applies the credit.
 5. Before the first bill, the owner turns on **Invoice email delivery** under
    **Billing**. It starts off, and a bill issued before that is not emailed later by
    itself. Where your tax office asks for the words "Tax invoice", put them in the
