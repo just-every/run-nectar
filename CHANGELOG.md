@@ -60,6 +60,7 @@ A company that bills with another service can bring its customers, plans, prices
 - When you leave with a plan change that waits for the next invoice, the files count the period as billed and do not name the difference. Bill it by hand.
 - A second batch of a move that names many products and prices of a large first one can answer 500. Nothing is written and nobody is billed wrongly. Put those customers into the first batch, or make the second one smaller.
 - The notice about bills nobody issued looks back twelve months.
+- The monthly report mail works out all open usage again for each line of it. With 36 open plans the daily run took over seven minutes on a busy test machine. A deployment can stop such a run, and then the work after it waits for the next day: the receivables export, notices of corrections and prepaid refunds, and the daily checks. Bills go out before it. With many open usage plans turn the monthly mail off under **Reports** and read the reports there.
 - `nectar.books.check` refuses a period that ends after today. Check up to today.
 - The other faults listed under 0.1.43, 0.1.42, 0.1.41 and 0.1.40 are still there, except two: a rejected cancellation, plan change or correction no longer blocks part payments, and the card, reminder and invoice preview reads now take customers that came from another service.
 
