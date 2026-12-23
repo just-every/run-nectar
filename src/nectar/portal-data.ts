@@ -7,6 +7,7 @@ import { sharedCreditReasonSql } from './shared-credit-custody'
 import type { Bindings } from '../auth.server'
 import { all, insist, one, parseJson, type Row } from './core'
 import { billedTo } from './bill-to'
+import { monthFirst } from './locale'
 import { BALANCE_SQL, GOODWILL_APPLIED_SQL, HELD_CREDIT_SQL, PAID_SQL } from './balance-sql'
 import { cashReturnedCents } from './refund-credits'
 import type { CustomerSession } from './portal-session'
@@ -16,7 +17,8 @@ export const PORTAL_INVOICE_VISIBLE = "i.customer_id=? AND i.status='issued' AND
 export async function portalData(env: Bindings, session: Pick<CustomerSession, 'customer'>, invoiceId?: string) {
   const customer = await one(env, 'SELECT name,language,currency FROM nc_customers WHERE id=? AND erased_at IS NULL', session.customer)
   insist(customer, 'invalid_customer_session', 401)
-  let merchant = await one(env, 'SELECT legal_name,currency FROM nc_business WHERE singleton=1')
+  const business = await one(env, 'SELECT legal_name,currency,address_country FROM nc_business WHERE singleton=1')
+  let merchant: Row = { legal_name: business?.legal_name, currency: business?.currency, day_first: !monthFirst(business?.address_country, business?.currency) }
   const brand = await one(env, 'SELECT brand_name,brand_color FROM nc_portal_policy WHERE singleton=1')
   const invoices = await all(env, `SELECT i.id,i.number,i.currency,i.issue_date,i.due_date,i.subtotal_cents,i.tax_cents,i.total_cents,i.transfer_instructions_json,i.billing_route_json,${BALANCE_SQL} AS balance_cents,
     COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id=i.id),0) + COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0) + ${GOODWILL_APPLIED_SQL} AS credited_cents,
@@ -25,8 +27,9 @@ export async function portalData(env: Bindings, session: Pick<CustomerSession, '
     FROM nc_invoices i WHERE ${PORTAL_INVOICE_VISIBLE} ${invoiceId ? 'AND i.id=?' : ''} ORDER BY i.issue_date DESC,i.number DESC`, session.customer, ...(invoiceId ? [invoiceId] : []))
   if (invoiceId) {
     insist(invoices.length === 1, 'not_found', 404)
-    const legalName = parseJson<Row>(invoices[0].billing_route_json, {}).legalName
-    if (typeof legalName === 'string' && legalName) merchant = { ...merchant, legal_name: legalName }
+    // The company as it was when it issued the bill, kept with it at issue.
+    const { legalName, address, addressCountry } = parseJson<Row>(invoices[0].billing_route_json, {})
+    merchant = { ...merchant, ...(legalName ? { legal_name: legalName } : {}), address: address ?? '', ...(addressCountry ? { day_first: !monthFirst(addressCountry, null) } : {}) }
   }
   const calculation=invoiceId?(await one(env,'SELECT calculation_json FROM nc_invoices WHERE id=?',invoiceId))!.calculation_json:'{}'
   const content=invoiceId?customerInvoiceContent(calculation):null

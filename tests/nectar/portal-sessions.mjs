@@ -116,6 +116,7 @@ export async function portalSessionsFlow(h, owner) {
   delete h.vars.PORTAL_KEY; await h.advanceClock(new Date(instant).toISOString())
   assert.equal((await open(rotate)).status, 401, 'PORT-005 missing dedicated key fails closed')
   await h.api('portal.session.issue', owner, { customer: customers[0], origin: h.origin, audience: 'hosted' }, 503)
+  assert.match(await h.page('/app/settings', owner), /This installation has no PORTAL_KEY, so no customer can sign in/)
   h.vars.PORTAL_KEY = originalKey; await h.advanceClock(new Date(instant).toISOString())
   assert.equal((await open(rotate)).status, 200)
   // Inherited GOV-005: approval withdraws all runtime capabilities, while an

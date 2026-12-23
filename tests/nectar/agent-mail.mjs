@@ -19,7 +19,7 @@ export async function agentMailFlow(say = () => {}) {
     await h.raw('/auth/bootstrap', { body: { token: h.vars.SETUP_TOKEN, displayName: 'Synthetic Owner' } })
     const owner = await h.signIn(h.vars.OWNER_EMAIL), api = (path, body, status) => h.api(path, owner, body, status)
     await h.raw('/setup', { cookie: owner, form: new URLSearchParams({ confirm: 'yes' }) })
-    await api('business.configure', { legal_name: 'Invented Joinery Ltd', timezone: 'Europe/London', currency: 'GBP', address_country: 'GB', address_region: '', invoice_prefix: 'INV', payment_terms_days: 14, invoice_branding: { remitTo: 'Invented Bank 00-00-00 12345678' } })
+    await api('business.configure', { legal_name: 'Invented Joinery Ltd', address: '1 Sample Yard\nLeeds LS1 1AA', timezone: 'Europe/London', currency: 'GBP', address_country: 'GB', address_region: '', invoice_prefix: 'INV', payment_terms_days: 14, invoice_branding: { remitTo: 'Invented Bank 00-00-00 12345678' } })
     await h.submit('tax.declare', owner, { tax_country: 'GB', tax_mode: 'no_tax', tax_rate: '', tax_registration: '', tax_note: 'Synthetic' }, '/app/settings')
     const settle = async () => { const [{ id: request }] = await api('policies'); await h.submit('policy.decide', owner, { request, decision: 'approved', confirm_single: 'yes', tax_reviewed: 'yes' }, '/app/settings') }
     assert.match(await h.page('/app', owner), /href="\/app\/settings#policy-changes">.*?1 policy change waiting for confirmation</s, 'the first page names what waits for the owner')
@@ -47,7 +47,7 @@ export async function agentMailFlow(say = () => {}) {
     let bills = 0, due = '2026-12-15'
     const bill = async (name, email = `${name.toLowerCase()}@customer.example`) => {
       const reference = `JOB-${++bills}`, offer = { reference, source: { agreement: reference, revision: 1, title: 'Oak doors', signed_on: '2026-12-01' },
-        customer: { external_id: reference, name: `${name} Invented`, billing_email: email }, currency: 'GBP', lines: [{ description: 'Oak doors', amount: '92.00', taxable: false }], total: '92.00', due_date: due }
+        customer: { external_id: reference, name: `${name} Invented`, billing_email: email, address: '2 Example Street\nYork YO1 1AA' }, currency: 'GBP', lines: [{ description: 'Oak doors', amount: '92.00', taxable: false }], total: '92.00', due_date: due }
       const made = await sent('nectar.bills.propose', offer)
       await api('proposal.decide', { proposal: made.proposal, decision: 'approved' })
       const { invoice } = await sent('nectar.bills.propose', offer)
@@ -133,7 +133,12 @@ export async function agentMailFlow(say = () => {}) {
     const kakapo = await bill('Kākāpō', 'books@customer.example')
     assert.equal((await api('invoice.delivery.prepare', { invoice: kakapo.invoice, recipient: kakapo.email }, 409)).error, 'invoice_never_mailed', 'no earlier email is blamed for a bill nobody sent')
     assert.equal((await sent(BILL, { invoice: kakapo.invoice })).status, 'accepted')
-    assert.equal(Buffer.from(mailsTo(kakapo.email)[0].attachments[0].content, 'base64').toString('latin1').match(/ActualText <FEFF0(101|14d)>/g).length, 3)
+    const printed = Buffer.from(mailsTo(kakapo.email)[0].attachments[0].content, 'base64').toString('latin1'), words = [...printed.matchAll(/<([0-9a-f]+)> Tj/g)].map(([, line]) => Buffer.from(line, 'hex').toString('latin1'))
+    assert.equal(printed.match(/ActualText <FEFF0(101|14d)>/g).length, 3)
+    // The customer's bookkeeper sees that it is an invoice, its number, who bills and who is billed, and a British company's dates.
+    assert.deepEqual(words.slice(0, 4), [`Invoice: ${kakapo.number}`, 'Invented Joinery Ltd', '1 Sample Yard', 'Leeds LS1 1AA'])
+    for (const line of ['2 Example Street', 'York YO1 1AA', 'Issued: 1 December 2026', 'Due: 15 December 2026']) assert.ok(words.includes(line), line)
+    assert.equal(words[words.indexOf('Invented Bank 00-00-00 12345678') + 1], `Invoice: ${kakapo.number}`, 'the number to quote is beside the bank details')
 
     // The mail service can refuse for a while, or give no answer. Neither is called sent, and only a refusal is tried again.
     const cy = await bill('Cy')

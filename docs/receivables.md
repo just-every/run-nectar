@@ -153,7 +153,8 @@ and leaves the customer's money unused.
 
 An agent can do this from the bank's own export: see
 [Record a bank statement](/docs/agents-and-access#record-a-bank-statement).
-An agent can also bring the card payments of a day in one list, and you answer
+That needs an agent connected through Business. Without one, record each payment
+here. An agent can also bring the card payments of a day in one list, and you answer
 each one with yes or no on one page: see
 [Card payments taken outside Nectar](/docs/agents-and-access#card-payments-taken-outside-nectar).
 Compare the list with your card machine first, because Nectar did not see the

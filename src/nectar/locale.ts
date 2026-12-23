@@ -21,8 +21,13 @@ export function languageInput(value: string) {
   return tag
 }
 
+/** How a company writes a day in English: "November 1, 2026" in the United States and Canada, "1 November 2026" elsewhere.
+ * A company that recorded no country is placed by its currency. */
+export const monthFirst = (country: string | null | undefined, currency: string | null | undefined) =>
+  country ? ['US', 'CA', 'PH'].includes(country) : ['USD', 'CAD'].includes(currency ?? 'USD')
+
 /** A customer language whose file was removed renders in English. */
-export function customerText(language: unknown, billingCurrency='USD') {
+export function customerText(language: unknown, billingCurrency='USD', dayFirst=false) {
   const tag = typeof language === 'string' && catalogues.has(language) ? language : DEFAULT_LANGUAGE
   const catalogue = catalogues.get(tag)!, intl = catalogue['language.intl']
   const t = (key: string, values: Record<string, unknown> = {}) => {
@@ -37,7 +42,7 @@ export function customerText(language: unknown, billingCurrency='USD') {
   /** An exact decimal price (up to six places, e.g. a unit-price override) in the currency, never rounded to cents. */
   const amount = (value: string, currency = billingCurrency) => plain(new Intl.NumberFormat(intl, { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value as unknown as number))
   /** A business-local calendar day (YYYY-MM-DD) as the locale's long date, no zone shift. */
-  const day = (ymd: string) => plain(new Intl.DateTimeFormat(intl, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`)))
+  const day = (ymd: string) => plain(new Intl.DateTimeFormat(dayFirst && tag === DEFAULT_LANGUAGE ? 'en-GB' : intl, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`)))
   const percent = (value: unknown) => plain(new Intl.NumberFormat(intl, { maximumFractionDigits: 6 }).format(String(value) as unknown as number))
   return { tag, t, money, amount, day, percent }
 }

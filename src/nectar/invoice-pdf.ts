@@ -9,20 +9,25 @@ import { customerTaxHeading, customerTaxLines } from './invoice-tax-facts'
 import type { BilledTo } from './bill-to'
 import { correctedText } from './portal-page'
 
+/** An empty line between the parts of a bill. */
+const GAP=' '
+
 export function invoicePdf(data: Row): Uint8Array {
-  const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language)
+  const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language,row.currency??'USD',data.merchant.day_first)
   const money=(cents:number)=>L.money(cents,row.currency??'USD')
   // A paid invoice asks for nothing, so it says so and leaves out how to pay.
   // An address the font cannot print stays on the page and off the PDF; it never stops the bill.
   const {name,address,corrected}:BilledTo=data.billedTo
-  const rows=[row.number,data.merchant.legal_name,name,printable(address)?address:'',corrected?correctedText(corrected,L):'',row.paid_in_full?L.t('invoice.paidInFull',{date:L.day(row.paid_on)}):'',
+  // The title names the document and its number: a bookkeeper files by both. Then who bills, and who is billed.
+  const title=L.t('receipt.invoice',{number:row.number}),from=data.merchant.address??''
+  const rows=[title,GAP,data.merchant.legal_name,printable(from)?from:'',GAP,name,printable(address)?address:'',GAP,corrected?correctedText(corrected,L):'',row.paid_in_full?L.t('invoice.paidInFull',{date:L.day(row.paid_on)}):'',
     `${L.t('portal.issued')}: ${L.day(row.issue_date)}`,`${L.t('portal.due')}: ${L.day(row.due_date)}`,
     content.paymentTermsDays?`${L.t('invoice.terms')}: Net ${content.paymentTermsDays}`:'',
     content.poNumber?`${L.t('invoice.po')}: ${content.poNumber}`:'',content.memo,
-    ...Object.entries(content.customFields).map(([key,value])=>`${key}: ${value}`),row.paid_in_full?'':brand.remitTo,
+    ...Object.entries(content.customFields).map(([key,value])=>`${key}: ${value}`),...(row.paid_in_full||!brand.remitTo?[]:[GAP,brand.remitTo,title]),
     ...(row.transferInstructions&&!row.paid_in_full?[L.t('transfer.heading'),L.t('transfer.testMode'),...transferInstructionFacts(row.transferInstructions,L).map(([label,value])=>`${label}: ${value}`)]:[]),
-    L.t('portal.lines'),...data.lines.flatMap((line:Row)=>[`${line.description}: ${money(line.amount_cents)}`,...customerLineFacts(line,L,row.currency)]),
-    `${L.t('portal.subtotal')}: ${money(row.subtotal_cents)}`,`${customerTaxHeading(data.tax,L.t)}: ${money(row.tax_cents)}`,`${L.t('portal.total')}: ${money(row.total_cents)}`,...customerTaxLines(data.tax,L.t),
+    GAP,L.t('portal.lines'),...data.lines.flatMap((line:Row)=>[`${line.description}: ${money(line.amount_cents)}`,...customerLineFacts(line,L,row.currency)]),
+    GAP,`${L.t('portal.subtotal')}: ${money(row.subtotal_cents)}`,`${customerTaxHeading(data.tax,L.t)}: ${money(row.tax_cents)}`,`${L.t('portal.total')}: ${money(row.total_cents)}`,...customerTaxLines(data.tax,L.t),
     ...data.credits.map((credit:Row)=>`${credit.number}: ${money(credit.amount_cents)}${credit.subtotal_cents===null||credit.tax_cents===null?'':` · ${L.t('portal.subtotal')}: ${money(credit.subtotal_cents)} · ${L.t('portal.tax')}: ${money(credit.tax_cents)}`}`),
     ...data.payments.map((payment:Row)=>`${L.t('portal.payment')} ${L.day(payment.received_on)}: ${money(payment.amount_cents)}`),
     `${L.t('portal.credited')}: ${money(row.credited_cents)}`,`${L.t('portal.paid')}: ${money(row.paid_cents)}`,row.refunded_cents?`${L.t('invoice.refunded')}: ${money(row.refunded_cents)}`:'',`${L.t('portal.owed')}: ${money(row.balance_cents)}`,brand.footer]
@@ -81,7 +86,7 @@ function customerPdf(rows: string[], brand: { color: string; logo: string }): Ui
   const color=brand.color.slice(1).match(/../g)!.map((c:string)=>(parseInt(c,16)/255).toFixed(4)).join(' '),kids=[]
   for(let start=0;start<lines.length;start+=42){
     const logo=image?`q 72 0 0 ${Math.min(60,72*dimensions.height/dimensions.width)} 480 732 cm /Logo Do Q\n`:''
-    const text=lines.slice(start,start+42).map((line,index)=>`${index?'0 -16 Td ':''}${shownText(line)}`).join('\n')
+    const text=lines.slice(start,start+42).map((line,index)=>`${index?'0 -16 Td ':''}${start+index||line.length>45?shownText(line):`/F1 18 Tf ${shownText(line)} /F1 11 Tf`}`).join('\n')
     const stream=`${logo}BT /F1 11 Tf ${color} rg 48 720 Td\n${text}\nET`
     const contents=add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
     kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> ${image?`/XObject << /Logo ${image} 0 R >>`:''} >> /Contents ${contents} 0 R >>`))

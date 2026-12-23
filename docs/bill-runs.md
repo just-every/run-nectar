@@ -57,6 +57,11 @@ To send a bill from your own mail, open the invoice and press **Download the bil
 have Nectar email new invoices, turn on **Invoice email delivery** under
 **Billing** first: a bill issued before that is not emailed later by itself.
 
+The PDF names itself an invoice with its number. It carries your legal name and
+address as they were when you issued it, the customer's name and address, and
+dates the way your country writes them. Nectar never writes "Tax invoice". Where
+your tax office asks for those words, put them in the invoice footer.
+
 Issued invoices never change. To reduce one, issue a credit note
 ([Credits, payments and reminders](/docs/receivables)).
 
