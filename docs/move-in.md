@@ -491,13 +491,15 @@ or have an agent do it through the
 them needs its own sign-in with the **Finance operator** role: a credential and the
 agent tools prepare bills, but create no customer, price or plan. That role can also
 approve, so agree what the agent leaves to you. Finish your own settings before you
-invite it: business and tax, invoice email and automatic issue. With a second person
-who may approve, the owner can no longer approve a change to them alone. Try the move
-first on a separate copy with the same entries.
+invite it: business and tax, how customers pay you, invoice email and automatic issue.
+With a second person who may approve, the owner can no longer approve a change to tax,
+invoice email or automatic issue alone. If one is still open by then, end the agent's
+access, approve the change and invite it again. Try the move first on a separate copy
+with the same entries.
 
 1. **List what is billed now.** For each repeating invoice take the customer,
-   lines, quantities, prices, whether they include tax, the days to pay, the next date
-   and the end date. In Xero, `GET /RepeatingInvoices` returns all of these. Write down
+   lines, quantities, prices, discounts, whether they include tax or carry none, the days
+   to pay, the next date and the end date. In Xero, `GET /RepeatingInvoices` returns all of these. Write down
    too which days the last bill was for, and whether today's bill has already been made.
    Leave out the ended ones, and ask about a customer whose last bill was voided. Ask the
    owner what no list says: who must get no reminder, and which bills somebody checks
@@ -508,14 +510,19 @@ first on a separate copy with the same entries.
    - **Due on another day,** such as the 20th of the next month: prepare the coming
      bills at once, each with its exact due date, as
      [bills with a later day](/docs/bill-runs#bills-with-a-later-day). One plan of them
-     holds up to 20. Note when it ends, and prepare the next in time.
+     holds up to 20. Such a bill prints one day, so write the days it covers in its line.
+     Until a person approves the plan none of its bills goes out. Note when it ends, and
+     prepare the next in time.
    - **Checked by a person each time,** such as hours: with automatic issue on, a plan's
      bill goes out by itself once nothing is missing. Prepare that one bill each month
      instead ([one-off invoice](https://github.com/just-every/run-nectar/blob/main/API.md#propose-a-one-off-invoice));
      it waits until a person approves it.
 3. **Enter each price you charge.** Choose **In advance — before service**
    (`billing_timing: "advance"`) when the bill comes before the month; the usual
-   setting bills after it. Nectar adds tax on top, so enter a price that includes
+   setting bills after it. A quarter is `interval_count` 3, a year 12. The bill prints the
+   price's name and version after the product, as in "Bookkeeping — Monthly (v1)", so give
+   the same prices the same name: it cannot be changed later.
+   Nectar adds tax on top, so enter a price that includes
    tax without it, with up to six decimals: 99.00 with 15% GST is 86.087 a seat.
    Compare the whole bill, not the price. A second price of the same product
    waits for approval; two agreed prices can also be two products with one name.
@@ -553,8 +560,9 @@ first on a separate copy with the same entries.
    if `balance_application` is `automatic`. Otherwise a person applies it.
    It lowers what the customer owes, not the tax on the bill. If the bill itself must be
    lower, tax included, propose a **Contract exception** on the plan instead (kind
-   `fixed_credit`, the amount without tax). A person approves it, and the bill prints
-   its note, so write there only what the customer may read.
+   `fixed_credit`, the amount without tax). The bill prints its note, so write there only
+   what the customer may read. A person approves it before the day of the bill: the bill
+   does not wait for it and goes out without the credit.
 6. **Compare before the first day.** Each subscription shows its **Upcoming invoice**
    for the month you choose (`nectar.invoice.preview`). A plain monthly plan billed after
    the month shows under the month its period begins, every other plan under the month of
@@ -564,7 +572,8 @@ first on a separate copy with the same entries.
    which address it comes from and where an answer goes; whoever installed Nectar sets that
    address. Tell your customers that the bills will look different and that your bank
    account stays the same.
-7. **Stop each repeating invoice before its next date**, as soon as the preview agrees. In
+7. **Stop each repeating invoice before its next date**, as soon as the preview agrees. If its
+   bills here still wait for a person's yes, stop it right after the yes. In
    Xero's API that is `POST /RepeatingInvoices/{id}` with `Status` `DELETED`; keep a copy of
    the list first. Do not wait for the draft here: the old service makes its bill by itself
    early that day. If it has already billed a period, leave that bill there
