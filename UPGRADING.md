@@ -8,6 +8,17 @@ archive preserves portable data of a copy on your own computer. For a deployed c
 [save its database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
 before every update.
 
+## Moving from 0.1.44 to 0.1.45
+
+This version only mends. **Update today.** There is no migration and nothing new to grant.
+
+1. Settle waiting approvals.
+2. [Save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
+3. Switch the whole Worker on the same stores. Keep the minute schedule running: it frees places on limited links and settles top-ups whose answer was lost.
+4. Go once through **Look once, after the update** in [the changelog](CHANGELOG.md).
+
+To undo, restore the signed v0.1.44 on the same stores. No record has to be changed. The faults are open again there, and bought credit whose purchase is not paid can be used again. A program that repeats a call which made a key, a secret or a link on 0.1.45 gets a new one there, not the same.
+
 ## Moving from 0.1.43 to 0.1.44
 
 A company that bills with Stripe Billing, Chargebee, Paddle, PayPal, Xero or a sheet can bring its customers, plans, prices and open bills over, is billed by one side only on the day of the change, and knows how to go back. No real book has been moved yet.

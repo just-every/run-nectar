@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.1.45 — 2026-12-23
+
+- **Update today.** This version only mends: it closes faults in who may act in Nectar, and in money and credit when messages from Stripe come late, twice or in another order. There is no migration and nothing new to grant.
+- **Look once, after the update:**
+  - the member list, for owners and finance members you do not know;
+  - payments that an agent moved from one customer to another;
+  - charges and automatic top-ups still shown as uncertain or claimed: the daily job settles top-ups, compare the rest with Stripe;
+  - bought credit whose purchase was refunded, returned or disputed;
+  - bills for cancellation offers that customers accepted, credit given for unused days on refunded bills, and bank debits owed again;
+  - limited payment links that look sold out: a place that nobody finished comes free by itself within a day;
+  - if you ever erased a customer: open each payment link once and make a broken one again;
+  - write-offs of customers who share a name.
+- If a copy of your database ever went to somebody else, change the keys and webhook secrets made in Nectar, and whatever else a program had Nectar make and show once: authenticator secrets, recovery codes and cancellation links.
+- **What honest users notice:** where you require the second factor, the account pages ask for it too. A cancellation offer begins with the next billing period, or today when one begins today. A limited link gives one hour to pay.
+
+**What is now right.**
+
+- **Access.** A required second factor counts for the account pages and their calls as it does everywhere else. A call with a bearer key that Nectar did not issue is refused. Ending somebody's access lists the credentials and webhooks they set up, which keep running until you revoke them. One client that starts many company sign-ins holds up nobody else.
+- **Approvals.** Words from outside are printed as text, and stand in quotation marks on an approval page. An agent's limit counts the whole payment when it goes to another customer.
+- **Card and bank.** A charge is recorded once, whichever of Stripe's answers comes first, also after a second yes. A bank debit that failed once and was then paid leaves its bill paid. A finished refund, dispute or payout stays finished.
+- **Bought credit** pays for usage only while its purchase is paid. The daily top-up records the payment and gives the credit in one step, and looks up a charge whose answer was lost.
+- **Credit for unused days** is not given again for money that already went back.
+- **Payment links.** A place on a limited link is free again at once when Stripe refuses the buyer's details, and soon after an unpaid page ends.
+- **Erasing a customer** removes that customer's words everywhere, also from the records of a move and of card charges, and changes nobody else's.
+- **The customer portal** answers only about the customer who asks, and a later signup with the same address changes nobody's sign-in. One address holds at most three unused sign-in links.
+- **Secrets shown once** and cancellation links are not kept readable.
+- **Usage** dated before the year 2000 is refused in its own row. One that is already stored no longer holds up any bill.
+- **Write-offs.** When a later customer has the name of an earlier one, the write-off is recorded and its posting to the ledger waits until the names differ.
+
+**Known limits.** The faults listed under 0.1.44 and earlier are still there. These too:
+
+- When Stripe refunds a card payment, or the customer wins a dispute about it, the bill stays paid in Nectar. Compare refunds and disputes with Stripe, and correct the bill yourself.
+- A bank debit that was disputed and won can leave its bill owed. A refund or dispute smaller than the credit that is left does not hold that credit back.
+- A customer whose address was used for an earlier one-time purchase may get no sign-in mail for the portal. Give that customer a portal link yourself.
+- Erasing a customer also clears the address and the words of a stop to letters, also when another customer has that address. The stop itself stays.
+
+**Upgrade and undo.** Switch the whole Worker on the same stores. Follow [the upgrade steps](UPGRADING.md#moving-from-0144-to-0145). To undo, restore the signed v0.1.44 on the same stores. The way there and back was tried once on an invented store with planned bills, open bills, bought credit and a customer who had moved in: every planned bill came out on its day with the same sum, and no balance changed. No real deployment was put back. On 0.1.44 the faults above are open again, and bought credit that waits can be used there: decide such credit before the undo.
+
 ## 0.1.44 — 2026-12-23
 
 A company that bills with another service can bring its customers, plans, prices and open bills over: from Stripe Billing, Chargebee and Paddle by a move, from PayPal by a link for each member, and from Xero or a sheet by hand. On the day of the change each period is billed by one side only, a check names every subscription that both or neither would bill, and the files to go back are written down. **No real book has been moved yet:** every move so far was of an invented company, with Stripe, mail and the bank played by stand-ins. Rehearse on a separate installation first. See [the move](docs/move-in.md).
