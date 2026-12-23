@@ -498,12 +498,14 @@ settings.
 | --- | --- | --- | --- | --- |
 | `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `salesTaxCodeId`, `exchangeAccountId`, `inBooks`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, except what is [never sent](#what-the-books-do-not-get). |
 | `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
-| `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
+| `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. A period that runs past today is answered up to today, and `cutTo` names that day. |
 
 1. Call `nectar.books.send` with only an `idempotency_key`. If Pantry has
    several accounts of one kind, the refusal lists them, accounts for sales
    before interest and other income. Ask the owner which to use and call again
-   with its ID or code. A bank account also goes by the ledger account ID that
+   with its ID or code. When only one account is named for sales and every
+   other for interest or other income, sales go to that one and nobody is
+   asked. A bank account also goes by the ledger account ID that
    Pantry’s own tools give. The account for card payouts is no second bank when
    Pantry marks it as clearing. A Pantry that does not is asked about on each
    send, until a person saves the bank account at `/app/pantry`. US sales tax
@@ -515,7 +517,8 @@ settings.
    everything else goes to the bank, unless you name a `bankAccountId`, which
    then takes all the money in that call. Before the first payout is recorded
    there is no such account: that money goes to the bank and `message` says so.
-2. Follow `next` for each entry in `attention`. While `more` is true, call
+2. Follow `next` for each entry in `attention`. `message` names each bill in
+   another currency that was left out, with its amount and why. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
    `agrees` is true. Otherwise settle each entry in `differences`. Tell the

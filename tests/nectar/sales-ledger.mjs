@@ -240,7 +240,11 @@ export async function salesLedgerFlow(h, owner) {
   const { agent, call } = await booksAgent(h, owner)
 
   // The plain entries add up to Nectar's own figure, which Pantry's check compares below.
-  const listed = content(await call('entries', month)).entries
+  const { entries: listed, cutTo: whole } = content(await call('entries', month))
+  // Asked for the whole year on 1 December, the list is what stands today, and says so.
+  const year = content(await call('entries', { from: '2026-11-01', to: '2026-12-31' }))
+  assert.deepEqual([whole, year.to, year.cutTo, year.entries], [null, '2026-12-01', '2026-12-01', listed])
+  assert.equal(errorCode(await call('entries', { from: '2026-12-02', to: '2026-12-31' })), 'books_period_ahead')
   const of = kind => listed.filter(entry => entry.kind === kind)
   assert.deepEqual(['invoice', 'credit', 'payment', 'application', 'refund', 'bad_debt', 'recovery', 'other'].map(kind => of(kind).length), [16, 2, 4, 2, 2, 1, 1, 0])
   const pounds = (entry, ...facts) => { assert.equal(entry.currency, 'GBP'); return [entry.date, ...facts.map(name => entry[name])] }

@@ -5,6 +5,7 @@ import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
+import { plainMoney } from '../decimal'
 import { byAccount, stripeClearing } from './books-clearing'
 import { lastMove, notSent, paymentsIn, paymentsRefused, requireUnmoved, type SendNote } from './books-sent'
 import { salesTaxCode } from './books-tax-code'
@@ -32,17 +33,30 @@ export interface SendPlan {
   more: boolean; after: string | null
   alreadyInBooks: number; attention: EntryNote[]; other: OtherNote[]
 }
-export interface EntryNote { id: string; kind: SalesKind; number: string | null; customer: string; date: string; status: string; code: string; message: string; next: string }
+export interface EntryNote { id: string; kind: SalesKind; number: string | null; customer: string; date: string; amount: number; currency: string; status: string; code: string; message: string; next: string }
 export interface OtherNote { id: string; number: string | null; customer: string; date: string; amount: number; currency: string; reason: string; next?: string }
 
 const numberOf = (entry: SalesEntry) => 'number' in entry && entry.number ? entry.number : entry.kind === 'payment' ? entry.reference : null
 const note = (entry: SalesEntry, status: string, code: string, message: string, next: string): EntryNote =>
-  ({ id: entry.id, kind: entry.kind, number: numberOf(entry), customer: entry.customer.name, date: entry.date, status, code, message, next })
+  ({ id: entry.id, kind: entry.kind, number: numberOf(entry), customer: entry.customer.name, date: entry.date, amount: owedChange(entry), currency: entry.currency, status, code, message, next })
+/** The bills left out because the books keep another currency, by number and amount, so nobody has to find them. */
+export function leftAbroad({ attention, currency }: { attention: EntryNote[]; currency: string }) {
+  const bills = attention.filter(row => row.kind === 'invoice' && row.currency !== currency && row.status === 'refused')
+  if (!bills.length) return ''
+  const [one, needs] = [bills.length === 1, new Set(bills.map(row => row.code))]
+  const why = [needs.has('rate_needed') ? 'nobody has recorded a rate for the day of the bill' : '', needs.has('other_currency') ? 'this Pantry takes no other currency' : ''].filter(Boolean).join(', or ')
+  return ` ${one ? 'One bill in another currency is' : `${bills.length} bills in another currency are`} not in the books${why ? `, because ${why}` : ''}: ${bills.slice(0, 20).map(row => `${row.number ?? row.id} (${row.customer}, ${row.currency} ${plainMoney(row.amount)})`).join(', ')}${bills.length > 20 ? ` and ${bills.length - 20} more in attention` : ''}. Until then the books show less owed and sold than Nectar.`
+}
 const other = (entry: SalesEntry, amount: number, reason: string): OtherNote =>
   ({ id: entry.id, number: numberOf(entry), customer: entry.customer.name, date: entry.date, amount, currency: entry.currency, reason })
 
 const ARGUMENT = { income: 'incomeAccountId', bank: 'bankAccountId', badDebts: 'badDebtAccountId', exchange: 'exchangeAccountId' } as const
 const NOT_SALES = /\b(interest|dividends?|exchange|currency|fx|gains?|loss(es)?|rebates?|grants?|donations?|other|sundry|misc\w*)\b/i, EXCHANGE = /\b(exchange|currency|fx)\b/i
+/** The one account named for sales, when every other is named for interest, gains or other income. Nobody is asked then. */
+function onlySales(accounts: BookAccount[]) {
+  const [first, ...rest] = accounts.filter(account => !NOT_SALES.test(account.name))
+  return first && !rest.length && /\b(sales?|revenue|turnover|fees|services)\b/i.test(first.name) ? first.id : undefined
+}
 /** The likely accounts first, with the reason, so that nobody books sales as interest. */
 function offered(kind: keyof typeof ARGUMENT, accounts: BookAccount[]) {
   const last = kind === 'income' ? (account: BookAccount) => NOT_SALES.test(account.name) : kind === 'exchange' ? (account: BookAccount) => !EXCHANGE.test(account.name) : () => false
@@ -58,7 +72,7 @@ async function chosen(client: Pick<Awaited<ReturnType<typeof salesClient>>, 'ban
     insist(found.length === 1, 'books_account_unknown', 409, accounts.length ? offered(kind, accounts) : { argument: ARGUMENT[kind], choices: [] })
     return found[0]
   }
-  const id = accounts.some(account => account.id === saved) ? saved : undefined
+  const id = accounts.some(account => account.id === saved) ? saved : kind === 'income' && needed && accounts.length > 1 ? onlySales(accounts) : undefined
   // Pantry books an exchange difference only on an account the owner named, also when there is one.
   // It never takes a processor's clearing account by default, so that is no second bank to ask about.
   insist(id || !needed || accounts.filter(account => !account.clearing).length < (kind === 'exchange' ? 1 : 2), 'books_choose_account', 409, accounts.length ? offered(kind, accounts) : undefined)

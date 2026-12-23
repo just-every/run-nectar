@@ -3,10 +3,13 @@
 import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type ClassAndFacts, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
 import { withMoneyDisplay } from '../../modules/agent-door/page-words.ts'
+import { requireBusiness } from '../business'
+import { clockInstant } from '../clock'
 import { fingerprint, NectarError } from '../core'
+import { isDate, today } from '../dates'
 import { checkBooks, requirePeriod } from '../ledger/books-check'
 import { booksRefusal } from '../ledger/books-messages'
-import { kindCounts, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
+import { kindCounts, leftAbroad, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
 import { inBooksWords } from '../ledger/sales-currency'
 import { salesEntries } from '../ledger/sales-entries'
 import { SHAPE, SOURCE } from '../ledger/sales-shape'
@@ -59,7 +62,7 @@ function sendTool(env: Bindings) {
     outputSchema: closed({
       message: text, currency: text, booksStart: date, recorded: integer, already: integer, waiting: integer, refused: integer,
       recordedKinds: { type: 'object', additionalProperties: integer },
-      attention: list(closed({ id: text, kind: text, number: maybe, customer: text, date, status: text, code: text, message: text, next: text })),
+      attention: list(closed({ id: text, kind: text, number: maybe, customer: text, date, amount: integer, currency: text, status: text, code: text, message: text, next: text })),
       late: list(closed({ id: text, number: maybe, date, recordedOn: date })),
       other: list(closed({ id: text, number: maybe, customer: text, date, amount: integer, currency: text, reason: text }, { next: text })),
       stopped: maybe, more: { type: 'boolean' }, after: maybe,
@@ -95,7 +98,7 @@ function sendTool(env: Bindings) {
       const early = recorded && plan.stripeInBank ? ` ${plan.stripeInBank} Stripe ${plan.stripeInBank === 1 ? 'payment or refund went' : 'payments or refunds went'} to the bank account on its own day, before Stripe paid it out: Pantry has no single account for Stripe’s money. It makes one when it records the first Stripe payout, and later sends use it. Tell whoever keeps the books.` : ''
       const message = answer.stopped ? `Sending stopped after ${recorded} entries (${answer.stopped}). Put that right, then send again.`
         : !recorded && !attention.length && !more ? `Nothing is new. Pantry holds everything Nectar can send${other.length ? '; other lists what it cannot' : ''}.`
-        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${other.length ? ` ${other.length} cannot be sent: other says why.` : ''}${early}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check. In Pantry, record card payouts with pantry.payout.record, import the bank file Nectar has read, and match it by its statementId with pantry.match.record: each payment sent here is found there by its reference.'}`
+        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${leftAbroad(answer)}${other.length ? ` ${other.length} cannot be sent: other says why.` : ''}${early}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check. In Pantry, record card payouts with pantry.payout.record, import the bank file Nectar has read, and match it by its statementId with pantry.match.record: each payment sent here is found there by its reference.'}`
       return { result: { message, ...answer } }
     },
   }), { commitment: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'minor' as const])), summary: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'major' as const])) })
@@ -137,16 +140,17 @@ export function booksTools(env: Bindings) {
     }),
     booksRead(env, BOOKS_SCOPES.entries, {
       name: 'nectar.books.entries', title: 'List sales entries for another ledger',
-      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. A payment moved to another bill changes its entries under the same or new ids, so after a move read those days again and replace that payment’s entries. An application counts from its date, the day the money came. One with matched was matched later, and is listed for that day too; if that month is closed in your books, record it on the day in matched. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
+      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. A period that runs past today is answered up to today: cutTo and to then name that day, and later entries, also of that day, need another read; cutTo is null when nothing was cut. A payment moved to another bill changes its entries under the same or new ids, so after a move read those days again and replace that payment’s entries. An application counts from its date, the day the money came. One with matched was matched later, and is listed for that day too; if that month is closed in your books, record it on the day in matched. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
       inputSchema: closed({ from: date, to: date }, { cursor: account }),
-      outputSchema: closed({ shape: text, source: text, from: date, to: date, count: integer, entries: { ...list({ type: 'object' }), maxItems: PAGE }, nextCursor: maybe }),
-    }, async ({ from, to, cursor }) => {
+      outputSchema: closed({ shape: text, source: text, from: date, to: date, cutTo: { ...maybe, format: 'date' }, count: integer, entries: { ...list({ type: 'object' }), maxItems: PAGE }, nextCursor: maybe }),
+    }, async ({ from, to: asked, cursor }) => {
+      const day = today((await requireBusiness(env)).timezone, clockInstant(env)), cutTo = isDate(asked) && asked > day && from <= day ? day : null, to = cutTo ?? asked
       await requirePeriod(env, from, to)
       const all = (await salesEntries(env, to, { apart: true })).entries.filter(entry => entry.date >= from || entry.kind === 'application' && entry.matched && entry.matched >= from && entry.matched <= to)
       const start = cursor ? all.findIndex(entry => entry.id === cursor) + 1 : 0
       if (cursor && !start) throw new ToolRefusal('cursor_unknown', 'That cursor is not in this period.', { next: 'Start again without cursor.' })
       const entries = all.slice(start, start + PAGE)
-      return { shape: SHAPE, source: SOURCE, from, to, count: all.length, entries, nextCursor: start + entries.length < all.length ? entries.at(-1)!.id : null }
+      return { shape: SHAPE, source: SOURCE, from, to, cutTo, count: all.length, entries, nextCursor: start + entries.length < all.length ? entries.at(-1)!.id : null }
     }),
   ]
 }
