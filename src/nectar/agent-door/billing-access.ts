@@ -8,6 +8,7 @@ import { mfaCovers, mfaPolicy } from '../mfa'
 // The grant names one projection. Its value never supplies native capabilities.
 const families = {
   'read.customer_card': ['customers', 'payments'],
+  'read.card_attention': ['customers', 'payments'],
   'read.invoice_preview': ['subscriptions', 'invoices'],
   'read.reminder_due': ['customers', 'invoices', 'payments'],
   'read.reminder_plan': ['customers', 'invoices', 'payments'],

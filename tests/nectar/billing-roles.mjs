@@ -24,7 +24,7 @@ const COMMON = { api: ['openapi', 'me', 'notifications', 'mfa'], pages: ['home',
 const EXPECTED = {
   collections: {
     actions: ['bank.deposit.upload','remittance.upload','remittance.preview','remittance.confirm','remittance.allocate.preview','remittance.allocate','invoice.refund.preview', 'payment.record', 'payment.allocate', 'payment.move', 'processor.cash.allocate', 'reminder.prepare', 'reminder.approve', 'reminder.discard', 'task.create', 'task.complete', 'cadence.enroll', 'cadence.promise', 'cadence.dispute', 'cadence.resolve', 'cadence.approve', 'cadence.run', 'note.add', 'answer.read'],
-    api: ['remittances','processorEvents','automaticCollections','paymentReceipt','prepaidRefunds', 'numberRegister', 'customers', 'customer', 'invoices', 'invoice', 'invoiceFile', 'billed', 'plannedBills', 'ageing', 'writeOffs', 'ledgerPostings', 'customerBalance', 'savedCard', 'payments', 'notices', 'tasks', 'notes', 'noteMembers', 'entitlement', 'reportLine', 'cadences', 'metadataObjects'],
+    api: ['remittances','processorEvents','automaticCollections','paymentReceipt','prepaidRefunds', 'numberRegister', 'customers', 'customer', 'invoices', 'invoice', 'invoiceFile', 'billed', 'plannedBills', 'ageing', 'writeOffs', 'ledgerPostings', 'customerBalance', 'savedCard', 'cardAttention', 'payments', 'notices', 'tasks', 'notes', 'noteMembers', 'entitlement', 'reportLine', 'cadences', 'metadataObjects'],
     pages: ['processorEvents','paymentReceipt','prepaidRefundList', 'prepaidRefundSource', 'numberRegister', 'customers', 'customer', 'certificateFile', 'invoice', 'invoiceFile', 'plannedBills', 'receivables', 'noticeFile', 'cadences', 'billingAnswers', 'reportLine', 'metadataList'],
   },
   sales: {
@@ -34,7 +34,7 @@ const EXPECTED = {
   },
   support: {
     actions: ['invoice.refund.preview', 'prepaid.refund.request', 'note.add', 'credit.issue', 'answer.read'],
-    api: ['portalChanges','remittances','processorEvents','automaticCollections','paymentReceipt','prepaidRefunds', 'numberRegister', 'customers', 'customer', 'invoices', 'invoice', 'invoiceFile', 'billed', 'plannedBills', 'ageing','writeOffs', 'ledgerPostings', 'customerBalance', 'savedCard', 'payments', 'notes', 'noteMembers', 'entitlement', 'subscription', 'subscriptions', 'changes', 'upcoming', 'reportLine', 'metadataObjects', 'prepaid', 'prepaidSource'],
+    api: ['portalChanges','remittances','processorEvents','automaticCollections','paymentReceipt','prepaidRefunds', 'numberRegister', 'customers', 'customer', 'invoices', 'invoice', 'invoiceFile', 'billed', 'plannedBills', 'ageing','writeOffs', 'ledgerPostings', 'customerBalance', 'savedCard', 'cardAttention', 'payments', 'notes', 'noteMembers', 'entitlement', 'subscription', 'subscriptions', 'changes', 'upcoming', 'reportLine', 'metadataObjects', 'prepaid', 'prepaidSource'],
     pages: ['portalChanges','processorEvents','paymentReceipt','prepaidRefundList', 'prepaidRefundSource', 'numberRegister', 'customers', 'customer', 'certificateFile', 'subscription', 'prepaid', 'prepaidSource', 'invoice', 'invoiceFile', 'plannedBills', 'receivables', 'billingAnswers', 'reportLine', 'metadataList'],
   },
   developer: {

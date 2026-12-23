@@ -172,6 +172,7 @@ disclosing customer information.
 | [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. `billEmail` says whether an issued bill goes out by email, by itself or when you ask, and who changes that. `subscriptionBills` says whether a customer who joined through a link is billed by itself or waits for a person. Its `notIssued` counts the subscriptions with a bill due by `dueThrough` that nobody issued or drafted and names the months to prepare; `inDraft` counts those already in a draft. Home says the same to the owner and finance. |
 | `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans, last charge with its refunds, payments, open bills in `openInvoices` and what is `owed` in each currency. |
 | `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. For a customer who already has a card in the company’s Stripe account, `none` says where the owner connects the two and confirms the charge. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
+| `nectar.cards.attention` | `read.card_attention` | Customers, payments | None | Whose card the bank declined, has expired or expires this month or next, in `attention`. Who had a new card put in use in the last 90 days, and whether the customer or a member did it, in `changed`. From Nectar's own records, so a card changed in Stripe itself shows after the next charge. `next` says how the customer puts in a new card. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` ID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
@@ -1662,8 +1663,12 @@ commit the company.
    **Business and tax**; `customerPortal` in `nectar.setup.status` says whether
    it is on. The customer opens **Payment methods** and replaces it. Automatic charges
    go on with the new card, and it pays the invoice the old one did not. An
-   agent only tells the customer where that is; `customers/ID/saved-card` says
-   when a card can no longer be charged.
+   invoice that a person had charged is paid there when the customer ticks it.
+   An agent tells the customer where that is, or prepares a
+   [card link](../API.md#a-customers-page-for-a-new-card) for one customer that
+   the owner approves. `nectar.cards.attention` lists whose card was declined or
+   expires soon, and `customers/ID/saved-card` says when a card can no longer be
+   charged.
 9. **A refund** starts as an agent's proposal with `invoice_refund: true`. A
    person approves it, and up to the owner's second-approver limit that one
    approval sends it. Above the limit one person prepares it and a different

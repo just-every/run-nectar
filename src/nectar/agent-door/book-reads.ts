@@ -3,6 +3,7 @@ import { defineTool, ToolRefusal, type JsonSchema, type ToolContext, type ToolDe
 import type { Actor } from '../actor'
 import { recoveryScopes, requireBillingRead, type BillingScope } from './billing-access'
 import { CADENCE_STAGES } from '../cadence-basis'
+import { CARD_CHANGES, CARD_REASONS, cardAttention } from '../card-attention'
 import { cadenceSourceSequence } from '../cadence-policy'
 import { NectarError, one } from '../core'
 import { BILLING_CURRENCIES, workspaceCurrency } from '../currency'
@@ -32,7 +33,8 @@ const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
 const currency = { enum: [...BILLING_CURRENCIES] }
 export const list = (items: JsonSchema) => ({ type: 'array', items })
 const notFound = noFigure('not_found')
-const PLANNED_PAGE = 100
+const PLANNED_PAGE = 100, CARD_PAGE = 200
+const cardLabel = closed({ brand: { type: ['string', 'null'] }, last4: { type: ['string', 'null'] }, expires: text })
 export const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
   const known = closed({ available: { const: true }, ...fields })
   return { type: 'object', oneOf: [noFigureSchema, { ...known, properties: { ...known.properties, ...optional } }] }
@@ -219,6 +221,20 @@ export function bookReads(env: Bindings) {
           // An issued bill that is owed and that no email took to the customer still needs somebody to send it.
           next: bill.next ?? (bill.invoice?.balance_cents && bill.invoice.delivery?.status === 'not_emailed' ? bill.invoice.delivery.next : null),
           invoice: bill.invoice?.number ?? null, invoiceId: bill.invoice?.id ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
+    }),
+
+    bookRead(env, 'read.card_attention', {
+      name: 'nectar.cards.attention', title: 'Whose card needs a new one', clauses: ['PAY-005', 'PORT-004'],
+      description: 'Every customer whose card the bank declined, that has expired or that expires this month or next (attention), and every card put in use in the last 90 days with who did it: the customer, or a member of the company (changed). declined means the last charge of that card was refused and none has gone through since. From Nectar’s own records; a card changed in Stripe itself shows after the next charge. For one customer, nectar.customer.card asks Stripe now. next says how the customer puts in a new card. It charges nothing and contacts nobody. more is true when the list is longer.',
+      inputSchema: closed({}),
+      outputSchema: projection({ asOf: date, more: flag, next: text,
+        attention: list(closed({ customer: text, livemode: flag, reasons: list({ enum: [...CARD_REASONS] }), card: cardLabel, declinedAt: { type: ['string', 'null'] }, declineCode: { type: ['string', 'null'] } })),
+        changed: list(closed({ customer: text, livemode: flag, at: text, change: { enum: [...CARD_CHANGES] }, by: { enum: ['customer', 'member'] }, card: cardLabel })) }),
+    }, async (_args, actor) => {
+      const read = await cardAttention(env, actor)
+      return { available: true, asOf: read.asOf, more: read.more || read.attention.length > CARD_PAGE || read.changed.length > CARD_PAGE, next: read.next,
+        attention: read.attention.slice(0, CARD_PAGE).map(({ customer, livemode, reasons, card, declinedAt, declineCode }) => ({ customer, livemode, reasons, card, declinedAt, declineCode })),
+        changed: read.changed.slice(0, CARD_PAGE).map(({ customer, livemode, at, change, by, card }) => ({ customer, livemode, at, change, by, card })) }
     }),
 
     bookRead(env, 'read.refund_status', {
