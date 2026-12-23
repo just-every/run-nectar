@@ -49,4 +49,10 @@ export async function openBillsRead(h, owner, { agent, signed }, edge) {
   const after = await read({ after: bills[0].invoice })
   assert.deepEqual([after.bills.map(row => row.invoice), after.owed], [bills.slice(1).map(row => row.invoice), owed], 'a later page keeps the whole total')
   assert.deepEqual((await read({ customer: part })).bills.map(row => row.invoice), [partBill])
+
+  // A promise a person records stands beside the bill; the latest one counts.
+  assert.equal(mine(partBill).promisedThrough, null)
+  for (const pay_date of ['2026-12-20', '2026-12-28']) await api('cadence.promise', { invoice: partBill, pay_date, note: 'Said so on the phone' })
+  const [promised] = (await read({ customer: part })).bills
+  assert.deepEqual([promised.promisedThrough, promised.owedCents], ['2026-12-28', 5000])
 }

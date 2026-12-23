@@ -25,7 +25,7 @@ const refusedCharge = `(SELECT json_object('at',at,'reason',reason) FROM (
   UNION ALL SELECT attempted_at,decline_code FROM nc_processor_failures WHERE invoice_id=i.id) ORDER BY at DESC LIMIT 1)`
 
 type Bill = Record<'invoice' | 'number' | 'customer' | 'externalId' | 'name' | 'issuedOn' | 'dueOn' | 'currency', string>
-  & Record<'totalCents' | 'taxCents' | 'creditedCents' | 'paidCents' | 'writtenOffCents' | 'owedCents', number> & { refused: string | null }
+  & Record<'totalCents' | 'taxCents' | 'creditedCents' | 'paidCents' | 'writtenOffCents' | 'owedCents', number> & Record<'refused' | 'promisedThrough', string | null>
 
 export const openBills = (env: Bindings) => bookRead<{ customer?: string; after?: string }>(env, 'read.open_bills', {
   name: 'nectar.bills.open', title: 'Read who owes money', clauses: ['AR-001'],
@@ -37,7 +37,7 @@ export const openBills = (env: Bindings) => bookRead<{ customer?: string; after?
     bills: { type: 'array', maxItems: OPEN_BILLS_PAGE, items: closed({
       invoice: uuid, number: text, customer: closed({ id: uuid, externalId: text, name: text }), issuedOn: date, dueOn: date, daysOverdue: { ...integer, minimum: 0 },
       currency, totalCents: integer, taxCents: integer, creditedCents: integer, paidCents: integer, writtenOffCents: integer, owedCents: integer,
-      chargeRefused: { anyOf: [closed({ on: date, reason: text }), { type: 'null' }] },
+      chargeRefused: { anyOf: [closed({ on: date, reason: text }), { type: 'null' }] }, promisedThrough: { type: ['string', 'null'], format: 'date' },
     }) },
   }),
 }, async ({ customer, after }) => {
@@ -51,7 +51,8 @@ export const openBills = (env: Bindings) => bookRead<{ customer?: string; after?
     all<Bill>(env, `SELECT i.id AS invoice,i.number,c.id AS customer,c.external_id AS externalId,c.name,i.issue_date AS issuedOn,i.due_date AS dueOn,i.currency,
       i.total_cents AS totalCents,i.tax_cents AS taxCents,${BALANCE_SQL} AS owedCents,${WRITE_OFF_NET_SQL} AS writtenOffCents,
       COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id=i.id),0)+${CARRIED_APPLICATION_SQL}+${GOODWILL_APPLIED_SQL} AS creditedCents,
-      COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)-${PROCESSOR_REVERSED_SQL} AS paidCents,${refusedCharge} AS refused
+      COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)-${PROCESSOR_REVERSED_SQL} AS paidCents,${refusedCharge} AS refused,
+      (SELECT pay_date FROM nc_cadence_promises WHERE invoice_id=i.id ORDER BY rowid DESC LIMIT 1) AS promisedThrough
       FROM ${open} ${own} ${from ? 'AND (i.due_date,i.id)>(?,?)' : ''} ORDER BY i.due_date,i.id LIMIT ?`, ...whose, ...(from ? [from.due_date, from.id] : []), OPEN_BILLS_PAGE + 1),
   ])
   const page = rows.slice(0, OPEN_BILLS_PAGE)
