@@ -173,7 +173,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     const result = (status: Status, why: string, rest: Partial<Match> = {}): Match => ({ ...line, status, why, pays: [], left: 0, candidates: [], ...rest })
     if (books.known.has(line.id)) {
       const payment = books.known.get(line.id)
-      return payment ? result('recorded', 'This bank line was recorded before.', { payment }) : result('not_customer_money', 'A person already said this is not a customer’s money.')
+      return payment ? result('recorded', 'This bank line was recorded before.', { payment }) : result('not_customer_money', 'An earlier answer set this line aside: it pays no bill here.')
     }
     const { amount } = line, answer = said.get(line.id)
     const people = namedPayers(line.text, books.payers, frequency, history)
@@ -300,7 +300,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
 
   function answered(line: StatementLine, answer: Answer, result: (status: Status, why: string, rest?: Partial<Match>) => Match): Match {
     const refuse = (why: string) => result('question', `The answer was not used: ${why}`)
-    if (answer.notCustomerMoney) return answer.bills?.length || answer.customer ? refuse('it names a customer and also says this is not a customer’s money.') : result('not_customer_money', 'A person said this is not a customer’s money.')
+    if (answer.notCustomerMoney) return answer.bills?.length || answer.customer ? refuse('it names a customer and also says this is not a customer’s money.') : result('not_customer_money', 'The answer sent for this line set it aside: it pays no bill here. If it pays an old bill in another system, record it there.')
     if (line.amount < 0) return refuse('money out is never recorded as a payment.')
     const chosen: { bill: Bill; amount?: number }[] = []
     for (const row of answer.bills ?? []) {

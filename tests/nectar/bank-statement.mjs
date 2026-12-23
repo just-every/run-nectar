@@ -162,6 +162,10 @@ export async function bankStatementFlow(h, owner) {
   assert.deepEqual(await owed(), [0, 0, 0, 0, 0, 0, 31000, 0, 0, 7500, 7500])
   const settled = await done('statement.match', second)
   assert.deepEqual([settled.counts.recorded, settled.counts.question, settled.counts.clear], [7, 1, 0])
+  // Set aside, for example because it pays an old bill in the system before this one: said by the answer, not by a person.
+  const aside = await done('statement.record', { ...second, answers: [{ line: said(settled.lines, 'TIDEWATER').line, notCustomerMoney: true }] })
+  assert.match(said(aside.notCustomerMoney, 'TIDEWATER').why, /^The answer sent for this line set it aside.*record it there/)
+  assert.match(said((await done('statement.match', second)).lines, 'TIDEWATER').why, /^An earlier answer set this line aside/)
 
   // Kestrel Cycles says it was not theirs: the coffee roasters paid. Both bills are right after one move.
   const wrong = said(settled.lines, 'KESTREL').payment, move = { payment: wrong, to: [{ number: number(6) }], reason: 'The roasters paid this' }
