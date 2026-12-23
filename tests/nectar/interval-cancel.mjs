@@ -52,6 +52,7 @@ export async function intervalCancellationFlow(h, owner, { onState = async () =>
     await emit('issued', row, original.id, null, { paid, index })
     const before = await detail(row.subscription), prepared = await cancel(row.subscription)
     assert.equal(prepared.status, 'pending')
+    if (!index) assert.match(await h.page('/app', owner), new RegExp(`/app/subscriptions/${row.subscription}"[^]*1 cancellation waits for approval. Billing goes on until then`), 'The owner’s work names a cancellation nobody has decided')
     assert.equal((await detail(row.subscription)).revision, before.revision)
     assert.equal((await detail(row.subscription)).end_date, '2028-01-01', 'Preparing the credit changes neither service nor signed terms')
     assert.equal(prepared.amountCents, 598883, '181/365 earned days, original 10% discount and signed 10% tax round independently before subtraction')
