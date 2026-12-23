@@ -49,6 +49,8 @@ export async function paidElsewhereFlow(h, owner, { api, decide, edge, price, pl
   }
   assert.deepEqual(await mover('2026-10'), [[], 1])
   assert.deepEqual(await mover('2026-11'), [[['2026-11-09', '2026-12-09']], 0])
+  const november = (await own('runs')).find(run => run.period === '2026-11')
+  assert.match(await h.page(`/app/billing/${november.id}`, owner), /Not due yet, so not drafted:[^<]*Mover \(due Nov 9, 2026\)/, 'The owner reads the day the bill comes, not the end of the month it pays for')
 
   // A member who changes their mind before the first day leaves without a bill for a day that never ran.
   const leaving = await api('proposal.create', { kind: 'amendment', title: 'Stays with the old service', payload: { subscription_cancel: true, subscription: joined.subscription, mode: 'immediate', reason: 'Changed their mind' } })

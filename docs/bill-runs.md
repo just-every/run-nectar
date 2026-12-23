@@ -2,8 +2,9 @@
 
 Open **Billing**, choose the **Month** and press **Prepare draft**. Nectar
 drafts one invoice for every subscription period that started in that month and
-has ended. Periods not yet ended and periods already invoiced are listed, not
-drafted. Preparing again replaces the draft.
+has ended. A subscription billed in advance is drafted from the day its period is
+due, not after its end. Periods not yet due, not yet ended or already invoiced are
+listed, not drafted. Preparing again replaces the draft.
 
 ## Review it
 

@@ -68,7 +68,15 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
     </section>` : ''}
     ${await invoiceAutomationSection(env,actor,policy)}
     ${await invoiceDeliveryPolicy(env,actor)}
-    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
+    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a bill is due.', lead: true })}</section>`, { current: '/app/billing', url })
+}
+
+/** A bill in advance waits for its own day; any other waits for the end of its period. */
+function notDrafted(open: Row[]) {
+  const line = (rows: Row[], why: string, day: (row: Row) => string) => rows.length
+    ? h`<p class="hint">${why}, so not drafted: ${rows.map(row => `${row.customer} (${day(row)})`).join(', ')}.</p>` : ''
+  return h`${line(open.filter(row => row.dueDate), 'Not due yet', row => `due ${formatDate(row.dueDate)}`)}
+      ${line(open.filter(row => !row.dueDate), 'Not yet ended', row => `ends ${formatDate(addDays(row.periodEnd, -1))}`)}`
 }
 
 export async function runPage(env: Bindings, actor: Actor, id: string, url: URL) {
@@ -95,7 +103,7 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
       <div><dt>${s.previous ? h`<a href="/app/billing/${s.previous.run}">vs ${monthName(s.previous.period)}</a>` : 'Previous run'}</dt><dd class="delta">${previous === null ? '—' : h`<span class="arrow">${previous >= 0 ? '↑' : '↓'}</span>${previous >= 0 ? '+' : '−'}${money(Math.abs(previous),s.currency??'USD')}${s.previous.totals?.total ? h`<span class="sub">${(Math.abs(previous) * 100 / s.previous.totals?.total).toFixed(1)}% change</span>` : ''}`}</dd></div></dl></section>
     <section class="card exceptions" aria-labelledby="exc"><div class="card-head"><h2 id="exc">Exceptions</h2>${exceptions.length ? h`<span class="count">${exceptions.length} item${exceptions.length === 1 ? '' : 's'}</span>` : ''}</div>
       ${exceptions.length ? h`<ul>${exceptions.map((e: any) => h`<li class="exception${['tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation'].includes(e.code) ? ' blocking' : ''}">${marker('alert')}<strong>${EXCEPTION_TITLES[e.code] ?? e.code}</strong><span><b>${e.invoice.customer_name}:</b> ${e.message}</span><a href="/app/invoices/${e.invoice.id}">View →</a></li>`)}</ul>` : h`<p class="empty">No exceptions. Every draft rated cleanly.</p>`}
-      ${s.open?.length ? h`<p class="hint">Not yet ended, so not drafted: ${s.open.map((o: any) => `${o.customer} (ends ${formatDate(addDays(o.periodEnd, -1))})`).join(', ')}.</p>` : ''}
+      ${notDrafted(s.open ?? [])}
       ${s.skipped?.length ? h`<p class="hint">Skipped: ${s.skipped.map((o: any) => `${o.customer} — ${o.reason}`).join('; ')}.</p>` : ''}</section>
     <section class="card" aria-labelledby="drafts"><div class="card-head"><h2 id="drafts">${run.status === 'draft' ? 'Draft invoices' : 'Invoices'} (${live.length})</h2><div class="toolbar">${actions}${can(actor, 'export') ? h`<a class="download" href="/app/billing/${run.id}.json">Download bill run (JSON)</a>` : ''}</div></div>
       ${silent ? h`<p class="hint">These invoices do not say how to pay them, because the company has saved no <a href="${PAYMENT_DETAILS_PATH}">payment details</a>. The owner can add them; then prepare the run again. Approve them as they are if customers already know how to pay.</p>` : ''}
