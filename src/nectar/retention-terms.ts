@@ -12,6 +12,8 @@ export async function retentionTerms(env:Bindings,subscription:string,kind:'save
   const policy=await retentionPolicy(env),sub=await one(env,'SELECT * FROM nc_subscriptions WHERE id=?',subscription),b=(await business(env))!
   insist(sub,'subscription_not_found',404)
   const day=localDate(clockInstant(env),b.timezone)
+  // One save at a time. The day an accepted one ends still counts, so ordinary billing follows before another begins.
+  if(kind==='save')insist(!await one(env,"SELECT 1 FROM nc_retention_offers WHERE subscription_id=? AND kind='save' AND status='accepted' AND json_extract(terms_json,'$.to')>=?",sub.id,day),'save_already_accepted',409)
   const settings=kind==='save'?{kind:policy.save_kind,percent:policy.save_percent,months:policy.save_months,pauseMonths:policy.pause_months,target:policy.downgrade_price_id,source:policy.downgrade_source_price_id}:{kind:'discount',percent:policy.winback_percent,months:policy.winback_months,pauseMonths:0,target:'',source:''}
   const items=await all(env,'SELECT i.*,p.kind,p.meter_id,p.dimensions_json,p.revision AS price_revision,p.status AS price_status FROM nc_items i JOIN nc_prices p ON p.id=i.price_id WHERE i.subscription_id=? ORDER BY i.id',sub.id)
   const amendments=await all(env,"SELECT * FROM nc_amendments WHERE subscription_id=? AND status='approved' ORDER BY id",sub.id)

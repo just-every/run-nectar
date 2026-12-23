@@ -103,6 +103,20 @@ export async function retentionFlow(h,owner,{onState=async()=>{}}={}) {
   assert.equal((await h.raw(pausePath,{form:new URLSearchParams({confirm:'save',offer:pauseOffer.id})})).status,200)
   assert.equal((await h.api(`subscriptions/${paused.sub}/upcoming?period=2026-09`,owner)).calculation.totalCents,0,'SUB-005 accepted pause has no charges')
   assert.equal((await h.api(`subscriptions/${paused.sub}/upcoming?period=2026-10`,owner)).calculation.totalCents,10000)
+  // A pause taken inside a month begins with the next one, so the month being served is billed. One save runs at a time.
+  await h.advanceClock('2026-09-10T16:00:00Z')
+  const later=await subscription('LATER','2026-01-01'),laterPath=await linkFor(later),firstOffer=(await publicPage(laterPath)).match(/name="offer" value="([^"]+)"/)[1]
+  assert.match(await publicPage(laterPath),/October 1, 2026 to November 1, 2026/)
+  await h.advanceClock('2026-10-05T16:00:00Z')
+  const nextMonth=await publicPage(laterPath);assert.match(nextMonth,/November 1, 2026 to December 1, 2026/,'SUB-005 an offer answered after its month opened moves to the next one')
+  assert.equal((await h.raw(laterPath,{form:new URLSearchParams({confirm:'save',offer:firstOffer})})).status,409)
+  assert.equal((await h.raw(laterPath,{form:new URLSearchParams({confirm:'save',offer:nextMonth.match(/name="offer" value="([^"]+)"/)[1]})})).status,200)
+  for(const [period,total] of [['2026-09',10000],['2026-10',10000],['2026-11',0],['2026-12',10000]])assert.equal((await h.api(`subscriptions/${later.sub}/upcoming?period=${period}`,owner)).calculation.totalCents,total,`SUB-005 ${period} is billed as the save says`)
+  await h.advanceClock('2026-12-01T16:00:00Z')
+  assert.doesNotMatch(await publicPage(await linkFor(later)),/value="save"/,'SUB-005 no second save while one runs')
+  await h.advanceClock('2026-12-02T16:00:00Z')
+  assert.match(await publicPage(await linkFor(later)),/January 1, 2027 to February 1, 2027/)
+  await h.advanceClock('2026-09-01T16:00:00Z')
   const cheaper=(await publishPrice(h,owner,{product,kind:'flat',unit_amount:'60',taxable:false})).id
   await policy({save_kind:'downgrade',downgrade_source_price_id:price,downgrade_price_id:cheaper,winback_enabled:false})
   const downgraded=await subscription('DOWNGRADE','2026-01-01'),downPath=await linkFor(downgraded)
@@ -199,14 +213,16 @@ export async function retentionIntervalFlow(h, owner) {
   }
   await policy({})
   const saved = await subscription(92), save = await offerFor(saved)
-  assert.deepEqual([save.terms.from, save.terms.to, save.terms.priceId], ['2025-12-31', '2026-01-14', weekly])
+  // The week that opened on December 31 is already being served, so it stays at its full price.
+  assert.deepEqual([save.terms.from, save.terms.to, save.terms.priceId], ['2026-01-07', '2026-01-21', weekly])
   assert.equal(save.terms.preview.length, 2)
   assert.deepEqual(save.terms.preview.map(row => [row.before.totalCents, row.after.totalCents]), [[10000, 5000], [10000, 5000]])
   await accept(save)
-  await h.advanceClock('2026-01-22T16:00:00Z')
+  await h.advanceClock('2026-01-29T16:00:00Z')
   const originals = await issueDue(saved, '2026-01')
-  assert.deepEqual(originals.map(invoice => invoice.total_cents), [5000, 5000, 10000], 'CAT-001 two weekly save periods stop after fourteen days, rather than two months')
-  for (const [i, preview] of save.terms.preview.entries()) assert.equal(originals[i].total_cents, preview.after.totalCents, 'CAT-001 ordinary save invoices equal the same-engine offer preview')
+  await h.advanceClock('2026-01-22T16:00:00Z')
+  assert.deepEqual(originals.map(invoice => invoice.total_cents), [10000, 5000, 5000, 10000], 'CAT-001 two weekly save periods stop after fourteen days, rather than two months')
+  for (const [i, preview] of save.terms.preview.entries()) assert.equal(originals[i + 1].total_cents, preview.after.totalCents, 'CAT-001 ordinary save invoices equal the same-engine offer preview')
 
   // A mixed subscription cannot silently count its monthly usage cadence.
   const annualProduct = (await api('product.create', { code: 'synthetic-nectar-93', name: 'Synthetic Annual Platform' })).id
@@ -215,10 +231,14 @@ export async function retentionIntervalFlow(h, owner) {
   const usageProduct = (await api('product.create', { code: 'synthetic-nectar-94', name: 'Synthetic Monthly Calls' })).id
   const monthlyUsage = (await api('price.create', { product: usageProduct, kind: 'unit', meter, unit_amount: '2', taxable: false })).id
   await policy({ save_price_id: annual })
-  const mixed = await subscription(95, [annual, monthlyUsage]), annualSave = await offerFor(mixed)
+  const mixed = await subscription(95, [annual, monthlyUsage])
+  assert.equal((await offerFor(await subscription(98, [annual, monthlyUsage]))).terms.from, '2027-01-01', 'CAT-001 inside a year the save waits for the next one')
+  await h.advanceClock('2026-01-01T16:00:00Z')
+  const annualSave = await offerFor(mixed)
   assert.deepEqual([annualSave.terms.from, annualSave.terms.to, annualSave.terms.priceId], ['2026-01-01', '2028-01-01', annual])
   assert.deepEqual(annualSave.terms.preview.map(row => row.after.totalCents), [60000, 60000])
   await accept(annualSave)
+  await h.advanceClock('2026-01-22T16:00:00Z')
   const mixedInvoices = await issueDue(mixed, '2026-01')
   assert.equal(mixedInvoices.find(invoice => invoice.lines.some(line => line.price_id === annual)).total_cents, 60000, 'CAT-001 annual advance save discounts the selected annual price at its anniversary')
 

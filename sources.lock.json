@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "f8bb5b9f43ddea1d6c861707a77eacd9feb37b2f3c2333b72184762497812255",
+      "sha256": "b26b6ad7b7e9b2706e3241bd1a0359229e131e27b43beb00e42f5437820086fc",
       "executable": false
     },
     "base-copies.json": {
@@ -6342,7 +6342,7 @@
       "executable": false
     },
     "src/nectar/portal-renewal.ts": {
-      "sha256": "3a7d22c1e95ae1c0b62e0fb359064783259f97ea224c8d48347cb5a7416b0f15",
+      "sha256": "782a3ccfccb0b69792d2f9f751b186a4a2ccb8c3ea7f49e68db70b1cb1ec8692",
       "executable": false
     },
     "src/nectar/portal-retention-authority.ts": {
@@ -6650,7 +6650,7 @@
       "executable": false
     },
     "src/nectar/renewal-management.ts": {
-      "sha256": "14a5444c92e27dad7fde76bc40df34b6eb0ab7c9fa4672a2d049bf5f74c129e1",
+      "sha256": "dbca08461ab15eab9db1b41e28e1553a10a365fc5cde3965e1d2b43de153cf3f",
       "executable": false
     },
     "src/nectar/renewal-outlook.ts": {
@@ -6658,7 +6658,7 @@
       "executable": false
     },
     "src/nectar/renewal-public.ts": {
-      "sha256": "0299cff7b6c907fd67ada9a984b2e66f9ce258f7afffd4e7cf441e538d32c078",
+      "sha256": "1940ab6f66d5a1fd177299a31b35cf79d714d71548dc819d0455bd5f848fafe5",
       "executable": false
     },
     "src/nectar/renewal-rating.ts": {
@@ -6698,11 +6698,11 @@
       "executable": false
     },
     "src/nectar/retention-interval.ts": {
-      "sha256": "6297db971f48dd40c06bc9404ed62eb34fb4184ff72052284cc81ae91d200141",
+      "sha256": "006e2b16862b98ac999095559224ba50dce78bdd7265ef522a48a4094d32f029",
       "executable": false
     },
     "src/nectar/retention-offers.ts": {
-      "sha256": "5205430b989b31dc1e60f71ec5b63284876b009ae9c23a4e4ca9c359308d2907",
+      "sha256": "df45484cc11561b7aa1600ff211ac757b971e441d87a51d648f914d893848858",
       "executable": false
     },
     "src/nectar/retention-policy.ts": {
@@ -6718,7 +6718,7 @@
       "executable": false
     },
     "src/nectar/retention-terms.ts": {
-      "sha256": "48e51ce04f7aad68fdeaf4f7e278a4f628c2e3a53632daf27b02b3b60cd5c554",
+      "sha256": "2cb4c535e1d9643aaa746ed6027af502c06e2eadbd29c420d2d8a1d9ec953672",
       "executable": false
     },
     "src/nectar/retention-winback.ts": {
@@ -8502,7 +8502,7 @@
       "executable": false
     },
     "tests/nectar/portal-renewal.mjs": {
-      "sha256": "09058e95503cdc843b64558084210cdb13052a51e3ca09d7db20990852becb7c",
+      "sha256": "be2e6e0a91d5dc5c1991c674c609ab542f5accc6b7be1bf5eff61aa7d9e353de",
       "executable": false
     },
     "tests/nectar/portal-sessions.mjs": {
@@ -8758,7 +8758,7 @@
       "executable": false
     },
     "tests/nectar/retention.mjs": {
-      "sha256": "fdbc3dfcaea58b23b0a05184eb69060151c3b638a527bffdeecddebc64549408",
+      "sha256": "5c8b6b9fbafb69a6ea22e13f5ad00194c6ca42eabe31ad83140f887d08334b3a",
       "executable": false
     },
     "tests/nectar/retry-authentication-browser.mjs": {

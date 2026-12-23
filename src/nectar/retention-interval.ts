@@ -10,12 +10,15 @@ export interface RetentionDuration {
 }
 
 /** A quoted duration counts actual selected-price invoice windows, never the
- * unrelated usage cadence of a mixed subscription. Ambiguous selection refuses. */
+ * unrelated usage cadence of a mixed subscription. Ambiguous selection refuses.
+ * A save covers whole periods still to come: it begins today only when a period
+ * opens today, otherwise when the next one opens. A return begins with the period it resumes in. */
 export async function retentionDuration(env: Bindings, sub: Row, day: string, count: number, priceId = '', fromDate?: string, reactivating = false): Promise<RetentionDuration> {
   insist(!reactivating || !sub.contract_end_date || day < sub.contract_end_date, 'reactivation_requires_approved_term', 409)
   const { basis, enabled } = await subscriptionCalendar(env, sub)
   if (!enabled) {
-    const from = fromDate ?? periodContaining(sub.anchor_day, day).start
+    const current = periodContaining(sub.anchor_day, day)
+    const from = fromDate ?? (reactivating || current.start === day ? current.start : current.end)
     return { from, to: addMonths(from, count), priceId: priceId || null, billing: null, windows: [], calendar: null }
   }
   const eligible = Object.entries(basis.prices).filter(([id, price]) => price.kind !== 'unit' && (!priceId || id === priceId) && basis.items.some(item => item.priceId === id && (reactivating || (item.to ?? '9999') > day)))
@@ -26,9 +29,9 @@ export async function retentionDuration(env: Bindings, sub: Row, day: string, co
   const calendar: CalendarBasis = { ...basis, items: basis.items.filter(item => item.priceId === selected) }
   if (reactivating) calendar.subscription = { ...calendar.subscription, endDate: null, contractEndDate: sub.contract_end_date ?? null }
   const anchor = billingAnchor(calendar), containing = billingPeriodContaining(anchor, terms, fromDate ?? day)
-  const through = intervalBoundary(anchor, terms, containing.index + count + 1)
+  const through = intervalBoundary(anchor, terms, containing.index + count + 2)
   const windows = dueBillingWindows(calendar, containing.start, addDays(through, 1))
-    .filter(window => window.period.end > (fromDate ?? day))
+    .filter(window => fromDate || reactivating ? window.period.end > (fromDate ?? day) : window.period.start >= day)
     .sort((a, b) => a.period.start.localeCompare(b.period.start) || a.key.localeCompare(b.key)).slice(0, count)
   insist(windows.length === count, 'retention_duration_exceeds_service', 409)
   const from = fromDate ?? windows[0].period.start, to = windows.at(-1)!.period.end

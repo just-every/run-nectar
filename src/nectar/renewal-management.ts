@@ -2,7 +2,7 @@ import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { commit, guard, newId, now, one, stmt, parseJson, type Row } from './core'
 import { today } from './dates'
-import { savedOffer, declineSaveStatements } from './retention-offers'
+import { currentSave, declineSaveStatements } from './retention-offers'
 import { customerText } from './locale'
 import { h, type Html } from './ui/html'
 
@@ -18,7 +18,7 @@ export const cancelledText = (L: ReturnType<typeof customerText>, end: { date: s
 
 // Both customer doors use the same single confirmation and optional save.
 export async function renewalManagement(env: Bindings, term: Row, action: string, L: ReturnType<typeof customerText>, hidden: Html = h``, selected?: Row | null) {
-  const offer=selected === undefined ? await savedOffer(env,term) : selected,save=offer?parseJson<Row>(offer.terms_json,{}):null
+  const offer=selected === undefined ? (await currentSave(env,term))?.offer : selected,save=offer?parseJson<Row>(offer.terms_json,{}):null
   const exit=await trialExit(env,term)
   const saveText=save?(save.kind==='discount'?L.t(save.billing?'renewal.save.discount_periods':'renewal.save.discount',{percent:L.percent(save.percent),months:save.months}):save.kind==='pause'?L.t('renewal.save.pause',{to:L.day(save.to)}):L.t('renewal.save.downgrade',{target:save.targetLabel})):''
   return h`<h1>${L.t('renewal.manage.heading')}</h1><section class="card"><h2>${L.t('renewal.manage.section')}</h2><p>${L.t('renewal.manage.ends',{date:L.day(term.end_date)})} ${term.auto_renew?L.t('renewal.manage.renews'):L.t('renewal.manage.ending')}</p>${exit?h`<p><strong>${L.t('renewal.manage.trial',{date:L.day(exit)})}</strong></p>`:''}<p>${L.t('renewal.manage.uplift',{percent:L.percent(term.uplift_percent)})}</p><form method="post" action="${action}">${hidden}${save?h`<input type="hidden" name="offer" value="${offer!.id}"><p>${L.t('renewal.save.optional',{offer:saveText})} ${save.kind==='downgrade'?L.t('renewal.save.from',{from:L.day(save.from)}):L.t('renewal.save.window',{from:L.day(save.from),to:L.day(save.to)})} ${L.t('renewal.save.usage')}</p>`:''}<label>${L.t('renewal.reason')}<input name="reason" maxlength="500"></label><button type="submit" name="confirm" value="cancel">${L.t('renewal.cancel')}</button>${save?h`<button class="secondary" type="submit" name="confirm" value="save">${L.t('renewal.accept_save')}</button>`:''}</form><p>${L.t('renewal.manage.no_steps')}</p></section>`
