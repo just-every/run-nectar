@@ -37,7 +37,7 @@ export function customerLineFacts(line: Row, L: CustomerText, currency='USD'): s
   if(line.quantity===undefined)return []
   const period=customerLinePeriod(line,L),facts=[...(period?[period]:[]),`${L.t('invoice.quantity')}: ${line.quantity}`]
   if(line.unit_amount)facts.push(`${L.t('invoice.unit')}: ${L.amount(line.unit_amount,currency)}`)
-  if(line.days!==undefined&&line.periodDays!==undefined)facts.push(L.t('invoice.days',{days:line.days,total:line.periodDays}))
+  if(line.days!==undefined&&line.periodDays!==undefined&&line.days!==line.periodDays)facts.push(L.t('invoice.days',{days:line.days,total:line.periodDays}))
   for(const tier of line.tiers??[])facts.push(`${L.t('invoice.tier')} ${tier.tier}: ${L.t('invoice.quantity')} ${tier.quantity}; ${L.t('invoice.unit')} ${L.amount(tier.unitAmount,currency)}; ${L.t('invoice.fee')} ${L.amount(tier.flatAmount,currency)}; ${L.t('invoice.exact')} ${currency} ${tier.amountExact}`)
   if(line.amountExact)facts.push(`${L.t('invoice.exact')}: ${currency} ${line.amountExact}`)
   return facts

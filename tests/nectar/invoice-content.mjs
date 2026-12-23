@@ -166,6 +166,7 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   const before=(await checkPdf(invoice)).text
   for(const text of ['BUYER-42','Net 45','V-104','Research West',branding.footer,branding.remitTo,'USD 100.00'])assert.ok(before.includes(text),`PDF contains ${text}`)
   assert.match(before,/For \w+ \d{1,2}, \d{4} to \w+ \d{1,2}, \d{4}/,'The customer reads which days the bill covers')
+  assert.doesNotMatch(before,/Proration/,'A whole month is not called a part of one')
   const image=await h.raw(path(invoice,first,'logo'))
   assert.equal(image.status,200);assert.equal(Buffer.from(await image.arrayBuffer()).toString('base64'),branding.logo)
   const html=await h.page(path(invoice))
