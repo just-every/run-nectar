@@ -74,6 +74,9 @@ export async function chargebeeYearlyFlow(h, owner) {
   await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
   const customers = Object.fromEntries((await api('customers')).map(row => [row.external_id.split(':').at(-1), row]))
   assert.deepEqual(['larkspur', 'nordwind', 'tamar'].map(name => customers[name].currency), ['USD', 'EUR', 'GBP'])
+  // The customer list on its own, loaded after the full records, adds nobody a second time.
+  const list = await api('import.preview', { source: 'chargebee', chargebee_customers: file('customers.csv', 'customer[id],customer[company]\nlarkspur,larkspur Example\nnewcomer,Newcomer Example\n', 'text/csv') })
+  assert.deepEqual([list.create.customer, list.rejected.map(row => row.reason)], [1, ['already here from the full Chargebee records; change the customer here instead']])
   // Nectar's own bill for the term Chargebee billed last, beside Chargebee's.
   const january = await api('billrun.prepare', { period: '2026-01' }), drafts = (await api(`runs/${january.id}`)).invoices
   const draft = name => drafts.find(row => row.customer_id === customers[name].id)
