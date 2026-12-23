@@ -194,6 +194,7 @@ async function losAngeles() {
     const approvedPage = (await h.page(`/app/proposals/${proposal}`, owner)).replaceAll('<wbr>', ''), addressed = reference => approvedPage.split('<tr').find(row => row.includes(reference) && row.includes('@clinic.example'))?.match(/\w+@clinic\.example/)[0]
     assert.deepEqual(['clinic-site/1', 'clinic-site/2', 'clinic-site/3'].map(addressed), ['old@clinic.example', 'new@clinic.example', 'new@clinic.example'], 'An approved plan names the address each bill still to go out will use')
     assert.match(approvedPage, /billed at new@clinic\.example/)
+    assert.equal((await h.page(`/app/planned-bills?plan=${plan}`, owner)).replaceAll('<wbr>', '').match(/<span class="sub">new@clinic\.example<\/span>/g).length, 2, 'Planned bills names the address of each bill still to go out')
     // These bills belong to no subscription. A company that leaves finds what is still to come with its customer.
     const leaving = csvRows(await h.page('/app/exports/customers.csv', owner)).find(row => row.customer_id === customer)
     assert.deepEqual(JSON.parse(leaving.planned_bills_json).map(row => [row.reference, row.status, row.issue_on, row.due_on, row.currency, row.total, row.lines[0].description]), [
