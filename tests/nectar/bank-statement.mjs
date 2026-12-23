@@ -32,6 +32,60 @@ const SECOND = [
   '17/11/2026,FPI,TIDEWATER YOGA,,75.00,5381.68',
 ]
 
+/** Dollar bills paid into the pounds account. By hand: Harbor paid 6,000.00 of 6,000.00 and Quill 1,950.00 of 2,000.00. */
+async function paidAbroad(h, { api, agent, call, done }) {
+  const bill = async (name, amount) => {
+    const key = name.toLowerCase().replaceAll(' ', '-')
+    const customer = (await api('customer.create', { external_id: key, name, billing_email: `${key}@example.test`, currency: 'USD' })).id
+    const { charge } = await api('charge.add', { customer, amount, description: 'Design work', taxable: false, effective_date: '2026-11-01' })
+    const { id } = await api('invoice.manual', { customer, charges: [charge], service_date: '2026-11-01' })
+    await api('invoice.approve', { invoice: id, acknowledge: true })
+    await api('invoice.finalise', { invoice: id, issue_date: '2026-11-02' })
+    return { id, customer, number: (await api(`invoices/${id}`)).number }
+  }
+  const harbor = await bill('Harbor Books Inc', '6000.00'), quill = await bill('Quill Press LLC', '2000.00'), small = await bill('Quill Press LLC East', '4712.35')
+  const content = week('18/11/2026,FPI,INTL HARBOR BOOKS INC,,"4,712.35",10094.03', '19/11/2026,FPI,TFR REF 88121,,"1,540.10",11634.13'), lines = (await done('statement.match', { content })).lines
+  assert.deepEqual(lines.map(row => row.status), ['question', 'question'], 'an equal amount in another currency is not a match')
+  assert.deepEqual(lines[0].otherCurrency, [{ number: harbor.number, customerName: 'Harbor Books Inc', currency: 'USD', owed: 600000, due: '2026-11-16' }])
+  const answer = (number, amount, line = lines[0]) => ({ line: line.line, bills: [{ number, ...(amount ? { amount } : {}) }] })
+  for (const [wrong, why] of [[answer(harbor.number), /is in USD and this money arrived in GBP. Give amount/], [answer(harbor.number, 600001), /owes USD 6000.00/]]) {
+    const refused = await done('statement.record', { content, answers: [wrong] })
+    assert.deepEqual([refused.recorded.length, refused.questions.length], [0, 2])
+    assert.match(refused.questions[0].why, why)
+  }
+
+  // Small pounds may go through alone. Settled dollars fit no limit in pounds, so a person decides.
+  const rule = { class: 'commitment' }
+  await agent.adopt({ ...autonomousPolicy(), rules: [...autonomousPolicy().rules, { ...rule, id: 'small', do: 'autonomous', max: { amount: 500000, currency: 'GBP' } }, { ...rule, id: 'ask', do: 'approval', approver: ['sponsor'], wait: 'PT1H' }] })
+  const answers = [answer(harbor.number, 600000), answer(quill.number, 195000, lines[1])], held = await call('statement.record', { content, answers })
+  assert.equal(held.result.resultType, 'input_required')
+  assert.equal((await api(`invoices/${harbor.id}`)).balanceCents, 600000)
+  assert.equal((await agent.decideApproval(held)).body.approval.state, 'executed')
+  await agent.adopt(autonomousPolicy())
+  const owes = async () => Promise.all([harbor, quill, small].map(async row => (await api(`invoices/${row.id}`)).balanceCents))
+  assert.deepEqual(await owes(), [0, 5000, 471235], 'the short payment stays short')
+  const [paid] = (await api(`invoices/${harbor.id}`)).allocations
+  assert.deepEqual([paid.amount_cents, paid.received_on, paid.arrived], [600000, '2026-11-18', { currency: 'GBP', amount: 471235 }])
+  const again = await done('statement.record', { content, answers })
+  assert.deepEqual([again.recorded.length, again.alreadyRecorded.length, again.questions.length], [0, 2, 0])
+  assert.match(await h.page(`/app/invoices/${harbor.id}`, agent.person.cookie), /GBP 4,712\.35 arrived at the bank/)
+
+  // The bank's other export words the line differently. It is asked about, never taken twice.
+  const other = await done('statement.record', { content: week('18/11/2026,FPI,HARBOR BOOKS INC NEW YORK,,"4,712.35",10094.03') })
+  assert.match(other.questions[0].why, /already be in/)
+
+  // Nobody who paid is reminded. Taking the payment off the bill makes it owed, and due, again.
+  const due = async cursor => {
+    const page = await done('reminder.due', cursor ? { cursor } : {})
+    return page.invoices.some(row => row.invoice === harbor.id) || (page.nextCursor ? due(page.nextCursor) : false)
+  }
+  assert.equal(await due(), false)
+  await done('payment.move', { payment: paid.payment_id, customer: harbor.customer, reason: 'Checked with the payer' })
+  assert.deepEqual([(await owes())[0], await due()], [600000, true])
+  await done('payment.move', { payment: paid.payment_id, to: [{ number: harbor.number }], reason: 'It was right' })
+  assert.deepEqual([(await owes())[0], await due()], [0, false])
+}
+
 export async function bankStatementFlow(h, owner) {
   const api = (action, body, status) => h.api(action, owner, body, status)
   await api('business.configure', { revision: (await api('business')).revision, legal_name: 'Synthetic Studio', address: '1 Test Lane', address_country: 'GB', timezone: 'Europe/London', currency: 'GBP', invoice_prefix: 'STU', payment_terms_days: 14 })
@@ -49,7 +103,7 @@ export async function bankStatementFlow(h, owner) {
   await h.advanceClock('2026-11-20T09:00:00Z')
 
   const agent = await pairedAgent(h, owner)
-  const call = (tool, args, key = randomUUID()) => agent.tool(`nectar.${tool}`, tool.endsWith('match') ? args : { ...args, idempotency_key: key })
+  const call = (tool, args, key = randomUUID()) => agent.tool(`nectar.${tool}`, /\.(match|due)$/.test(tool) ? args : { ...args, idempotency_key: key })
   const done = async (tool, args, key) => { const answer = await call(tool, args, key); assert.equal(errorCode(answer), null, JSON.stringify(answer.body).slice(0, 900)); return answer.result.structuredContent }
   const said = (rows, text) => rows.find(row => row.text.includes(text))
   const paid = row => row.pays.map(pay => [pay.number, pay.amount])
@@ -115,6 +169,8 @@ export async function bankStatementFlow(h, owner) {
   // The month end by hand: money in less interest is what customers paid; nothing was made up or lost.
   const payments = (await h.database.prepare("SELECT method,SUM(amount_cents) total,COUNT(*) n FROM nc_payments GROUP BY method").all()).results
   assert.deepEqual(payments.find(row => row.method === 'bank_transfer'), { method: 'bank_transfer', total: 48000 + 155050 + 40000 + 26500 + 31000 + 70000 + 50000 + 48000 + 15000, n: 9 })
+
+  await paidAbroad(h, { api, agent, call, done })
 
   // Erasing one customer clears the bank words held by calls and approvals. The line keys remain, so nothing is recorded twice.
   assert.ok((await h.database.prepare("SELECT COUNT(*) n FROM agent_door_calls WHERE outcome LIKE '%SALTMARSH%'").first()).n)

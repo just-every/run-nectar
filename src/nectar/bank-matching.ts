@@ -6,26 +6,36 @@ import type { StatementLine } from './bank-statement'
 export interface Bill {
   id: string; number: string; customer: string; customerName: string
   issued: string; due: string; balance: number
+  /** Set only on a bill in another currency than the statement's. Its amounts are then in that currency. */
+  currency?: string
   /** Why no payment can be recorded on it now, such as an online payment under way. */
   held?: string
 }
 export interface Payer { id: string; name: string; also: string[] }
 /** Money already in the books. `line` is set when it came from a bank line, `was` names customers it was moved away from, and `card` marks a card payment taken outside Nectar. */
 export interface Received { id: string; customer: string; date: string; amount: number; text: string; line: string | null; bills: string[]; was: string[]; card?: boolean }
-export interface Pay { bill: string; number: string; customer: string; customerName: string; amount: number; stillOwed: number }
+/** `currency` is set only for a bill in another currency than the statement's. */
+export interface Pay { bill: string; number: string; customer: string; customerName: string; amount: number; stillOwed: number; currency?: string }
+export interface OpenBill { number: string; customerName: string; currency: string; owed: number; due: string }
 export type Status = 'clear' | 'question' | 'recorded' | 'money_back' | 'not_customer_money'
 export interface Candidate { pays: Pay[]; left: number; for: string[] }
 export interface Match extends StatementLine {
   status: Status; why: string; pays: Pay[]
   /** Money the customer paid beyond the bills in `pays`. It stays to their credit. */
   left: number; customer?: { id: string; name: string }; candidates: Candidate[]; payment?: string
+  /** Open bills in another currency that the line's words point to. Only an answer can choose one. */
+  otherCurrency?: OpenBill[]
 }
 export interface Answer { line: string; bills?: { number: string; amount?: number }[]; customer?: string; notCustomerMoney?: boolean }
 export interface Books {
   bills: Bill[]; payers: Payer[]; received: Received[]
+  /** The statement's currency, and the same records in every other currency. There `amount` is what the bank took,
+   *  in the statement's currency, or null when it is not known. */
+  currency: string
+  foreign: { bills: Bill[]; payers: Payer[]; received: (Omit<Received, 'amount'> & { amount: number | null })[] }
   /** Bank lines already dealt with: the payment recorded for each, or null for a line a person said is no customer's money. */
   known: Map<string, string | null>
-  money: (minor: number) => string
+  money: (minor: number, currency?: string) => string
   /** The company's name and what its bills are for. Payers write "windows" or "physio" beside their own name. */
   work?: string[]
 }
@@ -118,18 +128,25 @@ function exactSets(bills: Bill[], amount: number): Bill[][] {
   return found
 }
 
+/** How often each part of a name occurs, and whose money each set of bank words has been before. */
+function habits(payers: Payer[], received: Pick<Received, 'line' | 'text' | 'customer'>[]) {
+  const frequency = new Map<string, Set<string>>(), history = new Map<string, Set<string>>()
+  for (const payer of payers) for (const part of [payer.name, ...payer.also].flatMap(nameWords)) frequency.set(part, (frequency.get(part) ?? new Set()).add(payer.id))
+  for (const row of received) if (row.line) { const core = payerWords(row.text).join(' '); if (core) history.set(core, (history.get(core) ?? new Set()).add(row.customer)) }
+  return { frequency, history }
+}
+
 export function matchLines(lines: StatementLine[], books: Books, answers: Answer[] = []): Match[] {
   splitNames.clear()
-  const { money } = books, bills = books.bills.map(bill => ({ ...bill })), open = () => bills.filter(bill => bill.balance > 0)
-  const name = new Map(books.payers.map(payer => [payer.id, payer.name]))
-  const frequency = new Map<string, Set<string>>(), history = new Map<string, Set<string>>()
-  for (const payer of books.payers) for (const part of [payer.name, ...payer.also].flatMap(nameWords)) frequency.set(part, (frequency.get(part) ?? new Set()).add(payer.id))
-  for (const row of books.received) if (row.line) { const core = payerWords(row.text).join(' '); if (core) history.set(core, (history.get(core) ?? new Set()).add(row.customer)) }
+  const { money, foreign } = books, bills = books.bills.map(bill => ({ ...bill })), open = () => bills.filter(bill => bill.balance > 0)
+  const abroad = foreign.bills.map(bill => ({ ...bill })), moneyOf = (minor: number, bill: { currency?: string }) => money(minor, bill.currency)
+  const name = new Map([...books.payers, ...foreign.payers].map(payer => [payer.id, payer.name]))
+  const { frequency, history } = habits(books.payers, books.received), far = habits(foreign.payers, foreign.received)
   // A payment somebody typed in can explain one bank line, not two.
-  const typed = new Set(books.received.filter(row => !row.line && !row.card).map(row => row.id)), payments = new Map(books.received.map(row => [row.id, row]))
+  const typed = new Set(books.received.filter(row => !row.line && !row.card).map(row => row.id)), payments = new Map([...books.received, ...foreign.received].map(row => [row.id, row]))
   const said = new Map(answers.map(answer => [answer.line, answer])), inFile = new Set(lines.map(line => line.id))
 
-  const pay = (bill: Bill, amount: number): Pay => ({ bill: bill.id, number: bill.number, customer: bill.customer, customerName: bill.customerName, amount, stillOwed: bill.balance - amount })
+  const pay = (bill: Bill, amount: number): Pay => ({ bill: bill.id, number: bill.number, customer: bill.customer, customerName: bill.customerName, amount, stillOwed: bill.balance - amount, ...(bill.currency ? { currency: bill.currency } : {}) })
   const settle = (chosen: Bill[], amount: number) => { let left = amount; const pays = chosen.map(bill => { const part = Math.min(left, bill.balance); left -= part; return pay(bill, part) }).filter(row => row.amount > 0); return { pays, left } }
 
   function decide(line: StatementLine): Match {
@@ -143,7 +160,34 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     if (answer) return answered(line, answer, result)
     if (amount < 0) return outgoing(line, people, result)
 
-    const numbered = bills.filter(bill => namesBill(line.text, bill.number)), short = numbered.length ? [] : bills.filter(bill => shortNumber(line.text, bill.number))
+    const numbered = bills.filter(bill => namesBill(line.text, bill.number)), other = numbered.length ? null : elsewhere(line)
+    // Words that point only to a bill in another currency are a question: no amount or rate can settle it here.
+    if (other && (other.named || !people.some(match => match.strength === 'full' || !other.open))) return result('question', other.why, other.rest)
+    const own = ours(line, people, numbered, result)
+    return other?.open && own.status === 'question' ? { ...own, why: `${own.why} ${other.why}`, otherCurrency: other.rest.otherCurrency } : own
+  }
+
+  /** The same arrival from this customer may be in already, from an export that worded the line differently. */
+  const arrivedBefore = (line: StatementLine, whose: string[]) => foreign.received.find(row => whose.includes(row.customer) && row.amount === line.amount && !(row.line && inFile.has(row.line)) && daysApart(row.date, line.date) <= 3)
+
+  /** What the words say about a bill in another currency, by its number or its customer's full name. Never by amount. */
+  function elsewhere(line: StatementLine) {
+    const named = abroad.filter(bill => namesBill(line.text, bill.number))
+    const whose = named.length ? [...new Set(named.map(bill => bill.customer))] : namedPayers(line.text, foreign.payers, far.frequency, far.history).filter(match => match.strength === 'full').map(match => match.payer.id)
+    if (!whose.length) return null
+    const theirs = abroad.filter(bill => whose.includes(bill.customer) && bill.balance > 0), owing = named.length ? named.filter(bill => bill.balance > 0) : theirs
+    const currencies = [...new Set((named.length ? named : theirs).map(bill => bill.currency!))].join(' and ')
+    // Or somebody typed it in on the bill it names.
+    const twin = arrivedBefore(line, whose) ?? (owing.length ? undefined : foreign.received.findLast(row => row.bills.some(id => named.some(bill => bill.id === id))))
+    const who = named.length ? `It names ${named.map(bill => bill.number).join(' and ')}, billed in ${currencies}` : `The payer is ${whose.map(id => name.get(id)).join(' or ')}, ${currencies ? `billed in ${currencies}` : 'who owes nothing in another currency'}`
+    const why = twin ? `${who}. This money may already be in, as the payment of ${twin.date}. If so, leave this line.`
+      : !owing.length ? `${who}${named.length ? ', which is already paid' : ''}. Ask a person what this money is.`
+      : `${who}, and this account is in ${books.currency}. If it paid ${owing.length > 1 ? 'one of these bills' : owing[0].number}, answer with the bill and the amount of ${currencies} it settles. Nectar never converts it.`
+    return { named: named.length > 0, open: owing.length > 0 || !!twin, why, rest: { otherCurrency: openBills(theirs.slice(0, 10)), ...(whose.length === 1 ? { customer: { id: whose[0], name: name.get(whose[0])! } } : {}), ...(twin ? { payment: twin.id } : {}) } satisfies Partial<Match> }
+  }
+
+  function ours(line: StatementLine, people: Named[], numbered: Bill[], result: (status: Status, why: string, rest?: Partial<Match>) => Match): Match {
+    const { amount } = line, short = numbered.length ? [] : bills.filter(bill => shortNumber(line.text, bill.number))
     // The same amount from this customer may already be in: typed in, put on another bill or moved since, or
     // recorded from an export that worded the line differently. Money is never taken twice on a guess.
     const already = (customer: string, billIds: string[]): Match | null => {
@@ -217,7 +261,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     if (!short.length && !exact.length && MACHINE_PAYOUT.test(clean(line.text))) return result('not_customer_money', 'A settlement over a range of days is a card machine’s payout, whose payments are recorded one by one.')
     if (short.length) return result('question', 'It may give the end of a bill number, but the name and amount do not settle it.', { candidates: fits(bill => short.some(row => row.id === bill.id), ['the number ends the same']) })
     return exact.length ? result('question', 'Only the amount matches. The words name no customer or bill.', { candidates: fits(bill => exact.includes(bill), []) })
-      : result('question', 'No bill, customer or amount matches this money.')
+      : result('question', `No bill, customer or amount matches this money.${abroad.some(bill => bill.balance > 0) ? ' It may have paid a bill in another currency: otherCurrencyBills lists those still open. Ask a person which one, and how much of it.' : ''}`)
   }
 
   function outgoing(line: StatementLine, people: Named[], result: (status: Status, why: string, rest?: Partial<Match>) => Match): Match {
@@ -236,14 +280,16 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     if (line.amount < 0) return refuse('money out is never recorded as a payment.')
     const chosen: { bill: Bill; amount?: number }[] = []
     for (const row of answer.bills ?? []) {
-      const bill = bills.find(bill => bill.number === row.number || bill.id === row.number)
-      if (!bill) return refuse(`there is no issued bill ${row.number} in this currency.`)
+      const bill = [...bills, ...abroad].find(bill => bill.number === row.number || bill.id === row.number)
+      if (!bill) return refuse(`there is no issued bill ${row.number}.`)
       if (bill.held) return refuse(`${bill.number}: ${bill.held}.`)
       if (chosen.some(other => other.bill === bill)) return refuse(`${bill.number} is given twice.`)
-      if (!bill.balance) return refuse(`${bill.number} is already paid. To keep the money to ${bill.customerName}’s credit, answer with the customer ${bill.customer} and no bill.`)
-      if (row.amount !== undefined && (row.amount <= 0 || row.amount > bill.balance)) return refuse(`${bill.number} owes ${money(bill.balance)}.`)
+      // Money in this currency cannot be kept to the credit of a customer billed in another.
+      if (!bill.balance) return refuse(`${bill.number} is already paid.${bill.currency ? '' : ` To keep the money to ${bill.customerName}’s credit, answer with the customer ${bill.customer} and no bill.`}`)
+      if (row.amount !== undefined && (row.amount <= 0 || row.amount > bill.balance)) return refuse(`${bill.number} owes ${moneyOf(bill.balance, bill)}.${bill.currency ? ` Its amount is in ${bill.currency}. Settle at most what it owes, and tell a person about any money beyond it.` : ''}`)
       chosen.push({ bill, amount: row.amount })
     }
+    if (chosen.some(row => row.bill.currency)) return crossed(line, answer, chosen, result, refuse)
     let left = line.amount
     const pays: Pay[] = []
     for (const row of chosen) {
@@ -253,9 +299,21 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     }
     const owners = [...new Set(chosen.map(row => row.bill.customer))], id = answer.customer ?? owners[0]
     if (!id || !name.has(id)) return refuse('name a bill, a customer from this tool, or notCustomerMoney.')
+    if (foreign.payers.some(payer => payer.id === id)) return refuse(`${name.get(id)} is billed in another currency, so ${books.currency} cannot be kept to its credit. Name the bills it paid, each with its amount in their currency.`)
     if (answer.customer && owners.some(owner => owner !== answer.customer)) return refuse('a bill belongs to another customer.')
     if (left && owners.length > 1) return refuse(`${money(left)} is left over between ${owners.length} customers. Give each bill its amount.`)
     return result('clear', 'A person chose this.', { pays, left, customer: owners.length > 1 ? undefined : { id, name: name.get(id)! } })
+  }
+
+  /** Money that arrived in one currency and paid bills in another. The answer says what it settled; the bank says what arrived. */
+  function crossed(line: StatementLine, answer: Answer, chosen: { bill: Bill; amount?: number }[], result: (status: Status, why: string, rest?: Partial<Match>) => Match, refuse: (why: string) => Match): Match {
+    const [{ bill: first }] = chosen, missing = chosen.find(row => row.amount === undefined)
+    if (chosen.some(row => row.bill.currency !== first.currency)) return refuse('its bills are in more than one currency. Name bills in one currency.')
+    if (chosen.some(row => row.bill.customer !== first.customer) || answer.customer && answer.customer !== first.customer) return refuse('money that arrived in another currency can pay the bills of one customer only.')
+    if (missing) return refuse(`${missing.bill.number} is in ${first.currency} and this money arrived in ${books.currency}. Give amount: the ${first.currency} minor units it settles, from the payer’s advice or a person. It owes ${moneyOf(missing.bill.balance, first)}.`)
+    const pays = chosen.map(row => pay(row.bill, row.amount!)), settled = pays.reduce((sum, row) => sum + row.amount, 0), owed = pays.reduce((sum, row) => sum + row.stillOwed, 0)
+    const before = arrivedBefore(line, [first.customer])
+    return result('clear', `The answer says that the ${money(line.amount)} which arrived settles ${moneyOf(settled, first)}. By those two amounts 1 ${first.currency} was ${(line.amount / settled).toFixed(4)} ${books.currency}. ${owed ? `${moneyOf(owed, first)} is still owed.` : 'Nothing is left to pay.'}${before ? ` Check first: ${money(line.amount)} from the same customer is already in, as the payment of ${before.date}.` : ''}`, { pays, customer: { id: first.customer, name: first.customerName } })
   }
 
   // Oldest first, so several transfers for one bill each see what is still owed.
@@ -263,13 +321,15 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
   // A person's choice is settled before the rules look at the same bills.
   for (const first of [true, false]) for (const { line, i } of order) if (said.has(line.id) === first) {
     const match = out[i] = decide(line)
-    if (match.status === 'clear') for (const row of match.pays) bills.find(bill => bill.id === row.bill)!.balance -= row.amount
+    if (match.status === 'clear') for (const row of match.pays) (row.currency ? abroad : bills).find(bill => bill.id === row.bill)!.balance -= row.amount
   }
   return out.map(match => match.status === 'recorded' && match.payment && !match.customer && payments.has(match.payment) ? { ...match, customer: { id: payments.get(match.payment)!.customer, name: name.get(payments.get(match.payment)!.customer) ?? '' } } : match)
 }
 
+export const openBills = (bills: Bill[]) => bills.map((bill): OpenBill => ({ number: bill.number, customerName: bill.customerName, currency: bill.currency!, owed: bill.balance, due: bill.due }))
+
 /** The plain shape both the read and the record tool return. */
 export function matchView(match: Match) {
-  const { id: line, row, date, amount, text, status, why, pays, left, customer, candidates, payment } = match
-  return { line, row, date, amount, text, status, why, ...(customer ? { customer } : {}), ...(pays.length ? { pays } : {}), ...(left ? { left } : {}), ...(candidates.length ? { candidates } : {}), ...(payment ? { payment } : {}) }
+  const { id: line, row, date, amount, text, status, why, pays, left, customer, candidates, payment, otherCurrency } = match
+  return { line, row, date, amount, text, status, why, ...(customer ? { customer } : {}), ...(pays.length ? { pays } : {}), ...(left ? { left } : {}), ...(candidates.length ? { candidates } : {}), ...(payment ? { payment } : {}), ...(otherCurrency?.length ? { otherCurrency } : {}) }
 }

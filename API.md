@@ -2510,9 +2510,10 @@ Pantry, create an integration credential with `contacts:read`, `invoices:write`,
   `notSentHere` is 1 when an invoice has a credit, refund, write-off or return,
   which this per-invoice link never posts.
 
-**Send what is new** at `/app/pantry` sends sales in the currency the books
-keep, with credit notes, payments, refunds, returned payments, write-offs and
-recoveries. Goodwill credit and a few other records are listed and never sent;
+**Send what is new** at `/app/pantry` sends invoices with their credit notes,
+payments, refunds, returned payments, write-offs and recoveries. One in another
+currency goes at the rate recorded for its day at `/app/reports/currency`, and
+its payment at the amount that arrived in the bank. Goodwill credit and a few other records are listed and never sent;
 see [What the books do not get](docs/agents-and-access.md#what-the-books-do-not-get).
 The month check on the same page names each difference, with its amount in the
 record’s own currency. Agents use `nectar.books.send`, `nectar.books.check` and

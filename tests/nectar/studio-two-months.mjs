@@ -12,7 +12,7 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { pairedAgent } from './billing-summary.mjs'
 import { publishPrice } from './price-helper.mjs'
 import { britishCompany, pantryEdge } from './sales-ledger.mjs'
-import { AFTER_DECEMBER, AFTER_NOVEMBER, DECEMBER, NOVEMBER } from './studio-two-months-ledger.mjs'
+import { AFTER_DECEMBER, AFTER_NOVEMBER, DECEMBER, HARBOR, MATCHED_LATER, NOVEMBER } from './studio-two-months-ledger.mjs'
 
 let edge
 
@@ -136,11 +136,11 @@ export async function studioTwoMonthsFlow(h, owner) {
 
   // The December export starts again in November. Marlow and Tern use the same words as last month.
   await on('2026-12-04')
-  const second = { content: statement(...NOVEMBER_LINES, '02/12/2026,TERN ARCHITECTS SEATS,,192.00,2107.00', '03/12/2026,MARLOW BAKERY REBRAND,,1800.00,3907.00', `03/12/2026,HARBOR GOODS ${dollarNumber},,300.00,4207.00`) }
+  const second = { content: statement(...NOVEMBER_LINES, '02/12/2026,TERN ARCHITECTS SEATS,,192.00,2107.00', '03/12/2026,MARLOW BAKERY REBRAND,,1800.00,3907.00', `03/12/2026,HARBOR GOODS ${dollarNumber},,240.00,4147.00`) }
   const overlapped = await done('statement.record', second)
   assert.deepEqual(overlapped.recorded.map(line => line.pays.map(pay => [pay.number, pay.amount])), [[[decemberSeats.number, 19200]], [[completion.number, 180000]]])
   assert.equal(overlapped.alreadyRecorded.length, 2)
-  assert.deepEqual(overlapped.questions.map(line => [line.amount, (line.candidates ?? []).flatMap(candidate => candidate.pays)]), [[30000, []]], 'pounds that name a dollar bill are asked about')
+  assert.deepEqual(overlapped.questions.map(line => [line.amount, (line.candidates ?? []).flatMap(candidate => candidate.pays)]), [[HARBOR.arrived, []]], 'pounds that name a dollar bill are asked about')
   assert.equal((await api(`invoices/${dollars}`)).balanceCents, 30000, 'and never touch it')
 
   // Typing either December transfer by hand is refused as the same money.
@@ -153,7 +153,7 @@ export async function studioTwoMonthsFlow(h, owner) {
   assert.equal(new Set(references).size, 4)
   assert.deepEqual((await stagesNow()).map(row => [row.reference, row.balance_cents, row.payments.map(paid => paid.received_on)]).toSorted(), [[STAGES[0], 0, ['2026-11-04']], [STAGES[1], 0, ['2026-12-03']]])
 
-  // Both months in the books. A later send adds only December; Harbor's dollars are named, never converted.
+  // Both months in the books. A later send adds only December; this older Pantry takes no dollars.
   await on('2027-01-04')
   const december = await books('send', {})
   assert.deepEqual([december.recorded, december.already, december.attention.map(row => [row.customer, row.code]), december.other], [DECEMBER.length, NOVEMBER.length, [['Harbor', 'other_currency']], []], JSON.stringify(december))
@@ -161,12 +161,29 @@ export async function studioTwoMonthsFlow(h, owner) {
   assert.ok([...edge.book.values()].every(entry => entry.currency === 'GBP'))
   const both = { from: '2026-11-01', to: '2026-12-31' }
   const { entries } = await books('entries', both)
-  assert.deepEqual(ledgerRows(entries), sorted([...NOVEMBER, ...DECEMBER]))
+  assert.deepEqual(ledgerRows(entries), sorted([...NOVEMBER, ...DECEMBER, ...MATCHED_LATER]))
   const checked = await books('check', both)
-  assert.deepEqual(checked.differences.map(row => [row.customer.name ?? row.customer, row.problem, row.amount, row.currency]), [['Harbor', 'other_currency', 30000, 'USD']], JSON.stringify(checked.differences))
+  assert.deepEqual([checked.agrees, checked.differences, checked.outsideBooks.map(row => [row.customer, row.amount, row.currency])], [true, [], [['Harbor', 30000, 'USD']]], JSON.stringify(checked))
   for (const [name, expected] of Object.entries(AFTER_DECEMBER)) assert.deepEqual([checked.figures[name].tool, checked.figures[name].pantry], [expected, expected], name)
   const again = await books('send', {})
   assert.deepEqual([again.recorded, edge.book.size], [0, NOVEMBER.length + DECEMBER.length], 'sending again records nothing')
+
+  // Pantry is updated. Harbor's advice says the transfer paid the bill, and the agent supplies a published rate for its day.
+  edge.state.exchangeAccounts = [{ id: 'sales', code: '4000', name: 'Sales' }, { id: 'exchange', code: '4950', name: 'Exchange differences' }]
+  const paid = await done('statement.record', { ...second, answers: [{ line: overlapped.questions[0].line, bills: [{ number: dollarNumber, amount: 30000 }] }] })
+  assert.deepEqual([paid.recorded.length, (await api(`invoices/${dollars}`)).balanceCents], [1, 0])
+  const asked = await books('send', {})
+  assert.deepEqual([asked.recorded, asked.attention.map(row => [row.id.split(':')[0], row.code])], [0, [['invoice', 'rate_needed'], ['payment', 'waits_for']]], 'no rate is invented')
+  const priced = { inBooks: [{ entry: `invoice:${dollars}`, rate: HARBOR.rate, source: 'Synthetic published table for 2026-12-01' }] }
+  const choose = await call('books.send', priced, 'books:send')
+  assert.equal(errorCode(choose), 'books_choose_account')
+  assert.match(JSON.stringify(choose.result ?? choose.body), /exchangeAccountId.*4950 Exchange differences.*4000 Sales/, 'the likely account comes first')
+  assert.equal((await books('send', { ...priced, exchangeAccountId: 'exchange' })).recorded, 2)
+  const abroad = await books('check', both), [usd] = abroad.currencies
+  assert.deepEqual([abroad.agrees, abroad.differences, abroad.outsideBooks, abroad.currencies.length], [true, [], [], 1], JSON.stringify(abroad))
+  assert.deepEqual([usd.currency, usd.customersOwe.pantry, usd.inBooks.billed.pantry, usd.inBooks.money.pantry, usd.inBooks.customersOwe, usd.inBooks.exchangeGain], ['USD', 0, HARBOR.billed, HARBOR.arrived, 0, HARBOR.gained])
+  assert.equal([...edge.book.values()].find(entry => entry.kind === 'payment' && entry.currency === 'USD').date, '2026-12-03', 'on the day the money came')
+  assert.deepEqual([(await books('send', {})).recorded, abroad.figures.customersOwe.pantry], [0, AFTER_DECEMBER.customersOwe])
 
   // The December payment has now left for the books too.
   const last = await call('payment.move', { payment: overlapped.recorded[1].payments[0], customer: deposit.customer_id, reason: 'Keep it as credit' })

@@ -2,8 +2,41 @@
 // but a move must be refused without asking it, so each send notes the payments
 // it carries in the history before they leave.
 import type { Bindings } from '../../auth.server'
-import { commit, NectarError, one } from '../core'
-import type { SalesEntry } from './sales-shape'
+import { all, commit, NectarError, one, parseJson, type Row } from '../core'
+import type { InBooks, SalesEntry } from './sales-shape'
+
+/** What the history keeps of one group of entries before it leaves, so that every later copy of them is the same. */
+export interface SendNote {
+  at: number; entries: number; send: string; payments: string[]
+  /** The months closed in the books then. */
+  closed: string[]
+  /** What each entry in another currency was sent at. */
+  inBooks?: Record<string, InBooks>
+  /** The account for exchange gains and losses. */
+  exchange?: string
+}
+/** `payments` is null for a send made before payments were noted, and `closed` before the closed months were. */
+export interface BooksSend { at: number; payments: Set<string> | null; closed: string[] | null; inBooks: Map<string, InBooks>; exchange: string | null }
+
+/** Every send so far, without what Pantry refused of it. */
+export async function booksSends(env: Bindings): Promise<BooksSend[]> {
+  const sends: BooksSend[] = [], byId = new Map<string, BooksSend>()
+  for (const row of await all(env, "SELECT action,detail FROM nc_audit WHERE action IN ('pantry.send','pantry.refused') ORDER BY seq")) {
+    const note = parseJson<Partial<SendNote>>(row.detail, {})
+    if (row.action === 'pantry.refused') {
+      const { payments = [], refused = [] } = note as { payments?: string[]; refused?: string[] }, send = byId.get(note.send!)
+      payments.forEach(id => send?.payments?.delete(id))
+      refused.forEach(id => send?.inBooks.delete(id))
+      continue
+    }
+    const send = { at: Number(note.at), payments: note.payments ? new Set(note.payments) : null, closed: note.closed ?? null, inBooks: new Map(Object.entries(note.inBooks ?? {})), exchange: note.exchange ?? null }
+    sends.push(send)
+    if (note.send) byId.set(note.send, send)
+  }
+  return sends
+}
+/** The same rule as `paymentSent`, for one send. */
+export const carries = (send: BooksSend, payment: Row) => send.payments ? send.payments.has(payment.id) : send.at >= payment.recorded_at
 
 /** True when the payment bound as `?n` may be in the books: the earlier
  * per-invoice link holds one of its allocations, or a send carried it and Pantry
@@ -39,7 +72,8 @@ export async function requireUnmoved(env: Bindings, payments: string[], mark: nu
   if (await one(env, 'SELECT 1 FROM nc_payment_moves WHERE rowid>? AND payment_id IN (SELECT value FROM json_each(?))', mark, JSON.stringify(payments))) throw new NectarError('books_payment_moved', 409)
 }
 
-/** These payments did not reach the books in that send after all. */
-export async function paymentsNotSent(env: Bindings, send: string, payments: string[]) {
-  if (payments.length) await commit(env, [], { actor: 'system:books', action: 'pantry.refused', subject: 'installation-business', detail: { send, payments } })
+/** These payments, and these entries in another currency, did not reach the books in that send after all. */
+export async function notSent(env: Bindings, send: string, payments: string[], abroad: SalesEntry[]) {
+  const refused = abroad.filter(entry => entry.books).map(entry => entry.id)
+  if (payments.length || refused.length) await commit(env, [], { actor: 'system:books', action: 'pantry.refused', subject: 'installation-business', detail: { send, payments, ...(refused.length ? { refused } : {}) } })
 }

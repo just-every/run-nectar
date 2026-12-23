@@ -496,17 +496,29 @@ settings.
 
 | Tool | Grant | The person behind the agent | Arguments | What it does |
 | --- | --- | --- | --- | --- |
-| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, in the currency of the books, except what is [never sent](#what-the-books-do-not-get). |
+| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `exchangeAccountId`, `inBooks`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, except what is [never sent](#what-the-books-do-not-get). |
 | `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
 | `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
 
 1. Call `nectar.books.send` with only an `idempotency_key`. If Pantry has
-   several accounts of one kind, the refusal lists them. Ask the owner which
-   to use and call again with its ID.
+   several accounts of one kind, the refusal lists them, accounts for sales
+   before interest and other income. Ask the owner which to use and call again
+   with its ID or code. A bank account also goes by the ledger account ID that
+   Pantry’s own tools give.
 2. Follow `next` for each entry in `attention`. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
-   `agrees` is true. Otherwise settle each entry in `differences`.
+   `agrees` is true. Otherwise settle each entry in `differences`. Tell the
+   owner what `outsideBooks` names: Pantry has no place for it, so it is no
+   difference.
+
+A payment settles its invoice on the day the money came, however late it was
+matched, and never before the invoice’s own date. Two cases use the day it was
+matched instead: the month the money came in is closed in the books, or that
+month is before the books start. An entry already sent keeps the date it has in
+the books. In `nectar.books.entries` such a match is an `application` dated the
+day the money came, with the later day in `matched`; it is listed for both days
+under one ID.
 
 When customers pay by bank transfer, give the bank file to
 `nectar.statement.record` before the send. Then import the same file in Pantry
@@ -534,11 +546,33 @@ If a different set is due by then, the send is refused as
 A send cannot take a payment back, so Nectar refuses to move a sent payment to
 another invoice. Record bank statements and correct wrong invoices first.
 
+#### Invoices in another currency
+
+Pantry keeps what is owed in the invoice’s own currency, and its worth in the
+currency of the books. Nectar never works out a rate. It uses:
+
+- for an invoice, the rate the owner recorded for exactly its date at
+  `/app/reports/currency`. Without one, `attention` says `rate_needed`. Send
+  again with `inBooks`: the entry’s ID, a published `rate` (the book currency
+  for one unit of the invoice’s) and its `source`;
+- for a payment, the amount that arrived in the bank, as recorded from the
+  statement. Without one, or for a refund, `attention` says `amount_needed`.
+  Send again with `inBooks`: the entry’s ID and the `amount` on the bank
+  statement, in the smallest unit of the book currency.
+
+The first such payment asks for `exchangeAccountId`, the account for exchange
+gains and losses. The owner chooses it once. An approval request shows each
+rate and amount. What the books already hold never changes, so a rate recorded
+later does not touch it. A bank fee taken from the money on its way counts as
+part of the exchange difference.
+
 #### What the books do not get
 
-The books keep one currency. A write-off, a recovery and a returned overpayment
-in that currency are sent like any other entry. An entry in another currency is
-named in `attention` as `other_currency`. It is never sent or converted.
+In another currency, Pantry takes a payment only when all of it settles invoices
+dated by the day it came. Money left on account, a credit applied later and a
+recovery stay out as `not_supported`; the accountant posts them by hand. A
+Pantry that takes no other currency gives `other_currency`: update Pantry, then
+send again.
 
 These have no ordinary record in Pantry. They are never sent. A send lists them
 in `other` with the reason, and a check of their period names them:
@@ -606,8 +640,32 @@ so each is kept and still reads as the bank wrote it. Typing the same words,
 amount and day by hand is then refused as a repeat.
 
 `currency` is the account's. A file whose headings or amounts state another
-currency is refused as `statement_currency`, so one currency never pays a bill
-in another.
+currency is refused as `statement_currency`: call again with the file's own.
+
+**Money for a bill in another currency** is always a `question`, because no
+amount or rate can settle it. When the words name the bill or its customer in
+full, `otherCurrency` lists that customer's open bills. `otherCurrencyBills`
+lists every such bill that is still open. Find out from the payer's advice or a
+person which bill it paid and how much of it. Then answer with both:
+`{"line": "…", "bills": [{"number": "INV-000007", "amount": 600000}]}` for a
+US dollar bill of 6,000.00 that arrived as £4,712.35. `amount` is in the bill's
+currency and is required.
+
+- The payment is recorded in the bill's currency, for the amount settled, on the
+  day the money came. The amount that arrived stays beside it as the bank's
+  evidence. Nectar uses no rate. `why` shows the two amounts against each other,
+  so a wrong figure is easy to see.
+- A smaller `amount` leaves the rest owed. An amount above what the bill owes is
+  refused: record what it owes, and tell a person about the rest.
+- One line can pay several bills of one customer in one currency.
+- One call has one currency for the policy, so these lines go after the ordinary
+  ones, in a call of their own. `later` says when to call again. The
+  `commitment` is the amount settled, in the bill's currency. A policy limit in
+  another currency does not cover it, so the next rule decides, normally a
+  person.
+- To undo it, move the payment to the right bill in that currency or to the
+  customer's credit. Its amount and currency stay as recorded, so check both
+  before recording.
 
 A payment already sent to the company's books cannot be moved
 (`payment_in_company_books`). Correct wrong invoices first, then send.

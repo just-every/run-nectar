@@ -33,7 +33,10 @@ export function pantryEdge(credential) {
   const status = entry => !book.has(entry.id) ? 'missing' : JSON.stringify(book.get(entry.id)) === JSON.stringify(entry) ? 'recorded' : 'changed'
   const record = entry => {
     const refused = (code, message) => ({ id: entry.id, status: 'refused', code, message, next: 'Read the message.' })
-    if (entry.currency !== state.currency) return refused('other_currency', 'Another currency.')
+    // An older Pantry has no exchange accounts and takes nothing in another currency.
+    if (entry.currency !== state.currency && !state.exchangeAccounts) return refused('other_currency', 'Another currency.')
+    if (entry.currency !== state.currency) assert.ok(entry.kind === 'invoice' ? /^\d{1,4}(\.\d{1,8})?$/.test(entry.books.rate) && entry.books.source : Number.isInteger(entry.books.amount), 'what it is worth in the books')
+    else assert.equal(entry.books, undefined)
     const now = status(entry)
     if (now !== 'missing') return now === 'recorded' ? { id: entry.id, status: 'already' } : refused('changed', 'Different figures.')
     const wait = names(entry).find(id => !book.has(id))
@@ -53,6 +56,13 @@ export function pantryEdge(credential) {
     return { customersOwe: sum(rows, effect), taxOnSales: sum(taxed, row => sign(row) * sum(row.lines, line => line.tax?.amount ?? 0)),
       sales: sum(taxed, row => sign(row) * sum(row.lines, line => line.net)),
       money: sum(inPeriod, row => row.kind === 'payment' ? row.amount : row.kind === 'refund' ? -row.amount : 0) }
+  }
+  // Invoices and payments in another currency, at what each was worth in the books.
+  const abroad = (rows, currency) => {
+    const own = rows.filter(row => row.currency === currency), rate = id => Number(own.find(row => row.id === id).books.rate), paid = own.filter(row => row.kind === 'payment')
+    const billed = sum(own.filter(row => row.kind === 'invoice'), row => Math.round(row.total * rate(row.id))), money = sum(paid, row => row.books.amount)
+    const settled = sum(paid, row => sum(row.applied, part => Math.round(part.amount * rate(part.invoice))))
+    return { owe: sum(own, effect), billed, money, open: billed - settled, gain: money - settled }
   }
   return {
     book, posts, state, loseNext: () => { lose = true }, turnNextAway: () => { turnAway = true }, onRecord: work => { onRecord = work },
@@ -77,13 +87,19 @@ export function pantryEdge(credential) {
       if (!body.from) return Response.json({ results: body.entries.map(entry => ({ id: entry.id, status: status(entry) })) })
       const own = body.entries.filter(entry => entry.currency === state.currency)
       const tool = { ...measures(own.filter(entry => entry.kind !== 'other'), body.from), customersOwe: body.figures.customersOwe - body.figures.customersOweBefore }
-      const pantry = measures([...book.values()].filter(entry => entry.date <= body.to), body.from)
+      const kept = [...book.values()].filter(entry => entry.date <= body.to), pantry = measures(kept.filter(entry => entry.currency === state.currency), body.from)
+      const compared = (tool, held) => ({ tool, pantry: held, difference: tool - held })
+      const currencies = (body.figures.currencies ?? []).map(row => {
+        const theirs = abroad(body.entries, row.currency), ours = abroad(kept, row.currency)
+        return { currency: row.currency, customersOwe: compared(row.customersOwe - row.customersOweBefore, ours.owe),
+          inBooks: { currency: state.currency, billed: compared(theirs.billed, ours.billed), money: compared(theirs.money, ours.money), customersOwe: ours.open, fees: 0, exchangeGain: ours.gain } }
+      })
       const describe = (entry, problem) => ({ problem, id: entry.id, kind: entry.kind, date: entry.date, number: entry.number ?? null, customer: entry.customer, amount: effect(entry), message: problem })
       const differences = body.entries.filter(entry => entry.date >= body.from).flatMap(entry => entry.kind === 'other' ? [describe(entry, 'not_sent')]
-        : entry.currency !== state.currency ? [describe(entry, 'other_currency')] : status(entry) === 'recorded' ? [] : [describe(entry, status(entry))])
+        : entry.currency !== state.currency && !state.exchangeAccounts ? [describe(entry, 'other_currency')] : status(entry) === 'recorded' ? [] : [describe(entry, status(entry))])
       if (sum(own, effect) !== tool.customersOwe) differences.push({ problem: 'figures_differ', message: 'The figure is not what the entries add up to.' })
       const figures = Object.fromEntries(Object.keys(tool).map(name => [name, { tool: tool[name], pantry: pantry[name], elsewhere: 0, difference: tool[name] - pantry[name] }]))
-      return Response.json({ agrees: !differences.length && Object.values(figures).every(row => !row.difference), figures, differences, elsewhere: [], elsewhereCount: 0 })
+      return Response.json({ agrees: !differences.length && [...Object.values(figures), ...currencies.map(row => row.customersOwe)].every(row => !row.difference), figures, ...(state.exchangeAccounts ? { currencies } : {}), differences, elsewhere: [], elsewhereCount: 0 })
     },
   }
 }
@@ -237,7 +253,8 @@ export async function salesLedgerFlow(h, owner) {
   assert.equal(sum(part.lines, line => line.net + (line.tax?.amount ?? 0)), 12000)
   assert.deepEqual(of('payment').find(entry => entry.id === `payment:${over}`).applied, [{ invoice: mixed.id, amount: 48000 }], 'the overpaid part stays on account')
   assert.deepEqual(of('payment').find(entry => entry.id === `payment:${early}`).applied, [], 'a later allocation is an application')
-  assert.equal(of('application').find(entry => entry.of === `payment:${early}`).date, '2026-11-18')
+  const settled = of('application').find(entry => entry.of === `payment:${early}`)
+  assert.deepEqual([settled.date, settled.matched], ['2026-11-17', '2026-11-18'], 'it counts from the day the money came')
   const back = of('refund').find(entry => entry.id.startsWith('refund:')), afterBack = of('credit').find(entry => entry.invoice === `invoice:${first}`)
   assert.deepEqual([back.of, back.amount, back.invoice], [`payment:${deposit}`, 24000, `invoice:${first}`])
   assert.ok(listed.indexOf(back) < listed.indexOf(afterBack), 'on a part-paid bill the refund opens it again before the credit closes that part')
@@ -245,10 +262,11 @@ export async function salesLedgerFlow(h, owner) {
   const balances = await Promise.all(of('invoice').filter(entry => entry.currency === 'GBP').map(async entry => (await api(entry.id.replace('invoice:', 'invoices/'))).balanceCents))
   assert.equal(sum(balances, value => value), sum(listed.filter(entry => entry.currency === 'GBP'), effect))
 
-  // Before anything is sent, the check names all of it.
-  const unsent = content(await call('check', month))
+  // Before anything is sent, the check names all of it. The books hear of BIRCH-3 already matched, so two entries go as one,
+  // and this Pantry takes no dollars.
+  const unsent = content(await call('check', month)), sendable = listed.length - 2
   assert.equal(unsent.agrees, false)
-  assert.equal(unsent.differences.filter(row => row.problem === 'missing').length, listed.length - 1)
+  assert.equal(unsent.differences.filter(row => row.problem === 'missing').length, sendable)
 
   // Pause and withdrawn permission stop a send before Pantry hears of it.
   await agent.adopt(autonomousPolicy(), { paused: true })
@@ -267,7 +285,8 @@ export async function salesLedgerFlow(h, owner) {
   const key = randomUUID()
   assert.equal(errorCode(await call('send', {}, { key })), 'pantry_http_503')
   const held = edge.book.size
-  assert.equal(held, listed.length - 1)
+  assert.equal(held, sendable)
+  assert.deepEqual(edge.book.get(`payment:${early}`).applied, [{ invoice: `invoice:${first}`, amount: 10000 }])
   const again = content(await call('send', {}, { key }))
   assert.deepEqual([again.recorded, again.already, again.more, again.stopped], [0, held, false, null])
   assert.deepEqual(again.attention.map(row => [row.id, row.customer, row.code]), [[`invoice:${foreign}`, 'Dollar', 'other_currency']])
@@ -275,7 +294,8 @@ export async function salesLedgerFlow(h, owner) {
   assert.ok(edge.posts.every(post => post.startedBy === 'agent'))
 
   const checked = content(await call('check', month))
-  assert.deepEqual(checked.differences.map(row => [row.id, row.problem, row.amount, row.currency]), [[`invoice:${foreign}`, 'other_currency', 12000, 'USD']], 'a dollar amount is never shown as pounds')
+  assert.deepEqual([checked.agrees, checked.differences], [true, []], 'what these books cannot hold is no difference')
+  assert.deepEqual(checked.outsideBooks.map(row => [row.id, row.amount, row.currency]), [[`invoice:${foreign}`, 12000, 'USD']], 'it is named, and a dollar amount is never shown as pounds')
   for (const [name, figure] of Object.entries(checked.figures)) assert.equal(figure.difference, 0, name)
   assert.equal(checked.figures.customersOwe.tool, sum(balances, value => value))
 
@@ -305,7 +325,7 @@ export async function salesLedgerFlow(h, owner) {
   assert.match(html, /1 recorded in Pantry/)
   assert.equal(edge.posts.at(-1).startedBy, 'person')
   assert.match(await h.page('/app/pantry?month=2026-12', owner), /Nectar and Pantry agree/)
-  assert.match(await h.page('/app/pantry?month=2026-11', owner), />\$120\.00<[\s\S]*Another currency/)
+  assert.match(await h.page('/app/pantry?month=2026-11', owner), /Nectar and Pantry agree[\s\S]*Not in these books[\s\S]*>\$120\.00<[\s\S]*records nothing in another currency/)
 
   // Goodwill in pounds has no kind in the ledger. It is named with its amount and never sent.
   await api('balance.goodwill', { customer: birch, amount: '10', reason: 'Synthetic apology' })
