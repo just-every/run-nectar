@@ -58,7 +58,7 @@ A customer whose card was declined, lost or has expired puts in a new one alone 
 
 **Upgrade and undo.** Apply `0198_mail_stops_said_again.sql` and `0199_undo_compared_move.sql` once, in that order. They replace three triggers and change no record. Follow [the upgrade steps](UPGRADING.md#moving-from-0145-to-0146).
 
-An undo was tried there and back once, on one invented store with a record of each new kind. No bill was charged twice, and what each customer owed and the sums of October and November were the same on both versions. No real deployment was put back.
+An undo was tried there and back once, from this version to 0.1.44, on one invented store with a record of each new kind. No bill was charged twice, and what each customer owed and the sums of October and November were the same on both versions. No real deployment was put back.
 
 **Before the undo, on 0.1.46:**
 
