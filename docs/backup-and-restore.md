@@ -27,14 +27,16 @@ it needs:
 - `customers.csv`: name, billing email, address, `contacts_json`, `payment_terms_days`,
   `purchase_order`, `language` and tax status. `goodwill_credit` is credit not yet used:
   take it off the next bill. `stripe_customers_json` names the Stripe account and
-  customer Nectar charges.
+  customer Nectar charges. `charges_not_billed_json` holds what you added and have not
+  billed yet: bill it once by hand. A charge there with `not_on_invoice` was closed with
+  that invoice by a version before 0.1.44 without being a line on it.
 - `earlier-invoices.csv`: past bills from the service you came from.
 - `invoices.csv` and `payments.csv`: what each customer still owes, what was sent back
   (`refunds_json`) and money you hold for them (`unallocated`).
 
 Saved cards stay in your Stripe account. A service that charges through the same account
 can use them; with any other, ask Stripe to transfer them first. These files also leave
-out one-time charges not billed yet, subscriptions that a move refused, and mail texts.
+out subscriptions that a move refused, and mail texts.
 Each bill's PDF is on its own page. Customers' sign-ins and links to bills do not move,
 and Nectar's own archive below opens only in Nectar.
 

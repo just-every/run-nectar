@@ -6,7 +6,7 @@ import { autonomousPolicy, heldPolicy } from '../../src/modules/agent-door/confo
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { harnessOptions as persistent, pairedAgent } from './billing-summary.mjs'
 
-export const harnessOptions = () => ({ ...persistent(), localTime: '2026-11-02T09:00:00Z' })
+export const harnessOptions = () => ({ ...persistent(), stripeSecret: undefined, localTime: '2026-11-02T09:00:00Z' })
 
 const CUSTOMERS = ['Saltmarsh Pottery Ltd', 'Bramble & Finch Ltd', 'Harbour Lane Dental', 'Jane Okafor', 'Kestrel Cycles', 'Kestrel Coffee Roasters', 'Pennywhistle Toys Ltd', 'Old Mill Bakery', 'Tidewater Yoga']
 // Customer, pounds. Numbers run in this order.
@@ -103,11 +103,26 @@ export async function bankStatementFlow(h, owner) {
   await h.advanceClock('2026-11-20T09:00:00Z')
 
   const agent = await pairedAgent(h, owner)
-  const call = (tool, args, key = randomUUID()) => agent.tool(`nectar.${tool}`, /\.(match|due)$/.test(tool) ? args : { ...args, idempotency_key: key })
+  const call = (tool, args, key = randomUUID()) => agent.tool(`nectar.${tool}`, /\.(match|due|status)$/.test(tool) ? args : { ...args, idempotency_key: key })
   const done = async (tool, args, key) => { const answer = await call(tool, args, key); assert.equal(errorCode(answer), null, JSON.stringify(answer.body).slice(0, 900)); return answer.result.structuredContent }
   const said = (rows, text) => rows.find(row => row.text.includes(text))
   const paid = row => row.pays.map(pay => [pay.number, pay.amount])
   const number = i => bills[i].number
+
+  // Paid by bank transfer, with no Stripe key: the way to the first payment is the bank's export, not a card processor.
+  const { next } = await done('setup.status', {})
+  assert.deepEqual(next.map(row => row.step), ['collect_first_invoice'])
+  assert.match(next[0].how, /nectar\.statement\.record/)
+
+  // A company that moved here is still paid for bills in its old books, often for the same amount as this month's.
+  const bakery = async words => (await done('statement.match', { content: week(`06/11/2026,FPI,OLD MILL BAKERY ${words},,150.00,1150.00`) })).lines[0]
+  assert.equal((await bakery('NOV INV')).status, 'clear')
+  for (const [words, why] of [['SEP INV', /it says September/], ['INV-1887', /it names invoice 1887/]]) {
+    const old = await bakery(words)
+    assert.equal(old.status, 'question', words)
+    assert.match(old.why, why)
+    assert.deepEqual(old.candidates.map(row => row.pays[0].number), [number(8)], 'the person can still say it pays this bill')
+  }
 
   // Week one. Every line is clear; the direct debit is nobody's payment.
   const first = { content: week(...FIRST) }, seen = await done('statement.match', first)
@@ -147,6 +162,10 @@ export async function bankStatementFlow(h, owner) {
   assert.deepEqual(await owed(), [0, 0, 0, 0, 0, 0, 31000, 0, 0, 7500, 7500])
   const settled = await done('statement.match', second)
   assert.deepEqual([settled.counts.recorded, settled.counts.question, settled.counts.clear], [7, 1, 0])
+  // Set aside, for example because it pays an old bill in the system before this one: said by the answer, not by a person.
+  const aside = await done('statement.record', { ...second, answers: [{ line: said(settled.lines, 'TIDEWATER').line, notCustomerMoney: true }] })
+  assert.match(said(aside.notCustomerMoney, 'TIDEWATER').why, /^The answer sent for this line set it aside.*record it there/)
+  assert.match(said((await done('statement.match', second)).lines, 'TIDEWATER').why, /^An earlier answer set this line aside/)
 
   // Kestrel Cycles says it was not theirs: the coffee roasters paid. Both bills are right after one move.
   const wrong = said(settled.lines, 'KESTREL').payment, move = { payment: wrong, to: [{ number: number(6) }], reason: 'The roasters paid this' }

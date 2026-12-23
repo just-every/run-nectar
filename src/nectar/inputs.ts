@@ -15,7 +15,7 @@ import type { Business } from './business'
 import { all, fingerprint, insist, one, type Row } from './core'
 import { creditPolicy } from './credit-policy'
 import { certificateBasis } from './certificates'
-import { localDate, zonedStart } from './dates'
+import { addDays, localDate, zonedStart } from './dates'
 import { activeSegments, blockedAt } from './lifecycle-math'
 import { lifecycleHistory, lifecycleIntervals, LIFECYCLE_RATING_VERSION } from './lifecycle-records'
 import { RATING_VERSION, rate, type ItemIn, type PriceIn, type RatingInput } from './rating'
@@ -76,7 +76,10 @@ export async function ratingInputs(env: Bindings, business: Business, subscripti
   const intervals = lifecycleIntervals(await lifecycleHistory(env, sub.id))
   const billableEvents = activeSegments(period.start,period.end,intervals).length ? events : events.filter(e=>blockedAt(localDate(e.occurredAt,business.timezone),intervals).length > 0)
   const creditGovernance = intervals.length ? await creditPolicy(env) : null
-  const charges = (await pendingCharges(env, sub.id, period.end)).filter(charge => activeSegments(period.start,period.end,intervals).length > 0 && !intervals.some(i => i.from <= charge.date && (i.to ?? '9999') > charge.date && (i.to ?? '9999') >= period.end))
+  // Issue closes every charge named here, so name only those this bill has a line for: a bill with an arrears part takes
+  // what is dated within that part, and one wholly in advance what was added up to its billing day. Later ones wait.
+  const arrears = billing && billingServiceWindows(billing).filter(window => window.terms.timing === 'arrears').at(-1), chargesInAdvance = !!billing && !arrears
+  const charges = (await pendingCharges(env, sub.id, chargesInAdvance ? addDays(billing.dueDate, 1) : (arrears ?? { period }).period.end)).filter(charge => activeSegments(period.start,period.end,intervals).length > 0 && !intervals.some(i => i.from <= charge.date && (i.to ?? '9999') > charge.date && (i.to ?? '9999') >= period.end))
   const renewals=(await all(env,"SELECT id,effective_date,uplift_percent FROM nc_renewal_events WHERE subscription_id=? AND kind='renew' ORDER BY effective_date,id",sub.id)).map(r=>({id:r.id,effectiveDate:r.effective_date,upliftPercent:r.uplift_percent}))
   // Every late event touching an issued service window must be resolved
   // against that saved window. Even sums can have nonlinear prices or a
@@ -109,7 +112,7 @@ export async function ratingInputs(env: Bindings, business: Business, subscripti
     ...(adjustments.length?{usageAdjustments:adjustments}:{}),...(credits.length?{usageCredits:credits}:{}),...(pending.length?{usageCorrectionPending:pending}:{}),
     ...(renewals.length?{renewals}:{}),
     ...(hasContracts ? {contracts} : {}),
-    ...(charges.length ? { charges } : {}),
+    ...(charges.length ? { charges, ...(chargesInAdvance ? { chargesInAdvance } : {}) } : {}),
     ...(intervals.length ? { lifecycle: intervals, creditGovernance: {thresholdCents:creditGovernance!.two_person_above_cents, revision:creditGovernance!.revision} } : {}),
     version: billing ? INTERVAL_RATING_VERSION : renewals.length ? RENEWAL_RATING_VERSION : metricSources.length ? METRIC_RATING_VERSION : hasContracts ? CONTRACT_RATING_VERSION : intervals.length ? LIFECYCLE_RATING_VERSION : charges.length ? CHARGE_RATING_VERSION : Object.values(prices).some(price => price.pricing) ? PRICE_MODEL_RATING_VERSION : RATING_VERSION,
     invoiceContent: await invoiceContent(env, business, sub.customer_id),

@@ -8,10 +8,10 @@ import { money, plainMoney } from '../decimal'
 import { disputeHref } from '../invoice-dispute-records'
 import { area, check, details, field, form, h, hidden, page, select, table, when } from './html'
 
-const outcome: Record<string, string> = { awaiting_approval: 'Needs human approval', pending: 'Approved; awaiting send', sending: 'Send claimed; outcome not recorded',
+export const outcome: Record<string, string> = { awaiting_approval: 'Needs human approval', pending: 'Approved; awaiting send', sending: 'Send claimed; outcome not recorded',
   accepted: 'Provider accepted', suppressed: 'Development send suppressed', failed: 'Send failed or mail not configured', rejected: 'Provider rejected',
   rate_limited: 'Provider rate limited', uncertain: 'Outcome uncertain', superseded: 'Superseded' }
-const stageLabel = (stage: number) => stage < 0 ? `${-stage} days before due` : `${stage} days overdue`
+export const stageLabel = (stage: number) => stage < 0 ? `${-stage} days before due` : `${stage} days overdue`
 const eventTime = (at: number) => h`<time datetime="${new Date(at).toISOString()}">${when(at, 'UTC')}</time>`
 
 export async function cadencesPage(env: Bindings, actor: Actor, url: URL) {

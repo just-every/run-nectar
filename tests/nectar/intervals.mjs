@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { applyPolicy } from './policy-helper.mjs'
+import { csvRows } from './financial-reports.mjs'
 
 const month = index => `${2026 + Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, '0')}`
 const lines = invoice => invoice.lines.map(line => ({ kind: line.kind, price: line.price_id, cents: line.amount_cents, from: line.period_start, to: line.period_end, evidence: line.evidence }))
@@ -111,11 +112,17 @@ async function mixedMonthlyInvoiceFlow(h, owner, { price, api, onState }) {
   const usage=await price('monthly-arrears-calls',{kind:'unit',unit_amount:'0.05',meter,taxable:true,billing_interval:'monthly',billing_timing:'arrears'})
   await h.advanceClock('2034-09-01T20:00:00Z')
   const subscription=(await api('subscription.create',{customer,start_date:'2034-09-01',term_months:12,price:[seats,usage],quantity:['1','']})).id
+  const added=async(amount,effective_date)=>(await api('charge.add',{customer,subscription,amount,description:'Added to a mixed plan',taxable:true,effective_date})).charge
+  const unbilled=async who=>JSON.parse(csvRows(await h.page('/app/exports/customers.csv',owner)).find(row=>row.customer_id===who).charges_not_billed_json).map(row=>[row.id,row.not_on_invoice])
+  const setup=await added('50.00','2034-09-01'),ahead12=await added('5.05','2034-10-12')
   const initialRun=await api('billrun.prepare',{period:'2034-09'})
   const first=(await api(`runs/${initialRun.id}`)).invoices.filter(row=>row.customer_id===customer)
   assert.equal(first.length,1)
   await api('invoice.approve',{invoice:first[0].id,acknowledge:true})
   await api('invoice.finalise',{invoice:first[0].id,issue_date:'2034-09-01'})
+  const opening=await api(`invoices/${first[0].id}`)
+  assert.deepEqual([opening.total_cents,opening.lines.flatMap(line=>line.evidence.charge??[])],[6606,[setup]],'The first bill, all in advance, carries the setup fee of its day')
+  assert.deepEqual(await unbilled(customer),[[ahead12,undefined]])
   await api('usage.submit',{events:[{event_id:'synthetic-nectar-calendar-mixed-usage',customer:'synthetic-nectar-calendar-mixed',meter:'calendar-monthly-mixed',quantity:'1',occurred_at:'2034-09-15T12:00:00Z'}]})
   await h.advanceClock('2034-10-01T20:00:00Z')
   const run=await api('billrun.prepare',{period:'2034-10'})
@@ -133,9 +140,40 @@ async function mixedMonthlyInvoiceFlow(h, owner, { price, api, onState }) {
   await api('invoice.finalise',{invoice:invoice.id,issue_date:'2034-10-01'})
   const issued=await api(`invoices/${invoice.id}`)
   assert.deepEqual(issued.lines,invoice.lines,'Issue retains each exact service line and its source calendar')
+  assert.deepEqual(await unbilled(customer),[[ahead12,undefined]],'A bill closes only the charges it has a line for')
   await onState('mixed-issued', subscription, issued.id)
   const repeat=await api('billrun.prepare',{period:'2034-10'})
   assert.equal((await api(`runs/${repeat.id}`)).invoices.filter(row=>row.customer_id===customer).length,0,'Both service windows are claimed together and cannot issue again')
+  // A subscription billed only in advance has no arrears bill. What was added during September is on October's bill, once.
+  const ahead=(await api('customer.create',{external_id:'synthetic-nectar-calendar-ahead',name:'Seats paid ahead',billing_email:'ahead@calendar.example'})).id
+  const paidAhead=(await api('subscription.create',{customer:ahead,start_date:'2034-10-01',price:[seats],quantity:['2']})).id
+  const charge=async(amount,effective_date)=>(await api('charge.add',{customer:ahead,subscription:paidAhead,amount,description:'Added part way',taxable:true,effective_date})).charge
+  const bill=async(period,who=ahead)=>{
+    const {id}=await api('billrun.prepare',{period}),[draft]=(await api(`runs/${id}`)).invoices.filter(row=>row.customer_id===who)
+    await api('invoice.approve',{invoice:draft.id,acknowledge:true})
+    await api('invoice.finalise',{invoice:draft.id,issue_date:`${period}-01`})
+    const issued=await api(`invoices/${draft.id}`)
+    return {total:issued.total_cents,charges:issued.lines.flatMap(line=>line.evidence.charge??[])}
+  }
+  assert.deepEqual(await bill('2034-10'),{total:2211,charges:[]})
+  const during=await charge('5.00','2034-10-12'),later=await charge('7.00','2034-11-12')
+  await h.advanceClock('2034-11-01T20:00:00Z')
+  assert.deepEqual(await bill('2034-11'),{total:2761,charges:[during]},'The charge joins the next bill; one dated after it waits')
+  assert.deepEqual(await bill('2034-11',customer),{total:1661,charges:[ahead12]},'The mixed plan bills it with the month it was added in, once')
+  assert.deepEqual(await unbilled(customer),[])
+  await h.advanceClock('2034-12-01T20:00:00Z')
+  // A company that leaves now takes along what it has added and not billed yet, and who else reads the bills.
+  await api('contact.add',{customer:ahead,name:'Second reader',email:'second@calendar.example',role:'billing'})
+  const leaving=async()=>csvRows(await h.page('/app/exports/customers.csv',owner)).find(row=>row.customer_id===ahead)
+  const {contacts_json,charges_not_billed_json}=await leaving()
+  assert.deepEqual([JSON.parse(contacts_json).map(row=>row.email),JSON.parse(charges_not_billed_json).map(row=>[row.id,row.subscription_id,row.effective_date,row.amount,row.taxable])],
+    [['second@calendar.example'],[[later,paidAhead,'2034-11-12','7.00',true]]])
+  assert.deepEqual(await bill('2034-12'),{total:2981,charges:[later]})
+  assert.equal((await leaving()).charges_not_billed_json,'[]')
+  // Seats added part way through a month that is paid ahead: the refusal names the way that bills them.
+  const more={subscription:paidAhead,item:(await api(`subscriptions/${paidAhead}`)).items[0].id,price:seats,quantity:3}
+  assert.match((await api('change.prepare',{...more,effective_date:'2034-12-12'},409)).next,/first day after that period.*charge\.add/)
+  await api('change.prepare',{...more,effective_date:'2035-01-01'})
   await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:previous.tax_jurisdiction,tax_mode:previous.tax_mode,tax_rate:previous.tax_rate,tax_note:previous.tax_note})
   await api('tax.review',{revision:(await api('business')).revision})
 }

@@ -46,9 +46,9 @@ Nectar is an invoicing engine. These are its limits.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
   them in its home currency, so keep it in your company's currency. A journal in
   another currency is not sent: it stays pending for you to enter by hand.
-- A new monthly price is billed after each period ends, on billing days 1–28,
-  unless it is made with `billing_timing: "advance"`. Fixed and seat prices moved in
-  from Stripe are billed ahead.
+- A new monthly price is billed after each period ends, on billing days 1–28.
+  It is billed ahead when it says **In advance — before service**
+  (`billing_timing: "advance"`), as fixed and seat prices moved in from Stripe do.
 - [Bills approved for a later day](/docs/bill-runs#bills-with-a-later-day) go out
   for the approved total or not at all. If the company's tax changes first, a
   person cancels the bill and approves a new one. One plan holds up to 20 bills
@@ -61,6 +61,8 @@ Nectar is an invoicing engine. These are its limits.
 - [Paddle move-in](/docs/from-paddle) covers customers, prices, subscriptions and past
   transactions in your company's currency. Paddle is the seller and pays the tax there;
   here you are. Lemon Squeezy has no import.
+- Repeating invoices in Xero or a spreadsheet are
+  [entered, not imported](/docs/move-in#monthly-bills-from-xero-or-a-spreadsheet).
 - A Stripe move is in your company's own currency. Records in another currency,
   and prices or past invoices that already include tax, stay in Stripe. A
   Chargebee move keeps each customer's own currency; tiered, metered and

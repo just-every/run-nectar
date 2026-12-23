@@ -4,7 +4,8 @@ import { captureDueSubscriptionStates, captureSubscriptionStates } from './subsc
 import type { Bindings } from '../auth.server'
 
 export class NectarError extends Error {
-  constructor(readonly code: string, readonly status = 400, readonly detail?: unknown) {
+  /** `reason` is the guard behind a precondition_failed, where one can be named. */
+  constructor(readonly code: string, readonly status = 400, readonly detail?: unknown, readonly reason?: string) {
     super(code)
   }
 }
@@ -29,8 +30,24 @@ export async function all<T = Row>(env: Bindings, sql: string, ...params: unknow
 export const stmt = (env: Bindings, sql: string, ...params: unknown[]) => env.DB.prepare(sql).bind(...params)
 
 /** A precondition evaluated inside the batch: `condition` is a scalar SQL boolean. */
-export const guard = (env: Bindings, code: string, condition: string, ...params: unknown[]) =>
-  stmt(env, `INSERT INTO nc_guard (code, ok) SELECT ?, CASE WHEN (${condition}) THEN 1 ELSE 0 END`, code, ...params)
+export const guard = (env: Bindings, code: string, condition: string, ...params: unknown[]) => {
+  const statement = stmt(env, `INSERT INTO nc_guard (code, ok) SELECT ?, CASE WHEN (${condition}) THEN 1 ELSE 0 END`, code, ...params)
+  guards.set(statement, { code, condition, params })
+  return statement
+}
+const guards = new WeakMap<D1PreparedStatement, { code: string; condition: string; params: unknown[] }>()
+
+/** The database names only a few guards. The batch is undone by now, so the rest are asked again, and the first that
+ * does not hold is why. A guard after a write may rest on that write, so it is never blamed. */
+async function refusedGuard(env: Bindings, statements: D1PreparedStatement[]) {
+  const write = statements.findIndex(statement => !guards.has(statement))
+  const asked = (write < 0 ? statements : statements.slice(0, write)).map(statement => guards.get(statement)!)
+  if (!asked.length) return undefined
+  const reads = asked.map(({ condition, params }) => stmt(env, `SELECT CASE WHEN (${condition}) THEN 1 ELSE 0 END AS ok`, ...params))
+  onlyReads.add(reads)
+  const answers = await env.DB.batch<{ ok: number }>(reads).catch(() => [])
+  return asked[answers.findIndex(answer => !answer.results[0]?.ok)]?.code
+}
 
 export interface Audit { actor: string; action: string; subject: string; detail?: unknown }
 
@@ -76,8 +93,10 @@ export async function commit(env: Bindings, statements: D1PreparedStatement[], a
 
 async function commitOnce(env: Bindings, statements: D1PreparedStatement[], audit: Audit | Audit[]) {
   const events = Array.isArray(audit) ? audit : [audit]
+  let basis: D1PreparedStatement[] = []
   try {
     const due = await captureDueSubscriptionStates(env, events)
+    basis = due.before
     await env.DB.batch([
       ...due.before,
       ...statements,
@@ -91,7 +110,8 @@ async function commitOnce(env: Bindings, statements: D1PreparedStatement[], audi
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const code = message.match(/nectar_guard_(\w+)/)?.[1]
-    if (code) throw new NectarError(code === 'failed' ? 'precondition_failed' : code, 409)
+    if (code === 'failed') throw new NectarError('precondition_failed', 409, undefined, await refusedGuard(env, statements) ?? await refusedGuard(env, basis))
+    if (code) throw new NectarError(code, 409)
     if (/nectar_immutable/.test(message)) throw new NectarError('record_is_immutable', 409)
     if (/UNIQUE constraint failed/.test(message)) throw new NectarError('already_exists', 409, message.replace(/^.*UNIQUE constraint failed: /, ''))
     throw error

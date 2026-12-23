@@ -79,6 +79,8 @@ async function brisbane() {
     assert.deepEqual(approved.bills.map(bill => bill.status), ['issued', 'planned', 'planned', 'planned'])
     await tick()
     assert.deepEqual(invoiceMails(), ['accounts@shop.example'])
+    const [copy] = h.mails.flatMap(mail => mail.attachments ?? []), printed = [...Buffer.from(copy.content, 'base64').toString('latin1').matchAll(/<([0-9a-f]+)> Tj/g)].map(([, line]) => Buffer.from(line, 'hex').toString('latin1'))
+    assert.match(printed.join('\n'), /^GST \(10%\): AUD /m, 'The customer’s copy calls GST by its name, with its rate')
     const [deposit] = await issued()
     const [totals, desk] = await Promise.all([api('ageing'), h.page('/app/receivables', owner)])
     assert.equal(totals.totals.total, 271605)

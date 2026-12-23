@@ -77,10 +77,11 @@ function expandServiceWindow(input: RatingInput, window: BillingWindow): RatingI
     commitmentCalendar: { subscription: original.subscription, items: original.items, prices: original.prices },
     events: input.events.filter(event => sources.has(event.meterId) && event.occurredAt < zonedStart(window.period.end, input.timezone)), period: { start: window.nominalStart, end: window.nominalEnd } }
   if (expanded.charges) expanded.charges = expanded.charges.filter(charge => charge.date < window.period.end)
-  // Metered usage and historical usage corrections are arrears operands.
+  // Metered usage and historical usage corrections are arrears operands. So are added charges, unless the
+  // whole bill is in advance: then it carries them itself.
   if (window.terms.timing === 'advance') {
     expanded.events = []
-    expanded.charges = []
+    if (!input.chargesInAdvance) expanded.charges = []
     expanded.usageAdjustments = (input.usageAdjustments??[]).filter(a=>a.source==='plan-change')
     if (expanded.contracts) expanded.contracts = { ...expanded.contracts, commitments: [] }
   }

@@ -62,6 +62,7 @@ export async function customerBalanceFlow(h, owner) {
   // Both apply to the next invoice automatically; the cash remainder is refundable.
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000.00', balance_application: 'automatic' })
   assert.equal((await api('policies/current')).balanceApplication, 'automatic')
+  assert.match(await h.page('/app/settings', owner), /Second person above \$1,000\.00\. A customer’s credit comes off their next bill by itself\./, 'the owner confirms the whole change, not only the limit')
   const second = await manual('250.00', 'Workshop')
   const applied = await api(`invoices/${second}`)
   assert.deepEqual([applied.total_cents, applied.balanceCents, applied.creditedCents, applied.paidCents], [25000, 0, 10000, 15000], 'goodwill first, then cash, fully applied')
@@ -97,14 +98,18 @@ export async function customerBalanceFlow(h, owner) {
   await h.submit('balance.return', people.finance, { customer, payment: nine, amount: '900.00', reason: 'Small return', reference: 'WIRE-OUT-3' }, `/app/customers/${customer}`)
   await parity([0, 0, 0])
   // One return for each payment and bank reference: sent twice at once, or approved after it was recorded.
+  // Whichever of them saves first, and whether the others read before or inside its write, each says why it was refused.
+  const together = body => Promise.all([0, 1, 2, 3].map(async () => {
+    const response = await h.raw('/api/nectar/balance.return', { cookie: owner, body })
+    return [response.status, (await response.json()).error]
+  }))
+  const once = [[200, undefined], ...Array(3).fill([409, 'return_reference_exists'])]
+  for (let round = 0; round < 8; round++) assert.deepEqual((await together({ customer, payment: await pay('10.00', `INV006-RACE-${round}`), amount: '10.00', reason: 'Sent back', reference: `WIRE-OUT-RACE-${round}` })).sort(), once)
+  await parity([0, 0, 0])
   const twice = await pay('300.00', 'INV006-TWICE')
   const sendBack = { customer, payment: twice, amount: '100.00', reason: 'Sent back', reference: 'WIRE-OUT-TWICE' }
   const waiting = (await h.api('balance.prepare', people.finance, { kind: 'return', ...sendBack })).request
-  const both = await Promise.all([0, 1].map(async () => {
-    const response = await h.raw('/api/nectar/balance.return', { cookie: owner, body: sendBack })
-    return [response.status, (await response.json()).error]
-  }))
-  assert.deepEqual(both.sort(), [[200, undefined], [409, 'return_reference_exists']])
+  assert.deepEqual((await together(sendBack)).sort(), once)
   for (const [action, body] of [['balance.return', sendBack], ['balance.prepare', { kind: 'return', ...sendBack }], ['balance.approve', { request: waiting }]]) {
     assert.equal((await api(action, body, 409)).error, 'return_reference_exists')
   }

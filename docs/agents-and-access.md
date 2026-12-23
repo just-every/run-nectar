@@ -626,10 +626,14 @@ use the same name every time. Amounts are whole minor units.
 Each line comes back with one status:
 
 - **`clear`**: its words name the invoice or the customer, and the amount fits
-  one way. An amount alone never makes a line clear.
+  one way. An amount alone never makes a line clear, and neither does a name
+  beside an invoice number or a month that is none of these bills: that money
+  may be for an old bill kept elsewhere.
 - **`question`**: `why` says what is unclear, and `candidates` what speaks for
   each choice. Ask a person, then send the same file with `answers`: `bills`,
-  a `customer` to keep money as credit, or `notCustomerMoney`.
+  a `customer` to keep money as credit, or `notCustomerMoney`. Use the last
+  one also for money that pays an old bill in another system, and record it
+  there.
 - **`recorded`**: Nectar already has this money, from an earlier statement or
   typed in by hand.
 - **`money_back`**: money out to a customer. Nothing is recorded; a person

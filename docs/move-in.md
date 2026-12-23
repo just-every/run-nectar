@@ -297,6 +297,47 @@ This informs; it does not stop the switch. Your agent reads the same with
 Undo works until the first subscription is started or billed on. After that, set
 the Stripe subscriptions not to cancel, and end the ones here on their cutover date.
 
+## Monthly bills from Xero or a spreadsheet
+
+Nectar does not import repeating invoices. Enter what you bill now and leave the
+old bills where they are. You
+enter the customers and plans yourself, or an agent does it through the
+[API](https://github.com/just-every/run-nectar/blob/main/API.md). Try it first on a
+separate copy with the same entries.
+
+1. **List what is billed now.** For each repeating invoice take the customer,
+   lines, quantities, prices, whether they include tax, the next date and the end
+   date. In Xero, `GET /RepeatingInvoices` returns all of these. Leave out
+   the ended ones, and ask about a customer whose last bill was voided.
+2. **Enter each customer** with the ID you use for them. Nectar needs one billing
+   email per customer. Name a second reader as a contact.
+3. **Enter each price you charge.** Choose **In advance — before service**
+   (`billing_timing: "advance"`) when the bill comes before the month; the usual
+   setting bills after it. Nectar adds tax on top, so enter a price that includes
+   tax without it, with up to six decimals: 99.00 with 15% GST is 86.087 a seat.
+   Compare the whole bill, not the price. A second price of the same product
+   waits for approval; two agreed prices can also be two products with one name.
+4. **Start each plan** on the first day the old service has not billed. Through
+   the API, send quantities as text, such as `"12"`.
+5. **Confirm the tax policy.** The owner does this in **Business and tax**. A credit
+   you still owe a customer goes in with `balance.prepare`. It comes off the next
+   bill by itself only if `balance_application` is `automatic`; otherwise a person applies it.
+6. **Compare before anything is sent.** On that first day prepare the bill run and
+   put each draft total, with tax, beside the repeating invoice it replaces.
+   Nectar cannot draft a month in advance before its first day.
+7. **Stop the repeating invoices** in the old service once the drafts agree, and
+   only then approve and issue here. Otherwise customers get both.
+8. **Finish the old bills where they are.** Bank money for them arrives beside money
+   for the new ones, often for the same amount. When a bank line names an old
+   number or month, Nectar asks. Record that payment in the old service.
+
+To go back, download customers, subscriptions, invoices and payments from
+**More → Exports**, and start the repeating invoices again from the first day
+Nectar has not billed. [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
+says what each file holds. Your own tax rate, tax number and payment wording are
+not in these files; the bill run JSON on the same page has them as each bill
+used them.
+
 ## Recurly accounts
 
 In Recurly, open **Analytics → Exports → Accounts**. Choose version 9 and

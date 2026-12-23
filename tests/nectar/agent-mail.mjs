@@ -22,7 +22,9 @@ export async function agentMailFlow(say = () => {}) {
     await api('business.configure', { legal_name: 'Invented Joinery Ltd', timezone: 'Europe/London', currency: 'GBP', address_country: 'GB', address_region: '', invoice_prefix: 'INV', payment_terms_days: 14, invoice_branding: { remitTo: 'Invented Bank 00-00-00 12345678' } })
     await h.submit('tax.declare', owner, { tax_country: 'GB', tax_mode: 'no_tax', tax_rate: '', tax_registration: '', tax_note: 'Synthetic' }, '/app/settings')
     const settle = async () => { const [{ id: request }] = await api('policies'); await h.submit('policy.decide', owner, { request, decision: 'approved', confirm_single: 'yes', tax_reviewed: 'yes' }, '/app/settings') }
+    assert.match(await h.page('/app', owner), /href="\/app\/settings#policy-changes">.*?1 policy change waiting for confirmation</s, 'the first page names what waits for the owner')
     await settle()
+    assert.doesNotMatch(await h.page('/app', owner), /waiting for confirmation/)
 
     const agent = await pairedAgent(h, owner), scope = agent.resourceScopes.join(' ')
     const { tools } = (await agent.mcp('tools/list', {}, { token: await accessToken(agent, { scope }) })).result
@@ -100,9 +102,15 @@ export async function agentMailFlow(say = () => {}) {
     await decide(no, 'reject')
     assert.equal((await today(no)).state, 'rejected')
     const yes = await held(BILL, { invoice: ada.invoice })
+    assert.match(await h.page('/app', owner), /href="\/agents">.*?Your agent asks for 1 decision</s)
     assert.equal((await decide(yes, 'approve', 'standing')).state, 'executed')
+    assert.doesNotMatch(await h.page('/app', owner), /Your agent asks/)
     const [mail, ...more] = mailsTo(ada.email)
     assert.deepEqual([more.length, mail.attachments[0].filename], [0, 'invoice.pdf'])
+    // Whoever answers the customer's call opens the very document the customer holds.
+    const copy = await h.raw(`/app/invoices/${ada.invoice}.pdf`, { cookie: owner })
+    assert.deepEqual([copy.status, copy.headers.get('content-type'), Buffer.from(await copy.arrayBuffer()).toString('base64')], [200, 'application/pdf', mail.attachments[0].content])
+    assert.match(await h.page(`/app/invoices/${ada.invoice}`, owner), new RegExp(`href="/app/invoices/${ada.invoice}\\.pdf"`))
     assert.ok(mail.text.startsWith(yes.shown.ask.text.slice(mail.subject.length + 2)) && yes.shown.ask.text.startsWith(`${mail.subject}\n\n`), 'The owner read the exact words that went out')
     assert.deepEqual([(await today(yes)).state, (await lasting()).map(row => row.surface)], ['executed', [BILL]])
     const answer = await sent(BILL, { invoice: ada.invoice }, { key: yes.key, requestState: yes.answer.result.requestState })
@@ -121,6 +129,12 @@ export async function agentMailFlow(say = () => {}) {
     await refused(BILL, { invoice: ben.invoice, copy: true }, 'invoice_copy_just_sent')
     assert.deepEqual(mailsTo(ben.email).map(item => /^Copy of invoice/.test(item.subject) && /not a new charge/.test(item.text)), [false, true])
 
+    // A Māori name is on the bill as it is written, and never stops it.
+    const kakapo = await bill('Kākāpō', 'books@customer.example')
+    assert.equal((await api('invoice.delivery.prepare', { invoice: kakapo.invoice, recipient: kakapo.email }, 409)).error, 'invoice_never_mailed', 'no earlier email is blamed for a bill nobody sent')
+    assert.equal((await sent(BILL, { invoice: kakapo.invoice })).status, 'accepted')
+    assert.equal(Buffer.from(mailsTo(kakapo.email)[0].attachments[0].content, 'base64').toString('latin1').match(/ActualText <FEFF0(101|14d)>/g).length, 3)
+
     // The mail service can refuse for a while, or give no answer. Neither is called sent, and only a refusal is tried again.
     const cy = await bill('Cy')
     h.mailResponses.push({ to: cy.email, status: 429, body: {} })
@@ -130,6 +144,15 @@ export async function agentMailFlow(say = () => {}) {
     assert.equal((await sent(BILL, { invoice: cy.invoice })).status, 'unknown')
     await refused(BILL, { invoice: cy.invoice }, 'invoice_mail_unclear')
     assert.equal(mailsTo(cy.email).length, 2)
+
+    // A bill tried while the installation sends no mail was never mailed. Once mail works it goes, as the bill and not a copy.
+    const di = await bill('Di'), real = h.vars.MAIL_PROVIDER
+    await h.setBindings({ MAIL_PROVIDER: 'development' })
+    assert.equal((await sent(BILL, { invoice: di.invoice })).status, 'suppressed')
+    await h.setBindings({ MAIL_PROVIDER: real })
+    assert.equal((await sent(BILL, { invoice: di.invoice })).status, 'accepted')
+    assert.deepEqual(mailsTo(di.email).map(item => /not a new charge/.test(item.text)), [false])
+    await refused(BILL, { invoice: di.invoice }, 'invoice_already_mailed')
 
     // Reminders are a kind of their own. A payment between the yes and the send stops one, and the yes with it.
     const dee = await bill('Dee'), eve = await bill('Eve'), fay = await bill('Fay'), gil = await bill('Gil'), uma = await bill('Uma')
@@ -152,6 +175,8 @@ export async function agentMailFlow(say = () => {}) {
     assert.match(mailsTo(ben.email).at(-1).text, /You have paid GBP 46\.00 of this invoice\. GBP 46\.00 is still owed\.\s+[^\n]* holds GBP 20\.00 of credit for you\. It has not been used on this invoice\./)
     assert.equal((await read('nectar.reminder.delivery', { invoice: ben.invoice, stage: 1 })).status, 'accepted')
     assert.match(await refused(REMINDER, { invoice: ben.invoice }, 'reminder_already_sent'), /2026-12-22/)
+    // The person who also writes to late customers sees that this one was just reminded.
+    assert.match(await h.page('/app/receivables', owner), new RegExp(`Mailed by Nectar, still owed.*?/app/invoices/${ben.invoice}">[^<]+</a>.*?1 days overdue.*?Provider accepted`, 's'))
     // Nobody is reminded of a bill they never had, have promised to pay, or dispute, nor when a schedule does it.
     await refused(REMINDER, { invoice: fay.invoice }, 'invoice_never_mailed')
     await api('cadence.promise', { invoice: dee.invoice, pay_date: '2026-12-20', note: 'Synthetic promise' })

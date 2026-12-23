@@ -240,7 +240,8 @@ export async function resendTarget(env: Bindings, invoiceId: string, recipient: 
   const paid = await invoicePaid(env, invoiceId), history = await invoiceEmailHistory(env, invoiceId)
   const { prepared, prior, refused, corrected, known } = invoiceResendOptions(history, paid)
   const repeats = again && invoiceAgainRecipients(history, clockInstant(env)).includes(recipient)
-  insist((prior || paid) && (corrected || refused.includes(recipient) || repeats), 'invoice_delivery_resend_unavailable', 409)
+  insist(prior || paid, 'invoice_never_mailed', 409)
+  insist(corrected || refused.includes(recipient) || repeats, 'invoice_delivery_resend_unavailable', 409)
   insist((refused.includes(recipient) || !known.includes(recipient) || repeats) && !(await closedRecipients(env, [recipient])).size, 'invoice_delivery_recipient_unchanged', 409)
   return { existing: prepared, follows: prior?.id as string ?? invoiceId, current: await currentInvoiceMail(env, invoiceId, [recipient]) }
 }

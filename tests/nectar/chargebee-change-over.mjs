@@ -91,7 +91,7 @@ export async function chargebeeChangeOverFlow(h, owner) {
   const theirs = items.filter(line => line.includes('nordwind-sub'))
   assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,[^,]+,\d{4}-\d\d-\d\d,\[\],/)
   assert.match(items.find(line => line.includes('juniper-sub')), /discount_percent/)
-  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,payment_terms_days,purchase_order,invoice_settings_json,contacts_json,stripe_customers_json,goodwill_credit$/)
+  assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,payment_terms_days,purchase_order,invoice_settings_json,contacts_json,stripe_customers_json,goodwill_credit,charges_not_billed_json$/)
 
   // Their agent reads a moved customer like any other, by its ID or its Chargebee reference, also in the list of late bills.
   const [{ id: bill, customer_id: customer }] = nordwind

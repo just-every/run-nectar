@@ -24,8 +24,11 @@ export const repeatedTaxFacts = (tax: Row | undefined): Row => valueAddedTax(tax
 /** The totals row's heading: "VAT (23%)", "GST (10%)", "VAT (reverse charge)" or "Tax". */
 export function taxHeading(tax: Row | undefined) {
   const facts = taxFacts(tax)
-  return `${facts.label}${facts.reverseCharge ? ' (reverse charge)' : facts.rate ? ` (${facts.rate}%)` : ''}`
+  return `${facts.label}${facts.reverseCharge ? ' (reverse charge)' : facts.rate ? ` (${Number(facts.rate)}%)` : ''}`
 }
+
+/** The tax row on a customer's copy: "GST (15%)" by its own name, otherwise the customer's word for tax. */
+export const customerTaxHeading = (tax: Row | undefined, t: (key: string) => string) => valueAddedTax(tax) ? taxHeading(tax) : t('portal.tax')
 
 /** The lines a customer's copy carries under the totals, in the customer's language. */
 export function customerTaxLines(tax: Row | undefined, t: (key: string, values?: Record<string, unknown>) => string) {
