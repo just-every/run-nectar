@@ -90,6 +90,9 @@ export async function paddleMoveFlow(h, owner) {
   await h.advanceClock('2026-10-31T22:00:00Z')
   const run = await api('billrun.prepare', { period: '2026-10' }), drafts = (await api(`runs/${run.id}`)).invoices.filter(row => row.status === 'draft')
   assert.deepEqual(drafts.map(row => row.total_cents).sort((a, b) => a - b), [...live].map(id => next[id].total).sort((a, b) => a - b))
+  // The evening preview prepares months before the move too; an empty one gives the owner nothing to review.
+  assert.equal((await api(`runs/${(await api('billrun.prepare', { period: '2020-01' })).id}`)).invoices.length, 0)
+  assert.match(await h.page('/app', owner), /1 draft bill run to review/)
 
   // The way out: another service can bill the same from the file, with how often and what is taken off.
   const rows = csvRows(await h.page('/app/exports/subscriptions.csv', owner)), of = name => rows.find(row => row.customer_external_id === data.businesses.find(one => one.name === name).customer_id)
