@@ -93,6 +93,9 @@ export async function paddleMoveFlow(h, owner) {
   assert.deepEqual(drafts.map(row => row.total_cents).sort((a, b) => a - b), [...live].map(id => next[id].total).sort((a, b) => a - b))
   // The evening preview prepares months before the move too; an empty one gives the owner nothing to review.
   assert.equal((await api(`runs/${(await api('billrun.prepare', { period: '2020-01' })).id}`)).invoices.length, 0)
+  // One with only shadow bills, of who still pays Paddle, cannot be approved or finalized either.
+  const shadows = (await api(`runs/${(await api('billrun.prepare', { period: '2026-09' })).id}`)).invoices
+  assert.deepEqual([shadows.length > 0, shadows.every(row => row.status === 'shadow')], [true, true])
   const home = await h.page('/app', owner)
   assert.match(home, /1 draft bill run to review/)
   assert.doesNotMatch(home, /had a bill due/, 'A drafted bill waits for its approval, not for a bill run')
