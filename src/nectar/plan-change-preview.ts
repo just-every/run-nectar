@@ -21,7 +21,8 @@ export async function planChangeQuote(env: Bindings, sub: Row, item: Row, target
   // Carried numbered credit is a balance application after the invoice total,
   // not a discount to service consideration. Replay retains its saved evidence;
   // a new debit can spend only the live remainder through ordinary issue.
-  insist(!original.prepaid&&!original.charges?.length&&!original.contracts&&!original.usageAdjustments?.length&&!original.renewals?.length&&!original.lifecycle?.length,'plan_change_special_terms_pending',409)
+  // A charge added to a bill all in advance is the same before and after, so it takes no part in the difference.
+  insist(!original.prepaid&&(!original.charges?.length||original.chargesInAdvance)&&!original.contracts&&!original.usageAdjustments?.length&&!original.renewals?.length&&!original.lifecycle?.length,'plan_change_special_terms_pending',409)
   const expanded=expandBillingWindows(original)
   const {input:current,services,service,items,prices,history,waivedService}=await planChangeHistory(env,invoice,original,expanded,item)
   insist(billingServiceWindows(original.billing)[service].terms.timing==='advance','issued_advance_component_required',409)

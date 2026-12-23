@@ -118,8 +118,12 @@ export async function planChangesFlow(h,owner,{onState=async()=>{},prepare,decid
   const taxHigh=(await api('price.create',{product:otherTaxProduct,kind:'flat',unit_amount:'2400',interval_unit:'year',billing_timing:'advance',taxable:true})).id
   const taxCustomer=(await api('customer.create',{external_id:'synthetic-nectar-plan-tax-customer',name:'Taxed plan account',billing_email:contact('tax-plan')})).id
   const taxSub=(await api('subscription.create',{customer:taxCustomer,start_date:'2028-01-01',price:[taxLow]})).id
-  const taxRun=await api('billrun.prepare',{period:'2028-01'}),taxSource=(await api(`runs/${taxRun.id}`)).invoices.find(i=>i.customer_id===taxCustomer)
-  await api('invoice.approve',{invoice:taxSource.id,acknowledge:true});await api('invoice.finalise',{invoice:taxSource.id,issue_date:'2028-01-01'})
+  const feeCustomer=(await api('customer.create',{external_id:'synthetic-nectar-plan-fee-customer',name:'Plan account with a set-up fee',billing_email:contact('fee-plan')})).id
+  const feeSub=(await api('subscription.create',{customer:feeCustomer,start_date:'2028-01-01',price:[taxLow]})).id
+  await api('charge.add',{customer:feeCustomer,subscription:feeSub,amount:'50',description:'Set-up',taxable:true,effective_date:'2028-01-01'})
+  const taxRun=await api('billrun.prepare',{period:'2028-01'}),taxDrafts=(await api(`runs/${taxRun.id}`)).invoices,taxSource=taxDrafts.find(i=>i.customer_id===taxCustomer),feeSource=taxDrafts.find(i=>i.customer_id===feeCustomer)
+  assert.equal(feeSource.subtotal_cents,125000)
+  for(const draft of [taxSource,feeSource]){await api('invoice.approve',{invoice:draft.id,acknowledge:true});await api('invoice.finalise',{invoice:draft.id,issue_date:'2028-01-01'})}
   await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:'CA',tax_mode:'flat_rate',tax_rate:'20',tax_note:'Synthetic new rate does not rewrite issued history'})
   await api('tax.review',{revision:(await api('business')).revision})
   const taxItem=(await api(`subscriptions/${taxSub}`)).items[0].id
@@ -128,6 +132,8 @@ export async function planChangesFlow(h,owner,{onState=async()=>{},prepare,decid
   const taxAfter=rounded(120000*182,366)+rounded(240000*184,366)
   assert.equal(taxQuote.quote.delta.subtotalCents,taxAfter-120000)
   assert.equal(taxQuote.quote.delta.taxCents,rounded(taxAfter,10)-12000)
+  const feeQuote=await api('plan.change.prepare',{subscription:feeSub,item:(await api(`subscriptions/${feeSub}`)).items[0].id,price:taxHigh,mode:'immediate'})
+  assert.deepEqual(feeQuote.quote.delta,{subtotalCents:taxAfter-120000,taxCents:rounded(taxAfter+5000,10)-12500,totalCents:taxAfter-120000+rounded(taxAfter+5000,10)-12500},'a set-up fee on the yearly bill does not stop an upgrade or change its price')
   const approvals=await Promise.all([1,2].map(()=>h.raw('/api/nectar/plan.change.decide',{cookie:finance,body:{change:taxQuote.change,decision:'approved'}})))
   assert.deepEqual(approvals.map(r=>r.status).sort(),[200,409],'concurrent approvals execute the exact saved change once')
   const taxChange=await approvals.find(r=>r.status===200).json()
