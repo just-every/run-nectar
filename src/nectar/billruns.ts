@@ -141,7 +141,7 @@ async function rateBillRun(env: Bindings, business: Business, month: string, day
       UNION ALL SELECT 'already invoiced',1 FROM nc_invoices WHERE subscription_id=?1 AND invoice_kind='recurring' AND period_start=?2 AND status='issued' ORDER BY n LIMIT 1`, sub.id, start))?.why
     const found = dueInMonth(sub, month, day, windows, taken), who = { subscription: sub.id, customer: sub.customer_name }, drafts: Draft[] = []
     for (const { period, window } of found.due) drafts.push(await draftFor(together, business, sub, period, window))
-    return { drafts, skipped: found.skipped ? [{ ...who, reason: found.skipped }] : [], open: found.open.map(row => ({ ...who, periodEnd: row.period.end, ...(row.window ? { dueDate: row.dueDate } : {}) })) }
+    return { drafts, skipped: found.skipped ? [{ ...who, reason: found.skipped }] : [], open: found.open.map(row => ({ ...who, periodEnd: row.period.end, ...(row.window ? { dueDate: row.dueDate } : {}), ...(sub.billing_mode === 'shadow' ? { shadow: true } : {}) })) }
   }
   const results: Awaited<ReturnType<typeof rateOne>>[] = []
   for (let at = 0; at < subs.length; at += 100) results.push(...await Promise.all(subs.slice(at, at + 100).map(rateOne)))

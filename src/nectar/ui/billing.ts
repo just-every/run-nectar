@@ -79,8 +79,10 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
 function notDrafted(open: Row[]) {
   const line = (rows: Row[], why: string, day: (row: Row) => string) => rows.length
     ? h`<p class="hint">${why}, so not drafted: ${rows.map(row => `${row.customer} (${day(row)})`).join(', ')}.</p>` : ''
-  return h`${line(open.filter(row => row.dueDate), 'Not due yet', row => `due ${formatDate(row.dueDate)}`)}
-      ${line(open.filter(row => !row.dueDate), 'Not yet ended', row => `ends ${formatDate(addDays(row.periodEnd, -1))}`)}`
+  const mine = open.filter(row => !row.shadow), waiting = open.length - mine.length
+  return h`${line(mine.filter(row => row.dueDate), 'Not due yet', row => `due ${formatDate(row.dueDate)}`)}
+      ${line(mine.filter(row => !row.dueDate), 'Not yet ended', row => `ends ${formatDate(addDays(row.periodEnd, -1))}`)}
+      ${waiting ? h`<p class="hint">Not started here: ${waiting} moved-in subscription${waiting === 1 ? '' : 's'}. The previous biller bills ${waiting === 1 ? 'it' : 'them'}, and Nectar only compares, until the owner starts ${waiting === 1 ? 'it' : 'them'} on <a href="/app/import#shadow">Move in</a>.</p>` : ''}`
 }
 
 export async function runPage(env: Bindings, actor: Actor, id: string, url: URL) {

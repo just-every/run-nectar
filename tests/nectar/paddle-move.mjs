@@ -99,6 +99,9 @@ export async function paddleMoveFlow(h, owner) {
   const home = await h.page('/app', owner)
   assert.match(home, /1 draft bill run to review/)
   assert.doesNotMatch(home, /had a bill due/, 'A drafted bill waits for its approval, not for a bill run')
+  const ahead = await h.page(`/app/billing/${(await api('billrun.prepare', { period: '2026-11' })).id}`, owner), waiting = shadows.map(row => row.customer_name)
+  assert.match(ahead, /Not started here: \d moved-in subscriptions?\. The previous biller bills/)
+  assert.ok(waiting.length && !waiting.some(name => ahead.match(/Not due yet, so not drafted:[^<]*/)?.[0].includes(name)), 'Who still pays Paddle is not announced as a coming bill here')
 
   // The way out: another service can bill the same from the file, with how often and what is taken off.
   const rows = csvRows(await h.page('/app/exports/subscriptions.csv', owner)), of = name => rows.find(row => row.customer_external_id === data.businesses.find(one => one.name === name).customer_id)
