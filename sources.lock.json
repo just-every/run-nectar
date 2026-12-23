@@ -5298,7 +5298,7 @@
       "executable": false
     },
     "src/nectar/company-stops.ts": {
-      "sha256": "343676d9d935b3f2ef4047ed274c923a99b532a95a1352548ba51e429fc84e59",
+      "sha256": "5f9a9fbaf61afef1b045c138660df6590600b9c00801f040f3675770c7187a82",
       "executable": false
     },
     "src/nectar/contract-terms.ts": {
@@ -8098,7 +8098,7 @@
       "executable": false
     },
     "tests/nectar/mail-stops.mjs": {
-      "sha256": "1f4fffb42f7f7176b848da48e34c7f9eb9dd971bdd8b2030993ca3b1c254c9de",
+      "sha256": "f6d4d46646e1b984937b4c0f4060c23f3862064df717d1a0f8861c5dc83957d3",
       "executable": false
     },
     "tests/nectar/metadata-restore.mjs": {
