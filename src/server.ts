@@ -31,6 +31,7 @@ import { erasurePublic } from './nectar/erasure-public'
 import { runCadences } from './nectar/cadence-scheduler'
 import { runAssurance } from './nectar/assurance-schedule'
 import { runWinbacks } from './nectar/retention-winback'
+import { tellMailStops } from './nectar/mail-stops'
 import { retentionPublic } from './nectar/retention-public'
 import { runRenewals } from './nectar/renewal-jobs'
 import { renewalPublic } from './nectar/renewal-public'
@@ -84,6 +85,7 @@ export default withDemo(withFirstRun({
       { name: 'invoice-automation', run: () => runInvoiceAutomation(runtimeBindings(env),controller.scheduledTime) },
       { name: 'planned-bills', run: () => runPlannedBills(runtimeBindings(env)) },
       { name: 'invoice-delivery', run: () => runInvoiceDelivery(runtimeBindings(env)) },
+      { name: 'mail-stops', run: () => tellMailStops(runtimeBindings(env)) },
       { name: 'waiting-mail', run: () => runWaitingMail(runtimeBindings(env)) },
       { name: 'tax-nexus-alerts', run: () => deliverNexusAlerts(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },

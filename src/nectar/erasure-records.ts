@@ -5,6 +5,7 @@ import { redactShared,redactSnapshotCsv } from './erasure-snapshots'
 // customer's rows. Free text, arbitrary JSON and file bytes do not.
 import type { Bindings } from '../auth.server'
 import { all, type Row } from './core'
+import { stopAddress } from './company-stops'
 import type { D1Sql } from '../modules/import-kit/src/d1/index'
 import { erasureMutationStatements, type ErasureMutation } from './erasure-sql'
 
@@ -86,6 +87,15 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
         mutations.push({ table, row, key, updates: { [column]: redacted } })
         const entry = changes.get(table) ?? { kind: table, fields: new Set<string>(), records: 0 }
         entry.fields.add(column); entry.records++; changes.set(table, entry)
+      }
+      continue
+    }
+    // A stop outlives the person's records as a one-way mark. The address and the words beside it go.
+    if (table === 'nc_mail_stops') {
+      if (row.email && personal.some(value => stopAddress(value) === row.email)) {
+        mutations.push({ table, row, key, updates: { email: null, said_to: '' } })
+        const entry = changes.get(table) ?? { kind: table, fields: new Set<string>(['email', 'said_to']), records: 0 }
+        entry.records++; changes.set(table, entry)
       }
       continue
     }
