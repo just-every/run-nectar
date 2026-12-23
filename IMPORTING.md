@@ -118,6 +118,10 @@ subscriptions to cancel at period end in Stripe yourself, then send a fresh
 `subscriptions` list to `shadow.handover`: it names every subscription both sides
 would bill, or neither. Neither read changes anything.
 
+`/app/import/switch` replays a whole past period, the last full month in the files
+unless `from` and `to` say otherwise, and shows every Stripe bill beside what Nectar
+would have billed. An agent reads the same with `nectar.switch.preview`.
+
 A bill run for a month Stripe billed still shows the shadow drafts with a
 price-by-price comparison; they cannot be approved. A subscription can also be
 adopted on its own with `subscription` and `cutover_start`. Card details stay with

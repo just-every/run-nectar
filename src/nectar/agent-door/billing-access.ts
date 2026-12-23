@@ -20,6 +20,7 @@ const families = {
   'read.revenue_month': ['reports'],
   'read.trial_outcomes': ['customers', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.retention_month': ['reports'],
+  'read.switch_preview': ['customers', 'subscriptions', 'invoices', 'payments'],
   'read.reports': ['reports', 'payments', 'invoices'],
   'read.open_bills': ['customers', 'invoices', 'payments'],
   'read.bank_matches': ['customers', 'invoices', 'payments'],
@@ -97,6 +98,8 @@ export function permitsBillingRead(held: Set<Capability>, scope: string, scopes:
   // Bringing word of card money is receivables work too, though it records nothing before a person's yes.
   if (scope === 'prepare.card_payments' && !held.has('receivables')) return false
   if (held.has('read')) return true
+  // The Move in page and what stands beside it show the whole book, so they need full read here as they do on the page.
+  if (scope === 'read.switch_preview') return false
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false
   return families[scope as BillingScope].every(family => held.has(`read.${family}`))

@@ -3,6 +3,7 @@
 // missed, and the first month is what Stripe would have billed.
 import assert from 'node:assert/strict'
 import { MOVE_DAY, manifest, stripeCompany, ZONE } from '../fixtures/stripe-company.mjs'
+import { summaryAgent } from './billing-summary.mjs'
 import { file } from './harness.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
@@ -67,6 +68,13 @@ export async function moveCompanyFlow(h, owner) {
   for (const row of [...check.held, ...check.ending]) assert.ok(row.reasons?.length || row.ends, 'Whatever stays in Stripe says why')
 
   assert.match(await h.page('/app/import?check=yes', owner), new RegExp(`Start all ${check.ready.length} here`))
+
+  // An agent asked about last month passes on Stripe's own October, to the cent, before anything starts here.
+  const { agent } = await summaryAgent(h, owner)
+  const { structuredContent: last } = (await agent.tool('nectar.switch.preview', {})).result
+  const moved = new Set([...check.ready, ...check.held, ...check.ending].map(row => row.stripe)), october = invoices.filter(row => row.total && row.status !== 'void' && moved.has(row.parent.subscription_details.subscription) && dayOf(row.status_transitions.finalized_at).startsWith('2026-10'))
+  assert.deepEqual(last.measures.slice(0, 2).map(row => row.old), [String(october.length), `$${(sum(october, 'total') / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`])
+  assert.doesNotMatch(JSON.stringify(last), /@|Bakery|Clinic/)
 
   // One owner decision starts them all; a stale plan starts none.
   const stale = await api('subscription.adopt', { plan: '0'.repeat(64) }, 409)

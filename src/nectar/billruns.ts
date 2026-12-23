@@ -41,11 +41,12 @@ import { manualCalculation } from './manual-invoices'
 import { issueCardPayment } from './card-payments'
 import { creditPolicy, creditRequests } from './credit-policy'
 import { reconciliationFor } from './reconciliation'
-import { RATING_VERSION, type Exception, type Rating } from './rating'
+import { RATING_VERSION, type Exception, type Rating, type RatingInput } from './rating'
 import { Input } from './input'
 import { compareChargebeeInvoice } from './movein/chargebee-comparison'
 
-const BLOCKING = new Set(['historical_usage_correction','usage_correction_pending','po_required','tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation','commitment_prior_periods','metric_late_correction','metric_duplicate_selection','metric_negative_quantity'])
+/** Exceptions that hold an invoice until a person has resolved them. */
+export const BLOCKING = new Set(['historical_usage_correction','usage_correction_pending','po_required','tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation','commitment_prior_periods','metric_late_correction','metric_duplicate_selection','metric_negative_quantity'])
 
 interface Draft { sub: Row; period: { start: string; end: string }; rating: Rating; fingerprint: string; input: { version: string;currency?:string }; comparison: Row; exceptions: Exception[] }
 
@@ -59,7 +60,7 @@ async function incumbentComparison(env: Bindings, sub: Row, period: { start: str
         )))`, sub.customer_id, sub.id, sub.provider_ref)
     return compareChargebeeInvoice(env, invoices, period, rating)
   }
-  const invoices = await all(env, "SELECT * FROM nc_incumbent_invoices WHERE document_kind='invoice' AND subscription_id = ?", sub.id)
+  const invoices = await all(env, "SELECT * FROM nc_incumbent_invoices WHERE document_kind='invoice' AND status<>'void' AND subscription_id = ?", sub.id)
   const refs = new Map((await all(env, 'SELECT id, provider_ref FROM nc_prices WHERE provider_ref IS NOT NULL')).map(row => [row.id, row.provider_ref]))
   const captured = invoices.flatMap(invoice => parseJson<Row[]>(invoice.lines_json, []).map((line): Row => ({ ...line, invoice: invoice.number || invoice.provider_ref, source: invoice })))
   let lines = captured.filter(line => line.period_start === period.start)
@@ -101,14 +102,18 @@ async function reconciledRating(env: Bindings, business: Business, subscription:
   return { input, rating: { ...result.rating, exceptions: [...result.rating.exceptions, ...exceptions] }, fingerprint: await hashInputs(input) }
 }
 
+/** A metered price in effect for the period, with nothing recorded to bill it on. */
+export function missesUsage(input: Pick<RatingInput, 'items' | 'prices'>, rating: Rating, period: { start: string; end: string }, window?: BillingWindow) {
+  return input.items.some(item => input.prices[item.priceId]?.kind === 'unit' && (!window || window.components.some(component => component.itemId === item.id)) && item.from < period.end && (item.to ?? '9999') > period.start)
+    && !rating.lines.some(line => ['usage', 'overage', 'metric_usage', 'trial_usage', 'paused_usage'].includes(line.kind))
+}
+
 export async function draftFor(env: Bindings, business: Business, sub: Row, period: { start: string; end: string },window?:BillingWindow): Promise<Draft> {
   const { rating, fingerprint, input } = await reconciledRating(env, business, sub.id, period,window)
   const exceptions = [...rating.exceptions]
   const previous = await one(env, "SELECT number, period_start, total_cents, subtotal_cents FROM nc_invoices WHERE subscription_id = ? AND status = 'issued' AND period_start < ? ORDER BY period_start DESC LIMIT 1", sub.id, period.start)
   const incumbent = await incumbentComparison(env, sub, period, rating, window)
-  const metered = rating.lines.some(line => line.kind === 'usage' || line.kind === 'overage' || line.kind === 'metric_usage' || line.kind === 'trial_usage' || line.kind === 'paused_usage')
-  const hasMeteredItem = Object.values((input as any).prices as Record<string, Row>).some(price => price.kind === 'unit') && (input as any).items.some((item: Row) => (input as any).prices[item.priceId]?.kind === 'unit' && (!window || window.components.some(component=>component.itemId===item.id)) && item.from < period.end && (item.to ?? '9999') > period.start)
-  if (hasMeteredItem && !metered) exceptions.push({ code: 'missing_usage', message: 'This subscription has a metered price but no usage was recorded for the period. Check the usage feed before approving.' })
+  if (missesUsage(input, rating, period, window)) exceptions.push({ code: 'missing_usage', message: 'This subscription has a metered price but no usage was recorded for the period. Check the usage feed before approving.' })
   if (!sub.billing_email) exceptions.push({ code: 'no_billing_email', message: 'The customer has no billing email.' })
   if (previous && previous.subtotal_cents > 0 && Math.abs(rating.subtotalCents - previous.subtotal_cents) * 4 > previous.subtotal_cents) exceptions.push({ code: 'large_change', message: `The subtotal changed by more than a quarter from invoice ${previous.number}.` })
   if (incumbent?.found && !incumbent.reconciled) exceptions.push({ code: 'incumbent_mismatch', message: 'Nectar does not agree with the previous biller for this period; reconcile each price before cutover.' })

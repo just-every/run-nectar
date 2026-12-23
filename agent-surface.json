@@ -294,6 +294,17 @@
       ]
     },
     {
+      "name": "nectar.switch.preview",
+      "scope": "read.switch_preview",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-16"
+      ]
+    },
+    {
       "name": "nectar.trials.outcomes",
       "scope": "read.trial_outcomes",
       "readOnly": true,
@@ -799,6 +810,23 @@
           "class": "sensitive",
           "facts": {
             "kind": "retention_month",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "switch-preview",
+      "tool": "nectar.switch.preview",
+      "args": {
+        "from": "2026-09-01",
+        "to": "2026-10-01"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "switch_preview",
             "measure": 1
           }
         }
