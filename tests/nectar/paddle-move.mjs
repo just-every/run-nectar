@@ -33,8 +33,9 @@ export async function paddleMoveFlow(h, owner) {
   assert.ok(preview.attention.some(row => /order number UUP-2271/.test(row.reason)))
   assert.equal(preview.attention.filter(row => /has tax inside it/.test(row.reason)).length, 1, 'The one price with tax inside is named before the move, not after')
   assert.match(preview.gaps[0], /your company is the seller and owes that tax itself/)
-  const move = async () => {
-    let job = await api('import.apply', { ...files, fingerprint: preview.fingerprint })
+  const move = async (batch = files) => {
+    const { fingerprint } = await api('import.preview', batch)
+    let job = await api('import.apply', { ...batch, fingerprint })
     const id = job.job
     while (job.state === 'applying') job = await api('import.job', job.next.body)
     assert.equal(job.state, 'completed')
@@ -44,7 +45,12 @@ export async function paddleMoveFlow(h, owner) {
   let undone = await api('import.job', { job: first, action: 'undo' })
   while (undone.state === 'undoing') undone = await api('import.job', { job: first, action: 'resume' })
   assert.equal((await api('customers')).length, 0, 'Undo leaves nothing of the move behind')
-  await move()
+  // The company goes in two batches: the second has only a yearly price, and Paddle has touched the product since.
+  const umber = data.businesses.find(row => row.name === 'Umber Press').customer_id, part = mine => capture({
+    customers: data.customers.filter(row => mine(row.id)), ...Object.fromEntries(['addresses', 'businesses', 'subscriptions', 'transactions'].map(name => [name, data[name].filter(row => mine(row.customer_id))])) })
+  const most = await move(part(id => id !== umber))
+  for (const row of data.subscriptions) row.items = row.items.map(item => ({ ...item, product: { ...item.product, updated_at: '2026-10-02T17:00:00Z' } }))
+  await move(part(id => id === umber))
 
   const check = await api('shadow/check'), dayOf = at => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(at))
   assert.equal(check.source, 'paddle')
@@ -84,7 +90,7 @@ export async function paddleMoveFlow(h, owner) {
   const request = await api('erasure.request', { customer: swiss.id })
   await api('erasure.verify', { request: request.id, reason: 'Invented customer, checked', evidence: file('verify.txt', 'Checked') })
   await api('erasure.approve', { request: request.id, confirm: true })
-  const kept = (await api('imports')).find(row => row.state === 'completed').originalFiles.filter(row => row.available).map(row => row.name).sort()
+  const kept = (await api('imports')).find(row => row.id === most).originalFiles.filter(row => row.available).map(row => row.name).sort()
   assert.deepEqual(kept, ['businesses.json', 'discounts.json', 'manifest.json'])
   assert.equal((await api('import.preview', files, 409)).error, 'erased_import_source')
   console.log('Moved a maker’s business customers from Paddle: seller and tax said first, prices, dates, undo, hand-over and first month passed')

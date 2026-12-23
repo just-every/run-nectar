@@ -9,6 +9,7 @@ import { decimalText } from '../decimal'
 import type { Input } from '../input'
 import { duplicateCapturedSource, readCapture, type Preview } from './capture'
 import { paddleInvoice, taxInsidePrice } from './paddle-invoice'
+import { priceVersions, soldPrices, targetId } from './paddle-prices'
 import { paddleTerms, type PaddleItem, type PaddleTerms } from './paddle-terms'
 import { paddleReference } from './sources'
 
@@ -16,7 +17,6 @@ export const PADDLE_FILES = ['manifest', 'customers', 'addresses', 'businesses',
 type FileName = typeof PADDLE_FILES[number]
 const REQUIRED = PADDLE_FILES.filter(name => name !== 'discounts')
 const namespace = 'paddle'
-const targetId = (kind: string, ref: string) => sha256(canonicalJson(['nectar', namespace, kind, ref])).slice(0, 32)
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export async function buildPaddleImport(env: Bindings, input: Input, context: D1ImportContext) {
@@ -53,15 +53,19 @@ export async function buildPaddleImport(env: Bindings, input: Input, context: D1
 
   const records: SourceRecord[] = []
   const record = (kind: string, sourceId: string, payload: Json, file: FileName, row: number) => records.push({ namespace, kind, sourceId, payload, payloadHash: sha256(canonicalJson(payload)), artifactHash: hashes[file], location: { artifact: files[file]!.filename, row: row + 1 } })
-  // Paddle nests each price and its product in the subscription, so those are read from there, once each.
-  const prices = new Map<string, PaddleItem>(), products = new Map<string, Row>(), versions = new Map<string, number>(), perProduct = new Map<string, number>()
-  for (const [row, sub] of lists.subscriptions.entries()) if (moves(sub)) for (const item of (read.get(sub.id) as PaddleTerms).items) {
-    if (!products.has(item.product.id)) { products.set(item.product.id, item.product); record('product', item.product.id, item.product as Json, 'subscriptions', row) }
-    if (!prices.has(item.key)) {
-      prices.set(item.key, item); perProduct.set(item.product.id, (perProduct.get(item.product.id) ?? 0) + 1); versions.set(item.key, perProduct.get(item.product.id)!)
-      record('price', item.key, item.price as Json, 'subscriptions', row)
+  // Paddle nests each price and its product in the subscription, so those are read from there, once each, and
+  // only the parts a bill depends on: Paddle touches the rest, and a later batch must still match an earlier one.
+  const sold = await soldPrices(env), prices = new Map<string, PaddleItem>(), products = new Set<string>()
+  for (const [row, sub] of lists.subscriptions.entries()) if (moves(sub)) for (const { key, price, product, ...item } of (read.get(sub.id) as PaddleTerms).items) {
+    if (!products.has(product.id)) { products.add(product.id); record('product', product.id, { id: product.id, name: text(product.name), description: text(product.description) }, 'subscriptions', row) }
+    if (!prices.has(key)) {
+      prices.set(key, { key, price, product, ...item })
+      record('price', key, { id: price.id, name: text(price.name), description: text(price.description), billing_cycle: price.billing_cycle }, 'subscriptions', row)
     }
   }
+  const versions = priceVersions([...prices.values()], sold)
+  // A price keeps the kind it came over with. One that Paddle sells by number is a price per seat, whoever moves first.
+  const kindOf = (item: PaddleItem) => sold.held.get(targetId('price', item.key))?.kind ?? (item.price.quantity?.maximum === 1 && !seats.has(item.price.id) ? 'flat' : 'seat')
   for (const [row, customer] of lists.customers.entries()) record('customer', customer.id, customer as Json, 'customers', row)
   for (const [row, sub] of lists.subscriptions.entries()) record('subscription', sub.id, sub as Json, 'subscriptions', row)
   for (const [row, transaction] of lists.transactions.entries()) if (moving.has(transaction.customer_id)) record('invoice', transaction.id, transaction as Json, 'transactions', row)
@@ -83,7 +87,7 @@ export async function buildPaddleImport(env: Bindings, input: Input, context: D1
       }
       if (source.kind === 'price') {
         const item = prices.get(source.sourceId)!, terms = (read.get(lists.subscriptions[source.location.row! - 1].id) as PaddleTerms).terms
-        return effect({ productId: targetId('product', item.product.id), version: versions.get(item.key)!, kind: seats.has(o.id) ? 'seat' : 'flat', unitAmount: decimalText(BigInt(item.amount) * 10_000n), meterId: null, taxable: 1,
+        return effect({ productId: targetId('product', item.product.id), version: versions.get(item.key)!, kind: kindOf(item), unitAmount: decimalText(BigInt(item.amount) * 10_000n), meterId: null, taxable: 1,
           nickname: (text(o.name) || text(o.description)).slice(0, 80), providerRef: o.id, source: namespace, ...(currency === 'USD' ? {} : { currency }), ...(nonMonthlyArrears(terms) ? { billing: { ...terms } } : {}) })
       }
       if (source.kind === 'customer') {
@@ -101,6 +105,8 @@ export async function buildPaddleImport(env: Bindings, input: Input, context: D1
         const terms = read.get(o.id)!
         if (typeof terms === 'string') return reject(terms)
         if (native.has(o.id)) return reject('a Nectar subscription already has this ID')
+        const single = terms.items.find(item => item.quantity > 1 && kindOf(item) === 'flat')
+        if (single) return reject(`price ${single.price.id} came over earlier as one price, not a price per seat, and this customer has ${single.quantity}`)
         const day = Number(terms.anchor.slice(8)), { discount } = terms, itemId = (key: string) => targetId('item', `${o.id}:${key}`)
         if (terms.end && terms.end <= terms.start) return reject('it ends on the day it started, so there is nothing left to bill')
         if (o.status === 'past_due') note('its last payment failed at Paddle. That bill stays there; settle it before you stop the subscription at Paddle')
