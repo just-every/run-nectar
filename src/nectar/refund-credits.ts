@@ -9,17 +9,18 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
-import { localDate, zonedStart } from './dates'
+import { localDate } from './dates'
 import { cents, plainMoney } from './decimal'
 import type { Input } from './input'
 import { documentNumberAllocation } from './invoice-numbering'
 import { paymentMode } from './payment-mode'
 import { requireFreshFactor } from './mfa'
 import { reversingTax } from './payment-matching'
-import { closedPeriods, contributionKey, type ClosedPeriods } from './period-close-keys'
+import { contributionKey, type ClosedPeriods } from './period-close-keys'
 import { refundActorGuard } from './prepaid-refund-records'
 import { cashRefunds, observedRefunds } from './processor-reports'
 import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
+import { landing, refundNoteDate } from './refund-note-date'
 import { revenueCreditStatements } from './revenue-records'
 
 export const REFUNDS_DEFINITION = 'Cash refunds that belong to these months, by refund date or by the month their credit counts in. Revenue changes only when a refund has its numbered credit. A refund with credited false has not reduced revenue yet, so revenue in its revenuePeriod is not final. Amounts are negative; beforeTaxCents is the revenue part and taxCents the tax. Until a credit is issued both are what it would reverse today. Pending, uncertain and failed refunds are not listed.'
@@ -108,7 +109,6 @@ function blocked(row: Row): keyof typeof REFUND_CREDIT_BLOCKS | null {
 const taxOf = (row: Row) => reversingTax({ total: row.total_cents, tax: row.tax_cents }, { amount: row.credited_cents, tax: row.credited_tax }, row.amount)
 
 const monthOf = (row: Row, timezone: string) => (row.refunded_on ?? localDate(row.at, timezone)).slice(0, 7)
-const landing = (period: string, closed: ClosedPeriods) => closed.through && period <= closed.through ? closed.open! : period
 
 /** The month an issued credit counts in: the close that owns it, else its own or the first open month. */
 function creditPeriod(row: Row, closed: ClosedPeriods, timezone: string, reported: Map<string, string>) {
@@ -217,9 +217,7 @@ export async function approveRefundCredit(env: Bindings, actor: Actor, request: 
   return creditRefund(env, actor, saved.reason, row, saved)
 }
 
-/** Issue the credit. It is dated the day the money went back, as Nectar's own
- * card refunds are. Once that month is closed the credit note belongs to the
- * first open one, and revenue keeps the original month as adjustedFrom. */
+/** Issue the credit, dated the day the money went back. */
 export async function creditRefund(env: Bindings, actor: Actor, reason: string, row: Row, saved?: Row) {
   requireMember(actor, 'approve')
   await requireFreshFactor(env, actor)
@@ -231,11 +229,10 @@ export async function creditRefund(env: Bindings, actor: Actor, reason: string, 
   const number = await documentNumberAllocation(env, business, customer, 'credit-note')
   const id = saved?.id ?? newId(), credit = newId(), at = clockInstant(env), by = actorLabel(actor), tax = taxOf(row), subtotal = row.amount - tax
   const proof = { proof: 'processor-refund-observed', accountRef: row.account_ref, refundRef: row.refund_ref, amountCents: row.amount }
-  const closed = await closedPeriods(env), refundMonth = monthOf(row, business.timezone), month = landing(refundMonth, closed)
-  const noteAt = month === refundMonth ? row.at : month === localDate(at, business.timezone).slice(0, 7) ? at : zonedStart(`${month}-01`, business.timezone)
+  const { issuedAt: noteAt, open } = await refundNoteDate(env, row.at, at, business.timezone, monthOf(row, business.timezone))
   await commit(env, [
     refundActorGuard(env, actor),
-    guard(env, 'refund_credit_month_closed', 'NOT EXISTS(SELECT 1 FROM nc_period_closes WHERE period>=?)', month),
+    open,
     guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision),
     // The live evidence still names one uncredited refund, and nothing else has credited this invoice meanwhile.
     guard(env, 'refund_already_credited', `EXISTS(SELECT 1 FROM (${cashRefunds}) r WHERE r.account_ref=? AND r.refund_ref=? AND r.native_id IS NULL AND r.consistent AND r.amount=?)`, row.account_ref, row.refund_ref, row.amount),

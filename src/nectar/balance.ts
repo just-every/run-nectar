@@ -7,12 +7,15 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
+import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, newId, one, stmt, type Row } from './core'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { cents } from './decimal'
+import { requireDate, today, zonedStart } from './dates'
 import { Input } from './input'
 import { requireFreshFactor } from './mfa'
+import { refundNoteDate } from './refund-note-date'
 import { UNALLOCATED_SQL, issuedInvoice } from './receivables'
 import { carriedUsageCredits } from './usage-correction-records'
 import { CREDIT_KIND } from './assurance-credits'
@@ -103,6 +106,15 @@ const cashGuard = (env: Bindings, s: Source) => s.payment ? [
   guard(env, 'return_reference_exists', `NOT ${RETURN_RECORDED}`, s.payment.id, s.reference),
   guard(env, 'balance_stale', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)=?`, s.payment.id, s.available)] : []
 
+/** Money sent back belongs to the day it left the bank, however late somebody records it. Without a day it left today. */
+async function returnDay(env: Bindings, s: Source, input: Input, at: number) {
+  if (s.kind !== 'return' || !input.has('returned_on')) return { entryAt: at, guards: [] }
+  const { timezone } = await requireBusiness(env), returnedOn = requireDate(input.text('returned_on', { max: 10 }), 'returned_on'), now = today(timezone, at)
+  insist(returnedOn >= s.payment!.received_on && returnedOn <= now, 'invalid_returned_on')
+  const { issuedAt, open } = await refundNoteDate(env, returnedOn === now ? at : zonedStart(returnedOn, timezone), at, timezone)
+  return { entryAt: issuedAt, guards: [open] }
+}
+
 function entryStatement(env: Bindings, s: Source, requestId: string, by: string, at: number) {
   return s.kind === 'goodwill'
     ? stmt(env, "INSERT INTO nc_balance_entries(id,customer_id,kind,amount_cents,request_id,created_by,created_at,currency) VALUES(?,?,'goodwill',?,?,?,?,?)", newId(), s.customer.id, s.amount, requestId, by, at, s.customer.currency)
@@ -118,11 +130,11 @@ async function direct(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   // Only a single-person goodwill grant can name an assurance case: paid service that ended is credited back to the balance.
   insist(kind === 'goodwill' || !input.has('assurance_case'), 'assurance_fix_kind_unsupported', 409)
   const linked = kind === 'goodwill' ? await assuranceExecution(env, actor, input, PAID_KIND, proof => proof.customer === s.customer.id && s.amount <= proof.remainingCents) : null
-  const id = newId(), at = clockInstant(env), by = actorLabel(actor)
-  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...(linked?.guards ?? []),
+  const id = newId(), at = clockInstant(env), by = actorLabel(actor), { entryAt, guards } = await returnDay(env, s, input, at)
+  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...guards, ...(linked?.guards ?? []),
     stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,approved_by_id,approved_name,approved_at,approval_mode,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'executed',?,?,?,'single-person',?)",
       id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, by, at, actor.id, by, at, s.customer.currency),
-    entryStatement(env, s, id, by, at)], linked ? { ...audit(actor, id, s, 'single-person', by), detail: { ...audit(actor, id, s, 'single-person', by).detail, assuranceCase: linked.case } } : audit(actor, id, s, 'single-person', by))
+    entryStatement(env, s, id, by, entryAt)], linked ? { ...audit(actor, id, s, 'single-person', by), detail: { ...audit(actor, id, s, 'single-person', by).detail, assuranceCase: linked.case } } : audit(actor, id, s, 'single-person', by))
   return { id: s.customer.id, request: id, currency: s.customer.currency, amountCents: s.amount }
 }
 export const grantGoodwill = (env: Bindings, actor: Actor, input: Input) => direct(env, actor, input, 'goodwill')
@@ -151,12 +163,12 @@ export async function approveBalanceRequest(env: Bindings, actor: Actor, input: 
   insist(s.basis === request.basis, 'balance_request_stale', 409)
   const different = request.prepared_by_id !== actor.id
   insist(different || !s.above, 'second_approver_required', 409)
-  const mode = different ? 'two-person' : 'single-person', at = clockInstant(env), by = actorLabel(actor)
-  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s),
+  const mode = different ? 'two-person' : 'single-person', at = clockInstant(env), by = actorLabel(actor), { entryAt, guards } = await returnDay(env, s, input, at)
+  await commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...guards,
     guard(env, 'balance_request_already_executed', "EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND status='pending')", request.id),
     ...(mode === 'two-person' ? [guard(env, 'second_approver_required', 'EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND prepared_by_id<>?)', request.id, actor.id)] : []),
     stmt(env, "UPDATE nc_balance_requests SET status='executed',approved_by_id=?,approved_name=?,approved_at=?,approval_mode=? WHERE id=? AND status='pending'", actor.id, by, at, mode, request.id),
-    entryStatement(env, s, request.id, by, at)], audit(actor, request.id, s, mode, request.prepared_name))
+    entryStatement(env, s, request.id, by, entryAt)], audit(actor, request.id, s, mode, request.prepared_name))
   return { id: request.customer_id, request: request.id }
 }
 

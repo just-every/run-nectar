@@ -93,7 +93,9 @@ A customer's **Credit balance** (customer record) is their unallocated cash
 (overpayments), goodwill credit and carried correction credit, with its own
 ledger. **Grant goodwill credit** adds goodwill; **Record return of balance**
 returns the unallocated cash of a payment and records the wire or check
-reference of the money the business sent back (Nectar sends none). One return
+reference of the money the business sent back (Nectar sends none). It counts on
+the day you give under **Date returned**, also when you record it after the
+month's end; once that month is closed it falls in the first open one. One return
 is recorded for each payment and reference: a second is refused as
 `return_reference_exists`, so another transfer needs the bank's own reference.
 The balance is kept in the customer's own currency. The owner's
