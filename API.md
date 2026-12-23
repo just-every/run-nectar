@@ -275,7 +275,7 @@ proposal (`proposal_stale`).
 
 A proposal asks for one thing. An `amendment` is contract terms unless `payload`
 carries a request flag. Set one of `payment_link`, `invoice_refund`,
-`invoice_credit`, `invoice_copy`, `invoice_correction`, `subscription_change`, `subscription_cancel` or `setup` to
+`invoice_credit`, `invoice_copy`, `invoice_correction`, `subscription_change`, `subscription_cancel`, `card_link` or `setup` to
 exactly `true` and leave the others out. A look-alike such as `"yes"` is refused
 as `invalid_` and the flag's name, and two flags together as
 `one_request_per_proposal`. Creating a proposal changes no billing record. It is
@@ -289,6 +289,7 @@ with `proposal.create`, so that a repeated request returns the first proposal.
 - **`amendment` with `invoice_correction: true`** — another name or address on an issued invoice, such as the full company name. `payload`: `invoice` (its ID or number), `name`, `reason`, optional `address` (kept when omitted) and `update_customer: true` to change the customer's record too. No `evidence` is needed. Nectar returns `impact.correction` with `from` and `to`. Approval changes what the page and PDF print and says on both that the invoice was corrected and when. The amount, tax and number never change, and nothing is mailed. See [correct the name on an issued invoice](docs/receivables.md#correct-the-name-or-address-on-an-issued-invoice).
 - **`amendment` with `subscription_change: true`** — a plan or seat change one customer asked for. `payload`: `subscription`, `item` (from `subscriptions/ID`), `quantity` for seats, optional `price` (a price id from `catalog`; omit it to keep the plan), `effective_date` in a period that is not invoiced yet. When the subscription renews by itself, that can be the renewal day or later, and the figures include the renewal's uplift. No `evidence` is needed. Nectar returns `impact.change`: the affected period's fixed and seat lines before and after, and the next full period. Approval applies the change once. Use this instead of `change.prepare`, which needs a signed-in member.
 - **`amendment` with `subscription_cancel: true`** — a cancellation the customer asked for. `payload`: `subscription`, `mode` (`term_end` or `immediate`), `reason`, optional `effective_date` (today when omitted). No `evidence` is needed. Nectar returns `impact.cancellation`: the end date and the items that stop. Approval ends the subscription. A cancellation that would credit service already invoiced answers `cancellation_credit_needs_person`: a person starts that one with `subscription.cancel`. When every invoice for the remaining service was already returned in full, `immediate` ends it with no further refund or credit, and `impact.cancellation.returned` lists each invoice and its refunds. A part refund, an unsettled refund, an open dispute or a payment still on its way answers `cancellation_source_already_adjusted`; `next` says what to do.
+- **`amendment` with `card_link: true`** — a link to one customer's card page. `payload`: `customer` (its ID or `external_id`). No `evidence` is needed. Approval opens the link, and `proposals/ID` then returns `cardLink` with `status`, `expiresAt` and the `address` to send. Nectar sends nothing. See [a customer's page for a new card](#a-customers-page-for-a-new-card).
 - **`price_change`** — a new price version for selected subscriptions. `payload`: `product`, `kind`, `unit_amount`, `meter`, `nickname`, `taxable`, `effective_date`, `subscriptions[]`. Nectar returns each subscription's before and after for the affected and next period. Approval writes the version and moves exactly those subscriptions from that date.
 - **`usage_correction`** — bill-run exceptions. `payload`: `void: [{event_id, reason}]`, `add: [events]`, optional `run` (a draft bill run). `evidence.sources` (required). Approval voids and adds, and re-prepares the run; its invoices still need their own approval.
 - **`collection`** — an evidence-derived reminder for the current billing contact, or a request for a missing purchase order. `payload` takes `customer` and optionally an `invoice` to request a missing PO for that one invoice. That request requires a recorded AP rejection and uses its saved contact. Optional `recipient`, `subject` and `body` must equal Nectar's generated values. The proposal freezes the contact, exact wording, overdue balances and cited evidence. Exact-source replay returns the same proposal. Human approval creates one downloadable message and follow-up task. Revocation of the original preparer, erasure, changed facts, a paid invoice in the draft or a dispute anywhere on the account prevents approval and download. The existing manual AR-001 door separately retains its permitted undisputed-amount behavior.
@@ -613,6 +614,49 @@ says to get that invoice paid before billing anything new.
 `brand` and `last4` are null unless the customer chose a card. A refused charge answers
 `stripe_saved_card_required` with `detail.card`, either `saved_not_chosen` or
 `none`. Agents on `/mcp` read the same through `nectar.customer.card`.
+
+#### A customer's page for a new card
+
+A customer whose card was declined, lost or has expired puts in a new one by
+themselves, under **Payment methods** in the portal. It works for real cards
+while live payment links are on, and with a test key for test cards. The
+customer needs a linked Stripe customer; how they joined does not matter.
+
+- They agree to the words shown, enter the card on Stripe, come back and
+  confirm. Then the new card is the one charged, and the old one is not. With
+  more than one subscription the page names each one the card is for and says how
+  it is charged.
+- A bill that a person charged, and that the bank refused in the last 14 days,
+  is offered beside the new card. The customer ticks it, and it is charged once.
+  This is the one recovery each refused bill has, so
+  `collection.recovery.prepare` refuses it afterwards. When Stripe's answer is
+  lost the page says the payment is being checked and offers no second charge;
+  the owner settles it with `collection.reconcile`.
+- Who left the box about later charges empty at signup can agree to it here, in
+  the same words, for the card that is already saved.
+- A card saved with test keys is not shown or used for real charges.
+
+The customer signs in with their billing email at `/portal`, or opens a card
+link. To prepare one, send `proposal.create` with `{"kind": "amendment",
+"title": "New card", "payload": {"card_link": true, "customer": "ACME"}}`. After
+the owner or a finance person approves, `proposals/ID` gives `cardLink.address`
+to a credential or person that may prepare or approve. The link opens the card
+page of that customer and nothing else. It ends when a card is in use, after 7
+days, when the portal address policy changes, or when a newer link is approved.
+`card_link.end` (`proposal`; a person with approval) ends it sooner, with every
+page it opened. Whoever holds the address can open the page, so send it to the
+customer's own address only.
+
+`GET /api/nectar/card-attention` lists whose card needs a new one, from Nectar's
+own records, and needs `read.customers` and `read.payments`. `attention` holds
+each customer with `reasons` (`declined`, `expired`, `expires_soon`: this month
+or next), the `card`, `declinedAt` and `declineCode`. `changed` holds the cards
+put in use in the last 90 days: `at`, `change` (`new_card`, or `agreed` for a
+card saved before), and `by` (`customer` or `member`, with the name in
+`member`). A default changed in Stripe itself shows after the next charge.
+Agents on `/mcp` read the same, without names, through `nectar.cards.attention`
+with its own grant `read.card_attention`. This is proven only against a
+simulated Stripe.
 
 #### How moved-in customers pay the first bill
 

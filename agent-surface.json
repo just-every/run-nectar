@@ -225,6 +225,18 @@
       ]
     },
     {
+      "name": "nectar.cards.attention",
+      "scope": "read.card_attention",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "PAY-005",
+        "PORT-004"
+      ]
+    },
+    {
       "name": "nectar.move.check",
       "scope": "read.move_check",
       "readOnly": true,
@@ -703,6 +715,20 @@
           "class": "sensitive",
           "facts": {
             "kind": "planned_bills",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "cards-attention",
+      "tool": "nectar.cards.attention",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "card_attention",
             "measure": 1
           }
         }

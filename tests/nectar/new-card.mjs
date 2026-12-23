@@ -161,6 +161,15 @@ export async function newCardFlow(h, owner) {
   assert.equal((await own('card_link.end', { proposal: spare.id })).status, 'ended')
   assert.equal((await h.raw(held)).status, 401, 'Pages it opened end with it')
 
+  // The agent reads whose card needs a new one and who put one in. The refused old cards are gone from it; the refused new one is there.
+  const soon = await byHand('soon'); Object.assign(store.methods.get('pm_soon').card, { exp_month: 11, exp_year: 2026 })
+  const small = await bill(soon.customer); await charge(small)
+  const list = await h.api('card-attention', bearer), found = customer => list.attention.find(row => row.customer === customer)
+  assert.deepEqual([found(hand.customer), found(slow.customer), found(empty.customer)], [undefined, undefined, undefined])
+  assert.deepEqual([found(twiceNo.customer).reasons, found(twiceNo.customer).declineCode, found(soon.customer).reasons, found(soon.customer).declinedAt], [['declined'], 'insufficient_funds', ['expires_soon'], null])
+  const changes = customer => list.changed.filter(row => row.customer === customer).map(row => [row.change, row.by])
+  assert.deepEqual([changes(hand.customer), changes(empty.customer), changes(soon.customer)], [[['new_card', 'customer']], [['agreed', 'customer']], []])
+
   // A card saved in the old way, with test keys, stays what it was: nothing real is offered for it.
   const old = await byHand('old'), saved = JSON.stringify({ methodRef: 'pm_old', kind: 'card', brand: 'visa', last4: '1111', expMonth: 12, expYear: 2030 }), before = await h.database.prepare('SELECT revision FROM nc_stripe_customer_bindings WHERE id=?').bind(old.binding).first()
   await h.database.prepare("INSERT INTO nc_hosted_setups(id,customer_id,binding_id,binding_revision,method,status,livemode,method_json,created_by,created_at,completed_at,account_ref,customer_ref,default_choice) VALUES('old-test',?,?,?,'card','complete',0,?,'owner@example.test',1,1,'acct_live',?,1)").bind(old.customer, old.binding, before.revision, saved, old.ref).run()
