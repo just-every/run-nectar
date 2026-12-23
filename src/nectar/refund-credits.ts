@@ -110,6 +110,13 @@ const taxOf = (row: Row) => reversingTax({ total: row.total_cents, tax: row.tax_
 const monthOf = (row: Row, timezone: string) => (row.refunded_on ?? localDate(row.at, timezone)).slice(0, 7)
 const landing = (period: string, closed: ClosedPeriods) => closed.through && period <= closed.through ? closed.open! : period
 
+/** When a credit for money that went back is dated: the moment it went, or in the first open month once its own is closed. */
+export async function refundCreditDate(env: Bindings, wentBack: number, at: number, timezone: string, period = localDate(wentBack, timezone).slice(0, 7)) {
+  const month = landing(period, await closedPeriods(env))
+  const noteAt = month === period ? wentBack : month === localDate(at, timezone).slice(0, 7) ? at : zonedStart(`${month}-01`, timezone)
+  return { noteAt, open: guard(env, 'refund_credit_month_closed', 'NOT EXISTS(SELECT 1 FROM nc_period_closes WHERE period>=?)', month) }
+}
+
 /** The month an issued credit counts in: the close that owns it, else its own or the first open month. */
 function creditPeriod(row: Row, closed: ClosedPeriods, timezone: string, reported: Map<string, string>) {
   const period = (row.recognition_date ?? localDate(row.credit_at, timezone)).slice(0, 7)
@@ -231,11 +238,10 @@ export async function creditRefund(env: Bindings, actor: Actor, reason: string, 
   const number = await documentNumberAllocation(env, business, customer, 'credit-note')
   const id = saved?.id ?? newId(), credit = newId(), at = clockInstant(env), by = actorLabel(actor), tax = taxOf(row), subtotal = row.amount - tax
   const proof = { proof: 'processor-refund-observed', accountRef: row.account_ref, refundRef: row.refund_ref, amountCents: row.amount }
-  const closed = await closedPeriods(env), refundMonth = monthOf(row, business.timezone), month = landing(refundMonth, closed)
-  const noteAt = month === refundMonth ? row.at : month === localDate(at, business.timezone).slice(0, 7) ? at : zonedStart(`${month}-01`, business.timezone)
+  const { noteAt, open } = await refundCreditDate(env, row.at, at, business.timezone, monthOf(row, business.timezone))
   await commit(env, [
     refundActorGuard(env, actor),
-    guard(env, 'refund_credit_month_closed', 'NOT EXISTS(SELECT 1 FROM nc_period_closes WHERE period>=?)', month),
+    open,
     guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision),
     // The live evidence still names one uncredited refund, and nothing else has credited this invoice meanwhile.
     guard(env, 'refund_already_credited', `EXISTS(SELECT 1 FROM (${cashRefunds}) r WHERE r.account_ref=? AND r.refund_ref=? AND r.native_id IS NULL AND r.consistent AND r.amount=?)`, row.account_ref, row.refund_ref, row.amount),

@@ -9,13 +9,14 @@ import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { cents } from './decimal'
-import { requireDate, today, zonedStart } from './dates'
+import { localDate, requireDate, today, zonedStart } from './dates'
 import type { Input } from './input'
 import { documentNumberAllocation } from './invoice-numbering'
 import { requireFreshFactor } from './mfa'
 import { reversingTax } from './payment-matching'
 import { refundActorGuard } from './prepaid-refund-records'
 import { cashRefunds } from './processor-reports'
+import { refundCreditDate } from './refund-credits'
 import { revenueCreditStatements } from './revenue-records'
 
 /** What a recorded return rests on, for whoever reads it later. */
@@ -115,19 +116,21 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
 
   const customer = (await one(env, 'SELECT * FROM nc_customers WHERE id=?', invoice.customer_id))!
   const number = await documentNumberAllocation(env, business, customer, 'credit-note')
-  // The return happened on the day the person states; its credit note is issued today.
+  // The return happened on the day the person states, and its credit note carries that day, never one before the invoice.
   const completedAt = Math.min(zonedStart(returnedOn, business.timezone), at)
+  const belongsAt = Math.min(Math.max(completedAt, zonedStart(invoice.issue_date, business.timezone)), at)
+  const { noteAt, open } = await refundCreditDate(env, belongsAt, at, business.timezone)
   const proof = { proof: 'person-recorded-payment-return', accountRef, method: payment.method, reference, returnedOn, amountCents: amount, recordedBy: by }
-  await commit(env, [...shared,
+  await commit(env, [...shared, open,
     guard(env, 'exceeds_returnable_amount', `${ALLOCATED}-${RETURNED}>=? AND ${CREDITED}=?`, payment.id, invoiceId, payment.id, invoiceId, amount, invoiceId, facts.credited),
     guard(env, 'reference_in_use', 'NOT EXISTS(SELECT 1 FROM nc_original_method_refunds WHERE account_ref=? AND refund_ref=?)', accountRef, reference),
     ...(card ? [guard(env, 'processor_refund_not_credited', `NOT EXISTS(SELECT 1 FROM (${PROCESSOR_REFUNDS}) WHERE native_id IS NULL)`, invoiceId)] : []),
     stmt(env, "UPDATE nc_invoice_refunds SET status='claimed',approved_by_id=?,approved_at=?,claimed_at=? WHERE id=?", actor.id, at, at, id),
     ...number.statements,
     stmt(env, 'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,currency,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,billing_entity_id,billing_route_json,invoice_refund_id) VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)',
-      credit, number.number, invoiceId, invoice.customer_id, amount, invoice.currency, 'Payment returned', by, at, amount - tax, tax, number.entityId, number.routeJson, id),
-    ...await revenueCreditStatements(env, { id: credit, invoice: invoiceId, customer: invoice.customer_id, amountCents: amount, subtotalCents: amount - tax, issuedAt: at }),
+      credit, number.number, invoiceId, invoice.customer_id, amount, invoice.currency, 'Payment returned', by, noteAt, amount - tax, tax, number.entityId, number.routeJson, id),
+    ...await revenueCreditStatements(env, { id: credit, invoice: invoiceId, customer: invoice.customer_id, amountCents: amount, subtotalCents: amount - tax, issuedAt: noteAt, belongsAt }),
     stmt(env, "UPDATE nc_invoice_refunds SET status='completed',refund_ref=?,credit_id=?,completed_at=?,proof_json=?,revision=? WHERE id=?", reference, credit, completedAt, canonical(proof), newId(), id),
   ], audit('invoice.refund.complete', { credit, creditNumber: number.number, taxCents: tax, reason, preparedBy: saved ? parseJson<Row>(saved.quote_json, {}).preparedName : by, approvedBy: by }))
-  return view((await one(env, 'SELECT * FROM nc_invoice_refunds WHERE id=?', id))!, { creditNumber: number.number, taxCents: tax })
+  return view((await one(env, 'SELECT * FROM nc_invoice_refunds WHERE id=?', id))!, { creditNumber: number.number, creditDate: localDate(noteAt, business.timezone), taxCents: tax })
 }

@@ -457,9 +457,17 @@ recorded.
 - **What the record says.** The payment keeps who brought it, who said it, who
   approved it and that Nectar did not see the charge. It is never shown as
   confirmed by a card provider.
-- **A mistake.** A card payment cannot be moved to another bill. A person
-  who approves can record money given back with **Record return** on the
-  invoice. That makes the credit note too. Never ask for a second one.
+- **Money given back.** A card payment cannot be moved to another bill. A person
+  who approves records the refund on the invoice, under **Record a returned
+  payment**: the amount, the day it went back and the card company's refund
+  reference. That makes the credit note too, dated that day. Never ask for a
+  second one.
+- **A disputed payment.** While the bank decides, record nothing: the bill stays
+  paid. If the company wins, nothing changes. If it loses, a person records
+  the amount the same way, dated the day it was lost, with the dispute's ID as
+  the reference. Its fee is a cost of the company, not of this bill. With
+  Pantry, call `nectar.books.send` next. Then settle the dispute in Pantry with
+  `pantry.payout.resolve` and the `creditId` of that credit note.
 
 ### Correct the name on a bill
 
@@ -632,8 +640,17 @@ Each line comes back with one status:
   a `customer` to keep money as credit, or `notCustomerMoney`.
 - **`recorded`**: Nectar already has this money, from an earlier statement or
   typed in by hand.
-- **`money_back`**: money out to a customer. Nothing is recorded; a person
-  records the return on the invoice, and Nectar makes its credit note itself.
+- **`money_back`**: money out to a customer that is not in Nectar yet. No agent
+  tool records it. Give a person who approves the link in `page`, the amount,
+  the day and the bank's reference. There are two places:
+  - Money that paid a bill goes under **Record a returned payment** on that
+    invoice. Nectar makes the credit note itself, dated the same day.
+  - Money the customer paid too much or twice goes under **Record return of
+    balance** on the customer's page, with no credit note. First keep the second
+    payment to the customer's credit, as an answer to its own line.
+
+  Do this before the month is closed. The next match shows the line as
+  `recorded`.
 - **`not_customer_money`**: fees, interest, tax, card payouts and money out
   that names no customer.
 

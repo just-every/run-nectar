@@ -231,8 +231,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `writeoff.recover` | a person with approval | `write_off`, `payment`, `amount`; allocates a recorded payment to the invoice and reverses that part of the bad debt. Until an invoice's write-off is fully recovered, no credit is given for its service: `subscription.cancel` with a credit answers `cancellation_source_written_off` (use `term_end`), a downgrade `plan_change_source_written_off` (use `period_end`) and a usage correction that lowers it `correction_source_written_off` |
 | `revenue.close` | a person with approval | `period` (`YYYY-MM`); closes that month, freezes its packet and posts its journals |
 | `balance.goodwill` | a person with approval | `customer`, `amount`, `reason`; at or below the threshold one person executes |
-| `balance.return` | a person with approval | `customer`, `payment`, `amount`, `reason`, `reference`; returns unallocated cash and records the transfer the business sent. A second return from the same payment under the same `reference` answers `409 return_reference_exists`, directly or by approval |
-| `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes |
+| `balance.return` | a person with approval | `customer`, `payment`, `amount`, `reason`, `reference`, optional `returned_on` (the day the money left; default now); returns unallocated cash and records the transfer the business sent. A second return from the same payment under the same `reference` answers `409 return_reference_exists`, directly or by approval |
+| `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`, and for a return optional `returned_on`; above the threshold a different approver executes |
 | `balance.apply` | a person with approval | `invoice`; applies goodwill then oldest cash |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
 | `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire, a check or a card payment a person recorded, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency than USD waits the same way |
@@ -945,7 +945,9 @@ The owner sets the credit threshold on an issued invoice. A direct `credit.issue
 check or other payment was applied to an invoice. Nectar sends nothing. The
 invoice stays settled; a numbered credit reverses the amount and its share of
 the tax, and the cash refunds report shows the return on `returned_on` with
-the bank `reference`. Repeating a reference for the same payment returns the
+the bank `reference`. The credit note carries that day too (`creditDate`), so
+the books of its month agree. If that month is closed in Nectar, the credit
+belongs to the first open one. Repeating a reference for the same payment returns the
 first record. A payment a processor collected, whose reference starts with
 `stripe:`, is refused as `processor_refund_required`: refund it there. A return
 shows among the invoice's refunds with `mode: null`. While it waits for the

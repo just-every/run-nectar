@@ -28,11 +28,14 @@ const LEDGER = [
   ['2027-01-25', 'payment', 'Bramble', -12000, null],
   ['2027-01-25', 'recovery', 'Bramble', 12000, null],
   ['2027-01-25', 'application', 'Bramble', 0, null],
+  // Sent back on 29 January and typed in on 1 February: the money and its credit both belong to January.
+  ['2027-01-29', 'refund', 'Fir', 2400, null],
+  ['2027-01-29', 'credit', 'Fir', -2400, 400],
 ]
-// Owed: Alder 700.00 and Cedar 19.20. VAT: 299.40 on six invoices less 10.00 on the credit.
-// Money: 837.20 received less 60.00 returned. The VAT inside the write-off (60.00, then
+// Owed: Alder 700.00 and Cedar 19.20. VAT: 299.40 on six invoices less 14.00 on two credits.
+// Money: 837.20 received less 84.00 returned. The VAT inside the write-off (60.00, then
 // 20.00 back) is not a line on any sale, so the books' VAT on sales does not include it.
-const FIGURES = { customersOwe: 71920, taxOnSales: 28940, sales: 144700, money: 77720 }
+const FIGURES = { customersOwe: 71920, taxOnSales: 28540, sales: 142700, money: 75320 }
 
 export async function britishMonth(h, owner, { api, customer, invoice, payment, allocate, on }, edge, { call, content, effect }) {
   await on('2027-01-01')
@@ -62,7 +65,8 @@ export async function britishMonth(h, owner, { api, customer, invoice, payment, 
   await allocate(await payment(cedar, '2027-01-05', '37.20', 'CEDAR-1'), plans[cedar], '37.20')
   const returned = await payment(dogwood, '2027-01-05', '60', 'DOGWOOD-1')
   await allocate(returned, plans[dogwood], '60')
-  await allocate(await payment(fir, '2027-01-05', '120', 'FIR-1'), copied, '120')
+  const partBack = await payment(fir, '2027-01-05', '120', 'FIR-1')
+  await allocate(partBack, copied, '120')
   await on('2027-01-08')
   await allocate(await payment(alder, '2027-01-08', '500', 'ALDER-1'), partPaid, '500')
 
@@ -85,6 +89,8 @@ export async function britishMonth(h, owner, { api, customer, invoice, payment, 
   const recovered = await api('writeoff.recover', { write_off: written.writeOff, payment: late, amount: '120' })
   assert.deepEqual([written.currency, written.taxCents, recovered.taxCents], ['GBP', 6000, 2000])
   await on('2027-02-01')
+  const lateReturn = await api('payment.return', { payment: partBack, amount: '24', returned_on: '2027-01-29', reason: 'A day not worked', reference: 'FIR-BACK' })
+  assert.deepEqual([lateReturn.creditDate, lateReturn.taxCents], ['2027-01-29', 400])
 
   const { entries } = content(await call('entries', january))
   const vat = entry => entry.lines ? entry.lines.reduce((total, line) => total + line.tax.amount, 0) : null

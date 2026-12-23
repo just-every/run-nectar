@@ -386,14 +386,16 @@ export async function dollarSalesFlow(h, owner) {
   const allocations = (await h.database.prepare('SELECT id,amount_cents FROM nc_allocations WHERE payment_id=? ORDER BY amount_cents').bind(paid).all()).results
   const old = `nectar-payment-${allocations[0].id}`
   await h.database.prepare("INSERT INTO nc_pantry_postings(id,invoice_id,kind,body_json,credential_hash,remote_id) VALUES(?,?,'payment','{}','old','pantry-1')").bind(old, bill).run()
-  await on('2026-11-12')
-  await api('balance.return', { customer: elm, payment: paid, amount: '120', reason: 'Synthetic overpayment', reference: 'ELM-BACK' })
   await on('2026-11-16')
   const { writeOff } = await api('writeoff.issue', { invoice: bad, amount: '240', reason: 'Synthetic closed customer' })
   await on('2026-11-20')
   const late = await payment(elm, '2026-11-20', '60', 'ELM-2')
   await api('writeoff.recover', { write_off: writeOff, payment: late, amount: '60' })
   await on('2026-12-01')
+  // Sent back on 12 November and typed in on 1 December: the money left in November.
+  const back = { customer: elm, payment: paid, amount: '120', reason: 'Synthetic overpayment', reference: 'ELM-BACK' }
+  for (const day of ['2026-11-04', '2026-12-02']) assert.equal((await api('balance.return', { ...back, returned_on: day }, 400)).error, 'invalid_returned_on')
+  await api('balance.return', { ...back, returned_on: '2026-11-12' })
 
   const { call } = await booksAgent(h, owner)
   const { entries } = content(await call('entries', month))
@@ -402,7 +404,7 @@ export async function dollarSalesFlow(h, owner) {
     [old, old, 20000, [{ invoice: `invoice:${bill}`, amount: 20000 }]],
     [`payment:${paid}`, 'ELM-1', 42000, [{ invoice: `invoice:${bill}`, amount: 30000 }]],
   ], 'the payment the earlier link posted keeps its own reference')
-  assert.deepEqual(of('refund').map(entry => [entry.of, entry.amount, entry.invoice]), [[`payment:${paid}`, 12000, undefined]])
+  assert.deepEqual(of('refund').map(entry => [entry.of, entry.amount, entry.invoice, entry.date]), [[`payment:${paid}`, 12000, undefined, '2026-11-12']])
   assert.deepEqual(of('bad_debt').map(entry => [entry.invoice, entry.amount]), [[`invoice:${bad}`, 24000]])
   assert.deepEqual(of('application').map(entry => [entry.of, entry.applied]), [[`payment:${late}`, [{ invoice: of('recovery')[0].id, amount: 6000 }]]])
   assert.equal(entries[0].lines[0].tax, null, 'a company that charges no tax says so')
