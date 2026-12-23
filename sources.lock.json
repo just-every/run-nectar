@@ -7842,7 +7842,7 @@
       "executable": false
     },
     "tests/fixtures/locales/fr.json": {
-      "sha256": "ea399575c410fd40fe37496766855ba8ae7f5842d41888a585c0ffcba6069c95",
+      "sha256": "14ebe079bb85805916e5cbab60236ef4b67c170c092a9159da28f04aa54bfc3b",
       "executable": false
     },
     "tests/fixtures/paddle-company.mjs": {
