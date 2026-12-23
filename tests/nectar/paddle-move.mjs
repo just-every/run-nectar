@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { MOVE_AT, paddleCompany, paddleList, paddleManifest, ZONE } from '../fixtures/paddle-company.mjs'
 import { csvRows } from './financial-reports.mjs'
 import { file } from './harness.mjs'
+import { applyPolicy } from './policy-helper.mjs'
 
 export const businessTimezone = ZONE
 export const harnessOptions = () => ({ localTime: MOVE_AT })
@@ -51,6 +52,13 @@ export async function paddleMoveFlow(h, owner) {
   const most = await move(part(id => id !== umber))
   for (const row of data.subscriptions) row.items = row.items.map(item => ({ ...item, product: { ...item.product, updated_at: '2026-10-02T17:00:00Z' } }))
   await move(part(id => id === umber))
+
+  // A tax policy the owner has not reviewed stops every bill, so nothing is ready to start before that.
+  await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'OR', tax_mode: 'no_tax', tax_note: 'Synthetic: no sales tax in Oregon' })
+  const early = await api('shadow/check')
+  assert.equal(early.ready.length, 0)
+  assert.ok(early.held.every(row => /has not reviewed the declared tax policy/.test(row.reasons.join())))
+  await api('tax.review', { revision: (await api('business')).revision })
 
   const check = await api('shadow/check'), dayOf = at => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(at))
   assert.equal(check.source, 'paddle')

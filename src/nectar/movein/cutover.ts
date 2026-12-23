@@ -8,7 +8,7 @@ import { billingPeriodContaining, dueBillingWindows, MONTHLY_ARREARS, type Billi
 import { composeBillingWindows } from '../billing-composition'
 import { subscriptionCalendar } from '../billing-plan'
 import { draftFor } from '../billruns'
-import { requireBusiness, type Business } from '../business'
+import { requireBusiness, taxReady, type Business } from '../business'
 import { clockInstant } from '../clock'
 import { all, commit, fingerprint, guard, insist, newId, now, readsTogether, stmt, type Row } from '../core'
 import { addDays, isDate, localDate, periodContaining, today } from '../dates'
@@ -103,6 +103,7 @@ function verdict(business: Business, sub: Row, evidence: Awaited<ReturnType<type
   // Paddle charged its own tax as the seller, so a different tax here is the change itself and is said on the row.
   else if (sub.source === 'stripe' && theirs.incumbentTaxCents !== undefined && theirs.incumbentTaxCents !== theirs.nectarTaxCents) held.push(`Stripe charged ${money(theirs.incumbentTaxCents)} tax and Nectar would charge ${money(theirs.nectarTaxCents)}. Nectar has one declared rate: exempt the customer if none is due, or leave it in Stripe if another rate is.`)
   if (sub.provider_schedule_ref) held.push(`${biller} will change it later by schedule ${sub.provider_schedule_ref}, which did not move. Record that change here first, then adopt it on its own.`)
+  if (business.tax_mode !== 'undeclared' && !taxReady(business)) held.push('The owner has not reviewed the declared tax policy, and no bill can be issued before that. It is one button under Business and tax.')
   for (const exception of evidence.next?.exceptions ?? []) if (BLOCKS_ISSUE.has(exception.code)) held.push(exception.message)
   return held
 }
