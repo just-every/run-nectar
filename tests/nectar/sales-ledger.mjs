@@ -186,6 +186,7 @@ async function booksAgent(h, owner) {
   const call = async (name, args = {}, options = {}) => {
     const input = name === 'send' ? { ...args, idempotency_key: options.key ?? randomUUID() } : args
     const answer = await agent.tool(`nectar.books.${name}`, input, { token: await accessToken(agent, { scope: `books:${name}`, ...options.claims }), requestState: options.requestState })
+    if (errorCode(answer) === null && answer.result?.structuredContent) assert.equal(answer.result._meta['com.runeditrun/untrusted'], true, 'An answer that names customers says that it carries words from outside')
     if (errorCode(answer) === null && answer.result?.structuredContent?.currency) assert.deepEqual(schemaErrors(agent.listed.get(`nectar.books.${name}`).outputSchema, answer.result.structuredContent), [])
     return answer
   }

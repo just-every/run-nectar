@@ -41,7 +41,7 @@ export const projection = (fields: Record<string, JsonSchema>, optional: Record<
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
 export function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
-  'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
+  'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema' | 'untrusted'>,
   read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
   const kind = scope.slice('read.'.length)
   return defineTool({
