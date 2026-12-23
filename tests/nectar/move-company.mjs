@@ -124,6 +124,7 @@ export async function moveCompanyFlow(h, owner) {
   const numbers = [...issued.issued]
   while (issued.next) {
     assert.equal(issued.remaining, rest.length - numbers.length)
+    assert.match(await h.page(`/app/billing/${again.id}`, owner), new RegExp(`${numbers.length} of these invoices are issued. ${issued.remaining} approved ones? (is|are) not`), 'The owner sees which bills still wait')
     issued = await api(issued.next.action, issued.next.body); numbers.push(...issued.issued); requests++
   }
   assert.deepEqual([numbers.length, new Set(numbers).size, issued.refused], [rest.length, rest.length, []])
