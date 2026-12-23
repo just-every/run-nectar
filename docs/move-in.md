@@ -202,6 +202,9 @@ This informs; it does not stop the switch. Your agent reads the same with
 3. Capture `subscriptions.json` again, with
    `node scripts/stripe-move.mjs --subscriptions FILE`, and send it to `shadow.handover`. It names
    every subscription both would bill, or neither. Repeat until `clear` is true.
+   A customer can take back a planned cancellation on Stripe's own customer page, and
+   Stripe then bills again. Switch that page off, or repeat this step before each
+   day's renewals until the last subscription has moved.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
    to approve, and clear it in Stripe the same day.
 5. After each renewal date passes, prepare the bill run. Compare the first month's
