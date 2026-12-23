@@ -40,7 +40,7 @@ export async function plannedBills(env: Bindings, actor: Actor, url: URL) {
   const bills = await Promise.all(rows.slice(0, LIMIT).map(async row => {
     const sale = parseJson<Row>(row.impact_json, {}).invoice, issued = row.invoice_status === 'issued', delivery = issued ? await invoiceDeliveryStatus(env, row.invoice) : null
     const mailFailed = issued && row.balance_cents > 0 && FAILED_MAIL.includes(delivery!.status)
-    const next = row.status === 'held' ? heldNext(row.reason, parseJson<Row>(row.detail_json, {}).detail) : mailFailed ? delivery!.next as string : row.status === 'planned' && row.issue_on < day ? LATE : null
+    const next = row.status === 'awaiting_approval' ? `A person with approval reads the plan at ${env.AUTH_ORIGIN}/app/proposals/${row.plan} and approves or rejects it once, for all its bills. Until then none of them goes out.` : row.status === 'held' ? heldNext(row.reason, parseJson<Row>(row.detail_json, {}).detail) : mailFailed ? delivery!.next as string : row.status === 'planned' && row.issue_on < day ? LATE : null
     return { proposal: row.proposal as string, plan: row.plan as string, reference: sale.reference as string, title: row.title as string, stage: (sale.signed?.stage ?? null) as string | null,
       customer: { id: sale.customer.id as string, external_id: sale.customer.external_id as string, name: (row.customer_name ?? sale.customer.name) as string }, email_to: (sale.emailTo ? row.billing_email ?? sale.emailTo : null) as string | null,
       status: row.status as string, issue_on: row.issue_on as string, due_on: row.due_on as string, currency: sale.currency as string, subtotal_cents: sale.subtotalCents as number, tax_cents: sale.taxCents as number, total_cents: sale.totalCents as number,
@@ -69,7 +69,7 @@ export async function plannedOutside(env: Bindings) {
 export async function plannedAttention(env: Bindings) {
   const day = today((await requireBusiness(env)).timezone, clockInstant(env)), rows = await all(env, `SELECT b.status,b.invoice_id FROM nc_planned_bills b JOIN nc_customers c ON c.id=b.customer_id AND c.erased_at IS NULL LEFT JOIN nc_invoices i ON i.id=b.invoice_id
     WHERE b.status='held' OR b.status='planned' AND b.issue_on<? OR b.status='issued' AND i.status='issued' AND ${BALANCE_SQL}>0
-      AND EXISTS(SELECT 1 FROM nc_billing_notices n WHERE n.invoice_id=i.id AND n.kind='invoice_issued' AND n.status NOT IN ('pending','prepared','accepted','suppressed'))`, day)
+      AND EXISTS(SELECT 1 FROM nc_billing_notices n WHERE n.invoice_id=i.id AND n.kind='invoice_issued' AND (n.status NOT IN ('pending','prepared','accepted','suppressed') OR n.status='pending' AND n.claimed_at IS NOT NULL))`, day)
   const mail = await Promise.all(rows.filter(row => row.status === 'issued').map(async row => FAILED_MAIL.includes((await invoiceDeliveryStatus(env, row.invoice_id)).status)))
   return { held: rows.filter(row => row.status !== 'issued').length, unsent: mail.filter(Boolean).length }
 }

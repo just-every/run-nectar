@@ -3,6 +3,7 @@
 // records; nothing here calls the processor or shows a key.
 import type { Bindings } from '../auth.server'
 import { BALANCE_SQL } from './balance-sql'
+import { billEmail } from './bill-email'
 import { business, savedTaxPolicy } from './business'
 import { all, one, type Row } from './core'
 import { currentLinkMode, LIVE_LINKS_PATH, liveLinksState, providerKey } from './live-payment-links'
@@ -84,7 +85,7 @@ export async function firstPayment(env: Bindings) {
     step(link && !facts.customer, { step: 'share_link', who: 'buyer', where: link!, how: 'Send this address to the buyer. A one-time link takes the payment on Stripe’s page. A subscription link saves a card and takes no payment.' })
     step(facts.customer, { step: 'collect_first_invoice', who: 'approver', where: '/app/billing', how: `${facts.owed ? `A bill is issued and unpaid. Collect that one; do not prepare it again. ${withoutDetails}` : 'Prepare, approve and finalize the bill run for the first billed period, then collect it. '}A saved card can be charged only if the customer allowed that: nectar.customer.card or customers/ID/saved-card says so. If not, an agent prepares a page that pays this invoice, or a person records a payment received elsewhere. ${INVOICE_PAGE_HOW}` })
   }
-  return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax, taxPolicy: company && savedTaxPolicy(company), billsSayHowToPay: saysHow,
+  return { ownerConfirmed: !!facts.owner, billingIdentityConfigured: !!facts.identity, taxPolicyReviewed: !!facts.tax, taxPolicy: company && savedTaxPolicy(company), billsSayHowToPay: saysHow, billEmail: await billEmail(env),
     paymentProviderKey: provider, livePaymentLinks: await liveLinksState(env), offerAwaitingApproval: !!facts.offer || !!facts.second, paymentLinkUrl: link, firstPaymentRecorded: !!facts.paid, next,
     billSignedOffer: { step: 'bill_signed_offer', who: 'agent', where: 'nectar.bills.propose', how: `${facts.tax ? '' : 'First the owner takes the steps in next up to the tax policy. '}${facts.identity && !saysHow ? `${NO_DETAILS_HOW} Tell the company that before you prepare one. ${ADD_DETAILS_HOW} It is not required. ` : ''}${SIGNED_HOW}` } satisfies NextStep }
 }

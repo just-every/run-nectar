@@ -169,7 +169,7 @@ export function bookReads(env: Bindings) {
 
     bookRead(env, 'read.invoice_delivery', {
       name: 'nectar.invoice.delivery', title: 'Check an invoice email', clauses: ['INV-002'],
-      description: 'Did one issued invoice go by email? status covers the billing recipients, worst first; sends lists each address by role, never the address itself. accepted means the mail service took it, never that it was received, read or paid. not_sent means nothing went out; next says who settles it. refused carries the service’s reason. If the person opted out or did not ask, never write to them again. unknown may have gone. delivered and bounced are provider events for the whole message. next is the next step. This read gives no permission to send, resend or contact anyone: nectar.invoice.send does that, under its own grant.',
+      description: 'Did one issued invoice go by email? status covers the billing recipients, worst first; sends lists each address by role, never the address itself. accepted means the mail service took it, never that it was received, read or paid. not_sent means nothing went out; next says who settles it. refused carries the service’s reason. A person who opted out gets no news and no offers, by any route; only a bill they owe, or its reminder, may still go. A person who did not ask for the company’s mail gets nothing more, bills included. unknown may have gone. delivered and bounced are provider events for the whole message. next is the next step. This read gives no permission to send, resend or contact anyone: nectar.invoice.send does that, under its own grant.',
       inputSchema: closed({ invoice: uuid }),
       outputSchema: projection({ status: { enum: [...DELIVERY_STATES] }, next: text, sends: list(closed({
         role: { enum: ['billing', 'copy', 'archive'] }, status: { enum: [...DELIVERY_STATES] }, reason: { type: ['string', 'null'] },
@@ -203,18 +203,18 @@ export function bookReads(env: Bindings) {
 
     bookRead<{ status?: string; customer?: string; plan?: string }>(env, 'read.planned_bills', {
       name: 'nectar.bills.planned', title: 'Read planned bills', clauses: ['NEC-14'],
-      description: 'The bills of sales with several dates: which day each goes out, what was issued and what is held. Read it every day: needsAttention counts bills that need someone, and next says who does what. One approval covers a plan; Nectar then issues each bill on its day by itself, so never prepare one again on its day. To plan a new sale, send all its bills in one nectar.bills.propose call. paymentNote appears when bills still to go out would not say how to pay. A planned bill is not owed, overdue or revenue until it is issued.',
+      description: 'The bills of sales with several dates: which day each goes out, what was issued and what is held. Read it every day: needsAttention counts bills that need someone, a plan that waits for approval included, and next says who does what. One approval covers a plan; Nectar then issues each bill on its day by itself, so never prepare one again on its day. To plan a new sale, send all its bills in one nectar.bills.propose call. invoiceId is the ID other tools take, such as nectar.invoice.send. paymentNote appears when bills still to go out would not say how to pay. A planned bill is not owed, overdue or revenue until it is issued.',
       inputSchema: { type: 'object', properties: { status: { enum: ['awaiting_approval', 'planned', 'held', 'issued', 'cancelled'] }, customer: text, plan: text }, required: [], additionalProperties: false },
       outputSchema: projection({ asOf: date, timezone: text, issueHour: integer, note: text, needsAttention: integer, more: flag, bills: list(closed({
         proposal: text, plan: text, reference: text, customer: text, status: text, issueOn: date, dueOn: date, currency, taxCents: integer, totalCents: integer, needsAttention: flag,
-        reason: { type: ['string', 'null'] }, next: { type: ['string', 'null'] }, invoice: { type: ['string', 'null'] }, balanceCents: { type: ['integer', 'null'] }, delivery: { type: ['string', 'null'] },
+        reason: { type: ['string', 'null'] }, next: { type: ['string', 'null'] }, invoice: { type: ['string', 'null'] }, invoiceId: { type: ['string', 'null'] }, balanceCents: { type: ['integer', 'null'] }, delivery: { type: ['string', 'null'] },
       })) }, { paymentNote: text }),
     }, async (args, actor) => {
       const read = await plannedBills(env, actor, new URL(`https://nectar.invalid/?${new URLSearchParams(args as Record<string, string>)}`))
       return { available: true, asOf: read.as_of, timezone: read.timezone, issueHour: read.issue_hour, note: read.note, ...(read.payment_note ? { paymentNote: read.payment_note } : {}), needsAttention: read.needs_attention, more: read.more || read.bills.length > PLANNED_PAGE,
         bills: read.bills.slice(0, PLANNED_PAGE).map(bill => ({ proposal: bill.proposal, plan: bill.plan, reference: bill.reference, customer: bill.customer.id, status: bill.status, issueOn: bill.issue_on, dueOn: bill.due_on,
           currency: bill.currency, taxCents: bill.tax_cents, totalCents: bill.total_cents, needsAttention: bill.needs_attention, reason: bill.held?.reason ?? null, next: bill.next,
-          invoice: bill.invoice?.number ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
+          invoice: bill.invoice?.number ?? null, invoiceId: bill.invoice?.id ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
     }),
 
     bookRead(env, 'read.refund_status', {

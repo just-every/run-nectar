@@ -70,6 +70,7 @@ export async function brisbaneFirstBill() {
     // This company saved no payment details. The agent and the approver learn that before the bill goes out, and may go on.
     const waiting = await read('setup.status')
     assert.deepEqual([waiting.billsSayHowToPay, waiting.next.map(row => [row.step, row.who])], [false, [['add_payment_details', 'owner'], ['approve_bill', 'approver']]])
+    assert.deepEqual([waiting.billEmail.state, /nectar\.invoice\.send/.test(waiting.billEmail.how)], ['on_request', true])
     assert.match(waiting.billSignedOffer.how, /no payment details/)
     for (const answer of [made, again]) assert.match(answer.payment_note, /does not tell the customer how to pay.*\/app\/settings#payment-details.*can be approved without them/)
     const page = await h.page(`/app/proposals/${made.proposal}`, owner)

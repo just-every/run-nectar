@@ -66,6 +66,9 @@ async function brisbane() {
     assert.deepEqual(made.map(row => [row.status, row.plan, row.issue_on, row.currency, row.total_cents, row.tax_cents]), [['pending', plan, '2026-12-10', 'AUD', 271605, 24691], ['pending', plan, '2027-01-01', 'AUD', 325926, 29630], ['pending', plan, '2027-02-01', 'AUD', 244444, 22222], ['pending', plan, '2027-03-01', 'AUD', 244444, 22222]], JSON.stringify(made))
     assert.deepEqual((await propose(sale)).map(row => [row.proposal, row.replayed]), made.map(row => [row.proposal, true]), 'A lost answer is asked for again and plans nothing twice')
     assert.deepEqual((await api('proposals')).map(row => row.id), [proposal], 'One plan is one decision')
+    const asked = await planned('?status=awaiting_approval')
+    assert.equal(asked.needs_attention, 4)
+    assert.match(asked.bills[0].next, new RegExp(`person with approval.*/app/proposals/${proposal} .*once`), 'An agent learns that a person comes next, and where')
     const review = await h.page(`/app/proposals/${proposal}`, owner)
     for (const words of ['4 bills, one approval', 'Approve all 4 bills', 'AUD', '2,716.05', '3,259.26', '2,444.44', '246.91', '296.30', 'accounts@shop.example']) assert.ok(review.includes(words), words)
     await h.api('proposal.decide', agent, { proposal, decision: 'approved' }, 403)
@@ -107,6 +110,8 @@ async function brisbane() {
     assert.equal(errorCode(daily), null, JSON.stringify(daily.result ?? daily.body))
     assert.deepEqual(schemaErrors(door.listed.get('nectar.bills.planned').outputSchema, daily.result.structuredContent), [])
     assert.deepEqual(daily.result.structuredContent.bills.map(bill => [bill.reference, bill.reason, !!bill.next]), [['offer-shop/1/AUD/2', 'approved_total_differs', true]])
+    const out = await door.tool('nectar.bills.planned', { status: 'issued' }, { token: await accessToken(door, { scope: 'read.planned_bills' }) })
+    assert.deepEqual(out.result.structuredContent.bills.map(bill => [bill.invoiceId, bill.invoice]).sort(), (await issued()).map(row => [row.id, row.number]).sort(), 'An agent has the ID that mails an issued bill')
     const billed = (await h.api('billed?reference=offer-shop/1/AUD/2', agent)).billed[0]
     assert.deepEqual([billed.status, billed.planned_for, billed.held, billed.invoice], ['approved', '2027-02-01', 'approved_total_differs', null])
     await declare('10')

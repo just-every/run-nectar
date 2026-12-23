@@ -56,7 +56,8 @@ export async function customerBillingFlow(h, owner) {
     external_id: code, name: 'Synthetic ' + code, billing_email: code + '@example.test',
   })).id
   const a = await create('lab-a'), b = await create(a)
-  const empty = { subscriptions: [], lastCharge: null }
+  const nothingOwed = { owed: [], openInvoices: [], moreOpenInvoices: false }
+  const empty = { subscriptions: [], lastCharge: null, ...nothingOwed }
   const unavailable = { available: false, ...empty, reason: 'no_live_billing', next: (await read(randomUUID())).next }
   assert.ok(unavailable.next, 'a missing account says what to check')
   assert.deepEqual(await read(randomUUID()), unavailable)
@@ -103,9 +104,12 @@ export async function customerBillingFlow(h, owner) {
   const declined = await collect(b, second, 3, true)
   const estimate = amountCents => ({ kind: 'estimated', date: '2026-11-01', amountCents, currency: 'USD' })
   const charge = { mode: 'test', date: '2026-10-22', amountCents: 4500, currency: 'USD', adjustments: [] }
-  assert.deepEqual(await read(a), { available: true, lastCharge: charge,
+  assert.deepEqual(await read(a), { available: true, lastCharge: charge, ...nothingOwed,
     subscriptions: [{ plans: ['basic'], status: 'active', nextInvoice: estimate(4500) }] })
-  assert.deepEqual(await read(b), { available: true, lastCharge: null,
+  const { number, due_date: dueDate } =await api(`invoices/${declined}`)
+  assert.deepEqual(await read(b), { available: true, lastCharge: null, moreOpenInvoices: false,
+    owed: [{ currency: 'USD', amountCents: 9000, overdueCents: 0 }],
+    openInvoices: [{ id: declined, number, dueOn: dueDate, overdue: false, totalCents: 9000, owedCents: 9000, currency: 'USD' }],
     subscriptions: [{ plans: ['plus'], status: 'past_due', nextInvoice: estimate(9000) }] })
   assert.deepEqual(await external('lab-a'), await read(a))
   assert.deepEqual(await external(a), await read(b))
@@ -134,6 +138,7 @@ export async function customerBillingFlow(h, owner) {
   const after = await read(a)
   assert.deepEqual(await api('audit'), before)
   assert.deepEqual(after.lastCharge, charge)
+  assert.deepEqual([after.owed, after.openInvoices.map(row => [row.id, row.totalCents, row.owedCents])], [[{ currency: 'USD', amountCents: 13800, overdueCents: 0 }], [[issued, 15000, 13800]]], 'Paid in part, the rest is owed')
   // Both were recorded at the same instant, so only their IDs order them.
   assert.deepEqual(received.toSorted((a, b) => a.amountCents - b.amountCents).map(p => [p.id === manual.payment, p.amountCents, p.method, p.beforeTaxCents, p.taxCents, p.unallocatedCents, p.invoices.map(i => i.id), p.refunds]), [
     [true, 1200, 'taken_outside', 1200, 0, 0, [issued], []],

@@ -168,15 +168,15 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
-| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. |
-| `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans and last charge, with its refunds. |
+| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. `billEmail` says whether an issued bill goes out by email, by itself or when you ask, and who changes that. |
+| `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans, last charge with its refunds, payments, open bills in `openInvoices` and what is `owed` in each currency. |
 | `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` UUID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
-| `nectar.bills.planned` | `read.planned_bills` | Customers, invoices | Optional `status`, `customer` UUID and `plan` | Read it every day: which later bills go out when, what was issued and what is held. `needsAttention` counts the ones that need someone and `next` says who does what. A planned bill is not owed until it is issued. |
+| `nectar.bills.planned` | `read.planned_bills` | Customers, invoices | Optional `status`, `customer` UUID and `plan` | Read it every day: which later bills go out when, what was issued and what is held. `needsAttention` counts the ones that need someone, a plan that waits for approval included, and `next` says who does what. `invoiceId` is the ID `nectar.invoice.send` takes. A planned bill is not owed until it is issued. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
 | [`nectar.bills.read`](#bill-a-signed-offer) | `read.bills` | Invoices, payments | `since`, a day or the last `next_since`, or up to 40 of `reference` | Each bill made from a signed offer as it stands now, with its tax, balance, payments, refunds and credits. |
@@ -283,14 +283,18 @@ hold or block the call.
 **Several instalments.** Send every amount of the sale in one call: what is due
 now as the bill, and each later amount in `later` with the `service_date` it
 goes out on. Where nothing is due now, give the first amount its later
-`service_date` at the top level. A person approves the plan once. Nectar issues
+`service_date` at the top level. If the first amount is billed already, send only
+the later ones, each once. A person approves the plan once. Nectar issues
 each bill on its day, so do not prepare it again then and keep no follow-up task
 for it. Read `nectar.bills.planned` (grant `read.planned_bills`) to see what
 went out and what is held. When the agreement changes, the bills already
 approved still go out until a person stops them. `still_planned` in the answer
 lists them with day and total: tell the company before anyone approves the new
 bill. A person cancels or moves them on the new proposal's page or at
-`/app/planned-bills`; an agent cannot. The rules of a plan are in
+`/app/planned-bills`; an agent cannot. To have an approved bill go out on an
+earlier day, ask a person to move it there. Do not send it again: under the same
+`reference` you get the existing bill back with its old day, and under a new one
+the customer would be billed twice. The rules of a plan are in
 [Plan the later bills of a sale](https://github.com/just-every/run-nectar/blob/main/API.md#plan-the-later-bills-of-a-sale).
 
 **Several bills at once.** The first link on **Proposals** opens
@@ -343,6 +347,12 @@ bill goes once to each billing address. If one address refused it or was
 corrected, the next call goes to that address only. `copy: true` sends the bill
 again on purpose, and the mail says that it is a copy.
 
+**A customer who left your newsletter still gets the bill.** Through the Business
+relay a bill and its reminder go out marked as mail about something this person
+bought. News, offers and win-backs carry no such mark and reach nobody who opted
+out. [Which mail carries which mark](https://github.com/just-every/run-nectar/blob/main/API.md#mail-to-someone-who-opted-out)
+lists them all. Never use a bill to carry an offer.
+
 **One reminder at each stage**: 1, 7 and 15 days after the due date. None goes when
 the bill is paid, void, written off, disputed, promised or being collected, or
 when a reminder schedule the owner set up sends it. None goes for a bill
@@ -354,9 +364,13 @@ stops the reminder.
 
 - `accepted` means the mail service took the message, never that it arrived, was
   read or was paid.
+- `waiting` with a sending limit means Nectar keeps the mail and sends it once by
+  itself when the limit passes, if it is still true then. After a yes for that one
+  mail it goes only with the same words. Do not call again and do not mail it
+  another way.
 - `refused` and `not_sent` mean nothing went. `next` says who settles it. When the
-  service refuses for a while, such as a daily limit, a lasting yes stays: call
-  again later with a new `idempotency_key`. A yes for that one mail is used up.
+  service refuses for a while, a lasting yes stays: call again later with a new
+  `idempotency_key`. A yes for that one mail is used up.
 - `unknown` may have gone, so Nectar does not send it again. Ask the customer.
 - A refusal names its reason, such as `invoice_already_mailed`,
   `reminder_already_sent`, `invoice_never_mailed` or `cadence_sends_it`. With
@@ -1165,14 +1179,17 @@ its own grant: no earlier grant includes it, and it cannot send or resend.
 
 - `accepted` means the mail service took the message. It does not show that it
   arrived, was read or was paid. Check the balance for payment.
-- `refused` carries the service's `reason`. `business_mail_recipient_opted_out` and
-  `business_mail_recipient_did_not_ask` mean the person must never be written to
-  again, by any route, and there is no resend. A new code is shown as it is.
+- `refused` carries the service's `reason`. `business_mail_recipient_opted_out`
+  means no news and no offers to that person, by any route. A bill they owe, or
+  its reminder, may still be sent on purpose. `business_mail_recipient_did_not_ask`
+  means nothing more goes to them, bills included: the bill stays open, and the
+  company says who else should receive it. A new code is shown as it is.
 - `unknown` includes a send in progress and a lost answer. It may have gone, and
   Nectar will not send it again by itself. Ask the customer; if it did not
   arrive, a person can send it again on the invoice.
 - `waiting` has not been sent. A Business Stop holds mail that goes through the
-  Business relay. `not_sent` means nothing went out. With
+  Business relay. At the relay's sending limit Nectar keeps the mail and sends it
+  once by itself when the limit passes. `not_sent` means nothing went out. With
   `business_mail_recipient_forbidden`, the owner has not turned on mail to
   customers; it can be sent once they do.
   `not_emailed` means there is no invoice email on record.

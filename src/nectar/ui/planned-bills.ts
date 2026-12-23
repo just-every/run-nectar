@@ -82,7 +82,7 @@ const amounts = (detail: Row | undefined, currency: string, money: Money) => {
 }
 const outcome = (bill: PlannedBill, money: Money) => h`${bill.held ? h`<span class="sub">${heldWhy(bill.held.reason)}${amounts(bill.held.detail, bill.currency, money)}</span>`
   : bill.invoice ? h`<span class="sub"><a href="/app/invoices/${bill.invoice.id}">${bill.invoice.number}</a>, issued ${formatDate(bill.invoice.issue_date)}, ${money(bill.invoice.balance_cents, bill.currency)} unpaid. ${DELIVERY_LABELS[bill.invoice.delivery!.status as DeliveryState]}.</span>`
-  : bill.cancelled?.reason ? h`<span class="sub">${bill.cancelled.reason}</span>` : ''}${bill.next ? h`<p>${bill.next}</p>` : ''}`
+  : bill.cancelled?.reason ? h`<span class="sub">${bill.cancelled.reason}</span>` : ''}${bill.next && bill.status !== 'awaiting_approval' ? h`<p>${bill.next}</p>` : ''}`
 
 export async function plannedBillsPage(env: Bindings, actor: Actor, url: URL) {
   const { bills, issue_hour, timezone, note, payment_note, more } = await plannedBills(env, actor, url), plan = url.searchParams.get('plan'), here = `/app/planned-bills${plan ? `?plan=${encodeURIComponent(plan)}` : ''}`
