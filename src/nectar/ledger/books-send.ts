@@ -37,7 +37,8 @@ function chosen(kind: 'income' | 'bank' | 'badDebts', needed: boolean, accounts:
   const choices = accounts.map(({ id, code, name }) => ({ id, name: code ? `${code} ${name}` : name }))
   insist(!argument || accounts.some(account => account.id === argument), 'books_account_unknown', 409, { argument: argumentName, choices })
   const id = argument ?? (accounts.some(account => account.id === saved) ? saved : undefined)
-  insist(id || !needed || accounts.length < 2, 'books_choose_account', 409, { argument: argumentName, choices })
+  // Pantry never takes a processor's clearing account by default, so it is no second bank to ask about.
+  insist(id || !needed || accounts.filter(account => !account.clearing).length < 2, 'books_choose_account', 409, { argument: argumentName, choices })
   return id
 }
 

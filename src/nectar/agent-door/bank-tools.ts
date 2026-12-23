@@ -82,6 +82,9 @@ const summaryOf = ({ statement }: Matched) => ({ format: statement.format, accou
 const countsOf = ({ lines }: Matched) => Object.fromEntries((['clear', 'question', 'recorded', 'money_back', 'not_customer_money'] as const).map(status => [status, lines.filter(line => line.status === status).length]))
 const instructions = 'Amounts are whole minor units (cents or pence) in statement.currency.'
 
+/** The bank file goes on to the books for what is no customer's money. Customers' transfers reach them only from here. */
+const BOOKS_NEXT = 'If the company keeps its books in Pantry, send these payments with nectar.books.send. Then import this same file there with pantry.statement.import and match it with pantry.match.record. Payouts and costs are handled there. Do not enter these payments there by hand.'
+
 export function bankTools(env: Bindings): ToolDefinition[] {
   const matches = new WeakMap<object, Matched>(), moves = new WeakMap<object, MovePlan>()
   const read = (args: Record<string, unknown>, ctx: ToolContext, scope: BillingScope) => checked(async () => matchStatement(env, await agentActor(env, ctx, scope), args as unknown as StatementInput))
@@ -96,7 +99,7 @@ export function bankTools(env: Bindings): ToolDefinition[] {
       async run(args, ctx) {
         const matched = matches.get(args) ?? await read(args, ctx, matchScope), counts = countsOf(matched)
         return { result: { statement: summaryOf(matched), counts, lines: matched.lines.map(matchView),
-          next: counts.clear || counts.question ? 'Call nectar.statement.record with the same statement. It records the clear lines; add answers for questions a person has settled.' : 'Nothing is left to record.' } }
+          next: counts.clear || counts.question ? 'Call nectar.statement.record with the same statement. It records the clear lines; add answers for questions a person has settled.' : `Nothing is left to record. ${BOOKS_NEXT}` } }
       },
     }),
     defineTool({
@@ -125,7 +128,7 @@ export function bankTools(env: Bindings): ToolDefinition[] {
         const left = (status: string) => matched.lines.filter(line => line.status === status).map(matchView), questions = left('question')
         return { result: { statement: summaryOf(matched), recorded: clear.map(line => ({ ...matchView(line), status: 'recorded', payments: payments.get(line.id) })), later, questions, moneyBack: left('money_back'), notCustomerMoney: left('not_customer_money'),
           alreadyRecorded: matched.lines.filter(line => line.status === 'recorded').map(line => ({ line: line.id, payment: line.payment })), unknownAnswers: matched.unknownAnswers,
-          next: later ? 'Call again with the same statement and a new idempotency key to record the rest.' : questions.length ? 'Show a person the questions with their candidates. Then call again with the same statement and their answers.' : 'Every line is dealt with.' } }
+          next: later ? 'Call again with the same statement and a new idempotency key to record the rest.' : questions.length ? 'Show a person the questions with their candidates. Then call again with the same statement and their answers.' : `Every line is dealt with. ${BOOKS_NEXT}` } }
       },
     }),
     defineTool({

@@ -4950,7 +4950,7 @@
       "executable": false
     },
     "src/nectar/agent-door/books.ts": {
-      "sha256": "dce2334c8c2c9c4d0bd196ea65be6c1acdba39b653ab7fcd0f3b3c553d1406c0",
+      "sha256": "bf5736412d6c1b6c7b4d4f329d07c798d9af19019163312a963551583d2eb9b4",
       "executable": false
     },
     "src/nectar/agent-door/collections-by-source.ts": {
@@ -5102,7 +5102,7 @@
       "executable": false
     },
     "src/nectar/bank-reference.ts": {
-      "sha256": "bf5fa0b1d666e42d734d7c582924617a5565b00e0cc5dc32f23f59fbe5f0bf03",
+      "sha256": "624173e141f8463feb4e61f996ec392caad09581d5bdce6e30b89427742697c9",
       "executable": false
     },
     "src/nectar/bank-statement.ts": {
@@ -5634,7 +5634,7 @@
       "executable": false
     },
     "src/nectar/ledger/books-send.ts": {
-      "sha256": "5ed24381c9a2700daf61bbfc8925529eb638e7fd7ae91ed8d7f959b90777822a",
+      "sha256": "4f3cbcaa637d6cb88a5a7e3431c48cd49b10a07f0d0c99605ef7d242ad86def1",
       "executable": false
     },
     "src/nectar/ledger/books-sent.ts": {
@@ -5662,7 +5662,7 @@
       "executable": false
     },
     "src/nectar/ledger/sales-client.ts": {
-      "sha256": "1f65a722602747b3278a4113acd0699afc89cf468be57d0c84f9afb764ccc0b3",
+      "sha256": "512debc54ccbfabce77ae2029fe3b490b0975490f2b3bd6ecaf96656289ed35c",
       "executable": false
     },
     "src/nectar/ledger/sales-entries.ts": {
@@ -5670,7 +5670,7 @@
       "executable": false
     },
     "src/nectar/ledger/sales-payments.ts": {
-      "sha256": "55c4d706e6a87da0e779bfeac239a99973d23f40d81e9710f328b53117d38023",
+      "sha256": "fb82985dfe71bab56396ad39369dd3be62f091953808bdd19b5918c70356e7a3",
       "executable": false
     },
     "src/nectar/ledger/sales-records.ts": {
@@ -8530,7 +8530,7 @@
       "executable": false
     },
     "tests/nectar/sales-ledger.mjs": {
-      "sha256": "650270a6c99da249dd54dc8e145c807a9e246ab09846cf902826c512c0695d1f",
+      "sha256": "06ad7a06605eac0471c9cba522bbec3fbbd16e581a8c58d1c6c19a6635049095",
       "executable": false
     },
     "tests/nectar/saml-fixture.mjs": {
@@ -8562,7 +8562,7 @@
       "executable": false
     },
     "tests/nectar/studio-two-months.mjs": {
-      "sha256": "e6752a4b28523adb35935aaccf2392962ed93ef17a412e266dd438d6cd4ef868",
+      "sha256": "b57fea8c159da8bc23d6fa876f32e59a9e4d2acd16e625c1b4a7944d907fa3eb",
       "executable": false
     },
     "tests/nectar/subscription-states-browser.mjs": {
