@@ -15,7 +15,7 @@ import { plannedBills, plannedOutside, type PlannedBill } from '../planned-bill-
 import { NOT_BILLED } from '../standing-bills'
 import { PAYMENT_DETAILS_PATH } from '../way-to-pay'
 import { billCardNote } from './card-payments'
-import { field, form, h, hidden, page, table, tag, type Html } from './html'
+import { addresses, field, form, h, hidden, page, table, tag, type Html } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
 
 const LABELS: Record<string, string> = { pending: 'Waiting for approval', awaiting_approval: 'Waiting for approval', approved: 'Planned', planned: 'Planned', held: 'Held', issued: 'Issued', rejected: 'Rejected', cancelled: 'Cancelled' }
@@ -91,7 +91,7 @@ export async function plannedBillsPage(env: Bindings, actor: Actor, url: URL) {
   const decides = actor.kind === 'member' && can(actor, 'approve'), open = bills.filter(bill => ['planned', 'held'].includes(bill.status))
   return page('Planned bills', actor, h`${can(actor, 'read') ? h`<p class="crumbs"><a href="/app/billing">Billing</a></p>` : ''}<h1>Planned bills</h1>
     <p class="lede">Approved bills Nectar issues by itself on their day, from ${hourText(issue_hour)} in ${timezone}.</p><p class="hint">${note}</p>${payment_note ? h`<p class="hint"><strong>${payment_note}</strong> <a href="${PAYMENT_DETAILS_PATH}">Payment details</a></p>` : ''}
-    <section class="card">${table(['Issue day', 'Bill', 'Customer', 'Due', 'Total$', 'Status', ...(decides ? [''] : [])], bills.map(bill => [formatDate(bill.issue_on), h`${can(actor, 'read') ? h`<a href="/app/proposals/${bill.proposal}">${bill.title}</a>` : bill.title}<span class="sub">${bill.reference}</span>`, h`<a href="/app/customers/${bill.customer.id}">${bill.customer.name}</a>`, formatDate(bill.due_on), inCurrency(bill.total_cents, bill.currency), h`${tag(LABELS[bill.status])}${outcome(bill, inCurrency)}`,
+    <section class="card">${table(['Issue day', 'Bill', 'Customer', 'Due', 'Total$', 'Status', ...(decides ? [''] : [])], bills.map(bill => [formatDate(bill.issue_on), h`${can(actor, 'read') ? h`<a href="/app/proposals/${bill.proposal}">${bill.title}</a>` : bill.title}<span class="sub">${bill.reference}</span>`, h`<a href="/app/customers/${bill.customer.id}">${bill.customer.name}</a>${open.includes(bill) && bill.email_to ? h`<span class="sub">${addresses(bill.email_to)}</span>` : ''}`, formatDate(bill.due_on), inCurrency(bill.total_cents, bill.currency), h`${tag(LABELS[bill.status])}${outcome(bill, inCurrency)}`,
       ...(decides ? [open.includes(bill) ? h`<details><summary>Move or cancel</summary>${changes(here, 'proposal', bill.proposal, 'this bill', bill.issue_on)}</details>` : ''] : [])]), { empty: 'No planned bills. An agent prepares them from a signed offer with several dates; a person approves them once.' })}${more ? h`<p class="hint">Only the first ${bills.length} are shown. Open a customer or a plan for the rest.</p>` : ''}</section>
     ${decides && plan && open.length > 1 ? h`<section class="card" aria-labelledby="rest"><h2 id="rest">The rest of this plan</h2><p>These act on the ${open.length} bills not issued yet. Moving them keeps the time between them. Issued invoices stay as they are.</p>${changes(here, 'plan', plan, 'all remaining bills', open.map(bill => bill.issue_on).sort()[0])}</section>` : ''}`, { current: '/app/billing', url })
 }
