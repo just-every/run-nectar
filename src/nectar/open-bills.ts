@@ -17,6 +17,10 @@ export interface OpenBillsInput { limit?: number; cursor?: string; customer?: st
 const kept = (id: string) => `NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=${id})`
 const OPEN = `i.status='issued' AND ${BALANCE_SQL}>0 AND ${kept('i.id')}`
 const HELD = `${UNALLOCATED_SQL}>0 AND ${kept('p.id')}`
+/** The latest charge of a bill that a bank refused, from a confirmed collection or from the processor's own event. */
+const REFUSED = `(SELECT json_object('at',at,'reason',reason) FROM (
+  SELECT reconciled_at AS at,COALESCE(json_extract(proof_json,'$.declineCode'),error_code) AS reason FROM nc_native_collections WHERE invoice_id=i.id AND status='declined'
+  UNION ALL SELECT attempted_at,decline_code FROM nc_processor_failures WHERE invoice_id=i.id) ORDER BY at DESC LIMIT 1)`
 
 /** Totals are over everyone asked for, each currency by itself, so no page has to be added to another. */
 export async function openBills(env: Bindings, { limit = 50, cursor = '', customer }: OpenBillsInput) {
@@ -29,7 +33,8 @@ export async function openBills(env: Bindings, { limit = 50, cursor = '', custom
   const key = (row: Row) => `${row.id}.${row.currency}`, left = people.filter(row => key(row) > cursor), page = left.slice(0, limit), ids = JSON.stringify(page.map(row => row.id))
   const IN = 'IN (SELECT value FROM json_each(?))', rank = (order: string, of: string) => `row_number() OVER (PARTITION BY ${of} ORDER BY ${order}) AS place`
   const [bills, held] = await Promise.all([
-    all(env, `SELECT * FROM (SELECT i.id,i.number,i.customer_id,i.currency,i.issue_date,i.due_date,i.total_cents,${BALANCE_SQL} AS owed,${WRITE_OFF_NET_SQL} AS written_off,
+    all(env, `SELECT * FROM (SELECT i.id,i.number,i.customer_id,i.currency,i.issue_date,i.due_date,i.total_cents,i.tax_cents,${REFUSED} AS refused,
+        (SELECT pay_date FROM nc_cadence_promises WHERE invoice_id=i.id ORDER BY rowid DESC LIMIT 1) AS promised,${BALANCE_SQL} AS owed,${WRITE_OFF_NET_SQL} AS written_off,
         COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)-${PROCESSOR_REVERSED_SQL} AS paid,${rank('i.due_date,i.number', 'i.customer_id,i.currency')}
       FROM nc_invoices i WHERE ${OPEN} AND i.customer_id ${IN}) WHERE place<=${MAX_ROWS} ORDER BY place`, ids),
     all(env, `SELECT * FROM (SELECT p.id,p.customer_id,p.currency,p.reference,p.received_on,p.method,${UNALLOCATED_SQL} AS held,${MOVABLE_SQL} AS movable,${rank('p.received_on,p.id', 'p.customer_id,p.currency')}
@@ -37,6 +42,11 @@ export async function openBills(env: Bindings, { limit = 50, cursor = '', custom
   ])
   for (const row of people) insist([row.owed, row.overdue, row.held].every(Number.isSafeInteger), 'invalid_balance')
   const sum = (rows: Row[], field: string) => rows.reduce((total, row) => total + row[field], 0)
+  const refusal = (said: string | null) => {
+    if (!said) return null
+    const { at, reason } = JSON.parse(said) as { at: number; reason: string | null }
+    return { on: today(timezone, at), reason: reason ?? 'unknown' }
+  }
   return {
     asOf,
     totals: [...new Set(people.map(row => row.currency as string))].sort().map(currency => {
@@ -46,8 +56,8 @@ export async function openBills(env: Bindings, { limit = 50, cursor = '', custom
     customers: page.map(row => {
       const mine = (rows: Row[]) => rows.filter(other => other.customer_id === row.id && other.currency === row.currency), [open, money] = [mine(bills), mine(held)]
       return { customer: row.id, externalId: row.external_id, name: row.name, currency: row.currency, owedCents: row.owed, overdueCents: row.overdue, heldCents: row.held,
-        bills: open.map(bill => ({ invoice: bill.id, number: bill.number, issued: bill.issue_date, due: bill.due_date, overdue: bill.due_date < asOf, billedCents: bill.total_cents, paidCents: bill.paid,
-          creditedCents: bill.total_cents - bill.paid - bill.written_off - bill.owed, writtenOffCents: bill.written_off, owedCents: bill.owed })), billsNotShown: row.bills - open.length,
+        bills: open.map(bill => ({ invoice: bill.id, number: bill.number, issued: bill.issue_date, due: bill.due_date, overdue: bill.due_date < asOf, billedCents: bill.total_cents, taxCents: bill.tax_cents, paidCents: bill.paid,
+          creditedCents: bill.total_cents - bill.paid - bill.written_off - bill.owed, writtenOffCents: bill.written_off, owedCents: bill.owed, chargeRefused: refusal(bill.refused), promisedThrough: bill.promised })), billsNotShown: row.bills - open.length,
         held: money.map(payment => ({ payment: payment.id, reference: payment.reference, receivedOn: payment.received_on, method: payment.method, heldCents: payment.held, usedBy: payment.movable ? 'nectar.payment.move' : 'person' })), heldNotShown: row.payments - money.length }
     }),
     customersLeft: left.length - page.length, nextCursor: left.length > page.length ? key(page.at(-1)!) : null,

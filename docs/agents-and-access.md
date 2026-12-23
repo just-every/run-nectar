@@ -720,7 +720,10 @@ due or not and however it was made, and every customer with held money.
 
 - **`bills`**: what each open bill `billed`, and how much is paid, credited,
   written off and still owed, with its due date. A card payment that waits for
-  a person's yes is not paid yet.
+  a person's yes is not paid yet. `chargeRefused` is the latest charge a bank
+  refused, and `promisedThrough` the day the customer promised to pay by. When
+  a customer tells you a day, ask a person to record it at
+  `/app/cadences?invoice=ID`.
 - **`held`**: money received that is on no bill, and who may use it. Goodwill
   and correction credit are not received money and are not listed.
 - **`totals`**: one row for each currency, over everyone and not only this
