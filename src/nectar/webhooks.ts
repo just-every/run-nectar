@@ -25,7 +25,7 @@ export function webhookUrl(value: string) {
 }
 // The same secret as a Standard Webhooks library reads it: whsec_ and the key's bytes in base64.
 const standardSecret=(secret:string)=>`whsec_${btoa(secret)}`
-const endpointSelect='id,url,orders,enabled,overlap_until,created_by,created_at,revision'
+const endpointSelect="id,url,orders,enabled,overlap_until,created_by,created_at,revision,EXISTS(SELECT 1 FROM nc_members m WHERE m.email=created_by AND m.status='ended') AS registrant_ended"
 export async function webhookList(env: Bindings, actor: Actor) {
   requireMember(actor,'credentials')
   return { endpoints:await all(env,`SELECT ${endpointSelect} FROM nc_webhook_endpoints ORDER BY created_at,id`), deliveries:await all(env,
