@@ -128,8 +128,9 @@ first live link:
    Stripe test card. Check that Stripe shows one captured payment and Nectar one
    paid invoice.
 2. Save the live key, turn live links on and add a live-mode webhook to
-   `/api/nectar/stripe/payment-events`. Without it Nectar does not see disputes
-   and refunds made in Stripe.
+   `/api/nectar/stripe/payment-events` for
+   [these events](API.md#live-payment-links). Without it Nectar does not see
+   disputes and refunds made in Stripe.
 3. Buy one small item through a live link. Check in Stripe that the payment was
    authorized, then captured once for the exact amount. Check in Nectar that the
    invoice is paid once and the payment's `mode` is `live`.

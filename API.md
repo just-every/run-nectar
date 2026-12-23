@@ -777,7 +777,13 @@ that real cards will be charged. The same two owner-session actions exist as
   in Stripe and in Nectar, and refunds it.
   [What to check](https://github.com/just-every/run-nectar/blob/main/OPERATIONS.md#live-payment-links).
 - Add a live-mode Stripe webhook to `/api/nectar/stripe/payment-events` and save
-  its secret as `STRIPE_WEBHOOK_SECRET`. Nectar records link payments without
+  its secret as `STRIPE_WEBHOOK_SECRET`. Select only these events, because any
+  other is refused with 409: `payment_intent.succeeded`,
+  `payment_intent.processing`, `payment_intent.payment_failed`,
+  `charge.succeeded`, `charge.failed`, `charge.refunded`, `refund.created`,
+  `refund.updated`, `charge.dispute.created`, `charge.dispute.updated`,
+  `charge.dispute.closed`, `payout.created`, `payout.updated`, `payout.paid` and
+  `payout.failed`. Nectar records link payments without
   it, and learns of disputes and refunds made in Stripe only through it. An event
   for a Stripe customer Nectar never had answers 200 with
   `ignored: "not_a_nectar_customer"`, records nothing and alerts nobody.
@@ -816,7 +822,9 @@ the owner's default retry policy. They stay fixed for that link.
   owes: the chosen seats, monthly or yearly, and after a trial the first whole
   period. A buyer who cancels inside the trial gets no invoice and no charge.
   Issuing an invoice still needs a person, or the owner's
-  invoice automation policy (`invoice.automation.prepare`).
+  invoice automation policy (`invoice.automation.prepare`). That policy leaves a
+  draft with an exception for a person: look at **Billing** after each billing
+  day, because an unissued invoice is not charged.
 - A declined charge is tried again within the fixed limits. Some declines, such
   as a stolen card, are never tried again. The customer gets one email for that
   invoice at the first decline, without a person: what is owed, the day of the
@@ -866,7 +874,7 @@ the owner's default retry policy. They stay fixed for that link.
 }
 ```
 
-Customer terms accept 15, 30, 45 or 60 calendar days after actual issue, or null to inherit the business default. Required PO may be saved empty while unresolved; recurring and standalone approval/issue then refuse it as a blocking `po_required` exception. Each business/customer field map has at most twenty names (1–80 characters) and string values (up to 500); the customer's value wins an identical business field name. PO is at most 120 characters and memo at most 1,000.
+Customer terms accept 15, 30, 45 or 60 calendar days after actual issue, or null to inherit the business default. Required PO may be saved empty while unresolved; recurring and standalone approval/issue then refuse it as a blocking `po_required` exception. Each business/customer field map has at most twenty names (1–80 characters) and string values (up to 500); the customer's value wins an identical business field name. Outside a reverse charge, a customer's tax number is printed only when it is also such a field, for example `VAT number`; an agent cannot propose that change. PO is at most 120 characters and memo at most 1,000.
 
 The resulting `calculation.inputs.invoiceContent` is included in the draft fingerprint and retained on the issued invoice and bill-run JSON export. New settings invalidate pending approval inputs, so prepare again; issued calculation inputs and due dates never change. Existing issued invoices without these inputs do not gain a reconstructed snapshot. Current rendering is operator review; branding/remit-to, hosted/PDF/email and hidden customer usage detail remain open.
 
@@ -1379,7 +1387,8 @@ processor settlement; billings clearing is not gross AR. Each invoice's
 asset/liability is classified before aggregation. Signed decreases reverse
 debit/credit; zero rows are omitted. CSV source links retain period/customer scope.
 
-`revenue.close` (a person with approval and a fresh factor; `period` `YYYY-MM`)
+`revenue.close` (a person with approval and a fresh factor; `period` `YYYY-MM`; on
+the **Revenue** page, `/app/revenue`)
 closes the first past month, then each following month in order. A close saves,
 immutably, the month's contribution keys, roll-forward (opening + net billings -
 recognized = closing), the journals and the frozen billings and collections

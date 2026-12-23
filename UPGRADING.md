@@ -6,6 +6,14 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.42 to 0.1.43
+
+A small software company sells monthly and yearly plans per person by a link and is paid by card without a person confirming each charge, rehearses its move from Stripe Billing with one command, and sees beforehand what the switch would have changed. **Imports of real books stay on hold.**
+
+Settle waiting approvals. There is no migration: switch the whole Worker on the same stores. A hosted deployment now asks for the secret `PORTAL_KEY`. Keep the one the installation has. If it has none, add a random value of at least 32 characters once, because the customer portal does not open without it. `STRIPE_WEBHOOK_SECRET` can now be saved the same way. Keep the minute schedule running: it charges, tries again and mails. List the tools again afterwards. Give an agent `read.switch_preview` or `read.move_check` only if it should use those tools. A link that was approved before the update sends no signup, trial or declined-card mail; an offer that still waits for approval is prepared again. A link in a mail sent before the update opens only if it is the newest of that customer. Read the known money faults in [the changelog](CHANGELOG.md).
+
+To undo, **close first every signup link with automatic charges, a choice of people or a yearly price**, and wait until no automatic charge is in progress. Then restore the signed v0.1.42 on the same stores. It issues and mails the bills and charges none of them. Do not stop the charges on each subscription for this, because a stop is final. After moving forward each open bill of the last 14 days is charged once; collect older ones yourself. The changelog says what else the older version does with newer records.
+
 ## Moving from 0.1.41 to 0.1.42
 
 An agent bills a taxed sale to the cent, mails the bill and a reminder after one yes from the owner for each kind, and brings in card money taken elsewhere. **Imports of real books stay on hold.**

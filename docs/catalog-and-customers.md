@@ -78,8 +78,10 @@ A trial records whether a payment method is on file. An operator can **Extend
 trial**, which moves the first charge to the new end date. At the end date a
 trial with a payment method converts to paid, and one without ends unpaid with no
 charge; a trial with no recorded payment method is never resolved automatically.
-Nectar does not charge the card by itself: collect the first invoice through the
-owner-confirmed card collection.
+Nectar does not charge the card by itself unless the buyer authorized
+[automatic charges](https://github.com/just-every/run-nectar/blob/main/API.md#automatic-charges-from-signup)
+at signup: otherwise collect the first invoice through the owner-confirmed card
+collection.
 
 ## Customer payment methods
 

@@ -46,8 +46,9 @@ Nectar is an invoicing engine. These are its limits.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
   them in its home currency, so keep it in your company's currency. A journal in
   another currency is not sent: it stays pending for you to enter by hand.
-- A new monthly plan is billed after each period ends, on billing days 1–28.
-  Prices with an interval, including those moved in from Stripe, are billed ahead.
+- A new monthly price is billed after each period ends, on billing days 1–28,
+  unless it is made with `billing_timing: "advance"`. Fixed and seat prices moved in
+  from Stripe are billed ahead.
 - [Bills approved for a later day](/docs/bill-runs#bills-with-a-later-day) go out
   for the approved total or not at all. If the company's tax changes first, a
   person cancels the bill and approves a new one. One plan holds up to 20 bills

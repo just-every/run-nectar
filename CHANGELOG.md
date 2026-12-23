@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.1.43 — 2026-12-23
+
+A small software company can sell monthly and yearly plans per person by a link, and its customers' cards pay each bill without anybody confirming it. It can rehearse a whole move from Stripe Billing with one command, and its owner sees beforehand what the switch would have changed. **Imports of real books stay on hold.**
+
+**Two new agent tools, two new grants.** The owner gives each grant to the agents that should have it, and the person behind the agent needs full read. **No existing grant gains either.** Clients should list the tools again: several descriptions and answers changed too.
+
+| Grant | What it opens |
+| --- | --- |
+| `read.switch_preview` | `nectar.switch.preview`: what a past month would have been had the company already left Stripe Billing |
+| `read.move_check` | `nectar.move.check`: what can start here, how each customer can pay the first bill, and who has no way |
+
+**An existing `prepare` credential can propose more.** An offer can now add a yearly price to a product, let the buyer choose the number of people, and ask for automatic charges. The owner still approves the exact words, and nothing is sold before that.
+
+**Sell by a link, and be paid each month without a person.** With `automatic_charges` the owner approves one rule with the link: each issued invoice is charged to the card the buyer saves at signup, once, with a fixed number of tries. Each buyer agrees to it in the words shown. Issue the invoices by hand, or turn on the company's own automatic invoicing. A customer who cancels in the trial is never billed, and one who cancels later is not billed after the paid period. **Automatic charges have met only a simulated Stripe, and take US dollar invoices only.** Buy once through a test link on your own Stripe account first. See [automatic charges](API.md#automatic-charges-from-signup).
+
+**Customers replace their own card.** Under **Payment methods** in the portal they agree to the same terms for a new card, enter it on Stripe and confirm. Charges go on with it, and it pays an unpaid bill of the last 14 days that the old card did not. The owner turns the portal on under **Business and tax**. Before, there was no such page for a live card, and automatic charges stopped for good after a change of card.
+
+**Mail that says what will happen.** A buyer gets one email after signup with what they agreed to, one a week before a longer trial ends, and one when the card is declined, with the next try and where to change the card. The approver of the link reads these words first. The bill says when the saved card pays it. Every cancel link already mailed keeps working.
+
+**After a trial the first bill is for a whole period**, from the day the trial ends, monthly or yearly.
+
+**An automatic charge can be refunded** to the card through the same prepared refund as any other card payment. The next bill of a plan that renews by itself is now shown past the end of its term. A change a person approved no longer holds the next automatic invoice back.
+
+**Rehearse a move from Stripe.** `node scripts/stripe-move.mjs` reads every Stripe list with a restricted key, moves it into a Nectar on your own machine, takes it back, moves it again, and sets Stripe's next invoices beside the first ones here. A large book moves in by parts. The owner reads last month as if already switched at `/app/import/switch`: who would have paid more, less, twice or nothing. See [the move](docs/move-in.md).
+
+**What still holds back a real Stripe book.** The command has met only an invented company: run it first with a key from a Stripe test account. The largest move finished is 179 customers with 1,929 invoices, in 8 parts; 500 customers with two years were not reached. One request took up to 23 seconds of CPU, and Cloudflare's paid plan stops at 30 unless you raise it. The free plan is too small. Automatic invoicing of a large book can run out of queries in one run and does not continue by itself. The owner links each imported customer's card one by one.
+
+**Money in another currency.** A bank line can pay a bill in another currency: the bill's own amount is recorded and the money that arrived is kept beside it. A payment settles its bill on the day the money came. Bills in another currency go to a Pantry that takes them, at a recorded or published rate you give with the send, and an entry without one says what is missing.
+
+**Books that start after the first bills.** A payment, refund or credit of an invoice from before the books start is no longer sent and no longer waits. It is listed with what a person records in Pantry. If Stripe payouts are kept as a second bank account in Pantry, mark that account as the clearing account.
+
+**Retention figures say why they are missing.** A month with seat prices in tiers or a second currency names what is not supported and what to do next.
+
+**Setup answers more.** `nectar.setup.status` names the address of the installation, whether bills are emailed and which button changes that, and whether the customer portal is on.
+
+**Known money faults, and what to do about each.**
+
+- An invoice the automatic invoicing leaves as a draft is not charged, and only **Billing** shows it. Look there after each billing day.
+- Nectar does not charge an invoice by itself more than 14 days after it was issued, also when the customer has put in a new card. Collect it, or send a reminder.
+- Unused credit makes an automatic charge wait. Use it on the invoice, or set the credit policy to automatic; otherwise the invoice passes the 14 days.
+- When a charge's answer is late and other money pays the invoice first, the charged money becomes the customer's credit. Use it or return it.
+- A card refund through Nectar needs an invoice without tax that one card charge paid in full. Refund a taxed one in Stripe, then credit it here.
+- A customer who signed up by a link cannot change the number of people or the plan in the portal. A sole owner cannot approve a change dated inside a yearly term. Agree on the change for the next billing day.
+- One email address holds one signup. A second plan for the same buyer needs a person.
+- A customer who does not pay keeps access until a person ends the plan. Nectar has no grace period of its own.
+- A Stripe refund without a credit note does not lower the revenue of an imported invoice. Record the credit in Stripe before you take the files.
+- The card, reminder and invoice preview reads refuse customers that came from Stripe. Read those customers in Nectar.
+- Goodwill credit in the books' own currency can keep later months of the books check from agreeing. Compare those months by hand.
+- The other faults listed under 0.1.42, 0.1.41 and 0.1.40 are still there.
+
+**Other limits.** An offer made with a test key is made again for the live key. The switch preview bills each subscription at its present price and people, gives usage bills no amount and leaves refunds, credits and Stripe balances out of its totals. A customer's tax number is printed on an ordinary invoice only as an invoice field. The mail relay and Stripe were stand-ins in our tests, no real card was charged and no real mail was sent.
+
+**Upgrade and undo.** There is no migration. The deployment now asks for `PORTAL_KEY`, which the customer portal signs its sessions with: keep the one you have, or add a random value of at least 32 characters. Follow [the upgrade steps](UPGRADING.md#moving-from-0142-to-0143). To undo, **close first every signup link with automatic charges, a choice of people or a yearly price**: 0.1.42 keeps the monthly one open, sells it for one person and asks for no permission to charge. Wait until no automatic charge is still in progress. Then restore the signed 0.1.42 on the same stores. It was tried there and back once on one store, over two weeks of billing, with a declined charge waiting for its next try, a replaced card, plans per person, a yearly plan and an imported book. No bill was issued twice and no card was charged twice.
+
+- **A running automatic charge** pauses: 0.1.42 issues and mails the bills on their day and charges nothing, also not the next try of a declined one. Do not stop the charges on each subscription before an undo, because a stop is final. After moving forward each open bill of the last 14 days is charged once; collect older ones yourself.
+- **A plan per person and a yearly plan** go on with the same people, price and dates. A yearly link does not open there.
+- **An imported book** reads the same. Subscriptions that were started here are billed there on their day, and one that was held stays held.
+- **A replaced card** stays saved. Nobody can replace a live card there.
+- **Links in mail**: only the newest cancel link of each customer opens there. All open again after moving forward.
+- **A refund of an automatic charge** cannot be prepared there.
+- **The books** were not part of the trial. Do not send them from 0.1.42 once this version sent bills in another currency.
+
 ## 0.1.42 — 2026-12-23
 
 An agent bills a taxed sale to the cent, mails the bill and a reminder after one yes from the owner for each kind, and brings in card money taken elsewhere. **Imports of real books stay on hold.**

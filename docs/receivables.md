@@ -243,7 +243,9 @@ refused.
 `/api/nectar/invoice.refund.preview` requires permission to read invoices and
 payments. Send `invoice`, `amount` and `destination` (`original` or `balance`).
 The invoice must have one verified native Stripe card capture funding
-its whole total: a collection from the saved card, or a one-time payment link.
+its whole total: a collection from the saved card, an automatic charge, or a
+one-time payment link. Anything else answers `original_card_capture_required`
+or `verified_card_capture_required`: return that money where it was taken.
 `mode` says whether that was a `test` or a `live` payment.
 The estimate returns the issued original tax, the independently allocated
 reversing tax and pretax amount, the cash or customer-balance effect, the
