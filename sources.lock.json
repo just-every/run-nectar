@@ -198,7 +198,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "c56aa0800afa13d7a478b99d679b1bf2f189cef0b8188194996bf018130fe725",
+      "sha256": "f8780eed552dd9ab0029e48005ea0a9455467602b36f7051a3da25849c8e0db3",
       "executable": false
     },
     "API.md": {
@@ -318,7 +318,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "cdedb0ef242d825e3f1278717125b9b96becb08d21223af4fb45e42b566c4f7d",
+      "sha256": "b961eef0db62813af8e95398446951d22ce19b9c5884a9ff2047433f4b2efe4d",
       "executable": false
     },
     "docs/overview.md": {
@@ -502,7 +502,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "8ed4a8337d17bc1cfe4541cff4b7093e8066ea2fdff699ae8c1e6475ca7efea6",
+      "sha256": "149735828323e0f8a64add22a3bbad3bdfc68a85e948fcc26c7bcdcd0e24192a",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1279,6 +1279,10 @@
     },
     "migrations/core/0195_waiting_mail.sql": {
       "sha256": "57bca422b3ad6b65046e894ce12b8545fc792ffd0d80928122410ca1ac9bea65",
+      "executable": false
+    },
+    "migrations/core/0196_undo_compared_move.sql": {
+      "sha256": "0416c74e94a0a3da91e4e895eae504458259c6c5345aea74b7b096492a1ed0c0",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -6022,7 +6026,7 @@
       "executable": false
     },
     "src/nectar/movein/target.ts": {
-      "sha256": "54796c3ba9ed01c8a00efff94f1e4314f54df844cdac0a9b11bc5472c5603357",
+      "sha256": "cf423fa085704a866ccb26fa366a56401ec7084a3760dc160b55584eb9c260d5",
       "executable": false
     },
     "src/nectar/movein/undo-blockers.ts": {
@@ -8118,7 +8122,7 @@
       "executable": false
     },
     "tests/nectar/flows.mjs": {
-      "sha256": "961632a37459cf31337d4689dcddebc9086d721e8fed0cfe0d2beccb483c9b5b",
+      "sha256": "5bb1806448dda784623de3caafb86e27638ceacf688a899a6ece669c5f60b1d4",
       "executable": false
     },
     "tests/nectar/harness.mjs": {
@@ -8978,7 +8982,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "ef95d004e2c3bdeaa7dc893c4250a5f863252a1677b139613e92f8dca189473f",
+      "sha256": "890d5e6602badae1bfd0f35525cbfdb6e51bf77f56eaa74b4b11b0f9c7395fd0",
       "executable": false
     },
     "verification.json": {
