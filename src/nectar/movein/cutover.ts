@@ -80,7 +80,8 @@ async function movedRows(env: Bindings, which: typeof IN_SHADOW | typeof FIRST_B
   const day = today((await requireBusiness(env)).timezone, clockInstant(env))
   const subs = await all(env, `SELECT s.*, c.name AS customer_name, c.billing_email, c.currency,
       billed.last_start, billed.last_end, b.interval_unit, b.interval_count, b.billing_timing,
-      EXISTS(SELECT 1 FROM nc_invoices i WHERE i.subscription_id = s.id AND i.status = 'shadow' AND json_extract(i.comparison_json, '$.incumbent.reconciled') = 1) AS agreed
+      EXISTS(SELECT 1 FROM nc_invoices i WHERE i.subscription_id = s.id AND i.status = 'shadow' AND json_extract(i.comparison_json, '$.incumbent.reconciled') = 1) AS agreed,
+      EXISTS(SELECT 1 FROM nc_invoices i WHERE i.subscription_id = s.id AND i.status = 'shadow') AS compared
     FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id
     LEFT JOIN (SELECT subscription_id, COALESCE(MAX(CASE WHEN held THEN starts END), MAX(starts)) AS last_start, COALESCE(MAX(CASE WHEN held THEN ends END), MAX(ends)) AS last_end
       FROM (SELECT i.subscription_id, json_extract(l.value, '$.period_start') AS starts, json_extract(l.value, '$.period_end') AS ends,
@@ -104,7 +105,7 @@ export async function shadowSubscriptions(env: Bindings, actor: Actor, purpose: 
   // Preserve the anonymous inventory for reconciliation. It cannot be adopted or rated.
   return (await movedRows(env, IN_SHADOW, purpose === 'history')).map((sub): Row => ({
     id: sub.id, anchor_day: sub.anchor_day, start_date: sub.start_date, provider_ref: sub.provider_ref, customer_name: sub.customer_name, source: sub.source,
-    lastBilledPeriodStart: sub.last_start, earliestCutover: sub.earliest, endDate: sub.end_date, reconciled: sub.reconciled,
+    lastBilledPeriodStart: sub.last_start, earliestCutover: sub.earliest, endDate: sub.end_date, reconciled: sub.reconciled, compared: !!sub.compared,
     // The previous biller bills this renewal itself, so the first one here is the renewal after it.
     afterTheirBill: sub.earliest && sub.earliest <= sub.day ? firstStart(sub, addDays(sub.earliest, 2)) : null,
   }))
