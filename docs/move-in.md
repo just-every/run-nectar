@@ -188,7 +188,9 @@ when the move is done, and delete the key in Stripe.
 
 It ends with three lists to read. **Different** names each bill that would
 change, by how much and why, for example something Stripe has waiting for the
-next invoice. **Stays in Stripe** gives the reason for each subscription that
+next invoice, such as a seat added during the period. Stripe still bills that
+itself when the subscription ends there, so do not add it here as well.
+**Stays in Stripe** gives the reason for each subscription that
 cannot move. **Read before you go on** is what the move does not carry. The
 command exits with 0 when every bill that would move is the same, 1 when
 something differs or no bill could be compared, and 2 when it could not finish.
