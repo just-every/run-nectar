@@ -1,0 +1,162 @@
+due,n,customer,stripe_customer,subscription,plan,quantity,coupon,bill,credit,to_pay,how,if_left_alone
+2026-11-30,14,"Orchard Cafe",cus_Lk014463,sub_Lk014465,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-11-30,44,"Ember Joinery",cus_Lk014476,sub_Lk014478,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-11-30,60,"Alder Yoga",cus_Lk020968,sub_Lk020970,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-11-30,74,"Orchard Couriers",cus_Lk014489,sub_Lk014491,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-01,27,"Hollow Cafe",cus_Lk006519,sub_Lk006521,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-01,39,"Tamarack Joinery",cus_Lk008001,sub_Lk008003,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-01,61,"Basalt Yoga",cus_Lk010751,sub_Lk010753,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-01,84,"Ember Couriers",cus_Lk006175,sub_Lk006177,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-01,87,"Hollow Couriers",cus_Lk009937,sub_Lk009939,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-01,200,"Tamarack Studio",cus_Lk025920,sub_Lk025922,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-01,213,"Gable Studio",cus_Lk025948,sub_Lk025950,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-02,16,"Quarry Cafe",cus_Lk010832,sub_Lk010834,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-02,66,"Gable Yoga",cus_Lk025277,sub_Lk025279,Team monthly,1,yes,14.50,0.00,14.50,card,paid
+2026-12-02,68,"Indigo Yoga",cus_Lk012597,sub_Lk012599,Business yearly,1,,790.00,0.00,790.00,card,paid
+2026-12-02,71,"Lantern Yoga",cus_Lk010818,sub_Lk010820,Business monthly,1,yes,69.00,0.00,69.00,card,paid
+2026-12-02,125,"Foxglove Roofing",cus_Lk011678,sub_Lk011680,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-02,154,"Orchard Nursery",cus_Lk007018,sub_Lk007020,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-02,201,"Sable Studio",cus_Lk026013,sub_Lk026015,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-03,202,"Ridge Studio",cus_Lk026078,sub_Lk026080,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-04,151,"Lantern Print Shop",cus_Lk007524,sub_Lk007526,Team monthly,1,yes,19.00,0.00,19.00,card,paid
+2026-12-04,156,"Quarry Nursery",cus_Lk019868,sub_Lk019870,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-04,177,"Ridge Brewing",cus_Lk010010,sub_Lk010012,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-04,203,"Quarry Studio",cus_Lk026116,sub_Lk026118,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-05,50,"Kiln Joinery",cus_Lk008694,sub_Lk008696,Business monthly,1,yes,63.20,0.00,63.20,card,paid
+2026-12-05,100,"Alder Vets",cus_Lk015623,sub_Lk015625,Team monthly,1,yes,23.20,15.00,8.20,card,paid
+2026-12-05,105,"Foxglove Vets",cus_Lk010035,sub_Lk010037,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-05,130,"Kiln Roofing",cus_Lk021123,sub_Lk021125,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-05,152,"Mesa Nursery",cus_Lk000927,sub_Lk000929,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-06,10,"Kiln Dental",cus_Lk007061,sub_Lk007063,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-06,112,"Mesa Roofing",cus_Lk008735,sub_Lk008737,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-06,139,"Tamarack Print Shop",cus_Lk016700,sub_Lk016702,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-06,147,"Hollow Print Shop",cus_Lk022450,sub_Lk022452,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-06,179,"Tamarack Brewing",cus_Lk011808,sub_Lk011810,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-06,205,"Orchard Studio",cus_Lk026309,sub_Lk026311,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-07,34,"Orchard Joinery",cus_Lk010958,sub_Lk010960,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-07,94,"Orchard Vets",cus_Lk020006,sub_Lk020008,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-07,155,"Piney Nursery",cus_Lk019981,sub_Lk019983,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-07,172,"Mesa Brewing",cus_Lk008751,sub_Lk008753,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-07,206,"Nimbus Studio",cus_Lk026385,sub_Lk026387,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-08,11,"Lantern Dental",cus_Lk007584,sub_Lk007586,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-08,104,"Ember Vets",cus_Lk000955,sub_Lk000957,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-08,132,"Mesa Print Shop",cus_Lk014712,sub_Lk014714,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-08,207,"Mesa Studio",cus_Lk026457,sub_Lk026459,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-09,21,"Basalt Cafe",cus_Lk008165,sub_Lk008167,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-09,95,"Piney Vets",cus_Lk008158,sub_Lk008160,Business monthly,5,,395.00,0.00,395.00,bank,open
+2026-12-09,166,"Gable Nursery",cus_Lk022586,sub_Lk022588,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-10,25,"Foxglove Cafe",cus_Lk011893,sub_Lk011895,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-10,65,"Foxglove Yoga",cus_Lk007597,sub_Lk007599,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-10,161,"Basalt Nursery",cus_Lk015784,sub_Lk015786,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-10,209,"Kiln Studio",cus_Lk026623,sub_Lk026625,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-11,8,"Indigo Dental",cus_Lk012854,sub_Lk012856,Business yearly,1,,790.00,0.00,790.00,card,paid
+2026-12-11,19,"Tamarack Cafe",cus_Lk007124,sub_Lk007126,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-11,42,"Cedar Joinery",cus_Lk010167,sub_Lk010169,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-11,69,"Jasper Yoga",cus_Lk010183,sub_Lk010185,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-11,102,"Cedar Vets",cus_Lk022638,sub_Lk022640,Team monthly,1,,29.00,0.00,29.00,card,open
+2026-12-11,109,"Jasper Vets",cus_Lk007111,sub_Lk007113,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-11,170,"Kiln Nursery",cus_Lk022663,sub_Lk022665,Business monthly,1,yes,63.20,0.00,63.20,card,paid
+2026-12-11,210,"Jasper Studio",cus_Lk026695,sub_Lk026697,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-12,26,"Gable Cafe",cus_Lk024201,sub_Lk024203,Business monthly,1,yes,39.50,0.00,39.50,card,paid
+2026-12-12,56,"Quarry Yoga",cus_Lk000971,sub_Lk000973,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-12,92,"Mesa Vets",cus_Lk000984,sub_Lk000986,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-12,131,"Lantern Roofing",cus_Lk009511,sub_Lk009513,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-12,167,"Hollow Nursery",cus_Lk016894,sub_Lk016896,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-12,211,"Indigo Studio",cus_Lk026728,sub_Lk026730,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-13,15,"Piney Cafe",cus_Lk002881,sub_Lk002883,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-13,70,"Kiln Yoga",cus_Lk022792,sub_Lk022794,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-13,135,"Piney Print Shop",cus_Lk020188,sub_Lk020190,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-13,169,"Jasper Nursery",cus_Lk002253,sub_Lk002255,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-13,174,"Orchard Brewing",cus_Lk012002,sub_Lk012004,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-13,175,"Piney Brewing",cus_Lk019062,sub_Lk019064,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-14,52,"Mesa Yoga",cus_Lk011145,sub_Lk011147,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-14,64,"Ember Yoga",cus_Lk000454,sub_Lk000456,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-14,117,"Ridge Roofing",cus_Lk006280,sub_Lk006282,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-14,122,"Cedar Roofing",cus_Lk009572,sub_Lk009574,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-15,41,"Basalt Joinery",cus_Lk022884,sub_Lk022886,Business monthly,1,yes,59.25,0.00,59.25,card,paid
+2026-12-15,49,"Jasper Joinery",cus_Lk013006,sub_Lk013008,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-15,82,"Cedar Couriers",cus_Lk013960,sub_Lk013962,Team monthly,1,yes,21.75,0.00,21.75,card,paid
+2026-12-15,140,"Alder Print Shop",cus_Lk001026,sub_Lk001028,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-15,176,"Quarry Brewing",cus_Lk001013,sub_Lk001015,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-16,32,"Mesa Joinery",cus_Lk001048,sub_Lk001050,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-16,76,"Quarry Couriers",cus_Lk022913,sub_Lk022915,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-16,110,"Kiln Vets",cus_Lk021600,sub_Lk021602,Business monthly,1,yes,63.20,0.00,63.20,card,paid
+2026-12-16,121,"Basalt Roofing",cus_Lk008954,sub_Lk008956,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-16,134,"Orchard Print Shop",cus_Lk012081,sub_Lk012083,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-16,160,"Alder Nursery",cus_Lk011195,sub_Lk011197,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-16,171,"Lantern Nursery",cus_Lk021566,sub_Lk021568,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-17,7,"Hollow Dental",cus_Lk022995,sub_Lk022997,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-17,30,"Kiln Cafe",cus_Lk008359,sub_Lk008361,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-17,51,"Lantern Joinery",cus_Lk010370,sub_Lk010372,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-17,85,"Foxglove Couriers",cus_Lk002358,sub_Lk002360,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-17,106,"Gable Vets",cus_Lk001586,sub_Lk001588,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-17,120,"Alder Roofing",cus_Lk000062,sub_Lk000064,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-17,128,"Indigo Roofing",cus_Lk013109,sub_Lk013111,Business yearly,1,,790.00,0.00,790.00,card,paid
+2026-12-17,164,"Ember Nursery",cus_Lk001061,sub_Lk001063,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-18,6,"Gable Dental",cus_Lk017148,sub_Lk017150,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-18,17,"Ridge Cafe",cus_Lk012208,sub_Lk012210,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-18,57,"Ridge Yoga",cus_Lk004984,sub_Lk004986,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-18,159,"Tamarack Nursery",cus_Lk020458,sub_Lk020460,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-18,301,"Dapple Workshop",cus_Lk016115,sub_Lk016117,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-19,77,"Ridge Couriers",cus_Lk013191,sub_Lk013193,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-19,126,"Gable Roofing",cus_Lk006792,sub_Lk006794,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-20,1,"Basalt Dental",cus_Lk002402,sub_Lk002404,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-20,4,"Ember Dental",cus_Lk023226,sub_Lk023228,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-20,45,"Foxglove Joinery",cus_Lk020612,sub_Lk020614,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-20,46,"Gable Joinery",cus_Lk018268,sub_Lk018270,Team monthly,1,yes,14.50,0.00,14.50,card,paid
+2026-12-20,67,"Hollow Yoga",cus_Lk009096,sub_Lk009098,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-20,72,"Mesa Couriers",cus_Lk006829,sub_Lk006831,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-20,86,"Gable Couriers",cus_Lk023185,sub_Lk023187,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-20,107,"Hollow Vets",cus_Lk013258,sub_Lk013260,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-20,116,"Quarry Roofing",cus_Lk001093,sub_Lk001095,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-20,124,"Ember Roofing",cus_Lk011341,sub_Lk011343,Team monthly,1,yes,21.75,0.00,21.75,card,paid
+2026-12-20,129,"Jasper Roofing",cus_Lk021779,sub_Lk021781,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-20,150,"Kiln Print Shop",cus_Lk010434,sub_Lk010436,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-20,165,"Foxglove Nursery",cus_Lk021852,sub_Lk021854,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-21,35,"phone order, ask for Dana",cus_Lk021892,sub_Lk021894,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-21,36,"Quarry Joinery",cus_Lk000091,sub_Lk000093,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-21,101,"Basalt Vets",cus_Lk007847,sub_Lk007849,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-21,136,"Quarry Print Shop",cus_Lk023296,sub_Lk023298,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-21,304,"Mesa Workshop",cus_Lk019441,sub_Lk019443,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-22,20,"Alder Cafe",cus_Lk001127,sub_Lk001129,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-22,24,"Ember Cafe",cus_Lk021935,sub_Lk021937,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-22,79,"Tamarack Couriers",cus_Lk010565,sub_Lk010567,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-22,99,"Tamarack Vets",cus_Lk003047,sub_Lk003049,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-22,146,"Gable Print Shop",cus_Lk018379,sub_Lk018381,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-22,162,"Cedar Nursery",cus_Lk000763,sub_Lk000765,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-23,40,"Alder Joinery",cus_Lk006902,sub_Lk006904,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-23,54,"Orchard Yoga",cus_Lk023435,sub_Lk023437,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-23,141,"Basalt Print Shop",cus_Lk005075,sub_Lk005077,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-23,149,"Jasper Print Shop",cus_Lk009813,sub_Lk009815,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-24,22,"Cedar Cafe",cus_Lk001674,sub_Lk001676,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-24,31,"Lantern Cafe",cus_Lk009220,sub_Lk009222,Team monthly,1,yes,19.00,0.00,19.00,card,paid
+2026-12-24,37,"Ridge Joinery",cus_Lk014347,sub_Lk014349,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-24,55,"Piney Yoga",cus_Lk024920,sub_Lk024922,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-24,80,"Alder Couriers",cus_Lk001140,sub_Lk001142,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-24,89,"Jasper Couriers",cus_Lk016377,sub_Lk016379,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-24,97,"Ridge Vets",cus_Lk011493,sub_Lk011495,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-24,119,"Tamarack Roofing",cus_Lk007952,sub_Lk007954,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-24,137,"Ridge Print Shop",cus_Lk007939,sub_Lk007941,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-25,2,"Cedar Dental",cus_Lk022125,sub_Lk022127,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-25,29,"Jasper Cafe",cus_Lk016420,sub_Lk016422,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-25,81,"Basalt Couriers",cus_Lk018566,sub_Lk018568,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-25,91,"Lantern Couriers",cus_Lk023596,sub_Lk023598,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-25,127,"Hollow Roofing",cus_Lk004428,sub_Lk004430,Team 2022,1,,19.00,0.00,19.00,card,paid
+2026-12-25,144,"Ember Print Shop",cus_Lk006949,sub_Lk006951,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-25,145,"Foxglove Print Shop",cus_Lk023562,sub_Lk023564,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-26,5,"Foxglove Dental",cus_Lk025083,sub_Lk025085,Business monthly,1,,104.00,0.00,104.00,card,paid
+2026-12-26,9,"Jasper Dental",cus_Lk023618,sub_Lk023620,Team monthly,1,,29.00,29.00,0.00,card,paid
+2026-12-26,75,"Piney Couriers",cus_Lk008591,sub_Lk008593,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-26,96,"Quarry Vets",cus_Lk012464,sub_Lk012466,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-26,157,"Ridge Nursery",cus_Lk011566,sub_Lk011568,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-27,62,"Cedar Yoga",cus_Lk023658,sub_Lk023660,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-27,111,"Lantern Vets",cus_Lk008607,sub_Lk008609,Team monthly,1,yes,19.00,0.00,19.00,card,paid
+2026-12-28,0,"Alder Dental",cus_Lk020921,sub_Lk020923,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-28,59,"Tamarack Yoga",cus_Lk025138,sub_Lk025140,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-28,114,"Orchard Roofing",cus_Lk023683,sub_Lk023685,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-28,142,"Cedar Print Shop",cus_Lk010732,sub_Lk010734,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-29,17.5,"Ridge Cafe",cus_Lk012208,sub_Lk026773,Team monthly,1,,29.00,0.00,29.00,card,paid
+2026-12-31,14,"Orchard Cafe",cus_Lk014463,sub_Lk014465,Business monthly,1,,79.00,0.00,79.00,card,paid
+2026-12-31,44,"Ember Joinery",cus_Lk014476,sub_Lk014478,Business 2022,1,,49.00,0.00,49.00,card,paid
+2026-12-31,60,"Alder Yoga",cus_Lk020968,sub_Lk020970,Team monthly,1,yes,23.20,0.00,23.20,card,paid
+2026-12-31,74,"Orchard Couriers",cus_Lk014489,sub_Lk014491,Business monthly,1,,79.00,0.00,79.00,card,paid
