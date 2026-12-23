@@ -247,7 +247,7 @@ export async function nativeCollectionFlow(h,owner,{onState=async()=>{},confirm,
     assert.deepEqual([owed.paidCents,owed.balanceCents],[0,10000],'A definitive provider refusal leaves the invoice owed')
     await api('collection.confirm',review.instructions.confirm,409)
     const again=await api('collection.prepare',{invoice:refusedInvoice.id},409)
-    assert.equal(again.error,'native_collection_already_claimed');assert.match(again.next,/same-card recovery.*"payment_link":true,"invoice":"INVOICE_ID"/)
+    assert.equal(again.error,'native_collection_already_claimed');assert.match(again.next,/Review one more try.*"payment_link":true,"invoice":"INVOICE_ID"/)
     assert.equal((await api('collection.reconcile',{request:refused.id})).status,status)
     assert.equal(edge.intents.size,beforeIntents+1)
     assert.equal(edge.calls.filter(call=>call.method==='POST').length,beforePosts+1,'Definitive refusal replay never creates a second PaymentIntent')
