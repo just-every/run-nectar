@@ -123,7 +123,7 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   const strip = h`<section class="assurance" aria-label="Nectar assurance"><img src="/brand/mark.svg" alt="" width="34" height="34"><p><b>Nectar assurance:</b> ${desk.open.length + desk.settled.length ? `every balance below equals its invoice less credits and payments` : 'balances appear here once invoices are issued'}${waiting.length ? `; ${waiting.join(', and ')}.` : '. Nothing is waiting for a decision.'}</p>${asks ? h`<a class="ask-pill" href="${drafts.length ? '#decide' : '/app/proposals'}">${asks} ${asks === 1 ? 'change needs' : 'changes need'} your approval</a>` : ''}</section>`
   // A bill that was credited, written off or for nothing is closed, but nobody paid it.
   const unpaid = desk.issued - desk.paid - desk.owed
-  const subline = desk.issueMonth ? `${plural(desk.issued, `${monthText(desk.issueMonth)} invoice`)}, ${desk.paid} paid, ${desk.owed} open${unpaid ? `, ${unpaid} closed without a payment` : ''}` : 'No invoices issued yet'
+  const subline = desk.issueMonth ? `Dated in ${monthText(desk.issueMonth)}: ${plural(desk.issued, 'invoice')}, ${desk.paid} paid, ${desk.owed} open${unpaid ? `, ${unpaid} closed without a payment` : ''}` : 'No invoices issued yet'
   const others = noticeList.filter((n: any) => n.status !== 'discarded' && n.id !== shown)
   // GOV-001: report and cadence links show only to members who can open them.
   // A report that adds amounts opens only where one currency covers it.

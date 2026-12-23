@@ -150,7 +150,7 @@ export async function existingCustomerMoneyFlow(h, owner) {
   // 4. Credited in full. Nobody paid it, and the books say so.
   const free = await bill(), freePage = await pageFor(free.id), freeBuyer = await open(freePage.link)
   stripe.hold(freeBuyer.id)
-  const deskCounts = async () => (await (await h.raw('/app/receivables', { cookie: owner })).text()).match(/(\d+) \w+ invoices?, (\d+) paid, (\d+) open(?:, (\d+) closed without a payment)?/).slice(1).map(n => Number(n ?? 0))
+  const deskCounts = async () => (await (await h.raw('/app/receivables', { cookie: owner })).text()).match(/Dated in \w+: (\d+) invoices?, (\d+) paid, (\d+) open(?:, (\d+) closed without a payment)?/).slice(1).map(n => Number(n ?? 0))
   const counts = await deskCounts()
   await credit(free)
   assert.deepEqual(await deskCounts(), [counts[0], counts[1], counts[2] - 1, counts[3] + 1], 'The page never counts a credited bill as paid')
