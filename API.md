@@ -634,10 +634,13 @@ customer needs a linked Stripe customer; how they joined does not matter.
   it is charged.
 - A bill that a person charged, and that the bank refused in the last 14 days,
   is offered beside the new card. The customer ticks it, and it is charged once.
-  This is the one recovery each refused bill has, so
-  `collection.recovery.prepare` refuses it afterwards. When Stripe's answer is
-  lost the page says the payment is being checked and offers no second charge;
-  the owner settles it with `collection.reconcile`.
+  This is the one recovery each refused bill has, the same one the owner starts
+  with `collection.recovery.prepare`. Whoever is first makes the charge; the
+  other is refused, and the page tells the customer how the bill stands either
+  way. When Stripe's answer is lost the page says the payment is being checked
+  and offers no second charge; the owner settles it with `collection.reconcile`.
+  If Stripe never received the charge, the bill is still owed: send its own pay
+  page.
 - Who left the box about later charges empty at signup can agree to it here, in
   the same words, for the card that is already saved.
 - A card saved with test keys is not shown or used for real charges.
@@ -652,6 +655,14 @@ days, when the portal address policy changes, or when a newer link is approved.
 `card_link.end` (`proposal`; a person with approval) ends it sooner, with every
 page it opened. Whoever holds the address can open the page, so send it to the
 customer's own address only.
+
+Nectar charges only its own bills. But the new card is the default of that
+customer in Stripe, so for a customer who moved in from Stripe an old
+subscription still running there, or an invoice still open there, can be charged
+to it by Stripe. Stop those first; the proposal says so in
+`impact.cardLink.warning`. A customer from Chargebee, Paddle, PayPal or Xero has
+no card page until a Stripe customer is linked to them, or they join through a
+signup link. Until then send them the bill's own pay page.
 
 `GET /api/nectar/card-attention` lists whose card needs a new one, from Nectar's
 own records, and needs `read.customers` and `read.payments`. `attention` holds

@@ -179,7 +179,10 @@ export async function newCardFlow(h, owner) {
   assert.equal(inUse(wanted.ref), byLink.card)
   await opened(token, 401)
   assert.deepEqual(((state) => [state.status, state.address])((await h.api(`proposals/${proposal.id}`, bearer)).cardLink), ['ended', null])
-  const spare = await ask(); assert.notEqual(spare.id, proposal.id)
+  // Had they moved in from Stripe, whoever approves reads that the old subscription there could be charged to the new card.
+  await h.database.prepare("UPDATE nc_customers SET origin='import',provider_ref='cus_link' WHERE id=?").bind(wanted.customer).run()
+  const spare = await ask(); assert.notEqual(spare.id, proposal.id); assert.equal(proposal.impact.cardLink.warning, undefined)
+  assert.match(spare.impact.cardLink.warning, /still running or an invoice still open there/); assert.match(await h.page(`/app/proposals/${spare.id}`, owner), /Stop those in Stripe before you send the link/)
   const { cardLink: fresh } = await own('proposal.decide', { proposal: spare.id, decision: 'approved' }), held = await opened(new URL(fresh.address).searchParams.get('token'))
   await h.api('card_link.end', bearer, { proposal: spare.id }, 403)
   assert.equal((await own('card_link.end', { proposal: spare.id })).status, 'ended')
