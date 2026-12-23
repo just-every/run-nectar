@@ -1,5 +1,72 @@
 # Changelog
 
+## 0.1.42 — 2026-12-23
+
+An agent bills a taxed sale to the cent, mails the bill and a reminder after one yes from the owner for each kind, and brings in card money taken elsewhere. **Imports of real books stay on hold.**
+
+**Five new agent tools, five new grants.** The owner gives each grant to the agents that should have it. **No existing grant gains any of the five.** Clients should list the tools again.
+
+| Grant | What it opens |
+| --- | --- |
+| `send.bills` | `nectar.invoice.send`: mail an issued bill, or a copy that says so |
+| `send.reminders` | `nectar.reminder.send`: mail a reminder 1, 7 or 15 days after the due date |
+| `prepare.card_payments` | `nectar.card_payments.propose`, and `card_payment` on a new bill |
+| `read.bills` | `nectar.bills.read`: what became of the bills made from signed offers |
+| `read.open_bills` | The same tool with `open: true`: who owes what and whose money is held. It needs `read.bills` as well |
+
+Two existing grants reach further than before. `prepare.bills` also opens the new `nectar.bill.correct`, which prepares another name for an issued bill and changes nothing until a person approves it. `record.payments` lets `nectar.payment.move` put a customer's own held transfer money on that same customer's open bill.
+
+**One yes from the owner for each kind of mail.** Bills are one kind, reminders the other. The first of each waits until the owner has read the exact words and addresses. The owner allows that one mail, or later ones of the kind too, and can take a lasting yes back on **Agents**. **A rule of the company's own agent policy that names customer sends (`external`) is already the yes**, or the no. If you have such a rule, read it before you give an agent these grants. A lasting yes to bills does not cover reminders.
+
+**Requests waiting at the update.** Settle them before the update. One that still waits never reaches the owner's Today in Business: the owner answers it on **Agents** in Nectar, and one that no longer fits has to be asked again.
+
+**Taxed sales.** A bill whose signed GST or VAT does not match the company's tax policy is refused before anyone approves it, and the answer says what differs. `tax_note` prints what the customer signed about tax on the approval page, the bill and its PDF. **This is the first version that takes `tax_note`. For a GST or VAT sale from Platter, update Nectar first.**
+
+**Card money taken outside Nectar.** An agent brings what it was told, with the bill or as a list of up to 40. A person answers each line with yes, no or not now, and **Proposals** shows up to 20 waiting items on one page. A second payment of a paid bill, and money above a bill, become that customer's credit after a yes that shows the amount. Held credit pays another bill only when a person uses it, unless the owner set the credit policy to automatic. Held transfer money can also be put on a bill with `nectar.payment.move`.
+
+**One bank file for billing and books.** Each payment goes to the books under the bank's or Stripe's own reference, so the books find it on the bank line or inside the card payout. Card payouts in a statement are not counted as customer money again.
+
+**Bills and mail say what is true.** Mail for a part-paid bill names what is paid and what is still owed. A bill paid by card says paid and asks for nothing. The private link in a bill's mail works while money is owed, also after the customer's name, address, phone or language changed. A corrected billing email closes the links sent to the old one.
+
+**A customer who left the newsletter still gets the bill.** The Business relay stops a company's mail to a person who opted out, except mail about something they bought. Nectar now marks that mail: bills, agents' reminders, receipts, failed payments, refunds, card failed or expiring, renewals and changed terms, and the sign-in link. Win-backs, trial endings, usage alerts and every text the company writes itself carry no mark and do not reach them. That includes reminder schedules and rewritten notices. The yes, Stop, the switch for outside mail and usage limits apply as before. Keep offers out of the memo and payment details on a bill. The [full list](API.md#mail-to-someone-who-opted-out) is in the API guide.
+
+**At the relay's sending limit nothing is lost.** Bills, agents' reminders, receipts, renewals, refunds and changed terms wait and go once when the relay allows it, if they are still true. Failed card, expiring card and sign-in mail holds links that end within minutes, so it is recorded as refused instead. A person who said they did not ask for the mail gets nothing more from Nectar, bills included: the bill stays open and a follow-up task says so.
+
+**Mail to your own team.** Approving later bills now turns on the bill exceptions mail for a person who never saved a mail choice, so they hear when a bill did not go out. A saved "off" stays off, and the page says so. Bills approved before the update are covered too.
+
+**Also changed.** Cancel and Move work on the pages of planned bills. When an agreement changes, the answer and the approval page name the earlier bills that will still go out. `nectar.customer.billing` lists open bills and what is owed. `nectar.setup.status` shows the tax policy and whether bills go out by mail. `nectar.bills.planned` says when a plan waits for a person, and gives the ID that `nectar.invoice.send` takes.
+
+**Known money faults, and what to do about each.**
+
+- A payment recorded with the wrong method or day cannot be edited, and a card payment cannot be moved to another bill. Use **Record return** on the bill, which makes the credit note too, then bring the payment again.
+- An amount that is billed under two references goes out twice. Keep one reference for each amount, and look at Planned bills before you bill a customer who has a plan.
+- A person can still type a payment, credit note or write-off on a bill while its pay page is taking the money. The card money is recorded once, and what the bill no longer owes stays on the customer, unallocated. Look for a signup in progress at `proposals/ID` first, and afterwards refund the extra in Stripe.
+- Confirming an uploaded remittance does not check for the same money typed in or recorded from a statement, and can record it twice. Look at the customer's payments before you confirm.
+- A statement recognises a payment somebody typed only within five days of the bank's date. Type the bank's date, or record that money from the statement only.
+- Typing a payment that a statement already recorded is refused only when the bank's words, the amount and the day are all the same. Look at the customer's payments before you type one.
+- When a bill was already paid by hand or from a statement, a charge of a saved card for more than is still owed is not recorded; it shows as a failed processor event. Check the card company for a second charge and refund it.
+- A written-off bill from a signed offer reads back as issued with nothing owed and no payment. Check write-offs in Nectar before you tell a buyer it is paid.
+- A credit note issued before 0.1.38 saved no tax, so that month's tax report is too high by that note's tax. Adjust the filing by hand.
+- Customers and prices that contract setup made before 0.1.38 are still in US dollars. In a company that bills in another currency, end their plans, void or credit the wrong invoices, and set them up again under a new customer ID.
+- The books get a write-off and its recovery with VAT or GST inside the amount. File from Nectar's tax report, or post the relief in your books by hand.
+- If the processor fails a refund that is already in the books and you then refund a different amount, the books show both. Reverse the failed one there.
+- A usage correction on an unpaid invoice that already has a manual credit note can give credit for money never paid. Collect the invoice, or check the carried credit, before you correct it.
+- The paid-without-access check treats any payment as paying all the unused service. Compare the amount with what was paid before you grant goodwill.
+- The other faults listed under 0.1.41 and 0.1.40 are still there, except that mail for a part-paid bill now names what is left.
+
+**Other limits.** A signed bill takes one tax rate. A deposit that prepays many months can differ from the monthly sums by a few cents and is then refused. A card payout is recognised by the name of a known card company or by its settlement days; one with neither stays a question for a person. The mail relay and Stripe were stand-ins in our tests, and no real mail was sent.
+
+**Upgrade and undo.** Apply `0194_agent_mail.sql` and `0195_waiting_mail.sql` once, in that order. Follow [the upgrade steps](UPGRADING.md#moving-from-0141-to-0142). To undo, **turn off mail to customers first**: with **Invoice email delivery** on, 0.1.41 mails each bill it issues without a first yes. Then restore the signed 0.1.41 on the same stores and keep both migrations. It was tried there and back once on one store. Bills, payments, tax and balances read the same, and nothing was issued, paid or mailed twice.
+
+- **The owner's lasting yes** stays in the store. 0.1.41 has none of the five new tools and never reads it. After moving forward it works again.
+- **A plan half issued** goes on: 0.1.41 issues each bill on its day.
+- **A bill with `tax_note`** still prints it. New bills with one are refused there.
+- **A customer's credit** reads the same.
+- **A list of card payments still waiting** opens an error page there and cannot be approved (`proposal_stale`). Leave it. What was already answered stays recorded, and the rest can be answered after moving forward.
+- **A plan still waiting for approval** with a tax note cannot be approved there either. Leave it too.
+- **A bill waiting at the sending limit** is closed there as not sent. After moving forward send it again.
+- **A link in a mailed bill** stops opening there once the customer's record changed. It opens again after moving forward.
+
 ## 0.1.41 — 2026-12-22
 
 From a signed sale an agent can set up the first bill and every later one in one call. A person approves once, and Nectar issues each bill on its day. **Imports of real books stay on hold.**

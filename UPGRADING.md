@@ -6,6 +6,14 @@ and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
 archive preserves portable data.
 
+## Moving from 0.1.41 to 0.1.42
+
+An agent bills a taxed sale to the cent, mails the bill and a reminder after one yes from the owner for each kind, and brings in card money taken elsewhere. **Imports of real books stay on hold.**
+
+Settle waiting approvals. Apply `0194_agent_mail.sql` and `0195_waiting_mail.sql` once, in that order, then switch the whole Worker. No bill or payment changes. Keep the minute schedule running: it issues planned bills and sends mail that waited for a sending limit. List the tools again afterwards. Give an agent `send.bills`, `send.reminders`, `prepare.card_payments`, `read.bills` or `read.open_bills` only if it should use those tools. Before you do, look for a rule about customer sends (`external`) in your agent policy: it already counts as the owner's yes, or no. Update Nectar before Platter if you sell with GST or VAT. Read the known money faults in [the changelog](CHANGELOG.md).
+
+To undo, **turn off mail to customers first**, because 0.1.41 mails the bills it issues without a first yes when **Invoice email delivery** is on. Then restore the signed v0.1.41 on the same stores and keep both migrations. Leave waiting lists of card payments and waiting plans alone there. The changelog says what else the older version does with newer records.
+
 ## Moving from 0.1.40 to 0.1.41
 
 From a signed sale an agent can set up the first bill and every later one; one person approves once and Nectar issues each on its day. **Imports of real books stay on hold.**
