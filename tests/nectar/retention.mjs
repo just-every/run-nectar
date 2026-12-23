@@ -107,6 +107,10 @@ export async function retentionFlow(h,owner,{onState=async()=>{}}={}) {
   await h.advanceClock('2026-09-10T16:00:00Z')
   const later=await subscription('LATER','2026-01-01'),laterPath=await linkFor(later),firstOffer=(await publicPage(laterPath)).match(/name="offer" value="([^"]+)"/)[1]
   assert.match(await publicPage(laterPath),/October 1, 2026 to November 1, 2026/)
+  // An offer stays good while the minute job keeps running. The customer reads it, comes back later and takes it.
+  const slow=await subscription('SLOW','2026-01-01'),slowPath=await linkFor(slow),slowOffer=(await publicPage(slowPath)).match(/name="offer" value="([^"]+)"/)[1]
+  for(const at of ['2026-09-10T16:05:00Z','2026-09-10T16:10:00Z']){await h.advanceClock(at);assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(at)}&cron=${encodeURIComponent('* * * * *')}`)).status,200)}
+  assert.equal((await h.raw(slowPath,{form:new URLSearchParams({confirm:'save',offer:slowOffer})})).status,200,'SUB-005 an unchanged offer is accepted after later job runs')
   await h.advanceClock('2026-10-05T16:00:00Z')
   const nextMonth=await publicPage(laterPath);assert.match(nextMonth,/November 1, 2026 to December 1, 2026/,'SUB-005 an offer answered after its month opened moves to the next one')
   assert.equal((await h.raw(laterPath,{form:new URLSearchParams({confirm:'save',offer:firstOffer})})).status,409)

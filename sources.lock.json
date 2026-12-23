@@ -6718,7 +6718,7 @@
       "executable": false
     },
     "src/nectar/retention-terms.ts": {
-      "sha256": "2cb4c535e1d9643aaa746ed6027af502c06e2eadbd29c420d2d8a1d9ec953672",
+      "sha256": "88d577221a7be687acc784ce3acb6b58f498ae44e5483b3bf4dceb82fa45da1f",
       "executable": false
     },
     "src/nectar/retention-winback.ts": {
@@ -8758,7 +8758,7 @@
       "executable": false
     },
     "tests/nectar/retention.mjs": {
-      "sha256": "5c8b6b9fbafb69a6ea22e13f5ad00194c6ca42eabe31ad83140f887d08334b3a",
+      "sha256": "a24b19e260155b417f1e053336a62f1757a01c87e2dd2480ac5ed16ef35078df",
       "executable": false
     },
     "tests/nectar/retry-authentication-browser.mjs": {
