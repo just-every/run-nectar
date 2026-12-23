@@ -78,7 +78,11 @@ export function invoiceFieldInput(input: Input): Record<string, string> {
 }
 export function invoiceSettingsInput(input: Input, saved: string = '{}'): string {
   if (input.has('invoice_settings')) return JSON.stringify(invoiceSettings(input.json('invoice_settings')))
-  if (!input.flag('invoice_edit')) return saved
+  if (!input.flag('invoice_edit')) {
+    const unread = input.firstSent(['invoice_terms_days', 'invoice_hide_usage', 'invoice_po_required', 'invoice_po_number', 'invoice_memo', 'invoice_field_name'])
+    insist(!unread, 'invoice_edit_required', 400, { field: unread, next: 'Send all invoice terms together: invoice_settings, or these fields with invoice_edit.' })
+    return saved
+  }
   return JSON.stringify(invoiceSettings({ paymentTermsDays: input.integer('invoice_terms_days', { min: 15, max: 60, optional: true }),
     hideUsageDetail: input.flag('invoice_hide_usage'), poRequired: input.flag('invoice_po_required'), poNumber: input.text('invoice_po_number', { max: 120, optional: true }),
     memo: input.text('invoice_memo', { max: 1000, optional: true }), customFields: invoiceFieldInput(input) }))

@@ -38,6 +38,8 @@ export async function invoiceContentFlow(h, owner, { onState } = {}) {
   await onState?.({ label: 'po-missing', path: `/app/invoices/${blocked.id}`, owner, first })
   for (const who of [agent, accountant]) await update(first, { ...settings, poNumber: 'ILLEGAL' }, who, 403)
   await h.api('customer.update', null, {}, 401)
+  const bare = await api(`customers/${first}`), dropped = await api('customer.update', { customer: first, revision: bare.revision, name: bare.name, billing_email: bare.billing_email, invoice_po_number: 'PO-1' }, 400)
+  assert.equal(dropped.error, 'invoice_edit_required', 'a purchase order number is saved or refused, never dropped')
   await update(first, { ...settings, paymentTermsDays: 40 }, owner, 400)
   await update(first, { ...settings, customFields: { 'Cost center': ['invalid'] } }, owner, 400)
   assert.equal(JSON.parse((await api(`customers/${first}`)).invoice_settings_json).poNumber, '')
