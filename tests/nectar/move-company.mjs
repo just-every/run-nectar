@@ -142,8 +142,11 @@ export async function moveCompanyFlow(h, owner) {
   await h.advanceClock('2026-12-15T15:00:00Z')
   const [paid] = (await api(`runs/${again.id}`)).invoices.filter(row => row.status === 'issued' && row.lines?.length !== 0 && row.period_start <= '2026-12-01' && row.period_end > '2026-12-20' && row.period_end < '2027-01-15')
   const [item] = (await api(`subscriptions/${paid.subscription_id}`)).items, dear = (await api('product.create', { code: 'lone-owner-upgrade', name: 'Larger plan' })).id
-  const price = (await api('price.create', { product: dear, kind: item.kind, unit_amount: '490', interval_unit: 'month', billing_timing: 'advance', taxable: true })).id
-  const { change, quote } = await api('plan.change.prepare', { subscription: paid.subscription_id, item: item.id, price, quantity: item.quantity, mode: 'immediate' })
+  // One plan counts seats and the other does not, as when a single Stripe customer has five of one price.
+  const price = (await api('price.create', { product: dear, kind: item.kind === 'seat' ? 'flat' : 'seat', unit_amount: '490', interval_unit: 'month', billing_timing: 'advance', taxable: true })).id
+  const { change, quote } = await api('plan.change.prepare', { subscription: paid.subscription_id, item: item.id, price, quantity: 1, mode: 'immediate' })
+  const days = (Date.parse(paid.period_end) - Date.parse('2026-12-15')) / 864e5, all = (Date.parse(paid.period_end) - Date.parse(paid.period_start)) / 864e5
+  assert.ok(Math.abs(quote.delta.subtotalCents - (49000 - Number(item.unit_amount) * item.quantity * 100) * days / all) <= 1, 'The customer pays the difference for the days that are left')
   assert.ok((await h.page(`/app/subscriptions/${paid.subscription_id}`, owner)).includes('name="confirm_single"'))
   assert.equal((await api('plan.change.decide', { change, decision: 'approved' }, 409)).error, 'single_confirmation_required')
   const upgrade = await api('plan.change.decide', { change, decision: 'approved', confirm_single: true })
