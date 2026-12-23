@@ -169,9 +169,9 @@ disclosing customer information.
 
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
-| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. `billEmail` says whether an issued bill goes out by email, by itself or when you ask, and who changes that. |
+| [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. `billEmail` says whether an issued bill goes out by email, by itself or when you ask, and who changes that. `subscriptionBills` says whether a customer who joined through a link is billed by itself or waits for a person. Its `notIssued` counts the subscriptions with a bill due by `dueThrough` that nobody issued or drafted and names the months to prepare; `inDraft` counts those already in a draft. Home says the same to the owner and finance. |
 | `nectar.customer.billing` | `read.customers`, `read.subscriptions`, `read.invoices` and `read.payments` together | Owner only | `customer` UUID or `external_id` | One customer's plans, last charge with its refunds, payments, open bills in `openInvoices` and what is `owed` in each currency. |
-| `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
+| `nectar.customer.card` | `read.customer_card` | Customers, payments | `customer` UUID | Read it before promising a card charge. Only `chosen` means the customer allowed their card for later invoices. `chosen_older_words` means they ticked the box while it still said it does not authorize a charge: promise nothing and ask the owner. `saved_not_chosen`, `none` and `unusable` cannot be charged, and `unknown` means Stripe did not answer. For a customer who already has a card in the company’s Stripe account, `none` says where the owner connects the two and confirms the charge. `next` names the step that works. When the customer already has an unpaid bill, that is getting it paid, not sending another. |
 | `nectar.invoice.preview` | `read.invoice_preview` | Subscriptions, invoices | `subscription` UUID and `period` YYYY-MM | Compare each live calculation's pretax, tax, total and exceptions. The billing date is the scheduled billing day. Only `issued` identifies an issued calculation. |
 | `nectar.reminder.due` | `read.reminder_due` | Full `read` or customers, invoices and payments with `receivables` | Optional integer `limit` and returned `cursor` | Find overdue invoices, each in its own currency, and check holds before opening a plan or delivery record. |
 | `nectar.reminder.plan` | `read.reminder_plan` | Customers, invoices, payments | `customer` ID | Overdue amounts in the customer's currency, due dates and recorded causes. Promises pause reminders and an unresolved account dispute blocks the plan. Treat an unknown cause as unknown. |
@@ -542,18 +542,29 @@ settings.
 
 | Tool | Grant | The person behind the agent | Arguments | What it does |
 | --- | --- | --- | --- | --- |
-| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `exchangeAccountId`, `inBooks`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, except what is [never sent](#what-the-books-do-not-get). |
+| `nectar.books.send` | `books:send` | May approve in Nectar | Optional `incomeAccountId`, `bankAccountId`, `badDebtAccountId`, `salesTaxCodeId`, `exchangeAccountId`, `inBooks`, `recordLateOn`, `after` | Records in Pantry each invoice, credit note, void, payment, refund, return, write-off and recovery it does not hold yet, except what is [never sent](#what-the-books-do-not-get). |
 | `nectar.books.check` | `books:check` | Full `read` | `from`, `to` | Compares a period and names each difference. Changes nothing. |
-| `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. |
+| `nectar.books.entries` | `books:entries` | Full `read` | `from`, `to`, optional `cursor` | Lists the same entries for books kept elsewhere, 100 at a time. A period that runs past today is answered up to today, and `cutTo` names that day. |
 
 1. Call `nectar.books.send` with only an `idempotency_key`. If Pantry has
    several accounts of one kind, the refusal lists them, accounts for sales
    before interest and other income. Ask the owner which to use and call again
-   with its ID or code. A bank account also goes by the ledger account ID that
+   with its ID or code. When only one account is named for sales and every
+   other for interest or other income, sales go to that one and nobody is
+   asked. A bank account also goes by the ledger account ID that
    Pantry’s own tools give. The account for card payouts is no second bank when
    Pantry marks it as clearing. A Pantry that does not is asked about on each
-   send, until a person saves the bank account at `/app/pantry`.
-2. Follow `next` for each entry in `attention`. While `more` is true, call
+   send, until a person saves the bank account at `/app/pantry`. US sales tax
+   goes to Pantry's one active code at the rate the bills charge. If several
+   fit, the refusal lists them for `salesTaxCodeId`. If none does, Pantry
+   refuses the bill until a person adds the code there. Once Pantry has
+   recorded a Stripe payout, it keeps an account for the money Stripe still
+   holds. Stripe payments and refunds go there on the day of the sale and
+   everything else goes to the bank, unless you name a `bankAccountId`, which
+   then takes all the money in that call. Before the first payout is recorded
+   there is no such account: that money goes to the bank and `message` says so.
+2. Follow `next` for each entry in `attention`. `message` names each bill in
+   another currency that was left out, with its amount and why. While `more` is true, call
    again with `after`. Use a new key for each call.
 3. Call `nectar.books.check` for the month. The month is right only when
    `agrees` is true. Otherwise settle each entry in `differences`. Tell the
@@ -580,7 +591,7 @@ Repeating a send is safe. Pantry knows each entry by its ID and records it
 once, so send again after a lost answer. A send uses `standard` for the number
 of new entries and `commitment` for their total in the currency of the books.
 Pause, Stop, a policy change and withdrawn access are checked again before
-every 20 entries.
+each group of at most 20 entries.
 
 An invoice from before the books start is inside Pantry’s opening balances, so
 Pantry refuses it as an invoice. A payment of it is therefore never sent, and
@@ -762,7 +773,10 @@ due or not and however it was made, and every customer with held money.
 
 - **`bills`**: what each open bill `billed`, and how much is paid, credited,
   written off and still owed, with its due date. A card payment that waits for
-  a person's yes is not paid yet.
+  a person's yes is not paid yet. `chargeRefused` is the latest charge a bank
+  refused, and `promisedThrough` the day the customer promised to pay by. When
+  a customer tells you a day, ask a person to record it at
+  `/app/cadences?invoice=ID`.
 - **`held`**: money received that is on no bill, and who may use it. Goodwill
   and correction credit are not received money and are not listed.
 - **`totals`**: one row for each currency, over everyone and not only this
@@ -1619,7 +1633,10 @@ commit the company.
    while `next` shows `second_approval` or `activate_link`.
 6. **The agent reads the link** from `proposals/ID` (`paymentLink.url`) and
    the company sends it to the buyer. The same read lists each signup with its
-   customer, subscription, invoice and payment.
+   customer, subscription, invoice and payment. The new customer's
+   `external_id` starts with `PL-`. If your other tools already have an ID for
+   this customer, ask the owner to enter it once on the customer's page under
+   **Your own customer ID**. Until then, name the customer by the `PL-` ID.
 7. **Money.** A one-time link takes the payment on Stripe's page and issues
    the invoice and receipt. A subscription link saves a card and takes nothing:
    prepare, approve and finalize the bill run, then the owner
@@ -1629,12 +1646,15 @@ commit the company.
    invoice within minutes after it is issued. Issuing needs no person either
    once the owner turns it on: under **Automatic clean invoices** at
    **Billing**, tick **Enable automatic issue of clean invoices**, press
-   **Prepare policy change** and then **Approve exact policy**. With `billing_timing: "advance"` the first period can be billed
+   **Prepare policy change** and then **Approve exact policy**. `subscriptionBills`
+   in `nectar.setup.status` says whether it is on. With `billing_timing: "advance"` the first period can be billed
    on the day the customer joins.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
    again by itself unless the owner has set a retry policy or the buyer
    authorized automatic charges; those are tried again within the limits the
-   buyer agreed to. The owner reviews the retained outcome on the invoice.
+   buyer agreed to. A person cannot simply charge the saved card a second time
+   for the same bill: the owner reviews the retained outcome on the invoice. To
+   let the customer pay with any card, prepare that bill's own pay page.
    To pay with another card, the customer signs in at `/portal` with their
    billing email. The owner turns that on once, under **Customer portal** at
    **Business and tax**; `customerPortal` in `nectar.setup.status` says whether

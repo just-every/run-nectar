@@ -8,7 +8,7 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create`, `bills.propose` and `card_payments.propose`. It prepares; it never records money.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create`, `proposal.withdraw`, `bills.propose` and `card_payments.propose`. It prepares; it never records money.
   - `usage`: `usage.submit` and `usage.control` only.
   - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
   - `orbit` accepts `orbit.deal.receive` only.
@@ -188,6 +188,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `tax.declare`, `tax.review` | owner | `tax_country` (ISO code; when omitted, `tax_jurisdiction` `AU` or a US state code names it as before), `tax_jurisdiction` (the US state; elsewhere omit it or repeat the country), `tax_mode` (`no_tax`; US `flat_rate`; elsewhere `gst` or `vat`), `tax_rate`, optional `tax_registration` (the business's VAT or GST number, printed on invoices) and `tax_reverse_charge` (EU VAT only; needs `tax_registration`), `tax_note`; review takes `revision`. Every rate is the owner's declaration on tax-exclusive lines: Nectar determines no tax, validates no number and files nothing |
 | `customer.create` | owner, finance | `external_id`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number` (VAT or tax number; needs `tax_country`), `language`, `currency`, `customer_category` |
 | `customer.update` | owner, finance | `customer`, `revision`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number`, `language`, `currency`; an omitted `address` stays, an empty one clears it |
+| `customer.reference` | owner, finance | `customer`, `external_id`; gives a customer who joined through a payment link the company's own ID in place of the `PL-` one, once |
 | `contact.add` | owner, finance | `customer`, `name`, `email`, optional `role` |
 | `exemption.claim` | owner, finance | `customer`, `state`; records a claim while its document is missing |
 | `certificate.collect` | owner, finance | `customer`, `state`, `reference`, `valid_from`, `expires_on` (inclusive), `file` (PDF/PNG/JPEG, max 500 KB) |
@@ -249,6 +250,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `card_payments.propose` | owner, finance, `prepare` credential | `payments`, 1 to 40 [taken by card outside Nectar](#card-payments-taken-outside-nectar), optional `replaces` |
 | `proposals.decide` | a person with approval | parallel lists with one place for each line: `proposal`, `line`, `seen`, `answer`, `why`, as `/app/proposals/waiting` sends them ([below](#card-payments-taken-outside-nectar)). Answers `results`, one for each line |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer`, `why` and optional `seen`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
+| `proposal.withdraw` | whoever prepared it, `prepare` credential included | `proposal`, optional `note`; takes back a proposal nobody has decided. It closes as rejected and can never be approved. The bills of one sale go together |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` (with its `source` when subscriptions from more than one earlier biller wait) starts every ready subscription and returns `stopInStripe`, `stopInChargebee` or `stopInPaddle`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe, Chargebee or Paddle subscriptions list, with `source` when more than one earlier biller moved in and `site` when several Chargebee sites did. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillThere` (also as `stillInStripe` and so on), `notMoved` |
@@ -608,7 +610,7 @@ customer itself, without a dispute, part payment or other collection at work.
 | `chosen` | The customer allowed this card for later invoices. A person still confirms each charge, and the bank can decline it. A default set in Stripe itself also reads `chosen`: Nectar has no words for it. |
 | `chosen_older_words` | The customer ticked the box under earlier words, which said it does not authorize a charge. Nothing in Nectar stops a confirmed charge, so promise nothing; the owner decides. `next` quotes the words. |
 | `saved_not_chosen` | A card is saved, but the customer left the optional box empty. Nectar refuses to charge it. For 24 hours after the signup began, the page they finished on can still take their permission, in the same browser. |
-| `none` | No card is saved. |
+| `none` | No card is saved, or Nectar is not connected to the customer in Stripe yet. `next` says which, and where the owner connects a customer who already has a card there. |
 | `unusable` | The chosen card expired, or the bank refused it for good. |
 | `unknown` | Stripe did not answer, or the customer has cards in more than one Stripe account. Promise nothing. |
 

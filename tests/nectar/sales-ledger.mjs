@@ -17,6 +17,7 @@ import { prepaidRefundEdge } from './prepaid-refunds.mjs'
 import { deliverProcessorEvent, webhookSecret } from './processor-events.mjs'
 import { britishMonth } from './sales-ledger-month.mjs'
 import { booksLongWait } from './books-wait.mjs'
+import { salesTaxMonth, taxRefusal } from './books-sales-tax.mjs'
 
 const origin = 'https://pantry.example.test', prefix = '/api/pantry/integration/v1/sales-ledger'
 const month = { from: '2026-11-01', to: '2026-11-30' }
@@ -27,11 +28,11 @@ let edge, stripe
 
 export function pantryEdge(credential) {
   const book = new Map(), posts = []
-  const state = { currency: 'GBP', booksStart: '2026-11-01', incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
+  const state = { currency: 'GBP', booksStart: '2026-11-01', taxCodes: [], incomeAccounts: [{ id: 'sales', code: '4000', name: 'Sales' }],
     bankAccounts: [{ id: 'bank', code: '1000', name: 'Bank' }, { id: 'payouts', code: '1050', name: 'Stripe payouts', clearing: true }], badDebtAccounts: [{ id: 'bad', code: '6000', name: 'Bad debts' }] }
   let lose = false, turnAway = false, onRecord = null
   const status = entry => !book.has(entry.id) ? 'missing' : JSON.stringify(book.get(entry.id)) === JSON.stringify(entry) ? 'recorded' : 'changed'
-  const record = entry => {
+  const record = (entry, accounts) => {
     const refused = (code, message) => ({ id: entry.id, status: 'refused', code, message, next: 'Read the message.' })
     // An older Pantry has no exchange accounts and takes nothing in another currency.
     if (entry.currency !== state.currency && !state.exchangeAccounts) return refused('other_currency', 'Another currency.')
@@ -44,11 +45,9 @@ export function pantryEdge(credential) {
     if (wait) return refused('waits_for', `Send ${wait} first.`)
     if (entry.lines) {
       assert.equal(sum(entry.lines, line => line.net + (line.tax?.amount ?? 0)), entry.total, 'lines add up to the total')
-      for (const { net, tax, parts = 1 } of entry.lines) if (tax) {
-        assert.deepEqual([tax.country, tax.name, tax.treatment, tax.rate], ['GB', 'VAT', 'standard', '20'])
-        assert.ok(Math.abs(tax.amount - net * 0.2) <= 5 * parts, 'tax follows its rate')
-      }
     }
+    const tax = taxRefusal(entry, accounts, state.taxCodes)
+    if (tax) return refused('choose_account', tax)
     book.set(entry.id, entry)
     return { id: entry.id, status: 'recorded' }
   }
@@ -72,14 +71,14 @@ export function pantryEdge(credential) {
       const url = new URL(request.url)
       if (url.pathname === '/api/pantry/integration/v1/state') return Response.json({ accounts: state.incomeAccounts, bankAccounts: state.bankAccounts, taxCodes: [] })
       assert.ok(url.pathname.startsWith(prefix))
-      if (request.method === 'GET') return Response.json({ ...state, closedMonths: [], taxCodes: [] })
+      if (request.method === 'GET') return Response.json({ ...state, closedMonths: [] })
       const body = await request.json()
       assert.deepEqual([body.shape, body.source], ['sales-ledger/1', 'nectar'])
       assert.equal(new Set(body.entries.map(entry => entry.id)).size, body.entries.length)
       if (url.pathname === prefix) {
         assert.ok(body.entries.length <= 20)
         if (turnAway) { turnAway = false; return Response.json({ error: 'The books are paused.' }, { status: 409 }) }
-        const results = body.entries.map(record)
+        const results = body.entries.map(entry => record(entry, body.accounts))
         posts.push(body)
         await onRecord?.()
         if (lose) { lose = false; return new Response(null, { status: 503 }) }
@@ -147,9 +146,13 @@ async function failedCardRefund(h, { api, customer, invoice }, call) {
   const books = async () => content(await call('entries', { from: day, to: day })).entries.filter(entry => entry.customer.name === 'Holly')
   const kinds = async () => (await books()).map(entry => [entry.kind, effect(entry)])
   const paidOut = () => [...edge.book.values()].filter(entry => entry.customer.name === 'Holly' && entry.kind === 'refund').map(entry => [entry.id, entry.amount])
-  // The books hear of the refund while Stripe still has it as sent.
+  // The books hear of the refund while Stripe still has it as sent. The $70.00 left of it lies with Stripe until the
+  // payout, so none of it stands in the bank on the day of the sale.
   assert.ok(content(await call('send')).recorded >= 4)
   assert.deepEqual(paidOut(), [[`refund:${sent.id}`, 3000]])
+  const standsIn = (name, who) => sum(edge.posts.filter(post => (post.accounts.bank ?? 'bank') === name).flatMap(post => post.entries).filter(entry => entry.customer.name === who),
+    entry => ({ payment: entry.amount, refund: -entry.amount })[entry.kind] ?? 0)
+  assert.deepEqual([standsIn('payouts', 'Holly'), standsIn('bank', 'Holly'), standsIn('payouts', 'Elm'), standsIn('bank', 'Elm')], [7000, 0, 0, 56000])
   const first = stripe.refunds.get(sent.refundRef).value
   await signed('synthetic-refund-failed', 'refund.updated', { ...first, status: 'failed' })
   assert.equal((await api(`invoices/${bill}`)).refunds[0].delivery, 'failed')
@@ -237,7 +240,11 @@ export async function salesLedgerFlow(h, owner) {
   const { agent, call } = await booksAgent(h, owner)
 
   // The plain entries add up to Nectar's own figure, which Pantry's check compares below.
-  const listed = content(await call('entries', month)).entries
+  const { entries: listed, cutTo: whole } = content(await call('entries', month))
+  // Asked for the whole year on 1 December, the list is what stands today, and says so.
+  const year = content(await call('entries', { from: '2026-11-01', to: '2026-12-31' }))
+  assert.deepEqual([whole, year.to, year.cutTo, year.entries], [null, '2026-12-01', '2026-12-01', listed])
+  assert.equal(errorCode(await call('entries', { from: '2026-12-02', to: '2026-12-31' })), 'books_period_ahead')
   const of = kind => listed.filter(entry => entry.kind === kind)
   assert.deepEqual(['invoice', 'credit', 'payment', 'application', 'refund', 'bad_debt', 'recovery', 'other'].map(kind => of(kind).length), [16, 2, 4, 2, 2, 1, 1, 0])
   const pounds = (entry, ...facts) => { assert.equal(entry.currency, 'GBP'); return [entry.date, ...facts.map(name => entry[name])] }
@@ -444,4 +451,5 @@ export async function dollarSalesFlow(h, owner) {
   assert.deepEqual(upgraded.map(entry => [entry.id, entry.kind, entry.total, entry.lines?.map(line => [line.net, line.tax])]), [[`invoice:${extra}`, 'invoice', 1600, [[1600, null]]]])
 
   await failedCardRefund(h, { api, customer, invoice }, call)
+  await salesTaxMonth(h, owner, { api, customer, invoice, on }, edge, { call, content })
 }

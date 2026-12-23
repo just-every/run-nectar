@@ -442,6 +442,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "customer.payment_methods.refresh": {
     "customer": "text"
   },
+  "customer.reference": {
+    "customer": "text",
+    "external_id": "text"
+  },
   "customer.update": {
     "address": "text",
     "billing_email": "text",
@@ -1242,6 +1246,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "seen": "list",
     "subject": "text",
     "why": "list"
+  },
+  "proposal.withdraw": {
+    "note": "text",
+    "proposal": "text"
   },
   "proposals.decide": {
     "answer": "list",

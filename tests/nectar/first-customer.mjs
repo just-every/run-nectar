@@ -11,6 +11,7 @@ import { paidElsewhereFlow } from './paid-elsewhere.mjs'
 import { agentMailFlow } from './agent-mail.mjs'
 import { brisbaneFirstBill } from './first-bill.mjs'
 import { runIsolated } from './isolated.mjs'
+import { joinedBillsFlow } from './joined-bills.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
 import { totp } from './mfa.mjs'
 import { paidAndReturnedFlow } from './paid-and-returned.mjs'
@@ -117,6 +118,8 @@ export async function firstCustomerFlow(h, owner) {
     [{ name: 'Mixed', kind: 'one_time', amount: '50', description: 'Seat', taxable: false, months: 1 }, 'unexpected_input'],
     [{ name: 'Tiny', kind: 'one_time', amount: '0.10', description: 'Seat', taxable: false }, 'payment_link_one_time_terms_invalid'],
   ]) assert.equal((await propose(payload, 400)).error, error)
+  // The refusal names the field, so an agent does not guess which one it was.
+  assert.deepEqual((await propose({ ...plan, billing_timing: 'advance' }, 400)).detail, { fields: ['billing_timing'] })
 
   const offer = await propose(plan)
   assert.deepEqual([offer.impact.offer.terms.totalCents, offer.impact.offer.creates.product], [4900, 'pro'])
@@ -305,6 +308,7 @@ export async function firstCustomerFlow(h, owner) {
   const moved = [['charge', 4900], ['charge', 4900], ['charge', 4900], ['refund', 4900], ['refund', 2000]]
   assert.deepEqual(edge.writes.slice(4), moved)
   await existingCustomerFlow(h, owner, { api, decide: id => decide(id), read, edge, plan: approved.link, offer: offer.id, visit, now: '2026-10-27T17:00:00Z' })
+  await joinedBillsFlow(h, owner, { status, edge, link: approved.link, visit, finance, financeFactor, factor, agent: bearer, at: '2026-10-27T18:00:00Z' })
   const team = await propose({ ...plan, name: 'Team', new_product: undefined, prices: [{ price: approved.price }] })
   assert.equal((await h.api('proposal.decide', finance, { proposal: team.id, decision: 'approved' }, 403)).error, 'owner_required')
   const waiting = await decide(team.id, { confirm_single: true })

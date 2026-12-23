@@ -43,6 +43,32 @@ async function reader(h, owner) {
   return { agent, read, signed, book }
 }
 
+/** An open bill says which charge the bank refused and the day the customer promised, beside its amounts. */
+async function openBillFacts(api, agent) {
+  const { id: customer } = await api('customer.create', { external_id: 'card', name: 'Customer card', billing_email: 'card@example.test' })
+  const { charge } = await api('charge.add', { customer, amount: '100', description: 'Synthetic service', effective_date: '2026-11-21', taxable: false })
+  const { id: invoice } = await api('invoice.manual', { customer, charges: [charge], service_date: '2026-11-21' })
+  await api('invoice.approve', { invoice, acknowledge: true })
+  await api('invoice.finalise', { invoice, issue_date: '2026-11-21' })
+  const token = await accessToken(agent, { scope: 'read.bills read.open_bills' })
+  const read = async () => {
+    const answer = await agent.tool('nectar.bills.read', { open: true, customer: 'card' }, { token })
+    assert.equal(errorCode(answer), null, JSON.stringify(answer.result ?? answer.body))
+    assert.deepEqual(schemaErrors(agent.listed.get('nectar.bills.read').outputSchema, answer.result.structuredContent), [])
+    const [bill] = answer.result.structuredContent.customers[0].bills
+    return [bill.billedCents, bill.taxCents, bill.paidCents, bill.creditedCents, bill.owedCents, bill.chargeRefused, bill.promisedThrough]
+  }
+  assert.deepEqual(await read(), [10000, 0, 0, 0, 10000, null, null])
+  await api('collection.customer.bind', { customer, account_ref: edge.native.accounts.get(1), stripe_customer_ref: 'synthetic-nectar-native-customer-1', confirm: true })
+  edge.native.refuseNext('card_declined')
+  assert.equal((await api('collection.confirm', (await api('collection.prepare', { invoice })).instructions.confirm)).status, 'declined')
+  await api('payment.allocate', { invoice, amount: '30', payment: (await api('payment.record', { customer, amount: '30', received_on: '2026-11-21', method: 'bank_transfer', reference: 'PART' })).payment })
+  await api('credit.issue', { invoice, amount: '20', reason: 'Synthetic smaller job' })
+  // The latest promise counts.
+  for (const pay_date of ['2026-12-20', '2026-12-28']) await api('cadence.promise', { invoice, pay_date, note: 'Said so on the phone' })
+  assert.deepEqual(await read(), [10000, 0, 3000, 2000, 5000, { on: '2026-11-21', reason: 'card_declined' }, '2026-12-28'])
+}
+
 export async function bookPlanningFlow(h, owner) {
   const { agent, signed, book } = await reader(h, owner)
   const api = (name, args) => h.api(name, owner, args)
@@ -64,6 +90,7 @@ export async function bookPlanningFlow(h, owner) {
   const revenue = await book('nectar.revenue.month', { period })
   assert.deepEqual([revenue.openingCents, revenue.netBillingsCents, revenue.recognizedCents, revenue.closingCents], [0, 0, 3000, -3000])
   assert.equal(revenue.closingCents, (await api('revenue?period=' + period)).closingCents)
+  await openBillFacts(api, agent)
   const plan = 'nectar.reminder.plan'
   assert.equal((await signed(plan, { customer }, { token: null })).status, 401)
   assert.equal(errorCode(await agent.tool('nectar.invoice.approve', { invoice })), 'tool_not_found')

@@ -1,4 +1,5 @@
 import { icon } from './icons'
+import { hasGivenReference } from '../customer-reference'
 import { achPaymentEvidenceSection } from './ach-payment-evidence'
 import { customerPaymentMethodsSection } from './customer-payment-methods'
 import { customerChildRecordsSection } from './customer-child-records'
@@ -155,6 +156,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
       ${c.incumbentHistory.records.map((r:any)=>h`<article id="history-${r.id}"><h3>${r.kind.replaceAll('-',' ')} · ${r.provider_ref}</h3><p>${r.provider} · ${formatDate(r.occurred_on)} · ${r.status}${r.amount_cents===null?'':h` · ${cents(r.amount_cents)}`}</p>${r.timeline?details(r.timeline,'Subscription timeline'):''}</article>`)}
     </section>` : ''}
     ${importedCollectionsSection(c,actor)}
+    ${can(actor, 'records') && hasGivenReference(c) ? h`<section class="card" aria-labelledby="own-id"><h2 id="own-id">Your own customer ID</h2><p class="hint">This customer joined through a payment link, so Nectar gave the ID ${c.external_id}. Enter the ID your other tools use. You can do this once.</p>${form('customer.reference', `/app/customers/${c.id}`, h`${hidden('customer', c.id)}${field('Customer ID', 'external_id')}`, 'Save ID', { layout: 'columns', secondary: true })}</section>` : ''}
     ${can(actor, 'records') ? h`<section class="card" aria-labelledby="edit"><h2 id="edit">Edit details</h2>${form('customer.update', `/app/customers/${c.id}`, h`${hidden('customer', c.id)}${hidden('revision', c.revision)}${field('Name', 'name', { value: c.name })}${field('Billing email', 'billing_email', { type: 'email', value: c.billing_email })}${field('Billing address', 'address', { value: c.address, required: false })}${taxDestinationSelect(c.tax_destination_state)}${check('Tax exempt', 'tax_exempt', { checked: !!c.tax_exempt })}${field('Exemption certificate reference', 'tax_exempt_ref', { value: c.tax_exempt_ref, required: false })}${taxFields(c)}${languageSelect(c.language)}${customerInvoiceForm(c)}`, 'Save details', { layout: 'columns', secondary: true })}</section>` : ''}`, { current: '/app/customers', url })
 }
 

@@ -2,6 +2,7 @@
 // id decides what is in the books, so repeating any call is harmless.
 import type { Bindings } from '../../auth.server'
 import { insist } from '../core'
+import type { TaxCode } from './books-tax-code'
 import { pantryClient, pantryRecord } from './pantry'
 import { pantryMapping } from './pantry-mapping'
 import { SHAPE, SOURCE, type SalesEntry } from './sales-shape'
@@ -16,6 +17,7 @@ export interface Books {
   incomeAccounts: BookAccount[]; bankAccounts: BookAccount[]; badDebtAccounts: BookAccount[]
   /** Null when this Pantry takes nothing in another currency. */
   exchangeAccounts: BookAccount[] | null
+  taxCodes: TaxCode[]
 }
 export interface EntryResult { id: string; status: string; recordedOn?: string; code?: string; message?: string; next?: string }
 export interface Accounts { income?: string; bank?: string; badDebts?: string; salesTax?: string; exchange?: string }
@@ -59,7 +61,8 @@ export async function salesClient(env: Bindings) {
       return { currency: text(answer.currency), booksStart: text(answer.booksStart),
         closedMonths: Array.isArray(answer.closedMonths) ? answer.closedMonths.map(String) : [],
         incomeAccounts: accounts(answer.incomeAccounts), bankAccounts: accounts(answer.bankAccounts), badDebtAccounts: accounts(answer.badDebtAccounts),
-        exchangeAccounts: Array.isArray(answer.exchangeAccounts) ? accounts(answer.exchangeAccounts) : null }
+        exchangeAccounts: Array.isArray(answer.exchangeAccounts) ? accounts(answer.exchangeAccounts) : null,
+        taxCodes: rows(answer.taxCodes, row => ({ id: text(row.id), name: text(row.name), country: text(row.country), rate: optional(row.rate) ?? null })) }
     },
     /** Pantry's own tools name a bank account by its account in the ledger; the sales ledger has another ID for it. */
     async bankOf(ledgerAccount: string) {

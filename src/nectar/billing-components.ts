@@ -9,7 +9,10 @@ export function billingTermsStatements(env: Bindings, priceId: string, terms: Bi
 }
 
 export async function unissuedBillingWindows(env: Bindings, subscriptionId: string, windows: BillingWindow[]) {
-  const claimed = new Set((await all(env, 'SELECT component_key FROM nc_billing_components WHERE subscription_id=?', subscriptionId)).map(row => row.component_key))
+  return unclaimedWindows(windows, new Set((await all(env, 'SELECT component_key FROM nc_billing_components WHERE subscription_id=?', subscriptionId)).map(row => row.component_key)))
+}
+
+export function unclaimedWindows(windows: BillingWindow[], claimed: Set<string>) {
   return composeBillingWindows(windows.flatMap(window => {
     const selected = selectBillingComponents(window, new Set(window.components.filter(component => !claimed.has(component.key)).map(component => component.key)))
     return selected ? [selected] : []

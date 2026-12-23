@@ -302,9 +302,8 @@ export async function standingCollectionFlow(h, owner) {
   const byList = await own('payment_link.create', { name: 'Live, by hand', price: [price], quantity: ['1'], months: 1, auto_renew: true, notice_days: 7, uplift_percent: '0', confirm: true, confirm_single: true })
   const gus = await signup(byList.id, 'gus@example.test', { make_default: true }), august = await bill(Date.parse('2027-08-02T17:00:00Z')), before8 = edge.writes.length
   await minute()
-  const others = (await own('native-collections/due')).ready.filter(row => row.id !== august[gus.customer]).map(row => row.id)
-  const reviewedList = await own('collection.batch.prepare', { leave_out: others })
-  for (let twice = 0; twice < 2; twice++) assert.deepEqual((await own('collection.batch.confirm', reviewedList.confirm)).outcomes.map(row => row.status), ['collected'])
+  const { charge } = (await own('card-charges')).ready.find(row => row.invoice === august[gus.customer])
+  for (const status of ['collected', 'refused']) assert.deepEqual((await own('collection.charge', { charges: [charge], confirm: true })).results.map(row => row.status), [status])
   await minute(); await minute()
   assert.deepEqual([edge.writes.slice(before8), await balance(august[eve.customer]), await balance(august[gus.customer])], [Array(2).fill(['live', owed, 'paid']), 0, 0])
   assert.deepEqual(await orders.table(h), [...Array(7).fill('eve@example.test: paid USD 4900'), 'gus@example.test: paid USD 4900'])

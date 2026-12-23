@@ -109,6 +109,7 @@ import { configureBusiness, declareTax, reviewTax } from './business'
 import { createMeter, createPrice, createProduct, grantFeature, retirePrice } from './catalog'
 import { approveReminder, completeTask, createTask, discardReminder, prepareReminder } from './collections'
 import { addContact, createCustomer, updateCustomer } from './customers'
+import { setCustomerReference } from './customer-reference'
 import { claimExemption, collectCertificate, validateCertificate } from './certificates'
 import { configureCertificatePolicy, remindCertificates } from './certificate-reminders'
 import type { Input } from './input'
@@ -119,6 +120,7 @@ import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-a
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decideLines } from './proposal-lines'
 import { decide, propose } from './proposals'
+import { withdrawProposal } from './proposal-withdraw'
 import { proposeBills } from './bills'
 import { cancelPlannedBills, movePlannedBills } from './planned-bills'
 import { proposeCardPayments } from './card-payments'
@@ -350,6 +352,7 @@ export const actions: Record<string, Handler> = {
   'notification.preferences': setNotificationPreferences,
   'customer.create': createCustomer,
   'customer.update': updateCustomer,
+  'customer.reference': setCustomerReference,
   'contact.add': addContact,
   'product.create': createProduct,
   'meter.create': createMeter,
@@ -444,6 +447,7 @@ export const actions: Record<string, Handler> = {
   'bills.propose': proposeBills,
   'card_payments.propose': proposeCardPayments,
   'proposal.decide': decide,
+  'proposal.withdraw': withdrawProposal,
   'planned_bill.cancel': cancelPlannedBills,
   'planned_bill.move': movePlannedBills,
   'proposals.decide': decideLines,

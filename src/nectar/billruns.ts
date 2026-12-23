@@ -13,7 +13,7 @@ import { issueApplicationStatements } from './balance'
 import { sharedCreditNotes } from './shared-credit-custody'
 import { prepaidIssueStatements } from './prepaid-issue'
 import { prepaidPurchaseCalculation, prepaidPurchaseIssueStatements } from './prepaid-purchase'
-import { billingWindowsForMonth,currentBillingWindow } from './billing-plan'
+import { billingWindowsForMonth,currentBillingWindow,dueInMonth } from './billing-plan'
 import { billingComponentClaimStatements } from './billing-components'
 import type { BillingWindow } from './billing-calendar'
 import { invoiceContent } from './invoice-content'
@@ -135,26 +135,12 @@ async function rateBillRun(env: Bindings, business: Business, month: string, day
   // Subscriptions are rated side by side, a hundred at a time, so a run stays within one request's database queries.
   const together = readsTogether(env)
   const rateOne = async (sub: Row) => {
-    const drafts: Draft[] = [], skipped: Row[] = [], open: Row[] = [], result = { drafts, skipped, open }
-    // The daily job ends these; a run prepared before it must not bill someone who never gave a payment method.
-    if (sub.trial_payment === 'none' && !sub.trial_outcome && sub.trial_end <= day) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: `trial ended on ${sub.trial_end} without a payment method` }); return result }
-    const windows=await billingWindowsForMonth(together,sub,month)
-    if(windows) {
-      for(const window of windows) {
-        if(window.dueDate>day){open.push({subscription:sub.id,customer:sub.customer_name,periodEnd:window.period.end,dueDate:window.dueDate});continue}
-        drafts.push(await draftFor(together,business,sub,window.period,window))
-      }
-      if(!windows.length)skipped.push({subscription:sub.id,customer:sub.customer_name,reason:sub.cutover_start>`${month}-01`?`billed by the previous biller before cutover on ${sub.cutover_start}`:'No unbilled component is due in this month'})
-      return result
-    }
-    const period = periodStartingIn(sub.anchor_day, month)
-    if(await one(together,'SELECT 1 FROM nc_hierarchy_consumed WHERE subscription_id=? AND period_start=?',sub.id,period.start)){skipped.push({subscription:sub.id,customer:sub.customer_name,reason:'already consolidated'});return result}
-    if (sub.start_date >= period.end || (sub.end_date && sub.end_date <= period.start)) return result
-    if (sub.cutover_start && period.end <= sub.cutover_start) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: `billed by the previous biller before cutover on ${sub.cutover_start}` }); return result }
-    if (await one(together, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)) { skipped.push({ subscription: sub.id, customer: sub.customer_name, reason: 'already invoiced' }); return result }
-    if (period.end > day) { open.push({ subscription: sub.id, customer: sub.customer_name, periodEnd: period.end }); return result }
-    drafts.push(await draftFor(together, business, sub, period))
-    return result
+    const windows = await billingWindowsForMonth(together, sub, month), start = periodStartingIn(sub.anchor_day, month).start
+    const taken = windows ? undefined : (await one(together, `SELECT 'already consolidated' AS why,0 AS n FROM nc_hierarchy_consumed WHERE subscription_id=?1 AND period_start=?2
+      UNION ALL SELECT 'already invoiced',1 FROM nc_invoices WHERE subscription_id=?1 AND invoice_kind='recurring' AND period_start=?2 AND status='issued' ORDER BY n LIMIT 1`, sub.id, start))?.why
+    const found = dueInMonth(sub, month, day, windows, taken), who = { subscription: sub.id, customer: sub.customer_name }, drafts: Draft[] = []
+    for (const { period, window } of found.due) drafts.push(await draftFor(together, business, sub, period, window))
+    return { drafts, skipped: found.skipped ? [{ ...who, reason: found.skipped }] : [], open: found.open.map(row => ({ ...who, periodEnd: row.period.end, ...(row.window ? { dueDate: row.dueDate } : {}) })) }
   }
   const results: Awaited<ReturnType<typeof rateOne>>[] = []
   for (let at = 0; at < subs.length; at += 100) results.push(...await Promise.all(subs.slice(at, at + 100).map(rateOne)))

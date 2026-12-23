@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { pairedAgent } from './billing-summary.mjs'
+import { paidLate } from './books-paid-late.mjs'
 import { publishPrice } from './price-helper.mjs'
 import { britishCompany, pantryEdge } from './sales-ledger.mjs'
 import { AFTER_DECEMBER, AFTER_NOVEMBER, DECEMBER, HARBOR, MATCHED_LATER, NOVEMBER } from './studio-two-months-ledger.mjs'
@@ -189,4 +190,5 @@ export async function studioTwoMonthsFlow(h, owner) {
   const last = await call('payment.move', { payment: overlapped.recorded[1].payments[0], customer: deposit.customer_id, reason: 'Keep it as credit' })
   assert.equal(errorCode(last), 'payment_in_company_books', JSON.stringify(last.result ?? last.body))
   console.log('Studio: two months matched a hand-made ledger, and the books hold each payment once.')
+  await paidLate()
 }

@@ -348,6 +348,9 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   const invoices=async()=> (await api('invoices')).data
   await tick('2026-08-31T12:00:00Z')
   assert.equal((await invoices()).length,0,'default-off schedules issue nothing')
+  // Only the plan billed ahead from today is due. The three monthly periods end tomorrow and one plan begins then.
+  const notIssued=async()=>(await h.page('/app',owner)).match(/period=(\d{4}-\d\d)#prepare[^]*?(\d+) subscriptions? had a bill due on or before (\w+ \d+, \d+)/)?.slice(1)??null
+  assert.deepEqual(await notIssued(),['2026-08','1','Aug 31, 2026'])
   const rejected=await api('invoice.automation.prepare',{enabled:true,hour:5})
   await api('invoice.automation.decide',{request:rejected.request,decision:'rejected'})
   await tick('2026-08-31T12:01:00Z')
@@ -405,6 +408,7 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   assert.equal(upfront.period_start,'2026-09-01');assert.equal(upfront.period_end,'2026-10-01')
   const runs=await api('runs'),august=runs.find(r=>r.period==='2026-08'),drafts=(await api(`runs/${august.id}`)).invoices
   const held=drafts.find(i=>i.customer_id===exception)
+  assert.equal(await notIssued(),null,'the job issued four bills and left the fifth in a draft')
   assert.equal(held.status,'draft');assert.ok(held.exceptions.some(e=>e.code==='po_required'))
   await api('invoice.approve',{invoice:held.id,acknowledge:true},409)
   await onState?.({label:'automatic-run-review',path:`/app/billing/${august.id}`,owner})
@@ -428,6 +432,11 @@ export async function invoiceAutomationFlow(h,owner,{onState}={}) {
   await h.api('invoice.automation.decide',finance,{request:disable.request,decision:'approved'})
   await tick('2026-10-01T13:00:00Z')
   assert.equal((await invoices()).length,4,'disabled policy stops further automatic issue')
+  // September ended for three monthly plans, the plan begun on August 31 renewed on September 30, and the one billed ahead renews today.
+  assert.deepEqual(await notIssued(),['2026-09','5','Oct 1, 2026'])
+  assert.match(await h.page('/app/billing?period=2026-09',owner),/name="period"[^>]*value="2026-09"/)
+  assert.equal((await api(`runs/${(await api('billrun.prepare',{period:'2026-09'})).id}`)).invoices.length,4)
+  assert.deepEqual(await notIssued(),['2026-10','1','Oct 1, 2026'],'a drafted bill waits for its approval; the renewal of today is billed under October')
   await onState?.({label:'automatic-policy-disabled',path:'/app/billing',owner})
   // Revoking the approver also ends the active policy's scheduler authority.
   const enable=await api('invoice.automation.prepare',{enabled:true,hour:6})

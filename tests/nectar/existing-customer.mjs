@@ -80,6 +80,17 @@ export async function existingCustomerFlow(h, owner, { api, decide, read, edge, 
   assert.equal(edge.writes.length, writes, 'The saved card was never charged')
   assert.equal((await read('nectar.customer.card', { customer })).state, 'saved_not_chosen', 'Paying a bill chooses no card')
 
+  // A customer who was here before Nectar has a card in Stripe that Nectar cannot know of. The agent learns
+  // who connects the two and where, so that nobody charges the card in Stripe and leaves the bill open here.
+  const longtime = (await own('customer.create', { external_id: 'longtime', name: 'Longtime Club', billing_email: 'longtime@example.test' })).id
+  const unconnected = await read('nectar.customer.card', { customer: longtime })
+  assert.equal(unconnected.state, 'none'); assert.match(unconnected.next, /not connected to this customer in Stripe.*next issued bill/s)
+  const open = await billed(api, decide, longtime, 'LONGTIME', '80.00')
+  const { next } = await read('nectar.customer.card', { customer: longtime }), path = next.match(/https?:\/\/[^/]+(\/app\/invoices\/[\w-]+)#collection/)?.[1]
+  assert.equal(path, `/app/invoices/${open}`, next)
+  assert.match(await h.page(path, owner), /id="collection".*\/app\/do\/collection\.customer\.bind/s)
+  await own('invoice.void', { invoice: open, basis: (await own(`invoices/${open}`)).source_fingerprint, reason: 'Raised in error', confirm: true })
+
   // A second signup is refused in public without a reason. Only the agent that prepared the link reads whose address it was.
   const second = await visit(plan, 'club@example.test'); edge.complete(second.attempt)
   await second.finish(409)

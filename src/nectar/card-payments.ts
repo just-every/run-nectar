@@ -18,6 +18,7 @@ import { alertStatements } from './notifications'
 import { deliverAlerts } from './notification-mail'
 import { invoicePageTakingSql } from './payment-links-invoice'
 import { cardTakenOutside } from './payment-mode'
+import { withdrawn } from './proposal-withdraw'
 import { allocationFactStatements, paymentFactStatement, UNALLOCATED_SQL } from './receivables'
 import { asideSeen, keepAside, SET_ASIDE_NEXT, setAsideJson, setAsides, type SetAside } from './set-aside'
 import { carriedUsageCredits, usageCreditAllocations } from './usage-correction-records'
@@ -250,7 +251,7 @@ export async function proposeCardPayments(env: Bindings, actor: Actor, input: In
       if (verdict.state === 'recorded') return { ...said, state: 'recorded', payment: view(verdict.payment), ...(verdict.payment.reference === full.reference ? {} : { next: OTHER_WORDS }) }
       if (pending) return pending.line.amountCents === full.amountCents && pending.line.receivedOn === full.receivedOn && pending.line.currency === full.currency ? { ...said, state: 'waiting', proposal: pending.id, ...about(pending.line.creditCents, pending.aside) }
         : { ...said, ...refusal('reference_in_use', { waiting: { proposal: pending.id, amount_cents: pending.line.amountCents, received_on: pending.line.receivedOn } }) }
-      if (last?.status === 'rejected' && last.id !== replaces) return { ...said, state: 'rejected', proposal: last.id, ...(last.note ? { why: last.note } : {}), next: `A person said no to this payment. ${last.note ? 'why is their reason. Clear it up first' : 'Ask why'}. To bring it again, send replaces with this proposal’s ID.` }
+      if (last?.status === 'rejected' && last.id !== replaces) return { ...said, state: 'rejected', proposal: last.id, ...(last.note ? { why: last.note } : {}), next: `${withdrawn(last.note) ? 'This payment was taken back before a person decided it' : `A person said no to this payment. ${last.note ? 'why is their reason. Clear it up first' : 'Ask why'}`}. To bring it again, send replaces with this proposal’s ID.` }
       if (verdict.state === 'refused') return { ...said, ...refusal(verdict.code, shownDetail(verdict.detail)), ...(stuck ? { proposal: stuck.id } : {}) }
       const made = { ...full, creditCents: verdict.creditCents }
       fresh.push(made)

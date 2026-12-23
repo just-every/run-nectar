@@ -3,10 +3,13 @@
 import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type ClassAndFacts, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
 import { withMoneyDisplay } from '../../modules/agent-door/page-words.ts'
+import { requireBusiness } from '../business'
+import { clockInstant } from '../clock'
 import { fingerprint, NectarError } from '../core'
+import { isDate, today } from '../dates'
 import { checkBooks, requirePeriod } from '../ledger/books-check'
 import { booksRefusal } from '../ledger/books-messages'
-import { kindCounts, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
+import { kindCounts, leftAbroad, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
 import { inBooksWords } from '../ledger/sales-currency'
 import { salesEntries } from '../ledger/sales-entries'
 import { SHAPE, SOURCE } from '../ledger/sales-shape'
@@ -51,15 +54,15 @@ function sendTool(env: Bindings) {
   return withMoneyDisplay(defineTool({
     name: 'nectar.books.send', title: 'Send new sales to the books', scope: BOOKS_SCOPES.send, readOnly: false,
     classes: ['standard', 'commitment'], clauses: ['BOOK-001', 'AGENT-003'],
-    description: `Record in Pantry each invoice, credit note, void, payment, refund, returned payment, write-off and recovery in Nectar that Pantry does not hold yet, in order, with its own date, tax and customer. A payment settles its invoice on the day the money came, however late it was matched. Never sent but listed in other: goodwill credit; prepaid purchase invoices; records of a separate billing entity; an invoice below zero or whose tax cannot be stated as sales lines; credits, write-offs and recoveries on those invoices; a refund without its credit note, or a credit without its money; a refund the payment processor later failed; records of a customer erased before sending; a payment of an invoice from before the books start, which a person records once against the opening receivable, as its next says. An invoice in another currency goes at the rate recorded for its day, and its payment as the amount that arrived in the bank. attention names one without: supply it in inBooks, a published rate with its source or the amount on the bank statement, never an estimate. Nothing is recorded twice, so repeating it is safe. A payment sent here can no longer be moved to another bill in Nectar, so correct wrong bills first. When the company is paid by bank transfer, call nectar.statement.record with the bank file before this. One call sends up to ${SEND_LIMIT}; when more is true, call again with after. Leave the account IDs out first: if Pantry has several, the refusal lists the choices. recordLateOn is a day in an open month for entries dated in a closed month; ask the accountant for it. attention lists each entry not recorded, with what to do next. The books must handle other by hand. Then call nectar.books.check for the month.`,
-    inputSchema: closed({}, { incomeAccountId: account, bankAccountId: account, badDebtAccountId: account, exchangeAccountId: { ...account, description: 'The account for exchange gains and losses. The owner chooses it once.' },
+    description: `Record in Pantry each invoice, credit note, void, payment, refund, returned payment, write-off and recovery in Nectar that Pantry does not hold yet, in order, with its own date, tax and customer. A payment settles its invoice on the day the money came, however late it was matched. Never sent but listed in other: goodwill credit; prepaid purchase invoices; records of a separate billing entity; an invoice below zero or whose tax cannot be stated as sales lines; credits, write-offs and recoveries on those invoices; a refund without its credit note, or a credit without its money; a refund the payment processor later failed; records of a customer erased before sending; a payment of an invoice from before the books start, which a person records once against the opening receivable, as its next says. An invoice in another currency goes at the rate recorded for its day, and its payment as the amount that arrived in the bank. attention names one without: supply it in inBooks, a published rate with its source or the amount on the bank statement, never an estimate. Nothing is recorded twice, so repeating it is safe. A payment sent here can no longer be moved to another bill in Nectar, so correct wrong bills first. When the company is paid by bank transfer, call nectar.statement.record with the bank file before this. One call sends up to ${SEND_LIMIT}; when more is true, call again with after. Leave the account IDs and salesTaxCodeId out first: if Pantry has several, the refusal lists the choices. recordLateOn is a day in an open month for entries dated in a closed month; ask the accountant for it. attention lists each entry not recorded, with what to do next. The books must handle other by hand. Then call nectar.books.check for the month.`,
+    inputSchema: closed({}, { incomeAccountId: account, bankAccountId: account, badDebtAccountId: account, salesTaxCodeId: { ...account, description: 'The code in Pantry for US sales tax. Needed only when Pantry has several at the rate the bills charge.' }, exchangeAccountId: { ...account, description: 'The account for exchange gains and losses. The owner chooses it once.' },
       inBooks: { ...list(closed({ entry: account }, { rate: { type: 'string', maxLength: 13, description: 'For an invoice: the book currency for one unit of its own, such as 0.79.' }, source: { type: 'string', minLength: 1, maxLength: 300, description: 'Where that rate is published, and for which day.' },
         amount: { type: 'integer', minimum: 1, description: 'For a payment or refund: what the bank moved, in the smallest unit of the book currency.' } })), maxItems: SEND_LIMIT, description: 'What entries in another currency are worth in the books, by the entry IDs in attention.' },
       recordLateOn: date, after: account }),
     outputSchema: closed({
       message: text, currency: text, booksStart: date, recorded: integer, already: integer, waiting: integer, refused: integer,
       recordedKinds: { type: 'object', additionalProperties: integer },
-      attention: list(closed({ id: text, kind: text, number: maybe, customer: text, date, status: text, code: text, message: text, next: text })),
+      attention: list(closed({ id: text, kind: text, number: maybe, customer: text, date, amount: integer, currency: text, status: text, code: text, message: text, next: text })),
       late: list(closed({ id: text, number: maybe, date, recordedOn: date })),
       other: list(closed({ id: text, number: maybe, customer: text, date, amount: integer, currency: text, reason: text }, { next: text })),
       stopped: maybe, more: { type: 'boolean' }, after: maybe,
@@ -90,11 +93,12 @@ function sendTool(env: Bindings) {
     },
     async run(args, ctx) {
       const authorize = await booksAuthority(env, ctx, BOOKS_SCOPES.send)
-      const answer = await refusing(async () => sendBooks(env, 'agent', await planSend(env, args as SendChoices), authorize))
+      const plan = await refusing(() => planSend(env, args as SendChoices)), answer = await refusing(() => sendBooks(env, 'agent', plan, authorize))
       const { recorded, attention, other, more } = answer
+      const early = recorded && plan.stripeInBank ? ` ${plan.stripeInBank} Stripe ${plan.stripeInBank === 1 ? 'payment or refund went' : 'payments or refunds went'} to the bank account on its own day, before Stripe paid it out: Pantry has no single account for Stripe’s money. It makes one when it records the first Stripe payout, and later sends use it. Tell whoever keeps the books.` : ''
       const message = answer.stopped ? `Sending stopped after ${recorded} entries (${answer.stopped}). Put that right, then send again.`
         : !recorded && !attention.length && !more ? `Nothing is new. Pantry holds everything Nectar can send${other.length ? '; other lists what it cannot' : ''}.`
-        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${other.length ? ` ${other.length} cannot be sent: other says why.` : ''}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check. In Pantry, record card payouts with pantry.payout.record, import the bank file Nectar has read, and match it by its statementId with pantry.match.record: each payment sent here is found there by its reference.'}`
+        : `${recorded} recorded.${attention.length ? ` ${attention.length} need attention; each says what to do next.` : ''}${leftAbroad(answer)}${other.length ? ` ${other.length} cannot be sent: other says why.` : ''}${early}${more ? ' More are waiting: call again with after.' : ' Now check the month with nectar.books.check. In Pantry, record card payouts with pantry.payout.record, import the bank file Nectar has read, and match it by its statementId with pantry.match.record: each payment sent here is found there by its reference.'}`
       return { result: { message, ...answer } }
     },
   }), { commitment: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'minor' as const])), summary: Object.fromEntries(BILLING_CURRENCIES.map(code => [code, 'major' as const])) })
@@ -136,16 +140,17 @@ export function booksTools(env: Bindings) {
     }),
     booksRead(env, BOOKS_SCOPES.entries, {
       name: 'nectar.books.entries', title: 'List sales entries for another ledger',
-      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. A payment moved to another bill changes its entries under the same or new ids, so after a move read those days again and replace that payment’s entries. An application counts from its date, the day the money came. One with matched was matched later, and is listed for that day too; if that month is closed in your books, record it on the day in matched. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
+      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. A period that runs past today is answered up to today: cutTo and to then name that day, and later entries, also of that day, need another read; cutTo is null when nothing was cut. A payment moved to another bill changes its entries under the same or new ids, so after a move read those days again and replace that payment’s entries. An application counts from its date, the day the money came. One with matched was matched later, and is listed for that day too; if that month is closed in your books, record it on the day in matched. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
       inputSchema: closed({ from: date, to: date }, { cursor: account }),
-      outputSchema: closed({ shape: text, source: text, from: date, to: date, count: integer, entries: { ...list({ type: 'object' }), maxItems: PAGE }, nextCursor: maybe }),
-    }, async ({ from, to, cursor }) => {
+      outputSchema: closed({ shape: text, source: text, from: date, to: date, cutTo: { ...maybe, format: 'date' }, count: integer, entries: { ...list({ type: 'object' }), maxItems: PAGE }, nextCursor: maybe }),
+    }, async ({ from, to: asked, cursor }) => {
+      const day = today((await requireBusiness(env)).timezone, clockInstant(env)), cutTo = isDate(asked) && asked > day && from <= day ? day : null, to = cutTo ?? asked
       await requirePeriod(env, from, to)
       const all = (await salesEntries(env, to, { apart: true })).entries.filter(entry => entry.date >= from || entry.kind === 'application' && entry.matched && entry.matched >= from && entry.matched <= to)
       const start = cursor ? all.findIndex(entry => entry.id === cursor) + 1 : 0
       if (cursor && !start) throw new ToolRefusal('cursor_unknown', 'That cursor is not in this period.', { next: 'Start again without cursor.' })
       const entries = all.slice(start, start + PAGE)
-      return { shape: SHAPE, source: SOURCE, from, to, count: all.length, entries, nextCursor: start + entries.length < all.length ? entries.at(-1)!.id : null }
+      return { shape: SHAPE, source: SOURCE, from, to, cutTo, count: all.length, entries, nextCursor: start + entries.length < all.length ? entries.at(-1)!.id : null }
     }),
   ]
 }

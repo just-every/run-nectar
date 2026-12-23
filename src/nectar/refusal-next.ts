@@ -13,6 +13,7 @@ const NEXT: Record<string, string> = {
   import_unfinished: 'A move-in is still landing or being taken back. Send import.job with detail.job and action resume until its state is completed or undone, then close the month.',
   history_revenue_native_overlap: 'Stripe and Nectar both billed this customer for the same days of one service; detail.invoice is the Stripe one. If Stripe’s stands, a person voids the bill here, or credits it in full once paid. No revenue is shown until then, so none is counted twice.',
   refund_not_found: 'Send the processor’s refund reference exactly as GET /api/nectar/revenue-journal lists it in refunds, with the invoice it lists. A refund appears once the processor confirms it.',
+  verified_card_capture_required: 'Nectar did not take this card payment itself, so it cannot send the refund. The company refunds it at the card company. If a person typed the payment in, a person with approval then records the refund on the invoice under “Record a returned payment” (payment.return), with the card company’s refund reference: that credits the invoice and its tax. If the payment’s reference starts with stripe:, Nectar reads the refund itself and credit.issue credits it.',
   refund_credit_month_closed: 'A month closed at the same moment. Send the same request again.',
   refund_required: 'More than one refund of this amount has no credit. Send refund with the reference of the one to credit; detail lists them.',
   processor_refund_not_credited: 'The processor already refunded this invoice, and that refund has no credit yet; detail lists it. Do not send it again. A person with approval credits it with credit.issue or on the invoice page. Request another refund only for more money.',
@@ -29,6 +30,7 @@ const NEXT: Record<string, string> = {
   mfa_enrollment_required: 'Enroll a second factor at /app/security, then repeat this request.',
   stripe_secret_required: 'The owner sets the installation secret STRIPE_BILLING_SECRET to a key from the company’s own Stripe account: a test-mode key (sk_test_) to rehearse. Nothing was created.',
   stripe_saved_card_required: `This Stripe customer has chosen no default card, so none may be charged. detail.card says saved_not_chosen when a card is saved but the customer did not allow later charges, or none when no card is saved. Send the customer a page that pays this invoice: ${INVOICE_PAGE_HOW} In test mode the owner can also prepare a card page with checkout.setup.prepare, where the customer can choose a default. Money received another way is recorded by a person with payment.record. Read customers/ID/saved-card before you promise a charge. Nothing was charged.`,
+  native_collection_already_claimed: `Nectar asks a saved card for one bill once. GET /api/nectar/invoices/ID shows what the bank answered; nothing new was charged. If the bank refused and may accept later, the invoice page offers “Review same-card recovery” to the owner for a limited time (collection.recovery.prepare). Otherwise let the customer pay this bill on its own page, with any card: ${INVOICE_PAGE_HOW}`,
   invoice_pay_page_unavailable: 'No pay page can take this invoice. It must be issued, unpaid and in US dollars, billed to an active customer itself, with no dispute, partial payment or other collection at work. GET /api/nectar/invoices/ID shows its state. Nothing was created.',
   invoice_payment_in_progress: 'The customer is paying this invoice on its pay page now. Read the invoice again in a few minutes, and do not charge it a second time. Nothing was charged.',
   payment_link_invoice_not_public: 'This link pays one customer’s invoice. Send its address to that customer; it does not belong in the public pricing table.',
@@ -95,6 +97,7 @@ const NEXT: Record<string, string> = {
   missing_due_date: 'The agreement has no date for this amount. Ask a person when it is payable and add due_date, today or later.',
   bills_required: 'Send bills: a list of 1 to 20, each as the tool that holds the agreement gave it. API.md shows one.',
   customer_or_new_customer_required: 'Send either customer (its ID or external_id, from GET /api/nectar/customers) or new_customer {"external_id","name","billing_email"}.',
+  external_id_fixed: 'Only a customer who joined through a payment link, whose external_id still starts with PL-, can be given the company’s own ID, once. This one already has it: use that ID.',
   missing_taxable: 'State taxable true or false for this amount. Ask the company if it has not decided; do not assume.',
   quoted_clause_required: `A change to signed terms quotes them in evidence.clauses. ${INVOICE_HOW}`,
   due_date_before_issue: 'The approved due date is before the issue date. A person issues it with an earlier issue_date, no earlier than its service date.',
@@ -106,6 +109,7 @@ const NEXT: Record<string, string> = {
   card_payment_does_not_fit: 'The bill was not prepared, because its card_payment does not fit; detail.why and detail.next say what to do. Correct card_payment or leave it out, and send the bill again.',
   card_payment_needs_bill_due_now: 'A card payment already taken pays a bill due now. Put card_payment on the bill that goes out today. For a later bill, send the payment with card_payments.propose once that bill is issued.',
   card_payments_have_their_own_door: 'Send card payments taken outside Nectar with card_payments.propose, or with the bill as card_payment.',
+  proposal_prepared_by_other: 'Only whoever prepared a proposal can withdraw it. A person with approval rejects it at /app/proposals.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
 
