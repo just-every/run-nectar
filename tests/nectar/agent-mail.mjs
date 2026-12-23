@@ -130,6 +130,15 @@ export async function agentMailFlow(say = () => {}) {
     await refused(BILL, { invoice: cy.invoice }, 'invoice_mail_unclear')
     assert.equal(mailsTo(cy.email).length, 2)
 
+    // A bill tried while the installation sends no mail was never mailed. Once mail works it goes, as the bill and not a copy.
+    const di = await bill('Di'), real = h.vars.MAIL_PROVIDER
+    await h.setBindings({ MAIL_PROVIDER: 'development' })
+    assert.equal((await sent(BILL, { invoice: di.invoice })).status, 'suppressed')
+    await h.setBindings({ MAIL_PROVIDER: real })
+    assert.equal((await sent(BILL, { invoice: di.invoice })).status, 'accepted')
+    assert.deepEqual(mailsTo(di.email).map(item => /not a new charge/.test(item.text)), [false])
+    await refused(BILL, { invoice: di.invoice }, 'invoice_already_mailed')
+
     // Reminders are a kind of their own. A payment between the yes and the send stops one, and the yes with it.
     const dee = await bill('Dee'), eve = await bill('Eve'), fay = await bill('Fay'), gil = await bill('Gil')
     for (const row of [dee, eve, gil]) await sent(BILL, { invoice: row.invoice })
