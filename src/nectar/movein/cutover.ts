@@ -64,6 +64,8 @@ export async function shadowSubscriptions(env: Bindings, actor: Actor) {
   return (await movedRows(env, IN_SHADOW)).map((sub): Row => ({
     id: sub.id, anchor_day: sub.anchor_day, start_date: sub.start_date, provider_ref: sub.provider_ref, customer_name: sub.customer_name, source: sub.source,
     lastBilledPeriodStart: sub.last_start, earliestCutover: sub.earliest, endDate: sub.end_date, reconciled: sub.reconciled,
+    // Stripe bills this renewal itself, so the first one here is the renewal after it.
+    afterStripeBill: sub.earliest && sub.earliest <= sub.day ? firstStart(sub, addDays(sub.earliest, 2)) : null,
   }))
 }
 
