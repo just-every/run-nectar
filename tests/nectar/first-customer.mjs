@@ -16,9 +16,10 @@ import { totp } from './mfa.mjs'
 import { paidAndReturnedFlow } from './paid-and-returned.mjs'
 import { plannedBillsFlow } from './planned-bills.mjs'
 import { paymentLinksEdge } from './payment-links.mjs'
+import { ordersReceiver } from './webhook-orders.mjs'
 
 const localTime = '2026-10-26T10:00:00Z', instant = Date.parse(localTime), created = instant / 1000
-let edge, live
+let edge, live, orders
 
 /** Off-session charges and refunds beside the hosted checkout edge; `now` dates them in Unix seconds. */
 export function firstCustomerEdge(now = () => created) {
@@ -68,7 +69,8 @@ export function firstCustomerEdge(now = () => created) {
 
 export const harnessOptions = () => {
   edge = firstCustomerEdge(); live = liveStripe(edge.fetch)
-  return { stripeFetch: live.fetch, stripeSecret: 'synthetic-nectar-1', localTime }
+  orders = ordersReceiver()
+  return { stripeFetch: live.fetch, webhookFetch: orders.fetch, stripeSecret: 'synthetic-nectar-1', localTime }
 }
 
 export async function firstCustomerFlow(h, owner) {
@@ -313,7 +315,7 @@ export async function firstCustomerFlow(h, owner) {
   await own('price.retire', { price: approved.price })
   assert.equal((await decide(stale.id, {}, 409)).error, 'proposal_stale')
   assert.equal((await link(offer.id)).status, 'terms_changed', 'A link that buyers cannot use is not reported as open')
-  await liveLinksFlow(h, owner, { stripe: live, agent: issued.key, finance, factor, status, read, testLink: { id: sale.link, proposal: workshop.id }, testPayment: paid.payment })
+  await liveLinksFlow(h, owner, { stripe: live, orders, agent: issued.key, finance, factor, status, read, testLink: { id: sale.link, proposal: workshop.id }, testPayment: paid.payment })
   await own('credential.revoke', { key: issued.id ?? (await own('credentials')).find(row => row.name === 'First customer agent').id })
   assert.equal((await propose(plan, 401)).error, 'invalid_credential')
   assert.equal(edge.writes.length, 4 + moved.length)

@@ -103,7 +103,7 @@ export function liveStripe(testMode) {
   return { fetch, store, writes, pay, event, loseNext: path => { lost = path }, refuseAll: verb => { refuse = verb }, setCharges: value => { charges = value } }
 }
 
-export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, factor, status, read, testLink, testPayment }) {
+export async function liveLinksFlow(h, owner, { stripe, orders, agent: key, finance, factor, status, read, testLink, testPayment }) {
   const own = (path, body, code) => h.api(path, owner, body, code), api = (path, body, code) => h.api(path, { bearer: key }, body, code)
   const at = Date.parse('2026-10-28T10:00:00Z'); await h.advanceClock(new Date(at).toISOString())
   const useKey = value => h.setBindings({ STRIPE_BILLING_SECRET: value, STRIPE_WEBHOOK_SECRET: webhookSecret })
@@ -145,6 +145,7 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   // Only the owner turns it on, with a fresh factor, for the account the page names.
   assert.equal((await enable({ account_ref: account, confirm: true }, 403)).error, 'mfa_step_up_required')
   await own('mfa.verify', { code: totp(factor.secret, at) })
+  await orders.connect(own)
   const seat = await propose('Live seat', '80.00')
   assert.equal(seat.impact.offer.mode, 'live'); assert.match(seat.impact.offer.approval, /real cards/)
   const refused = await decide(seat.id, 409)
@@ -380,6 +381,14 @@ export async function liveLinksFlow(h, owner, { stripe, agent: key, finance, fac
   assert.match(await h.page('/app/payment-links/live', owner), /Unfinished live checkouts: 2/)
   await useKey(liveKeys.first); await sweep()
   assert.deepEqual([took('after-swap@example.test'), took('before-swap@example.test')], [[['canceled', 0]], [['succeeded', 8000]]])
+  // The advertising tool, by hand: one order for each captured charge, whoever announced it and however often, and the money
+  // that went back on it. No order for a released hold, a declined card, a rehearsal or another shop's charge.
+  const counted = ['before-swap@example.test: paid USD 8000', ...['paid USD 6000', 'paid USD 8000', 'refunded USD 3100'].map(row => `first@example.test: ${row}`), ...Array(3).fill('hasty@example.test: paid USD 8000'),
+    'hurried@example.test: paid USD 8000', 'hurried@example.test: refunded USD 8000', 'patient@example.test: paid USD 8000', 'quiet@example.test: paid USD 8000',
+    'refunded@example.test: paid USD 8000', 'refunded@example.test: refunded USD 1000', 'second@example.test: paid USD 8000']
+  await sweep(); assert.deepEqual(await orders.table(h), counted)
+  for (const event of [charged, succeeded]) assert.equal((await webhook(event, later / 1000)).status, 200)
+  await sweep(); await sweep(); assert.deepEqual(await orders.table(h), counted, 'Stripe repeats itself and the tool hears nothing again')
   await useKey('synthetic-nectar-1')
   console.log('PAY-006 live payment links: owner switch, lost reply, repeated and early webhooks, refund, turn off, changed key, declined card, early refund, double payment, second purchase, closed link, foreign events and tax change passed')
 }

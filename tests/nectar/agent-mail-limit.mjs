@@ -1,12 +1,13 @@
 // The Business relay is at its sending limit while an agent mails bills and reminders. Nectar keeps them, sends each once
 // when the relay allows it, and says only what is true and allowed by then.
 import assert from 'node:assert/strict'
-import { relayBindings } from './business-relay.mjs'
+import { saidStopElsewhere } from './business-relay.mjs'
 
 /** Both customers in `overdue` have an unpaid bill and no reminder yet. The owner has a lasting yes to reminders and none to bills. */
 export async function agentMailAtLimit({ h, bill, pay, held, decide, sent, refused, read, mailsTo, overdue: [cy, uma], until }) {
   const { MAIL_PROVIDER, MAIL_API_KEY } = h.vars, HOURS = 2 * 3600
-  await h.setBindings(relayBindings)
+  // Lee and Cy told another tool of the company to stop. That holds back no bill and no reminder.
+  await saidStopElsewhere(h, 'lee@customer.example', cy.email)
   const count = row => mailsTo(row.email).length, status = async row => (await read('nectar.invoice.delivery', { invoice: row.invoice }))
 
   // One yes covers one mail's exact words. Lee's bill stays as it was; Max pays a part while it waits.

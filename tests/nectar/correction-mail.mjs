@@ -1,6 +1,7 @@
 // What a customer reads when a bill is corrected: their invoice, their money, in
 // their currency. Revenue recognition and run-rate effects stay with the approver.
 import assert from 'node:assert/strict'
+import { saidStopElsewhere } from './business-relay.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
 const INTERNAL = /recogni[sz]|revenue|run rate|MRR|ARR|liability|Replay|fingerprint|nectar-|\/app\//i
@@ -84,9 +85,30 @@ export async function decideCorrections(h, owner, firms) {
   return read
 }
 
+/** Both told another tool to stop. The letters about a credit and about usage stay here and the money moves all the same.
+ * New terms of the subscription they hold are no letter. */
+async function correctionsAfterAStop(h, owner, amended, counted) {
+  const api = (path, body, status) => h.api(path, owner, body, status), said = [amended, counted].map(firm => firm.email)
+  await saidStopElsewhere(h, ...said)
+  const decide = async (kind, title, payload, evidence) => {
+    const { id } = await api('proposal.create', { kind, title, payload, ...(evidence ? { evidence } : {}) })
+    await api('proposal.decide', { proposal: id, decision: 'approved' })
+    return api(`proposals/${id}`)
+  }
+  const { invoice } = counted, line = invoice.lines.find(row => row.kind === 'seat'), reason = 'One more closed desk'
+  const credited = await decide('amendment', reason, { invoice_credit: true, invoice: invoice.id, amount: '90.00', reason, explanation: 'One more desk was billed after it closed.',
+    subject: `Credit for ${invoice.number}`, body: 'We billed one more desk after it closed.', citations: [{ line_id: line.id, source: `/app/invoices/${invoice.id}/lines/${line.id}`, quote: line.description }] })
+  const usage = await decide('usage_correction', 'One more event', { void: [], add: [{ event_id: `${counted.external}-late`, customer: counted.external, meter: 'mail-events', quantity: '5', occurred_at: '2026-05-03T12:00:00-07:00' }] }, { sources: ['Gateway export'] })
+  const terms = await decide('amendment', 'Five percent more off', { subscription: amended.subscription, kind: 'discount_percent', value: '5', effective_from: '2026-06-01', note: 'Agreed' }, { clauses: [{ quote: 'Five percent more off from June.', reference: 'Letter' }] })
+  assert.deepEqual([credited.correctionMail.status, usage.customerMessages[0].status, terms.customerMessages[0].status], ['failed', 'rejected', 'accepted'])
+  assert.deepEqual(h.relay.calls.map(sent => [sent.to, sent.kind]), [[amended.email, 'transactional']])
+  assert.deepEqual((await api(`invoices/${invoice.id}`)).credits.map(row => row.amount_cents).sort((a, b) => a - b), [9000, 18000])
+}
+
 export async function correctionMailFlow(h, owner) {
-  const read = await decideCorrections(h, owner, await waitingCorrections(h, owner))
+  const firms = await waitingCorrections(h, owner), read = await decideCorrections(h, owner, firms)
   assert.match(read['GBP credit'], /GBP 180\.00/)
   assert.equal(Object.keys(read).length, 9)
+  await correctionsAfterAStop(h, owner, firms['MAIL-USD-amendment'], firms['MAIL-USD-usage'])
   console.log('Correction mail: credit notes, amendments and usage corrections in GBP, EUR and USD carry the customer’s own figures and nothing internal')
 }

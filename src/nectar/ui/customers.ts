@@ -8,6 +8,7 @@ import { disputeHref } from '../invoice-dispute-records'
 import { planChangeSection } from './plan-changes'
 import { balanceSection } from './balance'
 import { clockInstant } from '../clock'
+import { stopFor } from '../mail-stops'
 import { business, requireBusiness } from '../business'
 import { COUNTRY_OPTIONS, US_STATES, countryName } from '../regions'
 import { BILLING_CURRENCIES } from '../currency'
@@ -98,7 +99,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
   const invoices = canRead(actor, 'invoices'), payments = invoices && canRead(actor, 'payments')
   if(c.erased_at) return page('Erased customer',actor,h`<h1>Erased customer</h1><section class="card"><p>Personal information has been erased.</p>${invoices?h`<p>Required financial records remain until their retention date.</p><p><a href="/app/erasures">Erasure requests and receipts</a></p><h2>Invoices</h2>${table(['Invoice','Issued','Due','Total','Owed'],c.ledger.invoices.map((i:any)=>[h`<a href="/app/invoices/${i.id}">${i.number}</a>`,formatDate(i.issue_date),formatDate(i.due_date),cents(i.total_cents),cents(i.balance_cents)]))}${c.retainedImportedInvoices?.length?h`<h2>Retained moved invoices</h2>${table(['Invoice','Issued','Due','Total','Remaining at capture'],c.retainedImportedInvoices.map((i:any)=>[i.number,formatDate(i.issue_date),formatDate(i.due_date),cents(i.total_cents),cents(i.remaining_cents)]))}`:''}${payments?h`<h2>Payments</h2>${table(['Reference','Received','Amount','Unallocated'],c.ledger.payments.map((p:any)=>[p.reference,formatDate(p.received_on),cents(p.amount_cents),cents(p.unallocated_cents)]))}`:''}`:''}</section>`,{url,current:'/app/customers'})
   const { customer_category_label: categoryLabel, timezone } = await requireBusiness(env)
-  const today = localDate(clockInstant(env), timezone)
+  const today = localDate(clockInstant(env), timezone), stopped = await stopFor(env, c.billing_email)
   const named = await all(env, "SELECT p.id,p.currency, pr.name, p.version, p.kind, p.unit_amount, p.pricing_model, p.nickname,b.interval_unit,b.interval_count,b.billing_timing, m.unit_label FROM nc_prices p JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id LEFT JOIN nc_meters m ON m.id = p.meter_id WHERE p.status = 'active' ORDER BY pr.name, p.version DESC")
   const label = (p: Record<string, any>) => `${p.name}${p.nickname ? ` — ${p.nickname}` : ''} v${p.version}: ${priceRate(p)} · ${intervalLabel(p)}`
   const newSubscription = can(actor, 'records') && named.length ? h`<section class="card" aria-labelledby="new-sub"><h2 id="new-sub">Start a subscription</h2>${form('subscription.create', '/app/subscriptions/{id}', h`${hidden('customer', c.id)}
@@ -117,6 +118,7 @@ export async function customerPage(env: Bindings, actor: Actor, id: string, url:
   return page(c.name, actor, h`<p class="crumbs"><a href="/app/customers">Customers</a></p><h1>${c.name}</h1><p>Billing currency: ${c.currency??'USD'}.</p>${canRead(actor,'payments')&&canRead(actor,'invoices')?h`<p><a href="/app/prepaid/refunds?customer=${c.id}">Prepaid refund requests</a></p>`:''}<p>${metadataLink('customer',c.id)}</p>
     <section class="card summary"><dl class="figures">
       <div><dt>Customer ID</dt><dd>${c.external_id}</dd></div><div class="wide"><dt>Billing email</dt><dd>${addresses(c.billing_email || '—')}</dd></div>
+      ${stopped ? h`<div class="wide"><dt>Letters</dt><dd>None since ${formatDate(localDate(Date.parse(stopped.at), timezone))}. They said stop: ${stopped.said_to}<span class="sub">Their bills, receipts and sign-in links still go.</span></dd></div>` : ''}
       ${categoryLabel ? h`<div><dt>${categoryLabel}</dt><dd>${c.metadata[CUSTOMER_CATEGORY_KEY] || '—'}</dd></div>` : ''}
       ${invoices?h`<div><dt>${hasHistory?'Nectar invoiced':'Invoiced'}</dt><dd>${cents(ledger.invoicedCents)}</dd></div><div><dt>${hasHistory?'Nectar credited':'Credited'}</dt><dd>${cents(ledger.creditedCents)}</dd></div><div><dt>${hasHistory?'Paid on Nectar invoices':'Paid'}</dt><dd>${cents(ledger.paidCents)}</dd></div>
       <div><dt>${hasHistory?'Owed on Nectar invoices':'Owed now'}</dt><dd>${cents(ledger.balanceCents)}</dd></div>${payments?h`<div><dt>Unallocated payments</dt><dd>${cents(ledger.unallocatedCents)}</dd></div>`:''}`:''}

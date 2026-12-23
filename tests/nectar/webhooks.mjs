@@ -1,4 +1,5 @@
 import { file } from './harness.mjs'
+import { runIsolated } from './isolated.mjs'
 import { nativeCollectionEdge } from './native-collection.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import assert from 'node:assert/strict'
@@ -397,4 +398,6 @@ export async function webhookLifecycleFlow(h,owner,{onState=async()=>{}}={}) {
     await onState({label:'imported-subscription-snapshots'})
     console.log('webhookLifecycleFlow: complete native creation metadata, dated entitlements, quota crossings, observed cards, payment failure and once-only settlement passed')
   }finally{await rm(directory,{recursive:true,force:true})}
+  // Paid orders alone, for an advertising tool, on its own installation.
+  await runIsolated('webhook-orders','webhookOrdersFlow',()=>import('./webhook-orders.mjs'))
 }

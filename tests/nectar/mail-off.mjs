@@ -28,3 +28,6 @@ try {
 } finally {
   await h.close()
 }
+
+// With mail on, a person who said stop gets no letter and still gets their bills. In the same Verify case as mail that is off.
+await import('./mail-stops.mjs')

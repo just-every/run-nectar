@@ -8,10 +8,11 @@ import { file } from './harness.mjs'
 import { cardsEdge, firstPaymentFlow } from './move-first-payment.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { stripeMoveCommand } from './stripe-move-command.mjs'
+import { ordersReceiver } from './webhook-orders.mjs'
 
-const edge = cardsEdge(), instant = `${MOVE_DAY}T14:30:00Z`
+const edge = cardsEdge(), orders = ordersReceiver(), instant = `${MOVE_DAY}T14:30:00Z`
 export const businessTimezone = ZONE
-export const harnessOptions = () => ({ localTime: instant, stripeFetch: edge.fetch, queryLimit: 1000 })
+export const harnessOptions = () => ({ localTime: instant, stripeFetch: edge.fetch, webhookFetch: orders.fetch, queryLimit: 1000 })
 
 const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'application/json')
 
@@ -58,6 +59,7 @@ export async function moveCompanyFlow(h, owner) {
     return { preview, job: applied.job }
   }
 
+  await orders.connect(api)
   // A yearly, discounted book can be taken back whole, then moved again.
   const first = await move()
   let undone = await api('import.job', { job: first.job, action: 'undo' })
@@ -168,8 +170,14 @@ export async function moveCompanyFlow(h, owner) {
   }
   assert.ok(out.rows.filter(row => row.billed_through).length >= numbers.length, 'The next biller sees what is already paid for')
   const settled = (await api(`runs/${again.id}`)).invoices.find(row => row.status === 'issued' && row.total_cents > 0), dollars = (settled.total_cents / 100).toFixed(2)
+  // Months paid at Stripe and brought in are nobody's new order. The first bill paid here is one, and no first purchase.
+  await api('webhook.dispatch', {})
+  assert.deepEqual(await orders.table(h), [])
   const { payment } = await api('payment.record', { customer: settled.customer_id, amount: dollars, received_on: '2026-11-30', method: 'bank_transfer', reference: 'WIRE-1' })
   await api('payment.allocate', { payment, invoice: settled.id, amount: dollars })
+  await api('webhook.dispatch', {}); await api('webhook.dispatch', {})
+  assert.deepEqual((await orders.table(h)).map(row => row.replace(/^.*: /, '')), [`paid USD ${settled.total_cents}`])
+  assert.equal(orders.last().firstOrderId, `earlier-than:${payment}`)
   const [wire, ...others] = (await table('payments')).rows
   assert.deepEqual([others.length, wire.reference, wire.amount, wire.unallocated, JSON.parse(wire.invoices_json), JSON.parse(wire.refunds_json)], [0, 'WIRE-1', dollars, '0.00', [{ number: settled.number, amount: dollars }], []], 'The next biller sees who paid what')
   assert.ok(people.rows.every(row => /^\d+$/.test(row.payment_terms_days) && Array.isArray(JSON.parse(row.stripe_customers_json))), 'Terms and the Stripe customer go along')
