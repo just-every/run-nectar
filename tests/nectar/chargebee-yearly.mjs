@@ -97,7 +97,32 @@ export async function chargebeeYearlyFlow(h, owner) {
   assert.deepEqual(launch.couponAmounts.map(row => [row.value, row.note]), [['500.00', 'Chargebee coupon Launch offer']])
   assert.match(await h.page(`/app/subscriptions/${leap.subscription_id}`, owner), /\$500\.00 off each bill — Chargebee coupon Launch offer/)
   assert.equal((await api(`customers/${customers.wicket.id}`)).subscriptions[0].end_date, '2027-01-17')
+  await inParts(h, owner)
   await taxedAsBefore(h, owner)
+}
+
+/** A site's book holding only these customers. */
+function partOf(capture, site, names) {
+  const { manifest, ...lists } = capture, mine = row => names.includes(row.customer_id ?? row.id)
+  const part = { ...lists, ...Object.fromEntries(['customers', 'subscriptions', 'invoices'].map(name => [name, { list: lists[name].list.filter(row => mine(Object.values(row)[0])) }])) }
+  return yearlyUpload({ manifest: { ...manifest, site, files: Object.fromEntries(Object.entries(part).map(([name, { list }]) => [name, { count: list.length, has_more: false }])) }, ...part })
+}
+
+/** A book may move in parts, though each part agreed other amounts for the same item prices. */
+async function inParts(h, owner) {
+  const api = (path, body, status) => h.api(path, owner, body, status), capture = yearlyCapture()
+  capture.subscriptions.list.find(row => row.subscription.id === 'juniper-sub').subscription.subscription_items[0].unit_price = 231000
+  const move = async names => {
+    const upload = partOf(capture, 'parted', names), preview = await api('import.preview', upload), done = await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
+    return { job: done.job, create: preview.create, state: done.state }
+  }
+  const first = await move(['larkspur', 'nordwind', 'tamar']), second = await move(['juniper', 'cobalt'])
+  assert.deepEqual([second.state, second.create], ['completed', { customer: 2, product: 0, price: 1, subscription: 2, invoice: 2 }], 'the second part adds only the amount the first did not have')
+  assert.equal((await move(['juniper', 'cobalt'])).job, second.job, 'the same part again is the same move')
+  assert.equal((await move(['larkspur', 'nordwind', 'tamar'])).job, first.job)
+  const stands = await api('import.job', { job: first.job, action: 'undo' }, 409)
+  assert.deepEqual([stands.error, stands.detail.blockers[0].reason], ['undo_blocked', '1 later record(s) depend on it'], 'the second part stands on the prices of the first')
+  for (const { job } of [second, first]) assert.equal((await api('import.job', { job, action: 'undo' })).state, 'undone')
 }
 
 /** An Irish company's clients go on being taxed as Chargebee taxed them: reverse charge, an exemption with its number, and none abroad. */

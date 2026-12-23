@@ -30,6 +30,16 @@ export function chargebeeAnchor(start: string, termStart: string, terms: Billing
   return start <= termStart && billingPeriodContaining(start, terms, termStart).start === termStart ? start : termStart
 }
 
+/** Why an item price stays in Chargebee, or null when it can arrive. */
+export function itemPriceRefusal(o: Row): string | null {
+  if (!supportedCurrency(o.currency_code)) return `Nectar does not bill in ${String(o.currency_code ?? '').trim().slice(0, 10)}`
+  if (!['plan', 'addon'].includes(o.item_type)) return 'a one-time charge is not a subscription price; bill it here when it is due'
+  if (!chargebeeBillingTerms(o.period_unit, o.period)) return 'its period is not a number of days, weeks, months or years'
+  if (!['flat_fee', 'per_unit'].includes(o.pricing_model) || o.is_metered)
+    return `${o.is_metered ? 'metered' : String(o.pricing_model ?? '').trim().slice(0, 40)} pricing is not imported; only flat-fee and per-unit plan or add-on prices are`
+  return cents(o.price) && o.price_in_decimal == null ? null : 'the item price must be captured in integer cents'
+}
+
 /** Subscriptions keep the price agreed when they renewed, which may differ from today's list price.
  * Each such amount becomes one further version of that item price. */
 export function agreedAmounts(subscriptions: Iterable<Row>, prices: Map<string, Row>) {
