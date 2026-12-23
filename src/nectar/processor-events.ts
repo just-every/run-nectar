@@ -88,7 +88,7 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
   if(['payment_link_payment_pending','processor_collection_in_progress'].includes(code))throw error
   // Stripe sends several messages about one payment at once, and another recorded it between this one's
   // reading and saving. Read the facts again once before calling it a failure.
-  if(code==='precondition_failed'&&!reread)return applyProcessorEvent(env,account,eventRef,authority,true)
+  if(['precondition_failed','processor_allocation_exceeds_balance'].includes(code)&&!reread)return applyProcessorEvent(env,account,eventRef,authority,true)
   await commit(env,[stmt(env,`INSERT INTO nc_processor_events(id,account_ref,event_ref,event_type,object_ref,customer_id,invoice_id,status,occurred_at,received_at,error_code) VALUES(?,?,?,?,?,?,?,'failed',?,?,?)
    ON CONFLICT(id) DO NOTHING`,id,account,eventRef,event.type,objectRef,customer,invoice,occurred,clockInstant(env),code),
    ...await alertStatements(env,'webhook_failure',id,`/app/processor-events#${id}`,'processor')],{actor:'system:processor',action:'processor.event.failure',subject:id,detail:{eventRef,code}})
