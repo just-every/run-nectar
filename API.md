@@ -715,7 +715,9 @@ return for the rest of the day.
 
 When Stripe refuses the buyer's details, the start answers 400 `payment_link_customer_refused`, keeps
 nothing the buyer typed and frees the place at once, so they can correct the
-details and start again. A signup whose answer from Stripe never arrived keeps
+details and start again. When Stripe refuses the company's own key or account,
+the start answers 503 `payment_link_provider_refused` and frees the place too;
+that is for the company to put right, not the buyer. A signup whose answer from Stripe never arrived keeps
 its place for a day while the buyer can still check it. If no Stripe page was
 asked for by then, the place is freed and what the buyer typed is removed.
 

@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "a1989c338866e22d20be71c806d9bb4e00a5e486fcbb2ca0a0005bfdf2cc0e67",
+      "sha256": "6b3cdcd26f3b6e33f77075c77255156d46eb73b50767cdd9fe3f38a2991496d7",
       "executable": false
     },
     "base-copies.json": {
@@ -5838,11 +5838,11 @@
       "executable": false
     },
     "src/nectar/locales/en.json": {
-      "sha256": "20642e8c0355e24b7f1ab8b2c3945ec6a1badeb4c626ab25cc89349c89331fc3",
+      "sha256": "b00171e25145a351b897ac62be7ea9bf49028f77dd082d9ca7ecd08c209363fc",
       "executable": false
     },
     "src/nectar/locales/es-US.json": {
-      "sha256": "943254a8efc90f4c7b8561877526ead2185063f9a3c7412e91f462279f76d9f4",
+      "sha256": "44d6e7bf68035cca2cd4afdfc9c635a8fa0c5b4ed9a5de13927728f5bc6f624e",
       "executable": false
     },
     "src/nectar/mail-kinds.ts": {
@@ -6114,7 +6114,7 @@
       "executable": false
     },
     "src/nectar/payment-links-http.ts": {
-      "sha256": "ec0b47f775a98feafb6f3e8204134b49eb86b6ac7ca7fba96f3750dd919a6ee5",
+      "sha256": "ef4467b8c76ae57900ab310e8d136cb061f9e9b3388319be9ff1772736383ad7",
       "executable": false
     },
     "src/nectar/payment-links-invoice.ts": {
@@ -6134,7 +6134,7 @@
       "executable": false
     },
     "src/nectar/payment-links-provider.ts": {
-      "sha256": "62912d4972238bf6bba26516326bad35ab481ec610c3d3c65acda2b707bebd87",
+      "sha256": "7b490a7fcdf5a7bda2b26e75330609ea4cd0018b2141f2578d40c64144393b8c",
       "executable": false
     },
     "src/nectar/payment-links-renewals.ts": {
@@ -6210,7 +6210,7 @@
       "executable": false
     },
     "src/nectar/payments/stripe.ts": {
-      "sha256": "47ea215c941b5bc3f28cd49ecbe412dcd4ad0aeebbad8484f88d74e9bcb936ec",
+      "sha256": "062181a3c2ad63c024a25f3637d2438fcf4caaabda19b420c7178866c0b9c52b",
       "executable": false
     },
     "src/nectar/period-close-facts.ts": {
@@ -8414,7 +8414,7 @@
       "executable": false
     },
     "tests/nectar/payment-links.mjs": {
-      "sha256": "b4b3fd8d09c1f9e34efdab338659a41c8ec9e856b3532940b5efc2b6e2d0db8e",
+      "sha256": "46ac283842ff56a8f42c2d7950ad1d7c1f7d481cb97be1f95ca10755b2992d97",
       "executable": false
     },
     "tests/nectar/payment-receipts.mjs": {

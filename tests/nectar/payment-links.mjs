@@ -17,6 +17,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
       assert.ok(attempt);assert.equal(request.headers.get('idempotency-key'),`nectar-payment-link-customer-${attempt}`)
       calls.push({operation:'customer',attempt})
       if(fault==='refuse-customer'){fault=null;return Response.json({error:{type:'invalid_request_error',code:'email_invalid',param:'email'}},{status:400})}
+      if(fault==='refuse-key'){fault=null;return Response.json({error:{type:'invalid_request_error',message:'Invalid API Key provided'}},{status:401})}
       const row={object:'customer',id:`cus_link_${customers.size+1}`,name:body.get('name'),email:body.get('email'),livemode:false,
         metadata:{nectar_payment_link_attempt:attempt,nectar_payment_link:body.get('metadata[nectar_payment_link]')},invoice_settings:{default_payment_method:null}}
       customers.set(row.id,row);lose('customer');return Response.json(row)
@@ -190,6 +191,8 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   assert.equal(refused.status,400);assert.equal(refused.headers.get('set-cookie'),null);assert.match(await refused.text(),/Your details were not accepted/)
   edge.setFault('refuse-customer');const refusedJson=await h.raw(`/pay-links/${corrected.id}/start`,{body:{...typed,confirm:true}})
   assert.deepEqual([refusedJson.status,(await refusedJson.json()).error],[400,'payment_link_customer_refused'])
+  edge.setFault('refuse-key');const company=await h.raw(`/pay-links/${corrected.id}/start`,{form:new URLSearchParams(typed)})
+  assert.equal(company.status,503);assert.doesNotMatch(await company.text(),/Your details were not accepted/,'A key Stripe refuses is not the buyer’s mistake')
   await h.assertStorageExcludes(['pay006-typo@example.test'])
   const second=await h.raw(`/pay-links/${corrected.id}/start`,{body:{...typed,confirm:true,billing_email:'pay006-corrected@example.test'}})
   assert.deepEqual([second.status,(await second.json()).status],[201,'open'],'A corrected signup finds its place free')

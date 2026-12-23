@@ -468,7 +468,7 @@
   "paymentLink.unavailableBody": "Contacta con la empresa si necesitas ayuda. Si ya comenzaste, conserva la página de retorno original; no inicies otro proceso mientras se desconozca el resultado.",
   "paymentLink.refused": "No se aceptaron tus datos",
   "paymentLink.refusedBody": "No se cobró nada ni se inició ningún proceso de pago. Vuelve atrás, revisa tu correo electrónico e inténtalo de nuevo. Si vuelve a ocurrir, contacta con la empresa.",
-  "paymentLink.taxPolicy":"Política de impuestos revisada: {jurisdiction}; tasa declarada del {rate}% sobre los artículos sujetos a impuestos.",
+  "paymentLink.taxPolicy": "Política de impuestos revisada: {jurisdiction}; tasa declarada del {rate}% sobre los artículos sujetos a impuestos.",
   "paymentLink.oneTime.heading": "Pago único",
   "paymentLink.oneTime.terms": "Autorizas un pago con tarjeta por el total exacto mostrado, incluidos los impuestos declarados. Stripe procesa el pago y Nectar registra una factura y un recibo numerados. La tarjeta no se guarda como predeterminada y esto no autoriza cobros futuros.",
   "paymentLink.oneTime.pay": "Acepto estas condiciones y autorizo este total exacto como pago único mediante Stripe.",

@@ -7,8 +7,8 @@ import { billingCurrency } from '../currency'
 
 type StripeBindings = Bindings & { STRIPE_SECONDARY_SECRET_KEY?: string }
 export class NativeStripeError extends Error {
-  /** `refused`: Stripe read the request and declined it, so nothing was made. Every other failure leaves the outcome open. */
-  constructor(readonly intentRef: string | null = null, readonly refused = false) { super('native_collection_provider_unavailable') }
+  /** `refused`: the status with which Stripe declined the request, so nothing was made. Every other failure leaves the outcome open. */
+  constructor(readonly intentRef: string | null = null, readonly refused: number | null = null) { super('native_collection_provider_unavailable') }
 }
 // A timeout, a request still running under the same key and a rate limit say nothing about the outcome.
 const refusal = (status: number) => status >= 400 && status < 500 && ![408, 409, 429].includes(status)
@@ -32,7 +32,7 @@ function client(secret: string): StripeClient {
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new NativeStripeError()
     if (!response.ok) {
       const { error } = result as Row, candidate = ref(error?.payment_intent)
-      throw new NativeStripeError(/^[A-Za-z0-9_-]{1,255}$/.test(candidate) ? candidate : null, !!error && refusal(response.status))
+      throw new NativeStripeError(/^[A-Za-z0-9_-]{1,255}$/.test(candidate) ? candidate : null, error && refusal(response.status) ? response.status : null)
     }
     return result as Row
   }

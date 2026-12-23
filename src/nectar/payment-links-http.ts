@@ -9,7 +9,7 @@ import { h, hidden } from './ui/html'
 import { modeOf } from './live-payment-links'
 import { linkTerms, paymentLinkHasCapacity, requireActivePaymentLink } from './payment-links'
 import { attemptCookie, beginPaymentLink, JOIN_SOURCE_FIELDS, newPaymentLinkToken, paymentLinkAttempt, paymentLinkAttemptView, paymentLinkOffer } from './payment-links-state'
-import { createPaymentLinkCustomer, CUSTOMER_REFUSED, operatePaymentLink } from './payment-links-provider'
+import { COMPANY_REFUSED, createPaymentLinkCustomer, CUSTOMER_REFUSED, operatePaymentLink } from './payment-links-provider'
 import { releaseReason } from './payment-links-payment'
 import { pricingTablePath, pricingTableResponse } from './pricing-table-http'
 import { standingState, withdrawSignupStanding } from './standing-collection'
@@ -80,7 +80,7 @@ export async function paymentLinksResponse(request: Request, env: Bindings): Pro
         }
       } catch(error) {
         // A refused customer leaves no attempt to return to.
-        if(error instanceof NectarError&&error.code===CUSTOMER_REFUSED)throw error
+        if(error instanceof NectarError&&[CUSTOMER_REFUSED,COMPANY_REFUSED].includes(error.code))throw error
         result={...result,status:'uncertain',error:error instanceof NectarError?error.code:'payment_link_uncertain'}
       }
       headers['set-cookie']=attemptCookie(created.row.id,created.token,url.protocol==='https:')
