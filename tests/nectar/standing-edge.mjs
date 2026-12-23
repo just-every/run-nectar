@@ -7,7 +7,7 @@ export const keys = { test: 'synthetic-nectar-1', live: 'sk_live_fakeA' }
 export function standingEdge() {
   const world = live => ({ live, account: live ? 'acct_live' : 'acct_test', customers: new Map(), sessions: new Map(), setups: new Map(), methods: new Map(), intents: new Map(), charges: new Map() })
   const worlds = { [keys.test]: world(false), [keys.live]: world(true) }, writes = []
-  let clock = 0, n = 0, decline = null, down = false, lost = false
+  let clock = 0, n = 0, decline = null, down = false, lost = false, losing = false
   const list = rows => Response.json({ object: 'list', has_more: false, data: rows })
   const nested = (form, prefix) => Object.fromEntries([...form].filter(([name]) => name.startsWith(`${prefix}[`)).map(([name, value]) => [name.slice(prefix.length + 1, -1), value]))
   const attempt = (store, intent) => {
@@ -57,6 +57,10 @@ export function standingEdge() {
       if (request.method === 'POST') await write(store, path, request)
       return Response.json({ error: { type: 'api_error' } }, { status: 503 })
     }
+    if (request.method === 'POST' && losing && path.startsWith('/payment_intents')) {
+      losing = false; lost = true; await write(store, path, request)
+      return Response.json({ error: { type: 'api_error' } }, { status: 503 })
+    }
     if (request.method === 'POST') return write(store, path, request)
     if (path === '/account') return Response.json({ object: 'account', id: store.account, business_profile: { name: 'Cedar Software' }, charges_enabled: true, payouts_enabled: true })
     if (path === '/balance') return Response.json({ object: 'balance', livemode: store.live, available: [], pending: [] })
@@ -74,6 +78,8 @@ export function standingEdge() {
   return { fetch, writes, worlds, setTime: at => { clock = at }, declineNext: code => { decline = code }, setDown: value => { down = value },
     /** Stripe takes the money, and no answer about it arrives. */
     setLost: value => { lost = value },
+    /** The same from the next charge on: what is read before it is still answered. */
+    loseNext: () => { losing = true },
     /** The buyer saves the card on Stripe's page. */
     save: url => { const id = new URL(url).pathname.split('/').at(-1); for (const store of Object.values(worlds)) if (store.sessions.has(id)) store.sessions.get(id).status = 'complete' } }
 }

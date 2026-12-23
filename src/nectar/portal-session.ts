@@ -12,7 +12,9 @@ import { esc } from './ui/html'
 export const PORTAL_LIFETIME = 15 * 60 * 1000
 const SIGN_IN_LIFETIME = 10 * 60 * 1000
 const SIGN_IN_COOLDOWN = 60 * 1000
-export type PortalClaims = { v: 1; iss: string; jti: string; customer: string; origin: string; audience: 'embedded' | 'hosted'; parent: string; iat: number; exp: number }
+export type PortalClaims = { v: 1; iss: string; jti: string; customer: string; origin: string; audience: 'embedded' | 'hosted'; parent: string; iat: number; exp: number
+  /** Opened by a card link: this session reaches the card page and nothing else. */
+  only?: 'card' }
 export type CustomerSession = PortalClaims & { language: string;currency:string }
 
 async function signingKey(env: Bindings) {
@@ -26,7 +28,16 @@ export async function signPortalSession(env: Bindings, claims: PortalClaims) {
   return `${body}.${b64url(new Uint8Array(mac))}`
 }
 
-const upgradeQuoteMessage = (session: CustomerSession, basis: string) =>
+/** The proposal's own link, made again whenever it is shown. Only its hash is stored. */
+export async function cardLinkToken(env: Bindings, proposal: string) {
+  return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', await signingKey(env), new TextEncoder().encode(`nectar-card-link-v1.${proposal}`))))
+}
+const CARD_PATHS = ['', '/replace', '/replaced', '/agree', '/pay'].map(path => `/portal/payment-methods${path}`)
+/** Holds for the session in the address and for the one a return from Stripe brings back. */
+export const requireSessionPath = (session: { only?: string }, path: string) =>
+  insist(session.only === undefined || session.only === 'card' && CARD_PATHS.includes(path), 'invalid_customer_session', 401)
+
+const upgradeQuoteMessage =(session: CustomerSession, basis: string) =>
   new TextEncoder().encode(`nectar-portal-upgrade-v1.${session.jti}.${basis}`)
 
 export async function signPortalUpgradeQuote(env: Bindings, session: CustomerSession, basis: string) {
@@ -164,6 +175,7 @@ export async function customerSession(env: Bindings, request: Request): Promise<
     claims = JSON.parse(new TextDecoder().decode(fromB64url(parts[0])))
     insist(claims && typeof claims === 'object' && !Array.isArray(claims) && ['iss','jti','customer','origin','audience','parent'].every(key => typeof (claims as unknown as Row)[key] === 'string'), 'invalid_customer_session', 401)
   } catch { insist(false, 'invalid_customer_session', 401) }
+  requireSessionPath(claims!, url.pathname)
   const at = clockInstant(env)
   insist(claims!.v === 1 && claims!.iss === env.AUTH_ORIGIN && claims!.origin === url.origin && ['embedded','hosted'].includes(claims!.audience) && Number.isSafeInteger(claims!.iat) && Number.isSafeInteger(claims!.exp) && claims!.iat <= at && claims!.exp > at && claims!.exp - claims!.iat === PORTAL_LIFETIME, 'invalid_customer_session', 401)
   const row = await one<Row>(env, `SELECT s.*, c.language,c.currency FROM nc_portal_sessions s JOIN nc_customers c ON c.id=s.customer_id JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=s.policy_revision
