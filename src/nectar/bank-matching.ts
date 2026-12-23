@@ -326,7 +326,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     if (foreign.payers.some(payer => payer.id === id)) return refuse(`${name.get(id)} is billed in another currency, so ${books.currency} cannot be kept to its credit. Name the bills it paid, each with its amount in their currency.`)
     if (answer.customer && owners.some(owner => owner !== answer.customer)) return refuse('a bill belongs to another customer.')
     if (left && owners.length > 1) return refuse(`${money(left)} is left over between ${owners.length} customers. Give each bill its amount.`)
-    return result('clear', 'A person chose this.', { pays, left, customer: owners.length > 1 ? undefined : { id, name: name.get(id)! } })
+    return result('clear', 'The answer sent for this line chose this; Nectar did not match it by itself.', { pays, left, customer: owners.length > 1 ? undefined : { id, name: name.get(id)! } })
   }
 
   /** Money that arrived in one currency and paid bills in another. The answer says what it settled; the bank says what arrived. */
