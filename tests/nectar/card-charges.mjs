@@ -66,9 +66,21 @@ export async function cardChargesFlow(h, owner) {
   const after = await h.page('/app/card-charges', owner)
   assert.ok(after.includes(escape(waits.charge)) && !charges.some(charge => after.includes(escape(charge)))); assert.match(after, /Card declined\. The bill is still owed\.<span class="sub">insufficient funds</, 'The owner reads why, and so whether the same card may be tried again')
 
+  // Stripe turns requests away when a long list asks too much. Nothing was sent, so the bill is offered again and charged once.
+  const spare = waits.charge.split('.')
+  for (const refuses of [(method, path) => method === 'GET' && path.startsWith('/payment_methods/') && edge.calls.filter(call => call.path === path).length > 2, (method, path) => method === 'POST' && path === '/payment_intents']) {
+    edge.calls.length = 0; edge.turnAway(refuses)
+    const [row] = (await api('collection.charge', { charges: [waits.charge], confirm: true })).results
+    edge.turnAway(null)
+    assert.deepEqual([row.invoice, row.status, row.error], [spare[0], 'uncertain', 'native_payment_not_sent'])
+    assert.equal(edge.intents.size, taken + charges.length)
+    const page = await h.page('/app/card-charges', owner)
+    assert.ok(page.includes(escape(waits.charge)), 'A bill whose charge never reached Stripe is offered again'); assert.match(page, /Not charged: Stripe was too busy/)
+  }
   // The same yes from the page itself.
   const posted = await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams({ returnTo: '/app/card-charges', charges: waits.charge, confirm: 'true' }) })
   assert.equal(posted.status, 303); assert.match(posted.headers.get('location'), /notice=/)
   assert.equal((await api(`invoices/${bills[4]}`)).balanceCents, 0)
+  assert.equal(edge.intents.size, taken + charges.length + 1)
   console.log(`Linked ${PEOPLE} saved cards and charged ${charges.length} bills in ${goes} requests, once each; one decline stays owed`)
 }

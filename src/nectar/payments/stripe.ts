@@ -7,7 +7,8 @@ import { billingCurrency } from '../currency'
 
 type StripeBindings = Bindings & { STRIPE_SECONDARY_SECRET_KEY?: string }
 export class NativeStripeError extends Error {
-  constructor(readonly intentRef: string | null = null) { super('native_collection_provider_unavailable') }
+  /** `turnedAway`: Stripe answered 429, so it did not work on this request at all. */
+  constructor(readonly intentRef: string | null = null, readonly turnedAway = false) { super('native_collection_provider_unavailable') }
 }
 export type StripeClient = (path: string, body?: URLSearchParams, key?: string) => Promise<Row>
 const ref = (value: unknown): string => typeof value === 'string' ? value : value && typeof value === 'object' && typeof (value as Row).id === 'string' ? (value as Row).id : ''
@@ -17,7 +18,7 @@ export function providerReference(value: unknown): string {
   return text
 }
 function client(secret: string): StripeClient {
-  return async (path, body, key) => {
+  const ask = async (path: string, body?: URLSearchParams, key?: string) => {
     let response: Response
     try {
       response = await fetch(`https://api.stripe.com/v1${path}`, { method: body ? 'POST' : 'GET', redirect: 'manual', signal: AbortSignal.timeout(20000),
@@ -29,9 +30,17 @@ function client(secret: string): StripeClient {
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new NativeStripeError()
     if (!response.ok) {
       const candidate = ref((result as Row).error?.payment_intent)
-      throw new NativeStripeError(/^[A-Za-z0-9_-]{1,255}$/.test(candidate) ? candidate : null)
+      throw new NativeStripeError(/^[A-Za-z0-9_-]{1,255}$/.test(candidate) ? candidate : null, response.status === 429)
     }
     return result as Row
+  }
+  // A long list of charges can pass Stripe's request limit. A read is asked again; a payment request never is.
+  return async (path, body, key) => {
+    for (let wait = 400; ; wait *= 2) {
+      try { return await ask(path, body, key) }
+      catch (error) { if (body || wait > 1600 || !(error instanceof NativeStripeError && error.turnedAway)) throw error }
+      await new Promise(done => setTimeout(done, wait))
+    }
   }
 }
 export async function stripeForAccount(env: StripeBindings, expectedAccount: string | null) {

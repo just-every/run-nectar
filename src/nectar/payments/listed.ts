@@ -7,7 +7,7 @@ import { requireOwner, type Actor } from '../actor'
 import { BALANCE_SQL } from '../balance-sql'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
-import { all, insist, NectarError, parseJson, readsTogether, type Row } from '../core'
+import { all, insist, NectarError, one, parseJson, readsTogether, type Row } from '../core'
 import { MANUAL_ONLY_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { Input } from '../input'
@@ -17,6 +17,7 @@ import { queryBudget } from '../query-budget'
 import { chosenCardState } from '../saved-card'
 import { confirmNativeCollection, prepareNativeCollection } from './collection'
 import { bindNativeCollectionCustomer } from './customer'
+import { nativeCollectionView, NOT_SENT, storedNativeCollection } from './state'
 import { NativeStripeError, savedCards, stripeForAccount, type DefaultCard } from './stripe'
 
 const LISTED = 1000
@@ -79,8 +80,10 @@ export async function chargeListedBills(env: Bindings, actor: Actor, input: Inpu
   insist(charges.length > 0 && charges.length <= LISTED && charges.every(charge => /^[\w-]{1,100}\.\d{2,8}\.[\w-]{1,255}$/.test(charge)), 'invalid_charges')
   const { done, rest } = await eachListed(env, charges, async (own, charge) => {
     const [invoice] = charge.split('.') as [string]
-    const reviewed = await prepareNativeCollection(own, actor, Input.of({ invoice }))
-    insist(chargeOf(invoice, reviewed.amount_cents, reviewed.payment_method_ref) === charge, 'native_collection_confirmation_changed', 409)
+    // A charge Stripe never received keeps its claim and is sent under it.
+    const waiting = await one(own, 'SELECT r.id FROM nc_native_collections r JOIN nc_native_collection_claims k ON k.request_id=r.id WHERE k.invoice_id=? AND r.error_code=?', invoice, NOT_SENT)
+    const reviewed = waiting ? nativeCollectionView(await storedNativeCollection(own, waiting.id)) : await prepareNativeCollection(own, actor, Input.of({ invoice }))
+    insist(chargeOf(invoice, reviewed.amount_cents, reviewed.payment_method_ref) === charge && reviewed.instructions.confirm, 'native_collection_confirmation_changed', 409)
     return confirmNativeCollection(own, actor, Input.of(reviewed.instructions.confirm))
   })
   const rows = done.map(({ row, result, refused }) => ({ invoice: row.split('.')[0]!, ...(result ? { status: result.status as string, amountCents: result.amount_cents as number, request: result.id as string, error: result.error_code as string | null } : { status: 'refused', reason: refused }) }))
@@ -92,7 +95,7 @@ const OPEN_SQL = `SELECT * FROM (SELECT i.id, i.number, i.issue_date, i.due_date
   FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id LEFT JOIN nc_invoice_payers d ON d.invoice_id=i.id JOIN nc_customers p ON p.id=COALESCE(d.payer_id,i.customer_id)
   WHERE i.status='issued' AND c.status='active' AND c.erased_at IS NULL AND p.status='active' AND p.erased_at IS NULL AND i.currency NOT IN (SELECT value FROM json_each(?))
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,p.id))
-    AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
+    AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims k JOIN nc_native_collections r ON r.id=k.request_id WHERE k.invoice_id=i.id AND NOT(r.status='uncertain' AND r.error_code='${NOT_SENT}' AND r.payment_intent_ref IS NULL))
     AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=i.id AND status NOT IN ('revoked','invalidated'))
     AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=i.id)

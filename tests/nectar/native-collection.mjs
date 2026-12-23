@@ -7,7 +7,7 @@ import { assertRecoveryBuckets, assertRecoveryTotals } from './recovery-assertio
 
 export function nativeCollectionEdge() {
   const newCards=new Set(),calls=[],intents=new Map(),charges=new Map(),keys=new Set(),customers=new Map(),accounts=new Map([[1,'synthetic-nectar-native-account-1'],[2,'synthetic-nectar-native-account-2']])
-  let failIntentRead=false,beforeRecoveryConfirm=null,loseNext=false,loseBeforeNext=false,refusalNext=null,pendingNext=false,searchVisible=true,created=Date.parse('2026-10-22T10:00:00Z')/1000
+  let failIntentRead=false,beforeRecoveryConfirm=null,loseNext=false,loseBeforeNext=false,refusalNext=null,pendingNext=false,turnAway=null,searchVisible=true,created=Date.parse('2026-10-22T10:00:00Z')/1000
   for(let n=1;n<=4;n++)customers.set(`synthetic-nectar-native-customer-${n}`,{account:n===2?2:1,method:`synthetic-nectar-native-card-${n}`})
   const list=data=>({object:'list',has_more:false,data})
   const fetch=async request=>{
@@ -16,6 +16,7 @@ export function nativeCollectionEdge() {
     assert.ok(account,'Only explicit installation-held bindings reach the paid edge')
     const form=method==='POST'?new URLSearchParams(await request.text()):null
     calls.push({account,path,method,form:form?Object.fromEntries(form):null,key:request.headers.get('Idempotency-Key')})
+    if(turnAway&&turnAway(method,path))return Response.json({error:{type:'invalid_request_error',code:'rate_limit'}},{status:429})
     if(method==='GET'&&path==='/account')return Response.json({object:'account',id:accounts.get(account)})
     if(method==='GET'&&path==='/customers'){
       // A whole book is read by the page, each customer with its default card.
@@ -95,7 +96,7 @@ export function nativeCollectionEdge() {
     if(method==='GET'&&path==='/charges')return Response.json(list([...charges.values()].filter(row=>row.account===account&&row.value.payment_intent===url.searchParams.get('payment_intent')).map(row=>row.value)))
     throw new Error(`Unexpected native collection paid-edge request ${method} ${path}`)
   }
-  return {fetch,newCards,calls,customers,accounts,intents,charges,beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
+  return {fetch,newCards,turnAway(test){turnAway=test},calls,customers,accounts,intents,charges,beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
 }
 
 export const edge=nativeCollectionEdge()

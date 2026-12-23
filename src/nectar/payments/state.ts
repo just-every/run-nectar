@@ -24,6 +24,9 @@ export async function nativeCustomerPresent(env: Bindings, id: string) {
   insist(await one(env, "SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL AND status='active'", id)
     && !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id=?', id), 'customer_not_found', 404)
 }
+/** The charge was claimed, but Stripe never received it: nothing was taken, and the same claim may still send it. */
+export const NOT_SENT = 'native_payment_not_sent'
+export const notSent = (row: Row) => row.status === 'uncertain' && row.error_code === NOT_SENT && !row.payment_intent_ref && !row.charge_ref
 export function bindingGuard(env: Bindings, basis: NativeCollectionBasis) {
   return guard(env, 'native_collection_binding_changed', 'EXISTS(SELECT 1 FROM nc_stripe_customer_bindings WHERE id=? AND customer_id=? AND account_ref=? AND stripe_customer_ref=? AND revision=?)',
     basis.bindingId, basis.payerCustomerId??basis.customerId, basis.accountRef, basis.customerRef, basis.bindingRevision)
@@ -50,9 +53,9 @@ export function nativeCollectionView(row: Row): Row {
   const recovery = reconfirmation ? { id: reconfirmation.id, claimedAt: reconfirmation.claimed_at, basisHash: reconfirmation.basis_hash,
     review: parseJson<Row>(reconfirmation.basis_json, {}), firstFailedAt: reconfirmation.first_failed_at, firstFailure: parseJson<Row>(reconfirmation.failure_json, {}) } : null
   return { ...safe, review: basis, reconfirmation: recovery, proof: parseJson<Row | null>(proof_json, null), instructions: {
-    confirm: basis && row.status === 'pending' ? { request: row.id, basis_hash: row.basis_hash, confirm: true,
+    confirm: basis && (row.status === 'pending' || notSent(row)) ? { request: row.id, basis_hash: row.basis_hash, confirm: true,
       amount_cents: basis.amountCents, account_ref: basis.accountRef, stripe_customer_ref: basis.customerRef, payment_method_ref: basis.paymentMethodRef } : null,
-    reconcile: ['claimed', 'uncertain'].includes(row.status) ? { request: row.id } : null,
+    reconcile: ['claimed', 'uncertain'].includes(row.status) && !notSent(row) ? { request: row.id } : null,
     reconfirm: recovery && reconfirmation.authorized && !recovery.claimedAt && row.status === 'declined' ? { request: row.id,
       recovery: recovery.id, basis_hash: recovery.basisHash, confirm: true, amount_cents: row.amount_cents,
       account_ref: row.account_ref, stripe_customer_ref: row.stripe_customer_ref, payment_method_ref: recovery.review.paymentMethodRef ?? row.payment_method_ref } : null,
