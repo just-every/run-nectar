@@ -90,5 +90,9 @@ export async function chargebeeYearlyFlow(h, owner) {
   assert.deepEqual([draft('larkspur').period_start, draft('larkspur').period_end], ['2026-01-04', '2027-01-04'])
   const [leap] = (await api(`runs/${(await api('billrun.prepare', { period: '2026-02' })).id}`)).invoices
   assert.deepEqual([leap.period_start, leap.period_end, leap.total_cents, leap.comparison.incumbent.reconciled], ['2026-02-28', '2027-02-28', 226000, true])
+  // A discount of a fixed amount is named where the plan is read, not only on the next bill.
+  const launch = await api(`subscriptions/${leap.subscription_id}`)
+  assert.deepEqual(launch.couponAmounts.map(row => [row.value, row.note]), [['500.00', 'Chargebee coupon Launch offer']])
+  assert.match(await h.page(`/app/subscriptions/${leap.subscription_id}`, owner), /\$500\.00 off each bill — Chargebee coupon Launch offer/)
   assert.equal((await api(`customers/${customers.wicket.id}`)).subscriptions[0].end_date, '2027-01-17')
 }

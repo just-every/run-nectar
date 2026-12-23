@@ -122,6 +122,8 @@ detail again and review it before retrying approval.
 step by step; `CUSTOMER` may be the internal id or the external id), `imports`,
 `shadow`, `shadow/check` (what can start here, what is held and why, and the totals that arrived; `?source=chargebee` or `stripe` when both wait),
 `members` and `roles` (owner), `credentials` (owner or developer), `audit`.
+`subscriptions/ID` names what comes off a bill in two lists: `amendments` (discounts in percent, credits, agreed prices)
+and `couponAmounts` (coupons of a fixed amount, taken off once on each bill; `months` counts from `effective_from`).
 Each door answers only within the caller's record families (`GOV-001`): a
 collections, sales, support or custom-role member gets 403 `forbidden` on
 records their role does not read.

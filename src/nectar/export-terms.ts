@@ -2,6 +2,7 @@
 // billed, what comes off it, and how the customer wants to be invoiced.
 import type { Bindings } from '../auth.server'
 import { all, parseJson, type Row } from './core'
+import { amountCouponTerms } from './promotions'
 
 export const PRICE_TERM_COLUMNS = ['currency', 'billing_interval', 'billing_interval_count', 'billing_timing', 'price_name', 'pricing_model', 'tiers_json', 'package_size', 'discounts_json']
 /** Columns of a subscription item's price. One without an interval of its own is on the ordinary monthly bill and names no timing. */
@@ -12,7 +13,7 @@ export const priceTerms = (row: Row, discounts: Row[]) => [row.currency, row.int
 export async function subscriptionDiscounts(env: Bindings, subscription: string): Promise<Row[]> {
   const [amendments, coupons] = await Promise.all([
     all(env, "SELECT kind, value, price_id, item_id, effective_from, effective_to, note FROM nc_amendments WHERE subscription_id = ? AND status = 'approved' ORDER BY effective_from, id", subscription),
-    all(env, "SELECT 'coupon_amount' AS kind, value, duration, months, price_ids_json, effective_from, note FROM nc_coupon_amount_terms WHERE subscription_id = ? ORDER BY effective_from, id", subscription),
+    amountCouponTerms(env, subscription),
   ])
   return [...amendments, ...coupons]
 }

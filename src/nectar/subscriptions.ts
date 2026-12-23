@@ -8,7 +8,7 @@ import { termRecords } from './renewal-terms'
 // when a person approves that preview against the same subscription revision.
 import type { Bindings } from '../auth.server'
 import { requirePrice } from './catalog'
-import { promotionRedemption } from './promotions'
+import { amountCouponTerms, promotionRedemption } from './promotions'
 import { requireAny, requireRead, canRead, actorLabel, requireCapability, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
@@ -39,7 +39,8 @@ export async function subscriptionDetail(env: Bindings, actor: Actor, id: string
   requireRead(actor, 'subscriptions')
   const sub = await requireSubscription(env, id)
   insist(!sub.erased_at,'customer_erased',410)
-  const [items, amendments, changes, invoices] = await Promise.all([
+  const [couponAmounts, items, amendments, changes, invoices] = await Promise.all([
+    amountCouponTerms(env, id),
     all(env, 'SELECT i.*, p.kind, p.unit_amount, p.pricing_model, p.currency, p.version, p.nickname,b.interval_unit,b.interval_count,b.billing_timing, pr.name AS product_name, m.code AS meter_code FROM nc_items i JOIN nc_prices p ON p.id = i.price_id LEFT JOIN nc_price_intervals b ON b.price_id=p.id JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_meters m ON m.id = p.meter_id WHERE i.subscription_id = ? ORDER BY i.effective_from, i.id', id),
     all(env, 'SELECT * FROM nc_amendments WHERE subscription_id = ? ORDER BY created_at', id),
     all(env, 'SELECT * FROM nc_changes WHERE subscription_id = ? ORDER BY created_at DESC', id),
@@ -49,7 +50,7 @@ export async function subscriptionDetail(env: Bindings, actor: Actor, id: string
   const financial = canRead(actor,'invoices') && canRead(actor,'payments')
   const stateHistory = includeState ? (await subscriptionStateHistory(env,id)).map(row => financial ? row : {...row,cause:{day:row.cause.day,timezone:row.cause.timezone}}) : []
   const observation = includeState ? {state:stateHistory.at(-1)?.state ?? null,stateObservedAt:stateHistory.at(-1)?.observed_at ?? null,stateHistory} : {}
-  return { ...sub,...observation,planChanges:await planChangesFor(env,actor,id), cancellations:canRead(actor,'invoices')?await intervalCancellations(env,id):[],renewal:await termRecords(env,actor,id), contracts:await contractsFor(env,id),burnDown:canRead(actor,'invoices')?await contractBurnDown(env,id):[], lifecyclePolicy: await lifecyclePolicy(env), lifecycle: history, intervals: lifecycleIntervals(history),...await metadataFor(env,'subscription',id), items, amendments, changes: changes.map(change => ({ ...change, preview: parseJson(change.preview_json, {}), preview_json: undefined })), invoices:await withMetadata(env,'invoice',invoices) }
+  return { ...sub,...observation,planChanges:await planChangesFor(env,actor,id), cancellations:canRead(actor,'invoices')?await intervalCancellations(env,id):[],renewal:await termRecords(env,actor,id), contracts:await contractsFor(env,id),burnDown:canRead(actor,'invoices')?await contractBurnDown(env,id):[], lifecyclePolicy: await lifecyclePolicy(env), lifecycle: history, intervals: lifecycleIntervals(history),...await metadataFor(env,'subscription',id), items, amendments, couponAmounts, changes: changes.map(change => ({ ...change, preview: parseJson(change.preview_json, {}), preview_json: undefined })), invoices:await withMetadata(env,'invoice',invoices) }
 }
 
 // A subscription holds its meters while it is live on or after `from`: no end
