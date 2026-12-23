@@ -120,6 +120,8 @@ export const actorLabel = (actor: Actor) => actor.kind === 'agent' ? `agent:${ac
 export async function currentActor(env: Bindings, request: Request): Promise<Actor | null> {
   const bearer = request.headers.get('authorization')?.match(/^Bearer (nectar_[A-Za-z0-9_-]{20,100})$/)?.[1]
   if (bearer) return await agentActor(env, bearer)
+  // A request that presents another bearer key is not the signed-in person's.
+  if (/^Bearer\b/i.test(request.headers.get('authorization') ?? '')) throw new NectarError('invalid_credential', 401)
   const session = await operatorAuth(env).getSession(request)
   if (!session) return null
   const email = session.operator.email.toLowerCase()

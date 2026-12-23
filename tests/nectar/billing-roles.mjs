@@ -273,6 +273,9 @@ export async function billingRolesFlow(h, owner) {
   await h.api('customers', { bearer: pipeline.key })
   assert.match(await h.page('/app/access', owner), /gov001-developer@example\.test<span class="sub">Their access has ended/)
 
+  // A bearer key Nectar did not issue is refused, whatever signed-in session comes with it.
+  assert.equal((await h.raw('/api/nectar/customers', { cookie: owner, headers: { authorization: 'Bearer someone-elses' } })).status, 401)
+
   // GOV-007 inheritance: changing the support limit asks for a fresh factor; credits within it do not.
   let clock = Date.now()
   const at = async ms => { clock = ms; await h.advanceClock(new Date(ms).toISOString()) }
