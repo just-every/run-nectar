@@ -62,6 +62,7 @@ export async function customerBalanceFlow(h, owner) {
   // Both apply to the next invoice automatically; the cash remainder is refundable.
   await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000.00', balance_application: 'automatic' })
   assert.equal((await api('policies/current')).balanceApplication, 'automatic')
+  assert.match(await h.page('/app/settings', owner), /Second person above \$1,000\.00\. A customer’s credit comes off their next bill by itself\./, 'the owner confirms the whole change, not only the limit')
   const second = await manual('250.00', 'Workshop')
   const applied = await api(`invoices/${second}`)
   assert.deepEqual([applied.total_cents, applied.balanceCents, applied.creditedCents, applied.paidCents], [25000, 0, 10000, 15000], 'goodwill first, then cash, fully applied')
