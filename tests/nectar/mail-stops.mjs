@@ -133,6 +133,14 @@ try {
   const back = await letterFor('ada@cedar.example')
   assert.equal((await back.send()).status, 'rejected')
   assert.equal(h.mails.length, 0)
+  // An earlier version, put back for a while, erases without knowing of stops: it writes these two rows and no stop.
+  const { id: olga } = await api('customer.create', { external_id: 'OLGA', name: 'Olga', billing_email: 'Olga@oak.example' })
+  await api('contact.add', { customer: olga, name: 'Desk', email: 'desk@oak.example' })
+  await take({ stops: ['olga@oak.example', 'desk@oak.example'].map(email => ({ ...said, email })) })
+  await h.database.prepare("UPDATE nc_contacts SET name='',email='erased-'||id WHERE customer_id=?").bind(olga).run()
+  await h.database.prepare("UPDATE nc_customers SET name='Erased customer',billing_email='',status='archived',erased_at=? WHERE id=?").bind(Date.parse(instant), olga).run()
+  assert.equal((await read({ since: second.mark })).address_unknown, 2)
+  assert.equal((await h.database.prepare("SELECT count(*) AS n FROM nc_mail_stops WHERE email LIKE '%@oak.example'").first()).n, 0, 'Their addresses go all the same')
 
   // With the company's relay nobody carries anything. While it is down nothing is lost, and each stop keeps its own time.
   const { relay } = h, tick = async () => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(instant)}&cron=${encodeURIComponent('* * * * *')}`)).status, 200)
