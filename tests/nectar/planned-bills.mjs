@@ -162,6 +162,7 @@ async function losAngeles() {
     const sheet = await h.page('/app/proposals/waiting', owner), line = sheet.match(new RegExp(`<tr>(?:(?!</tr>).)*value="${proposal}"(?:(?!</tr>).)*</tr>`, 's'))[0]
     for (const words of ['Dec 10, 2026', 'Jan 1, 2027', 'Mar 1, 2027', '$12,000.00', '4 bills, one yes', 'No payment said']) assert.ok(line.includes(words), words)
     assert.ok(made.slice(1).every(row => !sheet.includes(row.proposal)), 'One plan is one line')
+    assert.ok(sheet.includes('each goes out once on the day shown') && !sheet.includes('issues that bill today'), 'A page of plans alone does not say that a yes issues a bill today')
     const decided = async seen => (await api('proposals.decide', { proposal: [proposal], line: [''], seen: [seen], answer: ['yes'], why: [''] })).results[0]
     const seen = line.match(/name="seen" value="(\w+)"/)[1]
     assert.equal((await decided('0')).state, 'changed')
