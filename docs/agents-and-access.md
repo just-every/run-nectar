@@ -1572,8 +1572,9 @@ commit the company.
    customer, subscription, invoice and payment.
 7. **Money.** A one-time link takes the payment on Stripe's page and issues
    the invoice and receipt. A subscription link saves a card and takes nothing:
-   prepare, approve and finalize the bill run, then collect the invoice from
-   its page. On a live link that card is real and collecting charges it. If the
+   prepare, approve and finalize the bill run, then the owner
+   [charges the saved cards](/docs/receivables#charge-saved-cards) that are
+   due. On a live link that card is real and collecting charges it. If the
    offer had `automatic_charges: true`, nobody collects: Nectar charges each
    invoice within minutes after it is issued. Issuing needs no person either
    once the owner turns it on: under **Automatic clean invoices** at

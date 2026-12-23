@@ -299,6 +299,18 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice": "text",
     "reference": "text"
   },
+  "collection.batch.confirm": {
+    "after": "text",
+    "basis_hash": "list",
+    "confirm": "flag",
+    "count": "integer",
+    "request": "list",
+    "total_cents": "integer"
+  },
+  "collection.batch.prepare": {
+    "after": "text",
+    "leave_out": "list"
+  },
   "collection.confirm": {
     "account_ref": "text",
     "amount_cents": "integer",
@@ -928,6 +940,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "quantity": "list",
     "seats_max": "integer",
     "seats_min": "integer",
+    "start_within_days": "integer",
     "taxable": "flag",
     "trial_days": "integer",
     "uplift_percent": "text"

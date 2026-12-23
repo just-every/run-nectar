@@ -5,7 +5,9 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
+import { collectionBatchJourney } from './collection-batch.mjs'
 import { existingCustomerFlow } from './existing-customer.mjs'
+import { paidElsewhereFlow } from './paid-elsewhere.mjs'
 import { agentMailFlow } from './agent-mail.mjs'
 import { brisbaneFirstBill } from './first-bill.mjs'
 import { runIsolated } from './isolated.mjs'
@@ -205,6 +207,8 @@ export async function firstCustomerFlow(h, owner) {
   for (const flag of [1, 'yes']) assert.equal((await api('proposal.create', { kind: 'amendment', title: 'Discount', evidence: { clauses: [{ quote: 'Ten percent off' }] },
     payload: { subscription: joined.subscription, kind: 'discount_percent', value: '10', effective_from: '2026-12-01', payment_link: flag } }, 400)).error, 'invalid_payment_link')
 
+  await paidElsewhereFlow(h, owner, { api, decide: id => decide(id, { confirm_single: true }), edge, price: approved.price, plainLink: approved.link })
+
   // With a second approver the status follows the link to its activation; it never asks for the offer again.
   await own('access.give', { email: 'finance@example.test', name: 'Finance', role: 'finance' })
   const finance = await h.signIn('finance@example.test', { requested: true })
@@ -317,5 +321,6 @@ export async function firstCustomerFlow(h, owner) {
   await plannedBillsFlow()
   await agentMailFlow()
   await runIsolated('signup-plans', 'signupPlansFlow', () => import('./signup-plans.mjs'))
+  await collectionBatchJourney()
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

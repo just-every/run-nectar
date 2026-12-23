@@ -2,23 +2,25 @@ import type { Bindings } from '../auth.server'
 import { canRead, type Actor } from './actor'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, sha256Hex, stmt, type Row } from './core'
+import { today } from './dates'
 import { customerText, languageInput } from './locale'
 import { activeLinkGuard, currentLinkTerms, linkOwnerGuard, linkTermsGuards, paymentLinkCheckoutDates, termsForSeats, type LinkTerms } from './payment-links'
 import { checkoutAttribution, checkoutGuard } from './checkout-orders'
 import type { Input } from './input'
 import { modeOf } from './live-payment-links'
+import type { StartChoice } from './payment-links-start'
 import { releaseReason } from './payment-links-payment'
 import { standingWording } from './standing-terms'
 
-export async function paymentLinkOffer(env: Bindings, link: Row, language: string, quantity: number|null) {
-  const terms=termsForSeats(await currentLinkTerms(env,link),quantity),L=customerText(languageInput(language))
-  const {start,trialEnd,termEnd}=paymentLinkCheckoutDates(terms,clockInstant(env))
+export async function paymentLinkOffer(env: Bindings, link: Row, language: string, choice: StartChoice&{quantity?:number|null}={}) {
+  const terms=termsForSeats(await currentLinkTerms(env,link),choice.quantity??null),L=customerText(languageInput(language))
+  const {start,trialEnd,termEnd}=paymentLinkCheckoutDates(terms,clockInstant(env),choice)
   const oneTime=terms.kind==='one_time',standing=terms.debitAuthority
   const card:{charges?:ReturnType<typeof standingWording>;default?:string}=standing?{charges:standingWording(terms,L)}:{default:L.t('paymentLink.default')}
   const wording={merchant:terms.merchant,kind:terms.kind,...(terms.invoice?{invoice:terms.invoice}:{}),oneTime:terms.oneTime,terms:L.t(terms.invoice?'paymentLink.invoice.terms':oneTime?'paymentLink.oneTime.terms':standing?'paymentLink.standing.terms':'paymentLink.terms'),save:L.t(oneTime?'paymentLink.oneTime.pay':'paymentLink.save'),...card,
     noDebit:L.t(oneTime?'paymentLink.oneTime.noRecurring':standing?'paymentLink.standing.noDebit':'paymentLink.noDebit'),currency:terms.currency,monthlyTotal:terms.totalCents,start,trialEnd,
     items:terms.items.map(item=>({price:item.price,quantity:item.quantity,unitAmount:item.unitAmount,taxable:item.taxable,timing:item.timing})),tax:terms.tax,promotion:terms.promotion,renewal:terms.renewal,...(terms.yearly?{yearly:true}:{}),termEnd,language:L.tag,link:link.id,basis:link.basis_hash,...(terms.livemode?{livemode:true}:{})}
-  return {terms,start,trialEnd,termEnd,language:L.tag,wording,hash:await fingerprint(wording)}
+  return {terms,today:today(terms.timezone,clockInstant(env)),start,trialEnd,termEnd,language:L.tag,wording,hash:await fingerprint(wording)}
 }
 // A join link may carry the source of the visit that led to it (utm_source, utm_medium, utm_campaign, as an analytics
 // script or a campaign link writes them). It is a coarse label every visitor from that source shares; it grants
@@ -50,9 +52,9 @@ export function attemptGuard(env: Bindings, row: Row) {
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(a.id,a.customer_id,a.subscription_id)))`,row.id,row.revision,row.status,row.token_hash,clockInstant(env))
 }
 export async function beginPaymentLink(env: Bindings, link: Row, input: Input, actor: Actor|null) {
-  input.only(['name','billing_email','address','language','quantity','offer_hash','attempt_token','confirm','make_default','automatic_charges','repeat','attribution',...JOIN_SOURCE_FIELDS])
+  input.only(['name','billing_email','address','language','quantity','offer_hash','attempt_token','start','confirm','make_default','automatic_charges','repeat','attribution',...JOIN_SOURCE_FIELDS])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
-  const offer=await paymentLinkOffer(env,link,input.text('language',{max:35,optional:true}),input.integer('quantity',{min:1,max:1000000,optional:true}))
+  const offer=await paymentLinkOffer(env,link,input.text('language',{max:35,optional:true}),{quantity:input.integer('quantity',{min:1,max:1000000,optional:true}),start:input.text('start',{max:10,optional:true})})
   insist(input.text('offer_hash',{max:100})===offer.hash,'payment_link_terms_changed',409)
   // The invoice already belongs to its customer, so whoever pays it is not asked who they are.
   const invoice=offer.terms.invoice

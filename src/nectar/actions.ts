@@ -66,6 +66,7 @@ import { reconcilePrepaidTopup } from './prepaid-topup-charge'
 import { runPrepaidTopupFromDoor } from './prepaid-topup-actions'
 import { prepareNativeReconfirmation, confirmNativeReconfirmation } from './payments/reconfirmation'
 import { bindNativeCollectionCustomer, prepareNativeCollection, confirmNativeCollection, reconcileNativeCollection } from './payments/collection'
+import { confirmCollectionBatch, prepareCollectionBatch } from './payments/collection-batch'
 import { preparePrepaid, decidePrepaid, revokePrepaidConsent } from './prepaid-terms'
 import { preparePrepaidPurchase } from './prepaid-purchase'
 import { confirmPrepaidFunding } from './prepaid-funding'
@@ -238,6 +239,8 @@ export const actions: Record<string, Handler> = {
   'invoice.partial.reconcile': reconcileInvoicePartial,
   'collection.prepare': prepareNativeCollection,
   'collection.confirm': confirmNativeCollection,
+  'collection.batch.prepare': prepareCollectionBatch,
+  'collection.batch.confirm': confirmCollectionBatch,
   'collection.reconcile': reconcileNativeCollection,
   'collection.recovery.prepare': prepareNativeReconfirmation,
   'collection.recovery.confirm': confirmNativeReconfirmation,

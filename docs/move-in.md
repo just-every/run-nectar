@@ -29,6 +29,59 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 > installation that closed months on 0.1.30 or earlier has further limits in
 > [UPGRADING.md](https://github.com/just-every/run-nectar/blob/main/UPGRADING.md).
 
+## Members who must agree again: PayPal and a sheet
+
+A PayPal subscription cannot be moved: only the member can give another service
+leave to charge them. Nectar does not read PayPal's report or your sheet. Each
+member joins through a link instead, and PayPal keeps charging until then.
+
+1. **List who really pays.** Match the sheet with PayPal's activity report.
+   What PayPal last charged is the member's price, and the day it charges next
+   is their first day here. The sheet alone can be wrong about both.
+   Before the first letter, set **Payment terms (days)** to 0 under **Business and
+   tax**; it starts at 30, and then every card would be charged a month late.
+   Under **Billing**, the owner can turn on **Automatic clean invoices**: each
+   bill is then made on the member's own day, and nobody has to remember it.
+2. **Prepare one link for each price**, old prices included, with
+   `billing_timing: "advance"` and `start_within_days: 31`
+   ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
+   The owner approves each one.
+3. **Write to each member** with the link for their price and the day PayPal
+   charges next: `LINK?renews=2027-01-20`. When that day has passed, the page
+   offers the next monthly day by itself. Nothing is charged for days they
+   already paid PayPal for. Without `?renews=` the page starts today. Say that
+   both boxes on the page are needed: the second one lets you charge the card for
+   later bills. Whoever leaves it empty is asked once more on the page they
+   finish on, and only there. Say also that they come back from the card page and
+   are done when it says **Your subscription is ready**; if it shows **Verify
+   checkout and finish**, they press that first.
+4. **Cancel the PayPal subscription as soon as the member has joined**, and in
+   any case before their first day here (`start_date`). A signup that is still
+   open is not a member yet. Cancel in PayPal; Nectar cannot. Leave the others
+   alone: they keep paying as before.
+5. **Read who joined** and write again to those who did not. A member who joins
+   with another address looks like someone new, so compare names too.
+6. **Bill and charge as the days come.** Nectar takes no money by itself. A
+   bill run drafts only the bills whose day has come. Without automatic clean
+   invoices, prepare the month again on each later day; the owner approves and
+   finalizes the drafts. Then the owner
+   [charges the saved cards](/docs/receivables#charge-saved-cards) from one list.
+
+Before each list, compare it with a new PayPal report. The agent prepares each
+of these answers and the owner approves it:
+
+| What happened | What to do |
+|---|---|
+| PayPal took the month after the member had joined | Cancel PayPal the same day. Credit the whole card bill (`invoice_credit`) before the list is charged: the member pays from the next month. |
+| The second box was empty and the finish page is gone | Close the signup before its first day (`subscription_cancel`, `immediate`): no bill is made. An address that already has a record is refused at the end of a signup, so a person first changes the billing email on the old record. Then send the link again. |
+| A member says they joined twice | A second signup with the same address is refused and never charged. With another address it stands: close one of the two. |
+| The card was declined | Prepare [a pay page for that bill](https://github.com/just-every/run-nectar/blob/main/API.md#take-a-one-time-payment-from-an-existing-customer). It takes one payment and does not replace the saved card. |
+| A member wants to go back to PayPal | Close the signup before its first day: no bill is made. If their PayPal subscription is already cancelled, it cannot be started again, and they have to agree to a new one there. |
+| A member never answers | Leave PayPal alone. They keep paying there, and ending it would lose them. |
+
+Past payments, joining dates and notes stay in your files. Free members need no
+record here.
+
 ## Import Chargebee customers
 
 In Chargebee, open **Customers → Export → Download import-friendly file** with

@@ -36,12 +36,17 @@ const approved = (env: Bindings, link: string) =>
 /** An invoice refused only for its card, before any charge of it, is asked again once the customer has replaced that card. */
 const refusedForCard = `a.status='invalidated' AND a.claimed_at IS NULL AND COALESCE(a.error_code,'') IN ('standing_charge_card_changed','payment_method_unusable','payment_method_removal_claimed','automatic_collection_method_changed')`
 
+/** Invoice `i` of signup `n` has no automatic charge on record yet, or may be asked again on the replaced card. */
+const notRecorded = `i.currency='USD' AND ${BALANCE_SQL} BETWEEN 50 AND 99999999
+    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections a WHERE a.invoice_id=i.id AND NOT (${refusedForCard} AND a.prepared_at<COALESCE(${standingReplacedAt},0)))`
+/** Asked of any list of invoices `i` that a person charges at once: this one is still the minute job's to charge, or its customer stopped such charges. */
+export const standingInvoice = `EXISTS(SELECT 1 FROM ${standingSignups} WHERE n.subscription_id=i.subscription_id AND n.customer_id=i.customer_id AND (NOT (${standingOpen}) OR ${notRecorded}))`
+
 // A share each minute, in no fixed order, so invoices on hold cannot keep the others waiting.
 const due = `SELECT i.*,${BALANCE_SQL} AS balance_cents,c.revision AS customer_revision,n.id AS signup,n.link_id,n.consent_hash,n.account_ref AS signup_account,n.customer_ref,${standingCardColumns},
     t.consent_json,l.terms_json,l.created_by AS link_owner,l.approved_by AS link_approver,l.approved_at AS link_approved_at,l.approval_mode AS link_approval_mode
   FROM ${standingSignups} JOIN nc_invoices i ON i.subscription_id=n.subscription_id AND i.customer_id=n.customer_id JOIN nc_customers c ON c.id=i.customer_id
-  WHERE ${standingOpen} AND i.status='issued' AND i.currency='USD' AND i.issue_date<=? AND c.status='active' AND c.erased_at IS NULL AND ${BALANCE_SQL} BETWEEN 50 AND 99999999
-    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections a WHERE a.invoice_id=i.id AND NOT (${refusedForCard} AND a.prepared_at<COALESCE(${standingReplacedAt},0)))
+  WHERE ${standingOpen} AND i.status='issued' AND i.issue_date<=? AND c.status='active' AND c.erased_at IS NULL AND ${notRecorded}
     AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id) AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,n.id))
   ORDER BY random() LIMIT 40`

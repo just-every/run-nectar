@@ -122,9 +122,16 @@ export async function standingCollectionFlow(h, owner) {
   assert.deepEqual([Object.keys(trial).length, trial[leaves.customer], await balance(trial[stays.customer]), await balance(trial[year.customer])], [2, undefined, 0, 0])
   assert.equal((await own(`invoices/${trial[year.customer]}`)).period_end, '2027-10-15')
   // The provider does not answer in the first minute. The charge waits; it is neither lost nor doubled.
+  // Every bill is due at once, so the owner's list of saved cards meets the job. By hand: Ada, Bo and Cy agreed to automatic
+  // charges, so the job has their bills. Fay stopped hers, so neither takes it. Dee allowed only charges a person confirms: the list.
+  await own('business.configure', { ...await own('business'), payment_terms_days: 0 })
+  const listed = async () => { const { ready, automatic } = await own('native-collections/due'); return [ready.map(row => row.customer_id), automatic] }
   const october = await bill(Date.parse('2026-11-01T17:00:00Z'))
   assert.equal(Object.keys(october).length, 5)
+  assert.deepEqual(await listed(), [[dee.customer], 4])
+  assert.match(await h.page('/app/collect', owner), /4 more due invoices belong to automatic charges/)
   edge.setDown(true); await minute(); edge.setDown(false)
+  assert.deepEqual(await listed(), [[dee.customer], 4], 'A minute without an answer hands nothing over')
   assert.deepEqual([edge.writes, await collections(october[ada.customer])], [[], []])
   // A job that comes a day late still charges each invoice, once.
   await move(instant + DAY); await minute(); await minute()
@@ -146,8 +153,16 @@ export async function standingCollectionFlow(h, owner) {
   await h.api('standing.collection.withdraw', bearer, { subscription: cy.subscription, confirm: true }, 403)
   assert.equal((await own('standing.collection.withdraw', { subscription: cy.subscription, confirm: true })).status, 'stopped')
   assert.match(await h.page(`/app/subscriptions/${cy.subscription}`, owner), /Stopped by the owner/)
-  const next = await bill(november)
+  const next = await bill(november), reviewed = []
+  // The owner has both bills open for a charge by hand when the job takes them. The late confirmation charges neither.
+  for (const buyer of [ada, bo]) reviewed.push(await own('collection.prepare', { invoice: next[buyer.customer] }))
+  const byHand = () => own('collection.batch.confirm', { request: reviewed.map(row => row.id), basis_hash: reviewed.map(row => row.basis_hash), count: 2, total_cents: 2 * owed, confirm: true })
   edge.declineNext('insufficient_funds'); await minute(); await minute()
+  await fresh()
+  const late = (await byHand()).outcomes
+  assert.deepEqual(late.map(row => row.status), ['not_charged', 'not_charged'])
+  assert.ok(late.some(row => row.reason === 'automatic_collection_managed'), 'The bill that waits for its retry is still the job\'s')
+  assert.deepEqual(await listed(), [[dee.customer, dee.customer], 4], 'Fay twice, Cy, and the declined bill that is tried again')
   assert.deepEqual(edge.writes.slice(before).map(row => row[2]).sort(), ['insufficient_funds', 'paid'])
   assert.deepEqual(await collections(next[cy.customer]), [], 'A stopped authorization charges nothing')
   const [declined, paid] = await balance(next[ada.customer]) ? [ada, bo] : [bo, ada]
@@ -266,6 +281,11 @@ export async function standingCollectionFlow(h, owner) {
   assert.match(await h.page(`/app/invoices/${june[eve.customer]}`, owner), /Nothing is charged now, because you hold unused credit/)
   await fresh(); await own('balance.apply', { invoice: june[eve.customer] }); await minute()
   assert.deepEqual([edge.writes.length, await balance(june[eve.customer])], [last, 0])
+  // The other way round: the owner charges the bill by hand first, and the job leaves it alone.
+  const july = await bill(Date.parse('2027-07-02T17:00:00Z')), hand = await own('collection.prepare', { invoice: july[eve.customer] })
+  assert.equal((await own('collection.confirm', hand.instructions.confirm)).status, 'collected')
+  await minute(); await minute()
+  assert.deepEqual([edge.writes.slice(last), await collections(july[eve.customer]), await balance(july[eve.customer])], [[['live', owed, 'paid']], [], 0])
   const door = async () => (await h.api(`customers/${eve.customer}/saved-card`, bearer)).next
   assert.match(await door(), /by itself, so do not ask/)
   await own('payment_link.live.disable', { confirm: true })

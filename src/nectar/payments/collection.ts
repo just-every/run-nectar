@@ -96,6 +96,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
   const row = await storedNativeCollection(env, input.text('request', { max: 100 }))
   insist(row.status === 'pending', 'native_collection_already_claimed', 409)
   const { source, basis } = await currentNativeCollection(env, actor, row)
+  insist(!await one(env,"SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')",row.invoice_id),'automatic_collection_managed',409)
   insist(!await one(env,'SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?',row.invoice_id),'prepaid_topup_invoice_managed',409)
   await prepaidFundingForInvoice(env, row.invoice_id)
   insist(input.text('basis_hash', { max: 100 }) === row.basis_hash && input.integer('amount_cents', { min: 50, max: 99999999 }) === basis.amountCents

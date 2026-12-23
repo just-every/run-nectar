@@ -37,6 +37,7 @@ import { balanceView } from './balance'
 import { readPrepaidRefunds } from './prepaid-refund-records'
 import { readPrepaidTopupAuthorizations, readPrepaidTopupClaims } from './prepaid-topup-records'
 import { readNativeCollections } from './payments/collection'
+import { dueCollections } from './payments/collection-batch'
 import { prepaidState, prepaidSource } from './prepaid-reports'
 import { billingEntities } from './billing-entities'
 import { collectionView } from './movein/collection-state'
@@ -151,6 +152,7 @@ export const views: Record<string, View> = {
   retryRecovery:(env,actor)=>retryRecoveryReport(env,actor),
   automaticCollections:(env,actor,_r,_id,url)=>automaticCollections(env,actor,url.searchParams.get('customer')??undefined),
   transferInstructions:(env,actor,_r,id)=>readTransferInstructions(env,actor,id),
+  dueCollections:(env,actor)=>dueCollections(env,actor),
   nativeCollections:(env,actor,_r,_id,url)=>readNativeCollections(env,actor,url.searchParams.get('customer')??undefined),
   prepaid:(env,actor,_r,id,url)=>prepaidState(env,actor,id,url.searchParams.get('date')??undefined),
   prepaidSource:(env,actor,_r,id)=>{const [subscription,entry]=id.split('/entries/');return prepaidSource(env,actor,subscription,decodeURIComponent(entry))},

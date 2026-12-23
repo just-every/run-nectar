@@ -3,6 +3,7 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, type Actor } from './actor'
 import { all, guard, insist, newId, now, stmt, type Audit, type Row } from './core'
+import { addDays } from './dates'
 import { Input } from './input'
 import { cancelApproved, cancellationTerms } from './lifecycle-cancel'
 import { changePlan, itemChangeReach, requireSubscription, subscriptionItemChangeStatements } from './subscriptions'
@@ -48,10 +49,11 @@ export async function subscriptionCancelPlan(env: Bindings, payload: Row) {
   insist(!plan.credits.length, 'cancellation_credit_needs_person', 409)
   // The approver reads what already went back, and approval refuses if that changed.
   const returned = plan.returned ? { returned: plan.returned } : {}
+  const neverBegins = transition.date === sub.start_date, items = await itemsOn(env, sub.id, neverBegins ? addDays(sub.start_date, 1) : transition.date)
   return {
     normalized: { subscription_cancel: true, subscription: sub.id, mode: transition.mode, effective_date: transition.requested,
       end_date: transition.date, reason: transition.reason },
-    impact: { customer: { id: sub.customer_id, name: sub.customer_name, currency: sub.currency }, cancellation: { endDate: transition.date, items: await itemsOn(env, sub.id, transition.date), ...returned } },
+    impact: { customer: { id: sub.customer_id, name: sub.customer_name, currency: sub.currency }, cancellation: { endDate: transition.date, ...(neverBegins ? { neverBegins } : {}), items, ...returned } },
     basis: { subscription: [sub.id, sub.revision], term: term ? [term.id, term.revision] : null, endDate: transition.date, policy: transition.policy.revision, ...returned },
   }
 }

@@ -18,10 +18,11 @@ export function subscriptionChangeBody(p: Row) {
 export function subscriptionCancelBody(p: Row, timezone: string) {
   const { cancellation, customer } = p.impact
   return h`<h2>Cancel from ${formatDate(cancellation.endDate)}</h2>${subscriptionLink(p)}
-    <p>Last day of service: ${formatDate(addDays(cancellation.endDate, -1))}. Reason: ${p.payload.reason}</p>
+    <p>${cancellation.neverBegins ? 'It ends before its first day, so there is no service.' : h`Last day of service: ${formatDate(addDays(cancellation.endDate, -1))}.`} Reason: ${p.payload.reason}</p>
     <h3>What stops</h3>${table(['Item', 'Quantity$', 'Price$'], cancellation.items.map((item: Row) => [item.name, item.quantity, item.unitAmount === null ? '—' : cents(Math.round(Number(item.unitAmount) * 100), customer.currency)]))}
     ${cancellation.returned ? h`${returnedTable(cancellation.returned, customer.currency, timezone)}
       <p>Approval ends the subscription. It sends no further refund and issues no credit for the refunded days. No later period is billed.</p>`
+      : cancellation.neverBegins ? h`<p>Approval ends the subscription. It never begins and nothing is billed for it.</p>`
       : h`<p>Approval ends the subscription. Invoices already issued stay owed, and service until that date is still billed.</p>`}`
 }
 

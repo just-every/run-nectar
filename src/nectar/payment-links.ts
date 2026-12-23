@@ -14,12 +14,13 @@ import type { Input } from './input'
 import { currentLinkMode, linkModeSql, modeOf, requireLinkMode } from './live-payment-links'
 import { collectionAuthority } from './movein/collection-state'
 import { linkInvoiceGuard, linkInvoiceOwed } from './payment-links-invoice'
+import { firstServiceDay, START_WITHIN, startWithinDays, type StartChoice } from './payment-links-start'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { paymentLinkPromotion, paymentLinkPromotionGuard } from './payment-links-promotions'
 import { standingRetry, type StandingRetry } from './standing-terms'
 
 export interface LinkItem { price: string; product: string; description: string; quantity: number; unitAmount: string; taxable: boolean; timing: 'advance'|'arrears'; amountCents: number }
-export interface LinkTerms { v: 1; kind:'subscription'|'one_time'; /** Set when the link pays an invoice already issued. */ invoice?:{id:string;number:string}; merchant: string; timezone: string; currency: 'USD'; items: LinkItem[]; oneTime:{description:string;amountCents:number;taxable:boolean}|null; /** Set when every price is billed once a year; absent means monthly. */ yearly?: true; /** Set when the buyer chooses how many seats; the item then carries the number shown first. */ seats?: {min:number;max:number}; trialDays: number; renewal:{months:number;auto_renew:number;notice_days:number;uplift_percent:string}|null; promotionCode: string|null; promotion:Row|null; tax: { mode: string; rate: string; jurisdiction: string; reviewedAt: number }; subtotalCents: number; taxCents: number; totalCents: number; /** True when the buyer must authorize automatic charges at signup; `retry` then limits them. */ debitAuthority: boolean; retry?: StandingRetry; /** Set when the approval page showed the words of the emails after signup. A link approved before that sends none. */ signupMail?: true; livemode?: true }
+export interface LinkTerms { v: 1; kind:'subscription'|'one_time'; /** Set when the link pays an invoice already issued. */ invoice?:{id:string;number:string}; merchant: string; timezone: string; currency: 'USD'; items: LinkItem[]; oneTime:{description:string;amountCents:number;taxable:boolean}|null; /** Set when every price is billed once a year; absent means monthly. */ yearly?: true; /** Set when the buyer chooses how many seats; the item then carries the number shown first. */ seats?: {min:number;max:number}; trialDays: number; /** Set when the buyer may choose a first service day up to this many days ahead. */ startWithinDays?: number; renewal:{months:number;auto_renew:number;notice_days:number;uplift_percent:string}|null; promotionCode: string|null; promotion:Row|null; tax: { mode: string; rate: string; jurisdiction: string; reviewedAt: number }; subtotalCents: number; taxCents: number; totalCents: number; /** True when the buyer must authorize automatic charges at signup; `retry` then limits them. */ debitAuthority: boolean; retry?: StandingRetry; /** Set when the approval page showed the words of the emails after signup. A link approved before that sends none. */ signupMail?: true; livemode?: true }
 
 export async function paymentLinkPrices(env: Bindings) {
   return all(env, `SELECT p.*,pr.name AS product_name,b.interval_unit,b.interval_count,b.billing_timing
@@ -105,8 +106,8 @@ export function paymentLinkHasCapacity(link: Row) {
 }
 
 /** The paid term follows the free trial, so the first bill is for a whole period. */
-export function paymentLinkCheckoutDates(terms: LinkTerms, at: number) {
-  const start = today(terms.timezone, at)
+export function paymentLinkCheckoutDates(terms: LinkTerms, at: number, choice: StartChoice = {}) {
+  const start = firstServiceDay(terms.startWithinDays, choice, today(terms.timezone, at))
   const trialEnd = terms.trialDays ? addDays(start, terms.trialDays) : null
   const termEnd = terms.renewal ? addMonthsClamped(trialEnd ?? start, terms.renewal.months) : null
   return { start, trialEnd, termEnd }
@@ -176,7 +177,7 @@ export async function newLinkTerms(env: Bindings, business: Business, input: Inp
   const renewal=kind==='subscription'?paymentLinkRenewalSettings(input):null
   insist(!perYear||renewal!.months%12===0,'payment_link_yearly_term_required',409)
   return {v:1,kind,merchant:business.legal_name,timezone:business.timezone,currency:'USD',items,oneTime,...(perYear?{yearly:true as const}:{}),...(seats?{seats}:{}),
-    trialDays,renewal,promotionCode,promotion,
+    trialDays,...(kind==='subscription'?startWithinDays(input):{}),renewal,promotionCode,promotion,
     tax:{mode:business.tax_mode,rate:business.tax_rate,jurisdiction:business.tax_jurisdiction,reviewedAt:business.tax_reviewed_at!},...totals,debitAuthority:automatic,...(automatic?{retry:await standingRetry(env)}:{}),...(renewal?{signupMail:true as const}:{}),...((await currentLinkMode(env)).mode==='live'?{livemode:true as const}:{})}
 }
 
@@ -204,7 +205,7 @@ export async function paymentLinkAuthorization(env: Bindings, actor: Actor, link
 
 export async function createPaymentLink(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor);await setupOwner(env,actor)
-  input.only(['name','kind','price','quantity','seats_min','seats_max','amount','description','taxable','trial_days','promotion_code','max_uses','confirm','confirm_single','months','auto_renew','notice_days','uplift_percent','automatic_charges','returnTo'])
+  input.only(['name','kind','price','quantity','seats_min','seats_max','amount','description','taxable','trial_days',START_WITHIN,'promotion_code','max_uses','confirm','confirm_single','months','auto_renew','notice_days','uplift_percent','automatic_charges','returnTo'])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
   const terms=await newLinkTerms(env,await requireBusiness(env),input,await paymentLinkPrices(env))
   const {id,path,revision,statements,audit}=await paymentLinkAuthorization(env,actor,{name:input.text('name',{max:160}),terms,
