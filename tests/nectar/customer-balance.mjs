@@ -3,7 +3,7 @@
 // is returned; GOV-002's limit governs grants and returns; RPT-002 balance
 // reports, source drill-through, CSV and scheduled snapshots equal the ledger.
 import assert from 'node:assert/strict'
-import { applyPolicy } from './policy-helper.mjs'
+import { applyPolicy, reviewer } from './policy-helper.mjs'
 import { csvRows } from './financial-reports.mjs'
 
 export const harnessOptions = () => ({ localTime: '2026-11-03T20:00:00Z' })
@@ -61,7 +61,14 @@ export async function customerBalanceFlow(h, owner) {
   await parity([20000, 10000, 30000])
 
   // Both apply to the next invoice automatically; the cash remainder is refundable.
-  await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000.00', balance_application: 'automatic' })
+  // The owner turns that on beside the credit it is about, and the limit stays as it was.
+  await applyPolicy(h, owner, 'credit.policy', { two_person_above: '1000.00' })
+  const [, offered] = (await h.page(`/app/customers/${customer}`, owner)).match(/<form[^>]*action="\/app\/do\/credit\.policy"[^>]*>([^]*?)<\/form>/)
+  assert.match(offered, /Take credit off the next bill by itself/)
+  const pressed = new URLSearchParams([...offered.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)"/g)].map(([, name, value]) => [name, value]))
+  assert.match((await h.raw('/app/do/credit.policy', { cookie: owner, form: pressed })).headers.get('location'), /^\/app\/settings/)
+  const asked = (await api('policies')).find(row => row.kind === 'credit' && row.status === 'pending')
+  await h.api('policy.decide', await reviewer(h, owner, asked.singleAllowed), { request: asked.id, decision: 'approved', confirm_single: asked.singleAllowed })
   assert.equal((await api('policies/current')).balanceApplication, 'automatic')
   assert.match(await h.page('/app/settings', owner), /Second person above \$1,000\.00\. A customer’s credit comes off their next bill by itself\./, 'the owner confirms the whole change, not only the limit')
   const second = await manual('250.00', 'Workshop')

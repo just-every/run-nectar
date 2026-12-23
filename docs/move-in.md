@@ -304,7 +304,10 @@ This informs; it does not stop the switch. Your agent reads the same with
    Repeat this step too while a customer is past due. When Stripe's retries run out it
    can end the subscription before its cutover date, and Nectar would still bill it.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
-   to approve, and clear it in Stripe the same day.
+   to approve, and clear it in Stripe the same day. It comes off the next bill only
+   if the owner has pressed **Take credit off the next bill by itself** under the
+   customer's **Credit balance**. Otherwise that bill asks for its full amount until
+   a person applies the credit.
 5. Before the first bill, the owner turns on **Invoice email delivery** under
    **Billing**. It starts off, and a bill issued before that is not emailed later by
    itself. Where your tax office asks for the words "Tax invoice", put them in the

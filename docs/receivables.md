@@ -124,7 +124,8 @@ second-person threshold applies: above it, **Prepare for a second approver** and
 a different approver executes the saved request. The balance applies to an
 invoice when an approver presses **Use this credit** on the
 issued invoice (`balance.apply`), or automatically when it issues if the owner
-sets `balance_application` to `automatic` through `credit.policy`;
+presses **Take credit off the next bill by itself** under **Credit balance** and
+confirms it under **Policy changes** (`balance_application` in `credit.policy`);
 goodwill applies first, then the oldest cash. The credit balances report, its
 source pages, CSV and scheduled snapshots equal this ledger.
 
