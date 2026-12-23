@@ -8,10 +8,11 @@ import { file } from './harness.mjs'
 import { cardsEdge, firstPaymentFlow } from './move-first-payment.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 import { stripeMoveCommand } from './stripe-move-command.mjs'
+import { ordersReceiver } from './webhook-orders.mjs'
 
-const edge = cardsEdge(), instant = `${MOVE_DAY}T14:30:00Z`
+const edge = cardsEdge(), orders = ordersReceiver(), instant = `${MOVE_DAY}T14:30:00Z`
 export const businessTimezone = ZONE
-export const harnessOptions = () => ({ localTime: instant, stripeFetch: edge.fetch, queryLimit: 1000 })
+export const harnessOptions = () => ({ localTime: instant, stripeFetch: edge.fetch, webhookFetch: orders.fetch, queryLimit: 1000 })
 
 const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'application/json')
 
@@ -51,6 +52,7 @@ export async function moveCompanyFlow(h, owner) {
     return { preview, job: applied.job }
   }
 
+  await orders.connect(api)
   // A yearly, discounted book can be taken back whole, then moved again.
   const first = await move()
   let undone = await api('import.job', { job: first.job, action: 'undo' })
@@ -124,6 +126,15 @@ export async function moveCompanyFlow(h, owner) {
   }
   assert.deepEqual([numbers.length, new Set(numbers).size, issued.refused], [rest.length, rest.length, []])
   assert.equal((await api(`runs/${again.id}`)).status, 'finalised')
+
+  // Months paid at Stripe and brought in are nobody's new order. The first bill paid here is one, and no first purchase.
+  await api('webhook.dispatch', {})
+  assert.deepEqual(await orders.table(h), [])
+  const { payment } = await api('payment.record', { customer: one.customer_id, amount: String(one.total_cents / 100), received_on: '2026-11-30', method: 'bank_transfer', reference: 'First transfer here' })
+  await api('payment.allocate', { payment, invoice: one.id, amount: String(one.total_cents / 100) })
+  await api('webhook.dispatch', {}); await api('webhook.dispatch', {})
+  assert.deepEqual((await orders.table(h)).map(row => row.replace(/^.*: /, '')), [`paid USD ${one.total_cents}`])
+  assert.equal(orders.last().firstOrderId, `earlier-than:${payment}`)
   assert.ok(h.invocations.every(row => !row.refused), 'No request passes 1,000 database queries')
   console.log(`Issued ${rest.length} invoices in ${requests} requests; at most ${Math.max(...h.invocations.map(row => row.queries))} queries in one`)
   console.log(`Moved ${preview.create.customer} customers from Stripe Billing: ${live.size} subscriptions start here, undo, renewal dates, amounts, hand-over and first month passed`)

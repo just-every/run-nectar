@@ -4,10 +4,11 @@ import assert from 'node:assert/strict'
 import { file } from './harness.mjs'
 import { totp } from './mfa.mjs'
 import { keys, standingEdge } from './standing-edge.mjs'
+import { ordersReceiver } from './webhook-orders.mjs'
 
 const DAY = 86400000, first = Date.parse('2026-10-01T17:00:00Z')
-let edge
-export const harnessOptions = () => { edge = standingEdge(); return { stripeFetch: edge.fetch, stripeSecret: keys.test, localTime: new Date(first).toISOString() } }
+let edge, orders
+export const harnessOptions = () => { edge = standingEdge(); orders = ordersReceiver(); return { stripeFetch: edge.fetch, webhookFetch: orders.fetch, stripeSecret: keys.test, localTime: new Date(first).toISOString() } }
 
 export async function standingCollectionFlow(h, owner) {
   let instant = first, verified = 0, secret
@@ -231,6 +232,7 @@ export async function standingCollectionFlow(h, owner) {
   // Real cards: the same journey under a live key, with the owner's live switch on.
   await useKey(keys.live); await fresh()
   await own('payment_link.live.enable', { account_ref: 'acct_live', confirm: true })
+  await orders.connect(own)
   const live = await propose({ name: 'Live signup', prices: [{ price }], automatic_charges: true })
   assert.equal(live.impact.offer.mode, 'live')
   const eve = await signup(await approve(live.id), 'eve@example.test')
@@ -288,6 +290,20 @@ export async function standingCollectionFlow(h, owner) {
   assert.deepEqual([edge.writes.slice(last), await collections(july[eve.customer]), await balance(july[eve.customer])], [[['live', owed, 'paid']], [], 0])
   const door = async () => (await h.api(`customers/${eve.customer}/saved-card`, bearer)).next
   assert.match(await door(), /by itself, so do not ask/)
+
+  // An advertising tool counts each charge once, whoever made it. Gus allowed only charges a person confirms, so the list
+  // of saved cards takes his bill. By hand, for Eve: January, March on its retry, April, May by card and by transfer, July
+  // by hand and August. June took no money, a refused card is no order, and the months on test cards never were.
+  await fresh()
+  const byList = await own('payment_link.create', { name: 'Live, by hand', price: [price], quantity: ['1'], months: 1, auto_renew: true, notice_days: 7, uplift_percent: '0', confirm: true, confirm_single: true })
+  const gus = await signup(byList.id, 'gus@example.test', { make_default: true }), august = await bill(Date.parse('2027-08-02T17:00:00Z')), before8 = edge.writes.length
+  await minute()
+  const others = (await own('native-collections/due')).ready.filter(row => row.id !== august[gus.customer]).map(row => row.id)
+  const reviewedList = await own('collection.batch.prepare', { leave_out: others })
+  for (let twice = 0; twice < 2; twice++) assert.deepEqual((await own('collection.batch.confirm', reviewedList.confirm)).outcomes.map(row => row.status), ['collected'])
+  await minute(); await minute()
+  assert.deepEqual([edge.writes.slice(before8), await balance(august[eve.customer]), await balance(august[gus.customer])], [Array(2).fill(['live', owed, 'paid']), 0, 0])
+  assert.deepEqual(await orders.table(h), [...Array(7).fill('eve@example.test: paid USD 4900'), 'gus@example.test: paid USD 4900'])
   await own('payment_link.live.disable', { confirm: true })
   assert.match(await door(), /charges nothing by itself now/)
 
