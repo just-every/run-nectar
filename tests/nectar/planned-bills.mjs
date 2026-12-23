@@ -12,6 +12,7 @@ import { pairedAgent } from './billing-summary.mjs'
 import { harness } from './harness.mjs'
 import { totp } from './mfa.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+import { withdrawnPlan } from './proposal-withdraw.mjs'
 
 async function company(options, business, tax) {
   const h = await harness(options)
@@ -60,6 +61,7 @@ async function brisbane() {
     await h.api('proposal.decide', agent, { proposal, decision: 'approved' }, 403)
     await at('2026-12-10T01:01:00Z')
     assert.deepEqual([await issued(), invoiceMails()], [[], []], 'Nothing goes out before a person approves')
+    await withdrawnPlan({ h, api, agent, propose }, sale)
 
     const approved = await api('proposal.decide', { proposal, decision: 'approved' })
     assert.deepEqual(approved.bills.map(bill => bill.status), ['issued', 'planned', 'planned', 'planned'])

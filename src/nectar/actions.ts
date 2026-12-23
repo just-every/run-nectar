@@ -114,6 +114,7 @@ import { adopt, handoverCheck } from './movein/cutover'
 import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-accounts'
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
 import { decide, propose } from './proposals'
+import { withdrawProposal } from './proposal-withdraw'
 import { proposeBills } from './bills'
 import { cancelPlannedBills, movePlannedBills } from './planned-bills'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
@@ -433,6 +434,7 @@ export const actions: Record<string, Handler> = {
   'proposal.create': propose,
   'bills.propose': proposeBills,
   'proposal.decide': decide,
+  'proposal.withdraw': withdrawProposal,
   'planned_bill.cancel': cancelPlannedBills,
   'planned_bill.move': movePlannedBills,
   'import.preview': previewMoveIn,

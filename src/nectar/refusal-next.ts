@@ -86,6 +86,7 @@ const NEXT: Record<string, string> = {
   processor_refund_required: 'A payment processor collected this payment. Refund it with invoice.refund.preview and invoice.refund.execute, or in the processor and then credit it with credit.issue.',
   card_refund_reference_required: 'Nectar started a card charge for this invoice, so the card company will report its refund too. Send reference as the card company’s own refund ID (it starts with re_ or pyr_), so the refund counts once. Nothing was recorded.',
   payment_not_allocated: 'GET /api/nectar/payments lists each payment with its invoices. Unallocated money goes back with balance.return.',
+  proposal_prepared_by_other: 'Only whoever prepared a proposal can withdraw it. A person with approval rejects it at /app/proposals.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
 

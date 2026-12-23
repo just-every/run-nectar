@@ -8,7 +8,7 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create` and `bills.propose`.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create`, `proposal.withdraw` and `bills.propose`.
   - `usage`: `usage.submit` and `usage.control` only.
   - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
   - `orbit` accepts `orbit.deal.receive` only.
@@ -242,6 +242,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool), for today or [each on its later day](#plan-the-later-bills-of-a-sale) |
 | `planned_bill.move`, `planned_bill.cancel` | a person with approval | `proposal` or `plan`, with `issue_on` / `reason`; only bills [not issued yet](#plan-the-later-bills-of-a-sale) |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
+| `proposal.withdraw` | whoever prepared it, `prepare` credential included | `proposal`, optional `note`; takes back a proposal nobody has decided. It closes as rejected and can never be approved. The bills of one sale go together |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved` |
