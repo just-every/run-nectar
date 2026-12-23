@@ -81,10 +81,15 @@ export async function importOriginalsFlow(h, owner) {
   await unknown.text()
   assert.equal((await downloads()).length, audit.length, 'Refused requests do not masquerade as completed downloads')
 
-  const customer = (await api('customers')).find(row => row.external_id === capture.customers.data[0].id).id
-  const request = await api('erasure.request', { customer })
-  await api('erasure.verify', { request: request.id, reason: 'Synthetic identity verified independently', evidence: file('synthetic-verification.txt', 'Synthetic verified identity') })
-  const erased = await api('erasure.approve', { request: request.id, confirm: true })
+  const erase = async customer => {
+    const request = await api('erasure.request', { customer })
+    await api('erasure.verify', { request: request.id, reason: 'Synthetic identity verified independently', evidence: file('synthetic-verification.txt', 'Synthetic verified identity') })
+    return api('erasure.approve', { request: request.id, confirm: true })
+  }
+  for (const [index, name] of ['stripe', 'month'].entries()) await erase((await api('customer.create', { external_id: `NAMESAKE-${index}`, name, billing_email: `namesake-${index}@example.test` })).id)
+  assert.deepEqual((await api('imports')).find(row => row.id === job)?.originalFiles.map(row => row.available), originals.map(() => true), 'Erasing a customer with an ordinary word for a name leaves the import of the others whole')
+
+  const erased = await erase((await api('customers')).find(row => row.external_id === capture.customers.data[0].id).id)
   assert.ok(erased.receipt.importCustody.jobsRetired >= 1, 'A personal source filename retires the import through real privacy custody')
   for (const original of originals) {
     const response = await h.raw(path(original), { cookie: owner })
