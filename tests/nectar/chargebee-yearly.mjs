@@ -111,15 +111,22 @@ function partOf(capture, site, names) {
 /** A book may move in parts, though each part agreed other amounts for the same item prices. */
 async function inParts(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status), capture = yearlyCapture()
-  capture.subscriptions.list.find(row => row.subscription.id === 'juniper-sub').subscription.subscription_items[0].unit_price = 231000
+  const juniper = capture.subscriptions.list.find(row => row.subscription.id === 'juniper-sub').subscription
+  Object.assign(juniper, { net_term_days: 60 }).subscription_items[0].unit_price = 231000
   const move = async names => {
     const upload = partOf(capture, 'parted', names), preview = await api('import.preview', upload), done = await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
-    return { job: done.job, create: preview.create, state: done.state }
+    return { job: done.job, create: preview.create, state: done.state, said: preview.attention.map(row => row.reason).join('\n') }
   }
   const first = await move(['larkspur', 'nordwind', 'tamar']), second = await move(['juniper', 'cobalt'])
   assert.deepEqual([second.state, second.create], ['completed', { customer: 2, product: 0, price: 1, subscription: 2, invoice: 2 }], 'the second part adds only the amount the first did not have')
   assert.equal((await move(['juniper', 'cobalt'])).job, second.job, 'the same part again is the same move')
   assert.equal((await move(['larkspur', 'nordwind', 'tamar'])).job, first.job)
+  assert.match(second.said, /Chargebee gives 60 days to pay/, 'days to pay that stand only on the subscription are named too')
+  // The same records with other contents are refused, in words an owner can act on.
+  juniper.subscription_items[1].quantity++
+  const form = new FormData()
+  for (const [name, value] of Object.entries(partOf(capture, 'parted', ['juniper', 'cobalt']))) form.set(name, value.base64 ? new File([Buffer.from(value.base64, 'base64')], value.filename, { type: value.type }) : value)
+  assert.match(await (await h.raw('/app/import/preview', { cookie: owner, form })).text(), /these files change records an earlier move brought, so nothing was moved[^<]*subscriptions\.json #1\./)
   const stands = await api('import.job', { job: first.job, action: 'undo' }, 409)
   assert.deepEqual([stands.error, stands.detail.blockers[0].reason], ['undo_blocked', '1 later record(s) depend on it'], 'the second part stands on the prices of the first')
   for (const { job } of [second, first]) assert.equal((await api('import.job', { job, action: 'undo' })).state, 'undone')
