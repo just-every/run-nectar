@@ -22,7 +22,7 @@ export async function requestErasure(env: Bindings, actor: Actor, input: Input) 
 }
 
 /** Internal operation; callers establish operator authority or a scoped customer session. */
-export async function recordErasureRequest(env: Bindings, customerId: string, requestedBy: string, claimed = '') {
+export async function recordErasureRequest(env: Bindings, customerId: string, requestedBy: string, claimed = '', conditions: D1PreparedStatement[] = []) {
   const customer = await requireCustomer(env, customerId)
   insist(!customer.erased_at, 'customer_already_erased', 409)
   insist(customer.billing_email, 'billing_email_required')
@@ -30,6 +30,7 @@ export async function recordErasureRequest(env: Bindings, customerId: string, re
   const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('')
   const hash = await sha256Hex(token)
   await commit(env, [
+    ...conditions,
     guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND revision=? AND erased_at IS NULL)', customer.id, customer.revision),
     stmt(env, `INSERT INTO nc_erasure_requests(id,customer_id,customer_revision,recipient,token_hash,expires_at,requested_by,requested_at,claimed_email) VALUES(?,?,?,?,?,?,?,?,?)`, id, customer.id, customer.revision, customer.billing_email, hash, expires, requestedBy, at,claimed),
   ], { actor: requestedBy, action: 'erasure.request', subject: id, detail: { customer: customer.id, expires } })

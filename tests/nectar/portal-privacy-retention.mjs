@@ -21,13 +21,14 @@ export async function portalPrivacyRetention(h, owner) {
   const portal = (session, path = '/portal/data', options) => h.raw(`${path}?session=${encodeURIComponent(session.token)}`, options)
   const request = async session => {
     const before = await api('erasures'), mailCount = h.mails.length
-    assert.equal((await portal(session, '/portal/privacy', { form: new URLSearchParams({ confirm: 'yes' }) })).status, 303)
+    const ask = async () => assert.equal((await portal(session, '/portal/privacy', { form: new URLSearchParams({ confirm: 'yes' }) })).status, 303)
+    await Promise.all([ask(), ask()])
     const saved = (await api('erasures')).find(row => !before.some(old => old.id === row.id))
     assert.ok(saved, 'PORT-005 customer form records one new privacy request')
     const mail = h.mails.slice(mailCount).find(message => String(message.text).includes('/erase/'))
     assert.ok(mail, 'PORT-005 customer request uses ordinary GOV-005 confirmation mail')
-    assert.equal((await portal(session, '/portal/privacy', { form: new URLSearchParams({ confirm: 'yes' }) })).status, 303)
-    assert.deepEqual([(await api('erasures')).length, h.mails.length], [before.length + 1, mailCount + 1], 'asking again the same day keeps the request and mail that wait')
+    await ask()
+    assert.deepEqual([(await api('erasures')).length, h.mails.length], [before.length + 1, mailCount + 1], 'asking twice at once, or again the same day, keeps the request and mail that wait')
     return { saved, mail, path: confirmation(mail) }
   }
   const customer = await make('FORMER'), unrelated = await make('OTHER')

@@ -5486,7 +5486,7 @@
       "executable": false
     },
     "src/nectar/erasure-requests.ts": {
-      "sha256": "b6b2dd91190de235cd5b3e405260ef7a0dfbeb7e58d6f6aad54e2177445adcd1",
+      "sha256": "53c334588407de1d9064f5300220ce0a7ef62abd8061faa8c9c8a91f1a049ef0",
       "executable": false
     },
     "src/nectar/erasure-snapshots.ts": {
@@ -6258,7 +6258,7 @@
       "executable": false
     },
     "src/nectar/portal-answer-proposals.ts": {
-      "sha256": "b1510f303201c9f62608f2f1e8f59cabe49e33a0ef90921496a3143bcc1a2497",
+      "sha256": "6bfb12dd280ac129c134f09d40ccf260a135ef812c8db73f444d6215fff50313",
       "executable": false
     },
     "src/nectar/portal-answers.ts": {
@@ -6338,7 +6338,7 @@
       "executable": false
     },
     "src/nectar/portal-privacy.ts": {
-      "sha256": "ef356b7c7feebd4b6b9dc41b887fe812de7c3bed24261f6898b1291a93b1e82d",
+      "sha256": "c981bb86a5b8715e948fe9064e4d27ca299b6adcc86f3499f529a89979c16bcd",
       "executable": false
     },
     "src/nectar/portal-renewal.ts": {
@@ -8454,7 +8454,7 @@
       "executable": false
     },
     "tests/nectar/portal-answers.mjs": {
-      "sha256": "ba07db9a9a2d69820d033782a80d49c45cc55f150ff93be353478b5bceda8142",
+      "sha256": "4d27ea6e26200065849b09f0d3726cf831701deecb45fbae92923ea6efcd9fef",
       "executable": false
     },
     "tests/nectar/portal-change-requests.mjs": {
@@ -8498,7 +8498,7 @@
       "executable": false
     },
     "tests/nectar/portal-privacy-retention.mjs": {
-      "sha256": "20fa4fdafe1784bdc92a038184e51838a47c082400bd069cc625f19ca59abe23",
+      "sha256": "e1b6cc7464944ca3e3b8fb9ff41594e36332f848c49786bb4305251dfdbfb8d5",
       "executable": false
     },
     "tests/nectar/portal-renewal.mjs": {
