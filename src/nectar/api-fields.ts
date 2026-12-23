@@ -1252,6 +1252,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "seen": "list",
     "why": "list"
   },
+  "proposal.withdraw": {
+    "note": "text",
+    "proposal": "text"
+  },
   "receivables.export.schedule": {
     "day": "integer",
     "enabled": "flag"

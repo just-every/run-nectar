@@ -105,6 +105,7 @@ const NEXT: Record<string, string> = {
   card_payment_does_not_fit: 'The bill was not prepared, because its card_payment does not fit; detail.why and detail.next say what to do. Correct card_payment or leave it out, and send the bill again.',
   card_payment_needs_bill_due_now: 'A card payment already taken pays a bill due now. Put card_payment on the bill that goes out today. For a later bill, send the payment with card_payments.propose once that bill is issued.',
   card_payments_have_their_own_door: 'Send card payments taken outside Nectar with card_payments.propose, or with the bill as card_payment.',
+  proposal_prepared_by_other: 'Only whoever prepared a proposal can withdraw it. A person with approval rejects it at /app/proposals.',
   person_required: 'A signed-in person with approval authority takes this step. Prepared proposals wait at /app/proposals.',
 }
 

@@ -8,7 +8,7 @@ role or credential scope itself.
 
 - **A signed-in person** sends their session cookie. Posts must carry this installation's `Origin` header.
 - **An agent or pipeline** sends `Authorization: Bearer nectar_…`, a credential the owner issues under More → Access (or `credential.issue`). The key is shown once; Nectar stores only its SHA-256. Scopes:
-  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create`, `bills.propose` and `card_payments.propose`. It prepares; it never records money.
+  - `prepare`: general billing reads, `answer.read`, `answer.propose`, `proposal.create`, `proposal.withdraw`, `bills.propose` and `card_payments.propose`. It prepares; it never records money.
   - `usage`: `usage.submit` and `usage.control` only.
   - `checkout` gives the trusted [one-time checkout receiver](#one-time-checkout-attribution) its own owner-issued scope.
   - `orbit` accepts `orbit.deal.receive` only.
@@ -249,6 +249,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `card_payments.propose` | owner, finance, `prepare` credential | `payments`, 1 to 40 [taken by card outside Nectar](#card-payments-taken-outside-nectar), optional `replaces` |
 | `proposals.decide` | a person with approval | parallel lists with one place for each line: `proposal`, `line`, `seen`, `answer`, `why`, as `/app/proposals/waiting` sends them ([below](#card-payments-taken-outside-nectar)). Answers `results`, one for each line |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer`, `why` and optional `seen`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
+| `proposal.withdraw` | whoever prepared it, `prepare` credential included | `proposal`, optional `note`; takes back a proposal nobody has decided. It closes as rejected and can never be approved. The bills of one sale go together |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` (with its `source` when subscriptions from more than one earlier biller wait) starts every ready subscription and returns `stopInStripe`, `stopInChargebee` or `stopInPaddle`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe, Chargebee or Paddle subscriptions list, with `source` when more than one earlier biller moved in and `site` when several Chargebee sites did. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillThere` (also as `stillInStripe` and so on), `notMoved` |
