@@ -991,7 +991,9 @@ try {
     assert.equal(atlasSub.earliestCutover, '2026-10-01')
     await h.api('subscription.adopt', cookie.finance, { subscription: atlasSub.id, cutover_start: '2026-10-01' }, 403)
     await h.api('subscription.adopt', cookie.owner, { subscription: atlasSub.id, cutover_start: '2026-09-01' }, 409)
-    await h.api('subscription.adopt', cookie.owner, { subscription: atlasSub.id, cutover_start: '2026-10-01' })
+    // 1 October has passed by the real clock: the owner says that Stripe was stopped before it.
+    assert.equal((await h.api('subscription.adopt', cookie.owner, { subscription: atlasSub.id, cutover_start: '2026-10-01' }, 409)).error, 'cutover_billed_by_previous_biller')
+    await h.api('subscription.adopt', cookie.owner, { subscription: atlasSub.id, cutover_start: '2026-10-01', acknowledge_unreconciled: true })
     const september = await h.api('billrun.prepare', cookie.owner, { period: '2026-09' })
     assert.ok(september.summary.skipped.some(s => s.customer === 'Atlas Freight Inc' && /previous biller/.test(s.reason)))
     // Once its records have been billed on, the move cannot be undone silently.

@@ -91,6 +91,12 @@ export async function moveEdgesFlow(h, owner) {
   await h.advanceClock('2026-11-11T10:00:00Z')
   const late = (await checked()).held.get('today')
   assert.match(late.reasons.join(' '), /has billed again.*on its own with subscription\.adopt/)
+  // Once Stripe's last bill and Nectar's agree, a start on 3 November would still bill 3 November to 3 December a second time: 100.00 plus tax.
+  const october = await api('billrun.prepare', { period: '2026-10' })
+  assert.equal((await api(`runs/${october.id}`)).invoices.find(row => row.subscription_id === late.subscription).comparison.incumbent.reconciled, true)
+  const again = await api('subscription.adopt', { subscription: late.subscription, cutover_start: '2026-11-03' }, 409)
+  assert.deepEqual([again.error, again.detail], ['cutover_billed_by_previous_biller', { later: '2026-12-03' }])
+  assert.match(await h.page('/app/import', owner), /Stripe is stopped and does not bill this renewal/)
   await api('subscription.adopt', { subscription: late.subscription, cutover_start: '2026-12-03', acknowledge_unreconciled: true })
 
   await h.advanceClock('2027-02-20T10:00:00Z')

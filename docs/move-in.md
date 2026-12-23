@@ -276,6 +276,8 @@ This informs; it does not stop the switch. Your agent reads the same with
    subscription can still be adopted on its own, with a cutover date. If Stripe
    has billed it again since the capture, give its next renewal that Stripe has
    not billed, compare the prices yourself and send `acknowledge_unreconciled`.
+   A start today or earlier needs it too: send it only if Stripe was stopped before
+   that renewal, or both bill it.
 2. The same day, in Stripe, set each subscription that was started to cancel at the
    end of its period, before the date shown. Nectar does not do this for you.
    Until then both would bill it.

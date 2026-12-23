@@ -280,7 +280,10 @@ export async function adopt(env: Bindings, actor: Actor, input: Input) {
   const cutover = input.text('cutover_start', { max: 10 })
   insist(isDate(cutover) && billingPeriodContaining(anchorOf(sub), termsOf(sub), cutover).start === cutover, 'cutover_must_start_a_period')
   insist(cutover >= sub.earliest, 'cutover_overlaps_previous_biller', 409, { earliest: sub.earliest })
-  insist(sub.reconciled || input.flag('acknowledge_unreconciled'), 'shadow_not_reconciled', 409)
+  const accepted = input.flag('acknowledge_unreconciled')
+  insist(sub.reconciled || accepted, 'shadow_not_reconciled', 409)
+  // A renewal of today or earlier is the previous biller's own, unless the owner stopped it there in time and says so.
+  insist(cutover > sub.day || accepted, 'cutover_billed_by_previous_biller', 409, { later: firstStart(sub, addDays(sub.day, 2)) })
   await commit(env, adoption(env, sub, cutover), { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, [`lastBilledBy${moveSourceName(sub.source)}`]: sub.last_start, reconciled: sub.reconciled } })
   return { id: sub.id, cutover }
 }
