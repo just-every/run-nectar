@@ -83,8 +83,9 @@ person to approve, [`nectar.invoice.send` and
 use `external`,
 [`nectar.card_payments.propose`](#card-payments-taken-outside-nectar), which
 prepares a list of card payments for a person to approve,
-[`nectar.books.send`](#keep-the-books-in-pantry-right) and the two that
-[record a bank statement](#record-a-bank-statement).
+[`nectar.books.send`](#keep-the-books-in-pantry-right), the two that
+[record a bank statement](#record-a-bank-statement) and
+[`nectar.stops.take`](#when-a-person-says-stop), which uses `standard`.
 
 `tools/list` shows only the tools the grant opens. If it opens none, the list
 is empty and `result._meta["com.runeditrun/notice"]` names Nectar's scopes.
@@ -187,6 +188,7 @@ disclosing customer information.
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
 | [`nectar.trials.outcomes`](/docs/saas-metrics#compare-trial-outcomes-with-payments) | `read.trial_outcomes` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to` | Compare recorded outcomes with applied payments, retries, refunds and reversals for trials due in the window. |
 | `nectar.billing.summary` | `read.reports` | Reports, payments, invoices | `metric`, UTC `from`, `to`, `asOf` | Check coverage and denied sources before quoting a number. |
+| [`nectar.stops.read`](#when-a-person-says-stop) | `stops:read` | None | Optional `since`, the last `mark` | Who told the company not to write to them, when and where. |
 
 If a call is refused with `invalid_arguments`, `problems` names each argument
 to correct and what fits there. A read ignores an argument its tool does not
@@ -382,6 +384,50 @@ mails each bill itself when it is issued, and `nectar.invoice.send` says so inst
 of mailing it twice. If the owner turned it off, the agent cannot mail bills
 either. An installation where nobody ever set it lets the agent mail bills under
 the owner's yes.
+
+### When a person says stop
+
+Somebody tells the company, in any of its tools, not to write to them. Nectar
+then sends them no letter, also none that was prepared or approved before. Their
+own bills, receipts, card notices, renewals and sign-in links still go. A letter
+in Nectar is a win-back offer, the end of a trial, a usage alert or correction, a
+credit correction, a certificate reminder, and any notice or reminder in the
+company's own words.
+
+**With a Business there is nothing to carry.** Nectar asks the company's mail
+relay before each letter, so a stop said to another tool holds here at once, and
+it tells the relay each stop it is given. If the relay does not answer, the relay
+still refuses the letter itself, and Nectar tells it the stop again each minute
+until it has it. When somebody says stop to you or the owner, on the phone for
+example, record it with `nectar.stops.take`.
+
+**Without a Business you carry them.** Every tool has the same two calls under its
+own name. Once a day, and always before letters go out, call `stops.take` on each
+tool with the stops you have and the `since` mark of its last answer. The answer
+returns the stops that tool learned of since. That is one call for each tool. Give
+an earlier tool what a later one brought.
+
+| Tool | Grant | Arguments | Answer |
+| --- | --- | --- | --- |
+| `nectar.stops.read` | `stops:read` | Optional `since` | `stops` with `email`, `at` and `said_to`, the next `mark`, `more`, and `address_unknown` for people since erased |
+| `nectar.stops.take` | `stops:write` | `stops`, up to 1,000, and optional `since` | How many it has `taken` and had `already`, rows it finds `unreadable` and why, `newer_yes`, always empty here. With `since`, what `read` answers too |
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.stops.take","arguments":{"idempotency_key":"REPLACE_WITH_A_NEW_UUID","stops":[{"email":"ada@example.test","at":"2026-03-31","said_to":"On the phone to the owner"}],"since":"0"}}}
+```
+
+- A stop is only ever added. The same one twice, or a late one, changes nothing.
+  No call takes a stop back, and no yes travels between tools.
+- `at` is when the person said it, as a day or a time with its zone. For an old
+  list without days give the day of the list.
+- An address in capitals, with a name around it or as `mailto:` is the same
+  person. It need not be a customer yet.
+- After an outage call with the old mark. Nothing is lost.
+- The customer page shows since when and where they said stop. A letter that was
+  held is recorded as `rejected`, and in the audit trail as `mail.letter.held`
+  with the day and the place.
+- Erasing a customer removes the address and the words. A one-way mark stays, so
+  the stop still holds.
 
 ### Card payments taken outside Nectar
 
@@ -655,9 +701,9 @@ Reading it is no permission to contact anyone. For reminders use
 
 Statements and bills name customers. Erasing any customer deletes every saved
 call, approval and review of `nectar.bills.read`, of the three statement and
-payment tools, of `nectar.bills.propose`, of `nectar.card_payments.propose` and
-of the two that mail customers. The owner's lasting yes names no customer and
-stays.
+payment tools, of `nectar.bills.propose`, of `nectar.card_payments.propose`, of
+the two that mail customers and of the two about people who said stop. The
+owner's lasting yes names no customer and stays.
 
 ### When a monthly revenue read fails
 
