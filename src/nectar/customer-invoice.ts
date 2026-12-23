@@ -33,7 +33,7 @@ export function customerLineFacts(line: Row, L: CustomerText, currency='USD'): s
   // The stored end is the first day after; a customer reads the last day paid for.
   const last=line.period_end?addDays(line.period_end,-1):null
   if(last&&line.period_start<last)facts.push(L.t('invoice.period',{from:L.day(line.period_start),to:L.day(last)}))
-  if(line.days!==undefined&&line.periodDays!==undefined)facts.push(L.t('invoice.days',{days:line.days,total:line.periodDays}))
+  if(line.days!==undefined&&line.periodDays!==undefined&&line.days!==line.periodDays)facts.push(L.t('invoice.days',{days:line.days,total:line.periodDays}))
   for(const tier of line.tiers??[])facts.push(`${L.t('invoice.tier')} ${tier.tier}: ${L.t('invoice.quantity')} ${tier.quantity}; ${L.t('invoice.unit')} ${L.amount(tier.unitAmount,currency)}; ${L.t('invoice.fee')} ${L.amount(tier.flatAmount,currency)}; ${L.t('invoice.exact')} ${currency} ${tier.amountExact}`)
   if(line.amountExact)facts.push(`${L.t('invoice.exact')}: ${currency} ${line.amountExact}`)
   return facts
