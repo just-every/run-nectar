@@ -6566,7 +6566,7 @@
       "executable": false
     },
     "src/nectar/processor-source.ts": {
-      "sha256": "ebcc460aa8f3b3618cb7abd572820b9d9eeb67a7f8067c911e03c6fb8278d0f9",
+      "sha256": "47cc36f06d8f34c077f13f7c8da0a89d1e2d532929deff650f95e776595f1e79",
       "executable": false
     },
     "src/nectar/promotions.ts": {
@@ -8634,7 +8634,7 @@
       "executable": false
     },
     "tests/nectar/processor-events.mjs": {
-      "sha256": "38180f498dd48e566079d7492f4e88654a2d7d1072f4d094d5e993434aeca3f4",
+      "sha256": "a6e7cb9f69520d71be4a22407548d2d6d684d2ac8201a7fd35041c2bc0dfb0a0",
       "executable": false
     },
     "tests/nectar/processor-journey.mjs": {
@@ -8702,7 +8702,7 @@
       "executable": false
     },
     "tests/nectar/refund-credits.mjs": {
-      "sha256": "f10bdc5ba051eb410c670d8a4783f6607494f60171fd832aaedf58aeaa9295f6",
+      "sha256": "5ea53b14261cecfa9dba223bbb53a696b44f01da4a9f794c211b17fb74f948c0",
       "executable": false
     },
     "tests/nectar/refund-dates.mjs": {

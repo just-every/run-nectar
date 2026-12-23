@@ -60,6 +60,10 @@ export async function refundCreditFlow(h, owner, edge, deliverEvent) {
   // Confirmed: cash moves, revenue says it is not final, and an agent can read the request a person sends.
   refund.status = 'succeeded'
   await deliver(edge.event('event-first-confirmed', 'refund.updated', refund, seconds()))
+  // A message read before that and saved after it still says pending; the refund stays confirmed.
+  refund.status = 'pending'
+  await deliver(edge.event('event-first-overtaken', 'refund.updated', refund, seconds()))
+  refund.status = 'succeeded'
   const open = { count: 1, amountCents: -10000, beforeTaxCents: -9259, taxCents: -741 }
   assert.deepEqual(await month('2026-11'), { revenue: 300000, refunds: -10000, tax: 24000, open })
   const [listed] = (await journal('2026-11')).refunds

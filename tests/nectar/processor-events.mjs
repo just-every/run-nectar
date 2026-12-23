@@ -164,6 +164,13 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  await onState({label:'reconciled',customer,invoice,bankInvoice,delivery:frozen[0].id})
  manualPayout.status='failed'
  await deliver(edge.event('synthetic-nectar-event-manual-payout-failed','payout.failed',manualPayout,edge.at+7))
+ // An earlier state saved after the final one replaces nothing: the payout stays failed, a decided dispute stays decided.
+ for(const [object,type,final,earlier] of [[manualPayout,'payout.updated','failed','paid'],[dispute,'charge.dispute.updated','won','needs_response']]) {
+  object.status=final;await deliver(edge.event(`${object.id}-final`,type,object,edge.at+8))
+  object.status=earlier;await deliver(edge.event(`${object.id}-overtaken`,type,object,edge.at+8))
+  object.status=final
+  assert.equal((await api('processor-events')).objects.find(row=>row.object_ref===object.id).status,final)
+ }
  const failedPayout=(await closePacket()).sources.payouts.find(row=>row.payoutRef===manualPayout.id)
  assert.equal(failedPayout.status,'needs_review')
  assert.equal(failedPayout.payoutCents,1234)

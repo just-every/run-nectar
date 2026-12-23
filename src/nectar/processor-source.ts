@@ -161,7 +161,12 @@ export async function transactionStatement(env:Bindings,account:string,transacti
    ELSE COALESCE(nc_processor_transactions.payout_ref,excluded.payout_ref) END`,
  id,account,transaction.id,providerReference(transaction.type),source,context.customer??null,context.invoice??null,context.payment??null,amount,fee,net,transaction.currency,transaction.status,instant(transaction.created),instant(transaction.available_on),context.payout??null)
 }
+/** How far a charge, refund, dispute or payout has come. Two messages about one object can be read in one
+ * order and saved in the other, so an earlier stage never replaces a later one. Every status not named is open. */
+const stage=(status:string)=>`CASE ${status} WHEN 'succeeded' THEN 1 WHEN 'paid' THEN 1 WHEN 'warning_closed' THEN 1
+ WHEN 'failed' THEN 2 WHEN 'canceled' THEN 2 WHEN 'needs_response' THEN 2 WHEN 'under_review' THEN 2 WHEN 'won' THEN 3 WHEN 'lost' THEN 3 ELSE 0 END`
 export function objectStatement(env:Bindings,account:string,object:Row,kind:string,customer:string|null,invoice:string|null,status:string,code:string|null,at:number) {
  return stmt(env,`INSERT INTO nc_processor_objects(account_ref,object_ref,kind,customer_id,invoice_id,status,amount_cents,currency,code,observed_at) VALUES(?,?,?,?,?,?,?,?,?,?)
- ON CONFLICT(account_ref,object_ref) DO UPDATE SET status=excluded.status,code=excluded.code,observed_at=excluded.observed_at`,account,providerReference(object.id),kind,customer,invoice,status,integer(object.amount??0),object.currency??'usd',code,at)
+ ON CONFLICT(account_ref,object_ref) DO UPDATE SET status=excluded.status,code=excluded.code,observed_at=excluded.observed_at
+ WHERE nc_processor_objects.kind='payment_intent' OR ${stage('excluded.status')}>=${stage('nc_processor_objects.status')}`,account,providerReference(object.id),kind,customer,invoice,status,integer(object.amount??0),object.currency??'usd',code,at)
 }
