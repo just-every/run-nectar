@@ -365,6 +365,28 @@
         "BOOK-001",
         "AGENT-003"
       ]
+    },
+    {
+      "name": "nectar.stops.read",
+      "scope": "stops:read",
+      "readOnly": true,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "INV-002"
+      ]
+    },
+    {
+      "name": "nectar.stops.take",
+      "scope": "stops:write",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "INV-002"
+      ]
     }
   ],
   "notTools": [
@@ -969,6 +991,41 @@
           "class": "sensitive",
           "facts": {
             "kind": "books",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "stops-take",
+      "tool": "nectar.stops.take",
+      "args": {
+        "stops": [
+          {
+            "email": "said-stop@example.test",
+            "at": "2026-02-01",
+            "said_to": "On the phone to the owner"
+          }
+        ],
+        "since": "0"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "stops-read",
+      "tool": "nectar.stops.read",
+      "args": {},
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
             "measure": 1
           }
         }
