@@ -10,6 +10,23 @@
 - any bill run as one JSON document with every invoice's lines, calculation
   inputs, fingerprint, approval and issue events.
 
+## Bill from another service
+
+Before you leave, stop automatic bills here and note each customer's last bill, so no
+period is billed twice or missed. Three of the CSV files carry what the next service needs:
+
+- `subscriptions.csv`: plan, price, quantity, currency, discounts and how often each is
+  billed. The next bill is due one interval after the last bill's `period_start`. Its day
+  is that of `billing_anchor_date` where that is filled in, and `anchor_day` elsewhere:
+  `anchor_day` never goes above 28. Skip rows whose `end_date` or `item_to` has passed.
+- `customers.csv`: name, billing email, address, contacts, payment terms, order number and
+  tax status. Past bills from the service you came from are in `incumbent_history_json`.
+- `invoices.csv` and `payments.csv`: what each customer still owes, what was sent back and
+  money you hold for them.
+
+Each bill's PDF is on its own page. Saved cards, customers' sign-ins and links to bills do
+not move with these files, and Nectar's own archive below opens only in Nectar.
+
 ## Save the whole installation
 
 Stop the app and export its durable data from the folder Nectar runs in.

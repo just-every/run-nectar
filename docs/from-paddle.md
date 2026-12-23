@@ -133,4 +133,5 @@ Until a subscription's first bill here, take back its cancellation in Paddle
 (`PATCH /subscriptions/{id}` with `{"scheduled_change": null}`) and end it here on its
 start date. Once Paddle's period has ended the subscription there is closed for good:
 the customer has to buy again through a Paddle checkout. Bills and payments made here
-stay here; export them as [CSV files or a whole archive](/docs/backup-and-restore).
+stay here. [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
+says which files take the business elsewhere.
