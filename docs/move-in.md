@@ -203,7 +203,10 @@ What moves:
   read, are refused with a reason; schedules are listed for you to recreate.
 - **What Nectar cannot hold is named, customer by customer**: a credit or debt on
   the customer's balance, metadata, and custom invoice fields such as a purchase
-  order number or a request not to be mailed. Read these before you go on.
+  order number or a request not to be mailed. Read these before you go on, and ask
+  who else asked not to be written to: Stripe may not know. Invoice email is on or off
+  for everybody. For such a customer, save your own address as the billing email here
+  and hand them the bill yourself.
 - **Untaxed customers**: when you declare a sales tax rate, say why the customers
   Stripe does not tax are not taxed (`untaxed_reference`). They are imported as
   exempt under your words. This is a tax position: have a person confirm it.
@@ -282,7 +285,8 @@ This informs; it does not stop the switch. Your agent reads the same with
 
 1. The owner presses **Start all here** (`subscription.adopt` with the check's
    `plan`). If anything changed since the check, nothing starts. A single
-   subscription can still be adopted on its own, with a cutover date. If Stripe
+   subscription can still be adopted on its own, with a cutover date: press **Adopt**
+   in its row of the table under **3. Shadow and cutover** on Move in. If Stripe
    has billed it again since the capture, give its next renewal that Stripe has
    not billed, compare the prices yourself and send `acknowledge_unreconciled`.
    A start today or earlier needs it too: send it only if Stripe was stopped before
