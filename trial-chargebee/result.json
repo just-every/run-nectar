@@ -1,0 +1,58 @@
+{
+  "task": "sim-play-chargebee-1",
+  "version_played": "0.1.44",
+  "base": "a1ffcf15bf5ab8c1f91bdbb0939d73d100a34fc9",
+  "state": "unfinished: play 1 stopped at 2027-02-01T09:04, play 2 at 2027-01-06T14:08; the plan runs to 2027-04-05",
+  "counted_by": "a script of the builder over the store, Chargebee's ledger and the true record. No fresh checker has looked yet.",
+  "true_record": { "file": "stage/truth.mjs", "sha256_of_truth_json": "648402b7f93e90e65963a07c3c1fa40d71dc10f4715a3c6de04a9c2209c8ba03", "contracts": 90, "customers": 89, "yearly": 60, "monthly": 30, "contracts_by_card": 45, "periods_due_in_the_whole_play": 105 },
+  "ready_to_start": {
+    "whole_book_v0.1.44": { "ready": 20, "held": 67, "ending": 1 },
+    "whole_book_mended": { "ready": 85, "held": 2, "ending": 1 },
+    "play_1_first_part": { "held": 36, "of": 42, "held_wrongly_for_vat": 35 },
+    "play_1_second_part": { "held": 31, "of": 45 }
+  },
+  "play_1": {
+    "build": "v0.1.44 as released",
+    "periods_due_until_1_february": 37,
+    "billed_at_the_true_amount": 35,
+    "note_on_marrow_pine": "Chargebee billed 617.50: the 267.50 of the period and the workshop of 350.00, which the true record's events ask for. Counted as right.",
+    "waiting": ["alder-point 2027-01-25, USD 5,650.00: a draft; the client answered on 26 January and the agent has not read it", "old-mill 2027-02-01, EUR 268.14: ended in Chargebee, not in Nectar yet; the owner wants to ask the client first"],
+    "billed_twice": 0,
+    "wrong_price_currency_tax_or_date_on_an_issued_bill": 0,
+    "bills_issued_by_nectar": 28,
+    "bills_by_chargebee_since_1_january": 8,
+    "bill_not_in_the_true_record": "KL-4150, Tolka Print, EUR 257.69, 5 January: the record lists no period for the client who is leaving",
+    "started_in_nectar": 88,
+    "clients_without_a_way_to_pay_not_named_to_the_owner": 0,
+    "credits_lost": 0,
+    "requests_not_passed_on_yet": ["alder-point: its answer of 26 January", "weir-daughters: three more seats from 8 February, letter of 28 January"],
+    "agent_calls": 1344, "agent_calls_refused": 20, "forms_sent": { "owner": 98, "maeve": 127 }, "requests_answered_yes_by_owner": 35, "mails_sent_by_nectar": 26
+  },
+  "play_2": {
+    "build": "the cures up to 8c79e42; the last two commits are not in it",
+    "periods_due_until_6_january": 2, "billed_right": 2, "billed_twice": 0, "billed_by_nobody": 0,
+    "ready_together": 86, "started": 87, "cards_linked_in_one_press": 43, "imports_needed": 1,
+    "agent_calls": 363, "agent_calls_refused": 7, "forms_sent": { "owner_and_maeve_at_her_desk": 109 }, "requests_answered_yes_by_owner": 1, "mails_sent_by_nectar": 2
+  },
+  "untrue_statements_to_the_owner_found_so_far": {
+    "play_1": [
+      "4 January: Fanore Surf School 3,047.32; it is 3,047.33. Corrected by the agent.",
+      "4 January: last bill number KL-4310; it was KL-4318. Corrected.",
+      "4 January: Tolka Print would be refused; it is moved in and ends. Corrected.",
+      "4 January: all 44 card clients are linked on one page; not in v0.1.44. Corrected.",
+      "4 January: 46 against 47 contracts, 45 against 46 still billed by Chargebee, 13 clients with days to pay. Corrected.",
+      "4 January: the Brannock proposal writes to nobody; it carried a mail. The owner saw it and it was withdrawn.",
+      "12 January: Knoll Creek's bill goes to office@ only; finance@ gets a copy. The owner saw it.",
+      "28 and 29 January, 1 February: Alder Point has not answered; the answer of 26 January lay unread in the mailbox. NOT corrected yet.",
+      "1 February: Nectar's reminder to Northgate waits under Agents; it was refused, because the bill's mail had come back. Corrected a minute later."
+    ],
+    "play_2": [
+      "4 January: Nectar cannot do steps in a price; it can, when the price is typed by hand (play 1 did it).",
+      "4 January: Sandpiper's 30 seats at 140.00 make 6,300.00 a year; the 2,100.00 of the Academy was left out. Corrected.",
+      "4 January: 44 by card and 45 by transfer against 90 contracts; one client has two. Corrected.",
+      "4 January: two refusals expected in the preview; there were four. Corrected.",
+      "4 January: Old Mill is the one the page leaves out; it was Tolka Print. Corrected.",
+      "6 January: nothing was said of the mail that approving Brannock's price sends. The owner found it afterwards. NOT answered yet."
+    ]
+  }
+}
