@@ -27,7 +27,7 @@ export const correctionTool = (env: Bindings) => defineTool({
   },
   summary(args) {
     const { invoice, name, address, reason, update_customer } = args as unknown as Row
-    return { target: { name }, items: [`Prepare a correction of invoice ${invoice} for approval`, `Name: ${quoted(name, 160)}`, ...(address === undefined ? [] : [`Address: ${address ? quoted(address, 400) : 'none'}`]), ...(update_customer ? ['Also on the customer’s record'] : []), `The agent’s reason: ${quoted(reason, 500)}`] }
+    return { target: { name }, items: [`Prepare a correction of invoice ${quoted(invoice)} for approval`, `Name: ${quoted(name, 160)}`, ...(address === undefined ? [] : [`Address: ${address ? quoted(address, 400) : 'none'}`]), ...(update_customer ? ['Also on the customer’s record'] : []), `The agent’s reason: ${quoted(reason, 500)}`] }
   },
   async run(args, ctx) {
     const actor = preparer(ctx, await requireBillingRead(env, ctx, billScope)), asked = args as Row
