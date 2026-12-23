@@ -57,7 +57,8 @@ export async function waitingLines(env: Bindings, actor: Actor) {
       (SELECT SUM(a.amount_cents) FROM nc_allocations a JOIN nc_payments x ON x.id=a.payment_id WHERE a.invoice_id=i.id AND x.reference=json_extract(p.payload_json,'$.card_payment.reference')) AS card_cents
     FROM nc_proposals p LEFT JOIN nc_invoices i ON i.id=json_extract(p.result_json,'$.invoice') WHERE p.status<>'pending' AND p.decided_at>? AND p.id IN (SELECT id FROM nc_proposals WHERE ${WAITS}) ORDER BY p.decided_at DESC,p.rowid DESC LIMIT 40`, now() - 86_400_000)
   const bills = proposals.filter(p => p.payload.one_off_invoice), lists = proposals.filter(p => p.payload.card_payments)
-  return { bills, lists, days: await cardDays(env, bills, lists), more: waiting.length - read.length,
+  const pending = (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status='pending' AND ${ONE_PER_PLAN}`))!.n
+  return { bills, lists, days: await cardDays(env, bills, lists), more: waiting.length - read.length, others: pending - waiting.length,
     decided: await Promise.all(decided.map(async ({ result_json, ...row }): Promise<Row> => ({ ...row, payments: parseJson<Row | null>(result_json, null)?.payments ?? null, bills: row.plan ? await planBills(env, row.plan) : null }))) }
 }
 

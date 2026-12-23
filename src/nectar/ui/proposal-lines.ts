@@ -18,7 +18,7 @@ const list = (parts: unknown[]) => parts.filter(Boolean).map(part => h`<span cla
 const inCurrency = (currency: string, own: string) => (cents: number) => currency === own ? money(cents, currency) : namedMoney(cents, currency)
 
 export async function waitingPage(env: Bindings, actor: Actor, url: URL) {
-  const { bills, lists, days, more, decided } = await waitingLines(env, actor), { currency: own, timezone } = (await business(env))!
+  const { bills, lists, days, more, others, decided } = await waitingLines(env, actor), { currency: own, timezone } = (await business(env))!
   const decider = actor.kind === 'member' && can(actor, 'approve'), aside = asideNote(actor, timezone)
   // A bill that needs a look starts at "Not now", so the button alone never approves it.
   const cardsOf = (p: Row): Row[] => (p.bills ?? [p]).flatMap((bill: Row) => bill.cardPayment ? [bill.cardPayment] : []), signedOf = (p: Row): Row[] => [p.impact.invoice, ...(p.bills ?? [])].flatMap((bill: Row) => bill.signed ? [bill.signed] : [])
@@ -49,6 +49,7 @@ export async function waitingPage(env: Bindings, actor: Actor, url: URL) {
       ${days.length ? daySums(days, own) : ''}
       ${decider ? form('proposals.decide', WAITING_PATH, lines, 'Save my answers', { primary: true }) : lines}
       ${more ? h`<p>${more} more wait${more === 1 ? 's' : ''}. They come here after these.</p>` : ''}` : h`<p>No new bill and no card payment waits.</p>`}
+    ${others ? h`<p>${others === 1 ? '1 proposal of another kind waits' : `${others} proposals of other kinds wait`}, such as a new price or a credit. <a href="/app/proposals">Open Proposals</a> to answer.</p>` : ''}
     ${decided.length ? h`<section class="card" aria-labelledby="decided"><h2 id="decided">Decided in the last day</h2>${table(['Proposal', 'By', 'What became of it'], decided.map(p => [h`<a href="/app/proposals/${p.id}">${p.title}</a>`, personName(actor, p.decided_by), together(became(p, own))]))}</section>` : ''}`, { current: '/app/proposals', url })
 }
 
