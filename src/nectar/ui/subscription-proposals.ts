@@ -12,7 +12,7 @@ export function subscriptionChangeBody(p: Row) {
     <div class="compare"><div><h3>Period ${formatPeriod(change.period.start, change.period.end)}, as it is: ${money(change.before.cents)}</h3>${lines(change.before.lines)}</div>
     <div><h3>With this change: ${money(change.after.cents)}</h3>${lines(change.after.lines)}</div></div>
     <p>Next full period from ${formatDate(change.nextPeriod.period.start)}: ${money(change.nextPeriod.cents)}</p>
-    <p>Fixed and seat charges only, before tax. Approval changes the subscription; its invoices keep their usual review.</p>`
+    <p>Fixed and seat charges only, before tax. Approval changes the subscription and issues no bill. The next bills go out as before: by themselves where automatic issue is on, otherwise when a person approves them.</p>`
 }
 
 export function subscriptionCancelBody(p: Row, timezone: string) {
