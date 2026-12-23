@@ -53,6 +53,7 @@ import { retentionReport } from './retention-offers'
 import { reportSchedule,reportDelivery } from './report-schedules'
 import { receivablesExport } from './receivables-export'
 import { setupSourceDownload } from './setup-download'
+import { invoiceFile } from './invoice-file'
 // Read models served at GET /api/nectar/... Every view checks the actor's
 // capability itself and applies the same rules as the pages that render it.
 import type { Bindings } from '../auth.server'
@@ -167,6 +168,7 @@ export const views: Record<string, View> = {
   receivablesExport:(env,actor)=>receivablesExport(env,actor),
   reportDelivery:(env,actor,_r,id)=>reportDelivery(env,actor,id),
   setupSource:(env,actor,_r,id)=>setupSourceDownload(env,actor,id),
+  invoiceFile: (env, actor, _r, id) => invoiceFile(env, actor, id),
   notifications: (env,actor) => notifications(env,actor),
   metadata: (env,actor,_r,id) => {const [kind,record]=id.split('/');return metadataView(env,actor,kind,record)},
   metadataObjects: (env,actor,_r,id,url) => metadataObjects(env,actor,id,url),

@@ -73,6 +73,14 @@ export async function invoiceDeliveryFlow(h, owner) {
   await api('contact.add', { customer: original, name: 'Account manager', email: 'sales@invoice.example', role: 'sales' })
   await api('contact.add', { customer: other, name: 'Other copy', email: 'other-copy@invoice.example', role: 'billing_cc' })
   const off = await issue(original, 'Issued while delivery was off')
+  // A bill that was never emailed still reaches its customer: a person downloads it and sends it.
+  assert.match(await h.page(`/app/invoices/${off.id}`, owner), new RegExp(`href="/app/invoices/${off.id}\\.pdf"`))
+  for (const path of [`/app/invoices/${off.id}.pdf`, `/api/nectar/invoices/${off.id}/pdf`]) {
+    const file = await h.raw(path, { cookie: owner }), text = Buffer.from(await file.arrayBuffer()).toString('latin1')
+    assert.deepEqual([file.status, file.headers.get('content-type'), file.headers.get('content-disposition')], [200, 'application/pdf', `attachment; filename="${off.number}.pdf"`])
+    assert.ok(text.startsWith('%PDF') && text.includes(Buffer.from(off.number).toString('hex')))
+  }
+  assert.equal((await h.raw(`/app/invoices/${off.id}.pdf`, { headers: { accept: 'application/json' } })).headers.get('content-type')?.includes('pdf') ?? false, false, 'No one signed out can download it')
   await tick()
   assert.deepEqual(invoiceMails(), [])
   assert.deepEqual(off.emailDeliveries, [])

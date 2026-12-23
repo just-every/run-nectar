@@ -41,6 +41,7 @@ import { receivablesExportPage } from './receivables-export'
 import { reportDeliveryCsv } from '../report-schedules'
 import { reportCsv } from '../report-csv'
 import { setupSourceDownload } from '../setup-download'
+import { invoiceFile } from '../invoice-file'
 import { passkeyScript, securityPage, securityPosts } from './security'
 // Every page door's renderer, by the name in doors.ts, and the two POST pages
 // that render a result instead of redirecting (a move-in preview, and a new
@@ -109,6 +110,7 @@ export const pages: Record<string, Page> = {
   reportDeliveryCsv:(env,actor,_r,_url,id)=>reportDeliveryCsv(env,actor,id),
   reportCsv:(env,actor,_r,url,id)=>reportCsv(env,actor,id,url),
   setupSource:(env,actor,_r,_url,id)=>setupSourceDownload(env,actor,id),
+  invoiceFile: (env, actor, _r, _url, id) => invoiceFile(env, actor, id),
   metadata: (env,actor,_r,url,id) => {const [kind,record]=id.split('/');return metadataPage(env,actor,kind,record,url)},
   metadataList: (env,actor,_r,url) => metadataListPage(env,actor,url),
   metadataCsv: (env,actor,_r,url,id) => metadataCsv(env,actor,id,url),
