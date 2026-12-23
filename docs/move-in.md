@@ -307,7 +307,8 @@ separate copy with the same entries.
 
 1. **List what is billed now.** For each repeating invoice take the customer,
    lines, quantities, prices, whether they include tax, the next date and the end
-   date. In Xero, `GET /RepeatingInvoices` returns all of these. Leave out
+   date. In Xero, `GET /RepeatingInvoices` returns all of these. Write down too which
+   days the last bill was for, and whether today's bill has already been made. Leave out
    the ended ones, and ask about a customer whose last bill was voided.
 2. **Enter each customer** with the ID you use for them. Nectar needs one billing
    email per customer. Name a second reader as a contact.
@@ -319,17 +320,44 @@ separate copy with the same entries.
    waits for approval; two agreed prices can also be two products with one name.
 4. **Start each plan** on the first day the old service has not billed. Through
    the API, send quantities as text, such as `"12"`.
+   - **Billed in advance:** that is the next date of the repeating invoice.
+   - **Billed after the period:** that is the day the last billed period ended, one
+     period before the next date. Starting on the next date leaves a period unbilled.
+   - **Billed on the 29th, 30th or 31st:** also give an earlier date with that day, such
+     as 2026-08-31, as **Full billing anchor date** (`billing_anchor_date`). Without it, a
+     plan that starts on 28 February stays on the 28th.
+   - **A fee in advance and usage after the month on one bill:** these have two first
+     days. Start the plan with the usage price on the first day whose usage is not billed.
+     Then add the fee under **Attach an add-on** (`subscription.addon`) from its own first
+     day. With one common day, a month of usage is never billed.
+   - **An end date:** enter it as **End the subscription on** (`subscription.end`), the
+     first day that is no longer billed.
+   - **A single bill with a later date** is no plan: enter it as a
+     [bill with a later day](/docs/bill-runs#bills-with-a-later-day).
+   - **A setup fee or extra charge for the first bill:** date it on the plan's first day,
+     not earlier. On a plan with both a fee in advance and usage, a charge dated on the
+     day of the bill waits a month: date it the day before.
 5. **Confirm the tax policy.** The owner does this in **Business and tax**. A credit
    you still owe a customer goes in with `balance.prepare`. It comes off the next
    bill by itself only if `balance_application` is `automatic`; otherwise a person applies it.
-6. **Compare before anything is sent.** On that first day prepare the bill run and
-   put each draft total, with tax, beside the repeating invoice it replaces.
-   Nectar cannot draft a month in advance before its first day.
-7. **Stop the repeating invoices** in the old service once the drafts agree, and
-   only then approve and issue here. Otherwise customers get both.
-8. **Finish the old bills where they are.** Bank money for them arrives beside money
+6. **Compare before the first day.** Each subscription shows its **Upcoming invoice**
+   for the month you choose (`nectar.invoice.preview`). Put its due day, period and total
+   with tax beside the repeating invoice it replaces. A bill run drafts nothing before
+   the bill is due.
+7. **Stop each repeating invoice before its next date**, as soon as the preview agrees.
+   Do not wait for the draft here: the old service makes its bill by itself early that
+   day. If it has already billed a period, void that bill there before you issue the same
+   period here. Otherwise customers get both.
+8. **Prepare the bill run** on each day something is due. A monthly plan billed after
+   the month is in the run of the month its period began, so prepare last month as well
+   as this one. **Home** names the months that still have a bill nobody prepared.
+9. **Finish the old bills where they are.** Bank money for them arrives beside money
    for the new ones, often for the same amount. When a bank line names an old
-   number or month, Nectar asks. Record that payment in the old service.
+   number or month, Nectar asks. **When it names only the customer, Nectar takes it for
+   the new bill.** So while a customer still owes an old bill, read the statement with
+   `nectar.statement.match` before you record it, and answer that customer's line with
+   `notCustomerMoney` if it pays the old one. Record that payment in the old service. If
+   it is already on the new bill, `nectar.payment.move` takes it off.
 
 To go back, download customers, subscriptions, invoices and payments from
 **More → Exports**, and start the repeating invoices again from the first day

@@ -174,6 +174,22 @@ async function mixedMonthlyInvoiceFlow(h, owner, { price, api, onState }) {
   const more={subscription:paidAhead,item:(await api(`subscriptions/${paidAhead}`)).items[0].id,price:seats,quantity:3}
   assert.match((await api('change.prepare',{...more,effective_date:'2034-12-12'},409)).next,/first day after that period.*charge\.add/)
   await api('change.prepare',{...more,effective_date:'2035-01-01'})
+  // Taken over from another biller, which billed seats ahead and calls behind on one bill: the calls of its last month are on the first bill here.
+  const moved=(await api('customer.create',{external_id:'synthetic-nectar-calendar-moved',name:'Taken over',billing_email:'moved@calendar.example'})).id
+  const over=(await api('subscription.create',{customer:moved,start_date:'2034-12-01',price:[usage],quantity:['']})).id
+  await api('subscription.addon',{subscription:over,price:seats,quantity:2,effective_date:'2035-01-01'})
+  await api('usage.submit',{events:[{event_id:'synthetic-nectar-calendar-moved-usage',customer:'synthetic-nectar-calendar-moved',meter:'calendar-monthly-mixed',quantity:'3',occurred_at:'2034-12-15T12:00:00Z'}]})
+  // A plan of the 31st that starts here on 28 February goes back to the 31st only with its anchor.
+  const monthEnd=async anchor=>{
+    const id=(await api('subscription.create',{customer:moved,start_date:'2035-02-28',price:[seats],quantity:['1'],...anchor})).id
+    const seen=async period=>{const view=await api(`subscriptions/${id}/upcoming?period=${period}`);return (view.invoices??[view]).map(row=>[row.billingDueDate,row.period.end])}
+    return [...await seen('2035-02'),...await seen('2035-03')]
+  }
+  assert.deepEqual(await monthEnd({billing_anchor_date:'2034-12-31'}),[['2035-02-28','2035-03-31'],['2035-03-31','2035-04-30']])
+  assert.deepEqual(await monthEnd({}),[['2035-02-28','2035-03-28'],['2035-03-28','2035-04-28']])
+  await h.advanceClock('2035-01-01T20:00:00Z')
+  // 2 × 10.05 + 3 × 0.05 = 20.25, and 10% tax.
+  assert.equal((await bill('2035-01',moved)).total,2228)
   await applyPolicy(h,owner,'tax.declare',{tax_jurisdiction:previous.tax_jurisdiction,tax_mode:previous.tax_mode,tax_rate:previous.tax_rate,tax_note:previous.tax_note})
   await api('tax.review',{revision:(await api('business')).revision})
 }

@@ -685,7 +685,9 @@ Each line comes back with one status:
 - **`clear`**: its words name the invoice or the customer, and the amount fits
   one way. An amount alone never makes a line clear, and neither does a name
   beside an invoice number or a month that is none of these bills: that money
-  may be for an old bill kept elsewhere.
+  may be for an old bill kept elsewhere. Nectar cannot see such a bill when the
+  words are only the customer's name. While a customer still owes one, match
+  first and answer that line.
 - **`question`**: `why` says what is unclear, and `candidates` what speaks for
   each choice. Ask a person, then send the same file with `answers`: `bills`,
   a `customer` to keep money as credit, or `notCustomerMoney`. Use the last

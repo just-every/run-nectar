@@ -202,7 +202,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `orbit.mapping.save` | owner | `product_code`, `won_stage`, `price` |
 | `orbit.deal.receive` | `orbit` or `orbit_status` credential | `deal_id`, `stage`, `product_code`, `customer_external_id`, `quantity`, `term_months`, `start_date` |
 | `orbit.draft.approve` | a person with approval | `draft`, `review_fingerprint` from the draft detail, approved `quantity`, `term_months`, and `start_date` |
-| `subscription.create` | owner, finance | `customer`, `start_date`, `anchor_day`, `trial_end`, `price[]`, `quantity[]`, optional `exception_*`, optional `trial_payment` (`card` or `none`, with `trial_end`) and `promotion_code` (redeemed in the same transaction) |
+| `subscription.create` | owner, finance | `customer`, `start_date`, `anchor_day` (1–28), optional `billing_anchor_date` (a date up to `start_date`; it keeps a plan of the 29th, 30th or 31st, or a longer interval, on its own days), `trial_end`, `price[]`, `quantity[]`, optional `exception_*`, optional `trial_payment` (`card` or `none`, with `trial_end`) and `promotion_code` (redeemed in the same transaction) |
 | `coupon.create` | a person with approval | `name`, `kind` (`percent` or `amount`), `value`, `duration` (`once`, `repeating` with `months`, `forever`), optional `products[]`; amount coupons apply once per eligible invoice, capped at covered positive charges, and support product restrictions and repeating and forever duration |
 | `promotion.create` | a person with approval | `code`, `coupon`, optional `max_redemptions`, `expires_on`, `first_time_only` |
 | `trial.extend` | owner, finance | `subscription`, `days` (1-90) on a running, unbilled trial; the first charge moves with the end date |
