@@ -84,6 +84,8 @@ export async function decideBillPlan(env: Bindings, actor: Actor, chosen: Row, d
     return { id: chosen.id, status: 'rejected', plan, bills: await planBills(env, plan) }
   }
   const company = await requireBusiness(env), bills = rows.map(row => ({ row, payload: parseJson<Row>(row.payload_json, {}) }))
+  // Money said to be received is recorded only by someone who may record it, whichever bill of the plan it came with.
+  if (bills.some(({ payload }) => payload.card_payment)) requireCapability(actor, 'receivables')
   for (const { row, payload } of bills) {
     const current = await oneOffInvoicePlan(env, company, payload, true).catch(() => null)
     // As for a bill due today: payment details the owner added while the plan waited do not make it stale.

@@ -8,9 +8,9 @@ import { billedLater, proposeBillPlan } from './bill-plans'
 import { all, canonical, insist, NectarError, one, parseJson, type Row } from './core'
 import { localDate, requireDate, zonedStart } from './dates'
 import { Input } from './input'
+import { repeatedOneOffInvoice, saidCardPayment } from './invoice-proposals'
 import { cashRefunds } from './processor-reports'
 import { proposeDraft } from './proposals'
-import { repeatedOneOffInvoice } from './invoice-proposals'
 import { heldNext } from './planned-bill-reasons'
 import { CANCELLED } from './planned-bill-sql'
 import { refusalNext } from './refusal-next'
@@ -28,8 +28,16 @@ function stated(bill: Row): Stated {
 /** The bills of one sale: one customer, and one signed agreement when they name it. */
 const sale = ({ bill }: Stated) => canonical([bill?.source?.agreement ?? null, bill?.new_customer?.external_id ?? (typeof bill?.customer === 'string' ? bill.customer : [bill?.customer?.external_id ?? null, bill?.customer?.id ?? null])])
 
-function prepared({ reference }: Stated, made: Row) {
-  const { invoice } = made.impact as { invoice: Row }, planned = made.planned as Row | undefined
+/** What became of the card payment sent with a bill, in the words of an answer. */
+async function saidCard(env: Bindings, bill: Row, proposal: string) {
+  const card = await saidCardPayment(env, proposal, bill?.card_payment)
+  return card && { state: card.state, amount_cents: card.amountCents, ...(card.creditCents ? { credit_cents: card.creditCents } : {}), received_on: card.receivedOn, reference: card.reference,
+    ...(card.payment ? { payment: { id: card.payment.id, reference: card.payment.reference, received_on: card.payment.receivedOn } } : {}),
+    ...(card.code ? { refused: card.code } : {}), ...(card.detail ? { detail: card.detail } : {}), ...(card.next ? { next: card.next } : {}) }
+}
+
+async function prepared(env: Bindings, { bill, reference }: Stated, made: Row) {
+  const { invoice } = made.impact as { invoice: Row }, planned = made.planned as Row | undefined, card = await saidCard(env, bill, made.id)
   return { reference, proposal: made.id, status: made.status ?? 'pending', replayed: !!made.replayed, ...(made.invoice ? { invoice: made.invoice } : {}),
     // Once approved, a later bill has its own day and state, which a person can have changed since.
     ...(made.plan ? { plan: made.plan, issue_on: planned?.issue_on ?? invoice.serviceDate } : {}), ...(planned ? { planned: planned.status } : {}),
@@ -37,8 +45,8 @@ function prepared({ reference }: Stated, made: Row) {
     // Said once for a plan, on its first bill.
     ...(invoice.stillPlanned && (!made.plan || made.plan === made.id) ? { still_planned: invoice.stillPlanned, still_planned_note: invoice.stillPlannedNote } : {}),
     currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}),
-    total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: planned?.due_on ?? invoice.dueDate, customer: invoice.customer, signed: invoice.signed,
-    ...(['rejected', 'cancelled'].includes(made.status) ? { next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
+    total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: planned?.due_on ?? invoice.dueDate, customer: invoice.customer, signed: invoice.signed, ...(card ? { card_payment: card } : {}),
+    ...(['rejected', 'cancelled'].includes(made.status) ? { ...(made.why ? { why: made.why } : {}), next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
 }
 
 /** Each bill due today is its own proposal with its own approval, so one that cannot be made never holds back the others.
@@ -58,16 +66,16 @@ export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
     if (results[index]) continue
     const group = bills.filter(other => sale(other) === sale(bill))
     if (!await billedLater(env, group.map(entry => entry.payload))) {
-      try { results[index] = prepared(bill, await proposeDraft(env, actor, Input.of({ kind: 'amendment', title: bill.title, payload: bill.payload }))) } catch (error) { results[index] = refusal(bill, error) }
+      try { results[index] = await prepared(env, bill, await proposeDraft(env, actor, Input.of({ kind: 'amendment', title: bill.title, payload: bill.payload }))) } catch (error) { results[index] = refusal(bill, error) }
       continue
     }
     const put = (entry: Stated, result: Row) => { results[bills.indexOf(entry)] = result }
-    try { (await proposeBillPlan(env, actor, group)).forEach((made, place) => put(group[place], prepared(group[place], made))) } catch (error) {
+    try { (await Promise.all((await proposeBillPlan(env, actor, group)).map((made, place) => prepared(env, group[place], made)))).forEach((made, place) => put(group[place], made)) } catch (error) {
       const at = error instanceof NectarError ? error.detail as { bill?: string; cause?: unknown } | undefined : undefined
       for (const entry of group) {
         // A bill prepared by an earlier call stands, whatever happens to the others sent with it.
         const stands = await repeatedOneOffInvoice(env, entry.payload).catch(() => null)
-        put(entry, stands ? prepared(entry, stands) : at?.bill === undefined ? refusal(entry, error) : entry.reference === at.bill ? refusal(entry, new NectarError((error as NectarError).code, (error as NectarError).status, at.cause ?? undefined))
+        put(entry, stands ? await prepared(env, entry, stands) : at?.bill === undefined ? refusal(entry, error) : entry.reference === at.bill ? refusal(entry, new NectarError((error as NectarError).code, (error as NectarError).status, at.cause ?? undefined))
           : { reference: entry.reference, refused: 'plan_not_prepared', detail: { because_of: at.bill }, next: 'Nothing new of this plan was prepared, so no amount can be missed. Correct the bill named in detail.because_of, then send all the bills again; those already prepared are answered as they stand.' })
       }
     }

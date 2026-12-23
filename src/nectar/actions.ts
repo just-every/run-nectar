@@ -113,9 +113,11 @@ import { applyImport, importAction, previewImport } from './movein/import'
 import { adopt, handoverCheck } from './movein/cutover'
 import { applyRecurlyAccounts, previewRecurlyAccounts } from './movein/recurly-accounts'
 import { RECURLY_ACCOUNTS_FIELD } from './movein/recurly-accounts-format'
+import { decideLines } from './proposal-lines'
 import { decide, propose } from './proposals'
 import { proposeBills } from './bills'
 import { cancelPlannedBills, movePlannedBills } from './planned-bills'
+import { proposeCardPayments } from './card-payments'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
 import { movePaymentCommand } from './payment-moves'
 import { returnPayment } from './payment-returns'
@@ -432,9 +434,11 @@ export const actions: Record<string, Handler> = {
   'task.complete': completeTask,
   'proposal.create': propose,
   'bills.propose': proposeBills,
+  'card_payments.propose': proposeCardPayments,
   'proposal.decide': decide,
   'planned_bill.cancel': cancelPlannedBills,
   'planned_bill.move': movePlannedBills,
+  'proposals.decide': decideLines,
   'import.preview': previewMoveIn,
   'import.apply': applyMoveIn,
   'import.job': importAction,

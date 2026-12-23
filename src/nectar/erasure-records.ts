@@ -33,6 +33,8 @@ const keyed = (value: unknown, ids: Set<string>): boolean => typeof value === 's
 const json = (text: unknown) => { try { return JSON.parse(String(text)) } catch { return null } }
 // A one-off invoice proposal can describe this customer before it has the customer's ID.
 const proposesCustomer = (payload: Row | null, customer: Row) => [customer.external_id, customer.billing_email].some(value => value && [payload?.new_customer?.external_id, payload?.new_customer?.billing_email].includes(value))
+// A list of card payments belongs to every customer on it. Erasing one withdraws that line and leaves the others waiting.
+const othersToo = (payload: Row | null, customer: Row) => payload?.card_payments === true && Array.isArray(payload.payments) && payload.payments.some((line: Row) => line.customer !== customer.id)
 const blankJson = (value: string) => Array.isArray(json(value)) ? '[]' : '{}'
 interface Image { table: string; row: Row; key: Row; required: Set<string>; foreignKeys: Set<string>; scoped: boolean }
 export interface ErasurePlan { generation:number; personalValues:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
@@ -53,7 +55,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
     changed = false
     for (const image of images) {
       if (image.table === 'nc_audit' || image.table === 'nc_bill_runs' || image.table === 'nc_report_deliveries') continue
-      const owns = image.scoped || (image.table==='nc_remittances' && keyed(json(image.row.source_json),new Set([...ids,customer.external_id,customer.provider_ref,customer.billing_email].filter(Boolean)))) || Object.entries(image.row).some(([k,v]) => relation.has(k) && typeof v === 'string' && ids.has(v)) || (image.table === 'nc_proposals' && (keyed(json(image.row.payload_json),ids) || proposesCustomer(json(image.row.payload_json),customer)))
+      const owns = image.scoped || (image.table==='nc_remittances' && keyed(json(image.row.source_json),new Set([...ids,customer.external_id,customer.provider_ref,customer.billing_email].filter(Boolean)))) || Object.entries(image.row).some(([k,v]) => relation.has(k) && typeof v === 'string' && ids.has(v)) || (image.table === 'nc_proposals' && !othersToo(json(image.row.payload_json),customer) && (keyed(json(image.row.payload_json),ids) || proposesCustomer(json(image.row.payload_json),customer)))
       if (!owns) continue
       if (!image.scoped) { image.scoped = true; changed = true }
       if (image.row.id && !ids.has(image.row.id)) { ids.add(image.row.id); changed = true }
@@ -105,7 +107,9 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (!affected && !shared) continue
       // The account ties a retained refund to its processor movement, so the two stay one cash refund.
       if (affected && table === 'nc_invoice_refunds' && column === 'proof_json') { const { proof, accountRef } = json(String(value)) ?? {}; updates[column] = JSON.stringify({ proof, accountRef }); continue }
-      if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal,table,column)); continue }
+      // A proposal that still names an erased record can never be decided, so a shared list loses those IDs too.
+      const nameless = table === 'nc_proposals' && othersToo(json(row.payload_json), customer) ? (_key: string, held: unknown) => typeof held === 'string' && ids.has(held) ? '' : held : undefined
+      if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal,table,column), nameless); continue }
       if (column === 'csv') { updates[column] = affected ? '' : redactSnapshotCsv(String(value),personal); continue }
       if (!affected || typeof value !== 'string') continue
       // The issued state's tax evidence stays with the retained invoice. Clear the live customer field.

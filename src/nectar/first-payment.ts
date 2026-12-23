@@ -68,7 +68,7 @@ export async function firstPayment(env: Bindings) {
   step(facts.held, { step: 'clear_held_bill', who: 'approver', where: '/app/planned-bills?status=held', how: `Approved bills that did not go out on their day: ${facts.held}. That page and nectar.bills.planned say why and who acts. Do not prepare them again.` })
   if (!facts.paid) {
     // A company that bills signed offers can be paid by bank transfer, so nothing here waits for Stripe or a link.
-    step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. ${withoutDetails}When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. For a card payment the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
+    step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. ${withoutDetails}When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. If the customer paid on the company’s own card machine, an agent brings it with nectar.card_payments.propose and a person approves. To take a card payment online the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
   }
   step(facts.planned && !facts.paid, { step: 'await_planned_bill', who: 'agent', where: 'nectar.bills.planned', how: `Approved bills still planned: ${facts.planned}. The next goes out on ${facts.nextDay}, and Nectar issues each by itself. Nothing is owed on a planned bill, so do not prepare, bill or chase it.` })
   if (!facts.paid && !facts.bill && !later && !(facts.billing && facts.owed)) {

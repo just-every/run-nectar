@@ -121,8 +121,9 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
     const input = await Input.from(request)
     const returnTo = safeReturnTo(input.text('returnTo', { optional: true, max: 300 }) || '/app', '/app')
     try {
-      const result = await action(env, actor, input, request) as { id?: string } | null
-      return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', 'Saved.')
+      // An action that answered several lines says in one sentence what became of them.
+      const result = await action(env, actor, input, request) as { id?: string; said?: string } | null
+      return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', result?.said ?? 'Saved.')
     } catch (error) {
       const { code, status } = failure(error)
       if (status >= 500) throw error

@@ -67,13 +67,13 @@ export async function partPaid(env: Bindings, invoice: Row, L: ReturnType<typeof
 
 /** `paid` is present only once the invoice is paid, and then the words ask for nothing. `part` says what is still owed
  * on one that is paid in part, and `copy` that the customer already has this invoice. */
-async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string[], archived = false, paid?: { refundedCents: number }, part?: string | null, copy = false) {
+async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string[], archived = false, paid?: { refundedCents: number; on: string }, part?: string | null, copy = false) {
   const relay = relaysInvoices(env)
   const { to, cc } = corrected ? { to: corrected, cc: [] as string[] } : await invoiceRecipients(env, customer)
   const archive = archived ? '' : settings.archive_email
   const bcc = archive && ![...to, ...cc].includes(archive) ? [archive] : []
   const L = customerText(customer.language, invoice.currency)
-  const values = { invoice: invoice.number, merchant, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), days: INVOICE_LINK_LIFETIME / 86400_000 }
+  const values = { invoice: invoice.number, merchant, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), paid: paid ? L.day(paid.on) : '', days: INVOICE_LINK_LIFETIME / 86400_000 }
   const words = `billing_notice.invoice_issued.${paid ? 'paid_' : ''}` as const, body = L.t(`${words}${relay ? 'body_link' : 'body'}`, values)
   const said = [...(copy ? [L.t('billing_notice.invoice_issued.copy')] : []), body, ...(part ? [part] : []),
     ...(paid?.refundedCents ? [L.t('billing_notice.invoice_issued.paid_refunded', { merchant, refunded: L.money(paid.refundedCents) })] : [])]
@@ -149,7 +149,7 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
   const asIssued = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived)
   const L = customerText(customer.language, invoice.currency), part = await partPaid(env, invoice, L)
   const message = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived,
-    paid ? { refundedCents: data.invoices[0].refunded_cents } : undefined, part, asked?.copy) : asIssued
+    paid ? { refundedCents: data.invoices[0].refunded_cents, on: data.invoices[0].paid_on } : undefined, part, asked?.copy) : asIssued
   insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const pdf = invoicePdf(data)
   const payment = relaysInvoices(env) && !paid ? paymentDetails(data, L) : []

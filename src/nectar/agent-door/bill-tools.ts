@@ -36,6 +36,17 @@ const amounts = {
 
 const later = object({ reference, stage, service_date: day('The day this bill goes out, after today in the company’s timezone.'), ...amounts }, ['reference', 'service_date', 'lines', 'total', 'due_date'])
 
+export const cardScope = 'prepare.card_payments'
+/** What is said about one card payment taken outside Nectar, beside the bill it pays or in a list. */
+export const cardFacts = {
+  amount: decimal('What was charged to the card, all of it. What is above the bill stays as the customer’s credit.'), received_on: day('The day the card was charged.'),
+  reference: text(120, 'The number on the card receipt or payment page that names this one payment. Never a card number. If one number covers several bills or a whole day, add the bill’s own number or reference to it.'),
+  told: text(400, 'What you were told, in their words, such as “Paid $90 on the desk terminal”.'),
+  told_by: text(120, 'Who told you: a person’s name, or the tool that said so.'),
+  separate_from: text(100, 'Only once a person confirmed that this is other money than what is already in: the ID the earlier answer gave, in detail.separate_from or payment.'),
+}
+export const CARD_FACTS_NEEDED = ['amount', 'received_on', 'reference', 'told', 'told_by']
+
 const bill = object({
   reference,
   source: object({
@@ -45,13 +56,14 @@ const bill = object({
     also_billed: { type: 'array', maxItems: 40, items: text(120), description: 'Only after other_revision_billed, once a person decided to bill both.' },
   }, ['agreement', 'revision']),
   customer: object({
-    external_id: text(80, 'The customer’s ID in the tool that holds the offer, or one you give it for good.'), name: text(160), billing_email: text(200), address: text(400),
+    external_id: text(80, 'The customer’s ID in the tool that holds the offer, or one you give it for good: letters, digits and . _ : - only, starting with a letter or digit. An email address does not fit.'), name: text(160), billing_email: text(200), address: text(400),
     language: text(20), tax_exempt: { type: 'boolean' }, tax_exempt_ref: text(200), tax_country: text(2), tax_number: text(40), tax_destination_state: text(2),
     id: text(100, 'Only after customer_may_exist: the existing customer that is the same buyer.'), create: { type: 'boolean', description: 'Only after customer_may_exist: true when the buyer really is new.' },
   }, ['external_id', 'name', 'billing_email'], 'As signed. Nectar uses the customer with this external_id, or adds it on approval.'),
   currency: { enum: [...BILLING_CURRENCIES], description: 'As signed. It may differ from the company’s own; a customer keeps one currency for good.' },
   service_date: day('The day this bill goes out, in the company’s timezone. Leave out for an amount due now. A later day is approved now and issued then.'),
   ...amounts,
+  card_payment: object(cardFacts, CARD_FACTS_NEEDED, `Only when the customer already paid by card outside Nectar, at a card machine or on another payment page, and only for a bill due now. The one yes that issues the bill then records it, so the bill and its mail say paid. Needs the scope ${cardScope} too.`),
   later: { type: 'array', minItems: 1, maxItems: 19, items: later, description: 'The other amounts of the same sale, each with the later day it goes out. They share source, customer and currency, and one approval covers them all.' },
 }, ['reference', 'source', 'customer', 'currency', 'lines', 'total', 'due_date'])
 
@@ -82,7 +94,7 @@ export function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
 const AGAIN = 'To see what became of it, call again with the same bill and a new idempotency_key: nothing is made twice.'
 const BACK = 'To bring the bill and its payments back to the tool that holds the offer, call nectar.bills.read under the grant read.bills.'
 const NEXT: Record<string, string> = {
-  pending: `A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. ${AGAIN}`,
+  pending: `A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. For several bills, one link at the top of Proposals opens them all, with a yes or a no for each. ${AGAIN}`,
   approved: `It is approved; invoice says whether it was issued and what is still owed. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it. ${BACK}`,
   rejected: 'A person rejected this bill. Ask why. To prepare it again, send replaces with this proposal’s ID.',
 }
@@ -93,23 +105,33 @@ const PLAN_NEXT: Record<string, string> = {
   cancelled: 'A person cancelled this. Ask why. To prepare a bill again, send replaces with its proposal’s ID.',
 }
 
+/** Word of card money needs its own grant, so a grant to prepare bills gains nothing by it. */
+async function billReads(env: Bindings, ctx: ToolContext, args: Record<string, unknown>) {
+  const reads = await requireBillingRead(env, ctx, billScope)
+  if (!args.card_payment) return [...reads]
+  if (!ctx.scopes.includes(cardScope)) throw new ToolRefusal('forbidden', `card_payment needs the scope ${cardScope}, which this grant does not have. Nothing was made.`,
+    { next: `Ask the owner for ${cardScope}, or send the bill without card_payment and tell the company that its mail will ask for the money.` })
+  return [...reads, ...await requireBillingRead(env, ctx, cardScope)]
+}
+
 export const billTool = (env: Bindings) => defineTool({
   name: 'nectar.bills.propose', title: 'Prepare the bills of a signed offer', scope: billScope, readOnly: false, untrusted: true, clauses: ['NEC-14'], classes: ['standard'],
-  description: 'Prepare the bills for what a customer signed. Send an amount due now (a deposit or the whole price) as the bill. For a sale with several dates, send every amount in this one call: the others in later, each with the service_date it goes out on. Nectar works out the tax itself and refuses a bill whose rate or total differs from the signed one; next then says what does not fit, who changes it and where. This makes proposals, never invoices: one person approves them once in Nectar. That issues a bill due now the same day, and Nectar issues each later bill on its day without asking again. It needs no Stripe key. A repeat returns the same proposals and their state. payment_note appears when a bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
+  description: 'Prepare the bills for what a customer signed. Send an amount due now (a deposit or the whole price) as the bill. For a sale with several dates, send every amount in this one call: the others in later, each with the service_date it goes out on. Nectar works out the tax itself and refuses a bill whose rate or total differs from the signed one; next then says what does not fit, who changes it and where. This makes proposals, never invoices: one person approves them once in Nectar. That issues a bill due now the same day, and Nectar issues each later bill on its day without asking again. It needs no Stripe key. A repeat returns the same proposals and their state. payment_note appears when a bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. If the customer has already paid an amount due now by card outside Nectar, take that first and send it as card_payment: the bill then goes out as paid instead of asking for the money. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
   inputSchema: bill, outputSchema: { type: 'object' },
-  async classify(_args, ctx, completed) {
-    await requireBillingRead(env, ctx, billScope)
+  async classify(args, ctx, completed) {
+    await billReads(env, ctx, args)
     return completed ? [...completed] : [{ class: 'standard', facts: { measure: 1 } }]
   },
   summary(args) {
-    const { customer, currency } = args as unknown as { customer: Row; currency: string }, bills = billsOf(args as Row)
+    const { customer, currency, card_payment: card } = args as unknown as { customer: Row; currency: string; card_payment?: Row }, bills = billsOf(args as Row)
     // A policy or an approver reads the whole sum this call asks a person to bill. A total that is not a number is refused later.
     const cents = bills.reduce((sum, row) => sum + Math.round(Number(row.total) * 100), 0)
     return { target: { name: customer.name, email: customer.billing_email }, amount: { value: Number.isFinite(cents) ? Number(plainMoney(cents)) : 0, currency },
-      items: bills.flatMap(row => [`Prepare a bill for approval, reference ${row.reference}${row.service_date ? `, goes out ${row.service_date}` : ''}, due ${row.due_date}`, ...(row.lines as Row[]).map(line => `${line.description}: ${currency} ${line.amount}`)]) }
+      items: [...bills.flatMap(row => [`Prepare a bill for approval, reference ${row.reference}${row.service_date ? `, goes out ${row.service_date}` : ''}, due ${row.due_date}`, ...(row.lines as Row[]).map(line => `${line.description}: ${currency} ${line.amount}`)]),
+        ...(card ? [`Already paid by card outside Nectar: ${currency} ${card.amount} on ${card.received_on}, reference ${card.reference}, told by ${card.told_by}`] : [])] }
   },
   async run(args, ctx) {
-    const reads = await requireBillingRead(env, ctx, billScope)
+    const reads = await billReads(env, ctx, args)
     const actor: Actor = { kind: 'agent', id: ctx.agent.id, name: ctx.agent.name, email: '', role: null, sessionId: null, capabilities: new Set([...reads, 'propose' as const]) }
     const bills = billsOf(args as Row), several = bills.length > 1
     // later is for later days. Without one, each bill would be prepared and approved by itself.
@@ -119,7 +141,9 @@ export const billTool = (env: Bindings) => defineTool({
     const refused = results.find(row => row.refused && row.refused !== 'plan_not_prepared') ?? results.find(row => row.refused)
     if (refused) throw new ToolRefusal(refused.refused, 'Nectar did not prepare this. Nothing new was made.', { ...(several ? { reference: refused.reference } : {}), ...(refused.detail === undefined ? {} : { detail: refused.detail }), ...(refused.next ? { next: refused.next } : {}) })
     const answered = await Promise.all(results.map(async ({ invoice, ...row }): Promise<Row> => ({ ...row, invoice: invoice ? (await oneOffInvoiceState(env, invoice)).invoiceState : null })))
-    const [{ next: own, ...made }, ...others] = answered
+    const [{ next: own, card_payment: card, ...first }, ...rest] = answered, others = rest.map(({ card_payment: _card, ...row }) => row)
+    // Word of card money is answered only to a call that brought it.
+    const made: Row = { ...first, ...(card && args.card_payment ? { card_payment: card } : {}) }
     // What still waits for a person speaks for the call, then what was approved.
     const waiting = answered.find(row => row.status === 'pending')
     const status = waiting ? 'pending' : answered.some(row => row.status === 'approved') ? 'approved' : made.status as string

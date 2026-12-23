@@ -19,7 +19,8 @@ export async function portalData(env: Bindings, session: Pick<CustomerSession, '
   const brand = await one(env, 'SELECT brand_name,brand_color FROM nc_portal_policy WHERE singleton=1')
   const invoices = await all(env, `SELECT i.id,i.number,i.currency,i.issue_date,i.due_date,i.subtotal_cents,i.tax_cents,i.total_cents,i.transfer_instructions_json,i.billing_route_json,${BALANCE_SQL} AS balance_cents,
     COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id=i.id),0) + COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0) + ${GOODWILL_APPLIED_SQL} AS credited_cents,
-    COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0) AS paid_cents,${PAID_SQL} AS paid_in_full
+    COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0) AS paid_cents,${PAID_SQL} AS paid_in_full,
+    (SELECT MAX(p.received_on) FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=i.id) AS paid_on
     FROM nc_invoices i WHERE ${PORTAL_INVOICE_VISIBLE} ${invoiceId ? 'AND i.id=?' : ''} ORDER BY i.issue_date DESC,i.number DESC`, session.customer, ...(invoiceId ? [invoiceId] : []))
   if (invoiceId) {
     insist(invoices.length === 1, 'not_found', 404)

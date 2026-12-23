@@ -216,6 +216,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "outcome": "text"
   },
   "cadence.run": {},
+  "card_payments.propose": {
+    "payments": "json",
+    "replaces": "text"
+  },
   "card.expiry.prepare": {
     "confirm": "flag",
     "customer": "text",
@@ -1200,13 +1204,23 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "proposal": "text"
   },
   "proposal.decide": {
+    "answer": "list",
     "body": "text",
     "confirm_single": "flag",
     "decision": "text",
+    "line": "list",
     "note": "text",
     "proposal": "text",
     "recipient": "text",
-    "subject": "text"
+    "subject": "text",
+    "why": "list"
+  },
+  "proposals.decide": {
+    "answer": "list",
+    "line": "list",
+    "proposal": "list",
+    "seen": "list",
+    "why": "list"
   },
   "receivables.export.schedule": {
     "day": "integer",

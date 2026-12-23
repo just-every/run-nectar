@@ -8,13 +8,14 @@ import { amendmentPlan, correctionPlan } from './draft-correction-plan'
 import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
 import { draftCorrectionPlan, draftCorrectionMailStatements, deliverDraftCorrectionMail } from './draft-correction-mail'
+import { approveCardPayments, cardPaymentLines, lineAnswers } from './card-payments'
 import { setupPlan } from './setup-plan'
 import { applySubscriptionCancel, applySubscriptionChange, subscriptionCancelPlan, subscriptionChangePlan } from './subscription-proposals'
 import { invoiceCopyPlan, sendInvoiceCopy } from './invoice-copy'
 import { invoiceDeliveryStatus } from './invoice-delivery'
 import { ONE_PER_PLAN } from './planned-bill-sql'
 import { setupStatements } from './setup-apply'
-import { billImpactNow, deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice } from './invoice-proposals'
+import { billImpactNow, deliverOneOffInvoice, oneOffInvoicePlan, oneOffInvoiceState, oneOffInvoiceStatements, oneOffReferenceGuard, repeatedOneOffInvoice, saidCardPayment } from './invoice-proposals'
 import { billedLater, decideBillPlan, planBills, proposeBillPlan } from './bill-plans'
 import { offerPlan, offerState, offerStatements } from './offer-proposals'
 import { alertStatements } from './notifications'
@@ -130,6 +131,7 @@ export async function proposeDraft(env: Bindings, actor: Actor, input: Input) {
   const payload = input.json('payload') as Row
   insist(payload && typeof payload === 'object' && !Array.isArray(payload), 'invalid_payload')
   // Reviewers and reports read these flags, so each is exactly true or absent, and a proposal asks for one thing.
+  insist(payload.card_payments === undefined, 'card_payments_have_their_own_door')
   const requested = REQUESTS.filter(flag => payload[flag] !== undefined && (flag === 'payment_link' || flag === 'one_off_invoice' || payload[flag] !== false))
   for (const flag of requested) insist(kind === 'amendment' && payload[flag] === true, `invalid_${flag}`)
   insist(requested.length < 2, 'one_request_per_proposal', 400, { sent: requested })
@@ -208,7 +210,7 @@ export async function proposals(env: Bindings, actor: Actor) {
   return await all(env, `SELECT id,kind,json_extract(payload_json,'$.invoice_credit') AS invoice_credit,json_extract(payload_json,'$.invoice_refund') AS invoice_refund,
     json_extract(payload_json,'$.ramp_catchup') AS ramp_catchup,json_extract(payload_json,'$.invoice') AS invoice,json_extract(payload_json,'$.payment_link') AS payment_link,
     json_extract(payload_json,'$.subscription_change') AS subscription_change,json_extract(payload_json,'$.subscription_cancel') AS subscription_cancel,
-    json_extract(payload_json,'$.invoice_copy') AS invoice_copy,json_extract(payload_json,'$.one_off_invoice') AS one_off_invoice,json_extract(payload_json,'$.reference') AS reference,json_extract(payload_json,'$.bill_plan') AS bill_plan,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
+    json_extract(payload_json,'$.invoice_copy') AS invoice_copy,json_extract(payload_json,'$.one_off_invoice') AS one_off_invoice,json_extract(payload_json,'$.card_payments') AS card_payments,json_extract(payload_json,'$.reference') AS reference,json_extract(payload_json,'$.bill_plan') AS bill_plan,title,status,created_by,created_by_kind,created_at,decided_by,decided_at
     FROM nc_proposals WHERE ${ONE_PER_PLAN} ORDER BY status='pending' DESC,created_at DESC LIMIT 200`)
 }
 
@@ -218,7 +220,8 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   insist(row, 'proposal_not_found', 404)
   let payload = parseJson<Row>(row.payload_json, {}), impact = parseJson<any>(row.impact_json, {})
   let stale = false
-  if (row.status === 'pending' || (row.status === 'approved' && row.kind === 'collection' && payload.invoice)) {
+  // A list never goes stale as a whole: each payment is judged by itself, now and at the yes.
+  if (payload.card_payments !== true && (row.status === 'pending' || (row.status === 'approved' && row.kind === 'collection' && payload.invoice))) {
     try {
       if (row.kind === 'collection') await collectionProposerGuards(env, row)
       const current = await currentPlan(env, row, payload)
@@ -245,8 +248,8 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   needsOtherApprover=needsOtherApprover || payload.invoice_credit===true && impact.credit?.needsSecondApprover && binding?.prepared_by===actor.id
   const result = parseJson<Row | null>(row.result_json, null)
   const offer = payload.payment_link === true && result?.link ? { paymentLink: await offerState(env, result.link) }
-    : payload.bill_plan ? { bills: await planBills(env, payload.bill_plan), ...(result?.invoice ? await oneOffInvoiceState(env, result.invoice) : {}) }
-    : payload.one_off_invoice === true && result?.invoice ? await oneOffInvoiceState(env, result.invoice)
+    : payload.one_off_invoice === true ? { ...(payload.bill_plan ? { bills: await planBills(env, payload.bill_plan) } : {}), ...(result?.invoice ? await oneOffInvoiceState(env, result.invoice) : {}), ...(payload.card_payment ? { cardPayment: await saidCardPayment(env, id) } : {}) }
+    : payload.card_payments === true ? { cardPayments: await cardPaymentLines(env, row.status, payload, result) }
     : payload.invoice_copy === true && result?.notice ? { delivery: await invoiceDeliveryStatus(env, result.invoice, result.notice) } : {}
   return { ...row, ...offer, needsRefundPreparation,refundRequest, needsCreditPreparation,correctionMail,creditRequest:binding?.request_id??null,customerMessages,needsPreparation, needsOtherApprover, payload, evidence: parseJson(row.evidence_json, {}), impact, basis: parseJson(row.basis_json, {}), result, stale, payload_json: undefined, evidence_json: undefined, impact_json: undefined, basis_json: undefined, result_json: undefined }
 }
@@ -261,9 +264,9 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
   insist(decision === 'approved' || decision === 'rejected', 'invalid_decision')
   const note = input.text('note', { max: 500, optional: true })
   const by = actorLabel(actor), at = now()
-  const close = (result: unknown) => [
+  const close = (result: unknown, status: string = decision) => [
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_proposals WHERE id = ? AND status = 'pending')", row.id),
-    stmt(env, 'UPDATE nc_proposals SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, result_json = ? WHERE id = ?', decision, by, at, note, JSON.stringify(result ?? null), row.id),
+    stmt(env, 'UPDATE nc_proposals SET status = ?, decided_by = ?, decided_at = ?, decision_note = ?, result_json = ? WHERE id = ?', status, by, at, note, JSON.stringify(result ?? null), row.id),
   ]
   if (parseJson<Row>(row.payload_json, {}).bill_plan) return await decideBillPlan(env, actor, row, decision, note)
   if (decision === 'rejected') {
@@ -280,6 +283,9 @@ export async function decide(env: Bindings, actor: Actor, input: Input) {
     const result=await executeRefundCorrection(env,actor,Input.of({refund:refund.id,basis:saved?saved.basis_hash:refund.basis,confirm:true}),{...row,decision_note:note})
     return {...result,refund:result.id,refundStatus:result.status,id:row.id,status:'approved'}
   }
+  // Money said to be received is recorded only by someone who may record it, whoever brought it.
+  if (payload.card_payment) requireCapability(actor, 'receivables')
+  if (payload.card_payments === true) return await approveCardPayments(env, actor, row, payload, close, note, lineAnswers(input))
   const simulationSeq = payload.simulation === true || payload.setup === true || payload.invoice_credit === true || row.kind === 'usage_correction' || row.kind === 'amendment' || row.kind === 'collection' ? (await one(env,'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq : null
   if (row.kind === 'amendment' && payload.ramp_catchup === true) {
     const prepared = await rampCatchUpPlan(env, payload.case).catch(() => null)

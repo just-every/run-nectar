@@ -59,6 +59,7 @@ import { customerPage, customersPage, subscriptionPage } from './customers'
 import { accessPage, auditPage, homePage, morePage, settingsPage } from './home'
 import { exportsPage, importPage, previewPage, proposalPage, proposalsPage } from './review'
 import { plannedBillsPage } from './planned-bills'
+import { waitingPage } from './proposal-lines'
 import { receivablesPage } from './receivables'
 import { catalogPage, usagePage } from './work'
 import { reportPage, reportInvoicePage, reportLinePage } from './reports'
@@ -131,6 +132,7 @@ export const pages: Record<string, Page> = {
   orbitDraft: (env, actor, _r, url, id) => orbitDraftPage(env, actor, id, url),
   proposals: (env, actor, _r, url) => proposalsPage(env, actor, url),
   plannedBills: (env, actor, _r, url) => plannedBillsPage(env, actor, url),
+  proposalsWaiting: (env, actor, _r, url) => waitingPage(env, actor, url),
   proposal: (env, actor, _r, url, id) => proposalPage(env, actor, id, url),
   import: (env, actor, _r, url) => importPage(env, actor, url),
   exports: (env, actor, _r, url) => exportsPage(env, actor, url),

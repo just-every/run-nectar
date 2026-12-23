@@ -17,6 +17,10 @@ export const testPayments = `SELECT payment_id FROM (${paymentModes}) WHERE mode
 export const subscriptionMode = (subscription: string) => `(SELECT ${jsonMode('l.terms_json')} FROM nc_payment_link_attributions a JOIN nc_payment_links l ON l.id=a.link_id WHERE a.subscription_id=${subscription})`
 export const paymentMode = (payment: string) => `(SELECT mode FROM (${paymentModes}) WHERE payment_id=${payment} LIMIT 1)`
 
+const collectedHere = ['nc_payment_link_attributions', 'nc_native_collections', 'nc_prepaid_topup_claims', 'nc_processor_cash_applications', 'nc_automatic_collections', 'nc_invoice_partial_payments']
+/** Card money a person recorded: Nectar took no part in the charge and no processor confirmed it. */
+export const cardTakenOutside = (p: string) => `(${p}.method='card_external' AND ${p}.recorded_by<>''${collectedHere.map(table => ` AND ${p}.id NOT IN (SELECT payment_id FROM ${table} WHERE payment_id IS NOT NULL)`).join('')})`
+
 /** Company totals leave test payments out once the company takes real money:
  * on a live key, or after any live payment. Until then a rehearsal stays readable. */
 export async function countsRealMoneyOnly(env: Bindings) {

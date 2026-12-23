@@ -140,11 +140,11 @@ export async function delegatedReadsFlow(h, owner) {
   // Reading signed bills back needs invoices and payments.
   // Full read also lends the two books reads and statement matching. Sending to the
   // books needs a person who may approve. Matching reads customers, bills and
-  // payments; recording a line or moving a payment also needs receivables, and
+  // payments; recording a line, moving a payment or bringing a card payment also needs receivables, and
   // preparing a bill needs a person who may prepare one in Nectar. Mailing a bill
   // needs a person who may approve, and a reminder one who handles receivables.
   const bills = 'nectar.bills.propose', billed = 'nectar.bills.read', mail = 'nectar.invoice.send', remind = 'nectar.reminder.send'
-  const match = 'nectar.statement.match', recording = ['nectar.payment.move', 'nectar.statement.record']
+  const match = 'nectar.statement.match', recording = ['nectar.card_payments.propose', 'nectar.payment.move', 'nectar.statement.record']
   const fullReads = [billed, 'nectar.books.check', 'nectar.books.entries', match], bookSend = 'nectar.books.send'
   const check = async (who, permitted, others = permitted === tools ? fullReads : []) => {
     const listed = await agent.mcp('tools/list', {}, { token: who.token })

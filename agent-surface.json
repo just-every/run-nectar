@@ -225,6 +225,17 @@
       ]
     },
     {
+      "name": "nectar.card_payments.propose",
+      "scope": "prepare.card_payments",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "NEC-11"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -657,6 +668,28 @@
             "kind": "bills",
             "measure": 1
           }
+        }
+      ]
+    },
+    {
+      "id": "card-payments-propose",
+      "tool": "nectar.card_payments.propose",
+      "args": {
+        "payments": [
+          {
+            "bill": "INV-000001",
+            "amount": "5.00",
+            "currency": "USD",
+            "received_on": "2026-01-05",
+            "reference": "DESK-1",
+            "told": "Paid 5 by card at the desk",
+            "told_by": "Front desk"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "class": "standard"
         }
       ]
     },

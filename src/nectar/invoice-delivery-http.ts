@@ -54,7 +54,7 @@ export async function invoiceDeliveryLink(request: Request, env: Bindings) {
     if (format) return absent()
     const link = (format: string) => `${url.pathname}?key=${key}&format=${format}`
     const content = data.content!
-    const response = portalPage(row.number, h`<h1>${row.number}</h1><p>${data.customer.name}</p>${row.paid_in_full ? h`<p><strong>${L.t('invoice.paidInFull')}</strong></p>` : ''}
+    const response = portalPage(row.number, h`<h1>${row.number}</h1><p>${data.customer.name}</p>${row.paid_in_full ? h`<p><strong>${L.t('invoice.paidInFull', { date: L.day(row.paid_on) })}</strong></p>` : ''}
       <section class="card">
       ${content.branding.logo ? h`<img src="${link('logo')}" alt="${data.merchant?.legal_name}" width="96">` : ''}
       <dl><dt>${L.t('portal.issued')}</dt><dd>${L.day(row.issue_date)}</dd><dt>${L.t('portal.due')}</dt><dd>${L.day(row.due_date)}</dd>

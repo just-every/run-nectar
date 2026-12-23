@@ -137,8 +137,10 @@ export function comparedTotal(signed: SignedBill['request']['signed'], rating: {
   insist(!why, 'signed_total_differs', 409, { why,
     signed: { ...(signed.tax?.label ? { label: signed.tax.label } : {}), rate: signed.tax?.rate ?? null, tax_cents: signed.tax?.amountCents ?? null, total_cents: signed.totalCents }, nectar: own, saved_policy: savedTaxPolicy(business) })
   const ownTax = rating.tax.ownTaxCents as number | undefined
-  return signed.taxOnTop && !rating.taxCents ? { equal: true, note: 'The buyer signed an amount that states no tax. This company adds none to this bill, so the total is exactly what the buyer signed.' }
-    : signed.taxOnTop ? { equal: false, note: 'The buyer signed an amount that states no tax. This company’s tax is added on top, so the buyer is asked for more than the signed figure.' }
-    : ownTax === undefined ? { equal: true, note: 'The total is exactly what the buyer signed.' }
-      : { equal: true, ownTaxCents: ownTax, note: 'The total is exactly what the buyer signed. Rounding this bill alone would give another tax amount, so the signed tax is used.' }
+  // Without a day of signing nobody said the buyer signed, so the page does not say it either.
+  const [did, word, same] = signed.source.signedOn ? ['The buyer signed', 'signed', 'what the buyer signed'] : ['The agreement names', 'agreed', 'the agreed amount sent with this bill']
+  return signed.taxOnTop && !rating.taxCents ? { equal: true, note: `${did} an amount that states no tax. This company adds none to this bill, so the total is exactly ${same}.` }
+    : signed.taxOnTop ? { equal: false, note: `${did} an amount that states no tax. This company’s tax is added on top, so the buyer is asked for more than the ${word} figure.` }
+    : ownTax === undefined ? { equal: true, note: `The total is exactly ${same}.` }
+      : { equal: true, ownTaxCents: ownTax, note: `The total is exactly ${same}. Rounding this bill alone would give another tax amount, so the ${word} tax is used.` }
 }

@@ -5,16 +5,26 @@ import { money, namedMoney } from '../decimal'
 import type { DeliveryState } from '../invoice-delivery-status'
 import { NOT_BILLED } from '../standing-bills'
 import { PAYMENT_DETAILS_PATH } from '../way-to-pay'
+import { billCardNote } from './card-payments'
 import { h, table } from './html'
 import { DELIVERY_LABELS } from './invoice-delivery'
 
+/** The card payment said with this bill leaves nothing to pay, so nobody is charged for it. */
+export const paidByCard = (p: Row) => p.cardPayment?.state === 'waiting' && p.cardPayment.amountCents >= p.impact.invoice.totalCents
+
+/** Other bills for the same agreement. */
+export function otherBills(signed: Row) {
+  const others = [...(signed.otherRevision ?? []).map((row: Row) => ({ ...row, why: `Revision ${row.revision} of the same agreement` })), ...(signed.original ?? []).map((row: Row) => ({ ...row, why: 'The agreement this one changes' }))].filter(row => !NOT_BILLED.includes(row.planned))
+  return others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting:</p>${table(['Why', 'Reference', 'Status', 'Total$'], others.map(row => [row.why, h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, money(row.total_cents, row.currency)]))}` : ''
+}
+
 /** What the buyer signed beside what this bill asks for, and any other bill for the same agreement. */
 function signedNote(sale: Row, amount: (cents: number) => string) {
-  const { signed } = sale, others = [...(signed.otherRevision ?? []).map((row: Row) => ({ ...row, why: `Revision ${row.revision} of the same agreement` })), ...(signed.original ?? []).map((row: Row) => ({ ...row, why: 'The agreement this one changes' }))].filter(row => !NOT_BILLED.includes(row.planned))
-  return h`<h3>What was signed</h3>
+  const { signed } = sale
+  return h`<h3>${signed.signedOn ? 'What was signed' : 'What was agreed'}</h3>
     <p>${signed.title || signed.agreement}, revision ${signed.revision}${signed.stage ? h`, ${signed.stage}` : ''}${signed.signedOn ? h`, signed ${formatDate(signed.signedOn)}` : ''}: ${amount(signed.totalCents)}${signed.tax ? h`, of which ${signed.tax.label || 'tax'} at ${signed.tax.rate}% is ${amount(signed.tax.amountCents)}` : ''}. ${signed.note}</p>
-    ${signed.customer ? h`<p>The buyer signed as ${signed.customer.name}, ${signed.customer.billing_email}. This bill goes to the customer record above.</p>` : ''}
-    ${others.length ? h`<p><strong>Check before approving.</strong> These are already billed or waiting:</p>${table(['Why', 'Reference', 'Status', 'Total$'], others.map(row => [row.why, h`<a href="/app/proposals/${row.proposal}">${row.reference}</a>`, row.status, money(row.total_cents, row.currency)]))}` : ''}`
+    ${signed.customer ? h`<p>${signed.signedOn ? 'The buyer signed as' : 'The agreement names'} ${signed.customer.name}, ${signed.customer.billing_email}. This bill goes to the customer record above.</p>` : ''}
+    ${otherBills(signed)}`
 }
 
 /** The payment details the bill will print, word for word, or what it lacks and the page that cures it. */
@@ -38,7 +48,7 @@ export function invoiceProposalBody(p: Row, own: string) {
     ${sale.tax.note ? h`<p>The bill prints this about tax: ${sale.tax.note}</p>` : ''}
     ${sale.signed ? signedNote(sale, amount) : ''}
     <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}${sale.signed ? ', or the day of issue if that is later' : ''}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
-    ${payingNote(sale, issued)}
+    ${billCardNote(p, amount)}${payingNote(sale, issued)}
     ${issued ? h`<h3>Invoice</h3><p><a href="/app/invoices/${issued.id}">${issued.number ?? 'Not yet numbered'}</a>: ${issued.status === 'issued' ? h`issued ${formatDate(issued.issueDate)}, due ${formatDate(issued.dueDate)}, ${amount(issued.balanceCents)} unpaid` : 'approved but not issued. Open it to issue it.'}</p>${issued.delivery ? h`<p>${DELIVERY_LABELS[issued.delivery.status as DeliveryState]}. ${issued.delivery.next}</p>` : ''}`
-      : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}. A customer who already authorised automatic payment is charged under that authorisation.</p>` : ''}`
+      : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}.${paidByCard(p) ? '' : ' A customer who already authorised automatic payment is charged under that authorisation.'}</p>` : ''}`
 }
