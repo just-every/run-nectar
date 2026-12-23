@@ -73,7 +73,7 @@ export async function changes(env: Bindings, actor: Actor, url: URL) {
   // A payment recovers an invoice when an earlier attempt on that invoice failed.
   const attempts = byId((await Promise.all([
     `SELECT id,invoice_id,amount_cents,currency,${jsonMode('basis_json')} AS mode FROM nc_native_collections`,
-    "SELECT a.id,a.invoice_id,a.amount_cents,i.currency,'test' AS mode FROM nc_automatic_collections a JOIN nc_invoices i ON i.id=a.invoice_id",
+    `SELECT a.id,a.invoice_id,a.amount_cents,i.currency,${jsonMode('a.basis_json')} AS mode FROM nc_automatic_collections a JOIN nc_invoices i ON i.id=a.invoice_id`,
     `SELECT t.id,n.invoice_id,n.amount_cents,n.currency,${jsonMode('n.basis_json')} AS mode FROM nc_trial_collections t JOIN nc_native_collections n ON n.id=t.native_request_id`,
     "SELECT id,invoice_id,amount_cents,currency,CASE json_extract(basis_json,'$.snapshot.invoice.livemode') WHEN 1 THEN 'live' ELSE 'test' END AS mode,1 AS imported,customer_id,number FROM nc_imported_collections",
   ].map(sql => all(env, `SELECT * FROM (${sql}) WHERE id ${IN}`, subjects(FAILED))))).flat())

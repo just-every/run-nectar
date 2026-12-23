@@ -1,6 +1,7 @@
 // What an agent may promise about a customer's card, read from Stripe now. The
 // state reports the customer's own choice. It grants no debit: a person still
-// confirms each charge, and the bank can still decline it.
+// confirms each charge, unless the customer authorized automatic charges at
+// signup, and the bank can still decline it.
 import type { Bindings } from '../auth.server'
 import { requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
@@ -9,6 +10,7 @@ import { clockInstant } from './clock'
 import { all, insist, NectarError, one, type Row } from './core'
 import { customerText } from './locale'
 import { NativeStripeError, savedCard, stripeForAccount } from './payments/stripe'
+import { standingOpen, standingSignups } from './standing-authority'
 
 export const SAVED_CARD_STATES = ['chosen', 'chosen_older_words', 'saved_not_chosen', 'none', 'unusable', 'unknown'] as const
 export type SavedCardState = typeof SAVED_CARD_STATES[number]
@@ -28,6 +30,7 @@ const STATE: Record<Exclude<SavedCardState, 'chosen_older_words'>, string> = {
   unusable: 'The customer allowed this card, but it has expired or the bank refused it for good. Do not promise a charge.',
   unknown: 'Nectar could not read this customer’s card in Stripe just now, so do not promise a charge. Read it again later.',
 }
+const AUTOMATIC_HOW = 'The customer authorized automatic charges when signing up. Nectar charges each issued invoice of that subscription to this card by itself, so do not ask for a charge of it. The bank can decline, so do not promise the money. For any other invoice a person still prepares and confirms the charge with collection.prepare.'
 /** A planned bill already asks for its amount, although nothing is owed on it yet. */
 const PLANNED_BILL_HOW = 'This customer has approved bills planned for later days, which Nectar issues by itself: never bill those amounts again. GET /api/nectar/planned-bills?customer=ID lists them. '
 /** Without a card to charge, the money comes from the bill the customer already has, or else from a new one. */
@@ -79,6 +82,8 @@ export async function savedCardState(env: Bindings, customer: string): Promise<S
       if (error instanceof NectarError && error.code === 'payment_method_unusable') return answer('unusable', other, card)
       throw error
     }
+    if (await one(env, `SELECT 1 FROM ${standingSignups} WHERE n.customer_id=? AND n.account_ref=? AND json_extract(n.method_json,'$.methodRef')=? AND ${standingOpen}`, binding.customer_id, binding.account_ref, paymentMethodRef))
+      return { ...answer('chosen', other, card), next: AUTOMATIC_HOW }
     const words = await olderWords(env, binding.account_ref, binding.stripe_customer_ref, paymentMethodRef)
     return words ? olderChoice(words, other, card) : answer('chosen', other, card)
   } catch (error) {

@@ -130,12 +130,12 @@ export async function prepareRetryMethodRecovery(env:Bindings,actor:Actor,input:
  &&series&&['blocked','scheduled'].includes(series.status)&&series.attempts<Math.min(original.retryPolicy.maxAttempts,8)&&at<=series.deadline
  &&series.deadline<=series.first_failed_at+Math.min(original.retryPolicy.windowDays,14)*DAY&&canonical(original.retryPolicy)===series.policy_json
  &&HARD_CARD_DECLINES.has(series.decline_code),'retry_recovery_not_eligible',409)
- const {stripe}=await stripeForAccount(env,original.accountRef),identity:PaymentIdentity={accountRef:original.accountRef,customerRef:prior.method.customerRef,paymentMethodRef:prior.method.paymentMethodRef,livemode:false,invoiceId:row.invoice_id,requestId:row.id,key:await fingerprint(['nectar-automatic-collection-1',original.accountRef,row.invoice_id]),amountCents:original.amountCents,currency:'usd'}
+ const {stripe}=await stripeForAccount(env,original.accountRef),identity:PaymentIdentity={accountRef:original.accountRef,customerRef:prior.method.customerRef,paymentMethodRef:prior.method.paymentMethodRef,livemode:original.livemode===true,invoiceId:row.invoice_id,requestId:row.id,key:await fingerprint(['nectar-automatic-collection-1',original.accountRef,row.invoice_id]),amountCents:original.amountCents,currency:'usd'}
  const observed=await readIntent(stripe,identity,row.payment_intent_ref,row.claimed_at,at),refusal=await refusedPayment(stripe,observed,identity)
  insist(refusal&&refusal.paymentIntentRef===row.payment_intent_ref&&(refusal.declineCode??refusal.errorCode)===series.decline_code,'retry_prior_outcome_unconfirmed',409)
  const history=await stripe(`/charges?${new URLSearchParams({payment_intent:row.payment_intent_ref,limit:'100'})}`)
  insist(history.object==='list'&&history.has_more===false&&Array.isArray(history.data)&&history.data.every((charge:Row)=>charge.object==='charge'&&charge.status==='failed'&&charge.paid===false&&charge.captured!==true),'retry_prior_outcome_unconfirmed',409)
- const method=await savedCollectionMethod(stripe,original.method.customerRef),authentication=input.flag('authenticate')
+ const method=await savedCollectionMethod(stripe,original.method.customerRef,undefined,original.livemode===true),authentication=input.flag('authenticate')
  insist(!authentication||series.decline_code==='authentication_required'&&!refusal.retryProhibited&&row.retry_advice_code!=='do_not_try_again'&&method.paymentMethodRef===prior.method.paymentMethodRef,'retry_authentication_not_eligible',409)
  insist(method.kind==='card'&&(authentication||method.paymentMethodRef!==original.method.paymentMethodRef&&method.paymentMethodRef!==prior.method.paymentMethodRef),'retry_recovery_new_card_required',409)
  if(!authentication)await assertMethodUsable(env,original.accountRef,method.customerRef,method.paymentMethodRef)

@@ -26,8 +26,9 @@ export async function pricingTableResponse(request: Request, env: Bindings, url:
         <tbody>${offers.map(offer => {
           const href = new URL(`/pay-links/${encodeURIComponent(offer.id)}`, origin)
           href.searchParams.set('language', L.tag)
-          const price = L.t(offer.kind === 'subscription' ? 'pricingTable.monthly' : 'pricingTable.once',
-            { amount: L.money(offer.totalCents, offer.currency) })
+          const every = offer.yearly ? 'pricingTable.yearly' : 'pricingTable.monthly'
+          const total = L.t(offer.kind === 'subscription' ? every : 'pricingTable.once', { amount: L.money(offer.totalCents, offer.currency) })
+          const price = offer.seats ? L.t('pricingTable.perSeat', { price: L.t(every, { amount: L.amount(offer.seats) }) }) : total
           return h`<tr><th scope="row">${offer.name}</th>
             <td>${price}${offer.hasPromotion ? h`<small>${L.t('pricingTable.beforePromotion')}</small>` : ''}</td>
             <td><a href="${href.href}" target="_blank" rel="noopener" aria-label="${L.t('pricingTable.open', { offer: offer.name })}">${L.t('pricingTable.choose')}</a></td></tr>`

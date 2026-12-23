@@ -23,7 +23,7 @@ export async function runPaymentRetries(env:Bindings){
    if(at>series.deadline){await commit(env,[stmt(env,"UPDATE nc_retry_series SET status='exhausted',next_at=NULL,revision=? WHERE collection_id=? AND revision=?",newId(),row.id,series.revision)],{actor:'system:retries',action:'retry.exhausted',subject:row.invoice_id});continue}
    insist(q.retryPolicy&&['refused','returned'].includes(row.status)&&series.attempts<q.retryPolicy.maxAttempts,'retry_not_authorized',409)
    const source=await nativeCollectionSource(env,row.invoice_id),{stripe}=await stripeForAccount(env,q.accountRef)
-   insist(canonical(await savedCollectionMethod(stripe,q.method.customerRef,q.method.mandateRef??undefined))===canonical(q.method),'retry_method_changed',409)
+   insist(canonical(await savedCollectionMethod(stripe,q.method.customerRef,q.method.mandateRef??undefined,q.livemode===true))===canonical(q.method),'retry_method_changed',409)
    const identity=await identityFor(env,row),observed=await readIntent(stripe,identity,row.payment_intent_ref,row.claimed_at,at)
    if(observed.status!=='requires_payment_method'){
     await settleAutomaticIntent(env,row,stripe,observed,identity)

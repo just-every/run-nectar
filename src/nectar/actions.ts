@@ -37,6 +37,7 @@ import { configureRetryPolicy } from './retry-policy'
 import { prepareAutomaticCollection,decideAutomaticCollection,revokeAutomaticCollection } from './automatic-collection'
 import { checkAutomaticCollection,consumeAutomaticEvent } from './automatic-collection-events'
 import { prepareHostedSetup } from './hosted-setup'
+import { withdrawStandingCollection } from './standing-collection'
 import { investigateMove,scanAssurance,assignAssurance,approveAssurance,recheckAssurance } from './assurance'
 import { prepareInvoiceAutomation,decideInvoiceAutomation,runInvoiceAutomationDoor } from './invoice-automation'
 import { prepareShadowAppChange,confirmShadowAppChange,reconcileShadowAppChange,shadowInvoicePreview,appInvoicePreview } from './shadow-app'
@@ -222,6 +223,7 @@ export const actions: Record<string, Handler> = {
   'automatic.collection.prepare': prepareAutomaticCollection,
   'automatic.collection.decide': decideAutomaticCollection,
   'automatic.collection.revoke': revokeAutomaticCollection,
+  'standing.collection.withdraw': withdrawStandingCollection,
   'automatic.collection.reconcile': checkAutomaticCollection,
   'automatic.collection.event': consumeAutomaticEvent,
   'invoice.partial.schedule.prepare': prepareInvoiceSchedule,

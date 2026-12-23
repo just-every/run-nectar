@@ -526,9 +526,12 @@ prepares something new to sell. It writes no product, price or link.
 | `name` | Required. The link's name in Nectar. |
 | `kind` | `subscription` (default) or `one_time`. |
 | `max_uses` | Optional limit on completed and in-progress signups. |
-| `new_product` | Subscription only. `code`, `name`, `kind` (`flat` or `seat`), `unit_amount`, `taxable`; optional `description`, `nickname` (`Monthly` by default), `quantity`, `features[]` and `billing_timing` (`arrears` by default, or `advance`). Monthly, in US dollars. |
-| `prices` | Subscription only, in place of `new_product`: `[{"price":"PRICE_ID","quantity":1}]` from `catalog`. |
+| `new_product` | Subscription only. `code`, `name`, `kind` (`flat` or `seat`), `unit_amount`, `taxable`; optional `description`, `nickname` (`Monthly` by default), `quantity`, `features[]`, `interval` (`month` by default, or `year`) and `billing_timing` (`arrears` by default, or `advance`). `unit_amount` is the price for one interval, in US dollars. |
+| `new_price` | Subscription only, in place of `new_product`: another price for a product already in the catalog, such as its yearly plan or a new price for new buyers. `product` (ID or code) and the price fields above, without `code`, `name`, `description` and `features`. Existing subscriptions keep their price. Deactivate the old link to stop new signups at the old price. |
+| `prices` | Subscription only, in place of `new_product`: `[{"price":"PRICE_ID","quantity":1}]` from `catalog`. All monthly or all yearly. A yearly price needs `months` in whole years. |
+| `seats_min`, `seats_max` | Optional, for one `seat` price. The buyer chooses the number of seats within this range on the page. `quantity` is the number the page opens with. |
 | `months`, `auto_renew`, `notice_days`, `uplift_percent` | Required for a subscription. The term length and what happens when it ends. |
+| `automatic_charges` | Subscription only, optional. `true`: the buyer must authorize [automatic charges](#automatic-charges-from-signup) to sign up. Left out or `false`: no later debit is authorized. |
 | `trial_days`, `promotion_code` | Optional for a subscription. |
 | `amount`, `description`, `taxable` | Required for `one_time`. |
 
@@ -541,6 +544,14 @@ curl -X POST "$ORIGIN/api/nectar/proposal.create" \
   -H "Authorization: Bearer $NECTAR_KEY" -H 'content-type: application/json' \
   -d '{"kind":"amendment","title":"Pro plan at USD 49","payload":{"payment_link":true,"name":"Pro signup","new_product":{"code":"pro","name":"Pro","kind":"flat","unit_amount":"49.00","taxable":false,"features":["reports"]},"months":1,"auto_renew":true,"notice_days":7,"uplift_percent":"0"}}'
 ```
+
+A yearly plan of the same product, for one to ten people, sends this instead of
+`new_product`: `"new_price":{"product":"pro","kind":"seat","unit_amount":"490.00","taxable":false,"interval":"year","billing_timing":"advance"}`
+with `"seats_min":1`, `"seats_max":10`, `"months":12` and `"notice_days":30`.
+
+A trial is free. Billing and the term start on the day it ends, so the first
+bill is for a whole month or year. A buyer who cancels inside the trial keeps
+access until it ends and is never billed.
 
 `payment_link` must be exactly `true` and only `amendment` takes it; anything
 else is refused as `invalid_payment_link`. Send an
@@ -555,7 +566,8 @@ Approval creates the product, its first price, the granted features and the
 link together, or nothing. A subscription offer needs `confirm_single` from a
 sole approver. When another owner or finance member exists, the link stays
 closed until that person approves it with `payment_link.approve` and the owner
-activates it. A link authorizes no later debit. An offer keeps the Stripe mode
+activates it. A link authorizes no later debit, unless its offer has
+`automatic_charges: true` ([automatic charges](#automatic-charges-from-signup)). An offer keeps the Stripe mode
 of the key saved when it was prepared, shown as `impact.offer.mode`: `test`
 takes no real money, `live` charges real cards. See
 [live payment links](#live-payment-links).
@@ -626,10 +638,12 @@ that real cards will be charged. The same two owner-session actions exist as
 - An invoice keeps the tax and total the buyer accepted, also when the tax
   policy changes while they pay. A payment that was refunded or disputed before
   Nectar recorded it is recorded in full; its refund or dispute follows.
-- The switch covers payment links only. A live subscription link saves a real
+- The switch covers payment links and the
+  [automatic charges](#automatic-charges-from-signup) buyers authorized through
+  them. A live subscription link saves a real
   card. A collection, trial charge or prepaid top-up that is then separately
   confirmed for that customer takes real money, also after live links are off.
-  Automatic collection, card changes by customers, part payments and bank
+  Other automatic collection, card changes by customers, part payments and bank
   transfers work in test mode only.
 - This is proven only against a simulated Stripe. First buy once through a test
   link on the company's own Stripe account with an `sk_test_` key. Then, as the
@@ -659,6 +673,40 @@ curl -X POST "$ORIGIN/api/nectar/proposal.create" \
 ```
 
 `usage/inspect` includes daily `controls` with expected and ingested counts and exact quantities, differences, acknowledgement and basis. A mismatch blocks invoice approval even with the generic exception checkbox. Replaying missing usage or acknowledging the exact difference clears it on re-preparation. Changes after invoice approval invalidate issue.
+
+### Automatic charges from signup
+
+With `automatic_charges: true` the owner approves one rule with the link: each
+issued invoice of a subscription bought through it is charged to the card the
+buyer saves at signup, and nobody confirms each charge. The offer's `approval`
+text and the proposal page state it, with the number of attempts and days from
+the owner's default retry policy. They stay fixed for that link.
+
+- The buyer reads the exact words beside a required box of its own, and Nectar
+  keeps them with the signup. `GET /pay-links/ID` returns them as
+  `automaticCharges`; `POST /pay-links/ID/start` then needs
+  `automatic_charges: true`. Signing up charges nothing.
+- The minute job charges each issued US dollar invoice once, for what it still
+  owes: the chosen seats, monthly or yearly, and after a trial the first whole
+  period. A buyer who cancels inside the trial gets no invoice and no charge.
+  Issuing an invoice still needs a person, or the owner's
+  invoice automation policy (`invoice.automation.prepare`).
+- A declined charge is tried again within the fixed limits. Some declines, such
+  as a stolen card, are never tried again. Notices and reports work as for any
+  other automatic collection.
+- An open dispute or a hold on the invoice makes the charge wait.
+- Only the card saved at signup is covered. When the customer later has another
+  default card, or an invoice was issued more than 14 days ago, Nectar does not
+  charge. The invoice shows why, and a person collects it.
+- The customer stops it under **Payment methods** in the portal or on the
+  signup's return page. The owner stops it on the subscription's page or with
+  `standing.collection.withdraw` (`subscription`, `confirm`) after a fresh second
+  factor; no credential can call it. A stop is final for that subscription and
+  ends scheduled retries. A payment already started may still complete.
+- Deactivating the link stops new signups only. Turning live links off, or
+  losing the link's approval, pauses the charges until it is restored.
+- A restored archive carries no authorization. Its customers sign up again.
+- This is proven only against a simulated Stripe.
 
 ## Invoice terms and fields (`INV-004`, partial)
 
@@ -1680,6 +1728,8 @@ orders, record payments, ingest processor events or execute refunds.
    missing or uncertain, omit `attribution`. Never put contact data in these IDs.
 2. Fetch `GET /pay-links/LINK` with `Accept: application/json` on the server.
    Keep the returned `attemptToken` private and present the offer to the buyer.
+   When `terms.seats` is set, add `?quantity=N` to that address for the buyer's
+   number of seats and send the same `quantity` with the start.
    After confirmation send `POST /pay-links/LINK/start` with JSON, the Nectar
    origin in `Origin` and the checkout bearer in `Authorization`. Construct the
    body from an allowlist. Only the receiver supplies the last field.

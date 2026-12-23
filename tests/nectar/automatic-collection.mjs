@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { nativeCollectionEdge } from './native-collection.mjs'
 import { totp } from './mfa.mjs'
 import { file } from './harness.mjs'
+import { runIsolated } from './isolated.mjs'
 
 export function automaticEdge(){
  const base=nativeCollectionEdge(),bankCustomer='synthetic-nectar-native-customer-3',bankMethod='synthetic-nectar-automatic-bank-1',mandate='synthetic-nectar-automatic-mandate-1'
@@ -164,5 +165,7 @@ export async function automaticCollectionFlow(h,owner,{onState=async()=>{},prepa
  const independentlyCollected=(await api('automatic-collections')).find(row=>row.id===exact.id)
  assert.equal(independentlyCollected.status,'collected');assert.equal(edge.posts(),5)
  assert.equal((await api(`invoices/${independent}`)).balanceCents,0)
+ // The same collection without an owner's act for each invoice, on its own installation.
+ await runIsolated('standing-collection','standingCollectionFlow',()=>import('./standing-collection.mjs'))
  console.log('automaticCollectionFlow: exact consent, approval, immediate card cash, pending ACH and four-business-day edge settlement, send-invoice wait, event and issue replay, once-only uncertainty recovery, source and receipt parity and erasure')
 }

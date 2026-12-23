@@ -17,12 +17,14 @@ import { closedInvoiceLink, invoiceLinkTerms } from './payment-links-invoice'
 import { releaseReason } from './payment-links-payment'
 import { priceStatements } from './price-drafts'
 import { BILL_EXISTING_HOW } from './saved-card'
+import { standingApproval } from './standing-terms'
 
 const LINK = ['name', 'kind', 'max_uses']
 const RENEWAL = ['months', 'auto_renew', 'notice_days', 'uplift_percent']
-const FIELDS = ['payment_link', ...LINK, 'new_product', 'prices', 'trial_days', 'promotion_code', ...RENEWAL, 'amount', 'description', 'taxable', 'invoice']
-const PRODUCT = ['code', 'name', 'description', 'features', 'kind', 'unit_amount', 'nickname', 'taxable', 'quantity', 'billing_timing']
+const FIELDS = ['payment_link', ...LINK, 'new_product', 'new_price', 'prices', 'seats_min', 'seats_max', 'trial_days', 'promotion_code', ...RENEWAL, 'automatic_charges', 'amount', 'description', 'taxable', 'invoice']
+const PRICE = ['kind', 'unit_amount', 'nickname', 'taxable', 'quantity', 'interval', 'billing_timing']
 
+const intervalMonths = (product: Row) => product.interval === 'year' ? 12 : 1
 const record = (value: unknown, code: string): Record<string, unknown> => {
   insist(value && typeof value === 'object' && !Array.isArray(value), code)
   return value as Record<string, unknown>
@@ -56,8 +58,10 @@ function readOffer(payload: Row): Row {
   input.only(FIELDS.filter(field => !['amount', 'description', 'taxable'].includes(field)))
   for (const field of RENEWAL) insist(input.has(field), `missing_${field}`)
   const terms = { ...link, trial_days: input.integer('trial_days', { min: 0, max: 365, optional: true }) ?? 0, promotion_code: input.text('promotion_code', { max: 40, optional: true }),
-    months: input.integer('months', { min: 1, max: 120 }), auto_renew: stated(input, 'auto_renew'), notice_days: input.integer('notice_days', { min: 1, max: 365 }), uplift_percent: input.text('uplift_percent', { max: 24 }) }
-  insist(input.has('new_product') !== input.has('prices'), 'new_product_or_prices_required')
+    months: input.integer('months', { min: 1, max: 120 }), auto_renew: stated(input, 'auto_renew'), notice_days: input.integer('notice_days', { min: 1, max: 365 }), uplift_percent: input.text('uplift_percent', { max: 24 }),
+    ...Object.fromEntries(['seats_min', 'seats_max'].filter(field => input.has(field)).map(field => [field, input.integer(field, { min: 1, max: 1000000 })])),
+    ...(input.has('automatic_charges') && stated(input, 'automatic_charges') ? { automatic_charges: true } : {}) }
+  insist(['new_product', 'new_price', 'prices'].filter(field => input.has(field)).length === 1, 'new_product_or_prices_required')
   if (input.has('prices')) {
     const prices = input.json('prices')
     insist(Array.isArray(prices) && prices.length > 0 && prices.length <= 20, 'items_required')
@@ -67,52 +71,75 @@ function readOffer(payload: Row): Row {
       return { price: line.text('price', { max: 100 }), quantity: line.integer('quantity', { min: 1, max: 1000000, optional: true }) ?? 1 }
     }) }
   }
+  if (input.has('new_price')) {
+    const price = Input.of(record(input.json('new_price'), 'invalid_new_price'))
+    price.only(['product', ...PRICE])
+    return { ...terms, new_price: { product: price.text('product', { max: 100 }), ...readNewPrice(price) } }
+  }
   const product = Input.of(record(input.json('new_product'), 'invalid_new_product'))
-  product.only(PRODUCT)
+  product.only(['code', 'name', 'description', 'features', ...PRICE])
   const code = product.text('code', { max: 60 }).toLowerCase()
   insist(CODE.test(code), 'invalid_code')
+  const features = [...new Set(product.list('features').map(feature => feature.toLowerCase()))]
+  insist(features.length <= 50 && features.every(feature => CODE.test(feature)), 'invalid_feature')
+  return { ...terms, new_product: { product: newId(), code, name: product.text('name', { max: 120 }), description: product.text('description', { max: 500, optional: true }), features, ...readNewPrice(product) } }
+}
+
+function readNewPrice(product: Input) {
   const priceKind = product.text('kind', { max: 10 })
   insist(priceKind === 'flat' || priceKind === 'seat', 'invalid_price_kind', 400, { kinds: ['flat', 'seat'] })
   const unitAmount = canonicalDecimal(product.text('unit_amount', { max: 24 }), 'unit_amount')
   insist(micros(unitAmount) <= 1_000_000n * 1_000_000n, 'invalid_unit_amount')
   const timing = product.text('billing_timing', { max: 10, optional: true }) || 'arrears'
   insist(timing === 'advance' || timing === 'arrears', 'invalid_billing_timing')
-  const features = [...new Set(product.list('features').map(feature => feature.toLowerCase()))]
-  insist(features.length <= 50 && features.every(feature => CODE.test(feature)), 'invalid_feature')
-  return { ...terms, new_product: { product: newId(), price: newId(), code, name: product.text('name', { max: 120 }), description: product.text('description', { max: 500, optional: true }),
-    features, kind: priceKind, unit_amount: unitAmount, nickname: product.text('nickname', { max: 80, optional: true }) || 'Monthly', taxable: stated(product, 'taxable'),
-    quantity: product.integer('quantity', { min: 1, max: 1000000, optional: true }) ?? 1, billing_timing: timing } }
+  const interval = product.text('interval', { max: 10, optional: true }) || 'month'
+  insist(interval === 'month' || interval === 'year', 'invalid_interval', 400, { intervals: ['month', 'year'] })
+  return { price: newId(), kind: priceKind, unit_amount: unitAmount, nickname: product.text('nickname', { max: 80, optional: true }) || (interval === 'year' ? 'Yearly' : 'Monthly'), ...(interval === 'year' ? { interval } : {}), taxable: stated(product, 'taxable'),
+    quantity: product.integer('quantity', { min: 1, max: 1000000, optional: true }) ?? 1, billing_timing: timing }
+}
+/** The next price of a product already sold: a yearly plan, or a new price for new buyers. */
+async function priceOfProduct(env: Bindings, asked: Row, saved: boolean): Promise<Row> {
+  const product = await one(env, 'SELECT * FROM nc_products WHERE id=? OR code=?', asked.product, String(asked.product).toLowerCase())
+  insist(product, 'product_not_found', 404)
+  insist(product.status === 'active', 'product_archived', 409)
+  return saved ? asked : { ...asked, product: product.id, code: product.code, name: product.name,
+    version: (await one<{ v: number }>(env, 'SELECT COALESCE(MAX(version),0)+1 AS v FROM nc_prices WHERE product_id=?', product.id))!.v }
 }
 
 export async function offerPlan(env: Bindings, business: Business, payload: Row, saved: boolean) {
   insist(business.currency === 'USD', 'payment_link_currency_unsupported', 409)
-  const offer = saved ? payload : readOffer(payload), created = offer.new_product as Row | undefined
+  const offer = saved ? payload : readOffer(payload)
+  if (offer.new_price) offer.new_price = await priceOfProduct(env, offer.new_price, saved)
+  const created = (offer.new_product ?? offer.new_price) as Row | undefined
   const prices = await paymentLinkPrices(env)
   if (created) {
-    insist(!await one(env, 'SELECT 1 FROM nc_products WHERE code=?', created.code), 'code_in_use', 409)
+    insist(offer.new_price || !await one(env, 'SELECT 1 FROM nc_products WHERE code=?', created.code), 'code_in_use', 409)
     prices.push({ id: created.price, product_id: created.product, product_name: created.name, nickname: created.nickname, kind: created.kind,
-      unit_amount: created.unit_amount, taxable: created.taxable ? 1 : 0, billing_timing: created.billing_timing })
+      unit_amount: created.unit_amount, taxable: created.taxable ? 1 : 0, billing_timing: created.billing_timing, interval_unit: 'month', interval_count: intervalMonths(created) })
   }
   const lines = created ? [{ price: created.price, quantity: created.quantity }] : (offer.prices ?? []) as { price: string; quantity: number }[]
   const terms = offer.invoice ? await invoiceLinkTerms(env, business, offer.invoice) : await newLinkTerms(env, business, Input.of({ ...offer, price: lines.map(line => line.price), quantity: lines.map(line => String(line.quantity)) }), prices)
   paymentLinkCheckoutDates(terms, clockInstant(env))
-  return { normalized: offer, impact: { offer: { terms, creates: created ? { product: created.code, name: created.name, features: created.features } : null, mode: modeOf(terms),
+  return { normalized: offer, impact: { offer: { terms, creates: created ? { product: created.code, name: created.name, features: created.features ?? [], ...(offer.new_price ? { priceVersion: created.version } : {}) } : null, mode: modeOf(terms),
       ...(terms.kind === 'one_time' && !terms.invoice ? { existingCustomer: `This link always creates a new customer. Do not send it to a customer you already bill. ${BILL_EXISTING_HOW}` } : {}),
-      approval: `${modeOf(terms) === 'live' ? 'This offer is live: buyers pay with real cards. It can be approved only while the owner has live payment links turned on at /app/payment-links/live.' : 'This offer is in test mode: it takes no real money, and it does not become live when the Stripe key changes.'} The owner approves on this proposal page with a fresh second factor. ${terms.invoice ? 'The page then takes one payment for this invoice and closes when the invoice is paid or changes. Send its address to that customer.' : 'A subscription offer also waits for any other owner or finance approver.'} Nothing is created, published or charged before that.` } },
+      approval: `${modeOf(terms) === 'live' ? 'This offer is live: buyers pay with real cards. It can be approved only while the owner has live payment links turned on at /app/payment-links/live.' : 'This offer is in test mode: it takes no real money, and it does not become live when the Stripe key changes.'} The owner approves on this proposal page with a fresh second factor. ${terms.invoice ? 'The page then takes one payment for this invoice and closes when the invoice is paid or changes. Send its address to that customer.' : 'A subscription offer also waits for any other owner or finance approver.'} ${standingApproval(terms) ?? ''}${terms.debitAuthority ? ' ' : ''}Nothing is created, published or charged before that.` } },
     basis: { offer: await fingerprint({ offer, terms }) } }
 }
 
 export async function offerStatements(env: Bindings, actor: Actor, payload: Row, terms: LinkTerms, confirmSingle: boolean) {
   requireOwner(actor)
-  const created = payload.new_product as Row | undefined, catalog: D1PreparedStatement[] = [], audits: Audit[] = []
+  const created = (payload.new_product ?? payload.new_price) as Row | undefined, catalog: D1PreparedStatement[] = [], audits: Audit[] = []
   if (created) {
-    const draft = { product: created.product, version: 1, currency: 'USD', kind: created.kind, amount: created.unit_amount, meterId: null, taxable: created.taxable,
-      nickname: created.nickname, pricing: null, dimensions: {}, billing: { unit: 'month', count: 1, timing: created.billing_timing } }
-    catalog.push(productStatement(env, { id: created.product, code: created.code, name: created.name, description: created.description }),
-      ...priceStatements(env, actor, draft, created.price), ...created.features.map((feature: string) => featureStatement(env, actor, created.product, feature)))
-    audits.push({ actor: actorLabel(actor), action: 'product.create', subject: created.product, detail: { code: created.code, name: created.name } },
-      { actor: actorLabel(actor), action: 'price.create', subject: created.price, detail: draft },
-      ...created.features.map((feature: string) => ({ actor: actorLabel(actor), action: 'feature.grant', subject: created.product, detail: { feature } })))
+    const draft = { product: created.product, version: created.version ?? 1, currency: 'USD', kind: created.kind, amount: created.unit_amount, meterId: null, taxable: created.taxable,
+      nickname: created.nickname, pricing: null, dimensions: {}, billing: { unit: 'month', count: intervalMonths(created), timing: created.billing_timing } }
+    const features = (created.features ?? []) as string[]
+    if (payload.new_product) {
+      catalog.push(productStatement(env, { id: created.product, code: created.code, name: created.name, description: created.description }))
+      audits.push({ actor: actorLabel(actor), action: 'product.create', subject: created.product, detail: { code: created.code, name: created.name } })
+    }
+    catalog.push(...priceStatements(env, actor, draft, created.price), ...features.map(feature => featureStatement(env, actor, created.product, feature)))
+    audits.push({ actor: actorLabel(actor), action: 'price.create', subject: created.price, detail: draft },
+      ...features.map(feature => ({ actor: actorLabel(actor), action: 'feature.grant', subject: created.product, detail: { feature } })))
   }
   const link = await paymentLinkAuthorization(env, actor, { name: payload.name, terms, maxUses: payload.max_uses, confirmSingle }, catalog)
   return { statements: link.statements, audits: [...audits, link.audit],

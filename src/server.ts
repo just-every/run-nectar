@@ -32,6 +32,7 @@ import { runAssurance } from './nectar/assurance-schedule'
 import { runWinbacks } from './nectar/retention-winback'
 import { retentionPublic } from './nectar/retention-public'
 import { runRenewals } from './nectar/renewal-jobs'
+import { runSignupMail } from './nectar/signup-mail'
 import { renewalPublic } from './nectar/renewal-public'
 import { deliverPendingCorrectionMail } from './nectar/credit-correction-mail'
 import { deliverPendingDraftCorrectionMail } from './nectar/draft-correction-mail'
@@ -78,6 +79,7 @@ export default withDemo(withFirstRun({
       { name: 'company-numbers', run: () => reportCompanyNumbers(runtimeBindings(env)) },
       { name: 'usage-alert-mail', run: () => deliverPendingUsageAlertMail(runtimeBindings(env)) },
       { name: 'payment-link-expiry', run: () => expirePaymentLinkAttempts(runtimeBindings(env)) },
+      { name: 'signup-mail', run: () => runSignupMail(runtimeBindings(env)) },
       { name: 'automatic-collections', run: () => runAutomaticCollections(runtimeBindings(env)) },
       { name: 'payment-retries', run: () => runPaymentRetries(runtimeBindings(env)) },
       { name: 'invoice-automation', run: () => runInvoiceAutomation(runtimeBindings(env),controller.scheduledTime) },

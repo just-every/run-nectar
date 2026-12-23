@@ -156,14 +156,14 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   assert.ok((await api('customers?search=visa%204242')).some(row=>row.id===completed.customer))
   await onState({h,owner,link,signup,completed,customer,subscription,state:'complete'})
   const renewal=subscription.renewal.terms[0]
-  assert.equal(renewal.end_date,'2026-11-26');assert.equal(renewal.auto_renew,1);assert.equal(renewal.approval_mode,'single-approver')
+  assert.equal(renewal.end_date,'2026-12-09','the paid month follows the free trial');assert.equal(renewal.auto_renew,1);assert.equal(renewal.approval_mode,'single-approver')
   const management=await post(signup,'cancellation'),cancelPath=new URL(management.cancelUrl).pathname
   const managePage=await h.raw(cancelPath);assert.equal(managePage.status,200)
   const manageHtml=await managePage.text();assert.equal((manageHtml.match(/<form /g)??[]).length,1)
   if(interaction.cancelRenewal)await interaction.cancelRenewal({cancelPath})
   else assert.equal((await h.raw(cancelPath,{form:new URLSearchParams({confirm:'cancel'})})).status,200)
   const cancelled=await api(`subscriptions/${completed.subscription}`)
-  assert.equal(cancelled.end_date,renewal.end_date);assert.equal(cancelled.renewal.terms[0].auto_renew,0)
+  assert.equal(cancelled.end_date,'2026-11-09','a trial cancelled inside it ends with it');assert.equal(cancelled.renewal.terms[0].end_date,cancelled.end_date);assert.equal(cancelled.renewal.terms[0].auto_renew,0)
   assert.equal((await h.raw(cancelPath,{form:new URLSearchParams({confirm:'cancel'})})).status,404)
   await onState({h,owner,link,signup,completed,customer,subscription:cancelled,state:'cancelled',cancelPath})
   const other=await create({});await api('payment_link.deactivate',{link:other.id,revision:other.revision});await getOffer(other.id,'en',404)
