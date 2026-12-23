@@ -243,10 +243,11 @@ continues to bill and collect until the owner starts a subscription here.
    **Take … credit off this invoice** on it uses the credit. Record purchase order
    numbers and payment terms on the customer.
 6. Leave open Chargebee invoices to be paid there. Saved cards and bank mandates
-   stay with Chargebee and its payment gateway, so decide how each customer pays
-   its first invoice here. Save your bank details under **How customers pay you** in
-   **Business and tax** before you approve the first one: a bill keeps the details
-   it was approved with.
+   stay with Chargebee and its payment gateway, and Nectar charges none of them by
+   itself: tell the customers who used to be charged that they now pay each
+   invoice here, by its payment link (US dollars only) or by a transfer. Save your
+   bank details under **How customers pay you** in **Business and tax** before you
+   approve the first one: a bill keeps the details it was approved with.
 
 To go back before a subscription's first bill here, take back the cancellation in
 Chargebee and end the subscription here on its cutover date. Until anything has

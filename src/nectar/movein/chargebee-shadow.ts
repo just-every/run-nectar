@@ -201,7 +201,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       'GET shadow/check compares each imported subscription with its last Chargebee invoice and shows what it bills first here.',
       'Fields outside the supported billing facts remain in the owner-only originals. Source tax settings are reviewed through the invoice tax comparison.',
       'Imported subscriptions bill nothing until the owner starts them here, each from a renewal Chargebee has not billed. Until then, and for every invoice Chargebee has issued, Chargebee bills and collects.',
-      'Saved cards and bank mandates stay with Chargebee and its payment gateway. Each customer pays the first invoice here by a payment link or a transfer, and can save a card for the next.',
+      'Saved cards and bank mandates stay with Chargebee and its payment gateway. Nectar charges none of them by itself: each customer pays each invoice here, by its payment link (US dollars only) or by a transfer. Paying by link does not save the card.',
     ] }
   return { plan, preview }
 }
