@@ -195,8 +195,9 @@ To go back, download customers, subscriptions, invoices and payments from
 Nectar has not billed. In the subscriptions file take the rows without an end
 date in `item_to`, or with one still ahead. Bill the charges in
 `charges_not_billed_json` once by hand. Carry over every balance in the invoices
-file and every `customer_credit` row in the payments file. The files leave out
-the tax policy, invoice wording and purchase order numbers.
+file and every `customer_credit` row in the payments file. Purchase order numbers,
+the payment wording and the tax rate and number are not in these files. The bill
+run JSON on the same page has them as each bill used them.
 
 ## Recurly accounts
 
