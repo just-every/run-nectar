@@ -53,7 +53,8 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 >   usage plans it was made and opened whole on a local installation. One that is cut off
 >   after its reservation is not tried again.
 >   [What to do then](/docs/agents-and-access#when-a-daily-run-did-not-finish).
-> - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
+> - **Who can pay.** Cards stay in Stripe, and Nectar charges them in USD, CAD, EUR and
+>   GBP only, not in AUD or NZD. Before you start anyone here, the owner reads
 >   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
 >
 > Revenue from imported history was checked against a year worked out by hand. Close
@@ -300,7 +301,9 @@ period Stripe billed, compares it with Stripe's own invoice and answers:
 - **Ending in Stripe**: it stops there before it could start here.
 
 It also totals what arrived, and lists the open invoices and disputes that stay in
-Stripe. Finish those there. Compare the totals with Stripe's.
+Stripe. Finish those there: once a subscription ends, Stripe stops trying the card
+for the invoices it left open, and Nectar does not collect them. Compare the totals
+with Stripe's.
 
 ### Last month, as if you had already switched
 
@@ -332,7 +335,8 @@ here in each way, and names those with no way and what would give them one:
   lists the matches the capture brought, and the owner links the ticked ones together.
   A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
-  together. Nothing is charged on a day nobody does.
+  together. Nothing is charged on a day nobody does. Nectar charges no card in AUD or
+  NZD: those customers would pay by bank transfer, so ask them before you move them.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a
@@ -369,7 +373,11 @@ This informs; it does not stop the switch. Your agent reads the same with
 4. For a verified unused Stripe balance, check for earlier transfers
    and pending requests. Prepare it once with `balance.prepare` for a person
    to approve. Record both references and clear it in Stripe the same day.
-5. After each renewal date passes, prepare the bill run. Compare the first month's
+5. Before the first bill, the owner turns on **Invoice email delivery** under
+   **Billing**. It starts off, and a bill issued before that is not emailed later by
+   itself. Where your tax office asks for the words "Tax invoice", put them in the
+   invoice footer.
+6. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 
 To go back, [check each account first](/docs/backup-and-restore#bill-from-another-service).
