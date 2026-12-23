@@ -44,6 +44,7 @@ export async function upcomingFlow(h, owner, onReady = async () => {}) {
 
   const emptyHtml = await h.page(`/app/subscriptions/${subscription}?preview_period=2026-01`, owner)
   assert.ok(emptyHtml.includes('$170.50') && emptyHtml.includes('$10.00'), 'USE-006 operator preview shows the same pending credit and total')
+  assert.ok(emptyHtml.includes('Bill date Feb 1, 2026'), 'USE-006 the preview names the day of the bill, which is not the day it must be paid')
 
   const event = ['use006-a', '3.25', '2026-01-05T12:00:00-08:00']
   assert.equal((await submit(...event)).accepted, 1)
