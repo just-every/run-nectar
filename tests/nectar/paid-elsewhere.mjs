@@ -41,6 +41,7 @@ export async function paidElsewhereFlow(h, owner, { api, decide, edge, price, pl
   const joined = await (await h.raw(`/pay-links/attempts/${attempt.id}/finish`, { cookie: attempt.cookie, body: { confirm: true } })).json()
   assert.equal(joined.status, 'complete', JSON.stringify(joined))
   assert.equal((await own(`subscriptions/${joined.subscription}`)).start_date, '2026-11-09')
+  assert.match(await (await h.raw(`/pay-links/attempts/${attempt.id}`, { cookie: attempt.cookie })).text(), /Service starts<\/dt><dd>November 9, 2026/, 'The last page repeats the first day, so nobody wonders whether they pay twice')
 
   // October stays with the old service; the first bill here waits for the first unpaid day.
   const mover = async period => {
