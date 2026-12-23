@@ -58,7 +58,7 @@ export async function chargebeeYearlyFlow(h, owner) {
   assert.ok(said.some(text => /^Chargebee changes it on 2027-03-10; the change is not moved/.test(text)))
 
   // The company's own words can hold a price, and other people get its bills. What many records share is said once.
-  assert.ok(said.some(text => text.includes('nordwind Example sends its bills to ap+nordwind@example.test as well')), 'only a contact who gets bills is named')
+  assert.ok(said.some(text => text.includes('nordwind Example sends its bills to ap+nordwind@example.test as well. That contact comes along')), 'only a contact who gets bills is named')
   const own = field => preview.attention.filter(row => row.reason.startsWith(`Your own Chargebee field ${field} `)).map(row => [row.location, row.reason.match(/“(.*)”/)[1]])
   assert.deepEqual(own('cf_uplift_note'), [['subscriptions.json #1 (larkspur-sub)', 'Countersigned: 5% more from 4 Jan 2027']])
   assert.deepEqual(own('cf_account_owner'), [['customers.json: 2 records', 'Mika']])
@@ -74,6 +74,7 @@ export async function chargebeeYearlyFlow(h, owner) {
   await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
   const customers = Object.fromEntries((await api('customers')).map(row => [row.external_id.split(':').at(-1), row]))
   assert.deepEqual(['larkspur', 'nordwind', 'tamar'].map(name => customers[name].currency), ['USD', 'EUR', 'GBP'])
+  assert.deepEqual((await api(`customers/${customers.nordwind.id}`)).contacts.map(row => [row.email, row.role]), [['ap+nordwind@example.test', 'billing_cc']], 'accounts payable still gets a copy of the bill')
   // The customer list on its own, loaded after the full records, adds nobody a second time.
   const list = await api('import.preview', { source: 'chargebee', chargebee_customers: file('customers.csv', 'customer[id],customer[company]\nlarkspur,larkspur Example\nnewcomer,Newcomer Example\n', 'text/csv') })
   assert.deepEqual([list.create.customer, list.rejected.map(row => row.reason)], [1, ['already here from the full Chargebee records; change the customer here instead']])

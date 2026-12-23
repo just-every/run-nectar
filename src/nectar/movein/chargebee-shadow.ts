@@ -6,7 +6,8 @@ import { requireBusiness } from '../business'
 import { all, insist, type Row } from '../core'
 import type { Input } from '../input'
 import { duplicateCapturedSource, readCapture, type Preview } from './capture'
-import { billingContacts, customerMoney, orderAttention, ownFields, paymentTerms, subscriptionNotes } from './chargebee-attention'
+import { chargebeeBillingContacts } from './billing-contacts'
+import { billingContactNotes, customerMoney, orderAttention, ownFields, paymentTerms, subscriptionNotes } from './chargebee-attention'
 import { object, originalOnlyFields, text, type CapturedKind } from './chargebee-fields'
 import { billsWholePeriod, captureDate, invoiceLines, sourceRef } from './chargebee-invoice'
 import { mapSubscription, type MappedPrice, type MappedSubscription } from './chargebee-subscription'
@@ -109,13 +110,15 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         const currency = currencyOf(o)
         mappedCustomers.set(o.id, { id, currency })
         const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
-        for (const left of [...customerMoney(o, currency), ...billingContacts(o)]) note(`${name.slice(0, 160)} ${left}`)
+        const copied = chargebeeBillingContacts(o, email, address => targetId('contact', canonicalJson([o.id, address])))
+        for (const said of [...customerMoney(o, currency), ...billingContactNotes(copied)]) note(`${name.slice(0, 160)} ${said}`)
         if (!email) note('no billing email was captured')
         if (name.length > 160 || addressText.length > 400) note('the name or address exceeds Nectar’s limit. The full value is in the original file.')
         return { effects: [{ targetKind: 'customer', targetId: id, value: {
           externalId: external, name: name.slice(0, 160), billingEmail: email,
           address: addressText.slice(0, 400),
           taxExempt: 0, taxExemptRef: '', providerRef: external, ...moneyIn(currency),
+          ...(copied.contacts.length ? { contacts: copied.contacts.map(contact => ({ ...contact })) } : {}),
         } }] }
       }
       if (source.kind === 'item_price') {

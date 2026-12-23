@@ -7,6 +7,7 @@ const seconds = iso => Date.parse(iso) / 1000
 function capture() {
   const ref = 'cedar-subscription'
   const customer = { id: 'cedar-customer', company: 'Cedar Imports', first_name: 'Cedar Contact', email: 'account@cedar.example.test',
+    contacts: [{ first_name: 'Cedar', last_name: 'Payables', email: 'Payables@cedar.example.test', enabled: true, send_billing_email: true }, { email: 'billing@cedar.example.test', enabled: true, send_billing_email: true }],
     billing_address: { line3: 'Building C', email: 'billing@cedar.example.test' }, metadata: { private_note: 'Cedar private original value' } }
   const price = { item_type: 'plan', pricing_model: 'flat_fee', price: 12345, currency_code: 'USD', period_unit: 'month', period: 1 }
   const subscription = {

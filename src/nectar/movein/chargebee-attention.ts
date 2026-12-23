@@ -1,6 +1,7 @@
 // What a Chargebee capture holds that the move leaves behind, said for a person to act on.
 import type { Row } from '../core'
 import type { Preview } from './capture'
+import type { chargebeeBillingContacts } from './billing-contacts'
 import { object } from './chargebee-fields'
 import { cents } from './chargebee-terms'
 
@@ -26,11 +27,11 @@ export function ownFields(row: Row): string[] {
     .filter(([, value]) => value !== null && value !== '').map(([name, value]) => `Your own Chargebee field ${name.slice(0, 60)} says “${(typeof value === 'string' ? value : JSON.stringify(value)).slice(0, 200)}”. It is not moved: act on it if it changes a price, a bill or who may be mailed.`)
 }
 
-/** Who else gets a customer's bills, which the import does not carry over. */
-export function billingContacts(customer: Row): string[] {
-  const mailed = (Array.isArray(customer.contacts) ? customer.contacts : []).filter((contact: Row) => contact?.enabled && contact.send_billing_email && contact.email).map((contact: Row) => String(contact.email).slice(0, 200))
-  return mailed.length ? [`sends its bills to ${mailed.join(', ')} as well; add ${mailed.length === 1 ? 'that contact' : 'those contacts'} to the customer here before the next bill`] : []
-}
+/** Who else gets a customer's bills. They come along, and the owner reads whom Nectar will write to. */
+export const billingContactNotes = ({ contacts, unusable }: ReturnType<typeof chargebeeBillingContacts>): string[] => [
+  ...(contacts.length ? [`sends its bills to ${contacts.map(contact => contact.email).join(', ')} as well. ${contacts.length === 1 ? 'That contact comes' : 'Those contacts come'} along and will get a copy of each bill here`] : []),
+  ...(unusable ? [`has ${unusable === 1 ? 'a billing contact' : `${unusable} billing contacts`} without a usable email address; not moved`] : []),
+]
 
 /** Days to pay, said once for every customer that has the same. */
 export const paymentTerms = (customer: Row): string[] => Number.isInteger(customer.net_term_days) && customer.net_term_days > 0

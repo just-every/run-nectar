@@ -202,11 +202,14 @@ What moves, and what stays in Chargebee with a reason beside it:
 - **Coupons and discounts**: a percentage or an amount off the whole invoice,
   for good or until a date, and a percentage off one item. One Nectar cannot
   keep exactly keeps the subscription in Chargebee, so nobody loses a discount.
+- **Other people who get a customer's bills**: a contact that is switched on and
+  gets the bills in Chargebee gets a copy of each bill here (`billing_cc`). Such
+  a contact cannot sign in to the customer's page. The check names each address.
 - **Left behind and named first under Check after the move**: credits, refundable
   credits and overpayments with their amount, unbilled charges, scheduled
-  changes, contract terms, purchase order numbers, other people who get a
-  customer's bills, days to pay, and your own custom fields and metadata with
-  their value, because an agreed price often stands only there.
+  changes, contract terms, purchase order numbers, days to pay, and your own
+  custom fields and metadata with their value, because an agreed price often
+  stands only there.
 
 Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
 
