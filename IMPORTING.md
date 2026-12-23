@@ -1,5 +1,9 @@
 # Moving in from a previous biller
 
+Coming from Paddle, where Paddle is the seller and pays the sales tax: read
+[Coming from Paddle](docs/from-paddle.md). It names the files to capture, what
+stays behind, and when to stay.
+
 ## Chargebee customers
 
 Use Chargebee’s [Customers import-friendly CSV export](docs/move-in.md#import-chargebee-customers).

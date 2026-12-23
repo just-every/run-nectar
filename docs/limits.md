@@ -51,6 +51,9 @@ Nectar is an invoicing engine. These are its limits.
 
 - Chargebee move-in covers the customer CSV. Stripe Billing includes catalog,
   subscriptions and billing history. Recurly and Maxio move-in is pending.
+- [Paddle move-in](/docs/from-paddle) covers customers, prices, subscriptions and past
+  transactions in your company's currency. Paddle is the seller and pays the tax there;
+  here you are. Lemon Squeezy has no import.
 - A Stripe move is in your company's own currency. Records in another currency,
   and prices or past invoices that already include tax, stay in Stripe. Chargebee
   subscription and history captures are in US dollars. Nectar can collect an open

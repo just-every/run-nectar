@@ -1,0 +1,83 @@
+// A one-person maker brings its business customers from Paddle, who was the seller until now. Every bill here
+// is the price Paddle charged before tax, on the renewal date, and nobody is billed twice or by neither.
+// Part of the move-edges journey, on its own installation.
+import assert from 'node:assert/strict'
+import { MOVE_AT, paddleCompany, paddleList, paddleManifest, ZONE } from '../fixtures/paddle-company.mjs'
+import { file } from './harness.mjs'
+
+export const businessTimezone = ZONE
+export const harnessOptions = () => ({ localTime: MOVE_AT })
+
+const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'application/json')
+
+export async function paddleMoveFlow(h, owner) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const { data, next } = paddleCompany()
+  const capture = changed => { const rows = { ...data, ...changed }; return { source: 'paddle', ...Object.fromEntries(Object.entries(rows).map(([name, list]) => [name, json(name, paddleList(list))])), manifest: json('manifest', paddleManifest(rows)) } }
+
+  // The owner hears who the seller will be before anything is uploaded.
+  const start = await h.page('/app/import?source=paddle', owner)
+  assert.match(start, /your company becomes the seller and owes that tax/)
+  assert.match(await h.page('/app/import', owner), /href="\/app\/import\?source=paddle"/)
+
+  // A page that is missing, or a discount that cannot be read, never turns into a wrong bill.
+  assert.equal((await api('import.preview', { ...capture(), transactions: json('transactions', { ...paddleList(data.transactions), meta: { pagination: { has_more: true } } }) }, 400)).error, 'capture_incomplete')
+  assert.equal((await api('import.preview', { ...capture(), customers: json('customers', { list: [] }) }, 400)).error, 'not_a_paddle_list')
+  const nameless = await api('import.preview', capture({ discounts: [] }))
+  assert.ok(nameless.rejected.some(row => /without it the customer would be billed the full price/.test(row.reason)))
+
+  const files = capture(), preview = await api('import.preview', files)
+  assert.deepEqual(preview.create, { product: 1, price: 2, customer: 8, subscription: 8, invoice: 7 })
+  assert.deepEqual(preview.rejected.map(row => row.reason.replace(/^\d+ /, '')).sort(), ['it is billed in EUR, and this company moves in USD', 'no subscription of this customer can move, so the customer stays at Paddle', 'transactions belong to customers who stay at Paddle; none was read'])
+  assert.ok(preview.attention.some(row => /order number UUP-2271/.test(row.reason)))
+  assert.match(preview.gaps[0], /your company is the seller and owes that tax itself/)
+  const move = async () => {
+    let job = await api('import.apply', { ...files, fingerprint: preview.fingerprint })
+    const id = job.job
+    while (job.state === 'applying') job = await api('import.job', job.next.body)
+    assert.equal(job.state, 'completed')
+    return id
+  }
+  const first = await move()
+  let undone = await api('import.job', { job: first, action: 'undo' })
+  while (undone.state === 'undoing') undone = await api('import.job', { job: first, action: 'resume' })
+  assert.equal((await api('customers')).length, 0, 'Undo leaves nothing of the move behind')
+  await move()
+
+  const check = await api('shadow/check'), dayOf = at => new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(new Date(at))
+  assert.equal(check.source, 'paddle')
+  assert.deepEqual(check.ready.map(row => row.customer).sort(), ['Alder Press', 'Dovetail', 'Harbor Row', 'Ironwood', 'Saltbox', 'Umber Press'])
+  for (const row of check.ready) assert.deepEqual([row.cutover, row.firstInvoice.due, row.firstInvoice.totalCents], [dayOf(next[row.paddle].at), dayOf(next[row.paddle].at), next[row.paddle].total], `${row.customer} keeps its date and its price before tax`)
+  assert.match(check.ready.find(row => row.customer === 'Alder Press').attention, /Paddle, as the seller, added \$3\.84 of tax/)
+  assert.match(check.held[0].reasons.join(), /pays \$12\.00 with \$0\.90 of tax inside it/)
+  assert.deepEqual([check.held.length, check.ending.map(row => [row.customer, row.ends])], [1, [['Millrace', '2026-10-11']]])
+  assert.deepEqual(check.staysInPaddle.openInvoices.map(row => [row.customer, row.remainingCents]), [['Umber Press', 480000]])
+  // Reports read Paddle's months too, with its tax apart from the price.
+  const report = async metric => (await api(`reports/${metric}?period=2026-09`)).totalCents
+  assert.deepEqual([await report('billings'), await report('tax'), await report('mrr') > 0], [35904, 474, true])
+  const page = await h.page('/app/import?check=yes', owner)
+  assert.match(page, /Stop in Paddle before/)
+  assert.match(page, /Start all 6 here/)
+
+  const adopted = await api('subscription.adopt', { plan: check.plan }), live = new Set(adopted.stopInPaddle.map(row => row.paddle))
+  assert.equal(adopted.adopted, 6)
+  const list = stopped => ({ subscriptions: json('subscriptions', paddleList(data.subscriptions.map(row => stopped && live.has(row.id) ? { ...row, next_billed_at: null, scheduled_change: { action: 'cancel', effective_at: row.current_billing_period.ends_at, resume_at: null } } : row))) })
+  assert.equal((await api('shadow.handover', list(false))).billedByBoth.length, 6, 'Until Paddle is told to stop, both would bill')
+  const handover = await api('shadow.handover', list(true))
+  assert.deepEqual([handover.clear, handover.billedHere, handover.stillInPaddle, handover.notMoved.length], [true, 6, 2, 1])
+
+  // The first month here is Paddle's month before tax, once each.
+  await h.advanceClock('2026-10-31T22:00:00Z')
+  const run = await api('billrun.prepare', { period: '2026-10' }), drafts = (await api(`runs/${run.id}`)).invoices.filter(row => row.status === 'draft')
+  assert.deepEqual(drafts.map(row => row.total_cents).sort((a, b) => a - b), [...live].map(id => next[id].total).sort((a, b) => a - b))
+
+  // Erasing one customer withdraws the captured files that name it.
+  const swiss = (await api('customers')).find(row => row.external_id === data.customers.find(row => /zurich/.test(row.email)).id)
+  const request = await api('erasure.request', { customer: swiss.id })
+  await api('erasure.verify', { request: request.id, reason: 'Invented customer, checked', evidence: file('verify.txt', 'Checked') })
+  await api('erasure.approve', { request: request.id, confirm: true })
+  const kept = (await api('imports')).find(row => row.state === 'completed').originalFiles.filter(row => row.available).map(row => row.name).sort()
+  assert.deepEqual(kept, ['businesses.json', 'discounts.json', 'manifest.json'])
+  assert.equal((await api('import.preview', files, 409)).error, 'erased_import_source')
+  console.log('Moved a maker’s business customers from Paddle: seller and tax said first, prices, dates, undo, hand-over and first month passed')
+}

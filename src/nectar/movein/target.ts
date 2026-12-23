@@ -7,6 +7,7 @@
 // Imported subscriptions are written in shadow mode: they can be rated and
 // compared but never issued until the owner adopts them at a cutover date.
 import type { D1Database, D1Sql, D1TargetAdapter, Json, TargetRow } from '../../modules/import-kit/src/d1/index'
+import { importedBySource, sourceOfRecord } from './sources'
 
 const sql = (text: string, ...params: unknown[]): D1Sql => ({ sql: text, params })
 type Value = Record<string, any>
@@ -25,8 +26,9 @@ const eq = (pairs: [string, unknown][]) => ({ text: pairs.map(([column]) => `${c
 const withDependents = (value: Value, dependents: number) => dependents ? { ...value, dependents } : value
 const idsOf = async (db: D1Database, table: string) => (await db.prepare(`SELECT id FROM ${table} WHERE origin = 'import' ORDER BY id`).all<{ id: string }>()).results.map(row => row.id)
 const at = () => Date.now()
-const sourceSnapshot = (row: Value) => row.created_by === 'import:chargebee' ? { source: 'chargebee' } : {}
-const importedBy = (value: Value) => value.source === 'chargebee' ? 'import:chargebee' : 'import:stripe'
+// Stripe is left unnamed, so journal snapshots taken before other sources moved still match.
+const sourceSnapshot = (row: Value) => { const source = sourceOfRecord(row.created_by); return source === 'stripe' ? {} : { source } }
+const importedBy = (value: Value) => importedBySource(value.source ?? 'stripe')
 
 async function dependents(db: D1Database, expression: string, id: string) {
   const count = (expression.match(/\?1/g) ?? []).length
@@ -229,7 +231,7 @@ const subscription: Kind = {
     sql("INSERT INTO nc_subscriptions (id, customer_id, external_id, anchor_day, start_date, trial_end, end_date, billing_mode, origin, provider_ref, provider_schedule_ref, provider_collection, revision, created_by, created_at, updated_at, billing_anchor_date, trial_payment) VALUES (?, ?, ?, ?, ?, ?, ?, 'shadow', 'import', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id, value.customerId, value.externalId, value.anchorDay, value.startDate, value.trialEnd, value.endDate, value.providerRef, value.scheduleRef, value.collection, revision, importedBy(value), at(), at(), value.billingAnchorDate ?? null, value.trialPayment ?? null),
     ...(value.items as Value[]).map(item => sql("INSERT INTO nc_items (id, subscription_id, price_id, quantity, effective_from, effective_to, origin, provider_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, 'import', ?, ?)", item.id, id, item.priceId, item.quantity, item.from, item.to, item.providerRef, at())),
-    ...(value.amendments as Value[]).map(a => sql("INSERT INTO nc_amendments (id, subscription_id, kind, value, effective_from, effective_to, note, status, item_id, origin, created_by, created_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', 'import:stripe', ?, 'import:stripe', ?)", a.id, id, a.kind, a.value, a.from, a.to, a.note, a.status, a.itemId ?? null, at(), at())),
+    ...(value.amendments as Value[]).map(a => sql("INSERT INTO nc_amendments (id, subscription_id, kind, value, effective_from, effective_to, note, status, item_id, origin, created_by, created_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?)", a.id, id, a.kind, a.value, a.from, a.to, a.note, a.status, a.itemId ?? null, importedBy(value), at(), importedBy(value), at())),
     ...((value.amountCoupons ?? []) as Value[]).map(a => sql(`INSERT INTO nc_coupon_amount_terms (id, subscription_id, customer_id, ${amountCoupon(a).map(([column]) => column).join(', ')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.id, id, value.customerId, ...amountCoupon(a).map(([, item]) => item ?? null))),
   ],
   remove: id => [

@@ -13,7 +13,7 @@ configured services and their separate authorizations.
 - What is proven and how: [ACCEPTANCE.md](ACCEPTANCE.md)
 - [Adapt Nectar to your business](ADAPTING.md) with the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
 - The JSON API and agent credentials: [API.md](API.md)
-- Moving in from Stripe Billing or Chargebee: [IMPORTING.md](IMPORTING.md)
+- Moving in from Stripe Billing or Chargebee: [IMPORTING.md](IMPORTING.md), and from [Paddle](docs/from-paddle.md)
 - [Upgrade your company's adapted checkout](UPGRADING.md)
 - [Saltmarsh Outdoor Co. local handoff](examples/saltmarsh-outdoor/RUNBOOK.md) covers Chargebee move-in, warehouse access and a pickup invoice
 - [Halyard Desk: a week of billing run by an agent](examples/halyard-desk/README.md)

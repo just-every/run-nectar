@@ -1381,6 +1381,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "change": "text"
   },
   "shadow.handover": {
+    "source": "text",
     "subscriptions": "file"
   },
   "sso.configure": {
@@ -1404,6 +1405,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "acknowledge_unreconciled": "flag",
     "cutover_start": "text",
     "plan": "text",
+    "source": "text",
     "subscription": "text"
   },
   "subscription.cancel": {
