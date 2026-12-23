@@ -1,6 +1,7 @@
 // Only an actual, fully allocated purchase payment can create a paid lot.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireOwner, type Actor } from './actor'
+import { PROCESSOR_REVERSED_SQL } from './balance-sql'
 import { commit, guard, insist, newId, now, one, stmt } from './core'
 import { requireDate } from './dates'
 import type { Input } from './input'
@@ -17,7 +18,7 @@ export async function prepaidFundingStatements(env: Bindings, id: string, proof:
   insist(!fundedOn || fundedOn>=terms.effectiveDate&&(!terms.expiresDate||fundedOn<terms.expiresDate),'prepaid_funding_date_outside_terms',409)
   const grant = newId()
   return [guard(env, 'prepaid_funding_already_applied', "EXISTS(SELECT 1 FROM nc_prepaid_funding_intents WHERE id=? AND status='pending' AND invoice_id=?)", id, proof.invoiceId),
-    guard(env, 'prepaid_actual_payment_required', "EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_payments p ON p.id=? WHERE i.id=? AND i.status='issued' AND i.customer_id=? AND p.customer_id=i.customer_id AND i.total_cents=? AND (SELECT COALESCE(SUM(amount_cents),0) FROM nc_allocations WHERE invoice_id=i.id)>=i.total_cents AND p.amount_cents>=? AND EXISTS(SELECT 1 FROM nc_allocations a WHERE a.invoice_id=i.id AND a.payment_id=p.id AND a.amount_cents>=?))", proof.paymentId, proof.invoiceId, intent.customer_id, intent.amount_cents, proof.amountCents, proof.amountCents),
+    guard(env, 'prepaid_actual_payment_required', `EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_payments p ON p.id=? WHERE i.id=? AND i.status='issued' AND i.customer_id=? AND p.customer_id=i.customer_id AND i.total_cents=? AND (SELECT COALESCE(SUM(amount_cents),0) FROM nc_allocations WHERE invoice_id=i.id)-${PROCESSOR_REVERSED_SQL}>=i.total_cents AND p.amount_cents>=? AND EXISTS(SELECT 1 FROM nc_allocations a WHERE a.invoice_id=i.id AND a.payment_id=p.id AND a.amount_cents>=?))`, proof.paymentId, proof.invoiceId, intent.customer_id, intent.amount_cents, proof.amountCents, proof.amountCents),
     ...(fundedOn?[guard(env,'prepaid_actual_payment_date_required','EXISTS(SELECT 1 FROM nc_payments WHERE id=? AND received_on=?)',proof.paymentId,fundedOn)]:[]),
     ...(intent.consent_id ? [guard(env, 'prepaid_consent_revoked', "EXISTS(SELECT 1 FROM nc_prepaid_consents WHERE id=? AND status='active')", intent.consent_id)] : []),
     stmt(env, "UPDATE nc_prepaid_funding_intents SET status='funded',funded_at=?,payment_id=?,provider_ref=? WHERE id=?", now(), proof.paymentId, proof.providerRef, id),
