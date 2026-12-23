@@ -76,7 +76,7 @@ export async function captureSubscriptionStates(env: Bindings, events: Audit[]) 
     FROM facts f
   ), payment AS MATERIALIZED (
     SELECT inputs.*,CASE WHEN unpaid THEN 'unpaid'
-      WHEN EXISTS(SELECT 1 FROM json_each(invoices_json) WHERE json_extract(value,'$.dueDate')<=day)
+      WHEN EXISTS(SELECT 1 FROM json_each(invoices_json) WHERE json_extract(value,'$.dueDate')<day)
         OR EXISTS(SELECT 1 FROM json_each(failures_json) WHERE json_extract(value,'$.status')<>'uncertain') THEN 'past_due'
       WHEN json_array_length(failures_json)>0 THEN 'uncertain' ELSE 'current' END AS payment_status FROM inputs
   ), states AS MATERIALIZED (

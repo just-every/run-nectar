@@ -20,7 +20,7 @@ export async function entitlementState(env: Bindings, sub: Row, day: string) {
     AND ${BALANCE_SQL}>0 AND n.status IN ('declined','customer_action_required','uncertain') UNION ALL SELECT a.id,a.invoice_id,a.status FROM nc_automatic_collections a JOIN nc_invoices i ON i.id=a.invoice_id WHERE i.subscription_id=? AND i.issue_date<=? AND i.status='issued' AND ${BALANCE_SQL}>0 AND a.status IN ('refused','returned','uncertain') ORDER BY 1`, sub.id, day, sub.id, day)
   const unpaid=await one(env,`SELECT 1 FROM nc_dunning_series s JOIN nc_invoices i ON i.id=s.invoice_id JOIN nc_customers c ON c.id=s.customer_id WHERE i.subscription_id=? AND s.status='mark_unpaid' AND s.end_date<=? AND i.status='issued' AND c.erased_at IS NULL AND ${BALANCE_SQL}>0`,sub.id,day)
   return { lifecycle, suspended: intervals.some(i => i.access === 'suspend'),
-    payment: { status: unpaid ? 'unpaid' : invoices.some(i => i.due_date <= day) || failures.some(f => f.status !== 'uncertain') ? 'past_due' : failures.length ? 'uncertain' : 'current',
+    payment: { status: unpaid ? 'unpaid' : invoices.some(i => i.due_date < day) || failures.some(f => f.status !== 'uncertain') ? 'past_due' : failures.length ? 'uncertain' : 'current',
       invoices: invoices.map(i => ({ id: i.id, dueDate: i.due_date, balanceCents: i.balance_cents })),
       failures: failures.map(f => ({ id: f.id, invoice: f.invoice_id, status: f.status })) } }
 }
