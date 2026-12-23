@@ -1,12 +1,12 @@
 // Every external mutation has a durable claim. Recovery reads the original
 // customer, session and default only; a missing search result never releases it.
 import type { Bindings } from '../auth.server'
-import { commit, guard, insist, one, stmt, type Row } from './core'
+import { commit, guard, insist, NectarError, one, stmt, type Row } from './core'
 import { currentLinkTerms, activeLinkGuard, frozenPaymentLinkTerms, linkOwnerGuard, linkTerms, requireActivePaymentLink } from './payment-links'
-import { attemptGuard, changePaymentLinkAttempt, paymentLinkAttemptView } from './payment-links-state'
+import { attemptGuard, changePaymentLinkAttempt, endAttempt, paymentLinkAttemptView } from './payment-links-state'
 import { completePaymentLink } from './payment-links-complete'
 import { createHostedSetup, expiredHostedSetup, readHostedSetup, setHostedDefault } from './payments/hosted-setup'
-import { providerReference, type StripeClient } from './payments/stripe'
+import { NativeStripeError, providerReference, type StripeClient } from './payments/stripe'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { modeOf } from './live-payment-links'
 import { checkPaymentLinkSession, createPaymentLinkCheckout, expiredPaymentLinkPayment, paymentLinkPaymentProof, releaseAttempt } from './payment-links-payment'
@@ -43,13 +43,22 @@ async function providerCustomer(stripe:StripeClient,row:Row,livemode:boolean) {
   checkedCustomer(customer,row,livemode);return customer
 }
 
+export const CUSTOMER_REFUSED='payment_link_customer_refused'
 /** First attempt only, after beginPaymentLink has durably claimed capacity. */
 export async function createPaymentLinkCustomer(env: Bindings,link:Row,row:Row) {
   insist(row.status==='creating_customer','payment_link_state_changed',409)
   const terms=linkTerms(link),{stripe}=await paymentLinkStripe(env,link.account_ref,terms)
   await requireActivePaymentLink(env,link.id)
-  const customer=await stripe('/customers',new URLSearchParams({name:row.name,...(row.billing_email?{email:row.billing_email}:{}),
-    'metadata[nectar_payment_link_attempt]':row.id,'metadata[nectar_payment_link]':link.id}),`nectar-payment-link-customer-${row.id}`)
+  let customer:Row
+  try {
+    customer=await stripe('/customers',new URLSearchParams({name:row.name,...(row.billing_email?{email:row.billing_email}:{}),
+      'metadata[nectar_payment_link_attempt]':row.id,'metadata[nectar_payment_link]':link.id}),`nectar-payment-link-customer-${row.id}`)
+  } catch(error) {
+    if(!(error instanceof NativeStripeError&&error.refused))throw error
+    // Stripe made no customer, so there is nothing to recover: the buyer can correct the details and start again.
+    await commit(env,[attemptGuard(env,row),...endAttempt(env,row)],{actor:'customer:payment-link',action:'payment_link.customer.refused',subject:row.id,detail:{link:link.id}})
+    throw new NectarError(CUSTOMER_REFUSED,400)
+  }
   const ref=checkedCustomer(customer,row,modeOf(terms)==='live')
   return changePaymentLinkAttempt(env,link,row,{customer_ref:ref,status:'customer_ready'},'customer.created')
 }

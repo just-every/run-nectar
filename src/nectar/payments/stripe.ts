@@ -7,8 +7,11 @@ import { billingCurrency } from '../currency'
 
 type StripeBindings = Bindings & { STRIPE_SECONDARY_SECRET_KEY?: string }
 export class NativeStripeError extends Error {
-  constructor(readonly intentRef: string | null = null) { super('native_collection_provider_unavailable') }
+  /** `refused`: Stripe read the request and declined it, so nothing was made. Every other failure leaves the outcome open. */
+  constructor(readonly intentRef: string | null = null, readonly refused = false) { super('native_collection_provider_unavailable') }
 }
+// A timeout, a request still running under the same key and a rate limit say nothing about the outcome.
+const refusal = (status: number) => status >= 400 && status < 500 && ![408, 409, 429].includes(status)
 export type StripeClient = (path: string, body?: URLSearchParams, key?: string) => Promise<Row>
 const ref = (value: unknown): string => typeof value === 'string' ? value : value && typeof value === 'object' && typeof (value as Row).id === 'string' ? (value as Row).id : ''
 export function providerReference(value: unknown): string {
@@ -28,8 +31,8 @@ function client(secret: string): StripeClient {
     try { result = await response.json() } catch { throw new NativeStripeError() }
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new NativeStripeError()
     if (!response.ok) {
-      const candidate = ref((result as Row).error?.payment_intent)
-      throw new NativeStripeError(/^[A-Za-z0-9_-]{1,255}$/.test(candidate) ? candidate : null)
+      const { error } = result as Row, candidate = ref(error?.payment_intent)
+      throw new NativeStripeError(/^[A-Za-z0-9_-]{1,255}$/.test(candidate) ? candidate : null, !!error && refusal(response.status))
     }
     return result as Row
   }

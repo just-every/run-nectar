@@ -49,6 +49,11 @@ export function attemptGuard(env: Bindings, row: Row) {
     AND (a.customer_id IS NULL OR (c.erased_at IS NULL AND c.status='active'))
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN(a.id,a.customer_id,a.subscription_id)))`,row.id,row.revision,row.status,row.token_hash,clockInstant(env))
 }
+/** Ends an attempt that can take no money: its place on the link opens again and what the buyer typed is removed. */
+export const endAttempt=(env: Bindings, row: Row)=>[
+  guard(env,'payment_link_state_changed','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND reserved_count>0)',row.link_id),
+  stmt(env,"UPDATE nc_payment_link_attempts SET status='expired',name='',billing_email='',address='',consent_json='{}',token_hash=NULL,customer_ref=NULL,session_ref=NULL,method_json=NULL,revision=? WHERE id=?",newId(),row.id),
+  stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count-1 WHERE id=?',row.link_id)]
 export async function beginPaymentLink(env: Bindings, link: Row, input: Input, actor: Actor|null) {
   input.only(['name','billing_email','address','language','quantity','offer_hash','attempt_token','confirm','make_default','automatic_charges','repeat','attribution',...JOIN_SOURCE_FIELDS])
   insist(input.flag('confirm'),'payment_link_confirmation_required')
