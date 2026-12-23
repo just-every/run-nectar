@@ -270,7 +270,7 @@ export function matchLines(lines: StatementLine[], books: Books, answers: Answer
     if (!id || !name.has(id)) return refuse('name a bill, a customer from this tool, or notCustomerMoney.')
     if (answer.customer && owners.some(owner => owner !== answer.customer)) return refuse('a bill belongs to another customer.')
     if (left && owners.length > 1) return refuse(`${money(left)} is left over between ${owners.length} customers. Give each bill its amount.`)
-    return result('clear', 'A person chose this.', { pays, left, customer: owners.length > 1 ? undefined : { id, name: name.get(id)! } })
+    return result('clear', 'The answer sent for this line chose this; Nectar did not match it by itself.', { pays, left, customer: owners.length > 1 ? undefined : { id, name: name.get(id)! } })
   }
 
   // Oldest first, so several transfers for one bill each see what is still owed.
