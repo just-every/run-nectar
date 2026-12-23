@@ -254,6 +254,13 @@ export async function ownCurrencyMonth(h, owner, company, part = async (_name, r
     assert.equal((await api(`customers/${who}/balance`)).carriedCents, 0)
     await recover(bill.total_cents - half, 'REST-BACK')
     assert.ok((await change('immediate')).quote.delta.totalCents < 0, 'a recovered invoice can be credited again')
+    // The row that a signed processor event leaves for a card dispute.
+    const dispute = status => h.database.prepare(`INSERT INTO nc_processor_objects(account_ref,object_ref,kind,customer_id,invoice_id,status,amount_cents,currency,observed_at)
+      VALUES('acct_link_test','dp_smaller_plan','dispute',?,?,?,?,?,?) ON CONFLICT DO UPDATE SET status=excluded.status`).bind(who, bill.id, status, bill.total_cents, currency, Date.parse('2026-11-03T18:00:00Z')).run()
+    await dispute('lost')
+    assert.equal((await change('immediate', 409)).error, 'plan_change_source_disputed', 'money the card company took back earns no credit')
+    await dispute('won')
+    assert.ok((await change('immediate')).quote.delta.totalCents < 0)
 
     // The correction left unused credit on a bill that was never paid. It is used up before the write-off.
     const owed = { invoice: meteredInvoice, amount: units((await api(`invoices/${meteredInvoice}`)).balanceCents), reason: 'Never paid' }

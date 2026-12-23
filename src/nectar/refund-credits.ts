@@ -158,6 +158,9 @@ export async function uncreditedRefunds(env: Bindings, invoice: string) {
     return { reference: row.refund_ref as string, at: row.at as number, currency: row.currency as string, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
   })
 }
+/** What the card company took back on one invoice, or holds until it decides. */
+export const cardDisputedCents = async (env: Bindings, invoice: string) =>
+  Number((await one(env, "SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_processor_objects WHERE invoice_id=? AND kind='dispute' AND status IN ('needs_response','under_review','lost')", invoice))!.cents)
 /** Confirmed cash that went back on one invoice, credited or not. */
 export const cashReturnedCents = async (env: Bindings, invoice: string) =>
   (await refundRows(env, { invoice })).reduce((sum, row) => sum + (row.failed ? 0 : row.amount as number), 0)
