@@ -64,7 +64,7 @@ export async function cardChargesFlow(h, owner) {
   const declined = results.find(row => row.status === 'declined').invoice
   for (const id of bills) assert.equal((await api(`invoices/${id}`)).balanceCents, [bills[2], bills[4], declined].includes(id) ? 2900 : 0)
   const after = await h.page('/app/card-charges', owner)
-  assert.ok(after.includes(escape(waits.charge)) && !charges.some(charge => after.includes(escape(charge)))); assert.match(after, /Card declined\. The bill is still owed\./)
+  assert.ok(after.includes(escape(waits.charge)) && !charges.some(charge => after.includes(escape(charge)))); assert.match(after, /Card declined\. The bill is still owed\.<span class="sub">insufficient funds</, 'The owner reads why, and so whether the same card may be tried again')
 
   // The same yes from the page itself.
   const posted = await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams({ returnTo: '/app/card-charges', charges: waits.charge, confirm: 'true' }) })

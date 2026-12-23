@@ -104,7 +104,7 @@ export async function chargeableBills(env: Bindings, actor: Actor) {
   requireOwner(actor)
   const [open, business] = await Promise.all([all(env, OPEN_SQL, JSON.stringify(MANUAL_ONLY_CURRENCIES)), requireBusiness(env)])
   const since = clockInstant(env) - 86_400_000
-  const recent = await all(env, `SELECT r.id, r.invoice_id, i.number, c.id AS customer_id, c.name AS customer, r.amount_cents, r.currency, r.status, r.error_code FROM nc_native_collections r
+  const recent = await all(env, `SELECT r.id, r.invoice_id, i.number, c.id AS customer_id, c.name AS customer, r.amount_cents, r.currency, r.status, r.error_code, json_extract(r.proof_json, '$.declineCode') AS decline_code FROM nc_native_collections r
     JOIN nc_native_collection_claims k ON k.request_id=r.id JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id
     WHERE c.erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (r.id,r.invoice_id,r.customer_id)) AND (r.status IN ('claimed','uncertain')
       OR k.claimed_at>=? OR r.status<>'collected' AND ${BALANCE_SQL}>0) ORDER BY c.name, i.number LIMIT ${LISTED}`, since)

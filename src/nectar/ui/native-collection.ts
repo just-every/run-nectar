@@ -29,7 +29,7 @@ export async function nativeCollectionSection(env: Bindings, actor: Actor, invoi
       ${row.reconfirmation ? h`<p>The first refusal is retained. ${row.reconfirmation.claimedAt ? 'The separate recovery confirmation has been used; any uncertain outcome can only be checked.' : 'Recovery is prepared and needs your separate confirmation.'}</p>` : ''}
       ${row.instructions.reconcile ? form('collection.reconcile',back,h`${hidden('request',row.id)}`,'Check existing payment',{secondary:true}) : ''}
       ${row.status === 'collected' ? h`<p>Payment ${row.payment_id}; processor reference ${row.payment_intent_ref}. Allocated to this original invoice.</p>` : ''}
-      ${row.error_code ? h`<p class="hint">Processor outcome: ${row.error_code.replaceAll('_',' ')}. The invoice stays owed until a successful payment is proved. No second PaymentIntent will be created.</p>` : ''}
+      ${row.error_code ? h`<p class="hint">Processor outcome: ${(row.proof?.declineCode ?? row.error_code).replaceAll('_',' ')}. The invoice stays owed until a successful payment is proved. No second PaymentIntent will be created.</p>` : ''}
     </article>`)}
   </section>`
 }

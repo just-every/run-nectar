@@ -41,7 +41,7 @@ export async function cardChargesScreen(env: Bindings, actor: Actor) {
     <section class="card" aria-labelledby="answers"><h2 id="answers">What the cards answered</h2>
       <p class="hint">Charges of the last day, and every earlier one that did not go through and is still owed.</p>
       ${table(['Customer', 'Bill', 'Amount$', 'Answer'], (recent as Bill[]).map(row => [h`<a href="/app/customers/${row.customer_id}">${row.customer}</a>`, h`<a href="/app/invoices/${row.invoice_id}#collection">${row.number}</a>`, cents(row.amount_cents, row.currency),
-        h`${RESULT[row.status] ?? row.status}${row.error_code && row.status !== 'collected' ? h`<span class="sub">${row.error_code.replaceAll('_', ' ')}</span>` : ''}`]), { empty: 'No card was charged in the last day.' })}</section>
+        h`${RESULT[row.status] ?? row.status}${row.error_code && row.status !== 'collected' ? h`<span class="sub">${(row.decline_code ?? row.error_code).replaceAll('_', ' ')}</span>` : ''}`]), { empty: 'No card was charged in the last day.' })}</section>
     ${left.length ? h`<section class="card" aria-labelledby="without"><h2 id="without">Owed, but not by card</h2><p>${bills(left.length)}, ${sums(left)} in all.${left.some(row => row.why === 'not_linked') ? raw(' Customers moved in from Stripe are linked on <a href="/app/import?check=yes#ways">Move in</a>.') : ''}</p>
       ${table(['Customer', 'Bill', 'Due', 'Amount$', 'Why'], left.map(row => [who(row), bill(row), formatDate(row.due), cents(row.amountCents, row.currency), WHY[row.why] ?? row.why]))}</section>` : ''}`
 }
