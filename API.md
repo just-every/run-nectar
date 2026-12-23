@@ -530,6 +530,7 @@ prepares something new to sell. It writes no product, price or link.
 | `prices` | Subscription only, in place of `new_product`: `[{"price":"PRICE_ID","quantity":1}]` from `catalog`. |
 | `months`, `auto_renew`, `notice_days`, `uplift_percent` | Required for a subscription. The term length and what happens when it ends. |
 | `trial_days`, `promotion_code` | Optional for a subscription. |
+| `start_within_days` | Optional for a subscription, 1 to 366. The customer may choose a first service day up to this many days ahead, so nobody pays here for days they already paid for elsewhere. Without it, service starts on the day of signup. |
 | `amount`, `description`, `taxable` | Required for `one_time`. |
 
 Nectar computes the subtotal, tax and total from the reviewed tax policy and
@@ -559,6 +560,16 @@ activates it. A link authorizes no later debit. An offer keeps the Stripe mode
 of the key saved when it was prepared, shown as `impact.offer.mode`: `test`
 takes no real money, `live` charges real cards. See
 [live payment links](#live-payment-links).
+
+A link with `start_within_days` takes the first service day in its address.
+`?renews=2027-01-20` names the day on which the customer's old service charges
+next. If that day is today or past, the old service has already charged it, so
+the page offers the same day one month later, or as many months later as it takes.
+`?start=2027-01-20` names the first day itself. The page shows the day in its
+terms and the customer can choose another within the limit. A day outside it
+answers `payment_link_start_out_of_range`, and a link without the setting
+answers `payment_link_start_not_offered`. The subscription's `start_date` is the
+day the customer accepted; its first bill is due then, not before.
 
 Afterwards `proposals/ID` adds `paymentLink`: `url`, `mode`, `status`, `uses` and up to
 20 recent `signups` with `customer`, `externalId`, `subscription`, `invoice`

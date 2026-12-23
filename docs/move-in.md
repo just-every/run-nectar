@@ -16,6 +16,32 @@ billed twice, and card details stay with Stripe.
 > - the owner has decided how each customer pays the first invoice here, because
 >   cards stay in Stripe.
 
+## Members who must agree again: PayPal and a sheet
+
+A PayPal subscription cannot be moved: only the member can give another service
+leave to charge them. Nectar does not read PayPal's report or your sheet. Each
+member joins through a link instead, and PayPal keeps charging until then.
+
+1. **List who really pays.** Match the sheet with PayPal's activity report.
+   What PayPal last charged is the member's price, and the day it charges next
+   is their first day here. The sheet alone can be wrong about both.
+2. **Prepare one link for each price**, old prices included, with
+   `billing_timing: "advance"` and `start_within_days: 31`
+   ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
+   The owner approves each one.
+3. **Write to each member** with the link for their price and the day PayPal
+   charges next: `LINK?renews=2027-01-20`. When that day has passed, the page
+   offers the next monthly day by itself. Nothing is charged for days they
+   already paid PayPal for.
+4. **Cancel the PayPal subscription as soon as the member has joined**, and in
+   any case before their first day here (`start_date`). Cancel it in PayPal;
+   Nectar cannot. Leave the others alone: they keep paying as before.
+5. **Read who joined** and write again to those who did not. A member who joins
+   with another address looks like someone new, so compare names too.
+
+Past payments, joining dates and notes stay in your files. Free members need no
+record here.
+
 ## Import Chargebee customers
 
 In Chargebee, open **Customers → Export → Download import-friendly file** with

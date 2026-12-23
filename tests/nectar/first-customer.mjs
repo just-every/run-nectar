@@ -6,6 +6,7 @@ import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
 import { existingCustomerFlow } from './existing-customer.mjs'
+import { paidElsewhereFlow } from './paid-elsewhere.mjs'
 import { agentMailFlow } from './agent-mail.mjs'
 import { brisbaneFirstBill } from './first-bill.mjs'
 import { liveLinksFlow, liveStripe } from './live-links.mjs'
@@ -203,6 +204,8 @@ export async function firstCustomerFlow(h, owner) {
   for (const flag of ['subscription_change', 'subscription_cancel']) assert.equal((await propose({ ...plan, [flag]: true }, 400)).error, 'one_request_per_proposal')
   for (const flag of [1, 'yes']) assert.equal((await api('proposal.create', { kind: 'amendment', title: 'Discount', evidence: { clauses: [{ quote: 'Ten percent off' }] },
     payload: { subscription: joined.subscription, kind: 'discount_percent', value: '10', effective_from: '2026-12-01', payment_link: flag } }, 400)).error, 'invalid_payment_link')
+
+  await paidElsewhereFlow(h, owner, { api, decide: id => decide(id, { confirm_single: true }), edge, price: approved.price, plainLink: approved.link })
 
   // With a second approver the status follows the link to its activation; it never asks for the offer again.
   await own('access.give', { email: 'finance@example.test', name: 'Finance', role: 'finance' })

@@ -15,12 +15,13 @@ import { modeOf } from './live-payment-links'
 import { currentLinkTerms, linkTerms, newLinkTerms, paymentLinkAuthorization, paymentLinkCheckoutDates, paymentLinkHasCapacity, paymentLinkPrices, type LinkTerms } from './payment-links'
 import { closedInvoiceLink, invoiceLinkTerms } from './payment-links-invoice'
 import { releaseReason } from './payment-links-payment'
+import { START_WITHIN, startWithinDays } from './payment-links-start'
 import { priceStatements } from './price-drafts'
 import { BILL_EXISTING_HOW } from './saved-card'
 
 const LINK = ['name', 'kind', 'max_uses']
 const RENEWAL = ['months', 'auto_renew', 'notice_days', 'uplift_percent']
-const FIELDS = ['payment_link', ...LINK, 'new_product', 'prices', 'trial_days', 'promotion_code', ...RENEWAL, 'amount', 'description', 'taxable', 'invoice']
+const FIELDS = ['payment_link', ...LINK, 'new_product', 'prices', 'trial_days', START_WITHIN, 'promotion_code', ...RENEWAL, 'amount', 'description', 'taxable', 'invoice']
 const PRODUCT = ['code', 'name', 'description', 'features', 'kind', 'unit_amount', 'nickname', 'taxable', 'quantity', 'billing_timing']
 
 const record = (value: unknown, code: string): Record<string, unknown> => {
@@ -55,7 +56,7 @@ function readOffer(payload: Row): Row {
   }
   input.only(FIELDS.filter(field => !['amount', 'description', 'taxable'].includes(field)))
   for (const field of RENEWAL) insist(input.has(field), `missing_${field}`)
-  const terms = { ...link, trial_days: input.integer('trial_days', { min: 0, max: 365, optional: true }) ?? 0, promotion_code: input.text('promotion_code', { max: 40, optional: true }),
+  const terms = { ...link, trial_days: input.integer('trial_days', { min: 0, max: 365, optional: true }) ?? 0, ...(input.has(START_WITHIN) ? { [START_WITHIN]: startWithinDays(input).startWithinDays } : {}), promotion_code: input.text('promotion_code', { max: 40, optional: true }),
     months: input.integer('months', { min: 1, max: 120 }), auto_renew: stated(input, 'auto_renew'), notice_days: input.integer('notice_days', { min: 1, max: 365 }), uplift_percent: input.text('uplift_percent', { max: 24 }) }
   insist(input.has('new_product') !== input.has('prices'), 'new_product_or_prices_required')
   if (input.has('prices')) {

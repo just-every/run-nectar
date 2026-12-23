@@ -909,6 +909,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "price": "list",
     "promotion_code": "text",
     "quantity": "list",
+    "start_within_days": "integer",
     "taxable": "flag",
     "trial_days": "integer",
     "uplift_percent": "text"
