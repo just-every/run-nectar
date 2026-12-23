@@ -5,6 +5,7 @@ import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs
 import { errorCode } from '../../src/modules/agent-door/conformance/protocol.mjs'
 import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mjs'
 import { pairedAgent } from './billing-summary.mjs'
+import { collectionBatchJourney } from './collection-batch.mjs'
 import { existingCustomerFlow } from './existing-customer.mjs'
 import { paidElsewhereFlow } from './paid-elsewhere.mjs'
 import { agentMailFlow } from './agent-mail.mjs'
@@ -318,5 +319,6 @@ export async function firstCustomerFlow(h, owner) {
   await brisbaneFirstBill()
   await plannedBillsFlow()
   await agentMailFlow()
+  await collectionBatchJourney()
   console.log('NEC-14 first customer: status, prepared offer, owner approval, join, declined card, payment, refund and read-back through the agent and buyer doors passed')
 }

@@ -1,4 +1,5 @@
 import { billingLinkPosts } from './billing-links'
+import { collectionBatchPage, collectionBatchPosts } from './collection-batch'
 import { pantrySyncPage } from './pantry'
 import { sendBooksPage } from './pantry-books'
 import { orbitDraftPage, orbitDraftsPage } from './orbit-drafts'
@@ -131,6 +132,7 @@ export const pages: Record<string, Page> = {
   orbitDraft: (env, actor, _r, url, id) => orbitDraftPage(env, actor, id, url),
   proposals: (env, actor, _r, url) => proposalsPage(env, actor, url),
   plannedBills: (env, actor, _r, url) => plannedBillsPage(env, actor, url),
+  collectionBatch: (env, actor, _r, url) => collectionBatchPage(env, actor, url),
   proposal: (env, actor, _r, url, id) => proposalPage(env, actor, id, url),
   import: (env, actor, _r, url) => importPage(env, actor, url),
   exports: (env, actor, _r, url) => exportsPage(env, actor, url),
@@ -157,6 +159,7 @@ export const postPages: Record<string, PostPage> = {
   '/app/usage/replay':(env,actor,input,url)=>usageReplayPage(env,actor,url,input),
   '/app/pantry/send': (env, actor, input, url) => sendBooksPage(env, actor, input, url),
   ...billingLinkPosts,
+  ...collectionBatchPosts,
   ...securityPosts,
   '/app/answers':(env,actor,input,url)=>billingAnswersPage(env,actor,url,input),
   '/app/renewal-link':async(env,actor,input)=>{const result=await issueCancellationLink(env,actor,input);return page('Cancellation link',actor,h`<h1>Cancellation link</h1><section class="card"><p>The previous link is now inactive. Share this private link only with this subscription’s customer. It allows cancellation of the next renewal only.</p><p><a href="${result.cancelUrl}">Open cancellation page</a></p><p><a href="/app/subscriptions/${result.id}#renewals">Back to subscription</a></p></section>`)},

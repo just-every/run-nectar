@@ -38,6 +38,10 @@ member joins through a link instead, and PayPal keeps charging until then.
    Nectar cannot. Leave the others alone: they keep paying as before.
 5. **Read who joined** and write again to those who did not. A member who joins
    with another address looks like someone new, so compare names too.
+6. **Bill and charge as the days come.** Nectar takes no money by itself. A
+   bill run drafts only the bills whose day has come, so prepare the month again
+   for the later ones. The owner approves and finalizes them, then
+   [charges the saved cards](/docs/receivables#charge-saved-cards) from one list.
 
 Past payments, joining dates and notes stay in your files. Free members need no
 record here.

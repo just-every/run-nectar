@@ -1259,8 +1259,8 @@ commit the company.
    customer, subscription, invoice and payment.
 7. **Money.** A one-time link takes the payment on Stripe's page and issues
    the invoice and receipt. A subscription link saves a card and takes nothing:
-   prepare, approve and finalize the bill run, then collect the invoice from
-   its page. On a live link that card is real and collecting charges it. With `billing_timing: "advance"` the first period can be billed
+   prepare, approve and finalize the bill run, then the owner
+   [charges the saved cards](/docs/receivables#charge-saved-cards) that are due. On a live link that card is real and collecting charges it. With `billing_timing: "advance"` the first period can be billed
    on the day the customer joins.
 8. **A declined card** leaves the invoice unpaid. Nectar does not charge it
    again by itself unless the owner has set a retry policy. The owner reviews
