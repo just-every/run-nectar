@@ -107,17 +107,26 @@ try {
   assert.deepEqual(held.results.map(row => JSON.parse(row.detail)), [{ mail: 'trial_ending', saidAt: '2026-10-20T23:59:59.999Z' }], 'The record says why the letter did not go, without the words that an erasure must remove')
   assert.ok((await h.page(`/app/customers/${ada.customer}`, owner)).includes('None since Oct 20, 2026. They said stop: On the phone to the owner'), 'The customer page says when and where')
 
-  // The same stop again, later or earlier, changes nothing, and says so.
-  const again = await take({ stops: [{ ...said, email: 'ada@cedar.example', at: '2026-10-21T08:00:00Z', said_to: 'Elsewhere' }] })
-  assert.deepEqual([again.taken, again.already], [0, 1])
-  assert.deepEqual(await take({ stops: [{ ...said, at: '2026-10-01', said_to: 'A list that came late' }] }), { taken: 0, already: 1, newer_yes: [], unreadable: [] })
-  assert.deepEqual((await read()).stops, [{ email: 'ada@cedar.example', at: '2026-10-20T23:59:59.999Z', said_to: 'On the phone to the owner' }])
+  // The same stop again, or an earlier one, changes nothing, and says so. Said again later, it takes the later time and comes
+  // after every mark given out: another tool may have had a yes in between, and would go on writing.
+  const mark = (await read()).mark, twice = { email: 'ada@cedar.example', at: '2026-10-21T08:00:00.000Z', said_to: 'Elsewhere, once more' }
+  for (const at of ['2026-10-20', '2026-10-01']) assert.deepEqual(await take({ stops: [{ ...said, at, said_to: 'A list that came late' }] }), { taken: 0, already: 1, newer_yes: [], unreadable: [] })
+  assert.deepEqual(await read({ since: mark }), { stops: [], mark, more: false, address_unknown: 0 })
+  const both = await take({ stops: [twice, { email: 'cy@list.example', at: '2026-10-19', said_to: 'By letter' }] })
+  assert.deepEqual([both.taken, both.already], [2, 0])
+  const relisted = await read({ since: mark })
+  assert.deepEqual([relisted.stops[0], relisted.stops.length, Number(relisted.mark) > Number(mark)], [twice, 2, true])
+  assert.deepEqual((await read()).stops, relisted.stops, 'One stop for each person, with its later time')
+  // A tool that still has the first time hears of the later one. The one that brought it does not hear it back.
+  const round = async at => (await take({ stops: [{ ...twice, at }], since: mark })).stops.map(stop => stop.email)
+  assert.deepEqual([await round('2026-10-20'), await round(twice.at)], [['ada@cedar.example', 'cy@list.example'], ['cy@list.example']])
+  await assert.rejects(h.database.prepare("UPDATE nc_mail_stops SET said_at='2026-01-01T00:00:00.000Z',id=id+100 WHERE email='ada@cedar.example'").run(), /nectar_immutable/)
 
   // An old list of a thousand, with one more behind it, read in two pages.
   const old = Array.from({ length: 1000 }, (_, i) => ({ email: i ? `old-${i}@list.example` : "Pat.O'Brien@list.example", at: '2024-01-31', said_to: 'The list of the old tool' }))
   assert.equal((await take({ stops: old })).taken, 1000)
   const first = await read({ since: '0' }), second = await read({ since: first.mark })
-  assert.deepEqual([first.stops.length, first.more, second.stops.length, second.more], [1000, true, 1, false])
+  assert.deepEqual([first.stops.length, first.more, second.stops.length, second.more], [1000, true, 2, false])
   assert.deepEqual((await read({ since: second.mark })).stops, [])
   const unknown = await agent.tool('nectar.stops.read', { since: 'yesterday' }, { token: await accessToken(agent, { scope: 'stops:read' }) })
   assert.match(JSON.stringify(unknown), /stop_mark_unknown/)
@@ -128,6 +137,9 @@ try {
   await api('erasure.approve', { request: removal.id, confirm: true })
   const after = await read({ since: '0' })
   assert.deepEqual([after.address_unknown, after.stops.some(stop => stop.email.startsWith('ada'))], [1, false])
+  await h.assertStorageExcludes(['ada@cedar.example'])
+  const later = await take({ stops: [{ ...twice, at: '2026-10-22T09:00:00Z' }] })
+  assert.deepEqual([later.taken, later.already, (await read({ since: '0' })).address_unknown], [0, 1, 1], 'Said again after the erasure, it stays a mark without an address')
   await h.assertStorageExcludes(['ada@cedar.example'])
   h.mails.length = 0
   const back = await letterFor('ada@cedar.example')
@@ -154,11 +166,14 @@ try {
   await tick()
   await tick()
   const told = relay.list.told.flat()
-  assert.equal(told.length, 1001)
+  assert.equal(told.length, 1002)
   assert.deepEqual(told.at(-1), { email: 'cleo@list.example', at: '2026-10-21T09:00:00.000Z' })
   assert.ok(!JSON.stringify(told).includes('ada@'), 'An erased address is told to nobody')
   await tick()
-  assert.equal(relay.list.told.flat().length, 1001, 'Each stop is told once')
+  assert.equal(relay.list.told.flat().length, 1002, 'Each stop is told once')
+  await take({ stops: [{ email: 'cleo@list.example', at: '2026-10-22T08:00:00Z', said_to: 'Another reply' }] })
+  await tick(); await tick()
+  assert.deepEqual(relay.list.told.flat().slice(1002), [{ email: 'cleo@list.example', at: '2026-10-22T08:00:00.000Z' }], 'Said again later, it is told again, once')
 
   relay.optedOut.add('eva@elm.example')
   relay.list.times.set('eva@elm.example', '2026-10-22T07:30:00.000Z')

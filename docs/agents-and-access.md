@@ -425,8 +425,13 @@ an earlier tool what a later one brought.
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nectar.stops.take","arguments":{"idempotency_key":"REPLACE_WITH_A_NEW_UUID","stops":[{"email":"ada@example.test","at":"2026-03-31","said_to":"On the phone to the owner"}],"since":"0"}}}
 ```
 
-- A stop is only ever added. The same one twice, or a late one, changes nothing.
-  No call takes a stop back, and no yes travels between tools.
+- A stop is only ever added. The same one twice, or one with an earlier time,
+  counts as `already` and changes nothing. No call takes a stop back, and no yes
+  travels between tools.
+- When a person says stop again later, give it again with the new time. Another tool
+  may have had a yes in between, and only the later stop ends its letters. Nectar
+  keeps the later time, counts it as `taken`, lists it again after every mark it has
+  given out, and tells the mail relay again.
 - `at` is when the person said it, as a day or a time with its zone. For an old
   list without days give the day of the list.
 - An address in capitals, with a name around it or as `mailto:` is the same
