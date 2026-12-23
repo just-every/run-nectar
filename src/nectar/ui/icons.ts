@@ -1,6 +1,6 @@
 // Outline icons for the app shell and status chips: 24-unit paths stroked in
 // currentColor, drawn inline so the page needs no image request or script.
-import type { Html } from './html'
+import { Html } from './markup'
 
 const PATHS = {
   home: 'M3.5 10.5 12 4l8.5 6.5M5.5 9v10.5h13V9M10 19.5v-5h4v5',
@@ -34,4 +34,4 @@ const PATHS = {
 export type IconName = keyof typeof PATHS
 
 export const icon = (name: IconName, className = 'icon'): Html =>
-  ({ html: `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${PATHS[name]}"/></svg>` })
+  new Html(`<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${PATHS[name]}"/></svg>`)

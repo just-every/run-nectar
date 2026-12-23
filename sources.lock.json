@@ -7090,11 +7090,11 @@
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "bd9c542ab0f3a9f0f234235f5cd4daf8c678ee81d3ab388e89dede0557008eb3",
+      "sha256": "9b58b8cb5262f272e370e96b54968a666e635578980a5fa2d8fbc2d3d6be281c",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
-      "sha256": "b388911b75efed4bc8d92a67f7e89fb8e0447ed07c875ff3c3ac54360bba8c67",
+      "sha256": "e0b74aadb8f9eb9d79fd45c4602f367d8ddd07f721c6bf876876eeda20608b37",
       "executable": false
     },
     "src/nectar/ui/imported-collections.ts": {
@@ -7139,6 +7139,10 @@
     },
     "src/nectar/ui/lifecycle.ts": {
       "sha256": "bd03d01d5b8f02b16619b4a38e0a8060ab532cebbf6d5a8b663dbd4235c5c58d",
+      "executable": false
+    },
+    "src/nectar/ui/markup.ts": {
+      "sha256": "3bc8faf9098111c90188c47303bcb4b574018fca06b5fe0b27ae920c4416e1cb",
       "executable": false
     },
     "src/nectar/ui/metadata.ts": {
@@ -8014,7 +8018,7 @@
       "executable": false
     },
     "tests/nectar/draft-corrections.mjs": {
-      "sha256": "8b605117657f6988c201c02a692e86ac4a8afd3f9feb49a4b4ff7aeb5754557d",
+      "sha256": "248dc3307aabbf7c08d8e24335ef8826dc4cd75eae19ee030d55e8bf57d7f7f2",
       "executable": false
     },
     "tests/nectar/dunning-browser.mjs": {

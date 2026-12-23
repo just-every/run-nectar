@@ -58,9 +58,11 @@ export async function draftCorrectionsFlow(h, owner, onState=async()=>{}) {
       assert.equal(april.invoiceId, null)
       assert.deepEqual(totals(april.calculation), [11000, 1100, 12100])
     }
+    // Words the preparer sent are printed as words, in whatever shape they came.
+    const planted = { quote: { html: '<form id="planted"></form>' } }
     const amendment = (extra = {}) => ({ kind: 'amendment', title: 'Executed April recurring discount', payload: {
       subscription: terms.subscription, kind: 'discount_percent', value: '10', effective_from: '2026-04-01', note: 'Reviewed recurring discount', noticeDrafts: hostile, ...extra,
-    }, evidence: { clauses: [{ quote: 'From 1 April 2026 the recurring platform fee is reduced by ten percent.', reference: 'Executed renewal, section 2' }] } })
+    }, evidence: { clauses: [{ quote: 'From 1 April 2026 the recurring platform fee is reduced by ten percent.', reference: 'Executed renewal, section 2' }, planted] } })
     const correction = (replacement = 'draft-usage-replacement', extra = {}) => ({ kind: 'usage_correction', title: 'Correct the duplicated April quantity', payload: {
       void: [{ event_id: 'draft-1-april', reason: 'Original quantity was twice the source count' }],
       add: [event(usage, replacement, '500')], noticeDrafts: hostile, ...extra,
@@ -119,6 +121,7 @@ export async function draftCorrectionsFlow(h, owner, onState=async()=>{}) {
     }
     const checkDraft = async (proposal, fixture, impacts) => {
       const html=await h.page(`/app/proposals/${proposal.id}`,owner)
+      assert.doesNotMatch(html,/planted/)
       for(const impact of impacts)for(const r of impact.revenueDeltas)assert.ok(html.includes(`data-revenue-period="${r.period}" data-before-cents="${r.beforeCents}" data-after-cents="${r.afterCents}" data-delta-cents="${r.deltaCents}"`),'REV-001 operator proposal renders the exact monthly recognition change')
       assert.deepEqual(proposal.customerMessages, [], 'preparation creates no customer delivery record')
       assert.equal(proposal.payload.noticeDrafts.length, 1, 'one explanation covers all affected periods for this customer')
