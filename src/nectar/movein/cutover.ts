@@ -227,7 +227,9 @@ export async function handoverCheck(env: Bindings, actor: Actor, input: Input) {
     if (!ours) { if (!stops) onlyInStripe.push(theirs.id); inStripe += stops ? 0 : 1; continue }
     const live = billsHere(ours), about = { stripe: theirs.id, subscription: ours.id, customer: ours.customer_name }
     if (live && (!stops || stops > addDays(ours.cutover_start, 1))) both.push({ ...about, cutover: ours.cutover_start, stripeStops: stops, do: 'Set it to cancel at the end of its current period in Stripe before the cutover date.' })
-    else if (live && stops! < addDays(ours.cutover_start, -1)) neither.push({ ...about, cutover: ours.cutover_start, stripeStops: stops, do: `Nobody bills the service from ${stops} to ${ours.cutover_start}.` })
+    else if (live && stops! < addDays(ours.cutover_start, -1)) neither.push({ ...about, cutover: ours.cutover_start, stripeStops: stops, do: theirs.status === 'canceled'
+      ? `Stripe ended it on ${stops}${theirs.cancellation_details?.reason === 'payment_failed' ? ', because its payments failed' : ''}. If the customer no longer has the service, end it here before ${ours.cutover_start}, or Nectar bills it from that day. If they keep it, nobody bills the days between.`
+      : `Nobody bills the service from ${stops} to ${ours.cutover_start}.` })
     else if (!live && stops && ours.billing_mode === 'live') neither.push({ ...about, cutover: null, stripeStops: stops, do: 'It stops in Stripe and was ended here before it started. If the customer is leaving, nothing is needed; if not, take back the cancellation in Stripe.' })
     else if (!live && stops && (!ours.end_date || ours.end_date > stops)) neither.push({ ...about, cutover: null, stripeStops: stops, do: 'It stops in Stripe and has not started here. If the customer is leaving, nothing is needed; if not, start it here.' })
     else if (live) inNectar++

@@ -94,10 +94,14 @@ export async function moveCompanyFlow(h, owner) {
   const adopted = await api('subscription.adopt', { plan: check.plan })
   assert.equal(adopted.adopted, check.ready.length)
   const live = new Set(adopted.stopInStripe.map(row => row.stripe))
-  const list = stopped => ({ subscriptions: json('subscriptions', { ...files.subscriptions, data: files.subscriptions.data.map(row => stopped && live.has(row.id) ? { ...row, cancel_at_period_end: true, cancel_at: row.items.data[0].current_period_end } : row) }) })
+  const list = (stopped, lapsed) => ({ subscriptions: json('subscriptions', { ...files.subscriptions, data: files.subscriptions.data.map(row => row.id === lapsed ? { ...row, status: 'canceled', ended_at: Date.parse('2026-12-02T18:00:00Z') / 1000, cancellation_details: { comment: null, feedback: null, reason: 'payment_failed' } } : stopped && live.has(row.id) ? { ...row, cancel_at_period_end: true, cancel_at: row.items.data[0].current_period_end } : row) }) })
   assert.equal((await api('shadow.handover', list(false))).billedByBoth.length, live.size, 'Until Stripe is told to stop, both would bill')
   const handover = await api('shadow.handover', list(true))
   assert.deepEqual([handover.clear, handover.billedByBoth, handover.billedByNeither, handover.billedHere], [true, [], [], live.size])
+  // Stripe gives up on an overdue customer after the change-over: their next bill here would be for a service that ended.
+  const lapsed = adopted.stopInStripe.find(row => row.before > '2026-12-05'), ended = await api('shadow.handover', list(true, lapsed.stripe))
+  assert.equal(ended.billedByNeither.length, 1)
+  assert.match(ended.billedByNeither[0].do, new RegExp(`Stripe ended it on 2026-12-02, because its payments failed.*end it here before ${lapsed.before}`))
   await paidAfter(handover, await api('shadow.handover', { subscriptions: json('subscriptions', { ...files.subscriptions, data: [] }) }))
 
   // November here is November there, to the cent, and once.
