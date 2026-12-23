@@ -55,6 +55,7 @@ const proposals: Destination = { href: '/app/proposals', label: 'Proposals', ico
 const groups: { label: string; items: Destination[] }[] = [
   { label: 'Billing tools', items: [
     { href: '/app/planned-bills', label: 'Planned bills', icon: 'clock', about: 'Approved bills with a later day: what goes out when, what is held and why.', show: actor => canRead(actor, 'invoices') && canRead(actor, 'customers') },
+    { href: '/app/card-charges', label: 'Charge saved cards', icon: 'card', about: 'Every issued bill a saved card can pay now, charged together after you read the list.', show: actor => actor.kind === 'member' && actor.role === 'owner' },
     { href: '/app/catalog', label: 'Catalog', icon: 'catalog', about: 'Products, versioned prices, meters and the features each product grants.', show: actor => canRead(actor, 'catalog') },
     { href: '/app/answers', label: 'Billing answers', icon: 'sparkle', about: 'Ask about saved invoice calculations, source events and billing terms.', show: actor => canRead(actor, 'customers') && canRead(actor, 'invoices') },
     { href: '/app/cadences', label: 'Collections cadences', icon: 'receivables', about: 'Transfer reminders, promise holds, disputed amounts and owner escalation.', show: actor => can(actor, 'read') || can(actor, 'receivables') },

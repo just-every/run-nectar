@@ -17,6 +17,11 @@ export function nativeCollectionEdge() {
     const form=method==='POST'?new URLSearchParams(await request.text()):null
     calls.push({account,path,method,form:form?Object.fromEntries(form):null,key:request.headers.get('Idempotency-Key')})
     if(method==='GET'&&path==='/account')return Response.json({object:'account',id:accounts.get(account)})
+    if(method==='GET'&&path==='/customers'){
+      // A whole book is read by the page, each customer with its default card.
+      const every=[...customers].filter(([,row])=>row.account===account),from=every.findIndex(([id])=>id===url.searchParams.get('starting_after'))+1,limit=Number(url.searchParams.get('limit'))
+      return Response.json({object:'list',has_more:from+limit<every.length,data:every.slice(from,from+limit).map(([id,row])=>({object:'customer',id,livemode:false,invoice_settings:{default_payment_method:row.method&&{object:'payment_method',id:row.method,customer:id,type:'card',livemode:false,card:{brand:'visa',last4:'4242',exp_month:12,exp_year:2035}}}}))})
+    }
     if(method==='GET'&&path.startsWith('/customers/')){
       const id=path.split('/').at(-1),customer=customers.get(id)
       if(!customer||customer.account!==account)return Response.json({},{status:404})
@@ -93,7 +98,7 @@ export function nativeCollectionEdge() {
   return {fetch,calls,customers,accounts,intents,charges,beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
 }
 
-const edge=nativeCollectionEdge()
+export const edge=nativeCollectionEdge()
 
 export const harnessOptions=()=>({stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',stripeSecondarySecret:'synthetic-nectar-2'})
 
@@ -657,6 +662,7 @@ export async function nativeCollectionFlow(h,owner,{onState=async()=>{},confirm,
   for(const row of expiring)assert.equal((await api('native-collections')).find(item=>item.id===row.failed.id).status,'declined','Expired recovery does not consume the original claim')
   console.log('Same-intent recovery: one allocation, immutable first failure and exact recovery rates; replay, changed sources, holds, erasure, stale factors and prohibited declines remain closed')
   }
+  if(!confirm)await (await import('./card-charges.mjs')).cardChargesFlow(h,owner)
   console.log('Native collection: two frozen accounts, exact current balances, explicit owner confirmation, captured proof, atomic payment/allocation, read-only search/list recovery, definitive declined/authentication outcomes, concurrent confirmation, no second intent and erasure/factor boundaries')
 }
 

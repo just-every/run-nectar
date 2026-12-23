@@ -175,8 +175,11 @@ The check counts, before the switch, how many customers can pay the first bill
 here in each way, and names those with no way and what would give them one:
 
 - **Saved card**: your own Stripe account is connected here, the owner has linked the
-  customer to their Stripe customer, and Stripe holds a live default card. Links are
-  made one customer at a time. A person confirms every charge.
+  customer to their Stripe customer, and Stripe holds a live default card. **Move in**
+  lists the matches the capture brought, and the owner links the ticked ones together.
+  A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
+  each issued bill with its card and amount, and the owner charges the ticked ones
+  together. Nothing is charged on a day nobody does.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a

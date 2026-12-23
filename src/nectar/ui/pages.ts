@@ -11,6 +11,7 @@ import { dunningPage } from './dunning'
 import { retryRecoveryPage } from './retry-report'
 import { ssoPage, ssoPost } from './sso'
 import { livePaymentLinksScreen, paymentLinksScreen } from './payment-links'
+import { cardChargesScreen } from './card-charges'
 import { paymentReceiptPage } from './payment-receipts'
 import { currencyPage } from './currency'
 import { hierarchiesPage } from './hierarchies'
@@ -73,6 +74,7 @@ export const pages: Record<string, Page> = {
   moveInvestigations:(env,actor,_r,url)=>moveInvestigationsPage(env,actor,url),
   portalChanges: (env,actor,_r,url) => portalChangeSettingsPage(env,actor,url),
   processorEvents:(env,actor,_r,url)=>processorEventsPage(env,actor,url),
+  cardCharges:async(env,actor,_r,url)=>page('Charge saved cards',actor,await cardChargesScreen(env,actor),{current:'/app/card-charges',url}),
   paymentLinks:async(env,actor,_r,url)=>page('Payment links',actor,await paymentLinksScreen(env,actor),{current:'/app/settings',url}),
   livePaymentLinks:async(env,actor,_r,url)=>page('Live payment links',actor,await livePaymentLinksScreen(env,actor),{current:'/app/settings',url}),
   dunning:(env,actor,_r,url)=>dunningPage(env,actor,url),

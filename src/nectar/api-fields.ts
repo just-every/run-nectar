@@ -293,6 +293,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "invoice": "text",
     "reference": "text"
   },
+  "collection.charge": {
+    "charges": "list",
+    "confirm": "flag"
+  },
   "collection.confirm": {
     "account_ref": "text",
     "amount_cents": "integer",
@@ -307,6 +311,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "confirm": "flag",
     "customer": "text",
     "stripe_customer_ref": "text"
+  },
+  "collection.customers.bind": {
+    "confirm": "flag",
+    "customers": "list"
   },
   "collection.prepare": {
     "invoice": "text"
