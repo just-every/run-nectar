@@ -70,9 +70,16 @@ export async function customerBalanceFlow(h, owner) {
   await api('balance.return', { customer, payment: wire, amount: '50.00', reason: 'Return the remaining overpayment', reference: 'WIRE-OUT-1' })
   await parity([0, 0, 0])
   assert.equal((await api('payments')).find(row => row.id === wire).unallocated_cents, 0)
+  // Leaving with the data: the parts of each exported payment add up to what the customer paid.
+  const exported = async () => (await (await h.raw('/app/exports/payments.csv', { cookie: owner })).text()).trim().split('\r\n').slice(1).map(line => line.split(','))
+  const cents = text => Math.round(Number(text) * 100), parts = rows => rows.reduce((sum, row) => sum + cents(row[10]), 0)
+  const mine = (await exported()).filter(row => row[0] === wire)
+  assert.ok(mine.some(row => row[8] === 'paid_invoice' && row[9]) && mine.some(row => row[8] === 'returned' && row[10] === '50.00'))
+  assert.equal(parts(mine), cents(mine[0][7]))
 
   // GOV-002 on the balance doors: a $1,500 return needs a second person; $900 needs one.
   const big = await pay('1500.00', 'INV006-BIG')
+  assert.deepEqual((await exported()).filter(row => row[0] === big).map(row => row.slice(7)), [['1500.00', 'held_for_customer', '', '1500.00']])
   await h.api('balance.return', people.finance, { customer, payment: big, amount: '1500.00', reason: 'Direct', reference: 'W2' }, 409)
   await api('balance.return', { customer, payment: big, amount: '1500.00', reason: 'Owner direct', reference: 'W2' }, 409)
   const request = (await h.api('balance.prepare', people.finance, { kind: 'return', customer, payment: big, amount: '1500.00', reason: 'Return the duplicate wire', reference: 'WIRE-OUT-2' })).request

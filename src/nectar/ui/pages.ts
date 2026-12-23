@@ -42,6 +42,7 @@ import { reportDeliveryCsv } from '../report-schedules'
 import { reportCsv } from '../report-csv'
 import { setupSourceDownload } from '../setup-download'
 import { invoiceFile } from '../invoice-file'
+import { paymentsCsv } from '../payments-export'
 import { passkeyScript, securityPage, securityPosts } from './security'
 // Every page door's renderer, by the name in doors.ts, and the two POST pages
 // that render a result instead of redirecting (a move-in preview, and a new
@@ -136,6 +137,7 @@ export const pages: Record<string, Page> = {
   proposal: (env, actor, _r, url, id) => proposalPage(env, actor, id, url),
   import: (env, actor, _r, url) => importPage(env, actor, url),
   exports: (env, actor, _r, url) => exportsPage(env, actor, url),
+  paymentsFile: (env, actor) => paymentsCsv(env, actor),
   customersFile: (env, actor,_r,url) => customersCsv(env, actor,url),
   invoicesFile: (env, actor,_r,url) => invoicesCsv(env, actor,url),
   usageFile: (env, actor) => usageCsv(env, actor),

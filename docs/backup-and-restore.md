@@ -3,6 +3,8 @@
 **More → Exports** downloads, for your records or your accountant:
 
 - issued invoices, usage events and subscriptions as CSV,
+- payments as CSV: the day, amount and reference of each, with one row for each
+  invoice it paid, for money given back and for money still held for the customer,
 - customers as CSV, including their current category in `metadata_json`,
 - current metadata for six record types as CSV, with an optional exact key and value filter,
 - any bill run as one JSON document with every invoice's lines, calculation
