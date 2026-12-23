@@ -98,6 +98,9 @@ async function brisbane() {
     assert.equal(errorCode(daily), null, JSON.stringify(daily.result ?? daily.body))
     assert.deepEqual(schemaErrors(door.listed.get('nectar.bills.planned').outputSchema, daily.result.structuredContent), [])
     assert.deepEqual(daily.result.structuredContent.bills.map(bill => [bill.reference, bill.reason, !!bill.next]), [['offer-shop/1/AUD/2', 'approved_total_differs', true]])
+    // An issued bill is named by the ID that nectar.invoice.send takes, beside its number.
+    const out = await door.tool('nectar.bills.planned', { status: 'issued' }, { token: await accessToken(door, { scope: 'read.planned_bills' }) }), sent = await issued()
+    assert.deepEqual(out.result.structuredContent.bills.map(bill => [bill.invoice, bill.invoiceId]).sort(), sent.map(row => [row.number, row.id]).sort())
     const billed = (await h.api('billed?reference=offer-shop/1/AUD/2', agent)).billed[0]
     assert.deepEqual([billed.status, billed.planned_for, billed.held, billed.invoice], ['approved', '2027-02-01', 'approved_total_differs', null])
     await declare('10')

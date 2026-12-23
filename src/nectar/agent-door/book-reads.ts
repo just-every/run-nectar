@@ -207,14 +207,14 @@ export function bookReads(env: Bindings) {
       inputSchema: { type: 'object', properties: { status: { enum: ['awaiting_approval', 'planned', 'held', 'issued', 'cancelled'] }, customer: text, plan: text }, required: [], additionalProperties: false },
       outputSchema: projection({ asOf: date, timezone: text, issueHour: integer, note: text, needsAttention: integer, more: flag, bills: list(closed({
         proposal: text, plan: text, reference: text, customer: text, status: text, issueOn: date, dueOn: date, currency, taxCents: integer, totalCents: integer, needsAttention: flag,
-        reason: { type: ['string', 'null'] }, next: { type: ['string', 'null'] }, invoice: { type: ['string', 'null'] }, balanceCents: { type: ['integer', 'null'] }, delivery: { type: ['string', 'null'] },
+        reason: { type: ['string', 'null'] }, next: { type: ['string', 'null'] }, invoice: { type: ['string', 'null'] }, invoiceId: { type: ['string', 'null'] }, balanceCents: { type: ['integer', 'null'] }, delivery: { type: ['string', 'null'] },
       })) }, { paymentNote: text }),
     }, async (args, actor) => {
       const read = await plannedBills(env, actor, new URL(`https://nectar.invalid/?${new URLSearchParams(args as Record<string, string>)}`))
       return { available: true, asOf: read.as_of, timezone: read.timezone, issueHour: read.issue_hour, note: read.note, ...(read.payment_note ? { paymentNote: read.payment_note } : {}), needsAttention: read.needs_attention, more: read.more || read.bills.length > PLANNED_PAGE,
         bills: read.bills.slice(0, PLANNED_PAGE).map(bill => ({ proposal: bill.proposal, plan: bill.plan, reference: bill.reference, customer: bill.customer.id, status: bill.status, issueOn: bill.issue_on, dueOn: bill.due_on,
           currency: bill.currency, taxCents: bill.tax_cents, totalCents: bill.total_cents, needsAttention: bill.needs_attention, reason: bill.held?.reason ?? null, next: bill.next,
-          invoice: bill.invoice?.number ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
+          invoice: bill.invoice?.number ?? null, invoiceId: bill.invoice?.id ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
     }),
 
     bookRead(env, 'read.refund_status', {
