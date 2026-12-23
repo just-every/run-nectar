@@ -210,7 +210,12 @@ export async function existingCustomerMoneyFlow(h, owner) {
   assert.equal(await count('SELECT COUNT(*) AS n FROM nc_payments WHERE customer_id=?', paid.customer), 1)
   assert.equal(errorCode(await agent.tool('nectar.payment.move', { payment: done.payment, to: [{ number: waiting.invoice.number }], reason: 'Wrong bill', idempotency_key: randomUUID() })), 'payment_from_processor')
   const books = async (name, args) => structured(await agent.tool(`nectar.books.${name}`, args, { token: await accessToken(agent, { scope: `books:${name}` }) }))
+  // The books hold card money apart from the bank until its payout, and nobody is asked which bank.
+  pantry.state.bankAccounts.push({ id: 'stripe', code: '1050', name: 'Stripe payouts', clearing: true })
+  const account = id => pantry.posts.find(post => post.entries.some(entry => entry.id === id)).accounts.bank ?? 'the bank'
   await books('send', { idempotency_key: randomUUID() })
+  const transfer = [...pantry.book.values()].find(entry => entry.kind === 'payment' && !entry.reference.startsWith('pi_'))
+  assert.deepEqual([account(`payment:${done.payment}`), account(transfer.id)], ['stripe', 'the bank'], transfer.reference)
   const month = await books('check', { from: '2026-11-01', to: '2026-11-02' })
   assert.equal(month.agrees, true, JSON.stringify(month.differences))
   const receipts = [...pantry.book.values()].filter(entry => entry.kind === 'payment')
@@ -220,6 +225,8 @@ export async function existingCustomerMoneyFlow(h, owner) {
   // 8. The page has taken its one payment. Money sent back from the processor's own screen does not
   // make the bill owed again, so the old address never takes it a second time.
   await deliver(stripe.refundThere(payer.id))
+  await books('send', { idempotency_key: randomUUID() })
+  assert.equal(account([...pantry.book.values()].find(entry => entry.kind === 'refund').id), 'stripe', 'a card refund leaves where the card money lies')
   seen.sentBack = { owed: await owed(paid), oldPage: (await shown(paidPage.link)).status, link: await linkState(paidPage.proposal) }
 
   // 9. A box ticked under the older words. The card is still chargeable, and the agent is told what the customer read.

@@ -5,6 +5,7 @@ import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { insist, NectarError, newId } from '../core'
 import { isDate, today } from '../dates'
+import { byAccount, stripeClearing } from './books-clearing'
 import { lastMove, paymentsIn, paymentsNotSent, paymentsRefused, requireUnmoved } from './books-sent'
 import { salesTaxCode } from './books-tax-code'
 import { RECORD_LIMIT, salesClient, type Accounts, type BookAccount, type Books, type EntryResult } from './sales-client'
@@ -18,9 +19,9 @@ export interface SendPlan {
   at: number
   /** The last payment move before the entries were read. */
   moveMark: number
-  books: Books; accounts: Accounts; recordLateOn: string | null
-  /** This call's entries, in the order the books need them. */
-  batch: SalesEntry[]
+  books: Books; recordLateOn: string | null
+  /** This call's entries, in the order the books need them, and the same in the groups that leave together. */
+  batch: SalesEntry[]; groups: { entries: SalesEntry[]; accounts: Accounts }[]
   more: boolean; after: string | null
   alreadyInBooks: number; attention: EntryNote[]; other: OtherNote[]
 }
@@ -38,7 +39,8 @@ function chosen(kind: 'income' | 'bank' | 'badDebts', needed: boolean, accounts:
   const choices = accounts.map(({ id, code, name }) => ({ id, name: code ? `${code} ${name}` : name }))
   insist(!argument || accounts.some(account => account.id === argument), 'books_account_unknown', 409, { argument: argumentName, choices })
   const id = argument ?? (accounts.some(account => account.id === saved) ? saved : undefined)
-  insist(id || !needed || accounts.length < 2, 'books_choose_account', 409, { argument: argumentName, choices })
+  // Like Pantry, never count a card processor's account as a second bank.
+  insist(id || !needed || accounts.filter(account => !account.clearing).length < 2, 'books_choose_account', 409, { argument: argumentName, choices })
   return id
 }
 
@@ -48,7 +50,7 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   const client = await salesClient(env)
   const books = await client.books()
   const at = clockInstant(env), moveMark = await lastMove(env)
-  const { entries, held } = await salesEntries(env, today((await requireBusiness(env)).timezone, at), at)
+  const { entries, held, stripe } = await salesEntries(env, today((await requireBusiness(env)).timezone, at), at)
 
   // From the day the books start, with the older records those entries refer to.
   const byId = new Map(entries.map(entry => [entry.id, entry])), wanted = new Set<string>()
@@ -84,13 +86,18 @@ export async function planSend(env: Bindings, choices: SendChoices): Promise<Sen
   const left = missing.filter(entry => !passed.has(entry.id))
   const batch = left.slice(0, SEND_LIMIT), more = left.length > batch.length
   const has = (...kinds: SalesKind[]) => batch.some(entry => kinds.includes(entry.kind))
+  // An account named in the call takes all the money of that call.
+  const clearing = choices.bankAccountId ? undefined : stripeClearing(books.bankAccounts)
+  const banked = batch.some(entry => ['payment', 'refund'].includes(entry.kind) && !(clearing && stripe.has(entry.id)))
   const accounts: Accounts = {
     income: chosen('income', has('invoice', 'credit'), books.incomeAccounts, choices.incomeAccountId, client.mapping?.incomeAccountId),
-    bank: chosen('bank', has('payment', 'refund'), books.bankAccounts, choices.bankAccountId, client.mapping?.bankAccountId),
+    bank: chosen('bank', banked, books.bankAccounts, choices.bankAccountId, client.mapping?.bankAccountId),
     badDebts: chosen('badDebts', has('bad_debt', 'recovery'), books.badDebtAccounts, choices.badDebtAccountId),
     salesTax: salesTaxCode(batch, books.taxCodes, choices.salesTaxCodeId, client.mapping?.taxCodeId),
   }
-  return { at, moveMark, books, accounts, recordLateOn: choices.recordLateOn ?? null, batch, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
+  const groups = byAccount(batch, clearing ? stripe : new Set(), RECORD_LIMIT)
+    .map(group => ({ entries: group.entries, accounts: group.inStripe ? { ...accounts, bank: clearing } : accounts }))
+  return { at, moveMark, books, groups, recordLateOn: choices.recordLateOn ?? null, batch, more, after: more ? batch.at(-1)!.id : null, alreadyInBooks, attention, other: others }
 }
 
 export const planMoney = (plan: SendPlan) => plan.batch.reduce((sum, entry) => sum + entryMoney(entry), 0)
@@ -106,15 +113,15 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
   const recorded: SalesEntry[] = [], late: { id: string; number: string | null; date: string; recordedOn: string }[] = []
   const attention = [...plan.attention]
   let already = 0, stopped: string | null = null
-  for (let start = 0; start < plan.batch.length; start += RECORD_LIMIT) {
-    const group = plan.batch.slice(start, start + RECORD_LIMIT), send = newId()
+  for (const [index, { entries: group, accounts }] of plan.groups.entries()) {
+    const send = newId()
     let results: EntryResult[]
     try {
       const payments = paymentsIn(group)
       await authorize({ at: plan.at, entries: group.length, send, payments })
       try {
         await requireUnmoved(env, payments, plan.moveMark)
-        results = await client.record(group, startedBy, plan.accounts, plan.recordLateOn)
+        results = await client.record(group, startedBy, accounts, plan.recordLateOn)
       } catch (error) {
         // A move seen here, or a request Pantry turned away whole, left nothing in the books.
         // A lost or failed answer may have, so those payments stay marked.
@@ -123,12 +130,12 @@ export async function sendBooks(env: Bindings, startedBy: 'agent' | 'person', pl
       }
     } catch (error) {
       // Say what was recorded before the stop. Nothing at all is an ordinary refusal.
-      if (!start || !(error instanceof Error && 'code' in error)) throw error
+      if (!index || !(error instanceof Error && 'code' in error)) throw error
       stopped = String(error.code)
       break
     }
-    results.forEach((result, index) => {
-      const entry = group[index]
+    results.forEach((result, at) => {
+      const entry = group[at]
       if (result.status === 'recorded') {
         recorded.push(entry)
         if (result.recordedOn && result.recordedOn !== entry.date) late.push({ id: entry.id, number: numberOf(entry), date: entry.date, recordedOn: result.recordedOn })

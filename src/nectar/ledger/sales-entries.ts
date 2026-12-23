@@ -7,13 +7,15 @@ import { requireBusiness } from '../business'
 import type { Row } from '../core'
 import { addDays, localDate, zonedStart } from '../dates'
 import { reversingTax } from '../payment-matching'
+import { movedInStripe } from './books-clearing'
 import { paymentPieces, takeBack, type PaymentPiece } from './sales-payments'
 import { salesRecords, type SalesRecords } from './sales-records'
 import { inOrder, type SalesCustomer, type SalesEntry, type SalesFact, type SalesLine } from './sales-shape'
 import { creditLines, invoiceLines } from './sales-tax-lines'
 
-/** `held` names entries of an erased customer: compared, never sent for recording. */
-export interface SalesBook { entries: SalesEntry[]; held: Set<string> }
+/** `held` names entries of an erased customer: compared, never sent for recording.
+ * `stripe` names payments and refunds whose money moved in Stripe. */
+export interface SalesBook { entries: SalesEntry[]; held: Set<string>; stripe: Set<string> }
 
 /** `sending` is the instant of a send that is about to tell Pantry these entries. */
 export async function salesEntries(env: Bindings, to: string, sending?: number): Promise<SalesBook> {
@@ -28,7 +30,7 @@ const PREPAID = 'A prepaid purchase. The money is earned as it is used, so it is
 const ENTITY = 'This belongs to a separate billing entity, not to this company’s books.'
 
 export function buildEntries(records: SalesRecords, business: { timezone: string; tax_country: string; tax_label: string }, to: string): SalesBook {
-  const entries: SalesEntry[] = [], held = new Set<string>()
+  const entries: SalesEntry[] = [], held = new Set<string>(), stripe = new Set<string>()
   const day = (at: number) => localDate(at, business.timezone)
   const add = (row: { customer_id: string; currency: string }, id: string, date: string, fact: SalesFact) => {
     const source = records.customers.get(row.customer_id)!
@@ -111,7 +113,10 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
     const built = paymentPieces(records, payment, business.timezone, allocation => recoveryOf.get(allocation.id)
       ?? (lines.has(allocation.invoice_id) ? { id: `invoice:${allocation.invoice_id}`, date: records.invoices.get(allocation.invoice_id)!.issue_date } : null))
     pieces.set(payment.id, built.pieces)
-    for (const { id, reference, amount, applied } of built.pieces) add(payment as never, id, payment.received_on, { kind: 'payment', reference, amount, applied })
+    for (const { id, reference, amount, applied } of built.pieces) {
+      add(payment as never, id, payment.received_on, { kind: 'payment', reference, amount, applied })
+      if (movedInStripe(payment.reference)) stripe.add(id)
+    }
     for (const { id, of, date, applied } of built.later) add(payment as never, id, date, { kind: 'application', of, applied })
   }
 
@@ -119,7 +124,8 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
   // again. Its credit note, sent after it, then closes that part. The credit alone
   // would first settle whatever a part-paid invoice still owes.
   const refundsFirst = new Map<string, string[]>()
-  const refund = (id: string, paymentId: string, amount: number, date: string, reason: string, invoiceId?: string, creditId?: string | null) => {
+  // `typed` is the reference a person gave when the money went back outside Nectar, perhaps by bank transfer.
+  const refund = (id: string, paymentId: string, amount: number, date: string, reason: string, invoiceId?: string, creditId?: string | null, typed?: string | null) => {
     const payment = records.payments.get(paymentId)
     if (!payment || date > to) return false
     date = latest(date, payment.received_on)
@@ -130,6 +136,7 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
       takeBack(parts, amount, invoice).forEach((part, index) => {
         const partId = index ? `${id}:${index + 1}` : id
         add(payment as never, partId, date, { kind: 'refund', of: part.of, amount: part.amount, reason: reason || 'Not recorded', ...(invoice ? { invoice } : {}) })
+        if (movedInStripe(payment.reference) && (!typed || movedInStripe(typed))) stripe.add(partId)
         if (creditId) refundsFirst.set(`credit:${creditId}`, [...refundsFirst.get(`credit:${creditId}`) ?? [], partId])
       })
     }
@@ -152,7 +159,7 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
   const inProcessor = new Map(records.refunds.filter(row => row.made_in_processor).map(row => [row.refund_ref as string, row]))
   for (const row of records.refunds.filter(row => !row.made_in_processor && !row.failed)) {
     const date = row.returned_on ?? day(row.completed_at)
-    const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, date, row.reason, row.invoice_id, row.credit_id)
+    const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, date, row.reason, row.invoice_id, row.credit_id, row.returned_reference)
     pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, date)
   }
   for (const row of records.processorRefunds) {
@@ -175,9 +182,9 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
   }
   for (const row of records.reversals) refund(`reversal:${row.id}`, row.payment_id, row.amount_cents, day(row.occurred_at), 'The payment was returned or reversed', row.invoice_id)
   for (const row of records.balance) {
-    if (row.kind === 'return') refund(`return:${row.id}`, row.payment_id, row.amount_cents, day(row.created_at), row.reason)
+    if (row.kind === 'return') refund(`return:${row.id}`, row.payment_id, row.amount_cents, day(row.created_at), row.reason, undefined, undefined, row.reference)
     else add({ customer_id: row.customer_id, currency: records.customers.get(row.customer_id)!.currency }, `goodwill:${row.id}`, day(row.created_at),
       { kind: 'other', amount: -row.amount_cents, reason: `Goodwill credit given in Nectar, which is not a sale or a receipt: ${row.reason || 'no reason recorded'}` })
   }
-  return { entries: inOrder(entries, refundsFirst), held }
+  return { entries: inOrder(entries, refundsFirst), held, stripe }
 }
