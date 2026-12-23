@@ -4950,7 +4950,7 @@
       "executable": false
     },
     "src/nectar/actor.ts": {
-      "sha256": "fde6ba72589a79a316a891547e7c93a9471867184051e0d0ef19bfa9ff79fb18",
+      "sha256": "24d0723df51722b50a205c6262855ef8ae849b45ee185e535c805e0fb824c429",
       "executable": false
     },
     "src/nectar/addons.ts": {
@@ -7810,7 +7810,7 @@
       "executable": false
     },
     "tests/nectar/billing-roles.mjs": {
-      "sha256": "740ab903d5f2cea5fd448bd446475792e41dcf26c5d9f9dfab5e3f0311c97d69",
+      "sha256": "0ac01c3bf6e1fccbda25032aaa8d5455776998b7c7217f522dc6d0960fe14ee5",
       "executable": false
     },
     "tests/nectar/billing-summary.mjs": {
