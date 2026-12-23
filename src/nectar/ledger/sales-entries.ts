@@ -15,8 +15,9 @@ import { inOrder, type SalesCustomer, type SalesEntry, type SalesFact, type Sale
 import { creditLines, invoiceLines } from './sales-tax-lines'
 
 /** `held` names entries of an erased customer: compared, never sent for recording.
- * `arrived` is what the bank took for a payment that settles bills in another currency. */
-export interface SalesBook { entries: SalesEntry[]; held: Set<string>; arrived: Map<string, Arrived>; sends: BooksSend[] }
+ * `arrived` is what the bank took for a payment that settles bills in another currency.
+ * `refundsFirst` names, for a credit note, the refunds that go before it. */
+export interface SalesBook { entries: SalesEntry[]; held: Set<string>; arrived: Map<string, Arrived>; refundsFirst: Map<string, string[]>; sends: BooksSend[] }
 
 /** Every entry dated up to `to`. `telling` says what the books already know, and when they are closed. */
 export async function salesEntries(env: Bindings, to: string, telling: Telling): Promise<SalesBook> {
@@ -144,13 +145,17 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
     return true
   }
   // Nectar settles a refund with its credit note. While only one of the two has
-  // happened, its balances leave out the other, so name that difference.
-  const pair = (id: string, payment: Row | undefined, amount: number, credit: string | null, moneyBack: boolean, date: string) => {
-    const hasCredit = !!credit && creditDate.has(credit)
-    if (!payment || hasCredit === moneyBack) return
-    add(payment as never, `unpaired:${id}`, hasCredit ? creditDate.get(credit!)! : date, hasCredit
-      ? { kind: 'other', amount, reason: 'Nectar issued this credit for money that had not gone back by this date, and holds nothing for the customer.' }
-      : { kind: 'other', amount: -amount, reason: 'This refund had no credit note in Nectar by this date, so Nectar still shows the invoice as paid. Issue the credit in Nectar.' })
+  // happened, its balances leave out the other, so name that difference. When the
+  // other one is only dated later, both sides meet by themselves on its day.
+  const pair = (id: string, payment: Row | undefined, amount: number, credit: Row | undefined, moneyBack: boolean, date: string) => {
+    const issued = credit?.credit_id ? creditDate.get(credit.credit_id) : undefined
+    if (!payment || !!issued === moneyBack) return
+    const settles = (when: string) => `Nothing is left to do: issue no credit and post nothing by hand. A check up to ${when} or later has both.`
+    if (issued) return add(payment as never, `unpaired:${id}`, issued, { kind: 'other', amount, reason: `Credit note ${credit!.credit_number} counts from ${issued}, and its money went back on ${date}.`, next: settles(date) })
+    const later = credit?.credited_at ? day(credit.credited_at) : null
+    add(payment as never, `unpaired:${id}`, date, later
+      ? { kind: 'other', amount: -amount, reason: `Credit note ${credit!.credit_number} for this refund is issued and dated ${later}, so before that day Nectar shows the invoice as paid.`, next: settles(later) }
+      : { kind: 'other', amount: -amount, reason: 'This refund has no credit note in Nectar, so Nectar still shows the invoice as paid. Issue the credit in Nectar.' })
   }
   // The processor later failed these refunds, so no money went back. Their credits stay.
   const made = new Set(records.processorRefunds.map(row => row.refund_ref))
@@ -159,9 +164,9 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
   const nameOf = (row: Row) => (row.made_in_processor ? row.refund_ref : row.id) as string
   const inProcessor = new Map(records.refunds.filter(row => row.made_in_processor).map(row => [row.refund_ref as string, row]))
   for (const row of records.refunds.filter(row => !row.made_in_processor && !row.failed)) {
-    const date = row.returned_on ?? day(row.completed_at)
-    const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, date, row.reason, row.invoice_id, row.credit_id)
-    pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, date)
+    const date = countsOn(row, day)
+    const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, date, sentBack(row, date), row.invoice_id, row.credit_id)
+    pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row, done, date)
   }
   for (const row of records.processorRefunds) {
     if (lost.has(row.refund_ref)) continue
@@ -170,7 +175,7 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
     const place = credit ? -1 : failed.findIndex(old => old.invoice_id === row.invoice_id && old.amount_cents === row.amount && row.at >= old.completed_at)
     if (place >= 0) { [credit] = failed.splice(place, 1); name = nameOf(credit!) }
     const done = refund(`refund:${name}`, row.payment_id, row.amount, day(row.at), 'Refunded in the payment processor', credit?.invoice_id ?? row.invoice_id, credit?.credit_id)
-    pair(name, records.payments.get(row.payment_id), row.amount, credit?.credit_id ?? null, done, day(row.at))
+    pair(name, records.payments.get(row.payment_id), row.amount, credit, done, day(row.at))
   }
   for (const row of failed) {
     const payment = records.payments.get(row.payment_id), date = creditDate.get(row.credit_id)
@@ -179,11 +184,11 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
   }
   for (const row of records.prepaidRefunds) {
     const done = refund(`refund:${row.id}`, row.payment_id, row.amount_cents, row.refunded_on, row.reason)
-    pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row.credit_id, done, row.refunded_on)
+    pair(row.id, records.payments.get(row.payment_id), row.amount_cents, row, done, row.refunded_on)
   }
   for (const row of records.reversals) refund(`reversal:${row.id}`, row.payment_id, row.amount_cents, day(row.occurred_at), 'The payment was returned or reversed', row.invoice_id)
   for (const row of records.balance) {
-    if (row.kind === 'return') refund(`return:${row.id}`, row.payment_id, row.amount_cents, day(row.created_at), row.reason)
+    if (row.kind === 'return') refund(`return:${row.id}`, row.payment_id, row.amount_cents, day(row.created_at), sentBack(row, day(row.created_at)))
     else add({ customer_id: row.customer_id, currency: records.customers.get(row.customer_id)!.currency }, `goodwill:${row.id}`, day(row.created_at),
       { kind: 'other', amount: -row.amount_cents, reason: `Goodwill credit given in Nectar, which is not a sale or a receipt: ${row.reason || 'no reason recorded'}` })
   }
@@ -192,14 +197,19 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
     const books = send.inBooks.get(entry.id)
     if (books) entry.books = books
   }
-  return { entries: inOrder(entries, refundsFirst), held, arrived, sends: records.sends }
+  return { entries: inOrder(entries, refundsFirst), held, arrived, refundsFirst, sends: records.sends }
 }
+
+/** The day a refund counts on: with its credit note where a closed month moved both, else the day the money went. */
+const countsOn = (row: Row, day: (at: number) => string): string => row.counts_on ?? row.returned_on ?? day(row.completed_at)
+/** The reason, with the day the money left when the entry counts on another one. */
+const sentBack = (row: Row, date: string): string => row.returned_on && row.returned_on !== date ? `${(row.reason || 'Not recorded').slice(0, 460)} (sent back on ${row.returned_on})` : row.reason
 
 /** When Nectar heard of money going back out of each invoice, which opens it again, and the day it went. */
 function moneyBack(records: SalesRecords, day: (at: number) => string) {
   const back = new Map<string, { at: number; date: string }[]>()
   const add = (invoice: string | null, at: number, date = day(at)) => { if (invoice) back.set(invoice, [...back.get(invoice) ?? [], { at, date }]) }
-  for (const row of records.refunds) if (!row.failed) add(row.invoice_id, row.recorded_at, row.returned_on ?? day(row.completed_at))
+  for (const row of records.refunds) if (!row.failed) add(row.invoice_id, row.recorded_at, countsOn(row, day))
   for (const row of records.processorRefunds) add(row.invoice_id, row.at)
   for (const row of records.reversals) add(row.invoice_id, row.occurred_at)
   return back

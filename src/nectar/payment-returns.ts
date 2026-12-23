@@ -6,13 +6,14 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, stmt, type Audit, type Row } from './core'
 import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
 import { cents } from './decimal'
-import { requireDate, today, zonedStart } from './dates'
+import { localDate, requireDate, today, zonedStart } from './dates'
 import type { Input } from './input'
 import { documentNumberAllocation } from './invoice-numbering'
 import { requireFreshFactor } from './mfa'
+import { countsAt, RETURNED_FROM_BALANCE, startOf } from './money-back'
 import { reversingTax } from './payment-matching'
 import { refundActorGuard } from './prepaid-refund-records'
 import { cashRefunds } from './processor-reports'
@@ -86,11 +87,27 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
   insist(returnedOn >= payment.received_on && returnedOn <= today(business.timezone, at), 'invalid_returned_on')
   const reason = saved?.reason ?? input.text('reason', { max: 500 })
 
-  const prior = await one(env, "SELECT * FROM nc_invoice_refunds WHERE payment_id=? AND json_extract(quote_json,'$.paymentReturn.reference')=? AND id<>?", payment.id, reference, saved?.id ?? '')
-  if (prior) {
-    insist(same(prior, invoiceId, amount, returnedOn), 'reference_in_use', 409)
-    return view(prior, { replayed: true })
+  // The same transfer may be recorded already: on this bill, or out of the customer's balance.
+  const fromBalance = [payment.customer_id, amount, reference]
+  const recorded = async () => {
+    const prior = await one(env, "SELECT * FROM nc_invoice_refunds WHERE payment_id=? AND json_extract(quote_json,'$.paymentReturn.reference')=? AND id<>?", payment.id, reference, saved?.id ?? '')
+    insist(!prior || same(prior, invoiceId, amount, returnedOn), 'reference_in_use', 409)
+    insist(prior || !await one(env, `SELECT 1 WHERE ${RETURNED_FROM_BALANCE}`, ...fromBalance), 'return_reference_exists', 409)
+    return prior ? view(prior, { replayed: true }) : null
   }
+  /** Two people can record it at one moment. The batch then takes one and refuses the other without
+   * saying why, so look again and give the same answer as a moment later. */
+  const once = async (statements: D1PreparedStatement[], event: Audit) => {
+    try { await commit(env, statements, event); return null } catch (error) {
+      if (!(error instanceof NectarError) || error.code !== 'precondition_failed') throw error
+      if (saved) insist((await one(env, 'SELECT status FROM nc_invoice_refunds WHERE id=?', saved.id))?.status === 'pending', 'invoice_refund_not_pending', 409)
+      const prior = await recorded()
+      if (!prior) throw error
+      return prior
+    }
+  }
+  const prior = await recorded()
+  if (prior) return prior
   const card = payment.method === 'card_external', processorAccount = card ? await cardRefundAccount(env, payment, invoiceId, reference) : null
   const accountRef = processorAccount ?? `payment:${payment.id}`
   insist(!await one(env, 'SELECT 1 FROM nc_original_method_refunds WHERE account_ref=? AND refund_ref=?', accountRef, reference), 'reference_in_use', 409)
@@ -105,29 +122,33 @@ export async function returnPayment(env: Bindings, actor: Actor, input: Input) {
   const audit = (action: string, detail: Row = {}) => ({ actor: by, action, subject: id, detail: { invoice: invoiceId, payment: payment.id, amountCents: amount, returnedOn, refundRef: reference, ...detail } })
   const prepare = saved ? [guard(env, 'invoice_refund_state_changed', "EXISTS(SELECT 1 FROM nc_invoice_refunds WHERE id=? AND status='pending' AND revision=?)", saved.id, saved.revision)] : [
     guard(env, 'reference_in_use', "NOT EXISTS(SELECT 1 FROM nc_invoice_refunds WHERE payment_id=? AND json_extract(quote_json,'$.paymentReturn.reference')=?)", payment.id, reference),
+    guard(env, 'return_reference_exists', `NOT ${RETURNED_FROM_BALANCE}`, ...fromBalance),
     stmt(env, "INSERT INTO nc_invoice_refunds(id,invoice_id,customer_id,payment_id,amount_cents,destination,basis_hash,quote_json,reason,prepared_by_id,prepared_at,status,intent_key,revision) VALUES(?,?,?,?,?,'original',?,?,?,?,?,'pending',?,?)",
       id, invoiceId, invoice.customer_id, payment.id, amount, await fingerprint(quote), canonical(quote), reason, actor.id, at, newId(), revision)]
   const shared = [refundActorGuard(env, actor), guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision), ...prepare]
   if (needsSecond && !saved) {
-    await commit(env, shared, audit('payment.return.prepare', { reason }))
-    return view((await one(env, 'SELECT * FROM nc_invoice_refunds WHERE id=?', id))!, { needsSecondApprover: true })
+    const repeated = await once(shared, audit('payment.return.prepare', { reason }))
+    return repeated ?? view((await one(env, 'SELECT * FROM nc_invoice_refunds WHERE id=?', id))!, { needsSecondApprover: true })
   }
 
   const customer = (await one(env, 'SELECT * FROM nc_customers WHERE id=?', invoice.customer_id))!
   const number = await documentNumberAllocation(env, business, customer, 'credit-note')
-  // The return happened on the day the person states; its credit note is issued today.
-  const completedAt = Math.min(zonedStart(returnedOn, business.timezone), at)
-  const proof = { proof: 'person-recorded-payment-return', accountRef, method: payment.method, reference, returnedOn, amountCents: amount, recordedBy: by }
-  await commit(env, [...shared,
+  // The return happened on the day the person states. Recorded after a month end, its credit note still
+  // belongs to that day, but never to one before the invoice.
+  const completedAt = Math.min(zonedStart(returnedOn, business.timezone), at), went = startOf(returnedOn > invoice.issue_date ? returnedOn : invoice.issue_date, at, business.timezone)
+  const { at: issuedAt, open } = await countsAt(env, went, at, business.timezone), creditDate = localDate(issuedAt, business.timezone)
+  // The books take the money and its credit note on one day, which a closed month can move from the day it left.
+  const proof = { proof: 'person-recorded-payment-return', accountRef, method: payment.method, reference, returnedOn, ...(creditDate === returnedOn ? {} : { countsOn: creditDate }), amountCents: amount, recordedBy: by }
+  const repeated = await once([...shared, open, ...(saved ? [guard(env, 'return_reference_exists', `NOT ${RETURNED_FROM_BALANCE}`, ...fromBalance)] : []),
     guard(env, 'exceeds_returnable_amount', `${ALLOCATED}-${RETURNED}>=? AND ${CREDITED}=?`, payment.id, invoiceId, payment.id, invoiceId, amount, invoiceId, facts.credited),
     guard(env, 'reference_in_use', 'NOT EXISTS(SELECT 1 FROM nc_original_method_refunds WHERE account_ref=? AND refund_ref=?)', accountRef, reference),
     ...(card ? [guard(env, 'processor_refund_not_credited', `NOT EXISTS(SELECT 1 FROM (${PROCESSOR_REFUNDS}) WHERE native_id IS NULL)`, invoiceId)] : []),
     stmt(env, "UPDATE nc_invoice_refunds SET status='claimed',approved_by_id=?,approved_at=?,claimed_at=? WHERE id=?", actor.id, at, at, id),
     ...number.statements,
     stmt(env, 'INSERT INTO nc_credit_notes(id,number,invoice_id,customer_id,amount_cents,currency,reason,issued_by,issued_at,applied_cents,subtotal_cents,tax_cents,billing_entity_id,billing_route_json,invoice_refund_id) VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)',
-      credit, number.number, invoiceId, invoice.customer_id, amount, invoice.currency, 'Payment returned', by, at, amount - tax, tax, number.entityId, number.routeJson, id),
-    ...await revenueCreditStatements(env, { id: credit, invoice: invoiceId, customer: invoice.customer_id, amountCents: amount, subtotalCents: amount - tax, issuedAt: at }),
+      credit, number.number, invoiceId, invoice.customer_id, amount, invoice.currency, 'Payment returned', by, issuedAt, amount - tax, tax, number.entityId, number.routeJson, id),
+    ...await revenueCreditStatements(env, { id: credit, invoice: invoiceId, customer: invoice.customer_id, amountCents: amount, subtotalCents: amount - tax, issuedAt, belongsAt: went }),
     stmt(env, "UPDATE nc_invoice_refunds SET status='completed',refund_ref=?,credit_id=?,completed_at=?,proof_json=?,revision=? WHERE id=?", reference, credit, completedAt, canonical(proof), newId(), id),
   ], audit('invoice.refund.complete', { credit, creditNumber: number.number, taxCents: tax, reason, preparedBy: saved ? parseJson<Row>(saved.quote_json, {}).preparedName : by, approvedBy: by }))
-  return view((await one(env, 'SELECT * FROM nc_invoice_refunds WHERE id=?', id))!, { creditNumber: number.number, taxCents: tax })
+  return repeated ?? view((await one(env, 'SELECT * FROM nc_invoice_refunds WHERE id=?', id))!, { creditNumber: number.number, creditDate, taxCents: tax })
 }

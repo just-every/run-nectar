@@ -58,7 +58,7 @@ export async function checkBooks(env: Bindings, from: string, to: string) {
   const since = book.entries.filter(entry => entry.date >= booksStart)
   const byHand = await recordedByHand(client, books, book.entries, since)
   // What Pantry cannot compare is named here. Only what somebody can still settle and send is a difference.
-  const left = (entry: SalesEntry) => byHand.has(entry.id) || entry.currency !== currency && (entry.kind === 'other' || gaps.has(entry.id))
+  const left = (entry: SalesEntry) => byHand.has(entry.id) || entry.kind === 'other' && !!entry.next || entry.currency !== currency && (entry.kind === 'other' || gaps.has(entry.id))
   const open: Difference[] = [], outsideBooks: Outside[] = []
   let outsideBefore = 0
   for (const entry of since.filter(left)) {
@@ -66,7 +66,7 @@ export async function checkBooks(env: Bindings, from: string, to: string) {
     if (!hand && gap && canSettle(gap)) open.push({ problem: gap.code, ...row, message: `${gap.message} ${gap.next}` })
     // The check of its own month names it. A later one only counts it.
     else if (entry.date < from) outsideBefore += 1
-    else outsideBooks.push({ ...row, message: why?.message ?? (entry.kind === 'other' ? entry.reason : ''), next: why?.next ?? 'Pantry has no record for this. The accountant posts it by hand if the books need it.' })
+    else outsideBooks.push({ ...row, message: why?.message ?? (entry.kind === 'other' ? entry.reason : ''), next: why?.next ?? (entry.kind === 'other' ? entry.next : undefined) ?? 'Pantry has no record for this. The accountant posts it by hand if the books need it.' })
   }
   const entries = since.filter(entry => !left(entry))
   insist(entries.length <= CHECK_LIMIT, 'books_check_too_large', 409, { entries: entries.length, limit: CHECK_LIMIT })

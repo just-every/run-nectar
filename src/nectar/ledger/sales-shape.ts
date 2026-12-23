@@ -25,7 +25,8 @@ export type SalesEntry = Common & (
   | { kind: 'refund'; of: string; amount: number; reason: string; invoice?: string }
   | { kind: 'bad_debt'; invoice: string; amount: number; reason: string }
   | { kind: 'recovery'; number: string; invoice: string; amount: number }
-  | { kind: 'other'; amount: number; reason: string; number?: string })
+  /** `next` is given only when it settles by itself on a later day. No books take it. */
+  | { kind: 'other'; amount: number; reason: string; number?: string; next?: string })
 export type SalesKind = SalesEntry['kind']
 /** An entry before its date, currency and customer are known to be common. */
 export type SalesFact = SalesEntry extends infer E ? E extends SalesEntry ? Omit<E, keyof Common> : never : never

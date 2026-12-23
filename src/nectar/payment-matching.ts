@@ -4,6 +4,7 @@ import type { Bindings } from '../auth.server'
 import { requireBusiness } from './business'
 import { all, type Row } from './core'
 import { localDate } from './dates'
+import { statedDay } from './money-back'
 import { cashRefunds } from './processor-reports'
 
 /** `part` of a whole, rounded half up in whole cents. */
@@ -41,7 +42,7 @@ export async function paymentFacts(env: Bindings, payments: string[]) {
       WHERE r.consistent AND r.payment_id IN (SELECT value FROM json_each(?)) AND ${erased('r.native_id,r.processor_id,r.invoice_id')} ORDER BY r.at,r.id`, ids),
     all(env, `SELECT a.payment_id,r.invoice_id,r.amount_cents,r.occurred_at FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id AND a.invoice_id=r.invoice_id
       WHERE a.payment_id IN (SELECT value FROM json_each(?)) AND ${erased('r.id,r.invoice_id')} ORDER BY r.occurred_at,r.id`, ids),
-    all(env, `SELECT e.payment_id,e.amount_cents,e.created_at,q.reference FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id
+    all(env, `SELECT e.payment_id,e.amount_cents,e.created_at,q.reference,${statedDay('q')} AS returned_on FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id
       WHERE e.kind='return' AND e.payment_id IN (SELECT value FROM json_each(?)) ORDER BY e.created_at,e.id`, ids),
   ])
   for (const row of allocations) {
@@ -53,7 +54,7 @@ export async function paymentFacts(env: Bindings, payments: string[]) {
     facts.get(row.payment_id)!.refunds.push({ kind, invoice: row.invoice_id ?? null, reference, date, amount_cents })
   for (const row of refunds) back(row, 'refund', row.refund_ref, row.refunded_on ?? localDate(row.at, timezone), row.amount)
   for (const row of reversals) back(row, 'reversal', null, localDate(row.occurred_at, timezone), row.amount_cents)
-  for (const row of returns) back(row, 'return', row.reference, localDate(row.created_at, timezone), row.amount_cents)
+  for (const row of returns) back(row, 'return', row.reference, row.returned_on ?? localDate(row.created_at, timezone), row.amount_cents)
   return facts
 }
 

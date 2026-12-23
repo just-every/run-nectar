@@ -35,7 +35,7 @@ export function pantryEdge(credential) {
     const refused = (code, message) => ({ id: entry.id, status: 'refused', code, message, next: 'Read the message.' })
     // An older Pantry has no exchange accounts and takes nothing in another currency.
     if (entry.currency !== state.currency && !state.exchangeAccounts) return refused('other_currency', 'Another currency.')
-    if (entry.currency !== state.currency) assert.ok(entry.kind === 'invoice' ? /^\d{1,4}(\.\d{1,8})?$/.test(entry.books.rate) && entry.books.source : Number.isInteger(entry.books.amount), 'what it is worth in the books')
+    if (entry.currency !== state.currency && entry.kind !== 'credit') assert.ok(entry.kind === 'invoice' ? /^\d{1,4}(\.\d{1,8})?$/.test(entry.books.rate) && entry.books.source : Number.isInteger(entry.books.amount), 'what it is worth in the books')
     else assert.equal(entry.books, undefined)
     const now = status(entry)
     if (now !== 'missing') return now === 'recorded' ? { id: entry.id, status: 'already' } : refused('changed', 'Different figures.')
@@ -125,11 +125,34 @@ export function harnessOptions() {
     stripeFetch: stripe.fetch, stripeSecret: 'synthetic-nectar-1', stripeWebhookSecret: webhookSecret, movableClock: true }
 }
 
+/** January is closed, and two transfers of 30 January turn up: 12.00 of a paid bill and the 5.00 held. Both count
+ * in February, the credit note on the same day, and January stays as it was. */
+async function lateReturns(h, { api, customer, paidBill, paid, finance }, call) {
+  const ivys = async (from, to) => content(await call('entries', { from, to })).entries.filter(entry => entry.customer.name === 'Ivy')
+  const january = ['2027-01-01', '2027-01-31'], before = await ivys(...january)
+  for (const period of ['2026-11', '2026-12', '2027-01']) await api('revenue.close', { period })
+  const back = { payment: paid, returned_on: '2027-01-30' }
+  await api('balance.return', { ...back, customer, amount: '5', reason: 'Paid too much', reference: 'IVY-BACK-1' })
+  // Two people type the other one at the same moment. It is one return with one credit note.
+  const typed = await Promise.all([undefined, finance].map(who => (who ? (path, body) => h.api(path, who, body) : api)('payment.return', { ...back, amount: '12', reason: 'Visit missed', reference: 'IVY-BACK-2' })))
+  assert.deepEqual([new Set(typed.map(row => row.id)).size, typed.filter(row => row.replayed).length, typed.find(row => !row.replayed).creditDate], [1, 1, '2027-02-03'])
+  assert.deepEqual((await api(`invoices/${paidBill}`)).credits.map(row => row.amount_cents), [1200])
+  assert.deepEqual((await ivys('2027-02-01', '2027-02-03')).map(entry => [entry.date, entry.kind, effect(entry), entry.reason]), [
+    ['2027-02-03', 'refund', 1200, 'Visit missed (sent back on 2027-01-30)'], ['2027-02-03', 'credit', -1200, 'Payment returned'], ['2027-02-03', 'refund', 500, 'Paid too much (sent back on 2027-01-30)']])
+  assert.deepEqual(await ivys(...january), before)
+  await call('send')
+  const checked = content(await call('check', { from: january[0], to: january[1] }))
+  assert.deepEqual([...checked.differences, ...checked.outsideBooks].filter(row => row.customer === 'Ivy'), [])
+}
+
 /** A card refund that Nectar sends and Stripe later fails, then the same money refunded in Stripe. */
-async function failedCardRefund(h, { api, customer, invoice }, call) {
+async function failedCardRefund(h, { api, customer, invoice, payment, allocate, finance }, call) {
   const day = '2027-01-20', at = `${day}T18:00:00Z`, account = 'synthetic-nectar-native-account-1'
   await h.advanceClock(at)
   stripe.at(at)
+  // Ivy pays 5.00 more than the bill. What goes back of it is in lateReturns.
+  const who = await customer('Ivy', 'USD'), ivy = { customer: who, paidBill: await invoice(who, day, ['100', false]), paid: await payment(who, day, '105', 'IVY-1') }
+  await allocate(ivy.paid, ivy.paidBill, '100')
   const holly = await customer('Holly', 'USD'), bill = await invoice(holly, day, ['100', false])
   const factor = await api('mfa.totp.start', {})
   await api('mfa.totp.confirm', { factor: factor.factor, code: totp(factor.secret, Date.parse(at)) })
@@ -164,6 +187,21 @@ async function failedCardRefund(h, { api, customer, invoice }, call) {
   assert.equal((await books())[2].id, `refund:${sent.id}`, 'it takes the failed refund’s place in the books')
   assert.equal(content(await call('send')).recorded, 0)
   assert.deepEqual(paidOut(), [[`refund:${sent.id}`, 3000]], 'the books never hold the money out twice')
+
+  // Another 20.00 goes back in Stripe, and its credit note comes after January is closed. January then says that it is issued, and never asks for another.
+  const third = { ...second, id: 'synthetic-refund-late-credit', amount: 2000, balance_transaction: 'synthetic-refund-late-credit-debit' }
+  stripe.transactions.set(third.balance_transaction, { account: 1, value: { object: 'balance_transaction', id: third.balance_transaction, type: 'refund', amount: -2000, fee: 0, net: -2000, currency: 'usd', source: third.id, status: 'available', created: third.created, available_on: third.created } })
+  await signed('synthetic-refund-late-credit-made', 'refund.created', third)
+  const said = async () => content(await call('check', { from: day, to: day }))
+  assert.match((await said()).differences.find(row => row.id === `unpaired:${third.id}`).message, /not_sent/)
+  await h.advanceClock('2027-02-03T18:00:00Z')
+  await lateReturns(h, { api, ...ivy, finance }, call)
+  const { number } = await api('credit.issue', { invoice: bill, amount: '20.00', reason: 'Synthetic late credit' })
+  const settled = await said(), row = settled.outsideBooks.find(entry => entry.id === `unpaired:${third.id}`)
+  assert.deepEqual([row.amount, settled.differences.filter(entry => entry.id?.endsWith(third.id))], [-2000, []])
+  assert.match(row.message, new RegExp(`^Credit note ${number} for this refund is issued and dated 2027-02-03`))
+  assert.match(row.next, /issue no credit and post nothing by hand/)
+  assert.deepEqual(await kinds(), [['invoice', 10000], ['payment', -10000], ['refund', 3000], ['credit', -3000], ['refund', 2000]])
 }
 
 /** A British company in pounds with 20% VAT. */
@@ -386,14 +424,16 @@ export async function dollarSalesFlow(h, owner) {
   const allocations = (await h.database.prepare('SELECT id,amount_cents FROM nc_allocations WHERE payment_id=? ORDER BY amount_cents').bind(paid).all()).results
   const old = `nectar-payment-${allocations[0].id}`
   await h.database.prepare("INSERT INTO nc_pantry_postings(id,invoice_id,kind,body_json,credential_hash,remote_id) VALUES(?,?,'payment','{}','old','pantry-1')").bind(old, bill).run()
-  await on('2026-11-12')
-  await api('balance.return', { customer: elm, payment: paid, amount: '120', reason: 'Synthetic overpayment', reference: 'ELM-BACK' })
   await on('2026-11-16')
   const { writeOff } = await api('writeoff.issue', { invoice: bad, amount: '240', reason: 'Synthetic closed customer' })
   await on('2026-11-20')
   const late = await payment(elm, '2026-11-20', '60', 'ELM-2')
   await api('writeoff.recover', { write_off: writeOff, payment: late, amount: '60' })
   await on('2026-12-01')
+  // Sent back on 12 November and typed in on 1 December: the money left in November.
+  const back = { customer: elm, payment: paid, amount: '120', reason: 'Synthetic overpayment', reference: 'ELM-BACK' }
+  for (const day of ['2026-11-04', '2026-12-02']) assert.equal((await api('balance.return', { ...back, returned_on: day }, 400)).error, 'invalid_returned_on')
+  await api('balance.return', { ...back, returned_on: '2026-11-12' })
 
   const { call } = await booksAgent(h, owner)
   const { entries } = content(await call('entries', month))
@@ -402,7 +442,7 @@ export async function dollarSalesFlow(h, owner) {
     [old, old, 20000, [{ invoice: `invoice:${bill}`, amount: 20000 }]],
     [`payment:${paid}`, 'ELM-1', 42000, [{ invoice: `invoice:${bill}`, amount: 30000 }]],
   ], 'the payment the earlier link posted keeps its own reference')
-  assert.deepEqual(of('refund').map(entry => [entry.of, entry.amount, entry.invoice]), [[`payment:${paid}`, 12000, undefined]])
+  assert.deepEqual(of('refund').map(entry => [entry.of, entry.amount, entry.invoice, entry.date]), [[`payment:${paid}`, 12000, undefined, '2026-11-12']])
   assert.deepEqual(of('bad_debt').map(entry => [entry.invoice, entry.amount]), [[`invoice:${bad}`, 24000]])
   assert.deepEqual(of('application').map(entry => [entry.of, entry.applied]), [[`payment:${late}`, [{ invoice: of('recovery')[0].id, amount: 6000 }]]])
   assert.equal(entries[0].lines[0].tax, null, 'a company that charges no tax says so')
@@ -443,5 +483,5 @@ export async function dollarSalesFlow(h, owner) {
   const upgraded = content(await call('entries', { from: '2027-01-16', to: '2027-01-16' })).entries
   assert.deepEqual(upgraded.map(entry => [entry.id, entry.kind, entry.total, entry.lines?.map(line => [line.net, line.tax])]), [[`invoice:${extra}`, 'invoice', 1600, [[1600, null]]]])
 
-  await failedCardRefund(h, { api, customer, invoice }, call)
+  await failedCardRefund(h, { api, customer, invoice, payment, allocate, finance }, call)
 }
