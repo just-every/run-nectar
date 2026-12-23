@@ -7666,7 +7666,7 @@
       "executable": false
     },
     "tests/fixtures/locales/fr.json": {
-      "sha256": "07d4eab7b07adeea433e9530322e59d58ac87149b69c5a6268fc43034af31d04",
+      "sha256": "8d5e9624ac5c733d3ed5e9fbf8e053fa6962766e2edbeaaa02f3773e03a9873f",
       "executable": false
     },
     "tests/fixtures/recurly/accounts.csv": {
