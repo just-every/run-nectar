@@ -106,6 +106,8 @@ export async function chargebeeHandover(env: Bindings, actor: Actor, list: Row, 
     if (!ours) { if (!stops) { notMoved.push(sub.id); stillInChargebee++ } continue }
     const live = billsHere(ours), about = { chargebee: sub.id, subscription: ours.id, customer: ours.customer_name, cutover: live ? ours.cutover_start : null, chargebeeStops: stops }
     if (live && (!stops || stops > addDays(ours.cutover_start, 1))) both.push({ ...about, do: 'Cancel it in Chargebee at the end of its current term, before the cutover date.' })
+    // Sold, but not begun: nothing was agreed before the day it starts here, so ending it there leaves no gap.
+    else if (live && ours.start_date >= ours.cutover_start) billedHere++
     else if (live && stops! < addDays(ours.cutover_start, -1)) neither.push({ ...about, do: `Nobody bills the service from ${stops} to ${ours.cutover_start}.` })
     else if (!live && stops && ours.billing_mode === 'live') neither.push({ ...about, do: 'It stops in Chargebee and was ended here before it started. If the customer is leaving, nothing is needed; if not, take back the cancellation in Chargebee.' })
     else if (!live && stops && (!ours.end_date || ours.end_date > stops)) neither.push({ ...about, do: 'It stops in Chargebee and has not started here. If the customer is leaving, nothing is needed; if not, start it here.' })

@@ -57,7 +57,7 @@ export async function chargebeeChangeOverFlow(h, owner) {
   const live = new Set([...ready.keys(), ...held.keys()].map(name => `${name}-sub`))
   for (const { subscription: row } of rows) if (live.has(row.id)) Object.assign(row, row.id === 'thistle-sub' ? { status: 'cancelled', cancelled_at: seconds('2026-12-23T18:00:00Z') } : { status: 'non_renewing', cancelled_at: row.current_term_end })
   const after = await send(rows)
-  assert.deepEqual([after.billedByBoth, after.billedByNeither.map(row => row.chargebee), after.billedHere], [[], ['thistle-sub'], 6], 'a sold subscription that is cancelled before it starts is named, not guessed')
+  assert.deepEqual([after.billedByBoth, after.billedByNeither.map(row => row.chargebee), after.billedHere], [[], [], 7], 'a sold subscription that begins here on its agreed first day leaves no gap when it is cancelled there')
   assert.equal((await send(rows, { next_offset: '["x"]' })).error, 'capture_incomplete')
 
   // The first renewal here: one bill at the agreed price, for the year Chargebee did not bill.
