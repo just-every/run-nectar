@@ -220,7 +220,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `subscription.cancel` | a person with approval | `subscription`, exact `revision`, `mode` (`immediate`/`term_end`), optional `effective_date` (business-local today), `reason` |
 | `subscription.reactivate` | a person with approval | `subscription`, exact `revision`, `effective_date` inside the cancellation’s saved inclusive window, `reason`; current meter ownership is checked |
 | `lifecycle.policy` | owner | `credit_unused` boolean, `reactivation_days` integer (0–3650); prepares an exact policy request for `policy.decide` |
-| `usage.submit` | owner, finance, `usage` credential | `events: [{event_id, customer, meter, quantity, occurred_at}]` (up to 5,000; times ISO 8601 with an offset) or a CSV `file` |
+| `usage.submit` | owner, finance, `usage` credential | `events: [{event_id, customer, meter, quantity, occurred_at}]` (up to 5,000; times ISO 8601 with an offset, none before the year 2000) or a CSV `file` |
 | `usage.control` | owner, finance, `usage` credential | `customer`, `meter`, `day` (billing timezone), `expected_count`, `expected_quantity`; identical submissions change nothing |
 | `usage.acknowledge` | a person with approval | `control`, exact `basis` from `usage/inspect`, `reason`; any later event or source change invalidates acknowledgement |
 | `billrun.prepare` | owner, finance | `period` (`YYYY-MM`) |

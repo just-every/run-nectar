@@ -16,8 +16,8 @@ e-002,NW-1001,events,2346778.5,2026-07-19T16:30:00-07:00
 Each file is one batch with its own report: **Accepted**, **Duplicates** and
 **Rejected**, row by row. An event id already recorded with the same values is
 a duplicate and changes nothing, so sending a file twice is safe. The same id
-with different values, an unknown customer or meter, or an unreadable time is
-rejected.
+with different values, an unknown customer or meter, an unreadable time, or a
+time before the year 2000 is rejected.
 
 ## From a pipeline
 
