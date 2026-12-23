@@ -1,5 +1,6 @@
 // One email about a term, with a fresh link that ends it in one confirmation.
-// The link in the newest email is the one that works.
+// Every mailed link keeps working while the term runs: a customer may press the
+// one in an older email. Only a link the owner issues by hand ends them.
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { commit, guard, NectarError, newId, now, one, stmt, type Row } from './core'
@@ -12,7 +13,7 @@ import { esc } from './ui/html'
 export const SIGNUP_CYCLE = -1, TRIAL_CYCLE = -2
 
 export interface TermMail {
-  kind: CustomerMail; cycle: number; dueDate: string; forDate: string; day: string; snapshot: unknown
+  kind: CustomerMail; cycle: number; dueDate: string; forDate: string; day: string; snapshot: Record<string, unknown>
   customer: Row; subject: string; text: (link: string) => string
 }
 
@@ -24,9 +25,10 @@ export async function termMailDue(env: Bindings, term: string, cycle: number) {
 
 /** Reserved before it is sent, and sent again only when the relay said it did not go: a lost answer may mean it arrived. */
 export async function sendTermMail(env: Bindings, term: Row, message: TermMail) {
-  const { cycle, dueDate, forDate, customer } = message, instant = clockInstant(env), snapshot = JSON.stringify(message.snapshot)
+  const { cycle, dueDate, forDate, customer } = message, instant = clockInstant(env)
   const waiting = await one(env, "SELECT id FROM nc_renewal_notices WHERE term_id=? AND cycle=? AND status='waiting'", term.id, cycle)
-  const id = waiting?.id ?? newId(), link = await newCancellationLink(env, term)
+  const id = waiting?.id ?? newId(), link = await newCancellationLink(env, term), before = (await one(env, 'SELECT token_hash FROM nc_renewal_terms WHERE id=?', term.id))?.token_hash
+  const snapshot = JSON.stringify({ ...message.snapshot, links: [link.hash, ...(before ? [before] : [])] })
   try {
     await commit(env, [guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_renewal_terms WHERE id=? AND revision=? AND status='active' AND cancelled_at IS NULL) AND NOT EXISTS(SELECT 1 FROM nc_renewal_notices WHERE term_id=? AND cycle=? AND status<>'waiting')", term.id, term.revision, term.id, cycle),
       waiting ? stmt(env, "UPDATE nc_renewal_notices SET recipient=?,snapshot_json=?,status='unconfirmed',retry_at=NULL WHERE id=?", customer.billing_email, snapshot, id)

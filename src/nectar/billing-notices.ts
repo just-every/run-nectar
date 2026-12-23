@@ -210,7 +210,7 @@ export async function sendBillingNotice(env:Bindings,actor:Actor,input:Input) {
 
 /** One provider call for a claimed notice, and the record of what came of it. A receipt or failed payment notice the relay
  * put off waits in its record. */
-async function submitNotice(env:Bindings,row:Row,mailName:CustomerMail,deliveryId:string,by:string) {
+export async function submitNotice(env:Bindings,row:Row,mailName:CustomerMail,deliveryId:string,by:string) {
  const trial=row.kind==='trial_ending',ledger=trial?'nc_trial_ending_notices':'nc_billing_notices'
  let status='failed',provider:string|null=null,retryAt:number|null=null
  try {

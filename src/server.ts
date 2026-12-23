@@ -34,6 +34,7 @@ import { runWinbacks } from './nectar/retention-winback'
 import { retentionPublic } from './nectar/retention-public'
 import { runRenewals } from './nectar/renewal-jobs'
 import { runSignupMail } from './nectar/signup-mail'
+import { runDeclinedMail } from './nectar/declined-mail'
 import { renewalPublic } from './nectar/renewal-public'
 import { deliverPendingCorrectionMail } from './nectar/credit-correction-mail'
 import { deliverPendingDraftCorrectionMail } from './nectar/draft-correction-mail'
@@ -87,6 +88,7 @@ export default withDemo(withFirstRun({
       { name: 'planned-bills', run: () => runPlannedBills(runtimeBindings(env)) },
       { name: 'invoice-delivery', run: () => runInvoiceDelivery(runtimeBindings(env)) },
       { name: 'waiting-mail', run: () => runWaitingMail(runtimeBindings(env)) },
+      { name: 'declined-mail', run: () => runDeclinedMail(runtimeBindings(env)) },
       { name: 'tax-nexus-alerts', run: () => deliverNexusAlerts(runtimeBindings(env)) },
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ...(controller.cron === '* * * * *' ? [] : [

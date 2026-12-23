@@ -154,6 +154,10 @@ export async function standingCollectionFlow(h, owner) {
   assert.equal(await balance(next[paid.customer]), 0)
   await move(instant + 3 * DAY + 60000); edge.declineNext('insufficient_funds'); await minute(); await minute()
   assert.equal(edge.writes.length, before + 3, 'One retry after three days')
+  // Without a person the customer hears of it, once for the invoice.
+  const told = h.mails.filter(mail => /^Your card was declined/.test(mail.subject))
+  assert.deepEqual(told.map(mail => [mail.to].flat()), [[declined === ada ? 'ada@example.test' : 'bo@example.test']])
+  for (const said of ['Cedar Software Inc could not charge USD 49.00', 'tried again on December 4, 2026', `sign in at ${h.origin}/portal `]) assert.ok(told[0].text.includes(said), told[0].text)
   const page = await portal(declined.customer), shown = await (await h.raw(page)).text()
   assert.match(shown, /data-automatic-charges="active"/); assert.ok(shown.includes('Stop automatic charges'))
   const stop = page.replace('/payment-methods?', '/payment-methods/automatic?')

@@ -56,7 +56,9 @@ export async function issueCancellationLink(env:Bindings,actor:Actor,input:Input
   requireMember(actor,'approve')
   const term=await one(env,"SELECT * FROM nc_renewal_terms WHERE id=? AND status='active' AND cancelled_at IS NULL",input.text('term',{max:100}));insist(term,'term_not_found',404)
   const link=await newCancellationLink(env,term)
-  await commit(env,[guard(env,'stale',"EXISTS(SELECT 1 FROM nc_renewal_terms WHERE id=? AND revision=? AND status='active' AND cancelled_at IS NULL)",term.id,term.revision),stmt(env,'UPDATE nc_renewal_terms SET token_hash=? WHERE id=?',link.hash,term.id)],{actor:actorLabel(actor),action:'term.link.rotate',subject:term.id})
+  await commit(env,[guard(env,'stale',"EXISTS(SELECT 1 FROM nc_renewal_terms WHERE id=? AND revision=? AND status='active' AND cancelled_at IS NULL)",term.id,term.revision),stmt(env,'UPDATE nc_renewal_terms SET token_hash=? WHERE id=?',link.hash,term.id),
+    // The links mailed before end here too: the owner may be replacing one that reached the wrong person.
+    stmt(env,"UPDATE nc_renewal_notices SET snapshot_json=json_remove(snapshot_json,'$.links') WHERE term_id=?",term.id)],{actor:actorLabel(actor),action:'term.link.rotate',subject:term.id})
   await prepareSaveOffer(env,term)
   return {id:term.subscription_id,cancelUrl:link.url}
 }

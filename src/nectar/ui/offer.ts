@@ -1,7 +1,7 @@
 import type { Row } from '../core'
 import { modeOf } from '../live-payment-links'
 import type { LinkTerms } from '../payment-links'
-import { signupMailSamples } from '../signup-words'
+import { declinedMailSample, signupMailSamples } from '../signup-words'
 import { standingApproval } from '../standing-terms'
 import { cents, h, table } from './html'
 
@@ -11,7 +11,12 @@ const LINK_STATUS: Record<string, string> = { active: 'Open to buyers', pending_
 export function signupMailShown(terms: LinkTerms) {
   const [first, second] = signupMailSamples(terms)
   return first ? h`<p>Approval also sends each buyer ${second ? 'two emails' : 'one email'}, in the buyer’s language. After the signup, “${first.subject}”:</p><pre>${first.text}</pre>
-    ${second ? h`<p>${second.when}, the same text as “${second.subject}”.</p>` : ''}` : ''
+    ${second ? h`<p>${second.when}, the same text as “${second.subject}”.</p>` : ''}${terms.debitAuthority ? declinedMailShown(terms.merchant) : ''}` : ''
+}
+
+export function declinedMailShown(merchant: string) {
+  const mail = declinedMailSample(merchant)
+  return h`<p>When a card is declined for an invoice, one email for that invoice, “${mail.subject}”. It leaves out the next try when there is none, and names you instead of the portal while that is off:</p><pre>${mail.text}</pre>`
 }
 
 export function offerBody(p: Row) {

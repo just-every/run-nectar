@@ -1,4 +1,4 @@
-// The words of the two emails that follow a signup through a subscription link.
+// The words of the emails that follow a signup through a subscription link.
 // Whoever approves the link reads them first, and that yes sends them.
 import { customerText } from './locale'
 import type { LinkTerms } from './payment-links'
@@ -19,6 +19,16 @@ const agreed = (L: Text, terms: Mailed) => [...terms.items.map(item => `${item.d
 
 export const signupMail = (L: Text, terms: Mailed, facts: SignupFacts) => ({ subject: L.t('signupMail.subject', { merchant: terms.merchant }), text: words(L, terms.merchant, agreed(L, terms), facts) })
 export const trialMail = (L: Text, terms: Mailed, facts: SignupFacts) => ({ ...signupMail(L, terms, facts), subject: L.t('billing_notice.trial_ending.subject', { date: facts.trialEnd ?? facts.firstBill }) })
+
+/** `again` is the day the same card is tried again; `portal` is where customers sign in, once the owner turned that on. */
+export const declinedMail = (L: Text, facts: { merchant: string; invoice: string; amount: string; again: string | null; portal: string | null }) => ({
+  subject: L.t('declinedMail.subject', { invoice: facts.invoice }),
+  text: [L.t('declinedMail.body', facts), facts.again ? L.t('declinedMail.again', { date: facts.again }) : L.t('declinedMail.last'),
+    facts.portal ? L.t('declinedMail.portal', { link: facts.portal }) : L.t('declinedMail.ask', { merchant: facts.merchant })].join('\n'),
+})
+/** The email about a declined card as an approver reads it, for a link with automatic charges. */
+export const declinedMailSample = (merchant: string) =>
+  declinedMail(customerText('en'), { merchant, invoice: '[invoice number]', amount: '[amount]', again: '[day]', portal: '[address of the customer portal]' })
 
 /** Both emails as an approver reads them. No buyer is known yet, so words in brackets stand for a date or address. */
 export function signupMailSamples(terms: Mailed & Pick<LinkTerms, 'trialDays' | 'debitAuthority' | 'signupMail'>) {

@@ -673,6 +673,12 @@ A trial is free. Billing and the term start on the day it ends, so the first
 bill is for a whole month or year. A buyer who cancels inside the trial keeps
 access until it ends and is never billed.
 
+Nectar emails a buyer once after the signup with what they agreed to, and once
+more a week before a longer trial ends. The approver of the link reads both
+texts first; a link approved before 0.1.43 sends neither. Each email has a link
+that cancels with one confirmation and no sign-in: inside the trial at its end,
+later at the end of the paid period. The link in an earlier email keeps working.
+
 `payment_link` must be exactly `true` and only `amendment` takes it; anything
 else is refused as `invalid_payment_link`. Send an
 [`Idempotency-Key`](#openapi-idempotency-keys-versions-and-list-cursors-dev-002)
@@ -812,7 +818,11 @@ the owner's default retry policy. They stay fixed for that link.
   Issuing an invoice still needs a person, or the owner's
   invoice automation policy (`invoice.automation.prepare`).
 - A declined charge is tried again within the fixed limits. Some declines, such
-  as a stolen card, are never tried again. Notices and reports work as for any
+  as a stolen card, are never tried again. The customer gets one email for that
+  invoice at the first decline, without a person: what is owed, the day of the
+  next try, and where to use another card. The approver of the link reads these
+  words first; a link approved before 0.1.43 sends none. With `payment_failed`
+  set to `processor` Nectar leaves this email to Stripe. Reports work as for any
   other automatic collection.
 - An open dispute or a hold on the invoice makes the charge wait. So does money
   the company holds for the customer and has not used, such as an invoice paid
@@ -1175,7 +1185,7 @@ Ordinary amendment and unbilled `usage_correction` proposals retain their existi
 
 `term.prepare` saves `{subscription, revision, term_start, months, auto_renew, notice_days, uplift_percent, quote?}`. Terms start on the billing anchor, separate from monthly billing. Months: 1–120; notice lead: 1–365 days (automatic annual or longer: 15–45 inclusive); uplift: exact 0–100%. `term.decide` takes `{term,decision: "approved"|"rejected",confirm_single?}` under GOV-002. Preparation is inert. A different active approver confirms; the sole owner must explicitly confirm where GOV-002 permits. Replaced terms invalidate their links.
 
-`term.link` takes `{term}` as an approval member and returns `cancelUrl` once, rotating any old link. The operator form is `POST /app/renewal-link`. Keep the URL private: it permits only canceling that subscription's next renewal. `GET /renewal/TOKEN` never mutates; its same-origin confirmation POST cancels renewal at the saved term boundary without signing in or calling. No customer identities or invoice data appear there.
+`term.link` takes `{term}` as an approval member and returns `cancelUrl` once, rotating any old link, those in earlier emails too. The operator form is `POST /app/renewal-link`. Keep the URL private: it permits only canceling that subscription's next renewal. `GET /renewal/TOKEN` never mutates; its same-origin confirmation POST cancels renewal at the saved term boundary, or at the end of a signup's free trial, without signing in or calling. No customer identities or invoice data appear there.
 
 Subscription detail exposes `renewal.terms`, immutable `renewal.events` and notice snapshots/outcomes, also in subscription CSV's `renewal_json`. Daily Cron uses business-local dates, applies each renewal once, compounds unit/tier monetary prices to six decimals half away from zero, and reserves one notice attempt before the mail edge. Notices retain scheduled date, exact quoted figures and accepted/rejected/uncertain/not-configured custody; uncertain sends do not retry and acceptance does not mean delivery. Original catalogue prices and issued evidence remain unchanged. New item prices start their own dated uplift history. Contract setup accepts quoted `subscription.renewal`; full-term historical simulation and catalog renewal migrations use the actual term length/boundary.
 
@@ -2112,6 +2122,8 @@ The payment receipt API and its native receipt page list both confirmed recorded
 
 The current interim notice commands are owner-only and require a fresh
 authenticator or passkey verification. The payment notices below require individual confirmation.
+One email needs none: the one after the first declined charge of an invoice from a signup link
+with automatic charges. It takes the place of a `payment_failed` notice for that invoice.
 `GET /api/nectar/billing-notices` returns sender settings and delivery outcomes.
 
 - `billing.notice.configure` takes `kind`, `sender` (`off`, `nectar` or `processor`), the current `revision`, and `confirm:true`. Specify `language` with paired `subject` and `body` to edit a template. Empty templates restore the translation defaults. Trial-ending templates use `{merchant}` and `{date}`. Invoice templates also use `{invoice}` and `{amount}`. An edited body must retain every fact. For `trial_ending`, omitting the language and template fields changes only the sender.

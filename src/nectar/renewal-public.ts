@@ -17,7 +17,7 @@ export async function renewalPublic(request:Request,env:Bindings):Promise<Respon
   let L=customerText(null)
   if(!['GET','HEAD','POST'].includes(request.method))return new Response(null,{status:405,headers:{allow:'GET, HEAD, POST'}})
   if(request.method==='POST'&&request.headers.get('origin')!==env.AUTH_ORIGIN){await request.arrayBuffer();return response(L.t('public.forbidden'),h`<h1>${L.t('public.forbidden')}</h1>`,403)}
-  const hash=token?await sha256Hex(token):'',term=token?await one(env,"SELECT t.*,c.language FROM nc_renewal_terms t JOIN nc_subscriptions s ON s.id=t.subscription_id JOIN nc_customers c ON c.id=s.customer_id WHERE t.token_hash=? AND t.status='active' AND t.cancelled_at IS NULL",hash):null,b=await business(env)
+  const hash=token?await sha256Hex(token):'',term=token?await one(env,"SELECT t.*,c.language FROM nc_renewal_terms t JOIN nc_subscriptions s ON s.id=t.subscription_id JOIN nc_customers c ON c.id=s.customer_id WHERE (t.token_hash=?1 OR t.id IN(SELECT n.term_id FROM nc_renewal_notices n,json_each(n.snapshot_json,'$.links') l WHERE l.value=?1)) AND t.status='active' AND t.cancelled_at IS NULL",hash):null,b=await business(env)
   if(!term||!b||today(b.timezone,clockInstant(env))>=term.end_date){if(request.body)await request.arrayBuffer();return response(L.t('renewal.unavailable.title'),h`<h1>${L.t('renewal.unavailable.heading')}</h1><p>${L.t('renewal.unavailable.body')}</p>`,404)}
   L=customerText(term.language)
   if(request.method==='POST') {

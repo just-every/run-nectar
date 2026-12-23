@@ -90,10 +90,13 @@ export async function signupPlansFlow(h, owner) {
   assert.deepEqual(reminded.map(row => row[0]), ['Your subscription with Cedar Software Inc', 'Your trial ends on November 9, 2026'])
 
   // The page that cancels says what it costs, and the subscription does as it says.
-  const cancelPath = reminded[1][1].match(/\/renewal\/[a-f0-9]{64}/)[0]
+  // The link in the first email still works after the second one went, and one cancel ends both.
+  const [cancelPath, later] = reminded.map(row => row[1].match(/\/renewal\/[a-f0-9]{64}/)[0])
+  assert.equal((await h.raw(later)).status, 200)
   assert.match(await h.page(cancelPath), /Your trial runs until November 9, 2026\. If you cancel before then, your subscription ends that day and you pay nothing/)
   const left = await h.raw(cancelPath, { form: new URLSearchParams({ confirm: 'cancel' }) })
   assert.match(await left.text(), /ends with your trial on November 9, 2026\. You will not be billed/)
+  assert.equal((await h.raw(later)).status, 404)
 
   const billed = async (period, clock) => {
     await h.advanceClock(clock)
