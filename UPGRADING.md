@@ -8,6 +8,20 @@ archive preserves portable data of a copy on your own computer. For a deployed c
 [save its database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
 before every update.
 
+## Moving from 0.1.43 to 0.1.44
+
+A company that bills with Stripe Billing, Chargebee, Paddle, PayPal, Xero or a sheet can bring its customers, plans, prices and open bills over, is billed by one side only on the day of the change, and knows how to go back. No real book has been moved yet.
+
+1. Settle waiting approvals. A prepared contract change that still waits is prepared once more after the update.
+2. [Save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
+3. Apply `0196_webhook_orders.sql` and `0197_mail_stops.sql` once, in that order, then switch the whole Worker on the same stores. No bill, payment or endpoint changes. Keep the minute schedule running.
+4. List the tools again. Give an agent `stops:read` or `stops:write` only if it should carry the stops: a company whose mail goes through its own relay needs neither.
+5. Read [what changed and which bills to look at once](CHANGELOG.md): charges added to a plan paid in advance, and old bills' money on new bills.
+
+Bills are past due from the day after their due date. `/app/collect` is now `/app/card-charges`, and a script that called `collection.batch.*` calls `collection.charge`.
+
+To undo, first follow the five steps under **Before the undo** in [the changelog](CHANGELOG.md): among them, issue approved bills, bill waiting added charges on their own, and close links that let a member choose the first day. Then copy `0196_webhook_orders.sql` and `0197_mail_stops.sql` unchanged into `migrations/core` of the signed v0.1.43 and deploy that on the same stores. Without the two files `rer deploy` refuses. The changelog also says what not to do on the older version, and what to check after moving forward again.
+
 ## Moving from 0.1.42 to 0.1.43
 
 A small software company sells monthly and yearly plans per person by a link and is paid by card without a person confirming each charge, rehearses its move from Stripe Billing with one command, and sees beforehand what the switch would have changed. **Imports of real books stay on hold.**

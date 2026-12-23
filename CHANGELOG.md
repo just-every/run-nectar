@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.1.44 — 2026-12-23
+
+A company that bills with another service can bring its customers, plans, prices and open bills over: from Stripe Billing, Chargebee and Paddle by a move, from PayPal by a link for each member, and from Xero or a sheet by hand. On the day of the change each period is billed by one side only, a check names every subscription that both or neither would bill, and the files to go back are written down. **No real book has been moved yet:** every move so far was of an invented company, with Stripe, mail and the bank played by stand-ins. Rehearse on a separate installation first. See [the move](docs/move-in.md).
+
+**Two new agent tools, two new grants.** The owner gives each grant to the agents that should have it. **No existing grant gains either.** Clients should list the tools again: several descriptions, fields and answers changed too.
+
+| Grant | What it opens |
+| --- | --- |
+| `stops:read` | `nectar.stops.read`: who told the company not to write to them, when and where |
+| `stops:write` | `nectar.stops.take`: gives Nectar the stops that were said to another tool or on the phone. A stop is only ever added |
+
+**An existing `prepare` credential can also take back what it prepared** (`proposal.withdraw`), as long as nobody has decided it. It still approves nothing.
+
+**From Stripe Billing.** One page, **Receivables → Charge saved cards**, lists every issued bill with its card and amount. The owner charges the ticked ones together, and a bill that an automatic charge or its retry has is never offered there. Linking imported customers to their cards takes one press for all. After the start the page keeps naming what must still be stopped in Stripe, and by when.
+
+**From Chargebee.** Monthly and yearly subscriptions come over at their agreed price, each in its own currency, with discounts, the people who get a copy of the bills, days to pay and order numbers. Each is compared with its last whole Chargebee bill, and the owner starts everything that agrees with one decision. The ones still unpaid there are named beside what is owed here.
+
+**From Paddle.** Paddle sells in its own name and pays the tax; here the company is the seller. [The guide](docs/from-paddle.md) says when to stay. Customers, prices, renewal days, trials, planned cancellations and past transactions come over, also in batches. What cannot is named with its reason.
+
+**From PayPal, or any service that keeps the right to charge.** Each member agrees again by a link that starts on the day the old payment runs out (`start_within_days`, `?renews=`), so nobody pays twice for the same days. The guide has an answer for each thing that went differently on the way.
+
+**From Xero or a sheet.** Repeating invoices are entered by hand, step by step. The guide says which first day to give each kind of plan, so that no day is billed twice or missed, and to stop each repeating invoice **before** its next date. A bank line that names an old invoice is asked about.
+
+**To go back**, the exports now carry what another service needs: each price with its currency, period and discounts, the first day nobody has billed, terms, contacts, credit left, charges not billed yet, every payment, and the invoices of the earlier biller. See [bill from another service](docs/backup-and-restore.md#bill-from-another-service).
+
+**A bill looks like a bill.** The PDF names itself an invoice, carries the company's address, the period each line pays for, the rate of GST or VAT and how to pay, writes dates as its country does and prints Māori vowels. The owner and finance download it from the invoice page, and an agent with a billing read at `invoices/ID/pdf`. Bills already issued are not changed.
+
+**The books.** Taxed US bills go to Pantry under its sales tax code at the billed rate. Stripe money goes to Pantry's Stripe account until its payout. A payment typed in late settles its bill on the day the money came, and a send names each bill in another currency it left out.
+
+**Paid orders for an advertising tool.** An outbound webhook endpoint can ask for paid orders and refunds alone, with the campaign the buyer came from and nothing else about the buyer. A campaign that is added later is sent as a second `order.paid` with the same `orderId`: the receiver must keep one of them.
+
+**Nobody is forgotten.** Home and `nectar.setup.status` say how many subscriptions had a bill due that nobody issued. Home also names decisions that wait and money that no bill has taken. A bill tried while mail was off counts as not sent.
+
+**What changed for a company that already uses Nectar.**
+
+- A bill is past due from the day **after** its due date, in the company's time zone. An access rule for unpaid bills is as before: with 0 days of grace access ends on the due date itself, and with 1 that day is left.
+- The list of cards at `/app/collect` and its actions `collection.batch.prepare` and `collection.batch.confirm` are gone. Use `/app/card-charges` and `collection.charge`.
+- Starting one moved subscription on a renewal of today or earlier is refused until the owner says that the earlier service was stopped before it (`acknowledge_unreconciled`).
+- `business.configure` refuses a field it does not know, and an address that is left out of `customer.update` stays.
+- `customers.csv`, `subscriptions.csv` and the answers above have new columns and fields. Read files by column name.
+
+**Look once at bills already made.** Two faults of earlier versions could cost money:
+
+- **An added charge that was never billed.** Where a subscription is paid in advance, a charge added to it could wait for ever, or be closed as invoiced by a bill that has no line for it. Download `customers.csv` and read `charges_not_billed_json`. A charge without `not_on_invoice` is still open: it joins the next bill of its subscription, or a bill you make for it. One with `not_on_invoice` names the bill that closed it: add that charge again, once, if the customer still owes it, and keep a note, because the old one stays in the file. Prepare a draft that was approved before the update and holds such a charge again.
+- **A payment of an old bill that paid a new one.** After a move, a bank line that named an old invoice number or month could be recorded on the new bill for the same amount. Look at the payments recorded from statements since the move. If the bank's words name another month or an old number, the new bill may still be unpaid. **Move payment** on that bill puts the money on the right bill in Nectar. If the right bill is in the old service, an agent takes the money off the new bill with `nectar.payment.move` and only the customer in it. Then **Record return of balance** with the old bill's number, so that it pays nothing here, and record it where the old bill is. A payment that was already sent to the books cannot be moved: tell whoever keeps the books.
+
+**Payments sent to the books before this version** keep the day they were matched as the day they settled their bill. Nectar does not change or resend them, and nothing is owed twice. Only a list of open bills, or a month end, between the day the money came and the day it was matched still shows the bill as unpaid. Compare such a list with the payment's own day in Nectar, and tell your accountant if you already gave one to somebody. Do not delete the payment in Pantry or record it again.
+
+**Known money faults, and what to do about each.**
+
+- **Replacing a card** still has gaps. A customer without automatic charges has no page of their own for a new card: the owner sees to it that the new card is the default in Stripe, and links it here. A declined bill older than 14 days is not charged by itself after a change of card: send its pay page.
+- **A transfer that names only the customer** is taken for the bill here, because Nectar cannot see a bill the customer still owes in the old service. While somebody owes one, read the statement with `nectar.statement.match` first and answer that line.
+- A bill imported from Stripe keeps the state it had when the files were read. If it is paid there afterwards, Nectar still shows it as open. Look in Stripe before you write to the customer.
+- A credit request that is still valid and that nobody issues blocks part payments of its bill, because it cannot be rejected. Issue the credit, or take the whole payment. While a cancellation waits for its approval, **Approve and issue credit** on the bill is refused: decide the cancellation first.
+- A charge added in the last period of a plan paid ahead that is ending joins no later bill. Bill it by itself with `invoice.manual`.
+- A bill whose card charge Stripe turned away stays on the list of cards. If the card, the customer or the balance changed since, each new charge of it is refused, and no reminder goes out by itself. Send its pay page, record a transfer, or void it and issue it again.
+- A division on a plan paid in advance cannot be billed on its parent's bill (`billing_component_source`). Set that division to its own bill and prepare the run again.
+- When you leave with a plan change that waits for the next invoice, the files count the period as billed and do not name the difference. Bill it by hand.
+- The notice about bills nobody issued looks back twelve months.
+- `nectar.books.check` refuses a period that ends after today. Check up to today.
+- The other faults listed under 0.1.43, 0.1.42, 0.1.41 and 0.1.40 are still there, except two: a rejected cancellation, plan change or correction no longer blocks part payments, and the card, reminder and invoice preview reads now take customers that came from another service.
+
+**Letters and stops.** Without a mail relay a letter can still leave between two of the agent's rounds: call `nectar.stops.take` before letters go out. With a relay, somebody who later wants letters again cannot be given them back by Nectar. A letter that was held is not sent again. Mail still writes dates the American way, also where the PDF does not.
+
+**Upgrade and undo.** Apply `0196_webhook_orders.sql` and `0197_mail_stops.sql` once, in that order. No bill, payment or endpoint changes. Follow [the upgrade steps](UPGRADING.md#moving-from-0143-to-0144).
+
+An undo was tried there and back once, on four invented stores over seven weeks of billing, with customers from Stripe, Chargebee, Paddle and PayPal, bills entered by hand, saved cards, a half-read import and stops. With the steps below every bill and card charge matched a table made by hand: nobody was billed or charged twice. No real deployment was put back.
+
+**Before the undo, on 0.1.44:**
+
+1. Issue every approved bill, and bill each waiting added charge on its own. 0.1.43 closes such a charge on a plan paid in advance without a line for it.
+2. Close every link that lets a member choose the first day. This also ends pages that are open. 0.1.43 ignores the day and bills from today.
+3. At **Charge saved cards**, charge each bill again that says Stripe was too busy.
+4. Decide the waiting plan changes, and let the waiting webhook deliveries finish.
+5. Turn off reminders and receipts in your own words, and other letters. 0.1.43 does not know who said stop. A mail relay refuses only the stops it was already told.
+
+**The undo:** copy the two migration files unchanged into `migrations/core` of the signed 0.1.43 and deploy that on the same stores. Without them `rer deploy` refuses with `changed-or-uncertain-migration-history`. Never edit the table of migrations.
+
+**On 0.1.43:** customers who were started here are billed on their day, and a declined automatic charge is tried again once, on time. Start no moved customer there, leave a half-read import alone, add no charge to a plan paid in advance, and do not press **Check existing payment** on a charge that was never sent: it closes that bill for cards for good. For customers from Paddle its pages say Stripe. The pages and files that are new in 0.1.44 are not there, and the normalized MRR and ARR reports do not open with a moved book.
+
+**After moving forward again:** bill what `charges_not_billed_json` in `customers.csv` names. Finish the import. For customers you had not started, choose a renewal that the old service has not billed, and run the check of who bills whom. Ask Stripe about each uncertain charge, then charge the list. Send failed webhook deliveries again, and make new links.
+
 ## 0.1.43 — 2026-12-23
 
 A small software company can sell monthly and yearly plans per person by a link, and its customers' cards pay each bill without anybody confirming it. It can rehearse a whole move from Stripe Billing with one command, and its owner sees beforehand what the switch would have changed. **Imports of real books stay on hold.**
