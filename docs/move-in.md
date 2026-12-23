@@ -23,7 +23,8 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 >   A book of 500 customers, its bill run and reports over it have not been measured.
 > - **Automatic invoicing** of a large book can pass 1,000 queries in one run and does
 >   not continue by itself. Issue bill runs by hand: each answer says what remains.
-> - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
+> - **Who can pay.** Cards stay in Stripe, and Nectar charges them in USD, CAD, EUR and
+>   GBP only, not in AUD or NZD. Before you start anyone here, the owner reads
 >   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
 >
 > Revenue from imported history was checked against a year worked out by hand. Close
@@ -229,7 +230,9 @@ period Stripe billed, compares it with Stripe's own invoice and answers:
 - **Ending in Stripe**: it stops there before it could start here.
 
 It also totals what arrived, and lists the open invoices and disputes that stay in
-Stripe. Finish those there. Compare the totals with Stripe's.
+Stripe. Finish those there: once a subscription ends, Stripe stops trying the card
+for the invoices it left open, and Nectar does not collect them. Compare the totals
+with Stripe's.
 
 ### Last month, as if you had already switched
 
@@ -261,7 +264,8 @@ here in each way, and names those with no way and what would give them one:
   lists the matches the capture brought, and the owner links the ticked ones together.
   A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
-  together. Nothing is charged on a day nobody does.
+  together. Nothing is charged on a day nobody does. Nectar charges no card in AUD or
+  NZD: those customers would pay by bank transfer, so ask them before you move them.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a
@@ -295,7 +299,11 @@ This informs; it does not stop the switch. Your agent reads the same with
    can end the subscription before its cutover date, and Nectar would still bill it.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
    to approve, and clear it in Stripe the same day.
-5. After each renewal date passes, prepare the bill run. Compare the first month's
+5. Before the first bill, the owner turns on **Invoice email delivery** under
+   **Billing**. It starts off, and a bill issued before that is not emailed later by
+   itself. Where your tax office asks for the words "Tax invoice", put them in the
+   invoice footer.
+6. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 
 Undo works until the first subscription is started or billed on. After that, set
