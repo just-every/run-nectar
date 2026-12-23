@@ -17,7 +17,7 @@ const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'appli
 /** Every fourth customer, with invoices since September and each subscription's latest one. */
 function quarter() {
   const { files, next } = stripeCompany(), of = value => typeof value === 'string' ? value : value?.id
-  const customers = new Set(files.customers.data.filter((row, index) => index % 4 === 0 || /^Trial /.test(row.name)).map(row => row.id)), mine = row => customers.has(of(row.customer))
+  const customers = new Set(files.customers.data.filter((row, index) => index % 4 === 0 || !row.name || /^Trial /.test(row.name)).map(row => row.id)), mine = row => customers.has(of(row.customer))
   // One customer whose first bill is ahead has no billing email in Stripe.
   const silent = files.customers.data.find(row => row.name === 'Trial Amber Studio').id
   const latest = new Set(files.subscriptions.data.map(row => row.latest_invoice))
@@ -57,6 +57,9 @@ export async function moveCompanyFlow(h, owner) {
   assert.equal((await api('customers')).length, 0, 'Undo leaves nothing of the move behind')
   const { preview } = await move()
   assert.deepEqual(preview.create, first.preview.create)
+  const nameless = files.customers.data.filter(row => !row.name)
+  assert.ok(nameless.length)
+  assert.equal(preview.attention.filter(row => /no name in Stripe/.test(row.reason)).length, nameless.length, 'An internal note never becomes the name on a bill unseen')
 
   // What arrived is what Stripe exported.
   const check = await api('shadow/check'), invoices = files.invoices.data.filter(row => row.status !== 'draft' && row.currency === 'usd')

@@ -222,6 +222,8 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (conflict('customer', id, source)) return reject(source, 'already imported earlier with different values')
         const email = String(o.email ?? '').toLowerCase()
         if (!email) note(source, 'no email in Stripe; add a billing email before issuing invoices')
+        const name = String(o.name || o.description || o.id).slice(0, 160)
+        if (!o.name) note(source, `no name in Stripe; "${name}" would stand on the invoices here. Set the customer's name before issuing invoices`)
         const address = o.address ? [o.address.line1, o.address.line2, o.address.city, o.address.state, o.address.postal_code, o.address.country].filter(Boolean).join(', ') : ''
         const exempt = o.tax_exempt === 'exempt' || o.tax_exempt === 'reverse'
         const untaxed = !exempt && !['undeclared', 'no_tax'].includes(business.tax_mode) && billedCustomers.has(o.id) && !taxedCustomers.has(o.id)
@@ -234,7 +236,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (o.currency && o.currency !== currency) note(source, `Stripe bills this customer in ${String(o.currency).toUpperCase()}; those records stay in Stripe, and it is recorded here in ${business.currency}`)
         if (exempt) note(source, `Stripe tax_exempt "${o.tax_exempt}" imported as an exemption; keep the certificate on file${o.tax_exempt === 'reverse' && business.tax_reverse_charge ? '. For invoices here to say reverse charge, enter its country and VAT number and remove the exemption' : ''}`)
         if (!existing.has(`customer:${id}`)) create.customer++
-        return { effects: [effect('customer', id, { externalId: o.id, name: String(o.name ?? o.description ?? o.id).slice(0, 160), billingEmail: email, address: address.slice(0, 400), taxExempt: exempt || untaxed && untaxedReference ? 1 : 0, taxExemptRef: exempt ? `stripe:${o.tax_exempt}` : untaxed ? untaxedReference : '', providerRef: o.id, ...moneyIn })] }
+        return { effects: [effect('customer', id, { externalId: o.id, name, billingEmail: email, address: address.slice(0, 400), taxExempt: exempt || untaxed && untaxedReference ? 1 : 0, taxExemptRef: exempt ? `stripe:${o.tax_exempt}` : untaxed ? untaxedReference : '', providerRef: o.id, ...moneyIn })] }
       }
       if (source.kind === 'subscription') {
         if (['incomplete', 'incomplete_expired', 'paused'].includes(o.status)) return reject(source, `status "${o.status}" has no billing to move; resolve it in Stripe first`)
