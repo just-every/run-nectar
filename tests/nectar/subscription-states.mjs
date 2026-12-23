@@ -107,5 +107,14 @@ export async function subscriptionStatesFlow(h,owner,{onState=async()=>{}}={}) {
  assert.ok(restricted.every(row=>Object.keys(row.cause).sort().join(',')==='day,timezone'),'Subscription-only readers cannot read payment-derived cause facts')
  assert.ok(!JSON.stringify(restricted).includes(invoice),'Restricted history cannot expose an invoice source')
  await onState({state:'restricted-reader',subscription,actor:sales,history:restricted})
+ // Six trials ended and the minute job has not run. Six changes at the same moment all land, each after its own trial's end.
+ const together=[]
+ for(let n=0;n<6;n++){
+  const joined=(await api('customer.create',{external_id:`synthetic-nectar-together-${n}`,name:`Synthetic together ${n}`,billing_email:`together-${n}@example.test`})).id
+  together.push((await api('subscription.create',{customer:joined,start_date:'2026-11-15',anchor_day:1,trial_end:'2026-11-17',trial_payment:'card',price:[price]})).id)
+ }
+ await tick();await move('2026-11-18T10:00:00Z')
+ await Promise.all(together.map(async id=>api('subscription.cancel',{subscription:id,revision:(await api(`subscriptions/${id}`)).revision,mode:'immediate',effective_date:'2026-11-19',reason:'All at once'})))
+ for(const id of together)assert.deepEqual((await read(id)).map(row=>row.state),['trialing','active','canceled'])
  console.log('subscriptionStatesFlow: scheduled trial, active, decline, unpaid, allocated recovery, pause, resume and end; immutable causes, signed per-step events, replay and atomic audit rollback')
 }

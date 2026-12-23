@@ -3,7 +3,7 @@
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
 import { all, canonical, guard, newId, one, readsTogether, stmt, type Audit } from './core'
-import { today, zonedStart } from './dates'
+import { addDays, today, zonedStart } from './dates'
 import { subscriptionState } from './subscription-states'
 import { BALANCE_SQL } from './balance-sql'
 
@@ -127,7 +127,7 @@ export async function captureDueSubscriptionStates(env: Bindings, events: Audit[
     const invoices = await all(together,"SELECT issue_date,due_date FROM nc_invoices WHERE subscription_id=? AND status='issued'",sub.id)
     const boundaries = [...new Set([sub.start_date,sub.trial_end,sub.end_date,
       ...lifecycle.flatMap(row=>[row.effective_date,row.until_date]),
-      ...invoices.flatMap(row=>[row.issue_date,row.due_date])].filter(Boolean)
+      ...invoices.flatMap(row=>[row.issue_date,row.due_date&&addDays(row.due_date,1)])].filter(Boolean)
       .map(date=>zonedStart(date,business.timezone)).filter(time=>time>checked&&time<=at))].sort((a,b)=>a-b)
     let previousId = sub.previous_id, previousState = sub.previous_state
     for (const effectiveAt of boundaries) {

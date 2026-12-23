@@ -4,7 +4,7 @@ import type { Bindings } from '../auth.server'
 import { all, canonical, commit, guard, NectarError, newId, one, parseJson, stmt, type Row } from './core'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { today, zonedStart } from './dates'
+import { addDays, today, zonedStart } from './dates'
 import { entitlementState } from './entitlement-state'
 
 export async function subscriptionState(env: Bindings, sub: Row, day: string) {
@@ -34,7 +34,7 @@ export async function observeSubscriptionStates(env: Bindings) {
     // state. In particular, a complete pause between ticks must not vanish.
     const boundaries = [...new Set([sub.start_date,sub.trial_end,sub.end_date,
       ...schedule.flatMap(row => [row.effective_date,row.until_date]),
-      ...invoices.flatMap(row => [row.issue_date,row.due_date])].filter(Boolean)
+      ...invoices.flatMap(row => [row.issue_date,row.due_date && addDays(row.due_date,1)])].filter(Boolean)
       .map(date => zonedStart(date,business.timezone)).filter(time => time>checked && time<=at)),at]
       .filter((time,index,list) => list.indexOf(time)===index).sort((a,b) => a-b)
     for (const effectiveAt of boundaries) {

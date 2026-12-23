@@ -86,7 +86,7 @@ export async function commit(env: Bindings, statements: D1PreparedStatement[], a
     try { return await commitOnce(env, statements, audit) } catch (error) {
       // Another write landed after this one read which states are due. Nothing was written, so the states are read again;
       // the caller's own guards are asked again with them. A payment already taken must not go unrecorded for this.
-      if (!(error instanceof NectarError && error.code === 'subscription_state_changed') || tries === STATE_TRIES) throw error
+      if (!(error instanceof NectarError && error.reason === 'subscription_state_changed') || tries === STATE_TRIES) throw error
     }
   }
 }
