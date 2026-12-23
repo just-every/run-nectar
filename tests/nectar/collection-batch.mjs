@@ -43,7 +43,10 @@ export async function collectionBatch(h, firstOwner) {
   }
   const members = []
   for (let n = 1; n <= 8; n++) members.push(await join(n))
+  await own('billrun.prepare', { period: '2026-09' })
+  assert.doesNotMatch((await page('/app')).text, /\d draft bill run/, 'A run without a bill asks for no review')
   const run = await own('billrun.prepare', { period: '2026-10' })
+  assert.match((await page('/app')).text, /1 draft bill run to review/)
   await own('invoice.approve', { run: run.id, acknowledge: true })
   await own('invoice.finalise', { run: run.id, issue_date: '2026-10-26' })
 

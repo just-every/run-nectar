@@ -52,7 +52,8 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const pending = await count(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`), planned = await plannedAttention(env)
   const orbitPending = can(actor, 'approve') ? await count(env, `SELECT COUNT(*) AS n FROM nc_orbit_drafts d
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
-  const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs WHERE status = 'draft'")
+  // The daily job leaves a draft run even when no bill was due. Such a run asks nobody anything.
+  const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs r WHERE status = 'draft' AND EXISTS(SELECT 1 FROM nc_invoices WHERE bill_run_id = r.id)")
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
   const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' and ')}
