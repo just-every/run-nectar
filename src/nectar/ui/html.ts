@@ -5,16 +5,17 @@ import { can, canRead, roleName, type Actor } from '../actor'
 import { formatInstant } from '../dates'
 import { money } from '../decimal'
 import { icon, type IconName } from './icons'
+import { Html } from './markup'
 import { personName, shellOf } from './shell'
 
 export const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!))
 
-export type Html = { html: string }
-export const raw = (html: string): Html => ({ html })
+export { Html }
+export const raw = (html: string): Html => new Html(html)
 export function h(strings: TemplateStringsArray, ...values: unknown[]): Html {
   let out = strings[0]
   values.forEach((value, index) => { out += render(value) + strings[index + 1] })
-  return { html: out }
+  return new Html(out)
 }
 
 // An email address in running text may wrap only after its "@" or before a ".",
@@ -36,7 +37,7 @@ export const who = (actor: Actor, label: unknown) => addresses(personName(actor,
 function render(value: unknown): string {
   if (value === null || value === undefined || value === false) return ''
   if (Array.isArray(value)) return value.map(render).join('')
-  if (typeof value === 'object' && 'html' in (value as Html)) return (value as Html).html
+  if (Html.is(value)) return value.html
   return esc(value)
 }
 
