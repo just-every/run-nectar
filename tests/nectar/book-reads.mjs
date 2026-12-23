@@ -5,6 +5,7 @@ import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mj
 import { summaryAgent } from './billing-summary.mjs'
 import { harnessOptions as collectionOptions, withReceiver } from './confirmed-collections.mjs'
 import { deliverProcessorEvent } from './processor-events.mjs'
+import { openBillsRead } from './open-bills.mjs'
 import { prepaidRefundEdge } from './prepaid-refunds.mjs'
 
 export const businessTimezone = 'UTC'
@@ -64,6 +65,7 @@ export async function bookPlanningFlow(h, owner) {
   const revenue = await book('nectar.revenue.month', { period })
   assert.deepEqual([revenue.openingCents, revenue.netBillingsCents, revenue.recognizedCents, revenue.closingCents], [0, 0, 3000, -3000])
   assert.equal(revenue.closingCents, (await api('revenue?period=' + period)).closingCents)
+  await openBillsRead(h, owner, { agent, signed }, edge)
   const plan = 'nectar.reminder.plan'
   assert.equal((await signed(plan, { customer }, { token: null })).status, 401)
   assert.equal(errorCode(await agent.tool('nectar.invoice.approve', { invoice })), 'tool_not_found')

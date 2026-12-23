@@ -31,14 +31,14 @@ const currency = { enum: [...BILLING_CURRENCIES] }
 const list = (items: JsonSchema) => ({ type: 'array', items })
 const notFound = noFigure('not_found')
 const PLANNED_PAGE = 100
-const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
+export const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
   const known = closed({ available: { const: true }, ...fields })
   return { type: 'object', oneOf: [noFigureSchema, { ...known, properties: { ...known.properties, ...optional } }] }
 }
 
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
-function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
+export function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
   'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
   read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
   const kind = scope.slice('read.'.length)

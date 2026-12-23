@@ -203,6 +203,17 @@
       ]
     },
     {
+      "name": "nectar.bills.open",
+      "scope": "read.open_bills",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "AR-001"
+      ]
+    },
+    {
       "name": "nectar.bills.planned",
       "scope": "read.planned_bills",
       "readOnly": true,
@@ -614,6 +625,20 @@
         {
           "class": "standard",
           "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "open-bills",
+      "tool": "nectar.bills.open",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "open_bills",
             "measure": 1
           }
         }

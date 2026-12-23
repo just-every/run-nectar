@@ -143,8 +143,9 @@ export async function delegatedReadsFlow(h, owner) {
   // preparing a bill needs a person who may prepare one in Nectar. Mailing a bill
   // needs a person who may approve, and a reminder one who handles receivables.
   const bills = 'nectar.bills.propose', mail = 'nectar.invoice.send', remind = 'nectar.reminder.send'
-  const match = 'nectar.statement.match', recording = ['nectar.payment.move', 'nectar.statement.record']
-  const fullReads = ['nectar.books.check', 'nectar.books.entries', match], bookSend = 'nectar.books.send'
+  // Two reads name the customer, and take customers, invoices and payments alike.
+  const naming = ['nectar.statement.match', 'nectar.bills.open'], recording = ['nectar.payment.move', 'nectar.statement.record']
+  const fullReads = ['nectar.books.check', 'nectar.books.entries', ...naming], bookSend = 'nectar.books.send'
   const check = async (who, permitted, others = permitted === tools ? fullReads : []) => {
     const listed = await agent.mcp('tools/list', {}, { token: who.token })
     assert.equal(listed.status, 200)
@@ -166,7 +167,7 @@ export async function delegatedReadsFlow(h, owner) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
   await check(finance, tools, [...fullReads, bookSend, bills, mail, remind, ...recording])
-  await check(collections, [due, plan, delivery, refunds, emailed, card, planned], [match, remind, ...recording])
+  await check(collections, [due, plan, delivery, refunds, emailed, card, planned], [...naming, remind, ...recording])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds])
 
@@ -240,11 +241,11 @@ export async function delegatedReadsFlow(h, owner) {
   let revision = 4
   for (const [capabilities, permitted, statements = []] of [
     [records, [emailed, planned]], [['receivables', 'read.invoices'], []], [['receivables', 'read.customers'], []],
-    [[...records, 'receivables'], [delivery, emailed, planned]], [[...records, 'read.payments'], [plan, refunds, emailed, card, planned], [match]],
+    [[...records, 'receivables'], [delivery, emailed, planned]], [[...records, 'read.payments'], [plan, refunds, emailed, card, planned], naming],
     [['read.invoices', 'read.payments', 'receivables'], [refunds]], [['read.customers', 'read.payments', 'receivables'], [card]],
-    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed, card, planned], [match, remind, ...recording]],
-    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed, card, planned], [match]],
-    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed, card, planned], [match, remind, ...recording]],
+    [[...records, 'read.payments', 'receivables'], [due, plan, delivery, refunds, emailed, card, planned], [...naming, remind, ...recording]],
+    [[...records, 'read.payments', 'read.reports'], [summary, detail, revenue, retention, plan, refunds, emailed, card, planned], naming],
+    [[...records, 'read.payments', 'read.reports', 'receivables'], [summary, detail, revenue, retention, due, plan, delivery, refunds, recovery, emailed, card, planned], [...naming, remind, ...recording]],
     [custom.capabilities, [summary, detail, revenue, retention, refunds]],
   ]) {
     await api('role.update', { role: custom.id, revision: revision++, capabilities })
