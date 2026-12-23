@@ -398,7 +398,7 @@
   "card.pay": "Cobrar también la factura {invoice}, {amount}, en mi tarjeta nueva ahora, una sola vez. Mi tarjeta anterior fue rechazada para ella.",
   "card.pay.button": "Pagar con la tarjeta en uso",
   "card.bill.paid": "La factura {invoice} está pagada. Se cobró una sola vez en tu tarjeta nueva.",
-  "card.bill.refused": "Tu banco también rechazó tu tarjeta nueva para la factura {invoice}. Aquí no se vuelve a cobrar. Contacta con la empresa para pagarla de otra forma.",
+  "card.bill.refused": "La factura {invoice} no se pudo pagar con tu tarjeta nueva. Aquí no se vuelve a cobrar. Contacta con la empresa para pagarla de otra forma.",
   "card.bill.checking": "El pago de la factura {invoice} aún no está confirmado. No la pagues otra vez. La empresa puede comprobar el resultado.",
   "card.bill.open": "La factura {invoice} sigue pendiente. Abre de nuevo el portal de cliente para pagarla con la tarjeta en uso.",
   "card.link.body": "{merchant} te envió esta página para poner una tarjeta nueva en tu cuenta. Funciona hasta el {date}, o hasta que una tarjeta nueva esté en uso.",

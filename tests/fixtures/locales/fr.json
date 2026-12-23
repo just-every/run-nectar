@@ -673,7 +673,7 @@
   "card.pay": "Débiter aussi la facture {invoice}, {amount}, sur ma nouvelle carte maintenant, une seule fois. Ma carte précédente a été refusée pour elle.",
   "card.pay.button": "Payer avec la carte utilisée",
   "card.bill.paid": "La facture {invoice} est payée. Elle a été débitée une seule fois sur votre nouvelle carte.",
-  "card.bill.refused": "Votre banque a aussi refusé votre nouvelle carte pour la facture {invoice}. Elle n’est plus débitée ici. Contactez l’entreprise pour la payer autrement.",
+  "card.bill.refused": "La facture {invoice} n’a pas pu être payée avec votre nouvelle carte. Elle n’est plus débitée ici. Contactez l’entreprise pour la payer autrement.",
   "card.bill.checking": "Le paiement de la facture {invoice} n’est pas encore confirmé. Ne la payez pas de nouveau. L’entreprise peut vérifier le résultat.",
   "card.bill.open": "La facture {invoice} reste impayée. Rouvrez le portail client pour la payer avec la carte utilisée.",
   "card.link.body": "{merchant} vous a envoyé cette page pour saisir une nouvelle carte pour votre compte. Elle fonctionne jusqu’au {date}, ou jusqu’à ce qu’une nouvelle carte soit utilisée.",

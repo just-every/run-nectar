@@ -102,6 +102,30 @@ export async function newCardFlow(h, owner) {
   const trail = (await own('audit')).find(row => row.action === 'collection.recovery.claim' && row.subject === first1.id)
   assert.equal(trail.actor, `customer:portal:${slow.customer}`)
 
+  // The customer's yes and the owner's second yes on the same new card, at one moment: one charge, and the customer reads how it stands.
+  const shared2 = async name => {
+    const who = await byHand(name), invoice = await bill(who.customer), first = await charge(invoice, 'stolen_card'), page = await portal(who.customer), card = await enter(page)
+    await send(page, 'replaced', { setup: card.id }); const html = await read(page)
+    const { instructions } = await own('collection.recovery.prepare', { request: first.id, new_card: true })
+    return { invoice, first, page, card, pay: { binding: value(html, 'binding'), card: value(html, 'card'), pay: [value(html, 'pay')] }, confirm: () => h.raw('/api/nectar/collection.recovery.confirm', { cookie: owner, body: instructions.reconfirm }) }
+  }
+  for (const [turn, name] of ['pair-a', 'pair-b'].entries()) {
+    const pair = await shared2(name), sides = [() => send(pair.page, 'pay', pair.pay), pair.confirm]
+    writes = edge.writes.length
+    const answers = await Promise.all((turn ? sides.reverse() : sides).map(side => side())), told = answers[turn].bills[0]
+    assert.ok(['paid', 'checking'].includes(told.status), JSON.stringify(told))
+    assert.deepEqual([edge.writes.length, charged(), await owed(pair.invoice)], [writes + 1, pair.card.card, 0])
+    assert.match(await read(pair.page), /data-bill="paid"/)
+  }
+  // The owner's yes never reaches Stripe. Nobody charges again before the check, and the check finds the first refusal, not an open question for good.
+  const none = await shared2('never'); writes = edge.writes.length; edge.dropNext()
+  assert.equal((await (await none.confirm()).json()).status, 'uncertain')
+  assert.equal((await send(none.page, 'pay', none.pay)).bills[0].status, 'checking')
+  assert.match(await read(none.page), /Do not pay it again/)
+  assert.equal((await own('collection.reconcile', { request: none.first.id })).status, 'declined')
+  assert.equal((await send(none.page, 'pay', none.pay)).bills[0].status, 'refused')
+  assert.deepEqual([edge.writes.length, await owed(none.invoice)], [writes, 10000])
+
   // The bank refuses the new card as well: that was the one other try.
   const twiceNo = await byHand('twice'), again = await bill(twiceNo.customer), no = await charge(again, 'insufficient_funds'), where = await portal(twiceNo.customer), other = await enter(where)
   edge.declineNext('insufficient_funds'); writes = edge.writes.length

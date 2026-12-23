@@ -7,7 +7,7 @@ export const keys = { test: 'synthetic-nectar-1', live: 'sk_live_fakeA' }
 export function standingEdge() {
   const world = live => ({ live, account: live ? 'acct_live' : 'acct_test', customers: new Map(), sessions: new Map(), setups: new Map(), methods: new Map(), intents: new Map(), charges: new Map() })
   const worlds = { [keys.test]: world(false), [keys.live]: world(true) }, writes = []
-  let clock = 0, n = 0, decline = null, down = false, lost = false, losing = false
+  let clock = 0, n = 0, decline = null, down = false, lost = false, losing = false, dropping = false
   const list = rows => Response.json({ object: 'list', has_more: false, data: rows })
   const nested = (form, prefix) => Object.fromEntries([...form].filter(([name]) => name.startsWith(`${prefix}[`)).map(([name, value]) => [name.slice(prefix.length + 1, -1), value]))
   const attempt = (store, intent) => {
@@ -57,7 +57,8 @@ export function standingEdge() {
       if (request.method === 'POST') await write(store, path, request)
       return Response.json({ error: { type: 'api_error' } }, { status: 503 })
     }
-    if (request.method === 'POST' && losing && path.startsWith('/payment_intents')) {
+    if (request.method === 'POST' && dropping && path.startsWith('/payment_intents')) { dropping = false; return Response.json({ error: { type: 'api_error' } }, { status: 503 }) }
+    if (request.method === 'POST' && losing&& path.startsWith('/payment_intents')) {
       losing = false; lost = true; await write(store, path, request)
       return Response.json({ error: { type: 'api_error' } }, { status: 503 })
     }
@@ -82,6 +83,8 @@ export function standingEdge() {
     setLost: value => { lost = value },
     /** The same from the next charge on: what is read before it is still answered. */
     loseNext: () => { losing = true },
+    /** The next charge never reaches Stripe, and nothing says so. */
+    dropNext: () => { dropping = true },
     /** The buyer saves the card on Stripe's page. */
     save: url => { const id = new URL(url).pathname.split('/').at(-1); for (const store of Object.values(worlds)) if (store.sessions.has(id)) store.sessions.get(id).status = 'complete' } }
 }

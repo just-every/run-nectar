@@ -398,7 +398,7 @@
   "card.pay": "Also charge invoice {invoice}, {amount}, to my new card now, once. My earlier card was declined for it.",
   "card.pay.button": "Pay with the card in use",
   "card.bill.paid": "Invoice {invoice} is paid. It was charged once to your new card.",
-  "card.bill.refused": "Your bank also declined your new card for invoice {invoice}. It is not charged again here. Contact the business to pay it another way.",
+  "card.bill.refused": "Invoice {invoice} could not be paid with your new card. It is not charged again here. Contact the business to pay it another way.",
   "card.bill.checking": "The payment of invoice {invoice} is not confirmed yet. Do not pay it again. The business can check the result.",
   "card.bill.open": "Invoice {invoice} is still unpaid. Open the customer portal again to pay it with the card in use.",
   "card.link.body": "{merchant} sent you this page to put in a new card for your account. It works until {date}, or until a new card is in use.",
