@@ -8,6 +8,7 @@ import { BALANCE_SQL } from './balance-sql'
 import { assertMethodUsable } from './card-lifecycle'
 import { clockInstant } from './clock'
 import { all, insist, NectarError, one, type Row } from './core'
+import { providerKey } from './live-payment-links'
 import { customerText } from './locale'
 import { NativeStripeError, savedCard, stripeForAccount, type DefaultCard } from './payments/stripe'
 import { customerStandingStates } from './standing-collection'
@@ -42,8 +43,12 @@ const answer = (state: keyof typeof STATE, other: string, card: { brand: string;
 const olderChoice = (words: string, other: string, card: { brand: string; last4: string }): SavedCard => ({ state: 'chosen_older_words', brand: card.brand, last4: card.last4,
   next: `The customer chose this card while the box read: “${words}” Nectar would still make a charge that a person confirms. Promise no charge and ask for none until the owner has decided whether that choice covers it. To be paid now, send a pay page. ${other}` })
 
-const openBill = async (env: Bindings, customer: string) => !!await one(env, `SELECT 1 FROM nc_invoices i WHERE i.customer_id=? AND i.status='issued' AND ${BALANCE_SQL}>0
-  AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id) LIMIT 1`, customer)
+/** The oldest bill that still asks for money. Its page is where a person connects and charges a saved card. */
+const openBill = async (env: Bindings, customer: string) => (await one<{ id: string }>(env, `SELECT i.id FROM nc_invoices i WHERE i.customer_id=? AND i.status='issued' AND ${BALANCE_SQL}>0
+  AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id) ORDER BY i.due_date,i.id LIMIT 1`, customer))?.id ?? null
+const collectAt = (env: Bindings, bill: string | null) => bill ? `${env.AUTH_ORIGIN}/app/invoices/${bill}#collection` : 'the page of the customer’s next issued bill'
+/** Nectar has no Stripe customer for this account, so it cannot say whether a card is saved there. */
+const notConnected = (env: Bindings, bill: string | null) => `Nectar is not connected to this customer in Stripe, so it knows no saved card. Do not promise a charge. If the company already has the customer in Stripe with a card they agreed may be charged, nobody should charge it in Stripe itself: Nectar would still ask for the money. The owner opens ${collectAt(env, bill)}, enters the Stripe account and the customer’s cus_ ID once under Collect this invoice, then reviews and confirms the charge there. Give the owner that ID and link. Read this again afterwards. Otherwise:`
 const plannedBill = async (env: Bindings, customer: string) => !!await one(env, "SELECT 1 FROM nc_planned_bills WHERE customer_id=? AND status IN ('planned','held') LIMIT 1", customer)
 
 /** The words beside the box when this card was last chosen through Nectar, if they are not today’s.
@@ -81,8 +86,8 @@ const payerBindings = `SELECT b.* FROM nc_stripe_customer_bindings b JOIN nc_cus
 
 export async function savedCardState(env: Bindings, customer: string): Promise<SavedCard> {
   const [bindings, open, planned] = await Promise.all([all(env, payerBindings, customer), openBill(env, customer), plannedBill(env, customer)])
-  const other = otherWay(open, planned)
-  if (!bindings.length) return answer('none', other)
+  const other = otherWay(!!open, planned)
+  if (!bindings.length) return providerKey(env) === 'missing' ? answer('none', other) : { state: 'none', brand: null, last4: null, next: `${notConnected(env, open)} ${other}` }
   // More than one Stripe account: which one collects depends on the invoice, so no single answer is true.
   if (bindings.length > 1) return answer('unknown', other)
   const binding: Row = bindings[0]!
@@ -91,7 +96,9 @@ export async function savedCardState(env: Bindings, customer: string): Promise<S
     const chosen = await savedCard(stripe, binding.stripe_customer_ref), { state, words } = await chosenCardState(env, binding.account_ref, chosen)
     const standing = state === 'unusable' ? [] : (await customerStandingStates(env, binding.customer_id)).filter(row => row.status !== 'stopped' && row.card.methodRef === chosen.paymentMethodRef)
     if (standing.length) return { ...answer('chosen', other, chosen.card), next: standing.some(row => row.status === 'active') ? AUTOMATIC_HOW : `${PAUSED_HOW} ${STATE.chosen}` }
-    return state === 'chosen_older_words' ? olderChoice(words, other, chosen.card) : answer(state, other, chosen.card)
+    if (state === 'chosen_older_words') return olderChoice(words, other, chosen.card)
+    const said = answer(state, other, chosen.card)
+    return state === 'chosen' && open ? { ...said, next: `${said.next} The owner does both at ${collectAt(env, open)}. For several bills at once: ${env.AUTH_ORIGIN}/app/card-charges.` } : said
   } catch (error) {
     if (error instanceof NectarError && error.code === 'stripe_saved_card_required') return answer((error.detail as { card: 'saved_not_chosen' | 'none' }).card, other)
     // Stripe did not answer, or answered for another account or key.
