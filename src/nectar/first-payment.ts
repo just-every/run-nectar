@@ -50,8 +50,10 @@ export async function firstPayment(env: Bindings) {
     if (await linkStatus(env, row) === 'active') { link = `${env.AUTH_ORIGIN}/pay-links/${row.id}`; break }
   }
   const company = await business(env), saysHow = !!company && !!companyDetails(company)
-  const collecting = facts.billing && facts.owed && !facts.bill
   const provider = providerKey(env), next: NextStep[] = []
+  // Customers on live plans without a Stripe key are billed and pay another way, such as by bank transfer.
+  const byBill = provider === 'missing' && facts.customer
+  const billed = (facts.billing || byBill) && facts.owed, collecting = billed && !facts.bill
   const step = (needed: unknown, value: NextStep) => { if (needed) next.push(value) }
   const withoutDetails = facts.owedWithoutDetails ? `It was issued without payment details and stays as issued, so if the customer does not know how to pay, the company tells them. ${saysHow ? '' : `For later bills the company can save payment details. ${ADD_DETAILS_HOW} `}` : ''
   step(!facts.owner, { step: 'confirm_owner', who: 'owner', where: '/setup', how: 'Sign in as the owner and finish setup.' })
@@ -70,13 +72,13 @@ export async function firstPayment(env: Bindings) {
   step(facts.held, { step: 'clear_held_bill', who: 'approver', where: '/app/planned-bills?status=held', how: `Approved bills that did not go out on their day: ${facts.held}. That page and nectar.bills.planned say why and who acts. Do not prepare them again.` })
   if (!facts.paid) {
     // A company that bills signed offers can be paid by bank transfer, so nothing here waits for Stripe or a link.
-    step(facts.billing && facts.owed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. ${withoutDetails}When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. If the customer paid on the company’s own card machine, an agent brings it with nectar.card_payments.propose and a person approves. To take a card payment online the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
+    step(billed, { step: 'collect_first_invoice', who: 'approver', where: '/app/receivables', how: `A bill is issued and unpaid. ${withoutDetails}When a bank transfer arrives, a person records it there, or an agent gives nectar.statement.record the bank’s own export. If the customer paid on the company’s own card machine, an agent brings it with nectar.card_payments.propose and a person approves. To take a card payment online the owner first connects Stripe; US dollar bills only: ${INVOICE_PAGE_HOW}` })
   }
   step(facts.planned && !facts.paid, { step: 'await_planned_bill', who: 'agent', where: 'nectar.bills.planned', how: `Approved bills still planned: ${facts.planned}. The next goes out on ${facts.nextDay}, and Nectar issues each by itself. Nothing is owed on a planned bill, so do not prepare, bill or chase it.` })
-  if (!facts.paid && !facts.bill && !later && !(facts.billing && facts.owed)) {
-    step(provider === 'missing', { step: 'connect_stripe', who: 'owner', where: 'installation secrets', how: STRIPE_HOW })
+  if (!facts.paid && !facts.bill && !later && !billed) {
+    step(provider === 'missing' && !byBill, { step: 'connect_stripe', who: 'owner', where: 'installation secrets', how: STRIPE_HOW })
     step(live && !on, { step: 'turn_on_live_links', who: 'owner', where: LIVE_LINKS_PATH, how: 'This installation holds a live Stripe key and live payment links are off, so no link opens. The owner confirms a second factor at /app/security, reads there which Stripe account receives the money, and turns live links on. An agent cannot. An offer prepared on this key is approved after that; an offer or link from test mode stays in test mode and is prepared again. A buyer who already used a test link needs another email address.' })
-    if (!link) {
+    if (!link && !byBill) {
       step(!facts.prepare && !facts.offer && !facts.second && !facts.unopened, { step: 'issue_prepare_credential', who: 'owner', where: '/app/access', how: 'Issue a credential with the prepare scope and give its key to the agent. It can read billing and prepare proposals; it cannot approve, publish or charge.' })
       step(!facts.offer && !facts.second && !facts.unopened, { step: 'prepare_offer', who: 'agent', where: '/api/nectar/proposal.create', how: OFFER_HOW })
       step(facts.offer, { step: 'approve_offer', who: 'owner', where: `/app/proposals/${facts.offer}`, how: 'Review the exact offer and approve it, after confirming a second factor at /app/security within the last 15 minutes. Approval publishes the link and charges nobody.' })
