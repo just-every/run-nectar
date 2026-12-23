@@ -8930,7 +8930,7 @@
       "executable": false
     },
     "tests/nectar/regional-ie.mjs": {
-      "sha256": "2e09b64487028f6d65459451ce73b120a9f107acc4432fa39caa8298a200d398",
+      "sha256": "d06a1e78eae6fb92954e0bfbefd4ea5ade00161cfaa898b34ad6db407f5b24b7",
       "executable": false
     },
     "tests/nectar/reminder-delivery.mjs": {

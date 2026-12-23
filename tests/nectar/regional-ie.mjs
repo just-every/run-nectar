@@ -93,7 +93,7 @@ export async function irishSetup(h, owner, page, capture, submit) {
   assert.deepEqual([vat.calculation.tax.label, vat.calculation.tax.rate, vat.calculation.tax.registration, vat.calculation.tax.reverseCharge], ['VAT', '23.00', 'IE1234567T', undefined])
   assert.equal(vat.due_date, '2026-11-05')
   await capture('ie-vat-invoice', vatPath)
-  assert.match(await page.locator('main').innerText(), /VAT \(23\.00%\)[\s\S]*Our VAT number: IE1234567T/)
+  assert.match(await page.locator('main').innerText(), /VAT \(23%\)[\s\S]*Our VAT number: IE1234567T/)
 
   const reverse = await api(reversePath.slice('/app/'.length))
   assert.deepEqual([reverse.status, reverse.currency, reverse.subtotal_cents, reverse.tax_cents, reverse.total_cents], ['issued', 'EUR', 18000, 0, 18000])
