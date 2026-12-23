@@ -21,7 +21,7 @@ const summary = 'nectar.billing.summary', detail = 'nectar.collections.detail'
 const preview = 'nectar.invoice.preview', revenue = 'nectar.revenue.month'
 const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
-const trials = 'nectar.trials.outcomes'
+const trials = 'nectar.trials.outcomes', switched = 'nectar.switch.preview'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
 const emailed = 'nectar.invoice.delivery', card = 'nectar.customer.card', planned = 'nectar.bills.planned'
 const window = { from: '2026-11-01T00:00:00Z', to: '2026-11-20T00:00:00Z', asOf: '2026-11-20T00:00:00Z' }
@@ -42,7 +42,7 @@ export async function delegatedReadsFlow(h, owner) {
   const { id: trial } = await api('subscription.create', { customer, start_date: '2026-10-01', price: [price],
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
-  const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
+  const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [switched]: {}, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [recovery]: window,
     [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [card]: { customer }, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice }, [planned]: { customer } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
@@ -105,7 +105,8 @@ export async function delegatedReadsFlow(h, owner) {
     if (tool === recovery) {
       const { available, coverage, totals } = answer.result.structuredContent
       assert.deepEqual([available, coverage, totals], [false, 'no_source', null])
-    } else assert.equal(answer.result.structuredContent.available, true)
+    } else if (tool === switched) assert.match(answer.result.structuredContent.headline, /no Stripe records have been brought into Nectar/)
+    else assert.equal(answer.result.structuredContent.available, true)
     return answer.result.structuredContent
   }
   const expected = {}

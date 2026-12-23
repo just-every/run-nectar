@@ -136,6 +136,26 @@ period Stripe billed, compares it with Stripe's own invoice and answers:
 It also totals what arrived, and lists the open invoices and disputes that stay in
 Stripe. Finish those there. Compare the totals with Stripe's.
 
+### Last month, as if you had already switched
+
+Press **See last month as if you had already switched** on **Move in**
+(`/app/import/switch`). It runs every bill of the last full month in the files
+through Nectar's calendar, prices and tax, and shows it beside Stripe's own: who
+would have paid more, less, twice or nothing, the tax, failed payments, mails, and
+what stays in Stripe. Choose other dates to see another period. A one-cent
+difference counts. Nothing is billed, mailed or changed.
+
+An agent with the `read.switch_preview` scope gets the same answer from
+`nectar.switch.preview`, with the page's address.
+
+Read **What this cannot show** before you decide:
+
+- each subscription is billed at the price, quantity and discount it had when the
+  files were taken, so a later change shows as a difference in an earlier bill;
+- a metered bill has no Nectar amount unless its usage is in Nectar;
+- a bill the files do not hold is unknown, not proof that Stripe missed it;
+- refunds, credit notes and Stripe balances are not in the totals.
+
 ### The change-over
 
 1. The owner presses **Start all here** (`subscription.adopt` with the check's

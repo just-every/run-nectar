@@ -20,6 +20,7 @@ const families = {
   'read.revenue_month': ['reports'],
   'read.trial_outcomes': ['customers', 'subscriptions', 'invoices', 'payments', 'reports'],
   'read.retention_month': ['reports'],
+  'read.switch_preview': ['customers', 'subscriptions', 'invoices', 'payments'],
   'read.reports': ['reports', 'payments', 'invoices'],
   'read.bank_matches': ['customers', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],

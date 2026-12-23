@@ -39,6 +39,10 @@ function company() {
   add(files, 'hazel', 'half', x => { period(x, '2026-10-31', '2026-12-30'); x.sub.billing_cycle_anchor = x.sub.trial_end = at('2026-12-30'); discount(x, 'HALF', '2026-10-31') })
   add(files, 'hazel', 'lowrate', ({ sub }) => { sub.default_tax_rates = [{ ...sub.default_tax_rates[0], id: 'txr_FeLow', percentage: 9 }] })
   add(files, 'hazel', 'returns', () => {})
+  add(files, 'alder', 'cent', ({ invoice }) => { for (const field of ['total', 'amount_due', 'amount_paid']) invoice[field]--; invoice.total_taxes[0].amount-- })
+  add(files, 'alder', 'double', () => {})
+  const billed = files.invoices.data.at(-1)
+  files.invoices.data.push({ ...structuredClone(billed), id: `${billed.id}_again`, number: 'FE-AGAIN', payments: { ...billed.payments, data: [] } })
   return files
 }
 
@@ -64,6 +68,14 @@ export async function moveEdgesFlow(h, owner) {
   const first = await checked()
   assert.match(first.held.get('today').reasons.join(' '), /Stripe bills it again/)
   assert.deepEqual(['once', 'three', 'half', 'returns'].map(key => first.ready.get(key).firstInvoice.totalCents), [11685, 11685, 6150, 12300])
+
+  // Last month as if already switched: billed twice and one cent out are told apart, and looking changes nothing.
+  const books = async () => (await h.database.prepare(`SELECT (SELECT COUNT(*) FROM nc_invoices) AS invoices, (SELECT COUNT(*) FROM nc_bill_runs) AS runs, (SELECT COUNT(*) FROM nc_audit) AS audit,
+    (SELECT COUNT(*) FROM nc_subscriptions WHERE billing_mode = 'shadow') AS shadow`).all()).results[0]
+  const before = [await books(), h.mails.length], switched = await h.page('/app/import/switch', owner)
+  assert.match(switched, /<td[^>]*>[^<]*<a[^>]*>double<\/a>[\s\S]*?Stripe billed a customer twice for one period[\s\S]*?EUR 246\.00 on 2 invoices/)
+  assert.match(switched, /<a[^>]*>cent<\/a>[\s\S]*?A customer billed EUR 0\.01 more by Nectar[\s\S]*?EUR 122\.99[\s\S]*?EUR 123\.00/)
+  assert.deepEqual([await books(), h.mails.length], before)
   assert.equal((await api('subscription.adopt', { plan: first.plan })).adopted, first.ready.size)
 
   // Ended here before it started, and still stopping in Stripe: nobody bills. Taken back in Stripe: Stripe does, and only Stripe.
