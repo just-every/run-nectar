@@ -79,6 +79,8 @@ export function nativeCollectionEdge() {
       delete intent.last_payment_error
       charges.set(charge,{account,value:{object:'charge',id:charge,status:'succeeded',paid:true,captured:true,customer:intent.customer,payment_method:intent.payment_method,payment_intent:intent.id,
         currency:intent.currency,amount:intent.amount,amount_captured:intent.amount,amount_refunded:0,refunded:false,disputed:false,created,livemode:false}})
+      const announce=whenCharged;whenCharged=null
+      if(announce)await announce(intent,charges.get(charge).value)
       if(loseNext){loseNext=false;return new Response(null,{status:503})}
       return Response.json(intent)
     }
