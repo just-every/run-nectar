@@ -30,6 +30,7 @@ node scripts/stripe-move.mjs --subscriptions FILE [--live]
 export async function rehearse({ stripe, nectar, untaxed, save, again }, say) {
   const business = await nectar('business')
   if (!business) throw new Error('Set up the company first: its currency, time zone and the tax it charges')
+  if (!business.taxReady) throw new Error('Declare the tax the company charges, or that it charges none, in Settings, and confirm it there. Until then no first bill here can be compared with Stripe\'s')
   const earlier = (await nectar('imports')).filter(job => job.kit === 'stripe' && !['undone', 'rolled_back'].includes(job.state))
   if (earlier.length && !again) throw new Error(`This installation already holds ${earlier.length} Stripe ${earlier.length === 1 ? 'move' : 'moves'}. Add --again to undo and rehearse afresh`)
   const missing = await missingPermissions(stripe)
@@ -81,8 +82,8 @@ async function main() {
   const { origin, call } = await localNectar(), stripe = stripeReader(await readKey(values))
   const result = await rehearse({ stripe, nectar: call, ...values }, say)
   for (const line of [...describePreview(result.previews), ...describeComparison(result.rows, result.month, result.check)]) say(line)
-  const agreed = result.repeatable && !result.rows.some(row => ['different', 'not compared'].includes(row.verdict))
-  say(`\n${agreed ? 'Every bill that would move is the same.' : 'Not everything agrees. Settle what is listed above, then run this again with --again.'}`)
+  const same = result.rows.filter(row => row.verdict === 'same').length, agreed = same > 0 && result.repeatable && !result.rows.some(row => ['different', 'not compared'].includes(row.verdict))
+  say(`\n${agreed ? `Every bill that would move is the same: ${same}.` : !same ? 'No bill was found the same, so nothing is proven yet. Settle what is listed above, then run this again with --again.' : 'Not everything agrees. Settle what is listed above, then run this again with --again.'}`)
   say(`Asked Stripe ${result.stripeRequests} times, previews by ${result.previewDoor ?? 'none'}. Nothing was changed in Stripe. The book is open at ${origin}/app/import?check=yes`)
   process.exitCode = agreed ? 0 : 1
 }

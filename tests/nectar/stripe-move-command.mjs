@@ -28,6 +28,11 @@ export async function stripeMoveCommand(h, owner) {
     await assert.rejects(run(), error => /Invoices: Read/.test(error.message) && /Disputes: Read/.test(error.message) && !/rk_test/.test(error.message))
     assert.deepEqual(await nectar('imports'), [])
 
+    // Without a declared tax no bill can be compared, so it says so before it asks Stripe anything.
+    const asked = account.asked.length, undeclared = async (...call) => call[0] === 'business' ? { ...await nectar(...call), taxReady: false } : nectar(...call)
+    await assert.rejects(rehearse({ stripe: stripeReader(key), nectar: undeclared, untaxed }, () => {}), /Declare the tax/)
+    assert.equal(account.asked.length, asked)
+
     // A key that can only read may not ask for the POST preview; the older GET one answers it.
     // One old plan and its coupon were deleted in Stripe, and another plan was archived. Their customers still pay.
     const deleted = ['price_TrTeam7', 'EARLY20'], priceOf = row => row.items.data[0].price.id

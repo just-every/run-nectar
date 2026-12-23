@@ -69,7 +69,7 @@ It changes nothing in Stripe and touches no deployed installation.
    The key starts with `rk_test_`.
 2. Start Nectar with `rer dev` ([Run it locally](https://github.com/just-every/run-nectar/blob/main/RUN-LOCALLY.md)).
    In Settings, enter the company: the currency Stripe bills in, its time zone, and
-   the tax it charges.
+   the tax it charges, or that it charges none, and confirm that tax policy.
 3. In the same folder, run this and paste the key when it asks. Nothing shows
    while you paste.
 
@@ -95,7 +95,7 @@ change, by how much and why, for example something Stripe has waiting for the
 next invoice. **Stays in Stripe** gives the reason for each subscription that
 cannot move. **Read before you go on** is what the move does not carry. The
 command exits with 0 when every bill that would move is the same, 1 when
-something differs, and 2 when it could not finish.
+something differs or no bill could be compared, and 2 when it could not finish.
 
 Stripe leaves customers on a test clock out of its lists, so they are not part of
 a rehearsal. To try the command without a Stripe account, run it over an invented
