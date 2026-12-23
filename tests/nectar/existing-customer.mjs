@@ -6,9 +6,9 @@ import assert from 'node:assert/strict'
 const oneOff = (customer, reference, amount) => ({ one_off_invoice: true, reference, customer, lines: [{ description: `Synthetic ${reference}`, amount, taxable: false }], due_date: '2026-11-30' })
 
 /** Opens an invoice pay page as the public does: nobody signs in or types who they are. */
-async function openPage(h, link) {
+async function openPage(h, link, label = {}) {
   const shown = await (await h.raw(`/pay-links/${link}`, { headers: { accept: 'application/json' } })).json()
-  const terms = { language: 'en', offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true }
+  const terms = { language: 'en', offer_hash: shown.offerHash, attempt_token: shown.attemptToken, confirm: true, ...label }
   const response = await h.raw(`/pay-links/${link}/start`, { body: terms }), body = await response.json()
   assert.equal(response.status, 201, JSON.stringify(body))
   const cookie = response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
@@ -48,7 +48,11 @@ export async function existingCustomerFlow(h, owner, { api, decide, read, edge, 
   const html = await (await h.raw(`/pay-links/${link}`)).text(), json = await (await h.raw(`/pay-links/${link}`, { headers: { accept: 'application/json' } })).text()
   assert.match(html, /USD 120\.00/); assert.doesNotMatch(html, /name="billing_email"|name="make_default"/)
   for (const shown of [html, json]) assert.doesNotMatch(shown, new RegExp(`club@example\\.test|${customer}|Buyer`), 'The public page never says whose invoice it is')
-  const paying = await openPage(h, link), late = await openPage(h, link)
+  // The page keeps the source the link was sent with, and still takes nothing about who pays.
+  assert.match(await (await h.raw(`/pay-links/${link}?utm_source=ads.example&utm_campaign=search&note=x`)).text(), /name="attempt_token"[^>]*><input type="hidden" name="utm_source" value="ads\.example"><input type="hidden" name="utm_campaign" value="search">\s*<p>/)
+  const paying = await openPage(h, link, { utm_source: 'ads.example', utm_campaign: 'search' }), late = await openPage(h, link)
+  const kept = async id => (await h.database.prepare('SELECT join_source_json AS label FROM nc_payment_link_attempts WHERE id=?').bind(id).first()).label
+  assert.deepEqual([JSON.parse(await kept(paying.id)), await kept(late.id)], [{ source: 'ads.example', medium: null, campaign: 'search' }, null])
   takeCard(paying)
   const paid = await paying.finish()
   assert.deepEqual([paid.code, paid.status, paid.customer, paid.invoice], [200, 'complete', null, work], JSON.stringify(paid))

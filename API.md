@@ -1372,6 +1372,26 @@ Requests contain JSON `{id, created_at, type, data, metadata}`. Verify **raw byt
 | Nectar customer portal usage alert | `usage.threshold_crossed` | Once per saved customer limit on a raw meter, with `data.kind: "customer_usage_alert"` |
 | `credit_note.created` | `credit.created` | Numbered credit created; narrative excluded |
 
+### Send paid orders to an advertising tool
+
+A tool such as [Trivet](https://github.com/just-every/run-trivet/blob/main/docs/results.md) sets what each advert or letter cost beside the orders it brought. It needs payments, not customers. Register its address with `orders: true` (More → Outbound webhooks, **Send only paid orders and refunds**) and save the returned `standard_secret` there. That is the one step the owner takes. The endpoint then gets these two events and nothing else. Endpoints registered without `orders` never get them.
+
+```json
+{"id":"order-paid:6d1f…","created_at":1804176000000,"type":"order.paid","data":{"orderId":"6d1f…","paidAt":"2027-03-04","currency":"USD","amountMinor":24000,
+  "source":"ads.example","campaign":"spring-boilers","firstOrderId":"51c0…"}}
+{"id":"order-refunded:6d1f…:6000","created_at":1804262400000,"type":"order.refunded","data":{"orderId":"6d1f…","currency":"USD","refundedMinor":6000}}
+```
+
+- `orderId` is the payment's ID and `paidAt` its received date in the business's own time zone. A hand-recorded transfer counts like a card payment. A payment from a test card is never sent.
+- `source` and `campaign` come from the payment link the money came through, when it was opened with `utm_source` and `utm_campaign`. Otherwise they come from the link the customer joined with, and then from the customer's `utm_source` and `utm_campaign` metadata. Without any of these they are left out. A label added within 35 days is sent as a second `order.paid` for the same `orderId`.
+- `firstOrderId` marks a renewal or repeat purchase. It names the first payment of the same customer record, or of another with the same billing email. For a customer who paid the previous biller it is an ID you have not seen.
+- `refundedMinor` is the total returned on that payment so far. It is sent once a refund has succeeded, or once a person has recorded a return. A disputed payment is not a refund until money is returned that way.
+- The sweep that runs with `webhook.dispatch` records these events, at most 100 payments at a time. It starts with payments recorded in the last 35 days. After an erasure nothing more is sent about that customer, and queued events are suppressed.
+
+Every request to any endpoint also carries the three [Standard Webhooks](https://www.standardwebhooks.com) headers, `webhook-id`, `webhook-timestamp` and `webhook-signature`, so a receiver can use one of its libraries. `standard_secret` is the signing secret in the form those libraries take: `whsec_` and the secret's bytes in base64. Registration and rotation return it once, next to `secret`.
+
+**Label a buyer who asked first.** When you answer a request that came by form or mail, send the payment link with the label the buyer came with: `https://<your Nectar>/pay-links/ID?utm_source=ads.example&utm_campaign=spring-boilers`. The pay page of an invoice keeps the label too.
+
 `webhook.stripe.consume` accepts local imported `customer`, the explicitly selected `account_ref`, `event_ref` and `consent: true`. Current owner/developer members with credential authority and a fresh factor can capture an event for a customer still in shadow. The server verifies the account and source customer with the installation-held Stripe key, fetches the event by id, refuses live-mode, wrong-customer, wrong-subscription, incomplete lists, unmapped events and events older than endpoint consent. It never accepts caller-supplied event JSON. Account/event receipt keys atomically deduplicate concurrent consumers and retries; the usual HMAC outbox delivers the stable Nectar event id. No automatic polling or historical backfill occurs.
 
 The closed event mapping is `customer.created/updated/deleted` → `customer.created/updated/deleted`, `customer.subscription.created/updated/deleted` → `subscription.created/updated/updated`, `invoice.created/finalized/paid/payment_succeeded/payment_failed` → `invoice.created/issued/paid`, `payment.recorded/failed`; the payment-method rows above, `entitlements.active_entitlement_summary.updated` → `entitlements.updated`, and `credit_note.created` → `credit.created`. The typed data labels `custody: stripe-test-shadow-event` and source account/event/object references; amounts and status are provider facts. These events do not settle a local invoice, grant local access, change the imported billing snapshot or authorize a debit. Local metadata is captured at the Nectar event's observation time; the separate source timestamp names when Stripe created its event. Raw provider metadata, narratives, contact and card details are excluded. Explicit consumption and consent are audited. Receipt keys, like the outbox and destinations, are excluded from archives. This test-only, explicitly requested observer is an adopted conservative default pending ct; continuous mirroring stays with MOVE-006.

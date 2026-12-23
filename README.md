@@ -421,6 +421,9 @@ Read `paid_starts` for which sources brought first payments in a window, and
 `paid_conversion` for how many of a window's joins from each source have paid.
 Visits by source come from the analytics seed over the same dates.
 
+To see what each advert cost beside what it brought in, let Nectar
+[send paid orders to an advertising tool](API.md#send-paid-orders-to-an-advertising-tool).
+
 Repeat the same read after reopening the installation. The owner can find the
 call in the audit trail at `/agents`. The summary reads local records and grants
 no provider access.
