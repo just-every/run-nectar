@@ -26,6 +26,7 @@ const families = {
   'prepare.bills': ['customers', 'invoices'],
   'send.bills': ['customers', 'invoices'],
   'send.reminders': ['customers', 'invoices', 'payments'],
+  'read.bills': ['invoices', 'payments'],
 } satisfies Record<string, RecordFamily[]>
 export type BillingScope = keyof typeof families
 

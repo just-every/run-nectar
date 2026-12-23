@@ -50,7 +50,7 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
   if (!api && request.headers.has('authorization')) return await drained(request, new Response('Forbidden', { status: 403 }))
   let actor: Actor | null = null
   const refused = (code: string, status: number, detail?: unknown) => {
-    const next = refusalNext(code, actor, url.pathname.slice('/api/nectar/'.length))
+    const next = refusalNext(code, actor, url.pathname.slice('/api/nectar/'.length), detail)
     return json({ error: code, ...(detail === undefined ? {} : { detail }), ...(next ? { next } : {}) }, status)
   }
   try {

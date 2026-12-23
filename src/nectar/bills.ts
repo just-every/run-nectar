@@ -51,7 +51,7 @@ export async function proposeBills(env: Bindings, actor: Actor, input: Input) {
   const bills = (list as Row[]).map(stated), results: Row[] = []
   const refusal = (bill: Stated, error: unknown) => {
     if (!(error instanceof NectarError) || error.status >= 500) throw error
-    const next = refusalNext(error.code, actor, 'bills.propose')
+    const next = refusalNext(error.code, actor, 'bills.propose', error.detail)
     return { reference: bill.reference, refused: error.code, ...(error.detail === undefined ? {} : { detail: error.detail }), ...(next ? { next } : {}) }
   }
   for (const [index, bill] of bills.entries()) {

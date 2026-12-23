@@ -1,7 +1,8 @@
 // What a refused API caller can do next. A refusal keeps its code and status;
 // this only names the door, or the person, that can take the step.
 import type { Actor } from './actor'
-import { OFFER_HOW } from './first-payment'
+import type { Row } from './core'
+import { CONFIRM_TAX_HOW, OFFER_HOW } from './first-payment'
 import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
 import { INVOICE_PAGE_HOW } from './saved-card'
 
@@ -67,7 +68,7 @@ const NEXT: Record<string, string> = {
   invoice_blocked:'This invoice cannot be issued yet; detail names what is missing. A person records it on the customer, then the same request is sent again.',
   reference_in_use: 'This reference already names another sale; detail names it. Read proposals/ID. After a rejection, propose again with the same reference and payload.revises set to the rejected proposal’s ID. For a different sale use a new reference.',
   customer_may_exist: 'A customer here has the same email or name; detail.candidates lists them. If one is the same buyer, send the bill again with customer.id set to its ID. If the buyer really is new, send customer.create true. Ask a person if unsure.',
-  signed_total_differs: 'Nectar’s own tax gives another total than the buyer signed; detail shows both. Nothing was made. Do not change the amounts. A person checks the tax rate and the customer’s tax status in both tools. If the signed offer states no tax and the company adds its tax on top, send tax_on_top true.',
+  signed_total_differs: 'The signed tax amount is more than rounding away from the signed rate on the taxable lines; detail shows both. Nothing was made. First check that the bill is exactly as the tool that holds the agreement gave it. If it is, a person makes this invoice in Nectar. Do not change the amounts yourself.',
   other_revision_billed: 'Another revision of this agreement is already billed; detail.already_billed lists each bill. One whose planned is "planned" or "held" is approved and still goes out by itself on its issue_on unless a person stops it. Tell the company so now, with day and amount. A person cancels or moves it at /app/planned-bills; once cancelled it is no longer in the way. For an issued bill a person decides whether to credit it. To bill this one as well, name each listed reference in source.also_billed; that stops none of them.',
   bill_does_not_add_up: 'The lines and the tax do not add up to the total. Send the bill exactly as the tool that holds the agreement gave it.',
   service_date_in_future: 'A draft invoice covers work already done. To bill an agreed amount on a later day, propose it with that service_date in bills.propose; one approval covers it and Nectar issues it then.',
@@ -92,7 +93,22 @@ const NEXT: Record<string, string> = {
 const SALE_ACTIONS = ['customer.create', 'charge.add', 'invoice.manual', 'invoice.approve', 'invoice.finalise']
 const OFFER_ACTIONS = ['product.create', 'price.create', 'payment_link.create']
 
-export function refusalNext(code: string, actor: Actor | null, path: string): string | undefined {
+const CHANGE_POLICY_HOW = `Only the owner changes the policy, at /app/settings under Tax policy: enter the treatment, the rate and who advised it, and press “Prepare tax policy”. ${CONFIRM_TAX_HOW} Bills already issued stay as they are. Every bill prepared later uses the new policy, recurring plans with taxable lines too. A bill that waits for approval was worked out under the old one: a person rejects it and it is prepared again.`
+
+/** A signed tax the saved policy does not fit: what is wrong, who decides it, where, and what that changes. */
+function taxMisfitNext({ why, signed, saved_policy: saved }: Row): string | undefined {
+  const agreed = `${signed.label || 'tax'} at ${signed.rate}%`, own = saved?.charges_tax ? `${saved.name} at ${saved.rate}%` : 'no tax'
+  const offer = 'If the policy is right, the offer was signed with the wrong tax: a person corrects that with the customer in the tool that holds it. Do not change the bill’s amounts, leave its tax out or send tax_on_top.'
+  if (why === 'policy_charges_no_tax' || why === 'policy_has_another_rate') return `The customer signed ${agreed}. The company’s saved tax policy in Nectar charges ${own}, so nothing was made. Tell the owner this and ask which is right. If the offer is right: ${CHANGE_POLICY_HOW} Then send the same bill again. ${offer}`
+  if (why === 'policy_has_no_tax_to_add') return `tax_on_top asks Nectar to add the company’s tax, but its saved tax policy charges no tax, so nothing was made. Ask the owner whether the company charges tax. If it does: ${CHANGE_POLICY_HOW} Then send the same bill again. If it does not, send the bill without tax_on_top.`
+  if (why === 'customer_is_exempt') return `The customer signed ${agreed}, but the customer’s record in Nectar says tax exempt, so nothing was made. A person checks the record under /app/customers and corrects it if it is wrong; then send the same bill again. If the customer really is exempt, a person corrects the offer in the tool that holds it. Do not change the bill’s amounts.`
+  if (why === 'reverse_charge_applies') return `The customer signed ${agreed}, but the company’s saved policy uses the EU reverse charge for this customer, so nothing was made. The owner decides which is right: the customer’s country and VAT number are on its record under /app/customers, the policy at /app/settings. Do not change the bill’s amounts.`
+  if (why === 'offer_states_no_tax') return `The signed offer states no tax, but the lines are marked taxable and the company’s saved policy charges ${own}. Nothing was made. Ask the company. If its tax goes on top of the signed amount, send tax_on_top true. If this sale is not taxed, send the lines with taxable false. Do not decide this yourself.`
+  return undefined
+}
+
+export function refusalNext(code: string, actor: Actor | null, path: string, detail?: unknown): string | undefined {
+  if (code === 'signed_total_differs' && detail) { const next = taxMisfitNext(detail as Row); if (next) return next }
   if (actor?.kind === 'agent' && (code === 'forbidden' || code === 'owner_required')) {
     if (!actor.capabilities.has('propose')) return 'This credential’s scope does not cover this. The owner issues scopes at /app/access.'
     if (OFFER_ACTIONS.includes(path)) return `A prepare credential proposes; the owner approves. ${OFFER_HOW}`

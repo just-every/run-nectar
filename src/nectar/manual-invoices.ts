@@ -31,6 +31,12 @@ function signedTax(charges: ReturnType<typeof chargeInput>[]) {
   return first && first.lines === charges.length && evidence.every(e => e.signedTax && e.callerReference === evidence[0].callerReference) ? { rate: first.rate as string, amountCents: first.amountCents as number } : null
 }
 
+/** What the buyer signed about tax in words, when every charge carries the same. */
+function taxNote(charges: ReturnType<typeof chargeInput>[]) {
+  const notes = new Set(charges.map(charge => (charge.evidence as Row).taxNote as string | undefined))
+  return notes.size === 1 ? [...notes][0] : undefined
+}
+
 /** Rates charge rows for one customer row. Neither row needs to be saved yet. */
 export async function chargeCalculation(env: Bindings, b: Business, customer: Row, rows: Row[], date: string, content: InvoiceContent, dueDate?: string) {
   // A stated due date replaces the payment terms, so the document never names both.
@@ -38,8 +44,8 @@ export async function chargeCalculation(env: Bindings, b: Business, customer: Ro
   for (const row of rows) assertSameCurrency(customer.currency, row.currency)
   insist(rows.every(row => row.effective_date <= date), 'charge_in_future')
   const certificate = await certificateBasis(env, customerId, b, { start: date, end: addDays(date, 1) })
-  const charges = rows.map(chargeInput), signed = signedTax(charges)
-  const tax = { ...declaredTax(b, customer), exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}), ...(signed ? { signed } : {}) }
+  const charges = rows.map(chargeInput), signed = signedTax(charges), note = taxNote(charges)
+  const tax = { ...declaredTax(b, customer), exempt: certificate?.exempt ?? !!customer.tax_exempt, exemptRef: certificate?.exemptRef ?? customer.tax_exempt_ref, ...(certificate ? { certificate: certificate.certificate, exception: certificate.exception } : {}), ...(signed ? { signed } : {}), ...(note ? { note } : {}) }
   const lines = chargeLines(charges),usageCredits=await carriedUsageCredits(env,customerId)
   const input = { ...(usageCredits.length?{usageCredits}:{}),version: CHARGE_RATING_VERSION, currency: billingCurrency(customer.currency), customer: customerId, date, ...(dueDate ? { dueDate } : {}), charges, tax, invoiceContent: dueDate ? { ...content, paymentTermsDays: 0 } : content }
   const totals = invoiceTotals(tax, lines)

@@ -156,7 +156,9 @@ Approving a reminder opens a dated follow-up task. Close it with what happened
 ## Void and reissue an unpaid invoice
 
 The authenticated JSON action `/api/nectar/invoice.void` supports ordinary
-zero-tax invoices that remain wholly unpaid and have no credit notes. It requires
+invoices, taxed or not and in any currency, that remain wholly unpaid and have
+no credit notes. The replacement keeps the original's lines and tax. Once any
+money or credit is on an invoice, credit it instead. It requires
 an owner or finance person with approval capability and any required fresh factor.
 Send `invoice`, its `source_fingerprint` as `basis`, a `reason` and `confirm: true`.
 The operation creates one numbered full credit and one linked replacement draft

@@ -15,6 +15,7 @@ export function invoiceTotals(taxInput: RatingInput['tax'], lines: Line[]) {
   const tax: Record<string, unknown> = { mode: taxInput.mode, jurisdiction: taxInput.jurisdiction, taxableBaseCents: taxableBase }
   if (taxInput.label) tax.label = taxInput.label
   if (taxInput.registration) tax.registration = taxInput.registration
+  if (taxInput.note) tax.note = taxInput.note
   if (taxInput.exception) exceptions.push(taxInput.exception)
   if (taxInput.certificate) tax.certificate = taxInput.certificate
   if (taxInput.mode === 'undeclared') exceptions.push({ code: 'tax_undeclared', message: 'The business has not declared its tax policy; this invoice cannot be finalized.' })

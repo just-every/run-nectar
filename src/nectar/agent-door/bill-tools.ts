@@ -25,12 +25,13 @@ const reference = text(120, 'A lasting ID for this one amount, such as one insta
 const stage = text(200, 'Which part this bill asks for, such as Deposit.')
 /** What differs between the bills of one sale. */
 const amounts = {
-  lines: { type: 'array', minItems: 1, maxItems: 20, items: object({ description: text(200), amount: decimal('Without tax.'), taxable: { type: 'boolean', description: 'The company’s own fact. Ask if it is not decided.' } }, ['description', 'amount', 'taxable']) },
+  lines: { type: 'array', minItems: 1, maxItems: 20, items: object({ description: text(300), amount: decimal('Without tax.'), taxable: { type: 'boolean', description: 'The company’s own fact. Ask if it is not decided.' } }, ['description', 'amount', 'taxable']) },
   tax: object({ label: text(60), rate: text(12, 'Percent, such as "10.00".'), amount: decimal('The tax as signed.') }, ['rate', 'amount'], 'Leave out when the offer states no tax.'),
   total: decimal('Lines plus tax, exactly as signed.'),
   due_date: day('Today or later, and not before service_date.'),
   replaces: text(100, 'Only after a rejection or a cancellation: that proposal’s ID.'),
   tax_on_top: { type: 'boolean', description: 'True only when the offer states no tax and the company adds its tax on top.' },
+  tax_note: text(400, 'Words about tax the customer signed, such as why none is charged. Printed on the bill as given.'),
 }
 
 const later = object({ reference, stage, service_date: day('The day this bill goes out, after today in the company’s timezone.'), ...amounts }, ['reference', 'service_date', 'lines', 'total', 'due_date'])
@@ -54,10 +55,10 @@ const bill = object({
   later: { type: 'array', minItems: 1, maxItems: 19, items: later, description: 'The other amounts of the same sale, each with the later day it goes out. They share source, customer and currency, and one approval covers them all.' },
 }, ['reference', 'source', 'customer', 'currency', 'lines', 'total', 'due_date'])
 
-/** Every bill of the call in full. */
+/** Every bill of the call in full. What the customer signed about tax holds for the whole sale, so a later bill without its own words prints the first one's. */
 function billsOf({ later: rest, ...first }: Row): Row[] {
   const { stage: _stage, ...source } = first.source as Row
-  return [first, ...((rest ?? []) as Row[]).map(({ stage: part, ...own }) => ({ ...own, source: { ...source, ...(part === undefined ? {} : { stage: part }) }, customer: first.customer, currency: first.currency }))]
+  return [first, ...((rest ?? []) as Row[]).map(({ stage: part, ...own }) => ({ ...(first.tax_note === undefined ? {} : { tax_note: first.tax_note }), ...own, source: { ...source, ...(part === undefined ? {} : { stage: part }) }, customer: first.customer, currency: first.currency }))]
 }
 
 /** The proposals are one native transaction, fenced by this call's admission. Telling the approvers about it follows,
@@ -79,21 +80,22 @@ export function proposalFenced(env: Bindings, ctx: ToolContext): Bindings {
 }
 
 const AGAIN = 'To see what became of it, call again with the same bill and a new idempotency_key: nothing is made twice.'
+const BACK = 'To bring the bill and its payments back to the tool that holds the offer, call nectar.bills.read under the grant read.bills.'
 const NEXT: Record<string, string> = {
   pending: `A person with approval reads it at approve_at and approves or rejects it. Nothing is issued, emailed or charged before that. Give them the link. ${AGAIN}`,
-  approved: 'It is approved; invoice says whether it was issued and what is still owed. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it.',
+  approved: `It is approved; invoice says whether it was issued and what is still owed. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it. ${BACK}`,
   rejected: 'A person rejected this bill. Ask why. To prepare it again, send replaces with this proposal’s ID.',
 }
 const PLAN_NEXT: Record<string, string> = {
   pending: `A person with approval reads every bill of the plan at approve_at and approves or rejects them once. Nothing is issued, emailed or charged before that. Give them the link. After approval Nectar issues each bill on its issue_on by itself. ${AGAIN}`,
-  approved: 'It is approved. planned says whether each bill is planned, held, issued or cancelled. A planned bill goes out on its issue_on by itself and is not owed before then: do not bill it again. A held bill says why and who acts. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it.',
+  approved: `It is approved. planned says whether each bill is planned, held, issued or cancelled. A planned bill goes out on its issue_on by itself and is not owed before then: do not bill it again. A held bill says why and who acts. Issued is not paid, and not mailed either: invoice.delivery says whether the customer was sent it. If not, nectar.invoice.send sends it. ${BACK}`,
   rejected: 'A person rejected this plan. Ask why. To prepare it again, send replaces with each rejected proposal’s ID.',
   cancelled: 'A person cancelled this. Ask why. To prepare a bill again, send replaces with its proposal’s ID.',
 }
 
 export const billTool = (env: Bindings) => defineTool({
   name: 'nectar.bills.propose', title: 'Prepare the bills of a signed offer', scope: billScope, readOnly: false, untrusted: true, clauses: ['NEC-14'], classes: ['standard'],
-  description: 'Prepare the bills for what a customer signed. Send an amount due now (a deposit or the whole price) as the bill. For a sale with several dates, send every amount in this one call: the others in later, each with the service_date it goes out on. Nectar works out the tax itself and refuses a bill whose total differs from the signed one. This makes proposals, never invoices: one person approves them once in Nectar. That issues a bill due now the same day, and Nectar issues each later bill on its day without asking again. It needs no Stripe key. A repeat returns the same proposals and their state. payment_note appears when a bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
+  description: 'Prepare the bills for what a customer signed. Send an amount due now (a deposit or the whole price) as the bill. For a sale with several dates, send every amount in this one call: the others in later, each with the service_date it goes out on. Nectar works out the tax itself and refuses a bill whose rate or total differs from the signed one; next then says what does not fit, who changes it and where. This makes proposals, never invoices: one person approves them once in Nectar. That issues a bill due now the same day, and Nectar issues each later bill on its day without asking again. It needs no Stripe key. A repeat returns the same proposals and their state. payment_note appears when a bill would not tell the customer how to pay; it says who can cure that, and holds nothing back. Send the offer’s own figures; never guess a tax treatment, a date or a customer.',
   inputSchema: bill, outputSchema: { type: 'object' },
   async classify(_args, ctx, completed) {
     await requireBillingRead(env, ctx, billScope)
