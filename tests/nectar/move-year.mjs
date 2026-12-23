@@ -125,10 +125,8 @@ export async function moveYear() {
 
     // Everyone starts here. Grove's last Stripe period ends on 20 October; its first bill here starts on the 19th.
     const check = await api('shadow/check')
-    assert.equal((await api('subscription.adopt', { plan: check.plan })).adopted, 7)
-    const grove = check.held.find(row => row.stripe === 'sub_Yr_Grove')
-    assert.equal(grove.cutover, '2026-10-19')
-    await api('subscription.adopt', { subscription: grove.subscription, cutover_start: grove.cutover, acknowledge_unreconciled: true })
+    assert.equal(check.ready.find(row => row.stripe === 'sub_Yr_Grove').cutover, '2026-10-19')
+    assert.equal((await api('subscription.adopt', { plan: check.plan })).adopted, 8)
     await h.advanceClock('2026-11-30T22:00:00Z')
     for (const period of ['2026-10', '2026-11']) {
       const run = await api('billrun.prepare', { period })

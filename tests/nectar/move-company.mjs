@@ -214,6 +214,25 @@ export async function moveCompanyFlow(h, owner) {
   assert.equal((await api(`invoices/${upgrade.invoice}`)).due_date, '2026-12-15')
   assert.equal((await api(`subscriptions/${paid.subscription_id}?include_state=true`)).stateHistory.at(-1).state, 'active', 'A bill that is due today is not past due')
   assert.deepEqual([(await api(`invoices/${upgrade.invoice}`)).status, (await api(`invoices/${upgrade.invoice}`)).total_cents], ['issued', quote.delta.totalCents])
+  // One more comes later: it signed up on 28 February at 22:00 here, 1 March in Stripe, so Stripe bills it on the last evening of every month.
+  // Taken for "the 28th", its first bill here would wait until 28 January, and nobody would bill the 28 days from 31 December.
+  const [model] = files.subscriptions.data.filter(row => live.has(row.id) && row.status === 'active' && !row.discounts.length && !row.trial_end && !files.customers.data.find(customer => customer.id === row.customer).discount && row.items.data.length === 1 && row.items.data[0].price.recurring.interval === 'month' && row.items.data[0].price.recurring.interval_count === 1)
+  const bill = files.invoices.data.find(row => row.id === model.latest_invoice), second = value => Date.parse(value) / 1000, [from, to] = ['2026-12-01T03:00:00Z', '2027-01-01T03:00:00Z'].map(second)
+  const copy = row => JSON.parse([model.id, model.customer, model.items.data[0].id, model.items.data[0].price.id, model.items.data[0].price.product, bill.id].reduce((text, id) => text.replaceAll(id, `${id}Eve`), JSON.stringify(row)))
+  const eve = { ...copy(model), billing_cycle_anchor: second('2026-03-01T03:00:00Z'), start_date: second('2026-03-01T03:00:00Z') }, billed = copy(bill)
+  Object.assign(eve.items.data[0], { current_period_start: from, current_period_end: to })
+  Object.assign(billed, { number: 'EVE-1', created: from, period_start: from, period_end: from, payments: { ...billed.payments, data: [] }, status_transitions: { ...billed.status_transitions, finalized_at: from + 60 } })
+  for (const line of billed.lines.data) line.period = { start: from, end: to }
+  const alone = Object.fromEntries(Object.entries({ customers: [copy(files.customers.data.find(row => row.id === model.customer))], products: files.products.data.filter(row => row.id === model.items.data[0].price.product).map(copy), prices: files.prices.data.filter(row => row.id === model.items.data[0].price.id).map(copy), subscriptions: [eve], invoices: [billed] }).map(([name, data]) => [name, { ...files[name], data }]))
+  const batch = { ...Object.fromEntries(Object.entries(alone).map(([name, list]) => [name, json(name, list)])), manifest: json('manifest', manifest(alone)), untaxed_reference: capture.untaxed_reference }
+  await api('import.apply', { ...batch, fingerprint: (await api('import.preview', batch)).fingerprint })
+  const evening = await api('shadow/check')
+  assert.deepEqual(evening.ready.filter(row => row.stripe === eve.id).map(row => [row.cutover, row.firstInvoice.totalCents]), [['2026-12-31', billed.total]], JSON.stringify(evening.held.filter(row => row.stripe === eve.id)))
+  await api('subscription.adopt', { subscription: evening.ready.find(row => row.stripe === eve.id).subscription, cutover_start: '2026-12-31', acknowledge_unreconciled: true })
+  await h.advanceClock('2027-02-28T22:00:00Z')
+  const evenings = []
+  for (const period of ['2026-12', '2027-01', '2027-02']) for (const draft of (await api(`runs/${(await api('billrun.prepare', { period })).id}`)).invoices) if (draft.subscription_id === evening.ready.find(row => row.stripe === eve.id).subscription) evenings.push([draft.period_start, draft.period_end, draft.total_cents])
+  assert.deepEqual(evenings, [['2026-12-31', '2027-01-31', billed.total], ['2027-01-31', '2027-02-28', billed.total], ['2027-02-28', '2027-03-31', billed.total]], 'The last evening of each month here too, and no day is missed')
   assert.ok(h.invocations.every(row => !row.refused), 'No request passes 1,000 database queries')
   console.log(`Issued ${rest.length} invoices in ${requests} requests; at most ${Math.max(...h.invocations.map(row => row.queries))} queries in one`)
   console.log(`Moved ${preview.create.customer} customers from Stripe Billing: ${live.size} subscriptions start here, undo, renewal dates, amounts, hand-over and first month passed`)

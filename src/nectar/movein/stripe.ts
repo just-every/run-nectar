@@ -5,7 +5,7 @@ import { sourceIdentity } from '../../modules/import-kit/src/provenance/identity
 import { requireBusiness } from '../business'
 import { NectarError, all, insist, one, type Row } from '../core'
 import { decimalText, micros } from '../decimal'
-import { localDate } from '../dates'
+import { daysBetween, localDate } from '../dates'
 import { intervalBoundary, nonMonthlyArrears, type BillingTerms } from '../billing-calendar'
 import type { Input } from '../input'
 import { nextMonth } from '../period-close-keys'
@@ -43,7 +43,7 @@ export function boundaryFrom(anchor: number, anchorDate: string, terms: BillingT
   }
   let index = Math.floor((moment - anchor) / (terms.count * { day: 1, week: 7, month: 31 }[terms.unit] * 86_400)) - 1
   while (at(index) < moment) index++
-  return { index, date: intervalBoundary(anchorDate, terms, index) }
+  return { index, at: at(index), date: intervalBoundary(anchorDate, terms, index) }
 }
 
 /** Stripe stores amounts in cents; unit_amount_decimal may carry up to twelve decimals of a cent. */
@@ -252,9 +252,8 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (['incomplete', 'incomplete_expired', 'paused'].includes(o.status)) return reject(source, `status "${o.status}" has no billing to move; resolve it in Stripe first`)
         const customerId = customerTarget(idOf(o.customer))
         if (!customerId) return reject(source, `customer ${idOf(o.customer)} is not in customers.json`)
-        const anchor = dateOf(o.billing_cycle_anchor), start = dateOf(o.start_date)
-        if (!anchor || !start) return reject(source, 'missing start_date or billing_cycle_anchor')
-        const anchorDay = Number(anchor.slice(8))
+        const start = dateOf(o.start_date)
+        if (!dateOf(o.billing_cycle_anchor) || !start) return reject(source, 'missing start_date or billing_cycle_anchor')
         if (o.pause_collection) return reject(source, `collection is paused in Stripe (${o.pause_collection.behavior}${o.pause_collection.resumes_at ? `, until ${dateOf(o.pause_collection.resumes_at)}` : ', with no end date'}); it stays in Stripe. Resume it there, then capture again to move it`)
         const items = o.items?.data ?? []
         if (!items.length || items.length > MAX_ITEMS) return reject(source, `has ${items.length} items; the kit moves 1–${MAX_ITEMS} items per subscription`)
@@ -272,6 +271,9 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const cadences = items.map((item: Row) => stripeBillingTerms(priceById.get(idOf(item.price))!)!)
         if (new Set(cadences.map((terms: BillingTerms) => `${terms.unit}:${terms.count}`)).size > 1) return reject(source, 'its items renew at different intervals; split it in Stripe first')
         const terms: BillingTerms = cadences[0]
+        // 1 March 03:00 UTC is 28 February in America, yet Stripe goes on to 31 March there, not the 28th: the next renewal then tells the day.
+        const next = boundaryFrom(o.billing_cycle_anchor, dateOf(o.billing_cycle_anchor)!, terms, o.billing_cycle_anchor + 1)
+        const cycle = Math.abs(daysBetween(next.date, dateOf(next.at)!)) > 1 ? next.at : o.billing_cycle_anchor, anchor = dateOf(cycle)!, anchorDay = Number(anchor.slice(8))
         const renews = o.current_period_end ?? Math.max(...items.map((item: Row) => item.current_period_end ?? 0))
         const end = o.status === 'canceled' ? dateOf(o.ended_at ?? o.canceled_at) : o.cancel_at ? dateOf(o.cancel_at) : o.cancel_at_period_end && renews ? dateOf(renews) : null
         if (o.cancel_at_period_end && !end) return reject(source, 'it is set to cancel at the end of its period, and the capture does not say when that is')
@@ -310,8 +312,8 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
           const starts = typeof discount.start === 'number' ? discount.start : o.start_date
           // Stripe discounts whole invoices raised while the discount runs, so its dates move to billing boundaries.
           // A trial bills nothing, so its discount first applies to the bill that ends it.
-          const inTrial = !!trialEnd && starts < o.trial_end, applies = boundaryFrom(o.billing_cycle_anchor, anchor, terms, inTrial ? o.trial_end : starts), aligned = starts <= o.start_date ? dateOf(starts)! : applies.date
-          const ends = discount.end ? boundaryFrom(o.billing_cycle_anchor, anchor, terms, discount.end) : null
+          const inTrial = !!trialEnd && starts < o.trial_end, applies = boundaryFrom(cycle, anchor, terms, inTrial ? o.trial_end : starts), aligned = starts <= o.start_date ? dateOf(starts)! : applies.date
+          const ends = discount.end ? boundaryFrom(cycle, anchor, terms, discount.end) : null
           const to = ends ? ends.date : coupon.duration === 'once' ? intervalBoundary(anchor, terms, applies.index + 1) : null
           if (to && to <= (inTrial ? applies.date : aligned)) continue
           // Nectar counts an amount coupon by months, so it cannot follow every bill of a shorter interval.
