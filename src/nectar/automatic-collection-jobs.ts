@@ -13,7 +13,8 @@ import { all, canonical, commit, guard, insist, NectarError, newId, one, stmt, t
 import { prepaidFundingStatements } from './prepaid-funding'
 import { prepaidFundingForInvoice } from './prepaid-records'
 import { addDays, localDate } from './dates'
-import { collectedPaymentStatements, issuedInvoice } from './receivables'
+import { issuedInvoice } from './receivables'
+import { settledPaymentStatements } from './payments/recorded'
 import { automaticAuthority, automaticQuote, automaticView, storedAutomaticCollection, validateAutomaticBasis } from './automatic-collection-records'
 import { savedCollectionMethod } from './payments/default-method'
 import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
@@ -67,7 +68,7 @@ export async function settleAutomaticIntent(env:Bindings,row:Row,stripe:StripeCl
   settledAt=transaction.available_on*1000
  }
  const invoice=await issuedInvoice(env,row.invoice_id),funding=await prepaidFundingForInvoice(env,row.invoice_id)
- const financial=await collectedPaymentStatements(env,system(row.id),{customerId:row.customer_id,invoiceId:row.invoice_id,amountCents:row.amount_cents,balanceCents:invoice.balance_cents,restToCredit:!funding,
+ const financial=await settledPaymentStatements(env,system(row.id),{customerId:row.customer_id,invoiceId:row.invoice_id,amountCents:row.amount_cents,balanceCents:invoice.balance_cents,restToCredit:!funding,
  currency:q.currency,receivedOn:localDate(settledAt,business.timezone),method:row.method_kind==='card'?'card_external':'bank_transfer',reference:`stripe:${q.accountRef}:${intentRef}`,
  evidence:canonical({...proof,settledAt,method:row.method_kind})})
  const funded=funding?await prepaidFundingStatements(env,funding.id,{paymentId:financial.paymentId,invoiceId:row.invoice_id,amountCents:row.amount_cents,providerRef:intentRef}):[]

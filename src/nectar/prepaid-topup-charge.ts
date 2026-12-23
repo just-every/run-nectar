@@ -9,7 +9,7 @@ import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, stmt, type Row } from './core'
 import { prepaidFundingStatements } from './prepaid-funding'
 import { prepaidRevisionGuard } from './prepaid-records'
-import { collectedPaymentStatements } from './receivables'
+import { recordedCents, settledPaymentStatements } from './payments/recorded'
 import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
 import { NativeStripeError, capturedPayment, readIntent, stripeForAccount, verifyIntent, type PaymentIdentity, type StripeClient } from './payments/stripe'
 import { currentTopupAuthorization, storedTopupAuthorization, topupAuthorizationGuard, topupBalance, topupQuote, topupRuntimeOwner } from './prepaid-topup-records'
@@ -29,14 +29,16 @@ async function recordIntent(env:Bindings,actor:Actor,row:Row,stripe:StripeClient
   if(refused)return outcome(env,actor,row,{status:refused.status,error_code:refused.errorCode,proof_json:canonical(refused)})
   const proof=await capturedPayment(stripe,intent,who,q.timezone)
   row=await outcome(env,actor,row,{status:'uncertain',charge_ref:proof.chargeRef,proof_json:canonical(proof),error_code:'topup_payment_record_pending'})
-  const source=await nativeCollectionSource(env,row.invoice_id)
+  const source=await nativeCollectionSource(env,row.invoice_id,undefined,await recordedCents(env,{...row,account_ref:q.accountRef}))
   insist(source.row.customer_id===q.customer&&source.row.balance_cents===q.amountCents,'topup_purchase_changed',409)
-  const financial=await collectedPaymentStatements(env,actor,{customerId:q.customer,invoiceId:row.invoice_id,amountCents:q.amountCents,receivedOn:proof.receivedOn,reference:`stripe:${proof.accountRef}:${proof.paymentIntentRef}`,evidence:canonical(proof)})
-  const funding=await prepaidFundingStatements(env,row.funding_id,{paymentId:financial.paymentId,invoiceId:row.invoice_id,amountCents:q.amountCents,providerRef:proof.paymentIntentRef},proof.receivedOn)
+  const financial=await settledPaymentStatements(env,actor,{customerId:q.customer,invoiceId:row.invoice_id,amountCents:q.amountCents,receivedOn:proof.receivedOn,reference:`stripe:${proof.accountRef}:${proof.paymentIntentRef}`,evidence:canonical(proof)})
+  // A person may have confirmed the credit of a payment that Stripe's message recorded. It is never given twice.
+  const credited=financial.recorded&&!!await one(env,"SELECT 1 FROM nc_prepaid_funding_intents WHERE id=? AND status='funded' AND payment_id=?",row.funding_id,financial.paymentId)
+  const funding=credited?[]:await prepaidFundingStatements(env,row.funding_id,{paymentId:financial.paymentId,invoiceId:row.invoice_id,amountCents:q.amountCents,providerRef:proof.paymentIntentRef},proof.receivedOn)
   const wallet=await topupBalance(env,q)
   await commit(env,[topupRuntimeOwner(env,actor),claimGuard(env,row),nativeSourceGuard(env,source),prepaidRevisionGuard(env,q.subscription,wallet.basis.revision),...financial.statements,...funding,
     stmt(env,"UPDATE nc_prepaid_topup_claims SET status='collected',payment_id=?,allocation_id=?,error_code=NULL,observed_at=?,revision=? WHERE id=?",financial.paymentId,financial.allocationId,clockInstant(env),newId(),row.id),
-    stmt(env,'UPDATE nc_prepaid_topup_states SET armed=?,revision=revision+1 WHERE authorization_id=?',wallet.balance+q.terms.amountN>q.thresholdN?1:0,row.authorization_id)], [...financial.audits,{actor:actorLabel(actor),action:'prepaid.topup.collected',subject:row.id,detail:{authorization:auth.id,invoice:row.invoice_id,payment:financial.paymentId,amountCents:q.amountCents,paymentIntent:proof.paymentIntentRef,charge:proof.chargeRef}}])
+    stmt(env,'UPDATE nc_prepaid_topup_states SET armed=?,revision=revision+1 WHERE authorization_id=?',wallet.balance+(credited?0:q.terms.amountN)>q.thresholdN?1:0,row.authorization_id)], [...financial.audits,{actor:actorLabel(actor),action:'prepaid.topup.collected',subject:row.id,detail:{authorization:auth.id,invoice:row.invoice_id,payment:financial.paymentId,amountCents:q.amountCents,paymentIntent:proof.paymentIntentRef,charge:proof.chargeRef}}])
   return stored(env,row.id)
 }
 export async function chargePrepaidTopup(env:Bindings,actor:Actor,id:string){

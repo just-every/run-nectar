@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
 import { all, fingerprint, guard, insist, one, parseJson, type Row } from '../core'
+import { recordedCents } from './recorded'
 import { nativeCollectionSource } from './source'
 import type { PaymentIdentity } from './stripe'
 import { billingCurrency } from '../currency'
@@ -28,9 +29,10 @@ export function bindingGuard(env: Bindings, basis: NativeCollectionBasis) {
   return guard(env, 'native_collection_binding_changed', 'EXISTS(SELECT 1 FROM nc_stripe_customer_bindings WHERE id=? AND customer_id=? AND account_ref=? AND stripe_customer_ref=? AND revision=?)',
     basis.bindingId, basis.payerCustomerId??basis.customerId, basis.accountRef, basis.customerRef, basis.bindingRevision)
 }
-export async function currentNativeCollection(env: Bindings, actor: Actor, row: Row) {
+/** `settling` is for a claim whose charge was already asked for. Before a charge, any payment on the invoice stops it. */
+export async function currentNativeCollection(env: Bindings, actor: Actor, row: Row, settling = false) {
   const recovery = row.reconfirmation?.claimed_at ? row.reconfirmation : null
-  const source = await nativeCollectionSource(env, row.invoice_id), basis = parseJson<NativeCollectionBasis | null>(recovery?.basis_json ?? row.basis_json, null)
+  const source = await nativeCollectionSource(env, row.invoice_id, undefined, settling ? await recordedCents(env, row) : 0), basis = parseJson<NativeCollectionBasis | null>(recovery?.basis_json ?? row.basis_json, null)
   insist(basis && basis.principal === actor.id && (recovery?.prepared_by ?? row.prepared_by) === actor.id && await fingerprint(basis) === (recovery?.basis_hash ?? row.basis_hash)
     && basis.sourceHash === source.sourceHash && billingCurrency(basis.currency) === billingCurrency(source.row.currency) && billingCurrency(row.currency) === billingCurrency(basis.currency) && basis.amountCents === source.collectibleCents
     && basis.sourceFingerprint === source.row.source_fingerprint && basis.customerRevision === source.row.customer_revision,

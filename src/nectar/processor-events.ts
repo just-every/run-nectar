@@ -20,7 +20,7 @@ export async function consumeProcessorEvent(env:Bindings,actor:Actor,input:Input
  input.only(['account_ref','event_ref','returnTo'])
  return applyProcessorEvent(env,providerReference(input.text('account_ref',{max:255})),providerReference(input.text('event_ref',{max:255})),[guard(env,'authority',"EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role IN ('owner','finance'))",actor.id)])
 }
-export async function applyProcessorEvent(env:Bindings,account:string|null,eventRef:string,authority:D1PreparedStatement[]=[]) {
+export async function applyProcessorEvent(env:Bindings,account:string|null,eventRef:string,authority:D1PreparedStatement[]=[],reread=false):Promise<{id:string;replayed:boolean;ignored?:'not_a_nectar_customer'}> {
  const selected=await stripeForAccount(env,account),stripe=selected.stripe;account=selected.account
  const id=await fingerprint({account,event:eventRef})
  const prior=await one(env,'SELECT status,event_type FROM nc_processor_events WHERE id=?',id)
@@ -83,8 +83,12 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
   const code=error instanceof NectarError?error.code:'processor_provider_or_storage_failure'
   // The same Stripe account can serve customers Nectar never had. Nothing here is Nectar's to record or fix.
   if(code==='processor_customer_binding_required'&&await foreignCustomer(env,stripe,account,object))return {id,replayed:false,ignored:'not_a_nectar_customer' as const}
-  // Stripe can announce a payment before its checkout page closes. It sends the event again.
-  if(code==='payment_link_payment_pending')throw error
+  // Stripe can announce a payment before its checkout page closes, or before Nectar has recorded the charge
+  // it asked for itself. Nothing failed: Stripe sends the event again.
+  if(['payment_link_payment_pending','processor_collection_in_progress'].includes(code))throw error
+  // Stripe sends several messages about one payment at once, and another recorded it between this one's
+  // reading and saving. Read the facts again once before calling it a failure.
+  if(code==='precondition_failed'&&!reread)return applyProcessorEvent(env,account,eventRef,authority,true)
   await commit(env,[stmt(env,`INSERT INTO nc_processor_events(id,account_ref,event_ref,event_type,object_ref,customer_id,invoice_id,status,occurred_at,received_at,error_code) VALUES(?,?,?,?,?,?,?,'failed',?,?,?)
    ON CONFLICT(id) DO NOTHING`,id,account,eventRef,event.type,objectRef,customer,invoice,occurred,clockInstant(env),code),
    ...await alertStatements(env,'webhook_failure',id,`/app/processor-events#${id}`,'processor')],{actor:'system:processor',action:'processor.event.failure',subject:id,detail:{eventRef,code}})
