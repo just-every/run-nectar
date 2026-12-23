@@ -5190,7 +5190,7 @@
       "executable": false
     },
     "src/nectar/billing-answers.ts": {
-      "sha256": "d19cdc8a2a7944934ff0aaa46482a78dfb80144efb670b23f0440101dc309678",
+      "sha256": "668393634881472288e1f1ae5ef9a50721f4f45a5276362583451041e4fffa39",
       "executable": false
     },
     "src/nectar/billing-calendar.ts": {
@@ -6254,11 +6254,11 @@
       "executable": false
     },
     "src/nectar/portal-answer-data.ts": {
-      "sha256": "3684dad9798c52600c44f18480913e9aeab403cfd0b08c91717d919e3d619711",
+      "sha256": "69542a3e9c9213320ba11c7f5ef1d4c082279180ab552eca8d9421a7282c62f0",
       "executable": false
     },
     "src/nectar/portal-answer-proposals.ts": {
-      "sha256": "e1a17c61936b88a246764508d90e570376b4c78754499124cbf7c2e15a321ee6",
+      "sha256": "b1510f303201c9f62608f2f1e8f59cabe49e33a0ef90921496a3143bcc1a2497",
       "executable": false
     },
     "src/nectar/portal-answers.ts": {
@@ -6678,7 +6678,7 @@
       "executable": false
     },
     "src/nectar/report-lines.ts": {
-      "sha256": "5a8f5f8a41a685b7310f8cb9c060c191247b1e31b58c63a8ed9c7b37b1243048",
+      "sha256": "1cc19aade0f9411f9a55e7219682237beec32433a1b6a4f8ee7a0dba4e3fec4a",
       "executable": false
     },
     "src/nectar/report-mail.ts": {
@@ -8138,7 +8138,7 @@
       "executable": false
     },
     "tests/nectar/hierarchies.mjs": {
-      "sha256": "04a694dceac3c5bccd105bf6eb4b7fb0e23df4ac5425ae1c437ac3c4b5bebe41",
+      "sha256": "fc9b027b03160e7d3c3266f7774e4a9827e9b7f8270c6f0c690c818264c1da68",
       "executable": false
     },
     "tests/nectar/hosted-setup-archive.mjs": {
@@ -8454,7 +8454,7 @@
       "executable": false
     },
     "tests/nectar/portal-answers.mjs": {
-      "sha256": "cbaaf8e8a3e60f6517eace8d0e540ddc0953a04651eade5defe12bdb5e4afb3b",
+      "sha256": "ba07db9a9a2d69820d033782a80d49c45cc55f150ff93be353478b5bceda8142",
       "executable": false
     },
     "tests/nectar/portal-change-requests.mjs": {

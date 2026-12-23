@@ -4,6 +4,7 @@ import type { Bindings } from '../auth.server'
 import { canRead, type Actor } from './actor'
 import { all, insist, one, parseJson, type Row } from './core'
 import { decimalText, micros } from './decimal'
+import { PORTAL_INVOICE_VISIBLE } from './portal-data'
 import type { CustomerSession } from './portal-session'
 import type { EventIn } from './rating'
 
@@ -21,7 +22,7 @@ export async function reportLine(env: Bindings, actor: Actor, invoiceId: string,
 }
 
 export async function customerReportLine(env: Bindings, session: CustomerSession, invoiceId: string, lineId: string): Promise<ReportLine> {
-  insist(await one(env, "SELECT id FROM nc_invoices WHERE id=? AND customer_id=? AND status='issued'", invoiceId, session.customer), 'invoice_not_found', 404)
+  insist(await one(env, `SELECT i.id FROM nc_invoices i WHERE i.id=? AND ${PORTAL_INVOICE_VISIBLE}`, invoiceId, session.customer), 'invoice_not_found', 404)
   return await savedReportLine(env, invoiceId, lineId)
 }
 

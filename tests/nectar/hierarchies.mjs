@@ -51,6 +51,10 @@ export async function hierarchiesFlow(h,owner,{onState=async()=>{},configure,con
   assert.equal(revenue.schedules.flatMap(s=>s.entries).reduce((n,e)=>n+e.amountCents,0),36000,'one exact revenue source for all divisions')
   assert.equal((await api(`invoices/${invoice}`)).total_cents,36000)
   await onState({label:'consolidated-issued',parent,invoice,children})
+  // The portal shows no group bill, so its evidence and answers show none either.
+  await api('portal.configure',{hosts:[h.origin],parents:[]})
+  const portal=(await api('portal.session.issue',{customer:parent,origin:h.origin,audience:'hosted'})).token,line=(await api(`invoices/${invoice}`)).lines[0].id
+  for(const path of [`/portal/invoices/${invoice}?`,`/portal/evidence/invoices/${invoice}?`,`/portal/evidence/invoices/${invoice}/lines/${line}?`,`/portal/answer?invoice=${invoice}&question=total&`])assert.equal((await h.raw(`${path}session=${encodeURIComponent(portal)}`)).status,404,path)
   await link({customer:children[2],parent,billing_mode:'separate',revision:1,consent:true})
   await api('usage.submit',{events:children.map((_,i)=>({event_id:`synthetic-nectar-hierarchy-next-${i}`,customer:`synthetic-nectar-hierarchy-${i+1}`,meter:'synthetic-nectar-hierarchy-calls',quantity:'10',occurred_at:'2026-10-15T12:00:00Z'}))})
   await h.advanceClock('2026-11-02T10:00:00Z');edge.capturedAt('2026-11-02T10:00:00Z')
