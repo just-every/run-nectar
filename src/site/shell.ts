@@ -30,5 +30,5 @@ export function siteHeader(run: RunData, current: 'home' | 'docs' = 'home'): str
 
 export function siteFooter(run: RunData): string {
   return `<footer class="site-foot"><p class="site-sign"><a class="site-brand" href="/">${mark(36)}<span>${esc(run.name)}</span></a><span class="site-tag">${esc(copy.footer)}</span></p>`
-    + `<nav aria-label="Footer"><a href="/docs">Docs</a><a href="${esc(run.repository)}">Source</a><a href="${esc(run.repository)}/blob/main/LICENSE">${esc(run.licence)} licensed</a></nav></footer>`
+    + `<nav aria-label="Footer"><a href="/docs">Docs</a><a href="${esc(run.repository)}">Source</a><a href="${esc(run.repository)}/blob/main/LICENSE">${esc(run.licence)} licensed</a><a href="https://justevery.com/nectar/">Part of JustEvery</a></nav></footer>`
 }

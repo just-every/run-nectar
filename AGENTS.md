@@ -72,6 +72,7 @@ Pair as the owner and keep the MCP scope and tool names in `agent-surface.json`
 aligned with the runtime. See [delegated billing reads](docs/agents-and-access.md#delegate-billing-reads)
 for the separate permissions. Use the native preview, planning and report
 services. A read never authorizes a bill, contact, checkout or money movement.
+Before you update a deployed copy, [save its database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
 Use [Backup and restore](docs/backup-and-restore.md)
 before upgrades and preserve all applied migrations under `migrations/core`.
 

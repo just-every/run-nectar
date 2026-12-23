@@ -4,7 +4,9 @@ Keep a company branch and record the Nectar tag or commit it was based on.
 Put reusable company files in a directory such as `examples/your-company/`
 and use Settings or the native API for installation values. Those values live
 in the database. Git preserves the recipe and any source changes. A `.rer`
-archive preserves portable data.
+archive preserves portable data of a copy on your own computer. For a deployed copy,
+[save its database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
+before every update.
 
 ## Moving from 0.1.42 to 0.1.43
 

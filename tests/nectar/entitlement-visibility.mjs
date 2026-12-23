@@ -92,7 +92,7 @@ export async function entitlementVisibilityFlow(h, owner, { onState = async () =
       assert.equal(alternative.paths[0].decisions.find(row => row.product === products[1]).numericLimit, '0.00', 'The alternative zero limit remains an exact decision fact')
     }
     if (reader.financial) {
-      assert.equal(path.state.payment.status, balance && instant >= Date.parse(record.invoice.due_date + 'T00:00:00Z') ? 'past_due' : 'current')
+      assert.equal(path.state.payment.status, balance && instant >= Date.parse(record.invoice.due_date + 'T00:00:00Z') + 86400000 ? 'past_due' : 'current', 'A bill is past due from the day after its due date')
       assert.equal(path.payment.restricted, restricted)
       const expected = restricted ? [{ id: record.invoice.id, number: record.invoice.number, dueDate: record.invoice.due_date, balanceCents: balance }] : []
       assert.deepEqual(path.payment.invoices, expected, 'Authorized readers retain exact independently reconciled invoice evidence')

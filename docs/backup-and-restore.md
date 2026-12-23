@@ -79,6 +79,61 @@ for future submissions. Signed-in reviewers can still check restored drafts.
 Use the archive to restore the same company. For a different company, start
 with an empty checkout and apply its own settings.
 
+## Save a deployed copy before an update
+
+`rer export` saves only the copy on your own computer. For a copy that runs on
+Cloudflare, use Cloudflare's own commands from this folder, with the account that
+deployed it. The database is named after the environment: `nectar-production-db`
+unless you deployed with another `--environment` name. `npx wrangler d1 list` shows it.
+
+1. Note the way back. This prints a bookmark of the present moment:
+
+   ```sh
+   npx wrangler d1 time-travel info nectar-production-db
+   ```
+
+   `npx wrangler d1 time-travel restore nectar-production-db --bookmark=BOOKMARK`
+   takes the same database back to it for as long as Cloudflare keeps its history.
+   Everything written since is gone, so bills issued, money recorded and stops said
+   after that moment must be entered again. It is a restore point, not a copy to keep.
+2. Save a copy. Choose a quiet moment, away from a billing day: Nectar answers
+   nothing while the export runs.
+
+   ```sh
+   mkdir -p exports
+   npx wrangler d1 export nectar-production-db --remote --output exports/DATE.sql
+   ```
+
+3. Check that the command ended without an error and that the file has a size you expect.
+
+The file holds every customer, bill and payment. Keep it, and the download link the
+command prints, private. Git leaves the `exports` folder out. The file does not hold
+the Worker's secrets: keep `MFA_KEY`, `SESSION_SECRET`, `PORTAL_KEY`,
+`STRIPE_BILLING_SECRET`, `STRIPE_WEBHOOK_SECRET`, the mail keys and any others you set
+where you keep passwords. Without the same `MFA_KEY` every member sets up a second
+factor again. Monthly receivables files in your own bucket are not in it either.
+Nectar keeps no other files.
+
+### Put that file into an empty database
+
+The file cannot go in as it is: it fills a table before the table that one refers to
+exists. Put it in order first, then load it into a new, empty database, never into
+one that is in use.
+
+```sh
+node scripts/restore-order.mjs exports/DATE.sql exports/DATE-restore.sql
+npx wrangler d1 create nectar-restored
+npx wrangler d1 execute nectar-restored --remote --file exports/DATE-restore.sql
+```
+
+The first command changes no row. It names any row longer than Cloudflare takes in
+one statement (100,000 bytes), and such a file does not load. To run on the new
+database, stop the Worker's schedules, point its `DB` binding there, keep the same
+version and secrets, and compare the open bills with what you expect before you turn
+the schedules on. We loaded such a file into an empty database on one computer:
+every table, row, index and trigger was the same. The export and the load were not
+tried on a deployed copy.
+
 ## Restore
 
 Make a fresh clone of the recorded company commit. Install and import
