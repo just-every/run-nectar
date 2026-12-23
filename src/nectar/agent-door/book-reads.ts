@@ -18,6 +18,7 @@ import { reminderBasis } from '../collections'
 import { openInvoices } from '../receivables'
 import { billingWindow, confirmedCollections, windowInputs } from './billing-summary'
 import { isNoFigure, noFigure, noFigureSchema } from './no-figure'
+import { recordId } from './record-id'
 import { reminderDue, pageSize, MAX_PAGE } from './reminder-due'
 import { figures, outcomes, reminderRecovery } from './reminder-recovery'
 
@@ -66,7 +67,7 @@ export function bookReads(env: Bindings) {
     bookRead(env, 'read.invoice_preview', {
       name: 'nectar.invoice.preview', title: 'Preview subscription invoices', clauses: ['USE-006', 'NEC-09'],
       description: 'Calculate one live subscription for a billing month. Distinguish estimates from issued figures. No saved draft, approval or issue.',
-      inputSchema: closed({ subscription: uuid, period }),
+      inputSchema: closed({ subscription: recordId, period }),
       outputSchema: projection({ currency: text, invoices: list(closed({
         state: { enum: ['preview', 'issued'] }, start: date, end: date, billingDate: date,
         subtotalCents: integer, taxCents: integer, totalCents: integer, exceptions: list(text),
@@ -99,7 +100,7 @@ export function bookReads(env: Bindings) {
         asOf: date, currency: { enum: [...BILLING_CURRENCIES, null] }, coverage: { enum: ['complete', 'partial'] },
         reasons: list({ enum: ['more_pages'] }), nextCursor: { type: ['string', 'null'] },
         invoices: { ...list(closed({
-          customer: uuid, invoice: uuid, dueDate: date, daysOverdue: { ...integer, minimum: 1 },
+          customer: recordId, invoice: uuid, dueDate: date, daysOverdue: { ...integer, minimum: 1 },
           currency, balanceCents: { ...integer, minimum: 1 }, stage: { enum: [...CADENCE_STAGES] },
           recordedStage: { enum: [...CADENCE_STAGES, null] },
           next: { enum: ['review_plan', 'check_delivery', 'review_stale_evidence', 'hold'] },
@@ -112,7 +113,7 @@ export function bookReads(env: Bindings) {
     bookRead(env, 'read.reminder_plan', {
       name: 'nectar.reminder.plan', title: 'Plan an overdue reminder', clauses: ['NEC-12', 'AGENT-003'],
       description: 'Check an active customer for overdue balances, in the customer’s own currency, after promises and account disputes. When there is nothing to plan, reason and next say why. Internal planning only. No recipient, message, approval, contact permission or send: nectar.reminder.send does that, under its own grant.',
-      inputSchema: closed({ customer: uuid }),
+      inputSchema: closed({ customer: recordId }),
       outputSchema: projection({ currency, balanceCents: integer, overdue: list(closed({
         dueDate: date, daysOverdue: integer, balanceCents: integer, cause: { enum: ['expired_card', 'missing_po', 'unknown'] },
       })) }),

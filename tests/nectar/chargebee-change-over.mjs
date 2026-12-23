@@ -1,5 +1,7 @@
 // The change-over from Chargebee: check, one owner decision, a second look at both billers, and the first bill here.
 import assert from 'node:assert/strict'
+import { accessToken } from '../../src/modules/agent-door/conformance/crypto.mjs'
+import { pairedAgent } from './billing-summary.mjs'
 import { file } from './harness.mjs'
 import { businessTimezone, yearlyCapture, yearlyUpload } from './chargebee-yearly.mjs'
 export { businessTimezone }
@@ -89,4 +91,18 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.equal(theirs.length, 2); for (const line of theirs) assert.match(line, /,EUR,month,12,advance,Yearly,simple,,,\[\]$/)
   assert.match(items.find(line => line.includes('juniper-sub')), /discount_percent/)
   assert.match(customers.split('\r\n')[0], /,currency,tax_exempt,tax_exempt_ref,tax_country,tax_number,language,invoice_settings_json,contacts_json$/)
+
+  // Their agent reads a moved customer like any other, by its ID or its Chargebee reference, also in the list of late bills.
+  const [{ id: bill, customer_id: customer }] = nordwind
+  await api('invoice.approve', { invoice: bill, acknowledge: true })
+  await api('invoice.finalise', { invoice: bill, issue_date: '2027-01-11' })
+  await h.advanceClock('2027-03-20T18:00:00Z')
+  const agent = await pairedAgent(h, owner), token = await accessToken(agent, { scope: 'read.customers read.subscriptions read.invoices read.payments read.reminder_due read.reminder_plan read.invoice_preview' })
+  const ask = async (name, args) => { const { result } = await agent.tool(name, args, { token }); assert.ok(!result.isError, JSON.stringify(result)); return result.structuredContent }
+  const { external_id } = await api(`customers/${customer}`)
+  const [read, byReference, preview2027, late, plan] = await Promise.all([ask('nectar.customer.billing', { customer }), ask('nectar.customer.billing', { external_id }), ask('nectar.invoice.preview', { subscription: ready.get('nordwind').subscription, period: '2027-01' }), ask('nectar.reminder.due', {}), ask('nectar.reminder.plan', { customer })])
+  assert.deepEqual([read.available, read.subscriptions.length, byReference], [true, 1, read])
+  assert.deepEqual(preview2027.invoices.map(row => [row.state, row.totalCents]), [['issued', 370200]])
+  assert.deepEqual(late.invoices.map(row => [row.customer, row.invoice, row.currency, row.balanceCents]), [[customer, bill, 'EUR', 370200]])
+  assert.deepEqual([plan.currency, plan.balanceCents], ['EUR', 370200])
 }
