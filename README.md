@@ -12,6 +12,7 @@ configured services and their separate authorizations.
 - What it does and what it will not do: [CONTRACT.md](CONTRACT.md)
 - What is proven and how: [ACCEPTANCE.md](ACCEPTANCE.md)
 - [Adapt Nectar to your business](ADAPTING.md) with the [Kettle & Crumb example](examples/kettle-and-crumb/README.md)
+- Billing one job at a time instead of a plan: [getting started](docs/getting-started.md#the-first-billing-cycle)
 - The JSON API and agent credentials: [API.md](API.md)
 - Moving in from Stripe Billing or Chargebee: [IMPORTING.md](IMPORTING.md), and from [Paddle](docs/from-paddle.md)
 - [Upgrade your company's adapted checkout](UPGRADING.md)

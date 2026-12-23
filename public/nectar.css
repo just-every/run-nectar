@@ -29,7 +29,8 @@ dd, td, .figures, .totals, .tiles, .fact-rows { font-variant-numeric: tabular-nu
 .brand { display: inline-flex; align-items: center; gap: 9px; color: #080808; font-size: 33px; font-weight: 900; letter-spacing: -.05em; line-height: 1; text-decoration: none; }
 .brand:hover { color: #080808; }
 .brand img { width: 36px; height: 36px; }
-.brand span { white-space: nowrap; }
+.brand span { min-width: 0; overflow-wrap: anywhere; }
+.brand.long { font-size: 25px; }
 /* Base marks dev and demo copies by appending " Dev" or " Demo" to the name: a small label beside the wordmark. */
 .brand [data-rer-name]::after { margin-left: 6px; font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--nc-muted); vertical-align: middle; }
 .menu-button, .menu-toggle { display: none; }

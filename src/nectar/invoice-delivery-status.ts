@@ -55,7 +55,7 @@ export const closedTo = (code?: string) => code !== OPTED_OUT && /did_not_ask|op
 
 /** The next step in words. Unrecognised service codes keep the general advice. `RESEND` says how this kind of message is tried again. */
 export function deliveryNext(state: DeliveryState, code?: string, RESEND = RESEND_INVOICE): string {
-  if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. By itself it emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. An agent with send.bills sends this one with nectar.invoice.send, or a person shares the PDF another way.'
+  if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. By itself it emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. An agent with send.bills sends this one with nectar.invoice.send, or a person downloads the PDF on the invoice page and sends it another way.'
   if (state === 'waiting' && code) return 'The mail service is at its sending limit and asked Nectar to wait. Nectar sends this by itself when the limit passes, usually within a day, if it is still true then. Do not send it another way.'
   if (state === 'waiting') return 'Nothing has been sent yet. Nectar sends queued invoices each minute; a payment promise or a dispute holds one back, and so does a Business Stop when mail goes through the Business relay. A prepared resend waits for a person to approve it.'
   if (state === 'accepted') return 'The mail service took the message. That does not show it arrived or was read, and says nothing about payment. Check the invoice balance for payment.'

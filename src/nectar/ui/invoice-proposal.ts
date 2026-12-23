@@ -55,5 +55,5 @@ export function invoiceProposalBody(p: Row, own: string) {
     ${billCardNote(p, amount)}${payingNote(sale, issued)}
     ${(issued ?? sale).creditNote ? h`<h3>Credit held</h3><p><strong>${(issued ?? sale).creditNote}</strong></p>` : ''}
     ${issued ? h`<h3>Invoice</h3><p><a href="/app/invoices/${issued.id}">${issued.number ?? 'Not yet numbered'}</a>: ${issued.status === 'issued' ? h`issued ${formatDate(issued.issueDate)}, due ${formatDate(issued.dueDate)}, ${amount(issued.balanceCents)} unpaid` : 'approved but not issued. Open it to issue it.'}</p>${issued.delivery ? h`<p>${DELIVERY_LABELS[issued.delivery.status as DeliveryState]}. ${issued.delivery.next}</p>` : ''}`
-      : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}.${paidByCard(p) ? '' : ` ${AUTOMATIC}`}</p>` : ''}`
+      : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off. Afterwards, open the bill, download its PDF and send it to the customer yourself'}.${paidByCard(p) ? '' : ` ${AUTOMATIC}`}</p>` : ''}`
 }
