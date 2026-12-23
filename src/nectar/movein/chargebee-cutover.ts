@@ -13,6 +13,7 @@ import { money } from '../decimal'
 import { requireFreshFactor } from '../mfa'
 import { captureDate, lineEnd } from './chargebee-invoice'
 import { adoption, anchorOf, billsHere, BLOCKS_ISSUE, evidenceFor, shadowRows, termsOf } from './cutover'
+import { openInChargebee } from './open-in-chargebee'
 import { chargebeeCustomerSource, chargebeeReference } from './sources'
 
 type Evidence = Awaited<ReturnType<typeof evidenceFor>>
@@ -61,7 +62,7 @@ export async function chargebeeCheck(env: Bindings, actor: Actor) {
     all(together, "SELECT COUNT(*) AS n FROM nc_customers WHERE origin = 'import' AND provider_ref LIKE 'chargebee:%'"),
     all(together, "SELECT billing_mode AS mode, COUNT(*) AS n FROM nc_subscriptions WHERE created_by = 'import:chargebee' GROUP BY billing_mode"),
     all(together, "SELECT status, UPPER(currency) AS currency, COUNT(*) AS n, SUM(total_cents) AS totalCents, SUM(paid_cents) AS paidCents, SUM(remaining_cents) AS remainingCents FROM nc_incumbent_invoices WHERE provider = 'chargebee' AND document_kind = 'invoice' GROUP BY 1, 2 ORDER BY 1, 2"),
-    all(together, "SELECT i.number, c.name AS customer, UPPER(i.currency) AS currency, i.remaining_cents AS remainingCents, i.issue_date AS issued, i.due_date AS due FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id = i.customer_id WHERE i.provider = 'chargebee' AND i.document_kind = 'invoice' AND i.status = 'open' AND i.remaining_cents > 0 ORDER BY i.issue_date, i.id"),
+    openInChargebee(together),
   ])
   return {
     source: 'chargebee' as const, asOf: today(business.timezone, clockInstant(env)),

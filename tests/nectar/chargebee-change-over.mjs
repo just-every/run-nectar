@@ -34,6 +34,7 @@ export async function chargebeeChangeOverFlow(h, owner) {
   assert.match(held.get('thistle').reasons.join(' '), /starts on 2027-03-01 and Chargebee has not billed it yet/)
   assert.deepEqual(check.ending.map(row => [row.chargebee, row.ends]), [['wicket-sub', '2027-01-17']])
   assert.deepEqual(check.staysInChargebee.openInvoices.map(row => [row.customer, row.currency, row.remainingCents]), [['cobalt Example', 'USD', 690000]], 'an unpaid old bill is still owed in Chargebee')
+  assert.match(await h.page('/app/receivables', owner), /Not included: one Chargebee invoice that was still unpaid[\s\S]*cobalt Example<\/a>: [^<]*USD 6,900\.00/, 'nothing owed here never reads as nothing owed at all')
   const page = await h.page('/app/import?check=yes', owner)
   assert.match(page, /Start all 4 here/)
   assert.match(page, /Cancel each one in Chargebee at the end of its term/)
