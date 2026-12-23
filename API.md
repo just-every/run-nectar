@@ -2305,6 +2305,11 @@ mail about something they asked for or bought. Nectar marks that mail with a
 | Win-back, trial that ends, usage alert, usage correction, credit correction | none |
 | Certificate reminder, confirmation of an erasure request, the archive copy of an invoice | none |
 
+A customer who said stop to any tool of the company gets no mail that is a letter:
+the ones without a kind, except their erasure confirmation. The archive copy goes
+to the company itself. Nectar holds such a letter, records it as `rejected`, and
+[an agent can give it stops said elsewhere](/docs/agents-and-access#when-a-person-says-stop).
+
 Mail with no kind does not reach a person who opted out. Text the company writes
 itself carries none, because Nectar cannot tell whether it holds an offer. The
 memo and payment details on an invoice travel with it: keep offers out of them.

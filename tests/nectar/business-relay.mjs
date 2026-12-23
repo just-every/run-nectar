@@ -15,8 +15,27 @@ export function businessRelay(mails) {
     limited.delete(to)
     return refuse(429, 'business_mail_recipient_limit', { 'retry-after': String(seconds) })
   }
-  return { optedOut, didNotAsk, limited, calls,
+  // The two questions outside mail: who said stop to any tool, and the stops a tool heard itself. A relay with neither
+  // answers no address, as an old one would. `down` is one that does not answer at all.
+  const list = { on: false, down: false, told: [], asked: [], times: new Map() }
+  const outside = (path, body) => {
+    if (list.down) return refuse(503, 'unavailable')
+    if (path === 'opt-outs') {
+      list.told.push(body.opt_outs)
+      for (const { email, at } of body.opt_outs) {
+        optedOut.add(email)
+        if (!(list.times.get(email) <= at)) list.times.set(email, at)
+      }
+      return Response.json({ invalid: [] })
+    }
+    list.asked.push(body.emails)
+    const stopped = body.emails.filter(email => optedOut.has(email))
+    return Response.json({ outside: true, opted_out: stopped, opt_outs: stopped.flatMap(email => list.times.has(email) ? [{ email, at: list.times.get(email) }] : []), sends: [] })
+  }
+  return { optedOut, didNotAsk, limited, calls, list,
     async fetch(request) {
+      const question = /\/api\/managed-mail\/outside\/(opt-outs|status)$/.exec(new URL(request.url).pathname)
+      if (list.on && question) return outside(question[1], await request.json())
       if (!request.url.endsWith('/send')) return new Response(null, { status: 201 })
       const body = await request.json()
       assert.deepEqual(Object.keys(body).filter(key => !['to', 'subject', 'text', 'html', 'kind'].includes(key)), [], 'The relay takes no other field')

@@ -2,6 +2,7 @@
 // `transactional`. So this is the one place that says which mail is which, and no sender sets it itself.
 import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
+import { learnRefusal, letterHeld, stoppedNow } from './mail-stops'
 
 /** `auth`: a sign-in link the customer just asked for. `transactional`: their own bill and its reminder, their own
  * payment or refund, and what happens to a subscription they hold. `null`: everything else, and whatever is in doubt.
@@ -39,10 +40,21 @@ export type CustomerMail = keyof typeof KINDS
 export type CustomerSender =NonNullable<ReturnType<typeof operatorMail>>
 export type MailResult = Awaited<ReturnType<CustomerSender['send']>>
 
-/** The mail service for one sort of customer mail. */
+/** Not letters either, though the relay is not told so: the company's own copy, and the answer to a person's own request. */
+const NO_LETTER: readonly CustomerMail[] = ['invoice_archive', 'erasure_confirmation']
+const STOPPED: MailResult = { status: 'rejected', provider: 'none', providerMessageId: null, code: 'person_said_stop' }
+
+/** The mail service for one sort of customer mail. A letter to a person who said stop, to any tool of the company, ends
+ * here, however long ago it was prepared or approved. */
 export function customerMail(env: Bindings, name: CustomerMail): CustomerSender | undefined {
-  const sender = operatorMail(env), kind = KINDS[name]
-  return sender && kind ? { send: message => sender.send({ ...message, kind }) } : sender
+  const sender = operatorMail(env), kind = KINDS[name], letter = !kind && !NO_LETTER.includes(name)
+  return sender && { async send(message) {
+    const to = message.to[0], stop = letter && await stoppedNow(env, to)
+    if (stop) { await letterHeld(env, message.deliveryId, name, stop); return STOPPED }
+    const result = await sender.send(kind ? { ...message, kind } : message)
+    if (message.to.length === 1) await learnRefusal(env, to, result.code)
+    return result
+  } }
 }
 
 /** When mail the relay put off may be tried again. Null when it was not put off, or the relay named no time. */
