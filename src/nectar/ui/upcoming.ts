@@ -7,7 +7,7 @@ import type { Bindings } from '../../auth.server'
 import { canRead, type Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { insist, type Row } from '../core'
-import { isMonth, periodContaining, periodStartingIn, today, formatPeriod } from '../dates'
+import { formatDate, isMonth, periodContaining, periodStartingIn, today, formatPeriod } from '../dates'
 import { decimalText, quantityText } from '../decimal'
 import { upcoming } from '../upcoming'
 import { cents as amountText, details, field, h, table, tag, when } from './html'
@@ -28,7 +28,7 @@ export async function upcomingSection(env: Bindings, actor: Actor, sub: Row, url
     return h`<section class="card" aria-labelledby="upcoming"><h2 id="upcoming">Upcoming invoices</h2><p>No service component is due in this month.</p>${selector}</section>`
   }
   return h`${('invoices' in result?result.invoices:[result]).map(view=>{const calc=view.calculation;return h`<section class="card" aria-labelledby="upcoming"><div class="card-head"><h2 id="upcoming">${view.state==='issued' ? 'Issued calculation' : view.state==='shadow' ? 'Shadow calculation' : 'Upcoming invoice'}</h2>${tag(view.state==='issued' ? 'Issued' : view.state==='shadow' ? 'Shadow' : 'Preview')}</div>
-    <p>${formatPeriod(view.period.start,view.period.end)} · ${view.timezone} · Due ${view.billingDueDate}</p>
+    <p>${formatPeriod(view.period.start,view.period.end)} · ${view.timezone} · Billed on ${formatDate(view.billingDueDate)}. The payment terms count from the day the bill is issued.</p>
     <p class="hint">${view.state==='issued' ? 'Saved issued inputs; later usage does not rewrite this invoice.' : 'Full-period fixed charges plus ingested usage. Future usage is not forecast. Refresh to read the latest recorded inputs; no invoice is prepared or approved.'}</p>
     ${selector}
     <h3>Period usage</h3>${table(['Meter','Quantity$','Events$','Earlier usage$'],view.meters.map(m=>[h`<span>${m.code}</span>${m.dimensions?h`<p>${Object.entries(m.dimensions).map(([k,v])=>`${k}: ${v}`).join(', ')}</p>`:''}`,`${quantityText(m.quantity)} ${m.unit_label}`,m.events,quantityText(m.lateQuantity)]),{empty:'No metered prices on this subscription.'})}
