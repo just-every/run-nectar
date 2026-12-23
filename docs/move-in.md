@@ -152,7 +152,8 @@ What moves:
 reviewed. A large move takes several requests: while the answer says
 `applying`, repeat the request in its `next`. Applying the same move again adds nothing. **Undo this move** removes
 a batch nobody has edited or billed on; once its records are used, undo lists
-what blocks it.
+what blocks it. Bills Nectar only rated to compare with Stripe do not block it: they
+are removed with the batch.
 
 ## 3. Shadow and cutover
 

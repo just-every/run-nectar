@@ -959,8 +959,19 @@ try {
     // Undo an untouched move, then move in again as a new job.
     await h.api('import.job', cookie.finance, { job: applied.job, action: 'undo' })
     assert.equal((await h.api('customers', cookie.owner)).length, customersBefore)
+    const second = await h.api('import.apply', cookie.finance, { ...files, fingerprint: preview.fingerprint })
+    assert.notEqual(second.job, applied.job)
+    // Bills rated twice only to compare with Stripe do not keep the move here: they go with it.
+    await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })
+    const { id: rated } = await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })
+    const compared = async () => (await h.api(`runs/${rated}`, cookie.owner)).invoices.filter(i => i.customer_name === 'Atlas Freight Inc').length
+    assert.equal(await compared(), 1)
+    assert.deepEqual((await h.api('imports', cookie.owner)).find(j => j.id === second.job).blockers, [])
+    await h.api('import.job', cookie.finance, { job: second.job, action: 'undo' })
+    assert.equal((await h.api('customers', cookie.owner)).length, customersBefore)
+    assert.equal(await compared(), 0)
     const again = await h.api('import.apply', cookie.finance, { ...files, fingerprint: preview.fingerprint })
-    assert.notEqual(again.job, applied.job)
+    assert.notEqual(again.job, second.job)
     // GOV-002: a prepared native revision retains its imported product/meter;
     // undo reports the dependency instead of orphaning the saved exact terms.
     const importedPrice = (await h.api('catalog', cookie.owner)).prices.find(p => p.origin === 'import')
