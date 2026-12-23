@@ -52,6 +52,7 @@ export function invoiceProposalBody(p: Row, own: string) {
     ${sale.tax.note ? h`<p>The bill prints this about tax: ${sale.tax.note}</p>` : ''}
     ${sale.signed ? signedNote(sale, amount) : ''}
     <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}${sale.signed ? ', or the day of issue if that is later' : ''}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
+    ${sale.memo && !issued ? h`<p>The bill prints this customer’s invoice memo:</p><pre class="message">${sale.memo}</pre>` : ''}
     ${billCardNote(p, amount)}${payingNote(sale, issued)}
     ${(issued ?? sale).creditNote ? h`<h3>Credit held</h3><p><strong>${(issued ?? sale).creditNote}</strong></p>` : ''}
     ${issued ? h`<h3>Invoice</h3><p><a href="/app/invoices/${issued.id}">${issued.number ?? 'Not yet numbered'}</a>: ${issued.status === 'issued' ? h`issued ${formatDate(issued.issueDate)}, due ${formatDate(issued.dueDate)}, ${amount(issued.balanceCents)} unpaid` : 'approved but not issued. Open it to issue it.'}</p>${issued.delivery ? h`<p>${DELIVERY_LABELS[issued.delivery.status as DeliveryState]}. ${issued.delivery.next}</p>` : ''}`

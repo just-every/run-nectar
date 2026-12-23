@@ -278,7 +278,11 @@ async function doorSale() {
     const refused = await call('bills.propose', signing(2, '180.00')), refusal = JSON.stringify(refused.result ?? refused.body)
     assert.equal(errorCode(refused), 'other_revision_billed')
     for (const words of ['2027-03-20', '30000', 'still goes out by itself']) assert.ok(refusal.includes(words), words)
+    // The memo saved for this customer prints on the bill, so the approver reads it before a yes.
+    const birch = await api(`customers/${(await api('customers')).find(row => row.external_id === 'crm-7').id}`)
+    await api('customer.update', { customer: birch.id, revision: birch.revision, name: birch.name, billing_email: birch.billing_email, invoice_edit: 'yes', invoice_memo: 'Synthetic thanks, Wattle' })
     const second = await answer('bills.propose', signing(2, '180.00', { also_billed: ['OFFER-9/1/0'] })), its = `/app/proposals/${second.proposal}`
+    assert.match(await h.page(its, owner), /prints the customer’s invoice memo.*Synthetic thanks, Wattle/s)
     assert.deepEqual(second.still_planned.map(row => [row.proposal, row.status, row.issue_on, row.total_cents]), [[first.proposal, 'planned', '2027-03-20', 30000]])
     assert.match(second.next, /^Tell the company what still_planned_note/)
     assert.match(await h.page(its, owner), /Still going out for the same agreement.*Mar 20, 2027.*USD 300\.00/s)
