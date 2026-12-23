@@ -104,7 +104,7 @@ try {
   assert.equal((await billOf(ada.customer)).status, 'accepted', 'Their own receipt still goes')
   assert.deepEqual(to(), ['ben@birch.example', 'ada@cedar.example'])
   const held = await h.database.prepare("SELECT detail FROM nc_audit WHERE action='mail.letter.held'").all()
-  assert.deepEqual(held.results.map(row => JSON.parse(row.detail)), [{ mail: 'trial_ending', saidAt: '2026-10-20T23:59:59.999Z', saidTo: 'On the phone to the owner' }], 'The record says why the letter did not go')
+  assert.deepEqual(held.results.map(row => JSON.parse(row.detail)), [{ mail: 'trial_ending', saidAt: '2026-10-20T23:59:59.999Z' }], 'The record says why the letter did not go, without the words that an erasure must remove')
   assert.ok((await h.page(`/app/customers/${ada.customer}`, owner)).includes('None since Oct 20, 2026. They said stop: On the phone to the owner'), 'The customer page says when and where')
 
   // The same stop again, later or earlier, changes nothing, and says so.

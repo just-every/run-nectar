@@ -42,7 +42,7 @@ export const learnRefusal = async (env: Bindings, address: string, code?: string
 
 /** A letter that did not leave, with why, beside the record of the mail itself. */
 export const letterHeld = (env: Bindings, delivery: string, mail: string, stop: { at: string; said_to: string }) =>
-  commit(env, [], { actor: 'system:mail-stops', action: 'mail.letter.held', subject: delivery, detail: { mail, saidAt: stop.at, saidTo: stop.said_to } })
+  commit(env, [], { actor: 'system:mail-stops', action: 'mail.letter.held', subject: delivery, detail: { mail, saidAt: stop.at } })
 
 const page = async (env: Bindings, since: number) => all(env, 'SELECT id,address_key,email,said_at,said_to FROM nc_mail_stops WHERE id>? ORDER BY id LIMIT ?', since, STOPS_AT_ONCE + 1)
 /** The stops recorded after a mark. A mark from a store that was since restored from a backup starts again at the first. */

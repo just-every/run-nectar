@@ -427,7 +427,7 @@ an earlier tool what a later one brought.
 - After an outage call with the old mark. Nothing is lost.
 - The customer page shows since when and where they said stop. A letter that was
   held is recorded as `rejected` or `failed`, is not tried again, and is in the
-  audit trail as `mail.letter.held` with the day and the place.
+  audit trail as `mail.letter.held` with the day.
 - Erasing a customer removes the address and the words. A one-way mark stays, so
   the stop still holds.
 
