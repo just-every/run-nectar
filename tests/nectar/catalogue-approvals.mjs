@@ -4,8 +4,9 @@ export async function catalogueSingleApproval(h, owner) {
   const product = (await h.api('product.create', owner, { code: 'gov002-solo', name: 'Solo owner platform' })).id
   const first = await h.api('price.create', owner, { product, kind: 'flat', unit_amount: '100', taxable: false })
   assert.equal(first.version, 1)
-  const prepared = await h.api('price.create', owner, { product, kind: 'flat', unit_amount: '125', taxable: false, confirm_single: true })
+  const prepared = await h.api('price.create', owner, { product, kind: 'flat', unit_amount: '125', taxable: false, billing_interval: 'annual', billing_timing: 'advance', confirm_single: true })
   assert.equal(prepared.status, 'pending')
+  assert.match(await h.page('/app/catalog', owner), /Flat · Annually · in advance · Not taxable/, 'the approver sees how often the new price is billed')
   assert.equal((await h.api('catalog', owner)).prices.filter(p => p.product_id === product).length, 1)
   await h.api('price.decide', owner, { request: prepared.request, decision: 'approved' }, 409)
   const published = await h.api('price.decide', owner, { request: prepared.request, decision: 'approved', confirm_single: true })
