@@ -142,9 +142,16 @@ export async function moveCompanyFlow(h, owner) {
     const rows = out.rows.filter(row => row.provider_ref === source.id), { price } = source.items.data[0]
     assert.deepEqual([rows.length, rows[0].price_provider_ref, rows[0].currency, Number(rows[0].billing_interval_count)], [source.items.data.length, price.id, 'USD', price.recurring.interval_count * (price.recurring.interval === 'year' ? 12 : 1)], source.id)
     const lasting = [...source.discounts, files.customers.data.find(row => row.id === source.customer).discount].some(row => row && (row.end === null || row.end > source.items.data[0].current_period_end))
+    assert.equal(Number(rows[0].bill_day), Number(dayOf(source.billing_cycle_anchor).slice(8)), `${source.id} keeps its own bill day, the 29th to 31st too`)
     assert.ok(!lasting || JSON.parse(rows[0].discounts_json).some(row => !row.to || row.to > rows[0].cutover_start), `${source.id} takes its discount along`)
   }
   assert.ok(out.rows.filter(row => row.billed_through).length >= numbers.length, 'The next biller sees what is already paid for')
+  const settled = (await api(`runs/${again.id}`)).invoices.find(row => row.status === 'issued' && row.total_cents > 0), dollars = (settled.total_cents / 100).toFixed(2)
+  const { payment } = await api('payment.record', { customer: settled.customer_id, amount: dollars, received_on: '2026-11-30', method: 'bank_transfer', reference: 'WIRE-1' })
+  await api('payment.allocate', { payment, invoice: settled.id, amount: dollars })
+  const [wire, ...others] = (await table('payments')).rows
+  assert.deepEqual([others.length, wire.reference, wire.amount, wire.unallocated, JSON.parse(wire.invoices_json), JSON.parse(wire.returned_json)], [0, 'WIRE-1', dollars, '0.00', [{ number: settled.number, amount: dollars }], []], 'The next biller sees who paid what')
+  assert.ok(people.rows.every(row => /^\d+$/.test(row.payment_terms_days) && Array.isArray(JSON.parse(row.stripe_customers_json))), 'Terms and the Stripe customer go along')
   // What the company earns a month, from its Stripe files alone. Nectar knows it from the move on, and says so.
   const monthly = source => {
     const { price, quantity } = source.items.data[0], months = price.recurring.interval_count * (price.recurring.interval === 'year' ? 12 : 1), close = Date.parse('2026-12-01T00:00:00-05:00') / 1000

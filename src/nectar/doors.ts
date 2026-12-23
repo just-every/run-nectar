@@ -119,7 +119,7 @@ export const PAGE_DOORS: [string, string][] = [
   ['^/app/catalog$', 'catalog'], ['^/app/subscriptions/([\\w-]+)$', 'subscription'], ['^/app/usage$', 'usage'], ['^/app/billing$', 'billing'],
   ['^/app/billing/([\\w-]+)\\.json$', 'runFile'], ['^/app/billing/([\\w-]+)$', 'run'], ['^/app/invoices/([\\w-]+)$', 'invoice'], ['^/app/receivables$', 'receivables'],
   ['^/app/notices/([\\w-]+)\\.txt$', 'noticeFile'], ['^/app/proposals$', 'proposals'], ['^/app/planned-bills$', 'plannedBills'], ['^/app/proposals/([\\w-]+)$', 'proposal'], ['^/app/import$', 'import'],
-  ['^/app/exports/customers\\.csv$', 'customersFile'],
+  ['^/app/exports/customers\\.csv$', 'customersFile'], ['^/app/exports/payments\\.csv$', 'paymentsFile'],
   ['^/app/exports$', 'exports'], ['^/app/exports/invoices\\.csv$', 'invoicesFile'], ['^/app/exports/usage\\.csv$', 'usageFile'], ['^/app/exports/subscriptions\\.csv$', 'subscriptionsFile'],
   ['^/app/certificates/([\\w-]+)$', 'certificateFile'],
   ['^/app/reports/recovery$', 'retryRecovery'],

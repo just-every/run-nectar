@@ -3,10 +3,32 @@
 **More → Exports** downloads, for your records or your accountant:
 
 - issued invoices, usage events and subscriptions as CSV,
-- customers as CSV, including their current category in `metadata_json`,
+- customers as CSV, including their payment terms, their Stripe customer and
+  their current category in `metadata_json`,
+- payments as CSV, with the invoices each one settled and what was returned,
 - current metadata for six record types as CSV, with an optional exact key and value filter,
 - any bill run as one JSON document with every invoice's lines, calculation
   inputs, fingerprint, approval and issue events.
+
+## Leave for another billing service
+
+Another service can bill from the CSV files. Take them after the last bills you
+issue in Nectar, and compare its first month with **Billing → Month → Prepare
+draft** before you change over.
+
+- **Subscriptions.** `bill_day` is the day of the month a customer pays;
+  `anchor_day` stops at 28. `billed_through` is the first day not yet billed, so
+  the new service starts there; when it is empty, start at `cutover_start`.
+  `discounts_json` lists what is taken off and until when. A row whose
+  `end_date` or `item_to` has passed is history. So is a trial whose `trial_end`
+  has passed with `none` in `trial_payment`: no card was ever given for it.
+- **Customers.** `payment_terms_days`, `purchase_order` and `language` go with
+  each customer. `stripe_customers_json` names the Stripe account and customer
+  Nectar charges.
+- **Cards** stay in your Stripe account. A service that charges through the same
+  account can use them; with any other, ask Stripe to transfer them first.
+- **Not in these files:** paused Stripe subscriptions that the import refused,
+  sent PDFs and mail texts. Keep the restore package below as the full record.
 
 ## Save the whole installation
 

@@ -19,6 +19,8 @@ import { lifecycleHistory, lifecycleIntervals } from './lifecycle-records'
 import { blockedAt } from './lifecycle-math'
 import { isDate, today } from './dates'
 import { filterCustomerSearch } from './customers'
+import { paymentFacts, type PaymentFacts } from './payment-matching'
+import { UNALLOCATED_SQL } from './receivables'
 
 const cell = (value: unknown) => {
   const text = value === null || value === undefined ? '' : String(value)
@@ -55,15 +57,15 @@ export async function subscriptionsCsv(env: Bindings, actor: Actor,url?:URL) {
   const filter=metadataPredicate('subscription','s.id',url?metadataFilter(url):null)
   const rows = await all(env, `SELECT s.id, s.external_id, c.external_id AS customer, s.anchor_day, s.start_date, s.trial_end, s.end_date, s.billing_mode, s.cutover_start, s.provider_ref, pr.code AS product, p.version, p.kind, p.unit_amount, i.quantity, i.effective_from, i.effective_to,
     p.currency, p.nickname, p.provider_ref AS price_provider_ref, COALESCE(v.interval_unit, p.billing_interval) AS interval_unit, COALESCE(v.interval_count, 1) AS interval_count, COALESCE(v.billing_timing, 'arrears') AS billing_timing,
-    s.provider_collection, s.billing_anchor_date,
+    s.provider_collection, s.billing_anchor_date, s.trial_payment,
     (SELECT MAX(l.period_end) FROM nc_invoice_lines l JOIN nc_invoices n ON n.id = l.invoice_id WHERE n.subscription_id = s.id AND n.status = 'issued' AND l.price_id = p.id AND json_extract(l.evidence_json, '$.item') = i.id) AS billed_through,
     (SELECT json_group_array(json(d.term)) FROM (SELECT json_object('kind', a.kind, 'value', a.value, 'price', a.price_id, 'item', a.item_id, 'from', a.effective_from, 'to', a.effective_to, 'note', a.note) AS term FROM nc_amendments a WHERE a.subscription_id = s.id AND a.status = 'approved'
       UNION ALL SELECT json_object('kind', 'discount_amount', 'value', t.value, 'prices', json(t.price_ids_json), 'from', t.effective_from, 'duration', t.duration, 'months', t.months, 'note', t.note) FROM nc_coupon_amount_terms t WHERE t.subscription_id = s.id) d) AS discounts_json
     FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id JOIN nc_items i ON i.subscription_id = s.id JOIN nc_prices p ON p.id = i.price_id JOIN nc_products pr ON pr.id = p.product_id LEFT JOIN nc_price_intervals v ON v.price_id = p.id WHERE c.erased_at IS NULL AND ${filter.sql} ORDER BY c.external_id, s.id, i.effective_from`,...filter.params)
   const together=readsTogether(env)
   const meta: Row[]=await Promise.all((await withMetadata(together,'subscription',rows)).map(async r=>({...r,renewal:await termRecords(together,actor,r.id),lifecycle:await lifecycleHistory(together,r.id),contracts:await contractsFor(together,r.id),burnDown:await contractBurnDown(together,r.id)})))
-  return file(csv(['subscription_id', 'subscription_external_id', 'customer_external_id', 'anchor_day', 'start_date', 'trial_end', 'end_date', 'billing_mode', 'cutover_start', 'provider_ref', 'product', 'price_version', 'price_kind', 'unit_amount', 'quantity', 'item_from', 'item_to','metadata_json','lifecycle_json','contracts_json','commitment_burn_down_json','renewal_json','currency','price_nickname','price_provider_ref','billing_interval','billing_interval_count','billing_timing','collection','billing_anchor_date','billed_through','discounts_json'],
-    meta.map(r => [r.id, r.external_id, r.customer, r.anchor_day, r.start_date, r.trial_end, r.end_date, r.billing_mode, r.cutover_start, r.provider_ref, r.product, r.version, r.kind, r.unit_amount, r.quantity, r.effective_from, r.effective_to,JSON.stringify(r.metadata),JSON.stringify(r.lifecycle),JSON.stringify(r.contracts),JSON.stringify(r.burnDown),JSON.stringify(r.renewal),r.currency,r.nickname,r.price_provider_ref,r.interval_unit,r.interval_count,r.billing_timing,r.provider_collection,r.billing_anchor_date,r.billed_through,r.discounts_json])), 'nectar-subscriptions.csv', 'text/csv; charset=utf-8')
+  return file(csv(['subscription_id', 'subscription_external_id', 'customer_external_id', 'anchor_day', 'start_date', 'trial_end', 'end_date', 'billing_mode', 'cutover_start', 'provider_ref', 'product', 'price_version', 'price_kind', 'unit_amount', 'quantity', 'item_from', 'item_to','metadata_json','lifecycle_json','contracts_json','commitment_burn_down_json','renewal_json','currency','price_nickname','price_provider_ref','billing_interval','billing_interval_count','billing_timing','collection','billing_anchor_date','billed_through','discounts_json','bill_day','trial_payment'],
+    meta.map(r => [r.id, r.external_id, r.customer, r.anchor_day, r.start_date, r.trial_end, r.end_date, r.billing_mode, r.cutover_start, r.provider_ref, r.product, r.version, r.kind, r.unit_amount, r.quantity, r.effective_from, r.effective_to,JSON.stringify(r.metadata),JSON.stringify(r.lifecycle),JSON.stringify(r.contracts),JSON.stringify(r.burnDown),JSON.stringify(r.renewal),r.currency,r.nickname,r.price_provider_ref,r.interval_unit,r.interval_count,r.billing_timing,r.provider_collection,r.billing_anchor_date,r.billed_through,r.discounts_json,r.billing_anchor_date ? Number(r.billing_anchor_date.slice(8)) : r.anchor_day,r.trial_payment])), 'nectar-subscriptions.csv', 'text/csv; charset=utf-8')
 }
 
 /** One bill run with every invoice, line, calculation input, approval and issue event. */
@@ -91,13 +93,30 @@ export async function billRunJson(env: Bindings, actor: Actor, id: string) {
 
 export { entitlements, explainEntitlement } from './entitlements'
 
+/** Every payment, the invoices it settled and what went back, for the books or the next biller. */
+export async function paymentsCsv(env: Bindings, actor: Actor) {
+  requireCapability(actor, 'export')
+  requireRead(actor, 'payments')
+  requireRead(actor, 'invoices')
+  const rows = await all(env, `SELECT p.id, c.external_id, c.name, p.received_on, p.method, p.reference, p.amount_cents, p.currency, ${UNALLOCATED_SQL} AS unallocated FROM nc_payments p JOIN nc_customers c ON c.id = p.customer_id WHERE c.erased_at IS NULL ORDER BY p.received_on, p.recorded_at, p.id`)
+  const ids = rows.map(row => row.id as string), facts = new Map<string, PaymentFacts>()
+  for (let from = 0; from < ids.length; from += 1000) for (const [id, fact] of await paymentFacts(env, ids.slice(from, from + 1000))) facts.set(id, fact)
+  return file(csv(['payment_id', 'customer_external_id', 'customer', 'received_on', 'method', 'reference', 'amount', 'currency', 'unallocated', 'invoices_json', 'returned_json'],
+    rows.map(r => [r.id, r.external_id, r.name, r.received_on, r.method, r.reference, plainMoney(r.amount_cents), r.currency, plainMoney(r.unallocated),
+      JSON.stringify(facts.get(r.id)!.allocations.map(a => ({ number: a.invoice_number, amount: plainMoney(a.amount_cents) }))),
+      JSON.stringify(facts.get(r.id)!.refunds.map(b => ({ kind: b.kind, date: b.date, reference: b.reference, amount: plainMoney(b.amount_cents) })))])), 'nectar-payments.csv', 'text/csv; charset=utf-8')
+}
+
 /** Customer custody export, including every note and mention delivery outcome. */
 export async function customersCsv(env: Bindings, actor: Actor,url?:URL) {
   requireCapability(actor, 'export')
   requireRead(actor, 'customers')
   const filter=metadataPredicate('customer','c.id',url?metadataFilter(url):null)
-  const customers = await all(env, `SELECT c.id,c.external_id,c.name,c.billing_email,c.address FROM nc_customers c WHERE c.erased_at IS NULL AND ${filter.sql} ORDER BY c.external_id`,...filter.params)
+  // The next biller charges the same saved card through Stripe's own customer, on the terms agreed with this one.
+  const linked = canRead(actor, 'payments') ? `(SELECT json_group_array(json_object('account',b.account_ref,'customer',b.stripe_customer_ref)) FROM nc_stripe_customer_bindings b WHERE b.customer_id=c.id)` : `'[]'`
+  const { payment_terms_days: usualTerms } = await requireBusiness(env)
+  const customers = await all(env, `SELECT c.id,c.external_id,c.name,c.billing_email,c.address,c.language,COALESCE(json_extract(c.invoice_settings_json,'$.paymentTermsDays'),${Number(usualTerms)}) AS terms,json_extract(c.invoice_settings_json,'$.poNumber') AS po,${linked} AS linked FROM nc_customers c WHERE c.erased_at IS NULL AND ${filter.sql} ORDER BY c.external_id`,...filter.params)
   const matches = await filterCustomerSearch(env, actor, customers, url), together = readsTogether(env)
-  const rows = await Promise.all(matches.map(async c => [c.id,c.external_id,c.name,c.billing_email,c.address,JSON.stringify(await customerNotes(together,c.id,actor)),JSON.stringify((await metadataFor(together,'customer',c.id)).metadata),JSON.stringify(await customerHistory(together,actor,c.id)),JSON.stringify(canRead(actor,'invoices') ? await invoiceDisputeRecords(together,'customer',c.id) : [])]))
-  return file(csv(['customer_id','external_id','name','billing_email','address','notes_json','metadata_json','incumbent_history_json','invoice_disputes_json'], rows), 'nectar-customers.csv', 'text/csv; charset=utf-8')
+  const rows = await Promise.all(matches.map(async c => [c.id,c.external_id,c.name,c.billing_email,c.address,JSON.stringify(await customerNotes(together,c.id,actor)),JSON.stringify((await metadataFor(together,'customer',c.id)).metadata),JSON.stringify(await customerHistory(together,actor,c.id)),JSON.stringify(canRead(actor,'invoices') ? await invoiceDisputeRecords(together,'customer',c.id) : []),c.language,c.terms,c.po,c.linked]))
+  return file(csv(['customer_id','external_id','name','billing_email','address','notes_json','metadata_json','incumbent_history_json','invoice_disputes_json','language','payment_terms_days','purchase_order','stripe_customers_json'], rows), 'nectar-customers.csv', 'text/csv; charset=utf-8')
 }
