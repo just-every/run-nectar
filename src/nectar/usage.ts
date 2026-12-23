@@ -20,6 +20,8 @@ export interface RawEvent { event_id: string; customer: string; meter: string; q
 interface Outcome { row: number; eventId: string; status: 'accepted' | 'duplicate' | 'rejected'; reason?: string }
 
 const MAX_EVENTS = 5000
+/** Usage older than this is a mistyped or unset time, never a customer's usage. */
+const EARLIEST = Date.UTC(2000, 0, 1)
 
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = []
@@ -78,6 +80,7 @@ export async function screen(env: Bindings, events: RawEvent[]) {
     let quantity: string, occurredAt: number
     try { const q = micros(String(event.quantity ?? ''), 'quantity'); quantity = decimalText(q) } catch { reject(`invalid quantity "${event.quantity}"`); continue }
     try { occurredAt = parseInstant(String(event.occurred_at ?? '')) } catch { reject(`invalid occurred_at "${event.occurred_at}" (use ISO 8601 with an offset, e.g. 2026-09-30T23:30:00-07:00)`); continue }
+    if (occurredAt < EARLIEST) { reject(`occurred_at "${event.occurred_at}" is before the year 2000 (check the year)`); continue }
     let properties:ReturnType<typeof eventProperties>
     try{properties=eventProperties(event.properties)}catch{reject('invalid event properties');continue}
     const hash = await sha256Hex(canonical({ eventId, meterId, customerId, quantity, occurredAt, ...(Object.keys(properties).length?{properties}:{}) }))

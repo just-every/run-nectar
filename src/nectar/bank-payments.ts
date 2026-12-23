@@ -122,7 +122,7 @@ export async function recordStatement(env: Bindings, actor: Actor, matched: Matc
   }
   for (const line of dismissed) {
     statements.push(claim(line, NOT_CUSTOMER_MONEY))
-    audits.push({ actor: actorLabel(actor), action: 'bank.line.dismiss', subject: line.id, detail: { requestedFor } })
+    audits.push({ actor: actorLabel(actor), action: 'bank.line.dismiss', subject: line.id, detail: { amount: line.amount, currency: matched.statement.currency, received: line.date, text: line.text, requestedFor } })
   }
   if (statements.length) {
     try { await commit(env, statements, audits) } catch (error) {

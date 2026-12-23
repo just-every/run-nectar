@@ -9,15 +9,29 @@ import { retentionPolicy, retentionPolicyHistory } from './retention-policy'
 import { retentionTerms } from './retention-terms'
 import { retentionScopeStatements } from './retention-amendments'
 import { retentionIssuedCondition } from './retention-interval'
+const NO_SAVE=['save_already_accepted','discount_already_applies','downgrade_price_unavailable','downgrade_not_compatible','downgrade_must_not_increase_charges','retention_price_required_for_mixed_intervals','retention_price_not_on_subscription','retention_duration_exceeds_service','retention_periods_must_be_contiguous']
+/** The save the approved policy gives this subscription today, or null when it gives none. */
+export async function saveTerms(env:Bindings,subscription:string):Promise<Row|null> {
+  try{return await retentionTerms(env,subscription,'save')}catch(error){if(error instanceof Error&&NO_SAVE.includes(error.message))return null;throw error}
+}
+/** An offer worked out on reading and saved only when the customer takes it. */
+export const unsavedOffer=(terms:Row,expires:string):Row=>({id:terms.basis,policy_id:terms.policyId,source_revision:terms.basis,terms_json:JSON.stringify(terms),from_date:terms.from,to_date:expires})
 export async function prepareSaveOffer(env:Bindings,term:Row) {
   const policy=await retentionPolicy(env);if(!policy.enabled||!policy.id||!term.auto_renew||term.cancelled_at)return
-  let terms:Row
-  try{terms=await retentionTerms(env,term.subscription_id,'save')}catch(error){if(error instanceof Error&&['discount_already_applies','downgrade_price_unavailable','downgrade_not_compatible','downgrade_must_not_increase_charges','retention_price_required_for_mixed_intervals','retention_price_not_on_subscription','retention_duration_exceeds_service','retention_periods_must_be_contiguous'].includes(error.message))return;throw error}
+  const terms=await saveTerms(env,term.subscription_id);if(!terms)return
   if(await one(env,"SELECT 1 FROM nc_retention_offers WHERE subscription_id=? AND kind='save' AND source_revision=?",term.subscription_id,terms.basis))return
   const b=(await business(env))!,expires=addDays(localDate(clockInstant(env),b.timezone),30),id=newId()
   await commit(env,[stmt(env,"INSERT INTO nc_retention_offers(id,subscription_id,kind,policy_id,source_revision,terms_json,from_date,to_date,created_at) VALUES(?,?,'save',?,?,?,?,?,?)",id,term.subscription_id,policy.id,terms.basis,JSON.stringify(terms),terms.from,expires,now())],{actor:'system:retention',action:'retention.save.offer',subject:id,detail:{subscription:term.subscription_id,policy:policy.id}})
 }
 export const savedOffer=(env:Bindings,term:Row)=>one(env,"SELECT * FROM nc_retention_offers WHERE subscription_id=? AND kind='save' AND status='offered' AND json_extract(terms_json,'$.termId')=? ORDER BY created_at DESC,id DESC LIMIT 1",term.subscription_id,term.id)
+/** The save on the mailed page. When its first period opened before the customer answered, the same save is offered from the next one. */
+export async function currentSave(env:Bindings,term:Row):Promise<{offer:Row;prepared:boolean}|null> {
+  const offer=await savedOffer(env,term),day=localDate(clockInstant(env),(await business(env))!.timezone)
+  if(!offer||offer.to_date<day)return null
+  if(parseJson<Row>(offer.terms_json,{}).from>=day||(await retentionPolicy(env)).id!==offer.policy_id)return {offer,prepared:false}
+  const terms=await saveTerms(env,term.subscription_id)
+  return terms&&{offer:unsavedOffer(terms,offer.to_date),prepared:true}
+}
 export async function declineSaveStatements(env:Bindings,term:Row,reason:string) {
   const offer=await savedOffer(env,term)
   return offer?[stmt(env,"UPDATE nc_retention_offers SET status='declined',reason=?,decided_at=?,token_hash=NULL WHERE id=? AND status='offered'",reason,now(),offer.id)]:[]
@@ -26,8 +40,8 @@ export async function acceptSave(env:Bindings,term:Row,offerId:string,reason:str
   const offer=prepared??await savedOffer(env,term);insist(offer&&offer.id===offerId,'offer_not_found',404)
   const sequence=(await one(env,'SELECT COALESCE(MAX(seq),0) AS n FROM nc_audit'))!.n
   const terms=parseJson<Row>(offer.terms_json,{}),fresh=await retentionTerms(env,term.subscription_id,'save',terms.from),b=(await business(env))!
-  insist(localDate(clockInstant(env),b.timezone)<=offer.to_date,'offer_expired',409)
-  insist(fresh.basis===offer.source_revision,'offer_stale',409)
+  const day=localDate(clockInstant(env),b.timezone);insist(day<=offer.to_date,'offer_expired',409)
+  insist(terms.from>=day&&fresh.basis===offer.source_revision,'offer_stale',409)
   const issued=retentionIssuedCondition(terms.priceId??null,terms.kind)
   const author=(await one(env,'SELECT * FROM nc_retention_policies WHERE id=?',offer.policy_id))!,statements=[...guards,
     ...(prepared ? [stmt(env,"INSERT INTO nc_retention_offers(id,subscription_id,kind,policy_id,source_revision,terms_json,from_date,to_date,created_at) VALUES(?,?,'save',?,?,?,?,?,?)",offer.id,term.subscription_id,offer.policy_id,offer.source_revision,offer.terms_json,offer.from_date,offer.to_date,now())] : []),

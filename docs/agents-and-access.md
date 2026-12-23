@@ -20,7 +20,10 @@ and press **Invite**. For someone who reconciles the books, choose
 **Accountant**. Choose a custom role if they should see only selected
 record types. In a hosted installation with mail configured, the member
 opens the invitation and subsequently signs in with their own email.
-**End access** ends their access and every session they hold.
+**End access** ends their access and every session they hold. Credentials and
+webhooks they set up keep running, so a metering pipeline does not stop: the
+answer lists them, and Access and Outbound webhooks show who set up each one.
+Revoke or disable any that person may still hold.
 
 ### Rehearse locally with the invited member
 
@@ -58,7 +61,8 @@ factor for chosen roles (the suggested selection includes Owner, Finance, Suppor
 required member opens **More → Sign-in security**, adds an authenticator app or
 a passkey, and keeps the ten one-time recovery codes shown once. Until they
 have a factor and have confirmed it in their current session, every page,
-form, API call and download sends them back there.
+form, API call, download and account setting under `/auth/` sends them back
+there; signing in and signing out stay open.
 
 Credits, access and credential changes, changing the requirement and adopting
 a moved-in subscription ask for a fresh code once the last check is more than
@@ -1692,13 +1696,18 @@ commit the company.
    buyer agreed to. A person cannot simply charge the saved card a second time
    for the same bill: the owner reviews the retained outcome on the invoice. To
    let the customer pay with any card, prepare that bill's own pay page.
-   To pay with another card, the customer signs in at `/portal` with their
-   billing email. The owner turns that on once, under **Customer portal** at
-   **Business and tax**; `customerPortal` in `nectar.setup.status` says whether
-   it is on. The customer opens **Payment methods** and replaces it. Automatic charges
+   Not every customer can replace a card at `/portal`. It takes three things:
+   the owner turned it on once, under **Customer portal** at **Business and
+   tax** (`customerPortal` in `nectar.setup.status` says so); the customer
+   signs in with a billing email that belongs to one customer only; and a
+   Stripe customer is linked to them, because they joined through a signup link
+   or the owner linked one. Somebody who only paid by a bill's pay page, or who
+   came from Chargebee, Paddle or Xero without that link, has no card page: the page
+   tells them to contact you, so send the bill's own pay page.
+   A customer who can opens **Payment methods** and replaces the card. Automatic charges
    go on with the new card, and it pays the invoice the old one did not. An
    invoice that a person had charged is paid there when the customer ticks it.
-   An agent tells the customer where that is, or prepares a
+   An agent tells such a customer where that is, or prepares a
    [card link](https://github.com/just-every/run-nectar/blob/main/API.md#a-customers-page-for-a-new-card) for one customer that
    the owner approves. `nectar.cards.attention` lists whose card was declined or
    expires soon, and `customers/ID/saved-card` says when a card can no longer be

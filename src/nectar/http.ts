@@ -44,7 +44,7 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
   const api = url.pathname.startsWith('/api/nectar/')
   if (!api && url.pathname !== '/app' && !url.pathname.startsWith('/app/')) return null
   if (!['GET', 'HEAD', 'POST'].includes(request.method)) return new Response(null, { status: 405, headers: { allow: 'GET, HEAD, POST' } })
-  const bearer = api && request.headers.has('authorization')
+  const bearer = api && /^Bearer\b/i.test(request.headers.get('authorization') ?? '')
   // Cookie-authenticated posts must come from this origin; a bearer key carries no ambient cookie.
   if (request.method === 'POST' && !bearer && request.headers.get('origin') !== env.AUTH_ORIGIN) return await drained(request, api ? json({ error: 'invalid_origin' }, 403) : new Response('Forbidden', { status: 403 }))
   if (!api && request.headers.has('authorization')) return await drained(request, new Response('Forbidden', { status: 403 }))
@@ -93,7 +93,7 @@ async function apiResponse(env: Bindings, actor: Actor, request: Request, url: U
     if (!action) throw new NectarError('not_found', 404)
     const key = request.headers.get('idempotency-key')
     if (key === null) return send(await action(env, actor, await Input.from(request), request))
-    const stored = await idempotent(env, actor, request, key, `${path}\n${version}`, async () => await action(env, actor, await Input.from(request), request))
+    const stored = await idempotent(env, actor, request, key, path, version, async () => await action(env, actor, await Input.from(request), request))
     return send(stored.body, stored.replayed ? { 'idempotent-replayed': 'true' } : {})
   }
   const { name, view, id } = route(path)

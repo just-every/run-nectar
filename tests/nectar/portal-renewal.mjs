@@ -199,6 +199,15 @@ export async function portalRenewalFlow(h,owner) {
     assert.equal((await api(`subscriptions/${paused.sub}/upcoming?period=2026-01`)).calculation.totalCents,0)
     assert.equal((await api(`subscriptions/${paused.sub}/upcoming?period=2026-02`)).calculation.totalCents,10000,'Service resumes on the displayed date')
 
+    // The month already being served stays billed: a pause asked for inside it begins with the next, and one runs at a time.
+    await h.advanceClock('2026-01-20T16:00:00Z')
+    const inside=await subscription({start:'2025-01-01',months:24}),insideSession=await issue(inside),insideOffer=await get(inside,insideSession)
+    assert.deepEqual([insideOffer.save.from,insideOffer.save.to],['2026-02-01','2026-03-01'])
+    await post(inside,insideSession,{basis:insideOffer.basis,confirm:'save',offer:insideOffer.save.id})
+    assert.equal((await get(inside,insideSession)).save,null,'No second save while one is still to come')
+    for(const [period,total] of [['2026-01',10000],['2026-02',0],['2026-03',10000]])assert.equal((await api(`subscriptions/${inside.sub}/upcoming?period=${period}`)).calculation.totalCents,total)
+    await h.advanceClock('2026-01-01T16:00:00Z')
+
     await policy({save_kind:'downgrade',downgrade_source_price_id:price,downgrade_price_id:cheap,winback_enabled:false})
     const downgraded=await subscription({start:'2025-01-01',months:24}),downSession=await issue(downgraded),down=await get(downgraded,downSession)
     await page.goto(h.origin+path(downgraded,downSession));await capture('portal-approved-downgrade')
@@ -211,9 +220,9 @@ export async function portalRenewalFlow(h,owner) {
     const reviewerEmail=`reviewer-${h.vars.OWNER_EMAIL}`
     await api('access.give',{email:reviewerEmail,name:'Portal policy reviewer',role:'finance'})
     const reviewer=await h.signIn(reviewerEmail,{requested:true})
-    const contract=await api('contract.prepare',{subscription:minimum.sub,revision:(await api(`subscriptions/${minimum.sub}`)).revision,clause:'synthetic-nectar-approved-minimum',commitments:[{from:'2026-01-01',to:'2026-03-01',minimum:'200',taxable:false}]})
+    const contract=await api('contract.prepare',{subscription:minimum.sub,revision:(await api(`subscriptions/${minimum.sub}`)).revision,clause:'synthetic-nectar-approved-minimum',commitments:[{from:'2026-01-01',to:'2026-02-01',minimum:'60',taxable:false},{from:'2026-02-01',to:'2026-04-01',minimum:'200',taxable:false}]})
     await h.api('contract.decide',reviewer,{contract:contract.contract,decision:'approved'})
-    assert.equal((await get(minimum,minimumSession)).save,null,'A downgrade below signed minimum cannot execute as a save')
+    assert.equal((await get(minimum,minimumSession)).save,null,'A downgrade below the signed minimum in force when it begins cannot execute as a save')
     const restrictions=await h.raw(`/portal/changes/${minimum.sub}?session=${minimumSession.token}`,{headers:{accept:'application/json'}})
     const requestOptions=await restrictions.json()
     const pending=await h.raw(`/portal/change.request?session=${minimumSession.token}`,{body:{subscription:minimum.sub,item:requestOptions.item,target_price:cheap,quantity:1,basis:requestOptions.basis,policy_revision:requestOptions.policy.revision,confirm:true}})

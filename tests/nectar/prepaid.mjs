@@ -69,6 +69,14 @@ export async function prepaidFlow(h,owner,{fundPurchase,onState=async()=>{},onRe
   assert.equal(approved.fundingIntent,paid.request)
   const purchaseInvoice=await purchase(approved.fundingIntent,row,'2026-01-01')
   assert.equal(moneyBalance(await state(row.subscription)),1000000)
+  if(!fundPurchase){
+    const usable=async()=>(await state(row.subscription)).grants.find(grant=>grant.purchaseInvoice===purchaseInvoice.id).availableN
+    const {payment_id:payment}=(await state(row.subscription)).fundingIntents.find(intent=>intent.invoice_id===purchaseInvoice.id)
+    for(const [invoice,available] of [[annual,0],[purchaseInvoice,1000000]]){
+      await api('payment.move',{payment,invoice:invoice.number,reason:'Synthetic payment on the wrong bill'})
+      assert.equal(await usable(),available,'Bought credit is usable only while its own purchase bill is paid')
+    }
+  }
   const promo=await prepare(row);await approve(promo.request)
   const consent=await prepare(row,{mode:'consent',source:'purchase',amount:'5000',threshold:'1000',effective_date:'2026-01-01',expires_date:'2026-12-01',priority:10,funding_consent:true})
   await approve(consent.request)

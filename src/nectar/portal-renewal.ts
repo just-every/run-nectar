@@ -3,15 +3,14 @@ import type { Bindings } from '../auth.server'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, fingerprint, guard, insist, now, one, parseJson, stmt, type Row } from './core'
-import { micros } from './decimal'
 import { addDays, localDate } from './dates'
 import type { Input } from './input'
 import { customerText } from './locale'
 import { portalChangePolicy } from './portal-change-policy'
 import { customerSessionGuard, type CustomerSession } from './portal-session'
 import { retentionPolicy } from './retention-policy'
-import { retentionTerms } from './retention-terms'
-import { acceptSave, savedOffer } from './retention-offers'
+import { belowSignedMinimum } from './signed-minimum'
+import { acceptSave, savedOffer, saveTerms, unsavedOffer } from './retention-offers'
 import { cancelledText, cancelRenewal, renewalManagement, trialExit } from './renewal-management'
 import { h } from './ui/html'
 
@@ -32,9 +31,7 @@ async function optionalSave(env: Bindings, data: Awaited<ReturnType<typeof renew
   const policy=await retentionPolicy(env)
   if(!policy.enabled||!policy.id||!await portalRetentionActive(env,policy.id))return null
   if(policy.save_kind==='pause'&&!data.policy.pauseAllowed)return null
-  let terms:Row
-  try { terms=await retentionTerms(env,data.sub.id,'save') }
-  catch(error) { if(error instanceof Error&&['discount_already_applies','downgrade_price_unavailable','downgrade_not_compatible','downgrade_must_not_increase_charges','retention_price_required_for_mixed_intervals','retention_price_not_on_subscription','retention_duration_exceeds_service','retention_periods_must_be_contiguous'].includes(error.message))return null;throw error }
+  const terms=await saveTerms(env,data.sub.id);if(!terms)return null
   if(terms.kind==='downgrade') {
     if(!data.policy.prices.includes(terms.target))return null
     const target=await one(env,"SELECT kind,unit_amount FROM nc_prices WHERE id=? AND status='active'",terms.target)
@@ -43,11 +40,7 @@ async function optionalSave(env: Bindings, data: Awaited<ReturnType<typeof renew
     // Signed minimums are never waived by a retention offer. The ordinary
     // pending request remains available for a person's review instead.
     const contracts=await all(env,"SELECT terms_json FROM nc_contracts WHERE subscription_id=? AND status='approved'",data.sub.id)
-    for(const contract of contracts)for(const window of parseJson<Row>(contract.terms_json,{}).commitments??[]) {
-      if(window.from>data.day||window.to<=data.day)continue
-      const months=(Number(window.to.slice(0,4))-Number(window.from.slice(0,4)))*12+Number(window.to.slice(5,7))-Number(window.from.slice(5,7))
-      if(micros(target.unit_amount)*BigInt(terms.selectedItems[0].quantity)*BigInt(months)<micros(window.minimum))return null
-    }
+    if(belowSignedMinimum(contracts.flatMap(contract=>parseJson<Row>(contract.terms_json,{}).commitments??[]),terms.from,target.unit_amount,terms.selectedItems[0].quantity))return null
   }
   if(terms.kind==='pause') {
     const contracts=await all(env,"SELECT terms_json FROM nc_contracts WHERE subscription_id=? AND status='approved'",data.sub.id)
@@ -55,7 +48,7 @@ async function optionalSave(env: Bindings, data: Awaited<ReturnType<typeof renew
   }
   const prior=await savedOffer(env,data.term)
   if(prior&&prior.source_revision===terms.basis&&prior.to_date>=data.day)return {offer:prior,prepared:false}
-  return {offer:{id:terms.basis,policy_id:policy.id,source_revision:terms.basis,terms_json:JSON.stringify(terms),from_date:terms.from,to_date:addDays(data.day,30)},prepared:true}
+  return {offer:unsavedOffer(terms,addDays(data.day,30)),prepared:true}
 }
 
 export async function portalRenewalData(env: Bindings, session: CustomerSession, subscription: string) {

@@ -635,14 +635,16 @@ try {
       ['e-005', 'ZZ-9', 'events', '1', '2026-07-03T10:00:00-07:00'],
       ['e-006', 'NW-1001', 'events', '1', '2026-07-03 10:00'],
       ['e-007', 'PC-2002', 'events', '10', '2026-07-20T10:00:00-07:00'],
+      ['e-year-26', 'NW-1001', 'events', '1', '0026-07-20T10:00:00-07:00'],
     ]
     const form = new FormData(); form.set('returnTo', '/app/usage'); form.set('file', new Blob([csv(rows)], { type: 'text/csv' }), 'july.csv')
     const response = await h.raw('/app/do/usage.submit', { cookie: cookie.owner, form })
     assert.equal(response.status, 303)
     const batch = (await h.api('usage/batches', cookie.owner))[0]
-    assert.deepEqual([batch.accepted, batch.duplicates, batch.rejected], [5, 1, 3])
+    assert.deepEqual([batch.accepted, batch.duplicates, batch.rejected], [5, 1, 4])
     const report = JSON.parse(batch.report_json)
     assert.ok(report.some(row => row.eventId === 'e-002' && /different values/.test(row.reason)))
+    assert.match(report.find(row => row.eventId === 'e-year-26').reason, /before the year 2000/, 'a mistyped year is told to the sender')
     // The same file again adds nothing.
     const again = await h.api('usage.submit', cookie.owner, { file: file('july.csv', csv(rows), 'text/csv') })
     assert.deepEqual([again.accepted, again.duplicates], [0, 6])
@@ -847,6 +849,13 @@ try {
     assert.ok(redraft.invoices.every(invoice => invoice.status === 'draft'))
     const northwind = await h.api(`invoices/${redraft.invoices.find(i => i.customer_name === 'Northwind Robotics').id}`, cookie.owner)
     assert.equal(northwind.lines.find(line => line.kind === 'usage').evidence.eventIds.join(), 'm-001,c-001')
+    // An event an earlier version stored with a mistyped year stops nobody's bills, and a person can void it.
+    await h.database.prepare(`INSERT INTO nc_usage_events(id,event_id,meter_id,customer_id,quantity,occurred_at,occurred_text,received_at,batch_id,payload_hash)
+      SELECT 'stored-year-26','e-year-26',meter_id,customer_id,'1',?,'0026-08-05T12:00:00Z',received_at,batch_id,'stored' FROM nc_usage_events WHERE event_id='m-001'`).bind(Date.parse('0026-08-05T12:00:00Z')).run()
+    assert.equal((await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })).summary.invoices, redraft.invoices.length)
+    const mistyped = await h.api('proposal.create', cookie.owner, { kind: 'usage_correction', title: 'Void a mistyped year', payload: { void: [{ event_id: 'e-year-26', reason: 'Mistyped year' }], add: [] }, evidence: { sources: ['Gateway log'] } })
+    assert.equal((await h.api('proposal.decide', cookie.owner, { proposal: mistyped.id, decision: 'approved', confirm_single: true })).voided, 1)
+    ids.augustRun = (await h.api('billrun.prepare', cookie.owner, { period: '2026-08' })).id
     // Collections preparation: the person approves the recipient and wording.
     const collection = await h.api('proposal.create', agent, { kind: 'collection', title: 'Remind Northwind', payload: { customer: ids.northwind } })
     const approved = await h.api('proposal.decide', cookie.owner, { proposal: collection.id, decision: 'approved', recipient: 'ap@northwind.example' })

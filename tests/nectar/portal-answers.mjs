@@ -49,7 +49,9 @@ export async function portalAnswersFlow(h,owner,onState=async()=>{}, suppliedFix
   assert.ok(answers[4].figures.some(f=>typeof f.value==='string'&&f.value.replace(/\.0+$/,'')==='200'),'PORT-005 original event quantity is cited: '+JSON.stringify(answers[4]))
   assert.ok(answers[8].figures.some(f=>f.value===37370),'PORT-005 actual credit/payment balance')
   assert.equal((await read({invoice:otherInvoice},foreign.token)).customerId,otherCustomer,'PORT-005 distinct customer receives own independent answer')
-  for(const fields of [{invoice:otherInvoice},{topic:'comparison',comparison_invoice:otherInvoice},{question:'What is the total for Maple Research?'},{customer:otherCustomer},{credit_amount:'10'},{topic:'bank'},{question:'What is the upcoming invoice?'},{question:'What is the refund?',topic:'total'}])await read(fields,session.token,[otherInvoice].includes(fields.invoice)||fields.comparison_invoice||fields.question?.includes('Maple')?404:400)
+  for(const fields of [{invoice:otherInvoice},{topic:'comparison',comparison_invoice:otherInvoice},{customer:otherCustomer},{credit_amount:'10'},{topic:'bank'},{question:'What is the upcoming invoice?'},{question:'What is the refund?',topic:'total'}])await read(fields,session.token,[otherInvoice].includes(fields.invoice)||fields.comparison_invoice?404:400)
+  // A name in the question changes nothing: the answer is about this customer, whoever else is one.
+  assert.deepEqual((await read({question:'What is the total for Maple Research?'})).figures,(await read({question:'What is the total for Nobody Anywhere?'})).figures)
   const ownLine=current.lines[0].id,otherLine=(await h.api(`invoices/${otherInvoice}`,owner)).lines[0].id
   for(const path of [`/portal/evidence/invoices/${otherInvoice}`,`/portal/evidence/invoices/${otherInvoice}/lines/${otherLine}`,`/portal/evidence/invoices/${invoice}/lines/${otherLine}`])assert.equal((await h.raw(`${path}?session=${session.token}`)).status,404,'PORT-005 foreign evidence denied')
   const ownSource=await (await h.raw(`/portal/evidence/invoices/${invoice}?session=${session.token}`)).json()
@@ -64,6 +66,7 @@ export async function portalAnswersFlow(h,owner,onState=async()=>{}, suppliedFix
   for(const [fields,options,status] of [[{}, {headers:{origin:'https://foreign.example'}},403],[{invoice:otherInvoice},{},404],[{customer:otherCustomer},{},400],[{recipient:'elsewhere@example.test'},{},400],[{credit_amount:'99999'},{},409]])assert.equal((await requestCredit(fields,options)).status,status,'PORT-005 customer proposal refuses scope/origin/balance overrides')
   const requested=await requestCredit();assert.equal(requested.status,200,'PORT-005 pending proposal: '+(requested.status!==200?await requested.text():''))
   const pending=await requested.json(),prepared=await h.api(`proposals/${pending.id}`,owner)
+  assert.deepEqual(await Promise.all([1,2].map(async()=>(await(await requestCredit()).json()).id)),[pending.id,pending.id],'the same request again is the one that waits')
   assert.equal(prepared.status,'pending');assert.equal(prepared.created_by_kind,'customer','PORT-005 customer never represented as an operator or agent')
   assert.equal(prepared.created_by,`customer:portal:${customer}`)
   assert.equal(prepared.payload.invoice,invoice)
@@ -76,7 +79,8 @@ export async function portalAnswersFlow(h,owner,onState=async()=>{}, suppliedFix
   assert.equal(accepted.balanceCents,prepared.impact.credit.balanceAfterCents,'PORT-005 human approval executes ordinary source-bound proposal')
   assert.deepEqual(accepted.calculation,current.calculation,'PORT-005 proposal approval leaves issued calculation unchanged')
   assert.match(await(await h.raw(`/portal/proposals/${pending.id}?session=${session.token}`)).text(),/Approved by the business/)
-  const second=await(await requestCredit()).json()
+  const [second,twin]=await Promise.all([1,2].map(async()=>(await requestCredit()).json()))
+  assert.equal(twin.id,second.id,'two requests at the same moment are one')
   await h.api('proposal.decide',owner,{proposal:second.id,decision:'rejected'})
   assert.equal((await h.api(`invoices/${invoice}`,owner)).balanceCents,accepted.balanceCents,'PORT-005 rejection changes no money')
   await h.api('customer.update',owner,{customer,revision:(await h.api(`customers/${customer}`,owner)).revision,external_id:'CEDAR-ANS',name:'Cedar Analytics',billing_email:'ap@cedar.example',language:'es-US'})
@@ -91,7 +95,7 @@ export async function portalAnswersFlow(h,owner,onState=async()=>{}, suppliedFix
     const english=await h.api('answer.read',owner,{customer,invoice,question:questions[index][0]})
     assert.deepEqual(answer.figures.map(f=>[f.value,f.unit,f.recordPath]),english.figures.filter(f=>f.unit!=='property').map(f=>[f.value,f.unit,f.recordPath]),'PORT-005 Spanish answer retains the exact English source operands')
   }
-  await read({question:'¿Cuál es el total de Maple Research?'},session.token,404)
+  assert.deepEqual((await read({question:'¿Cuál es el total de Maple Research?'})).figures,(await read({question:'¿Cuál es el total de Nadie Conocido?'})).figures)
   const unsupported=await h.raw(`/portal/answer?${new URLSearchParams({session:session.token,invoice,question:'¿Qué reembolso recibiré?'})}`)
   assert.equal(unsupported.status,400)
   assert.match(await unsupported.text(),/lang="es-US"/,'PORT-005 an authenticated Spanish refusal retains the customer language')

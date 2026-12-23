@@ -18,14 +18,25 @@ export async function portalProposeCredit(env: Bindings, session: CustomerSessio
   const answer=await billingAnswer(env,session,Fields.of({...fields,customer:session.customer}))
   insist(answer.proposalDraft,'credit_request_required')
   const draft=answer.proposalDraft,id=newId(),by=`customer:portal:${session.customer}`
+  // The same request sent again is the one already waiting for a person.
+  const waiting=`SELECT id FROM nc_proposals WHERE created_by=? AND created_by_kind='customer' AND status='pending' AND json_extract(payload_json,'$.invoice_credit')=1
+    AND json_extract(payload_json,'$.invoice')=? AND json_extract(payload_json,'$.amount')=? AND json_extract(payload_json,'$.reason')=?`,same=[by,draft.payload.invoice,draft.payload.amount,draft.payload.reason]
+  const earlier=()=>one<{id:string}>(env,waiting,...same)
+  const known=await earlier()
+  if(known)return {id:known.id,status:'pending'}
   const {planInvoiceCredit}=await import('./credit-correction')
   const {requireBusiness}=await import('./business')
   const prepared=await planInvoiceCredit(env,await requireBusiness(env),draft.payload)
-  await commit(env,[
+  try{await commit(env,[
     guard(env,'invalid_customer_session',`EXISTS(SELECT 1 FROM nc_portal_sessions s JOIN nc_customers c ON c.id=s.customer_id JOIN nc_portal_policy p ON p.singleton=1 AND p.revision=s.policy_revision WHERE s.id=? AND s.customer_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND c.erased_at IS NULL)`,session.jti,session.customer,clockInstant(env)),
+    guard(env,'credit_already_requested',`NOT EXISTS(${waiting})`,...same),
     ...await alertStatements(env,'proposals',id,`/app/proposals/${id}`),
     stmt(env,`INSERT INTO nc_proposals(id,kind,title,payload_json,evidence_json,impact_json,basis_json,status,created_by,created_by_kind,created_at,prepared_by_id) VALUES(?,'amendment',?,?,?,?,?,'pending',?,'customer',?,NULL)`,id,draft.title,JSON.stringify(prepared.normalized),'{}',JSON.stringify(prepared.impact),JSON.stringify(prepared.basis),by,now()),
-  ],{actor:by,action:'proposal.create',subject:id,detail:{kind:'amendment',customer:session.customer}})
+  ],{actor:by,action:'proposal.create',subject:id,detail:{kind:'amendment',customer:session.customer}})}catch(error){
+    const twin=await earlier()
+    if(twin)return {id:twin.id,status:'pending'}
+    throw error
+  }
   await deliverAlerts(env,'proposals',id,by)
   return {id,status:'pending'}
 }

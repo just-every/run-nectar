@@ -7,6 +7,7 @@ import { csvRows } from './financial-reports.mjs'
 import { processorRecoveryEdge, processorRecoveryFlow } from './processor-recovery.mjs'
 import { processorReturnFlow } from './processor-returns.mjs'
 import { refundCreditFlow } from './refund-credits.mjs'
+import { ownChargeFlow } from './own-charge.mjs'
 export const webhookSecret='synthetic-nectar-webhook'
 export async function processorSetup(edge=processorRecoveryEdge(processorEdge()),{timezone='UTC',...options}={}) {
  const h=await harness({assets:true,localTime:'2026-10-22T12:00:00Z',stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',stripeWebhookSecret:webhookSecret,...options})
@@ -89,6 +90,12 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  const bankPaid=edge.event('synthetic-nectar-event-bank-paid','charge.succeeded',bank.charge,edge.at+4)
  await deliver(bankPaid)
  assert.equal((await api(`invoices/${bankInvoice}`)).balanceCents,0)
+ // An earlier attempt of the same payment that failed, announced late, takes nothing back.
+ const attempt={...bank.charge,id:'synthetic-nectar-charge-bank-first-attempt',status:'failed',paid:false,captured:false,amount_captured:0,failure_code:'insufficient_funds',outcome:{network_decline_code:'R01'},balance_transaction:null}
+ edge.objects.set(attempt.id,attempt)
+ await deliver(edge.event('synthetic-nectar-event-bank-first-attempt','charge.failed',attempt,edge.at+4))
+ const stillPaid=await api(`invoices/${bankInvoice}`)
+ assert.deepEqual([stillPaid.balanceCents,stillPaid.processorReversals.length],[0,0],'A bill paid by a later attempt stays paid')
  Object.assign(bank.charge,{status:'failed',paid:false,failure_code:'insufficient_funds',outcome:{network_decline_code:'R01'},failure_balance_transaction:'synthetic-nectar-txn-return'})
  edge.transactions.set(bank.charge.failure_balance_transaction,{object:'balance_transaction',id:bank.charge.failure_balance_transaction,type:'payment_failure_refund',source:bank.charge.id,amount:-4000,fee:0,net:-4000,currency:'usd',status:'available',created:edge.at+5,available_on:edge.at+5})
  const bankReturn=edge.event('synthetic-nectar-event-bank-return','charge.failed',bank.charge,edge.at+5)
@@ -158,6 +165,13 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  await onState({label:'reconciled',customer,invoice,bankInvoice,delivery:frozen[0].id})
  manualPayout.status='failed'
  await deliver(edge.event('synthetic-nectar-event-manual-payout-failed','payout.failed',manualPayout,edge.at+7))
+ // An earlier state saved after the final one replaces nothing: the payout stays failed, a decided dispute stays decided.
+ for(const [object,type,final,earlier] of [[manualPayout,'payout.updated','failed','paid'],[dispute,'charge.dispute.updated','won','needs_response']]) {
+  object.status=final;await deliver(edge.event(`${object.id}-final`,type,object,edge.at+8))
+  object.status=earlier;await deliver(edge.event(`${object.id}-overtaken`,type,object,edge.at+8))
+  object.status=final
+  assert.equal((await api('processor-events')).objects.find(row=>row.object_ref===object.id).status,final)
+ }
  const failedPayout=(await closePacket()).sources.payouts.find(row=>row.payoutRef===manualPayout.id)
  assert.equal(failedPayout.status,'needs_review')
  assert.equal(failedPayout.payoutCents,1234)
@@ -209,7 +223,8 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  assert.equal(refused.replayed,true)
  assert.equal((await api(`processor-events?customer=${customer}`)).events.length,0)
  await onState({label:'erased',customer,invoice})
- await processorRecoveryFlow(h,owner,edge,{deliver,finance:people.finance.who})
+ const recovering=await processorRecoveryFlow(h,owner,edge,{deliver,finance:people.finance.who})
+ await ownChargeFlow(h,owner,edge,{deliver,customer:recovering.customer})
  await payoutArrivalFlow(api,edge,deliver,manual)
  await processorReturnFlow(h,owner,edge)
  return {customer,invoice,source,deliver,manual,people}

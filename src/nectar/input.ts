@@ -1,5 +1,6 @@
 // One reader over the two public doors: HTML form posts and JSON API bodies.
 import { NectarError, insist } from './core'
+import { readable } from './outside-text'
 
 export class Input {
   private constructor(private readonly values: Record<string, unknown>, private readonly form: FormData | null) {}
@@ -55,7 +56,7 @@ export class Input {
     if (value === undefined && optional) return fallback
     if ((value === undefined || value === null || value === '') && optional) return ''
     insist(typeof value === 'string', `missing_${name}`)
-    const trimmed = value.trim()
+    const trimmed = readable(value).trim()
     insist(optional || trimmed.length > 0, `missing_${name}`)
     insist(trimmed.length <= max, `too_long_${name}`)
     return trimmed
@@ -73,16 +74,16 @@ export class Input {
   list(name: string, { keepEmpty = false } = {}): string[] {
     const values = this.form ? this.form.getAll(name) : this.values[name] === undefined ? [] : this.values[name]
     insist(Array.isArray(values) && values.every(value => typeof value === 'string'), `invalid_${name}`)
-    const trimmed = (values as string[]).map(value => value.trim())
+    const trimmed = (values as string[]).map(value => readable(value).trim())
     return keepEmpty ? trimmed : trimmed.filter(Boolean)
   }
 
   /** A structured value: a JSON body field, or a JSON-encoded form field. */
   json(name: string): unknown {
     const value = this.raw(name)
-    if (!this.form) return value
+    if (!this.form) return readable(value)
     insist(typeof value === 'string' && value.length <= 500_000, `missing_${name}`)
-    try { return JSON.parse(value) } catch { throw new NectarError(`invalid_${name}`) }
+    try { return readable(JSON.parse(value)) } catch { throw new NectarError(`invalid_${name}`) }
   }
 
   flag(name: string): boolean {

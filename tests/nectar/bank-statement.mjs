@@ -200,6 +200,13 @@ export async function bankStatementFlow(h, owner) {
 
   await paidAbroad(h, { api, agent, call, done })
 
+  // Another customer's money goes over whole, so its whole amount counts, also what is on no bill.
+  const mine = await api('payment.record', { customer: customers['Tidewater Yoga'], currency: 'GBP', amount: '900.00', received_on: '2026-11-19', method: 'bank_transfer', reference: 'held-1' })
+  const small = { class: 'commitment', max: { amount: 1000, currency: 'GBP' } }
+  await agent.adopt({ ...autonomousPolicy(), rules: [...autonomousPolicy().rules, { ...small, id: 'small', do: 'autonomous' }, { id: 'ask', class: 'commitment', do: 'approval', approver: ['sponsor'], wait: 'PT1H' }] })
+  assert.equal((await call('payment.move', { payment: mine.payment, customer: customers['Kestrel Cycles'], reason: 'Theirs' })).result.resultType, 'input_required')
+  await agent.adopt(autonomousPolicy())
+
   // Erasing one customer clears the bank words held by calls and approvals. The line keys remain, so nothing is recorded twice.
   assert.ok((await h.database.prepare("SELECT COUNT(*) n FROM agent_door_calls WHERE outcome LIKE '%SALTMARSH%'").first()).n)
   await h.database.batch((await import('../../src/nectar/bank-calls.ts')).bankCallErasure.map(query => h.database.prepare(query)))

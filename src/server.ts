@@ -54,6 +54,8 @@ import { deploymentHealth } from './base/deployment-health'
 import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
 import { authResponse, operatorAuth, runtimeBindings, type Bindings } from './auth.server'
+import { authHold } from './nectar/auth-hold'
+import { expireIdempotency } from './nectar/idempotency'
 import { identity } from './identity'
 import { sendCertificateReminders } from './nectar/certificate-reminders'
 import { deliverPendingAlerts } from './nectar/notification-mail'
@@ -95,6 +97,7 @@ export default withDemo(withFirstRun({
       { name: 'subscription-states-after-invoices', run: () => observeSubscriptionStates(runtimeBindings(env)) },
       ...(controller.cron === '* * * * *' ? [] : [
         { name: 'agent-call-cleanup', run: () => expireReplayCalls({ options: { db: runtimeBindings(env).DB }, now: Date.now }) },
+        { name: 'idempotency-expiry', run: () => expireIdempotency(runtimeBindings(env)) },
         { name: 'financial-retention', run: () => removeExpiredFinancialRecords(runtimeBindings(env)) },
         { name: 'processor-cash-escalation', run: () => escalateProcessorCash(runtimeBindings(env),controller.scheduledTime) },
         { name: 'prepaid-settlement', run: () => runPrepaidSettlement(runtimeBindings(env)) },
@@ -136,7 +139,7 @@ export default withDemo(withFirstRun({
     if (portal) return portal
     const agent = await agentResponse(request, env)
     if (agent) return agent
-    const auth = await authResponse(request, env)
+    const auth = await authHold(request, runtimeBindings(env)) ?? await authResponse(request, env)
     if (auth) return auth
     const erasure=await erasurePublic(request,runtimeBindings(env))
     if(erasure)return erasure

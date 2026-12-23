@@ -12,7 +12,10 @@ dynamic `amr` attribute using `session.amr`. A static password authentication
 class never proves MFA. Nectar accepts an actual signed `mfa` method or the
 recognized REFEDS MFA, TimeSyncToken or SmartcardPKI class. Both the assertion
 and the response must be signed with the configured certificate. Sign-in is
-initiated at `/sso/start`; unsolicited assertions are refused.
+initiated at `/sso/start`; unsolicited assertions are refused. Each client
+address can start 300 sign-ins in 15 minutes; one client reaching that number
+does not affect the others. Nectar keeps a keyed fingerprint of the address for
+the count, never the address itself.
 
 Saving authorizes this connection and returns its provisioning bearer
 credential once. Keep it in the provider's secret store. Nectar stores only its

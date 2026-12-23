@@ -1,10 +1,10 @@
 import { erasedSandboxEventId, erasedSandboxEventPrefix, sandboxRedaction } from './test-mode-privacy'
-import { redactShared,redactSnapshotCsv } from './erasure-snapshots'
+import { personalWords,redactShared,redactSnapshotCsv } from './erasure-snapshots'
 // Inventory actual rows and fence their exact images before privacy writes.
 // Only opaque relationships, typed financial facts and dates survive on a
 // customer's rows. Free text, arbitrary JSON and file bytes do not.
 import type { Bindings } from '../auth.server'
-import { all, type Row } from './core'
+import { all, one, type Row } from './core'
 import { stopAddress } from './company-stops'
 import type { D1Sql } from '../modules/import-kit/src/d1/index'
 import { erasureMutationStatements, type ErasureMutation } from './erasure-sql'
@@ -42,7 +42,7 @@ const proposesCustomer = (payload: Row | null, customer: Row) => [customer.exter
 const othersToo = (payload: Row | null, customer: Row) => payload?.card_payments === true && Array.isArray(payload.payments) && payload.payments.some((line: Row) => line.customer !== customer.id)
 const blankJson = (value: string) => Array.isArray(json(value)) ? '[]' : '{}'
 interface Image { table: string; row: Row; key: Row; required: Set<string>; foreignKeys: Set<string>; scoped: boolean }
-export interface ErasurePlan { generation:number; personalValues:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
+export interface ErasurePlan { generation:number; personalValues:string[]; ownWords:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
 export async function erasurePlan(env: Bindings, customer: Row): Promise<ErasurePlan> {
   const generation = Number((await all(env,'SELECT value FROM nc_privacy_generation WHERE id=1'))[0].value)
   const tables = await all(env, `SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'nc_*' ORDER BY name`)
@@ -68,11 +68,15 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const memberIds=new Map((await all(env,'SELECT id,email FROM nc_members')).map(r=>[r.email,r.id]))
   // AP references belong to their invoice and may be reused independently by another account.
-  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedLabel(table,column) && !(table==='nc_planned_bills' && row.status==='held') && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([,value])=>value))
-  const personal = [...new Set([...privateText,customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length))]
+  const privateText=images.filter(i=>i.scoped && i.table!=='nc_ap_rejections').flatMap(({table,row,key,foreignKeys})=>Object.entries(row).filter(([column,value])=>typeof value==='string' && value.length && !memberIds.has(value) && !/(?:_by|_by_kind)$/.test(column) && column!=='prepared_name' && !(column in key) && !foreignKeys.has(column) && !column.endsWith('_json') && column!=='detail' && !(column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) && !keep.has(column) && !financialIdentifier(table,column) && !typedPlanField(table,column) && !sharedLabel(table,column) && !(table==='nc_planned_bills' && row.status==='held') && !taxDestination(table,column) && !taxCountry(table,column) && !/(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)).map(([column,value])=>({place:`${table}.${column}`,value:value as string})))
+  const identity = [customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length)
+  const othersRow = ({ table, row }: { table: string; row: Row }) => !!row.customer_id || table === 'nc_proposals' && !othersToo(json(row.payload_json), customer)
+  const personal = personalWords(identity, privateText, images, keep, (await one(env,'SELECT * FROM nc_business')) ?? {}, othersRow)
+  // A saved report has no column for the customer's own reference, so one that is a plain number finds only amounts there.
+  const lineKeys = new Set([...ids, ...(/^\d+$/.test(customer.external_id) ? [] : [customer.external_id])])
   const sandboxEventIds = new Map<string, Map<string, string>>()
   for (const { table, row } of images) {
-    if (table !== 'nc_sandbox_usage_events' || row.event_id.startsWith(erasedSandboxEventPrefix) || !personal.some(v => row.event_id.includes(v))) continue
+    if (table !== 'nc_sandbox_usage_events' || row.event_id.startsWith(erasedSandboxEventPrefix) || !personal.elsewhere.some(v => row.event_id.includes(v))) continue
     const events = sandboxEventIds.get(row.customer_id) ?? new Map<string, string>()
     events.set(row.event_id, await erasedSandboxEventId(row.customer_id, row.event_id))
     sandboxEventIds.set(row.customer_id, events)
@@ -85,8 +89,8 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       const column = table === 'nc_sandbox_catalogs' ? 'catalog_json' : table === 'nc_sandbox_previews' ? 'preview_json' : table === 'nc_sandbox_invoices' ? 'invoice_json' : table === 'nc_sandbox_usage_events' ? 'event_id' : 'label'
       const events = sandboxEventIds.get(row.customer_id) ?? noEventIds
       const redacted = column === 'event_id' ? events.get(row.event_id) ?? row.event_id
-        : column === 'label' ? sandboxRedaction(row.label, personal, events, 'label')
-        : JSON.stringify(sandboxRedaction(json(row[column]), personal, events))
+        : column === 'label' ? sandboxRedaction(row.label, personal.elsewhere, events, 'label')
+        : JSON.stringify(sandboxRedaction(json(row[column]), personal.elsewhere, events))
       if (redacted !== row[column]) {
         mutations.push({ table, row, key, updates: { [column]: redacted } })
         const entry = changes.get(table) ?? { kind: table, fields: new Set<string>(), records: 0 }
@@ -96,7 +100,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
     }
     // A stop outlives the person's records as a one-way mark. The address and the words beside it go.
     if (table === 'nc_mail_stops') {
-      if (row.email && personal.some(value => stopAddress(value) === row.email)) {
+      if (row.email && [...identity, ...personal.elsewhere].some(value => stopAddress(value) === row.email)) {
         mutations.push({ table, row, key, updates: { email: null, said_to: '' } })
         const entry = changes.get(table) ?? { kind: table, fields: new Set<string>(['email', 'said_to']), records: 0 }
         entry.records++; changes.set(table, entry)
@@ -117,14 +121,14 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       // The Pantry body contains only that invoice's accounting facts and opaque
       // references. Changing a peer's body would invalidate its idempotency key.
       if (!affected && table === 'nc_pantry_postings' && column === 'body_json') continue
-      const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.some(v=>value.includes(v)))
+      const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.all.some(v=>value.includes(v)))
       if (!affected && !shared) continue
       // The account ties a retained refund to its processor movement, so the two stay one cash refund. The day it counts on stays with the books.
       if (affected && table === 'nc_invoice_refunds' && column === 'proof_json') { const { proof, accountRef, countsOn } = json(String(value)) ?? {}; updates[column] = JSON.stringify({ proof, accountRef, countsOn }); continue }
       // A proposal that still names an erased record can never be decided, so a shared list loses those IDs too.
       const nameless = table === 'nc_proposals' && othersToo(json(row.payload_json), customer) ? (_key: string, held: unknown) => typeof held === 'string' && ids.has(held) ? '' : held : undefined
       if (column.endsWith('_json') || column === 'detail') { updates[column] = affected ? blankJson(String(value)) : JSON.stringify(redactShared(json(value),ids,personal,table,column), nameless); continue }
-      if (column === 'csv') { updates[column] = affected ? '' : redactSnapshotCsv(String(value),personal); continue }
+      if (column === 'csv') { updates[column] = affected ? '' : redactSnapshotCsv(String(value),lineKeys,personal); continue }
       if (!affected || typeof value !== 'string') continue
       // The issued state's tax evidence stays with the retained invoice. Clear the live customer field.
       if (taxDestination(table, column)) { if (table === 'nc_customers') updates[column] = null; continue }
@@ -164,5 +168,5 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
     mutations.push({ table, row, key, updates: Object.fromEntries(fields.map(field => [field, updates[field]])) })
     const entry=changes.get(table)??{kind:table,fields:new Set<string>(),records:0};fields.forEach(f=>entry.fields.add(f));entry.records++;changes.set(table,entry)
   }
-  return { generation,personalValues:personal, statements:erasureMutationStatements(mutations.sort((a,b)=>{const order=['nc_mail_stops','nc_usage_alert_mail','nc_usage_alert_crossings','nc_usage_alerts','nc_billing_notice_authority','nc_billing_notices','nc_trial_ending_notice_authority','nc_trial_ending_notices','nc_native_reconfirmation_authority','nc_native_reconfirmations','nc_dunning_recoveries','nc_dunning_mail_authority','nc_dunning_deliveries','nc_dunning_authority','nc_dunning_series','nc_retry_method_recovery_authorizations','nc_retry_method_recovery_events','nc_retry_method_recoveries','nc_card_expiry_notice_authority','nc_card_expiry_notices','nc_portal_method_actions'];const rank=(table:string)=>{const i=order.indexOf(table);return i<0?order.length:i};return rank(a.table)-rank(b.table)})), changes:[...changes.values()].map(v=>({...v,fields:[...v.fields].sort()})),ids:[...ids] }
+  return { generation,personalValues:personal.all, ownWords:personal.elsewhere, statements:erasureMutationStatements(mutations.sort((a,b)=>{const order=['nc_mail_stops','nc_usage_alert_mail','nc_usage_alert_crossings','nc_usage_alerts','nc_billing_notice_authority','nc_billing_notices','nc_trial_ending_notice_authority','nc_trial_ending_notices','nc_native_reconfirmation_authority','nc_native_reconfirmations','nc_dunning_recoveries','nc_dunning_mail_authority','nc_dunning_deliveries','nc_dunning_authority','nc_dunning_series','nc_retry_method_recovery_authorizations','nc_retry_method_recovery_events','nc_retry_method_recoveries','nc_card_expiry_notice_authority','nc_card_expiry_notices','nc_portal_method_actions'];const rank=(table:string)=>{const i=order.indexOf(table);return i<0?order.length:i};return rank(a.table)-rank(b.table)})), changes:[...changes.values()].map(v=>({...v,fields:[...v.fields].sort()})),ids:[...ids] }
 }

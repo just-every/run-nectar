@@ -9,11 +9,11 @@ import { clockInstant } from '../clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
 import type { Input } from '../input'
 import { collectionAuthority, collectionOwner } from '../movein/collection-state'
-import { collectedPaymentStatements } from '../receivables'
 import { prepaidFundingForInvoice } from '../prepaid-records'
 import { prepaidFundingStatements } from '../prepaid-funding'
 import { billingCurrency } from '../currency'
 import { replacedBy } from '../standing-authority'
+import { settledPaymentStatements } from './recorded'
 import { nativeCollectionSource, nativeSourceGuard } from './source'
 import { NOT_SENT, notSent, bindingGuard, currentNativeCollection, nativeCollectionRows, nativeCollectionView, paymentIdentity, storedNativeCollection, type NativeCollectionBasis } from './state'
 import { NativeStripeError, capturedPayment, providerUnavailable, readIntent, savedCard, stripeForAccount, verifyIntent } from './stripe'
@@ -71,8 +71,8 @@ async function recordCaptured(env: Bindings, actor: Actor, row: Row, proof: Capt
   // balance change remains visible and never becomes permission to charge again.
   const held = await changeOutcome(env, actor, row, { status: 'uncertain', payment_intent_ref: proof.paymentIntentRef,
     charge_ref: proof.chargeRef, proof_json: canonical(proof), error_code: 'native_payment_record_pending' }, 'capture.record')
-  const { source, basis } = await currentNativeCollection(env, actor, held)
-  const financial = await collectedPaymentStatements(env, actor, { customerId: held.customer_id, invoiceId: held.invoice_id,
+  const { source, basis } = await currentNativeCollection(env, actor, held, true)
+  const financial = await settledPaymentStatements(env, actor, { customerId: held.customer_id, invoiceId: held.invoice_id,
     amountCents: held.amount_cents, balanceCents: source.row.balance_cents, currency: proof.currency, receivedOn: proof.receivedOn, reference: `stripe:${proof.accountRef}:${proof.paymentIntentRef}`,
     evidence: canonical({ accountRef: proof.accountRef, paymentIntentRef: proof.paymentIntentRef, chargeRef: proof.chargeRef,
       amountCents: proof.amountCents, currency: proof.currency, capturedAt: proof.capturedAt, proof: proof.proof }) })
@@ -171,7 +171,7 @@ export async function reconcileNativeCollection(env: Bindings, actor: Actor, inp
   // Nothing was sent, so there is nothing to look for, and the bill must stay chargeable.
   if (['collected', 'declined', 'customer_action_required'].includes(row.status) || notSent(row)) return nativeCollectionView(row)
   insist(['claimed', 'uncertain'].includes(row.status), 'native_collection_not_reconcilable', 409)
-  const { basis } = await currentNativeCollection(env, actor, row)
+  const { basis } = await currentNativeCollection(env, actor, row, true)
   const recoveryInFlight = row.status === 'claimed' && !!row.reconfirmation?.claimed_at
   try {
     const selected = await stripeForAccount(env, basis.accountRef)

@@ -74,7 +74,14 @@ export async function enterpriseIdentityFlow(h, owner, { onState, configure } = 
   assert.ok(rotated.scim_token !== configured.scim_token)
   await h.api('me', reactivated, undefined, 401)
   await scim('', { status: 401 })
-  await h.assertStorageExcludes([configured.scim_token, rotated.scim_token])
+  // One client that keeps starting sign-ins is told to wait; everybody else still signs in.
+  const startFrom = address => h.raw('/sso/start', { headers: { 'CF-Connecting-IP': address } }), busyClient = '198.51.100.7'
+  let busy = false
+  for (let round = 0; round < 40 && !busy; round++) busy = (await Promise.all(Array.from({ length: 20 }, () => startFrom(busyClient)))).some(response => response.status === 429)
+  assert.ok(busy, 'A client cannot start sign-ins without end')
+  assert.equal((await startFrom('198.51.100.8')).status, 303, 'Another client is not held up')
+  assert.ok((await startSaml(h)).requestId, 'A colleague can still start a company sign-in')
+  await h.assertStorageExcludes([configured.scim_token, rotated.scim_token, busyClient])
   const audit = await h.api('audit', owner)
   for (const action of ['sso.configure', 'scim.create', 'sso.signin', 'scim.deprovision']) assert.ok(audit.some(row => row.action === action))
   console.log('Enterprise identity: signed SAML, mapped SCIM role, MFA refusal and acceptance, replay refusal, immediate revocation and credential rotation passed')

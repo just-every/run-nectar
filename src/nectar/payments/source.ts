@@ -7,13 +7,15 @@ import { billingCurrency, assertSameCurrency, MANUAL_ONLY_CURRENCIES } from '../
 const PAGE_PAID_SQL = "SELECT 1 FROM nc_payment_link_attempts WHERE invoice_id=? AND payment_intent_ref IS NOT NULL AND status IN ('open','captured')"
 const DISPUTED_SQL = 'SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL'
 
-export async function nativeCollectionSource(env: Bindings, invoiceId: string, partialRequest?: string) {
+/** `recordedCents` is what the claim's own charge already paid, so a claim being settled still finds the debt it was made for. */
+export async function nativeCollectionSource(env: Bindings, invoiceId: string, partialRequest?: string, recordedCents = 0) {
   insist(!await one(env,'SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=? AND request_id<>?',invoiceId,partialRequest??''),'invoice_partial_reserved',409)
   insist(!await one(env,PAGE_PAID_SQL,invoiceId),'invoice_payment_in_progress',409)
   const row = await one(env, `SELECT i.*,${BALANCE_SQL} AS balance_cents,c.revision AS customer_revision,c.erased_at,c.status AS customer_status,
     c.currency AS customer_currency,c.origin AS customer_origin,c.billing_entity_id AS customer_entity_id FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=?`, invoiceId)
   insist(row && row.status === 'issued' && row.customer_status === 'active' && !row.erased_at
     && !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)', invoiceId, row.customer_id), 'native_issued_invoice_required', 409)
+  row.balance_cents += recordedCents
   assertSameCurrency(row.currency, row.customer_currency)
   insist(!MANUAL_ONLY_CURRENCIES.includes(row.currency), 'currency_path_not_supported', 409)
   insist(Number.isSafeInteger(row.balance_cents) && row.balance_cents >= 50 && row.balance_cents <= 99999999, 'native_collectible_balance_required', 409)
@@ -33,7 +35,7 @@ export async function nativeCollectionSource(env: Bindings, invoiceId: string, p
   const sourceHash = await fingerprint({...(payer?{payerId,payerRevision}:{}), invoice: row.id, number: row.number, customer: row.customer_id, status: row.status, total: row.total_cents,
     balance: row.balance_cents, disputed: disputedCents, issuedAt: row.issued_at, sourceFingerprint: row.source_fingerprint, calculation: row.calculation_json,
     route: row.billing_route_json, entity: row.billing_entity_id, currency: billingCurrency(row.currency).toLowerCase(), customerRevision: row.customer_revision })
-  return { partialRequest, row, route, payerId,payerRevision,accountRef: accountRef as string | null, sourceHash, disputedCents, collectibleCents }
+  return { partialRequest, recordedCents, row, route, payerId,payerRevision,accountRef: accountRef as string | null, sourceHash, disputedCents, collectibleCents }
 }
 export function nativeSourceGuard(env: Bindings, source: Awaited<ReturnType<typeof nativeCollectionSource>>) {
   const { row,payerId,payerRevision } = source
@@ -46,6 +48,6 @@ export function nativeSourceGuard(env: Bindings, source: Awaited<ReturnType<type
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?))
     AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=? AND request_id<>?)
     AND NOT EXISTS(${PAGE_PAID_SQL})`, row.id, row.customer_id, row.total_cents,
-    row.source_fingerprint, row.calculation_json, row.billing_route_json, row.billing_entity_id, billingCurrency(row.currency), row.balance_cents,
+    row.source_fingerprint, row.calculation_json, row.billing_route_json, row.billing_entity_id, billingCurrency(row.currency), row.balance_cents - source.recordedCents,
     row.customer_revision, row.billing_entity_id,row.id,source.disputedCents,payerId,payerRevision,row.billing_entity_id,billingCurrency(row.currency),row.id,row.customer_id,row.id,source.partialRequest??'',row.id)
 }

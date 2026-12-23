@@ -12,7 +12,7 @@ export function processorRecoveryEdge(base) {
  return {...base,recovery:{native,customerRef},fetch:async request=>{
   const url=new URL(request.url),path=url.pathname.slice(3)
   const body=request.method==='POST'?new URLSearchParams(await request.clone().text()):null
-  const nativeRequest=path===`/customers/${customerRef}`||path===`/payment_methods/${methodRef}`
+  const nativeRequest=path===`/customers/${customerRef}`||path.startsWith(`/payment_methods/${methodRef}`)
    ||path.startsWith('/payment_intents/synthetic-nectar-native-')
    ||path==='/payment_intents'&&(url.searchParams.get('customer')===customerRef||body?.get('customer')===customerRef)
    ||path==='/payment_intents/search'||path==='/charges'&&url.searchParams.get('payment_intent')?.startsWith('synthetic-nectar-native-')

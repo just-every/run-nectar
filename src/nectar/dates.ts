@@ -15,6 +15,8 @@ export function requireDate(text: string, field: string): string {
   return text
 }
 
+/** YYYY-MM-DD, with every part at its full width, so that dates of any year compare as text. */
+const dateText = (year: number, month: number, day: number) => `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
 const utc = (date: string) => Date.parse(`${date}T00:00:00Z`)
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const addDays = (date: string, days: number) => iso(utc(date) + days * 86_400_000)
@@ -24,7 +26,7 @@ export const daysBetween = (from: string, to: string) => Math.round((utc(to) - u
 export function addMonths(date: string, months: number): string {
   const [y, m, d] = date.split('-').map(Number)
   const index = y * 12 + (m - 1) + months
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  return dateText(Math.floor(index / 12), (index % 12) + 1, d)
 }
 
 /** Preserve the original contractual day, clamping only the target month.
@@ -52,12 +54,12 @@ const parts = (ms: number, zone: string) => {
 /** The local calendar date of an instant in the zone. */
 export function localDate(ms: number, zone: string): string {
   const p = parts(ms, zone)
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
+  return dateText(p.year, p.month, p.day)
 }
 
 const offset = (ms: number, zone: string) => {
   const p = parts(ms, zone)
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000
+  return utc(localDate(ms, zone)) + ((p.hour * 60 + p.minute) * 60 + p.second) * 1000 - Math.floor(ms / 1000) * 1000
 }
 
 /** The instant of local midnight at the start of `date` in the zone. */
@@ -82,7 +84,7 @@ export function parseInstant(text: string, field = 'occurred_at'): number {
 /** The billing period of a subscription with this anchor day that contains `date`. */
 export function periodContaining(anchorDay: number, date: string): { start: string; end: string } {
   const [y, m, d] = date.split('-').map(Number)
-  let start = `${y}-${String(m).padStart(2, '0')}-${String(anchorDay).padStart(2, '0')}`
+  let start = dateText(y, m, anchorDay)
   if (d < anchorDay) start = addMonths(start, -1)
   return { start, end: addMonths(start, 1) }
 }

@@ -266,6 +266,16 @@ export async function billingRolesFlow(h, owner) {
 
   await financialVisibilityFlow(h, owner, { sales: who.sales, finance: who.finance })
 
+  // Ending a person's access names the keys they issued, which belong to the company and keep working until revoked.
+  const pipeline = await h.api('credential.issue', who.developer, { name: 'Metering pipeline', scopes: ['prepare'] })
+  const ended = await h.api('access.end', owner, { member: (await member(people.developer)).id })
+  assert.deepEqual(ended.credentials, [{ id: pipeline.id, name: 'Metering pipeline' }])
+  await h.api('customers', { bearer: pipeline.key })
+  assert.match(await h.page('/app/access', owner), /gov001-developer@example\.test<span class="sub">Their access has ended/)
+
+  // A bearer key Nectar did not issue is refused, whatever signed-in session comes with it.
+  assert.equal((await h.raw('/api/nectar/customers', { cookie: owner, headers: { authorization: 'Bearer someone-elses' } })).status, 401)
+
   // GOV-007 inheritance: changing the support limit asks for a fresh factor; credits within it do not.
   let clock = Date.now()
   const at = async ms => { clock = ms; await h.advanceClock(new Date(ms).toISOString()) }

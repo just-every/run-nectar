@@ -4,6 +4,7 @@ import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal } from '../../modules/agent-door/index.ts'
 import { NectarError, type Row } from '../core'
 import { Input } from '../input'
+import { quoted } from '../outside-text'
 import { proposeDraft } from '../proposals'
 import { refusalNext } from '../refusal-next'
 import { billScope, object, preparer, proposalFenced, text } from './bill-tools'
@@ -26,7 +27,7 @@ export const correctionTool = (env: Bindings) => defineTool({
   },
   summary(args) {
     const { invoice, name, address, reason, update_customer } = args as unknown as Row
-    return { target: { name }, items: [`Prepare a correction of invoice ${invoice} for approval`, `Name: ${name}`, ...(address === undefined ? [] : [`Address: ${address || 'none'}`]), ...(update_customer ? ['Also on the customer’s record'] : []), `Reason: ${reason}`] }
+    return { target: { name }, items: [`Prepare a correction of invoice ${quoted(invoice)} for approval`, `Name: ${quoted(name, 160)}`, ...(address === undefined ? [] : [`Address: ${address ? quoted(address, 400) : 'none'}`]), ...(update_customer ? ['Also on the customer’s record'] : []), `The agent’s reason: ${quoted(reason, 500)}`] }
   },
   async run(args, ctx) {
     const actor = preparer(ctx, await requireBillingRead(env, ctx, billScope)), asked = args as Row

@@ -45,6 +45,9 @@ export async function postLedgerEntry(env: Bindings, actor: Actor, id: string): 
     insist(currency === home, 'ledger_currency_mismatch', 409)
     const companyRef = row.company_ref ?? defaultCompany(env)
     insist(companyRef, 'ledger_company_missing', 409)
+    // The ledger finds its customer by name. That name belongs to who had it here first; one billing email is one buyer.
+    insist(!customer || !await one(env, `SELECT 1 FROM nc_customers c JOIN nc_customers first ON lower(trim(first.name))=lower(trim(c.name))
+      AND lower(first.billing_email)<>lower(c.billing_email) AND (first.created_at,first.id)<(c.created_at,c.id) WHERE c.id=?`, row.customer_id), 'ledger_customer_name_shared', 409)
     outcome = { ref: await postJournalEntry(env, { companyRef, docNumber: row.doc_number, requestId: row.id, date: row.txn_date ?? localDate(row.created_at, business.timezone),
       memo: `Nectar ${({ bad_debt: 'bad debt write-off', bad_debt_recovery: 'bad debt recovery', period_close: 'period close' } as Record<string, string>)[row.kind]} ${row.doc_number}${currency && currency !== 'USD' ? ` in ${currency}` : ''}`, customerName: customer?.name ?? '', lines: parseJson<JournalLine[]>(row.entries_json, []) }) }
   } catch (error) {

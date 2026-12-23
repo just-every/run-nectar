@@ -172,7 +172,8 @@ export async function billingAnswer(env: Bindings, actor: AnswerReader, input: I
   const customer = input.text('customer', { max: 100 }), id = input.text('invoice', { max: 100 })
   const question = input.text('question', { max: 1000 })
   const record = await answerInvoice(env, actor, customer, id)
-  await checkAnswerSubject(env, customer, question)
+  // A customer's own session only ever answers about that customer, whatever name the question holds.
+  if (!isCustomerReader(actor)) await checkAnswerSubject(env, customer, question)
   const topic = interpret(question, input.text('topic', { optional: true, max: 30 }))
   if (input.has('comparison_invoice') && topic !== 'comparison') await answerComparison(env, actor, record, input.text('comparison_invoice', { max: 100 }))
   const answer: BillingAnswer = { customerId: customer, invoiceId: id, question, topic, summary: labels[topic], figures: [],

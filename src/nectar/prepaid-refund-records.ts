@@ -19,8 +19,16 @@ export interface PrepaidRefundQuote {
   routeJson:string; entityId:string|null; customerRevision:string|number; businessRevision:number; sourceHash:string
 }
 export const refundQuote=(row:Row)=>parseJson<PrepaidRefundQuote>(row.quote_json,null as never)
+/** Bought credit, `g`, whose money is no longer here: its purchase bill is owed again, or the card
+ * company took back or returned at least what is left of it. Usable again once the money is. */
+export const PURCHASE_UNPAID_SQL=`(g.purchase_invoice_id IS NOT NULL AND (
+  COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=g.purchase_invoice_id),0)-COALESCE((SELECT SUM(amount_cents) FROM nc_processor_reversals WHERE invoice_id=g.purchase_invoice_id),0)<(SELECT total_cents FROM nc_invoices WHERE id=g.purchase_invoice_id)
+  OR COALESCE((SELECT SUM(o.amount_cents) FROM nc_processor_objects o WHERE o.invoice_id=g.purchase_invoice_id AND (o.kind='refund' AND o.status='succeeded' AND NOT EXISTS(SELECT 1 FROM nc_prepaid_refunds r WHERE r.refund_ref=o.object_ref AND r.purchase_invoice_id=o.invoice_id)
+    OR o.kind='dispute' AND o.status IN ('needs_response','under_review','lost'))),0)>=MAX(1,(SELECT SUM(liability_cents) FROM nc_prepaid_ledger WHERE grant_id=g.id))))`
+/** Credit that no bill can use now: a refund of it is under way, or its purchase is not paid. */
 export async function prepaidRefundHolds(env:Bindings,subscription:string){
-  return (await all(env,"SELECT r.id,r.grant_id,r.amount_n,r.amount_cents FROM nc_prepaid_refunds r WHERE subscription_id=? AND status IN ('approved','claimed','uncertain')",subscription)).map(row=>({refundId:row.id,grantId:row.grant_id,amountN:row.amount_n,liabilityCents:row.amount_cents}))
+  return (await all(env,`SELECT g.id,EXISTS(SELECT 1 FROM nc_prepaid_refunds WHERE grant_id=g.id AND status IN ('approved','claimed','uncertain')) AS refunding,${PURCHASE_UNPAID_SQL} AS unpaid FROM nc_prepaid_grants g WHERE g.subscription_id=?`,subscription))
+    .filter(row=>row.refunding||row.unpaid).map(row=>({grantId:row.id as string,refunding:!!row.refunding}))
 }
 export async function prepaidRefundSpendableBasis(env:Bindings,basis:PrepaidBasis){
   const held=new Set((await prepaidRefundHolds(env,basis.subscription)).map(hold=>hold.grantId))

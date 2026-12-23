@@ -16,6 +16,8 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
       const body=new URLSearchParams(await request.text()),attempt=body.get('metadata[nectar_payment_link_attempt]')
       assert.ok(attempt);assert.equal(request.headers.get('idempotency-key'),`nectar-payment-link-customer-${attempt}`)
       calls.push({operation:'customer',attempt})
+      if(fault==='refuse-customer'){fault=null;return Response.json({error:{type:'invalid_request_error',code:'email_invalid',param:'email'}},{status:400})}
+      if(fault==='refuse-key'){fault=null;return Response.json({error:{type:'invalid_request_error',message:'Invalid API Key provided'}},{status:401})}
       const row={object:'customer',id:`cus_link_${customers.size+1}`,name:body.get('name'),email:body.get('email'),livemode:false,
         metadata:{nectar_payment_link_attempt:attempt,nectar_payment_link:body.get('metadata[nectar_payment_link]')},invoice_settings:{default_payment_method:null}}
       customers.set(row.id,row);lose('customer');return Response.json(row)
@@ -46,7 +48,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
           setup:{id:`seti_unused_${n}`},method:{object:'payment_method',id:method,type:'card',livemode:false,customer:null,card:{brand:'visa',last4:'4242',exp_month:12,exp_year:2035}},
           intent:{object:'payment_intent',id:intent,...common,status:'succeeded',amount,amount_received:amount,metadata,payment_method:method,latest_charge:charge},
           charge:{object:'charge',id:charge,...common,payment_intent:intent,payment_method:method,status:'succeeded',paid:true,captured:true,amount,amount_captured:amount,amount_refunded:0,refunded:false,disputed:false,created:1793008800}})
-        calls.push({operation:'checkout',attempt:id,mode});lose('checkout');return Response.json(sessions.get(id).session)
+        calls.push({operation:'checkout',attempt:id,mode,expiresAt:body.get('expires_at')});lose('checkout');return Response.json(sessions.get(id).session)
       }
       assert.ok(customers.has(customer));assert.equal(mode,'setup');assert.equal(body.get('currency'),'usd')
       assert.equal(body.get('payment_method_types[0]'),'card');assert.equal(body.get('setup_intent_data[metadata][nectar_setup_id]'),attempt)
@@ -55,7 +57,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
       const row={session:{object:'checkout.session',id:`cs_link_${n}`,...common,mode:'setup',status:'open',metadata,payment_method_types:['card'],setup_intent:`seti_link_${n}`,url:`https://checkout.stripe.com/c/pay/cs_link_${n}`},
         setup:{object:'setup_intent',id:`seti_link_${n}`,...common,status:'succeeded',metadata,payment_method_types:['card'],payment_method:`pm_link_${n}`},
         method:{object:'payment_method',id:`pm_link_${n}`,...common,type:'card',card:{brand:'visa',last4:'4242',exp_month:12,exp_year:2035},billing_details:{name:'Synthetic private billing input'},client_secret:'synthetic-private-link-secret'}}
-      sessions.set(attempt,row);calls.push({operation:'checkout',attempt,locale:body.get('locale')});lose('checkout');return Response.json(row.session)
+      sessions.set(attempt,row);calls.push({operation:'checkout',attempt,locale:body.get('locale'),expiresAt:body.get('expires_at')});lose('checkout');return Response.json(row.session)
     }
     if(path==='/checkout/sessions'&&!post)return Response.json({object:'list',has_more:false,data:[...sessions.values()].map(row=>row.session).filter(row=>row.customer===url.searchParams.get('customer'))})
     if(path==='/payment_methods'&&!post)return Response.json({object:'list',has_more:false,data:[...sessions.values()].map(row=>row.method).filter(row=>row.customer===url.searchParams.get('customer')&&row.type===url.searchParams.get('type'))})
@@ -75,9 +77,9 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
 }
 
 /** The sign-in mail is prepared after the answer, which never says whether the address is known. */
-async function expectSignIn(h,customer) {
+async function expectSignIn(h,customer,email='pay006-first@example.test') {
   for(let tries=0;tries<50;tries++) {
-    const rows=(await h.database.prepare('SELECT customer_id FROM nc_portal_sign_in_links').all()).results
+    const rows=(await h.database.prepare('SELECT customer_id FROM nc_portal_sign_in_links WHERE recipient=?').bind(email).all()).results
     if(rows.length)return assert.deepEqual(rows,[{customer_id:customer}])
     await new Promise(done=>setTimeout(done,100))
   }
@@ -184,6 +186,27 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   }
   const expires=await create({max_uses:1}),expired=await start(expires.id,'en','pay006-expired@example.test')
   edge.expire(expired.body.id);assert.equal((await post(expired,'reconcile')).status,'expired');assert.ok((await getOffer(expires.id)).offerHash)
+  // Details Stripe refuses hold no place. The buyer reads why, corrects them on the same page and signs up.
+  const corrected=await create({max_uses:1}),shown=await getOffer(corrected.id)
+  const typed={name:'Corrected signup',billing_email:'pay006-typo@example.test',address:'10 Synthetic Lane',language:'en',offer_hash:shown.offerHash,attempt_token:shown.attemptToken,confirm:'true'}
+  edge.setFault('refuse-customer');const refused=await h.raw(`/pay-links/${corrected.id}/start`,{form:new URLSearchParams(typed)})
+  assert.equal(refused.status,400);assert.equal(refused.headers.get('set-cookie'),null);assert.match(await refused.text(),/Your details were not accepted/)
+  edge.setFault('refuse-customer');const refusedJson=await h.raw(`/pay-links/${corrected.id}/start`,{body:{...typed,confirm:true}})
+  assert.deepEqual([refusedJson.status,(await refusedJson.json()).error],[400,'payment_link_customer_refused'])
+  edge.setFault('refuse-key');const company=await h.raw(`/pay-links/${corrected.id}/start`,{form:new URLSearchParams(typed)})
+  assert.equal(company.status,503);assert.doesNotMatch(await company.text(),/Your details were not accepted/,'A key Stripe refuses is not the buyer’s mistake')
+  await h.assertStorageExcludes(['pay006-typo@example.test'])
+  const second=await h.raw(`/pay-links/${corrected.id}/start`,{body:{...typed,confirm:true,billing_email:'pay006-corrected@example.test'}})
+  assert.deepEqual([second.status,(await second.json()).status],[201,'open'],'A corrected signup finds its place free')
+  // An answer that never came keeps its place for the buyer's day, checked below, and then frees it.
+  const unanswered=await create({max_uses:1});edge.setFault('lose-customer')
+  // The call itself answers "uncertain". A buyer in a browser comes back to the signup, which names the step it waits at.
+  assert.equal((await start(unanswered.id,'en','pay006-unanswered@example.test')).body.status,interaction.start?'creating_customer':'uncertain');await getOffer(unanswered.id,'en',409)
+  // On a link with limited uses Stripe's page lasts an hour, checked below. Without a limit it keeps Stripe's own day.
+  const left=await create({max_uses:1}),leaver=await start(left.id,'en','pay006-left@example.test')
+  const inTime=await create({max_uses:1}),finisher=await start(inTime.id,'en','pay006-in-time@example.test'),unlimited=await start((await create()).id,'en','pay006-unlimited@example.test')
+  const pageEnds=attempt=>edge.calls.find(call=>call.operation==='checkout'&&call.attempt===attempt.body.id).expiresAt
+  assert.deepEqual([leaver,finisher,unlimited].map(pageEnds),[String(instant/1000+3600),String(instant/1000+3600),null])
   const cashLink=await api('payment_link.create',{name:'One-time workshop',kind:'one_time',amount:'50.25',description:'Workshop registration',taxable:true,max_uses:1,confirm:true})
   const cashOffer=await getOffer(cashLink.id,'es-US');assert.deepEqual([cashOffer.terms.subtotalCents,cashOffer.terms.taxCents,cashOffer.terms.totalCents],[5025,251,5276])
   const cash=await start(cashLink.id,'es-US','pay006-cash@example.test',{make_default:false})
@@ -208,6 +231,11 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   edge.complete(bought.body.id);const separate=await post(bought,'finish');assert.equal(separate.status,'complete');assert.notEqual(separate.customer,completed.customer)
   await api('portal.configure',{hosts:[h.origin],parents:[]});assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:'pay006-first@example.test'})})).status,202)
   await expectSignIn(h,completed.customer)
+  // Nor does a later signup under a billing contact's address take that contact's sign-in.
+  const contact='pay006-contact@example.test';await api('contact.add',{customer:completed.customer,name:'Books',email:contact,role:'billing'})
+  const own=await start(taken.id,'en',contact);edge.complete(own.body.id);const theirs=await post(own,'finish');assert.notEqual(theirs.customer,completed.customer)
+  assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:contact})})).status,202)
+  await expectSignIn(h,completed.customer,contact)
   // Interrupt allocation after captured cash and invoice issue. The original
   // capture remains owed to that invoice and cannot fund a void and reissue.
   const interruptedLink=await api('payment_link.create',{name:'Synthetic interrupted capture',kind:'one_time',amount:'100',description:'Synthetic service with saved capture',taxable:false,max_uses:1,confirm:true})
@@ -261,6 +289,17 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   assert.ok(account);const accountant=await h.signIn('pay006-accountant@example.test',{requested:true})
   await h.api('payment_link.create',accountant,{name:'Refused'},403);await h.api('payment-links',accountant,undefined,403)
   await h.api('payment_link.create',undefined,{},401)
+  const minuteJob=async at=>{await h.advanceClock(at);assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(at)}&cron=${encodeURIComponent('* * * * *')}`)).status,200)}
+  assert.equal(pageEnds(cash),String(instant/1000+3600))
+  // The place is kept until Stripe says the page expired. A buyer who finished in time keeps it and can still return.
+  edge.complete(finisher.body.id);await minuteJob('2026-10-26T11:01:00Z');await getOffer(left.id,'en',409)
+  edge.expire(leaver.body.id);await minuteJob('2026-10-26T11:02:00Z');assert.ok((await getOffer(left.id)).offerHash);await getOffer(inTime.id,'en',409)
+  const leftPage=await h.raw(`/pay-links/attempts/${leaver.body.id}`,{cookie:leaver.cookie});assert.match(await leftPage.text(),/This checkout expired/)
+  assert.equal((await post(finisher,'finish')).status,'complete')
+  await minuteJob('2026-10-27T09:55:00Z');await getOffer(unanswered.id,'en',409)
+  await minuteJob('2026-10-27T10:05:00Z');assert.ok((await getOffer(unanswered.id)).offerHash,'A signup without an answer frees its place after a day')
+  await h.assertStorageExcludes(['pay006-unanswered@example.test']);await h.advanceClock(new Date(instant).toISOString())
+  const others=(await create()).id,othersTerms=(await getOffer(others)).terms
   for(const [person,attempt,email] of [[completed,signup,'pay006-first@example.test'],[paid,cash,'pay006-cash@example.test']]) {
     const privacy=await api('erasure.request',{customer:person.customer}),mail=h.mails.toReversed().find(value=>[value.to].flat().includes(email))
     const confirmation=new URL(`${mail.text??''} ${mail.html??''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0]).pathname
@@ -270,6 +309,7 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
     const writeCount=edge.calls.length;await post(attempt,'finish',401);assert.equal(edge.calls.length,writeCount)
     if(person.payment){const retained=await api(`customers/${person.customer}`);assert.equal(retained.ledger.paidCents,5276);const receipt=await api(`payments/${person.payment}/receipt`);assert.equal(receipt.amountCents,5276);assert.equal(receipt.erased,true);assert.deepEqual(receipt.provenance,[])}
   }
+  assert.deepEqual((await getOffer(others)).terms,othersTerms,'Erasing two buyers leaves every other link open as it was')
   assert.equal((await api('payment-links')).find(row=>row.id===link.id).uses,1,'Erasure does not replenish a consumed signup')
   await api('access.give',{email:'pay006-finance@example.test',name:'Policy approver',role:'finance'})
   const finance=await h.signIn('pay006-finance@example.test',{requested:true}),financeFactor=await h.api('mfa.totp.start',finance,{})

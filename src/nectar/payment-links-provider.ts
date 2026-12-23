@@ -1,12 +1,12 @@
 // Every external mutation has a durable claim. Recovery reads the original
 // customer, session and default only; a missing search result never releases it.
 import type { Bindings } from '../auth.server'
-import { commit, guard, insist, one, stmt, type Row } from './core'
+import { commit, insist, NectarError, one, type Row } from './core'
 import { currentLinkTerms, activeLinkGuard, frozenPaymentLinkTerms, linkOwnerGuard, linkTerms, requireActivePaymentLink } from './payment-links'
-import { attemptGuard, changePaymentLinkAttempt, paymentLinkAttemptView } from './payment-links-state'
+import { attemptGuard, changePaymentLinkAttempt, endAttempt, pageExpiry, paymentLinkAttemptView } from './payment-links-state'
 import { completePaymentLink } from './payment-links-complete'
 import { createHostedSetup, expiredHostedSetup, readHostedSetup, setHostedDefault } from './payments/hosted-setup'
-import { providerReference, type StripeClient } from './payments/stripe'
+import { NativeStripeError, providerReference, type StripeClient } from './payments/stripe'
 import { paymentLinkStripe } from './payment-links-stripe'
 import { modeOf } from './live-payment-links'
 import { checkPaymentLinkSession, createPaymentLinkCheckout, expiredPaymentLinkPayment, paymentLinkPaymentProof, releaseAttempt } from './payment-links-payment'
@@ -43,13 +43,24 @@ export async function providerCustomer(stripe:StripeClient,row:Row,livemode:bool
   checkedCustomer(customer,row,livemode);return customer
 }
 
+export const CUSTOMER_REFUSED='payment_link_customer_refused',COMPANY_REFUSED='payment_link_provider_refused'
 /** First attempt only, after beginPaymentLink has durably claimed capacity. */
 export async function createPaymentLinkCustomer(env: Bindings,link:Row,row:Row) {
   insist(row.status==='creating_customer','payment_link_state_changed',409)
   const terms=linkTerms(link),{stripe}=await paymentLinkStripe(env,link.account_ref,terms)
   await requireActivePaymentLink(env,link.id)
-  const customer=await stripe('/customers',new URLSearchParams({name:row.name,...(row.billing_email?{email:row.billing_email}:{}),
-    'metadata[nectar_payment_link_attempt]':row.id,'metadata[nectar_payment_link]':link.id}),`nectar-payment-link-customer-${row.id}`)
+  let customer:Row
+  try {
+    customer=await stripe('/customers',new URLSearchParams({name:row.name,...(row.billing_email?{email:row.billing_email}:{}),
+      'metadata[nectar_payment_link_attempt]':row.id,'metadata[nectar_payment_link]':link.id}),`nectar-payment-link-customer-${row.id}`)
+  } catch(error) {
+    if(!(error instanceof NativeStripeError&&error.refused))throw error
+    // Stripe made no customer, so there is nothing to recover and the place is free again.
+    await commit(env,[attemptGuard(env,row),...endAttempt(env,row)],{actor:'customer:payment-link',action:'payment_link.customer.refused',subject:row.id,detail:{link:link.id,status:error.refused}})
+    // Other refusals are about the company's own key or account, which no buyer can correct.
+    if(![400,402].includes(error.refused))throw new NectarError(COMPANY_REFUSED,503)
+    throw new NectarError(CUSTOMER_REFUSED,400)
+  }
   const ref=checkedCustomer(customer,row,modeOf(terms)==='live')
   return changePaymentLinkAttempt(env,link,row,{customer_ref:ref,status:'customer_ready'},'customer.created')
 }
@@ -71,7 +82,8 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
     await providerCustomer(stripe,row,livemode)
     row=await changePaymentLinkAttempt(env,link,row,{status:'creating_checkout'},'checkout.claim',terms)
     const returnUrl=`${origin}/pay-links/attempts/${row.id}`
-    const created=oneTime?await createPaymentLinkCheckout(stripe,link,row,returnUrl):await createHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,method:'card',livemode,language:row.language,currency:terms.currency,returnUrl})
+    const expiresAt=pageExpiry(env,link)
+    const created=oneTime?await createPaymentLinkCheckout(stripe,link,row,returnUrl,expiresAt):await createHostedSetup(stripe,{id:row.id,customerRef:row.customer_ref,method:'card',livemode,language:row.language,currency:terms.currency,returnUrl,expiresAt})
     row=await changePaymentLinkAttempt(env,link,row,{session_ref:created.sessionRef,status:'open'},'checkout.open')
     return {...paymentLinkAttemptView(row),url:checkoutDestination(created.url)}
   }
@@ -95,10 +107,7 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
     return {...paymentLinkAttemptView(row),url:checkoutDestination(session.url)}
   }
   if(row.status==='open'&&(oneTime?await expiredPaymentLinkPayment(stripe,link,row):await expiredHostedSetup(stripe,identity))) {
-    await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),attemptGuard(env,row),
-      guard(env,'payment_link_state_changed','EXISTS(SELECT 1 FROM nc_payment_links WHERE id=? AND reserved_count>0)',link.id),
-      stmt(env,"UPDATE nc_payment_link_attempts SET status='expired',revision=? WHERE id=?",crypto.randomUUID(),row.id),
-      stmt(env,'UPDATE nc_payment_links SET reserved_count=reserved_count-1 WHERE id=?',link.id)],
+    await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),attemptGuard(env,row),...endAttempt(env,row,true)],
       {actor:'customer:payment-link',action:'payment_link.expired',subject:row.id,detail:{link:link.id}})
     return paymentLinkAttemptView((await one(env,'SELECT * FROM nc_payment_link_attempts WHERE id=?',row.id))!)
   }

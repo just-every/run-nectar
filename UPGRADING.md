@@ -58,6 +58,7 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.42](#moving-from-0141-to-0142) | The owner reads the policy's rule on `external`. Update Nectar before Platter with GST or VAT | New: `send.bills`, `send.reminders`, `prepare.card_payments`, `read.bills`, `read.open_bills` | Turn off mail to customers, unless it was already on in your old version |
 | [0.1.43](#moving-from-0142-to-0143) | Hosted: keep `PORTAL_KEY`, or add one | Prepare offers that still wait again. New: `read.switch_preview`, `read.move_check` | Close signup links with automatic charges, a choice of people or a yearly price, and wait until no charge is in progress |
 | [0.1.44](#moving-from-0143-to-0144) | Decide contract changes that wait | Look once at bills already made, as the changelog says. Prepare approved drafts that hold an added charge again. New: `stops:read`, `stops:write` | Issue approved bills, bill waiting added charges on their own, close links with a choice of the first day, charge again what says Stripe was too busy, decide plan changes, let webhooks finish, turn off reminders and receipts in your own words |
+| [0.1.45](#moving-from-0144-to-0145) | | Go once through **Look once, after the update** in [the changelog](CHANGELOG.md) | Decide bought credit whose purchase is not paid. Do not repeat there a call that made a key, a secret or a link |
 | [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
 
 **New** names permissions that an agent gets only when the owner gives them.
@@ -93,6 +94,17 @@ A customer whose card was declined, lost or has expired puts in a new one and pa
 4. Read [the known money faults and what to look at once](CHANGELOG.md). Stop what still runs in Stripe for a customer who moved here before you send them a card link.
 
 To undo, first follow the steps under **Before the undo** for 0.1.46 in [the changelog](CHANGELOG.md): decide the proposals for a card link, end the open links and check each charge that is not confirmed. Then copy both files unchanged into `migrations/core` of the signed v0.1.45 and deploy that on the same stores. Without them `rer deploy` refuses.
+
+## Moving from 0.1.44 to 0.1.45
+
+This version only mends. **Update today.** There is no migration and nothing new to grant.
+
+1. Settle waiting approvals.
+2. [Save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
+3. Switch the whole Worker on the same stores. Keep the minute schedule running: it frees places on limited links and settles top-ups whose answer was lost.
+4. Go once through **Look once, after the update** in [the changelog](CHANGELOG.md).
+
+To undo, restore the signed v0.1.44 on the same stores. No record has to be changed. The faults are open again there, and bought credit whose purchase is not paid can be used again. A program that repeats a call which made a key, a secret or a link on 0.1.45 gets a new one there, not the same.
 
 ## Moving from 0.1.43 to 0.1.44
 

@@ -48,7 +48,11 @@ member joins through a link instead, and PayPal keeps charging until then.
 2. **Prepare one link for each price**, old prices included, with
    `billing_timing: "advance"` and `start_within_days: 31`
    ([request and fields](https://github.com/just-every/run-nectar/blob/main/API.md#prepare-an-offer-and-its-payment-link)).
-   The owner approves each one.
+   The owner approves each one. Add `automatic_charges: true` if every bill
+   should be charged when it is issued, without a list and without a person.
+   The page then has one required box for it. Nothing is charged before the
+   first day, and the first bill is charged once on it. It also means that
+   nobody looks before the charge, so step 4 has to be done by then.
 3. **Write to each member** with the link for their price and the day PayPal
    charges next: `LINK?renews=2027-01-20`. When that day has passed, the page
    offers the next monthly day by itself. Nothing is charged for days they
@@ -64,8 +68,8 @@ member joins through a link instead, and PayPal keeps charging until then.
    alone: they keep paying as before.
 5. **Read who joined** and write again to those who did not. A member who joins
    with another address looks like someone new, so compare names too.
-6. **Bill and charge as the days come.** Nectar takes no money by itself. A
-   bill run drafts only the bills whose day has come. Without automatic clean
+6. **Bill and charge as the days come.** Without `automatic_charges` on the
+   link, Nectar takes no money by itself. A bill run drafts only the bills whose day has come. Without automatic clean
    invoices, prepare the month again on each later day; the owner approves and
    finalizes the drafts. Then the owner
    [charges the saved cards](/docs/receivables#charge-saved-cards) from one list.

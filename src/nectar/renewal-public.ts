@@ -1,7 +1,7 @@
 import { cancelledText, cancelRenewal, renewalManagement } from './renewal-management'
 import { clockInstant } from './clock'
 import { NectarError } from './core'
-import { acceptSave } from './retention-offers'
+import { acceptSave, currentSave } from './retention-offers'
 // The token authorizes only ending this term's next renewal. GET is read-only.
 import type { Bindings } from '../auth.server'
 import { business } from './business'
@@ -26,7 +26,7 @@ export async function renewalPublic(request:Request,env:Bindings):Promise<Respon
     const reasonValue=form.get('reason')
     if(reasonValue!==null&&(typeof reasonValue!=='string'||reasonValue.length>500))return response(L.t('renewal.reason_long.title'),h`<h1>${L.t('renewal.reason_long.heading')}</h1>`,400)
     const reason=String(reasonValue??'').trim()||'not supplied'
-    if(form.get('confirm')==='save'){try{const saved=await acceptSave(env,term,String(form.get('offer')??''),reason);return response(L.t('renewal.continued.title'),h`<h1>${L.t('renewal.continued.title')}</h1><p>${saved.kind==='downgrade'?L.t('renewal.continued.downgrade',{from:L.day(saved.from)}):L.t(saved.kind==='pause'?'renewal.continued.pause':'renewal.continued.discount',{from:L.day(saved.from),to:L.day(saved.to)})} ${L.t('renewal.continued.tail')}</p>`)}catch(error){if(!(error instanceof NectarError))throw error;return response(L.t('renewal.changed.title'),h`<h1>${L.t('renewal.changed.heading')}</h1><p>${L.t('renewal.changed.body')}</p>`,error.status)}}
+    if(form.get('confirm')==='save'){try{const id=String(form.get('offer')??''),save=await currentSave(env,term),saved=await acceptSave(env,term,id,reason,[],save?.prepared&&save.offer.id===id?save.offer:undefined);return response(L.t('renewal.continued.title'),h`<h1>${L.t('renewal.continued.title')}</h1><p>${saved.kind==='downgrade'?L.t('renewal.continued.downgrade',{from:L.day(saved.from)}):L.t(saved.kind==='pause'?'renewal.continued.pause':'renewal.continued.discount',{from:L.day(saved.from),to:L.day(saved.to)})} ${L.t('renewal.continued.tail')}</p>`)}catch(error){if(!(error instanceof NectarError))throw error;return response(L.t('renewal.changed.title'),h`<h1>${L.t('renewal.changed.heading')}</h1><p>${L.t('renewal.changed.body')}</p>`,error.status)}}
     if(form.get('confirm')!=='cancel')return response(L.t('renewal.confirm.title'),h`<h1>${L.t('renewal.confirm.heading')}</h1><p>${L.t('renewal.confirm.button')}</p>`,400)
     const end=await cancelRenewal(env,term,reason)
     return response(L.t('renewal.cancelled.title'),h`<h1>${L.t('renewal.cancelled.title')}</h1><p>${cancelledText(L,end)}</p>`)
