@@ -20,7 +20,7 @@ function identity(value: SetupIdentity) {
 }
 
 export async function createHostedSetup(stripe: StripeClient, input: SetupIdentity & {
-  language: string; currency: string; returnUrl: string
+  language: string; currency: string; returnUrl: string; expiresAt?: number | null
 }): Promise<{ sessionRef: string; url: string }> {
   identity(input)
   let destination: URL
@@ -38,6 +38,7 @@ export async function createHostedSetup(stripe: StripeClient, input: SetupIdenti
     body.set('payment_method_options[us_bank_account][financial_connections][permissions][0]', 'payment_method')
     body.set('payment_method_options[us_bank_account][verification_method]', 'automatic')
   }
+  if (input.expiresAt) body.set('expires_at', String(input.expiresAt))
   const session = await stripe('/checkout/sessions', body, `nectar-hosted-setup-${input.id}`)
   insist(session.object === 'checkout.session' && session.mode === 'setup' && session.livemode === (input.livemode ?? false) && providerReference(session.customer) === input.customerRef
     && session.metadata?.nectar_setup_id === input.id, mismatch, 409)

@@ -47,7 +47,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
           setup:{id:`seti_unused_${n}`},method:{object:'payment_method',id:method,type:'card',livemode:false,customer:null,card:{brand:'visa',last4:'4242',exp_month:12,exp_year:2035}},
           intent:{object:'payment_intent',id:intent,...common,status:'succeeded',amount,amount_received:amount,metadata,payment_method:method,latest_charge:charge},
           charge:{object:'charge',id:charge,...common,payment_intent:intent,payment_method:method,status:'succeeded',paid:true,captured:true,amount,amount_captured:amount,amount_refunded:0,refunded:false,disputed:false,created:1793008800}})
-        calls.push({operation:'checkout',attempt:id,mode});lose('checkout');return Response.json(sessions.get(id).session)
+        calls.push({operation:'checkout',attempt:id,mode,expiresAt:body.get('expires_at')});lose('checkout');return Response.json(sessions.get(id).session)
       }
       assert.ok(customers.has(customer));assert.equal(mode,'setup');assert.equal(body.get('currency'),'usd')
       assert.equal(body.get('payment_method_types[0]'),'card');assert.equal(body.get('setup_intent_data[metadata][nectar_setup_id]'),attempt)
@@ -56,7 +56,7 @@ export function paymentLinksEdge(baseFetch=async()=>new Response(null,{status:59
       const row={session:{object:'checkout.session',id:`cs_link_${n}`,...common,mode:'setup',status:'open',metadata,payment_method_types:['card'],setup_intent:`seti_link_${n}`,url:`https://checkout.stripe.com/c/pay/cs_link_${n}`},
         setup:{object:'setup_intent',id:`seti_link_${n}`,...common,status:'succeeded',metadata,payment_method_types:['card'],payment_method:`pm_link_${n}`},
         method:{object:'payment_method',id:`pm_link_${n}`,...common,type:'card',card:{brand:'visa',last4:'4242',exp_month:12,exp_year:2035},billing_details:{name:'Synthetic private billing input'},client_secret:'synthetic-private-link-secret'}}
-      sessions.set(attempt,row);calls.push({operation:'checkout',attempt,locale:body.get('locale')});lose('checkout');return Response.json(row.session)
+      sessions.set(attempt,row);calls.push({operation:'checkout',attempt,locale:body.get('locale'),expiresAt:body.get('expires_at')});lose('checkout');return Response.json(row.session)
     }
     if(path==='/checkout/sessions'&&!post)return Response.json({object:'list',has_more:false,data:[...sessions.values()].map(row=>row.session).filter(row=>row.customer===url.searchParams.get('customer'))})
     if(path==='/payment_methods'&&!post)return Response.json({object:'list',has_more:false,data:[...sessions.values()].map(row=>row.method).filter(row=>row.customer===url.searchParams.get('customer')&&row.type===url.searchParams.get('type'))})
@@ -198,6 +198,11 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   // An answer that never came keeps its place for the buyer's day, checked below, and then frees it.
   const unanswered=await create({max_uses:1});edge.setFault('lose-customer')
   assert.equal((await start(unanswered.id,'en','pay006-unanswered@example.test')).body.status,'uncertain');await getOffer(unanswered.id,'en',409)
+  // On a link with limited uses Stripe's page lasts an hour, checked below. Without a limit it keeps Stripe's own day.
+  const left=await create({max_uses:1}),leaver=await start(left.id,'en','pay006-left@example.test')
+  const inTime=await create({max_uses:1}),finisher=await start(inTime.id,'en','pay006-in-time@example.test'),unlimited=await start((await create()).id,'en','pay006-unlimited@example.test')
+  const pageEnds=attempt=>edge.calls.find(call=>call.operation==='checkout'&&call.attempt===attempt.body.id).expiresAt
+  assert.deepEqual([leaver,finisher,unlimited].map(pageEnds),[String(instant/1000+3600),String(instant/1000+3600),null])
   const cashLink=await api('payment_link.create',{name:'One-time workshop',kind:'one_time',amount:'50.25',description:'Workshop registration',taxable:true,max_uses:1,confirm:true})
   const cashOffer=await getOffer(cashLink.id,'es-US');assert.deepEqual([cashOffer.terms.subtotalCents,cashOffer.terms.taxCents,cashOffer.terms.totalCents],[5025,251,5276])
   const cash=await start(cashLink.id,'es-US','pay006-cash@example.test',{make_default:false})
@@ -281,6 +286,12 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   await h.api('payment_link.create',accountant,{name:'Refused'},403);await h.api('payment-links',accountant,undefined,403)
   await h.api('payment_link.create',undefined,{},401)
   const minuteJob=async at=>{await h.advanceClock(at);assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(at)}&cron=${encodeURIComponent('* * * * *')}`)).status,200)}
+  assert.equal(pageEnds(cash),String(instant/1000+3600))
+  // The place is kept until Stripe says the page expired. A buyer who finished in time keeps it and can still return.
+  edge.complete(finisher.body.id);await minuteJob('2026-10-26T11:01:00Z');await getOffer(left.id,'en',409)
+  edge.expire(leaver.body.id);await minuteJob('2026-10-26T11:02:00Z');assert.ok((await getOffer(left.id)).offerHash);await getOffer(inTime.id,'en',409)
+  const leftPage=await h.raw(`/pay-links/attempts/${leaver.body.id}`,{cookie:leaver.cookie});assert.match(await leftPage.text(),/This checkout expired/)
+  assert.equal((await post(finisher,'finish')).status,'complete')
   await minuteJob('2026-10-27T09:55:00Z');await getOffer(unanswered.id,'en',409)
   await minuteJob('2026-10-27T10:05:00Z');assert.ok((await getOffer(unanswered.id)).offerHash,'A signup without an answer frees its place after a day')
   await h.assertStorageExcludes(['pay006-unanswered@example.test']);await h.advanceClock(new Date(instant).toISOString())
