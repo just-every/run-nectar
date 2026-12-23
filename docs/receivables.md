@@ -99,8 +99,9 @@ is recorded for each payment and reference: a second is refused as
 The balance is kept in the customer's own currency. The owner's
 second-person threshold applies: above it, **Prepare for a second approver** and
 a different approver executes the saved request. The balance applies to an
-invoice when an approver runs `balance.apply`, or automatically when it issues
-if the owner sets `balance_application` to `automatic` through `credit.policy`;
+invoice when an approver presses **Take … credit off this invoice** on the
+issued invoice (`balance.apply`), or automatically when it issues if the owner
+sets `balance_application` to `automatic` through `credit.policy`;
 goodwill applies first, then the oldest cash. The credit balances report, its
 source pages, CSV and scheduled snapshots equal this ledger.
 

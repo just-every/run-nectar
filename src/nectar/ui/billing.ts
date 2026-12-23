@@ -11,6 +11,7 @@ import { apRejectionSection } from './ap-rejections'
 // Billing: bill runs, the bill-run review
 // and one invoice with its lines, calculation evidence, credits and payments.
 import { metadataLink } from './metadata'
+import { applyBalanceSection } from './balance'
 import { creditApprovals } from './credit-approvals'
 import { refundCreditSection } from './refund-credits'
 import { writeOffSection } from './write-offs'
@@ -165,6 +166,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${table(['Carried correction credit','Applied$'],i.carriedApplications.map((a:any)=>[a.number,cents(a.amount_cents)]),{empty:'No carried correction credit applied.'})}
       ${canRead(actor,'payments')?h`${table(['Payment', 'Received', 'Allocated$'], i.allocations.map((a: any) => [a.reference, formatDate(a.received_on), cents(a.amount_cents)]), { empty: 'No payments allocated.' })}${i.paymentMoves.length ? table(['Payment moved away', 'Amount$', 'Now on', 'Moved'], i.paymentMoves.map((m: any) => [m.reference, cents(m.amount_cents), `${m.now_on ?? 'Credit'}${m.changed_customer ? ` (${m.to_customer})` : ''}`, formatDate(new Date(m.moved_at).toISOString().slice(0, 10))])) : ''}<p class="hint">Uploaded remittance funds are reviewed and confirmed on <a href="/app/receivables#remittances">Receivables</a>.</p>`:''}
       <p>Invoiced ${importedCents(i.total_cents,i.currency)} = credited ${cents(i.creditedCents)} + paid ${cents(i.paidCents)}${i.writtenOffCents ? ` + written off ${cents(i.writtenOffCents)}` : ''} + owed ${cents(i.balanceCents)}.</p>
+      ${await applyBalanceSection(env, actor, i)}
       ${approver && i.balanceCents > 0 && (i.currency === 'USD' || !aboveTwoPersonLimit(i.creditPolicy, 1, i.currency)) ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field(`Credit amount (${i.currency==='USD'?'$':i.currency})`, 'amount')}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.currency === 'USD' && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `Support credits go up to ${money(supportLimitCents(i.creditPolicy))}, the limit the owner set.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
       ${pays.length && i.balanceCents > 0 ? form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference} — ${cents(p.unallocated_cents)} unallocated` })), pays[0].id)}${field(`Amount (${i.currency==='USD'?'$':i.currency})`, 'amount')}`, 'Allocate payment', { layout: 'columns', secondary: true }) : ''}
