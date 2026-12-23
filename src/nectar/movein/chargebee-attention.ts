@@ -33,17 +33,12 @@ export const billingContactNotes = ({ contacts, unusable }: ReturnType<typeof ch
   ...(unusable ? [`has ${unusable === 1 ? 'a billing contact' : `${unusable} billing contacts`} without a usable email address; not moved`] : []),
 ]
 
-/** Days to pay, on a customer or on one subscription, said once for every record that has the same. */
-export const paymentTerms = (record: Row): string[] => Number.isInteger(record.net_term_days) && record.net_term_days > 0
-  ? [`Chargebee gives ${record.net_term_days} days to pay. That is not moved: bills here use your company’s terms, or the customer’s own invoice settings.`] : []
-
 /** What Chargebee will still do to a subscription, or prints on its bills, that has no place in the import. */
 export function subscriptionNotes(sub: Row, dateOf: (value: unknown) => string | null): string[] {
   const contract = sub.contract_term
   return [
     ...(sub.has_scheduled_changes ? [`Chargebee changes it${sub.changes_scheduled_at ? ` on ${dateOf(sub.changes_scheduled_at)}` : ' later'}; the change is not moved. Read it in Chargebee and schedule the same change here before that bill`] : []),
     ...(contract?.contract_end ? [`is under a contract until ${dateOf(contract.contract_end)}${contract.action_at_term_end ? ` (then: ${contract.action_at_term_end})` : ''}; the contract itself is not moved`] : []),
-    ...(typeof sub.po_number === 'string' && sub.po_number ? [`carries purchase order ${sub.po_number}, which is not moved. Enter it in the customer’s invoice settings before the next bill`] : []),
   ]
 }
 

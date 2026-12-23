@@ -55,7 +55,7 @@ export async function chargebeeYearlyFlow(h, owner) {
   // Money and promises left behind are said first, by name and amount.
   const said = preview.attention.map(row => row.reason)
   assert.match(said[0], /nordwind Example holds EUR 180\.00 credit left from a credit note in Chargebee/)
-  assert.ok(said.some(text => text.includes('carries purchase order TET-2026-118')))
+  assert.ok(preview.attention.some(row => row.location === 'customers.json #3 (tamar)' && row.reason === 'The purchase order number of the subscription comes along, and each bill here prints it.'))
   assert.ok(said.some(text => /^Chargebee changes it on 2027-03-10; the change is not moved/.test(text)))
 
   // The company's own words can hold a price, and other people get its bills. What many records share is said once.
@@ -75,6 +75,9 @@ export async function chargebeeYearlyFlow(h, owner) {
   await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
   const customers = Object.fromEntries((await api('customers')).map(row => [row.external_id.split(':').at(-1), row]))
   assert.deepEqual(['larkspur', 'nordwind', 'tamar'].map(name => customers[name].currency), ['USD', 'EUR', 'GBP'])
+  // Days to pay and the order number go on being what the customer's bills say.
+  const settings = async name => { const { paymentTermsDays, poNumber } = JSON.parse((await api(`customers/${customers[name].id}`)).invoice_settings_json); return [paymentTermsDays ?? null, poNumber ?? ''] }
+  assert.deepEqual([await settings('nordwind'), await settings('tamar'), await settings('cobalt')], [[30, ''], [null, 'TET-2026-118'], [null, '']])
   assert.deepEqual((await api(`customers/${customers.nordwind.id}`)).contacts.map(row => [row.email, row.role]), [['ap+nordwind@example.test', 'billing_cc']], 'accounts payable still gets a copy of the bill')
   // The customer list on its own, loaded after the full records, adds nobody a second time.
   const list = await api('import.preview', { source: 'chargebee', chargebee_customers: file('customers.csv', 'customer[id],customer[company]\nlarkspur,larkspur Example\nnewcomer,Newcomer Example\n', 'text/csv') })
@@ -113,15 +116,21 @@ async function inParts(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status), capture = yearlyCapture()
   const juniper = capture.subscriptions.list.find(row => row.subscription.id === 'juniper-sub').subscription
   Object.assign(juniper, { net_term_days: 60 }).subscription_items[0].unit_price = 231000
+  // A second subscription with its own terms and order number: one customer has one setting here, so a person chooses.
+  const { subscription: sold } = structuredClone(capture.subscriptions.list.find(row => row.subscription.id === 'cobalt-sub'))
+  capture.subscriptions.list.push({ subscription: { ...sold, id: 'cobalt-second', net_term_days: 20, po_number: 'PO-7' } })
+  Object.assign(capture.subscriptions.list.find(row => row.subscription.id === 'cobalt-sub').subscription, { net_term_days: 45 })
   const move = async names => {
     const upload = partOf(capture, 'parted', names), preview = await api('import.preview', upload), done = await api('import.apply', { ...upload, fingerprint: preview.fingerprint })
     return { job: done.job, create: preview.create, state: done.state, said: preview.attention.map(row => row.reason).join('\n') }
   }
   const first = await move(['larkspur', 'nordwind', 'tamar']), second = await move(['juniper', 'cobalt'])
-  assert.deepEqual([second.state, second.create], ['completed', { customer: 2, product: 0, price: 1, subscription: 2, invoice: 2 }], 'the second part adds only the amount the first did not have')
+  assert.deepEqual([second.state, second.create], ['completed', { customer: 2, product: 0, price: 1, subscription: 3, invoice: 2 }], 'the second part adds only the amount the first did not have')
   assert.equal((await move(['juniper', 'cobalt'])).job, second.job, 'the same part again is the same move')
   assert.equal((await move(['larkspur', 'nordwind', 'tamar'])).job, first.job)
-  assert.match(second.said, /Chargebee gives 60 days to pay/, 'days to pay that stand only on the subscription are named too')
+  assert.match(second.said, /Chargebee gives 60 days to pay\. That comes along/, 'days to pay that stand only on the subscription come along too')
+  assert.match(second.said, /cobalt Example has 20 and 45 days to pay on different subscriptions[^\n]*none is moved/)
+  assert.match(second.said, /cobalt Example has purchase order PO-7 on only some of its subscriptions/)
   // The same records with other contents are refused, in words an owner can act on.
   juniper.subscription_items[1].quantity++
   const form = new FormData()

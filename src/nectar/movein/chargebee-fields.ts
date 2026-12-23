@@ -6,10 +6,10 @@ export const object = (value: unknown): value is Row => !!value && typeof value 
 
 // Count fields outside the native projection without displaying arbitrary provider keys or values.
 const projected = {
-  customer: ['id', 'company', 'first_name', 'last_name', 'email', 'contacts', 'billing_address', 'taxability', 'exempt_number', 'vat_number', 'preferred_currency_code', 'promotional_credits', 'refundable_credits', 'excess_payments', 'unbilled_charges', 'balances', 'deleted'],
+  customer: ['id', 'company', 'first_name', 'last_name', 'email', 'contacts', 'billing_address', 'taxability', 'exempt_number', 'vat_number', 'net_term_days', 'preferred_currency_code', 'promotional_credits', 'refundable_credits', 'excess_payments', 'unbilled_charges', 'balances', 'deleted'],
   address: ['email', 'line1', 'line2', 'line3', 'city', 'state', 'zip', 'country'],
   item_price: ['id', 'name', 'external_name', 'currency_code', 'period_unit', 'period', 'item_type', 'pricing_model', 'is_metered', 'price', 'price_in_decimal'],
-  subscription: ['id', 'customer_id', 'status', 'has_scheduled_changes', 'changes_scheduled_at', 'coupons', 'discounts', 'item_tiers', 'contract_term', 'remaining_billing_cycles', 'po_number',
+  subscription: ['id', 'customer_id', 'status', 'has_scheduled_changes', 'changes_scheduled_at', 'coupons', 'discounts', 'item_tiers', 'contract_term', 'remaining_billing_cycles', 'po_number', 'net_term_days',
     'currency_code', 'billing_period', 'billing_period_unit', 'started_at', 'start_date', 'activated_at',
     'current_term_start', 'next_billing_at', 'trial_end', 'current_term_end', 'cancelled_at', 'subscription_items', 'auto_collection'],
   item: ['item_price_id', 'quantity', 'unit_price', 'unit_price_in_decimal', 'billing_cycles', 'charge_on_option', 'charge_on_event', 'charge_once'],

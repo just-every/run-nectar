@@ -7,7 +7,8 @@ import { all, insist, type Row } from '../core'
 import type { Input } from '../input'
 import { duplicateCapturedSource, readCapture, type Preview } from './capture'
 import { chargebeeBillingContacts } from './billing-contacts'
-import { billingContactNotes, customerMoney, orderAttention, ownFields, paymentTerms, subscriptionNotes } from './chargebee-attention'
+import { billingContactNotes, customerMoney, orderAttention, ownFields, subscriptionNotes } from './chargebee-attention'
+import { chargebeeBillSettings } from './chargebee-bill-settings'
 import { object, originalOnlyFields, text, type CapturedKind } from './chargebee-fields'
 import { billsWholePeriod, captureDate, invoiceLines, sourceRef } from './chargebee-invoice'
 import { AGREED_PRICE, priceVersions, type PriceVersion } from './chargebee-prices'
@@ -83,6 +84,8 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
   // Absent for USD, so journal snapshots taken before other currencies moved still match.
   const moneyIn = (currency: string): Record<string, Json> => currency === 'USD' ? {} : { currency }
   const taxed = taxedCustomers(captured.get('invoice')!.values())
+  const subscriptionsOf = new Map<string, Row[]>()
+  for (const sub of captured.get('subscription')!.values()) subscriptionsOf.set(sub.customer_id, [...subscriptionsOf.get(sub.customer_id) ?? [], sub])
   const agreed = agreedAmounts(captured.get('subscription')!.values(), captured.get('item_price')!)
   const productOf = (o: Row) => { const id = targetId('product', o.id); return { id, code: `chargebee-${id}` } }
   const versionEffect = (o: Row, { id, amount, version }: PriceVersion): TargetEffect => {
@@ -120,7 +123,7 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
       const keep = (reason: string) => kept.push({ file: source.location.artifact, location, reason })
       const id = targetId(source.kind, o.id)
       const external = externalId(o.id)
-      if (['customer', 'subscription'].includes(source.kind)) for (const reason of [...paymentTerms(o), ...ownFields(o)]) said.push({ file: source.location.artifact, location, reason })
+      if (['customer', 'subscription'].includes(source.kind)) for (const reason of ownFields(o)) said.push({ file: source.location.artifact, location, reason })
       const retained = originalOnlyFields(o, source.kind as CapturedKind)
       if (retained.length) keep(`Source fields retained in the original file only: ${retained.join(', ')}.`)
       if (source.kind === 'customer') {
@@ -136,15 +139,15 @@ export async function buildChargebeeShadowImport(env: Bindings, input: Input, co
         mappedCustomers.set(o.id, { id, currency })
         const addressText = [address?.line1, address?.line2, address?.line3, address?.city, address?.state, address?.zip, address?.country].map(text).filter(Boolean).join(', ')
         const copied = chargebeeBillingContacts(o, email, address => targetId('contact', canonicalJson([o.id, address])))
-        const tax = chargebeeCustomerTax(o, business, taxed.get(o.id), untaxedReference)
-        for (const line of [...customerMoney(o, currency), ...tax.own, ...billingContactNotes(copied)]) note(`${name.slice(0, 160)} ${line}`)
-        for (const reason of tax.shared) said.push({ file: source.location.artifact, location, reason })
+        const tax = chargebeeCustomerTax(o, business, taxed.get(o.id), untaxedReference), bills = chargebeeBillSettings(o, subscriptionsOf.get(o.id) ?? [], business)
+        for (const line of [...customerMoney(o, currency), ...tax.own, ...bills.own, ...billingContactNotes(copied)]) note(`${name.slice(0, 160)} ${line}`)
+        for (const reason of [...tax.shared, ...bills.shared]) said.push({ file: source.location.artifact, location, reason })
         if (!email) note('no billing email was captured')
         if (name.length > 160 || addressText.length > 400) note('the name or address exceeds Nectar’s limit. The full value is in the original file.')
         return { effects: [{ targetKind: 'customer', targetId: id, value: {
           externalId: external, name: name.slice(0, 160), billingEmail: email,
           address: addressText.slice(0, 400),
-          ...tax.value, providerRef: external, ...moneyIn(currency),
+          ...tax.value, ...bills.value, providerRef: external, ...moneyIn(currency),
           ...(copied.contacts.length ? { contacts: copied.contacts.map(contact => ({ ...contact })) } : {}),
         } }] }
       }

@@ -259,11 +259,16 @@ What moves, and what stays in Chargebee with a reason beside it:
 - **Other people who get a customer's bills**: a contact that is switched on and
   gets the bills in Chargebee gets a copy of each bill here (`billing_cc`). Such
   a contact cannot sign in to the customer's page. The check names each address.
+- **Days to pay and the purchase order number** go into the customer's invoice
+  settings, and each bill here follows them. A subscription's own days come before
+  its customer's. Nectar's own terms for a customer are 15, 30, 45 or 60 days; the
+  preview names any other number, and a customer whose subscriptions differ, for
+  you to choose. Payment due at once is no customer setting: if that is usual in
+  your book, set **Payment terms (days)** to 0 under **Business and tax** first.
 - **Left behind and named first under Check after the move**: credits, refundable
   credits and overpayments with their amount, unbilled charges, scheduled
-  changes, contract terms, purchase order numbers, days to pay, and your own
-  custom fields and metadata with their value, because an agreed price often
-  stands only there.
+  changes, contract terms, and your own custom fields and metadata with their
+  value, because an agreed price often stands only there.
 
 Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
 
@@ -303,8 +308,8 @@ continues to bill and collect until the owner starts a subscription here.
    would bill, or neither. Repeat until `clear` is true.
 5. Grant the credits that the preview named with `balance.prepare` before that
    customer's next bill, and clear them in Chargebee. Once that bill is issued,
-   **Take … credit off this invoice** on it uses the credit. Record purchase order
-   numbers and payment terms on the customer.
+   **Take … credit off this invoice** on it uses the credit. Set the days to pay and
+   order numbers the preview named for you to choose, also before that bill.
 6. Leave open Chargebee invoices to be paid there. A bank mandate stays with
    Chargebee. A saved card stays with the payment gateway that Chargebee charged:
 
