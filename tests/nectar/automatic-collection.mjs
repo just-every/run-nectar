@@ -167,5 +167,7 @@ export async function automaticCollectionFlow(h,owner,{onState=async()=>{},prepa
  assert.equal((await api(`invoices/${independent}`)).balanceCents,0)
  // The same collection without an owner's act for each invoice, on its own installation.
  await runIsolated('standing-collection','standingCollectionFlow',()=>import('./standing-collection.mjs'))
+ // The customer's own new card, with real cards.
+ await runIsolated('new-card','newCardFlow',()=>import('./new-card.mjs'))
  console.log('automaticCollectionFlow: exact consent, approval, immediate card cash, pending ACH and four-business-day edge settlement, send-invoice wait, event and issue replay, once-only uncertainty recovery, source and receipt parity and erasure')
 }

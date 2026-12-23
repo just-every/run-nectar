@@ -47,7 +47,7 @@ function renewalPolicyGuard(env:Bindings,link:Row) {
     WHERE l.id=? AND l.basis_hash=? AND l.status='active' AND l.created_by=? AND l.approved_by=?
     AND l.approval_mode=? AND l.approved_at=? AND p.status='active' AND p.role='owner'
     AND po.status='active' AND po.role='owner' AND a.status='active' AND a.role IN ('owner','finance')
-    AND ao.status='active' AND ((a.role='owner' AND ao.role='owner') OR (a.role='finance' AND ao.role IN ('owner','operator')))
+    AND ao.status='active' AND ((a.role='owner' AND ao.role='owner') OR (a.role='finance' AND ao.role IN ('owner','member')))
     AND ((l.approval_mode='two-person' AND l.created_by<>l.approved_by)
       OR (l.approval_mode='single-approver' AND l.created_by=l.approved_by)))`,
     link.id,link.basis_hash,link.created_by,link.approved_by,link.approval_mode,link.approved_at)
