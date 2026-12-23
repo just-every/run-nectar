@@ -204,7 +204,7 @@ export function bookReads(env: Bindings) {
 
     bookRead<{ status?: string; customer?: string; plan?: string }>(env, 'read.planned_bills', {
       name: 'nectar.bills.planned', title: 'Read planned bills', clauses: ['NEC-14'],
-      description: 'The bills of sales with several dates: which day each goes out, what was issued and what is held. Read it every day: needsAttention counts bills that need someone, a plan that waits for approval included, and next says who does what. One approval covers a plan; Nectar then issues each bill on its day by itself, so never prepare one again on its day. To plan a new sale, send all its bills in one nectar.bills.propose call. invoiceId is the ID other tools take, such as nectar.invoice.send. paymentNote appears when bills still to go out would not say how to pay. A planned bill is not owed, overdue or revenue until it is issued.',
+      description: 'The bills of sales with several dates: which day each goes out, what was issued and what is held. Read it every day: needsAttention counts bills that need someone, a plan that waits for approval included, and next says who does what. One approval covers a plan; Nectar then issues each bill on its day by itself, so never prepare one again on its day. To plan a new sale, send all its bills in one nectar.bills.propose call. invoiceId is the ID other tools take, such as nectar.invoice.send. delivery not_emailed on an issued bill means that no email took it to the customer; next then says how to send it. paymentNote appears when bills still to go out would not say how to pay. A planned bill is not owed, overdue or revenue until it is issued.',
       inputSchema: { type: 'object', properties: { status: { enum: ['awaiting_approval', 'planned', 'held', 'issued', 'cancelled'] }, customer: text, plan: text }, required: [], additionalProperties: false },
       outputSchema: projection({ asOf: date, timezone: text, issueHour: integer, note: text, needsAttention: integer, more: flag, bills: list(closed({
         proposal: text, plan: text, reference: text, customer: text, status: text, issueOn: date, dueOn: date, currency, taxCents: integer, totalCents: integer, needsAttention: flag,
@@ -214,7 +214,9 @@ export function bookReads(env: Bindings) {
       const read = await plannedBills(env, actor, new URL(`https://nectar.invalid/?${new URLSearchParams(args as Record<string, string>)}`))
       return { available: true, asOf: read.as_of, timezone: read.timezone, issueHour: read.issue_hour, note: read.note, ...(read.payment_note ? { paymentNote: read.payment_note } : {}), needsAttention: read.needs_attention, more: read.more || read.bills.length > PLANNED_PAGE,
         bills: read.bills.slice(0, PLANNED_PAGE).map(bill => ({ proposal: bill.proposal, plan: bill.plan, reference: bill.reference, customer: bill.customer.id, status: bill.status, issueOn: bill.issue_on, dueOn: bill.due_on,
-          currency: bill.currency, taxCents: bill.tax_cents, totalCents: bill.total_cents, needsAttention: bill.needs_attention, reason: bill.held?.reason ?? null, next: bill.next,
+          currency: bill.currency, taxCents: bill.tax_cents, totalCents: bill.total_cents, needsAttention: bill.needs_attention, reason: bill.held?.reason ?? null,
+          // An issued bill that is owed and that no email took to the customer still needs somebody to send it.
+          next: bill.next ?? (bill.invoice?.balance_cents && bill.invoice.delivery?.status === 'not_emailed' ? bill.invoice.delivery.next : null),
           invoice: bill.invoice?.number ?? null, invoiceId: bill.invoice?.id ?? null, balanceCents: bill.invoice?.balance_cents ?? null, delivery: bill.invoice?.delivery?.status ?? null })) }
     }),
 

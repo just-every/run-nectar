@@ -70,7 +70,9 @@ export async function brisbaneFirstBill() {
     // This company saved no payment details. The agent and the approver learn that before the bill goes out, and may go on.
     const waiting = await read('setup.status')
     assert.deepEqual([waiting.billsSayHowToPay, waiting.next.map(row => [row.step, row.who])], [false, [['add_payment_details', 'owner'], ['approve_bill', 'approver']]])
-    assert.deepEqual([waiting.billEmail.state, /nectar\.invoice\.send/.test(waiting.billEmail.how)], ['on_request', true])
+    // Nectar mails no bill by itself until the owner turns that on. The agent learns that too before a bill reaches nobody, with every button and where it is.
+    assert.deepEqual([waiting.billEmail.state, waiting.address], ['on_request', new URL(waiting.address).origin])
+    assert.match(waiting.billEmail.how, /nectar\.invoice\.send.*\/app\/billing#invoice-delivery.*“Prepare email delivery policy”.*\/app\/settings#policy-changes.*“Confirm single-approver change”/)
     assert.match(waiting.billSignedOffer.how, /no payment details/)
     for (const answer of [made, again]) assert.match(answer.payment_note, /does not tell the customer how to pay.*\/app\/settings#payment-details.*can be approved without them/)
     const page = await h.page(`/app/proposals/${made.proposal}`, owner)

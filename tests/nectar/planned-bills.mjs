@@ -13,7 +13,7 @@ import { harness } from './harness.mjs'
 import { totp } from './mfa.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
-async function company(options, business, tax) {
+async function company({ mailsBills = true, ...options }, business, tax) {
   const h = await harness(options)
   assert.equal((await h.raw('/auth/bootstrap', { body: { token: h.vars.SETUP_TOKEN, displayName: 'Nectar Owner' } })).status, 303)
   const owner = await h.signIn(h.vars.OWNER_EMAIL), api = (path, body, status) => h.api(path, owner, body, status)
@@ -23,7 +23,7 @@ async function company(options, business, tax) {
   await declare(tax.tax_rate)
   const { factor, secret } = await api('mfa.totp.start', {})
   await api('mfa.totp.confirm', { factor, code: totp(secret, Date.parse(options.localTime)) })
-  await applyPolicy(h, owner, 'billing.notice.configure', { kind: 'invoice_issued', sender: 'nectar', archive_email: '', confirm: 'yes', revision: (await api('billing-notices')).settings.find(row => row.kind === 'invoice_issued').revision })
+  if (mailsBills) await applyPolicy(h, owner, 'billing.notice.configure', { kind: 'invoice_issued', sender: 'nectar', archive_email: '', confirm: 'yes', revision: (await api('billing-notices')).settings.find(row => row.kind === 'invoice_issued').revision })
   const agent = { bearer: (await api('credential.issue', { name: 'Offer agent', scopes: ['prepare'] })).key }
   const tick = async status => assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse(h.vars.NECTAR_LOCAL_TIME)}&cron=${encodeURIComponent('* * * * *')}`)).status, status ?? 200)
   /** Presses a button of a page: posts that form with every field it holds, and what the person typed over them. */
@@ -230,7 +230,7 @@ async function losAngeles() {
 
 /** An agent at the door with prepare.bills, a sale in another currency with nothing due today, and what it is told at each step. */
 async function doorSale() {
-  const { h, owner, api, agent, press, propose } = await company({ localTime: '2026-12-22T14:20:00Z' },
+  const { h, owner, api, agent, press, propose } = await company({ localTime: '2026-12-22T14:20:00Z', mailsBills: false },
     { legal_name: 'Synthetic Wattle Signs Pty Ltd', address: '1 Test St, Brisbane QLD', address_country: 'AU', address_region: 'QLD', currency: 'AUD', timezone: 'Australia/Brisbane', invoice_prefix: 'INV' },
     { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
   try {
@@ -296,6 +296,12 @@ async function doorSale() {
     const [kept] = await propose([bare(0)])
     const [same, , broken] = await propose([bare(0), bare(1), bare(2, { due_date: '2027-03-01' })])
     assert.deepEqual([same.proposal, broken.refused], [kept.proposal, 'due_date_before_service_date'], JSON.stringify([same, broken]))
+    // The bill due now goes out at approval, but Nectar mails none by itself here. The read says so, with the ID that sends it.
+    const now = await answer('bills.propose', { ...sale, ...part(0, '2026-12-23', '90.00'), reference: 'OFFER-11/1/0', source: { agreement: 'OFFER-11', revision: 1 }, later: [{ ...part(1, '2027-04-01', '30.00'), reference: 'OFFER-11/1/1' }], idempotency_key: randomUUID() })
+    await api('proposal.decide', { proposal: now.proposal, decision: 'approved' })
+    const [out, still] = (await answer('bills.planned', {})).bills.filter(row => row.reference.startsWith('OFFER-11/')).sort((a, b) => a.reference.localeCompare(b.reference))
+    assert.deepEqual([out.status, out.balanceCents, out.delivery, /nectar\.invoice\.send/.test(out.next), still.status, still.next], ['issued', 9000, 'not_emailed', true, 'planned', null])
+    assert.equal((await api(`invoices/${out.invoiceId}`)).number, out.invoice)
   } finally { await h.close() }
 }
 
