@@ -2,7 +2,7 @@
 import type { Bindings } from '../auth.server'
 import { canonicalJson, readD1ImportOriginals, sha256, type D1ImportContext, type RetainedOriginal } from '../modules/import-kit/src/d1/index'
 import { actorLabel, requireOwner, type Actor } from './actor'
-import { commit, guard, insist, NectarError, one } from './core'
+import { all, commit, guard, insist, NectarError, one } from './core'
 import { nectarTargets } from './movein/target'
 import { billingDestination, knownImportSource } from './movein/import-context'
 
@@ -48,11 +48,17 @@ async function retainedFiles(env: Bindings, actor: Actor, jobId: string) {
   return { originals, authority, job }
 }
 
-/** Safe owner-only download selectors; no retained content enters a page. */
-export async function importOriginalFiles(env: Bindings, actor: Actor, jobId: string) {
-  const { originals } = await retainedFiles(env, actor, jobId)
-  return originals.map(original => ({ id: importOriginalFileId(original), name: original.name, sha256: original.sha256,
-    size: original.size, available: original.original.status === 'retained' }))
+/** Safe owner-only download selectors for these moves, by move. The list reads what was
+ * recorded about each file and never the files: a download verifies its exact bytes. */
+export async function importOriginalFiles(env: Bindings, actor: Actor, jobs: string[]) {
+  requireOwner(actor)
+  const authority = ownerAuthority(actor), files = new Map<string, { id: string; name: string; sha256: string; size: number; available: boolean }[]>(jobs.map(job => [job, []]))
+  insist((await one(env, `SELECT (${authority.sql}) AS allowed`, ...authority.params))?.allowed, 'owner_required', 403)
+  for (const row of await all(env, `SELECT o.job_id, o.kind, o.original_key, o.name, o.sha256, o.size, o.bytes IS NOT NULL OR EXISTS(
+      SELECT 1 FROM ik_d1_original_chunks c WHERE c.job_id = o.job_id AND c.kind = o.kind AND c.original_key = o.original_key) AS available
+    FROM ik_originals o WHERE o.job_id IN (SELECT value FROM json_each(?)) ORDER BY o.rowid`, JSON.stringify(jobs)))
+    files.get(row.job_id)!.push({ id: importOriginalFileId({ kind: row.kind, key: row.original_key }), name: row.name, sha256: row.sha256, size: row.size, available: !!row.available })
+  return files
 }
 
 export async function downloadImportOriginal(env: Bindings, actor: Actor, request: Request, parts: readonly string[]): Promise<Response> {

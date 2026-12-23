@@ -1,5 +1,5 @@
 import type { Bindings } from '../../auth.server'
-import type { D1ImportContext } from '../../modules/import-kit/src/d1/index'
+import { d1RequestContext, type D1ImportContext } from '../../modules/import-kit/src/d1/index'
 import { actorLabel, type Actor } from '../actor'
 import { RECURLY_ACCOUNTS } from './recurly-accounts-format'
 import { MOVE_SOURCES } from './sources'
@@ -23,5 +23,6 @@ export function knownImportSource(namespace: string, mappingVersion: string) {
 export function importContext(env: Bindings, actor: Actor, { namespace, mappingVersion }: ImportSource): D1ImportContext {
   const predicate = () => ({ sql: `EXISTS(SELECT 1 FROM oa_sessions s JOIN oa_operators o ON o.id = s.operator_id WHERE s.id = ? AND s.revoked_at IS NULL AND s.expires_at > CAST(strftime('%s','now') AS INTEGER) * 1000 AND o.version = s.operator_version AND o.status = 'active'
     AND EXISTS(SELECT 1 FROM nc_members m WHERE m.id = ? AND lower(o.email) = m.email AND m.status = 'active' AND (o.role = 'owner' OR m.role = 'finance')))`, params: [actor.sessionId, actor.id] })
-  return { destination: billingDestination, namespace, mappingVersion, storage: { database: env.DB as never, targets: auditedNectarTargets(actorLabel(actor)) }, authorization: { principalId: actor.id, predicate }, batchSize: 250 }
+  // One query budget for everything a request asks of the kit: planning, creating the job and applying it.
+  return d1RequestContext({ destination: billingDestination, namespace, mappingVersion, storage: { database: env.DB as never, targets: auditedNectarTargets(actorLabel(actor)) }, authorization: { principalId: actor.id, predicate }, batchSize: 250 })
 }

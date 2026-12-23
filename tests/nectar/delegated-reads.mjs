@@ -137,13 +137,13 @@ export async function delegatedReadsFlow(h, owner) {
     await h.restart(undefined, 'dist/server')
   }
   if (process.env.NECTAR_DELEGATION_BASE) await checkBase()
-  // Full read also lends the two books reads and statement matching. Sending to the
+  // Full read also lends the two books reads, statement matching and the check of a move. Sending to the
   // books needs a person who may approve. Matching reads customers, bills and
   // payments; recording a line or moving a payment also needs receivables, and
   // preparing a bill needs a person who may prepare one in Nectar.
   const bills = 'nectar.bills.propose'
   const match = 'nectar.statement.match', recording = ['nectar.payment.move', 'nectar.statement.record']
-  const fullReads = ['nectar.books.check', 'nectar.books.entries', match], bookSend = 'nectar.books.send'
+  const fullReads = ['nectar.books.check', 'nectar.books.entries', match, 'nectar.move.check'], bookSend = 'nectar.books.send'
   const check = async (who, permitted, others = permitted === tools ? fullReads : []) => {
     const listed = await agent.mcp('tools/list', {}, { token: who.token })
     assert.equal(listed.status, 200)

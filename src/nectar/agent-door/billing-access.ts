@@ -22,6 +22,7 @@ const families = {
   'read.retention_month': ['reports'],
   'read.reports': ['reports', 'payments', 'invoices'],
   'read.bank_matches': ['customers', 'invoices', 'payments'],
+  'read.move_check': ['customers', 'subscriptions', 'invoices', 'payments'],
   'record.payments': ['customers', 'invoices', 'payments'],
   'prepare.bills': ['customers', 'invoices'],
 } satisfies Record<string, RecordFamily[]>
@@ -88,6 +89,8 @@ export function permitsBillingRead(held: Set<Capability>, scope: string, scopes:
   // Preparing a bill is native record keeping, as it is for a signed-in person. Approving it stays a person's act.
   if (scope === 'prepare.bills' && !held.has('records')) return false
   if (held.has('read')) return true
+  // The Move in page and its doors need full read.
+  if (scope === 'read.move_check') return false
   // Both cadenceReport and tasks require full read or receivables.
   if (['read.reminder_delivery', 'read.reminder_due', 'read.reminder_recovery'].includes(scope) && !held.has('receivables')) return false
   return families[scope as BillingScope].every(family => held.has(`read.${family}`))

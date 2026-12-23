@@ -191,6 +191,18 @@
       ]
     },
     {
+      "name": "nectar.move.check",
+      "scope": "read.move_check",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "NEC-16",
+        "AGENT-005"
+      ]
+    },
+    {
       "name": "nectar.refund.status",
       "scope": "read.refund_status",
       "readOnly": true,
@@ -605,6 +617,20 @@
           "class": "sensitive",
           "facts": {
             "kind": "planned_bills",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "move-check",
+      "tool": "nectar.move.check",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "move_check",
             "measure": 1
           }
         }

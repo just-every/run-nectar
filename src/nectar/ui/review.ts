@@ -19,10 +19,12 @@ import { clockInstant } from '../clock'
 import { formatDate, formatPeriod, today } from '../dates'
 import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
-import { cutoverCheck, shadowSubscriptions } from '../movein/cutover'
+import { CAPTURE_FIELD } from '../movein/capture'
+import { shadowCheck, shadowSubscriptions } from '../movein/cutover'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { moveSourceName } from '../movein/sources'
 import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
+import { firstPaymentSection } from './first-payment'
 import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { proposalDetail, proposals } from '../proposals'
 import { area, cents, check, details, field, fileField, form, h, hidden, page, table, tag, when, who, type Html } from './html'
@@ -100,18 +102,20 @@ function collectionCause(diagnosis: Row) {
     <ul>${diagnosis.citations.map((citation: Row) => h`<li><a href="${citation.source}">${citation.kind === 'ap_rejection' ? `AP rejection ${citation.reference}` : labels[citation.kind]}</a></li>`)}</ul></article>`
 }
 
+const untaxedField = () => field('Why customers Stripe does not tax are not taxed (optional)', 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, for example: no duty to collect tax where this customer is.' })
 const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Lists each captured file with its object count and has_more: false.' })}
   ${fileField('Customers (GET /v1/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Products (GET /v1/products)', 'products', { required: true, accept: '.json' })}
   ${fileField('Prices (GET /v1/prices)', 'prices', { required: true, accept: '.json' })}${fileField('Coupons (GET /v1/coupons?expand[]=data.applies_to), when any subscription has a discount', 'coupons', { accept: '.json' })}${fileField('Subscriptions (GET /v1/subscriptions?status=all&expand[]=data.discounts)', 'subscriptions', { required: true, accept: '.json' })}
-  ${fileField('Invoices (GET /v1/invoices), for shadow comparison', 'invoices', { accept: '.json' })}${fileField('Credit notes (GET /v1/credit_notes), optional numbered history', 'credit_notes', { accept: '.json' })}${fileField('Billing meters (GET /v1/billing/meters), for metered prices', 'meters', { accept: '.json' })}${fileField('Payments (GET /v1/charges), read-only history', 'payments', { accept: '.json' })}${fileField('Refunds (GET /v1/refunds), read-only history', 'refunds', { accept: '.json' })}${fileField('Disputes (GET /v1/disputes), read-only history', 'disputes', { accept: '.json' })}${fileField('Subscription events (GET /v1/events), read-only history', 'subscription_events', { accept: '.json' })}${field('Why customers Stripe does not tax are not taxed (optional)', 'untaxed_reference', { required: false, hint: 'Imports them as exempt under these words, for example: no duty to collect tax where this customer is.' })}`
+  ${fileField('Invoices (GET /v1/invoices), for shadow comparison', 'invoices', { accept: '.json' })}${fileField('Credit notes (GET /v1/credit_notes), optional numbered history', 'credit_notes', { accept: '.json' })}${fileField('Billing meters (GET /v1/billing/meters), for metered prices', 'meters', { accept: '.json' })}${fileField('Payments (GET /v1/charges), read-only history', 'payments', { accept: '.json' })}${fileField('Refunds (GET /v1/refunds), read-only history', 'refunds', { accept: '.json' })}${fileField('Disputes (GET /v1/disputes), read-only history', 'disputes', { accept: '.json' })}${fileField('Subscription events (GET /v1/events), read-only history', 'subscription_events', { accept: '.json' })}${untaxedField()}`
 
 const chargebeeFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Include source: chargebee, the Chargebee site name, and each file’s count and has_more: false.' })}
   ${fileField('Customers (GET /api/v2/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Item prices (GET /api/v2/item_prices)', 'item_prices', { required: true, accept: '.json' })}
   ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}`
 
 /** What the check found, and the owner's one decision for everything that is ready. */
-const readiness = (check: Awaited<ReturnType<typeof cutoverCheck>>, owner: boolean) => h`<dl class="figures"><div><dt>Ready to start here</dt><dd>${check.summary.ready}</dd></div><div><dt>Held</dt><dd>${check.summary.held}</dd></div><div><dt>Ending in Stripe</dt><dd>${check.summary.endingInStripe}</dd></div></dl>
+const readiness = (check: Awaited<ReturnType<typeof shadowCheck>>, owner: boolean) => h`<dl class="figures"><div><dt>Ready to start here</dt><dd>${check.summary.ready}</dd></div><div><dt>Held</dt><dd>${check.summary.held}</dd></div><div><dt>Ending in Stripe</dt><dd>${check.summary.endingInStripe}</dd></div>${check.started.length ? h`<div><dt>Started, first bill ahead</dt><dd>${check.started.length}</dd></div>` : ''}</dl>
   ${Object.keys(check.summary.firstInvoices).length ? table(['First invoices due', 'Subscriptions$', 'Total$'], Object.entries(check.summary.firstInvoices).sort().map(([month, row]) => [month, row.subscriptions, cents(row.totalCents, check.currency)])) : ''}
+  ${firstPaymentSection(check.howCustomersPay, check.currency, owner)}
   ${check.held.length ? h`<h3>Held</h3>${table(['Customer', 'Why'], check.held.map(row => [row.customer, row.reasons.join(' ')]))}` : ''}
   ${check.ready.length ? h`<h3>Ready</h3>${table(['Customer', 'Stop in Stripe before', 'First invoice here', 'Total$'], check.ready.map(row => [row.customer, formatDate(row.cutover), row.firstInvoice ? formatDate(row.firstInvoice.due) : '—', row.firstInvoice ? cents(row.firstInvoice.totalCents, check.currency) : '—']))}
     <p class="hint">Starting them here does not stop Stripe. Set each one to cancel at the end of its period in Stripe before the date shown.</p>
@@ -121,7 +125,8 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const jobs = await importJobs(env, actor)
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
-  const ready = shadow.length && url.searchParams.has('check') ? await cutoverCheck(env, actor) : null
+  const moved = shadow.some(row => row.source === 'stripe') || jobs.some(job => job.kit === 'stripe' && job.state === 'completed')
+  const ready = moved && url.searchParams.has('check') ? await shadowCheck(env, actor) : null
   const zone = (await business(env))!.timezone
   const chargebee = url.searchParams.get('source') === 'chargebee'
   const jobAction = (job: string, action: string, label: string) =>
@@ -131,6 +136,8 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
     <section class="card" aria-labelledby="upload"><h2 id="upload">1. Preview</h2><p class="hint">${chargebee
       ? 'Upload complete Chargebee Product Catalog 2.0 lists from one site. Merge paginated results into one list per file. Monthly USD flat-fee and per-unit subscriptions stay in shadow for comparison.'
       : h`Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present).`} The preview writes nothing.</p>
+      ${chargebee ? '' : h`<form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'stripe')}${fileField('All the files of one capture', CAPTURE_FIELD, { required: true, accept: '.json', multiple: true, hint: 'Choose every .json file in the folder together, under the names in the guide. A book in parts goes one folder at a time, in order.' })}${untaxedField()}<button type="submit">Preview these files</button></form>
+      <h3>Or file by file</h3>`}
       <form method="post" action="/app/import/preview" enctype="multipart/form-data" class="columns">${hidden('source', chargebee ? 'chargebee' : 'stripe')}${chargebee ? chargebeeFields() : uploadFields()}<button type="submit">Preview the move</button></form></section>
     <section class="card" aria-labelledby="chargebee-upload"><h2 id="chargebee-upload">Chargebee customers</h2>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
@@ -138,7 +145,8 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
     <section class="card" aria-labelledby="jobs"><h2 id="jobs">Move journal</h2>${table(['Recorded', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
       let action: Html | '' = ''
       if (j.state === 'completed' && j.blockers.length) {
-        action = h`<span class="sub">Blocked: ${j.blockers.length} record(s) were edited or billed since</span>`
+        const closed = j.blockers.filter(blocker => blocker.kind === 'period_close').length, changed = j.blockers.length - closed
+        action = h`<span class="sub">Blocked: ${[...(changed ? [`${changed} record(s) were edited or billed since`] : []), ...(closed ? [`${closed} closed month(s) count its invoices`] : [])].join('; ')}</span>`
       } else if (j.canManage && j.state === 'completed') {
         action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })
       } else if (j.canManage && j.kit === 'recurly' && ['queued', 'applying', 'failed'].includes(j.state)) {
@@ -149,7 +157,7 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       return [when(j.appliedAt, zone), j.source === 'chargebee' ? 'Chargebee' : j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.source === 'Chargebee' && j.originalFiles.length ? h`<p>Move ID <code>${j.id}</code></p>` : ''}${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
     }), { empty: 'Nothing moved in yet.' })}</section>
     <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner can adopt Stripe subscriptions from a new period. Chargebee subscriptions stay in shadow.</p>
-      ${ready ? readiness(ready, owner) : shadow.some(row => row.source === 'stripe') ? h`<p><a class="button" href="/app/import?check=yes#shadow">Check what can start here</a></p>` : ''}
+      ${ready ? readiness(ready, owner) : moved ? h`<p><a class="button" href="/app/import?check=yes#shadow">Check what can start here, and how it gets paid</a></p>` : ''}
       ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.source === 'chargebee' ? '—' : s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in Stripe on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
         owner && s.source === 'stripe' && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
 }

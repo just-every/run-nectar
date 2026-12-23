@@ -78,6 +78,14 @@ export class Input {
     return value === true || value === 'yes' || value === 'on' || value === 'true'
   }
 
+  /** Files chosen together in one form field, for `file` to read by their own names. */
+  filesTogether(field: string): Map<string, File> {
+    const chosen = (this.form?.getAll(field) ?? []).filter((value): value is File => typeof value !== 'string' && value.size > 0)
+    const files = new Map(chosen.map(file => [cleanFilename(file.name), file]))
+    insist(files.size === chosen.length, 'same_file_twice')
+    return files
+  }
+
   /** A file from a multipart form, or base64 bytes plus filename from JSON. */
   async file(name: string, { optional = false, maxBytes = 8_000_000 } = {}): Promise<{ filename: string; bytes: Uint8Array; declaredType: string } | null> {
     if (this.form) {

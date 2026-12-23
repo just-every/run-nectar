@@ -2,7 +2,7 @@
 // can hide it. These facts confer no collection or cancellation authority.
 import type { Bindings } from '../auth.server'
 import { clockInstant } from './clock'
-import { all, canonical, guard, newId, one, stmt, type Audit } from './core'
+import { all, canonical, guard, newId, one, readsTogether, stmt, type Audit } from './core'
 import { today, zonedStart } from './dates'
 import { subscriptionState } from './subscription-states'
 import { BALANCE_SQL } from './balance-sql'
@@ -116,13 +116,15 @@ export async function captureDueSubscriptionStates(env: Bindings, events: Audit[
   const audit = (await one(env, 'SELECT COALESCE(MAX(seq),0) seq FROM nc_audit'))!.seq
   const at = clockInstant(env), refs = sourceReferences(events)
   const subs = await all(env, `${sources} SELECT * FROM facts`,refs,today(business.timezone,at))
-  const records: D1PreparedStatement[] = []
-  for (const sub of subs) {
-    if (!sub.previous_id) continue
+  // One write can touch every subscription of a bill run: they are read side by side.
+  const together = readsTogether(env)
+  const records = (await Promise.all(subs.map(async sub => {
+    const records: D1PreparedStatement[] = []
+    if (!sub.previous_id) return records
     const checked = Math.max(sub.state_checked_at ?? sub.previous_at,sub.previous_at)
-    if (checked>=at) continue
-    const lifecycle = await all(env,'SELECT id,kind,effective_date,until_date,related_id FROM nc_subscription_lifecycle WHERE subscription_id=? ORDER BY seq',sub.id)
-    const invoices = await all(env,"SELECT issue_date,due_date FROM nc_invoices WHERE subscription_id=? AND status='issued'",sub.id)
+    if (checked>=at) return records
+    const lifecycle = await all(together,'SELECT id,kind,effective_date,until_date,related_id FROM nc_subscription_lifecycle WHERE subscription_id=? ORDER BY seq',sub.id)
+    const invoices = await all(together,"SELECT issue_date,due_date FROM nc_invoices WHERE subscription_id=? AND status='issued'",sub.id)
     const boundaries = [...new Set([sub.start_date,sub.trial_end,sub.end_date,
       ...lifecycle.flatMap(row=>[row.effective_date,row.until_date]),
       ...invoices.flatMap(row=>[row.issue_date,row.due_date])].filter(Boolean)
@@ -130,11 +132,11 @@ export async function captureDueSubscriptionStates(env: Bindings, events: Audit[
     let previousId = sub.previous_id, previousState = sub.previous_state
     for (const effectiveAt of boundaries) {
       const day = today(business.timezone,effectiveAt)
-      const { state,input,cancellation } = await subscriptionState(env,sub,day)
+      const { state,input,cancellation } = await subscriptionState(together,sub,day)
       if (state===previousState) continue
-      const dunning = await all(env,`SELECT d.id,d.policy_id,d.status,d.end_date,d.invoice_id FROM nc_dunning_series d JOIN nc_invoices i ON i.id=d.invoice_id WHERE i.subscription_id=? AND d.end_date<=? ORDER BY d.id`,sub.id,day)
+      const dunning = await all(together,`SELECT d.id,d.policy_id,d.status,d.end_date,d.invoice_id FROM nc_dunning_series d JOIN nc_invoices i ON i.id=d.invoice_id WHERE i.subscription_id=? AND d.end_date<=? ORDER BY d.id`,sub.id,day)
       const allocations = ['past_due','unpaid'].includes(previousState)&&state==='active'
-        ? await all(env,`SELECT a.id,a.invoice_id,a.payment_id,a.amount_cents FROM nc_allocations a JOIN nc_invoices i ON i.id=a.invoice_id WHERE i.subscription_id=? ORDER BY a.id`,sub.id) : []
+        ? await all(together,`SELECT a.id,a.invoice_id,a.payment_id,a.amount_cents FROM nc_allocations a JOIN nc_invoices i ON i.id=a.invoice_id WHERE i.subscription_id=? ORDER BY a.id`,sub.id) : []
       const cause = {day,timezone:business.timezone,recordedAt:at,startDate:sub.start_date,trialEnd:sub.trial_end,
         endDate:sub.end_date,lifecycle,scheduledCancellation:cancellation,payment:input.payment,dunning,allocations,
         sourceActions:[{action:'subscription.state.schedule',subject:sub.id}]}
@@ -147,7 +149,8 @@ export async function captureDueSubscriptionStates(env: Bindings, events: Audit[
       )
       previousId=id;previousState=state
     }
-  }
+    return records
+  }))).flat()
   if (!records.length) return empty
   return {before:[guard(env,'subscription_state_changed','(SELECT value FROM nc_privacy_generation WHERE id=1)=? AND (SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?',generation,audit)],after:records}
 }

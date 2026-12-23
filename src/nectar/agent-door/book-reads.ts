@@ -21,24 +21,25 @@ import { isNoFigure, noFigure, noFigureSchema } from './no-figure'
 import { reminderDue, pageSize, MAX_PAGE } from './reminder-due'
 import { figures, outcomes, reminderRecovery } from './reminder-recovery'
 
-const closed = (properties: Record<string, JsonSchema>) => ({
+export const closed = (properties: Record<string, JsonSchema>) => ({
   type: 'object' as const, properties, required: Object.keys(properties), additionalProperties: false,
 })
-const integer = { type: 'integer' }, text = { type: 'string' }, flag = { type: 'boolean' }
-const uuid = { ...text, format: 'uuid' }, date = { ...text, format: 'date' }
+export const integer = { type: 'integer' }, text = { type: 'string' }, flag = { type: 'boolean' }
+export const date = { ...text, format: 'date' }
+const uuid = { ...text, format: 'uuid' }
 const period = { ...text, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
 const currency = { enum: [...BILLING_CURRENCIES] }
-const list = (items: JsonSchema) => ({ type: 'array', items })
+export const list = (items: JsonSchema) => ({ type: 'array', items })
 const notFound = noFigure('not_found')
 const PLANNED_PAGE = 100
-const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
+export const projection = (fields: Record<string, JsonSchema>, optional: Record<string, JsonSchema> = {}) => {
   const known = closed({ available: { const: true }, ...fields })
   return { type: 'object', oneOf: [noFigureSchema, { ...known, properties: { ...known.properties, ...optional } }] }
 }
 
 // A new grant authorizes only the named projection. Check the sponsor's
 // native record families too. Never borrow an owner session or write power.
-function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
+export function bookRead<Args extends Record<string, unknown> = Record<string, string>>(env: Bindings, scope: Exclude<BillingScope, 'read.reports'>, tool: Pick<ToolDefinition,
   'name' | 'title' | 'description' | 'clauses' | 'inputSchema' | 'outputSchema'>,
   read: (args: Args, actor: Actor, ctx: ToolContext) => Promise<unknown>) {
   const kind = scope.slice('read.'.length)

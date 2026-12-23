@@ -4,10 +4,13 @@
 import assert from 'node:assert/strict'
 import { MOVE_DAY, manifest, stripeCompany, ZONE } from '../fixtures/stripe-company.mjs'
 import { file } from './harness.mjs'
+import { cardsEdge, firstPaymentFlow } from './move-first-payment.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+import { stripeMoveCommand } from './stripe-move-command.mjs'
 
+const edge = cardsEdge(), instant = `${MOVE_DAY}T14:30:00Z`
 export const businessTimezone = ZONE
-export const harnessOptions = () => ({ localTime: `${MOVE_DAY}T14:30:00Z` })
+export const harnessOptions = () => ({ localTime: instant, stripeFetch: edge.fetch, queryLimit: 1000 })
 
 const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'application/json')
 
@@ -15,11 +18,13 @@ const json = (name, value) => file(`${name}.json`, JSON.stringify(value), 'appli
 function quarter() {
   const { files, next } = stripeCompany(), of = value => typeof value === 'string' ? value : value?.id
   const customers = new Set(files.customers.data.filter((row, index) => index % 4 === 0 || /^Trial /.test(row.name)).map(row => row.id)), mine = row => customers.has(of(row.customer))
+  // One customer whose first bill is ahead has no billing email in Stripe.
+  const silent = files.customers.data.find(row => row.name === 'Trial Amber Studio').id
   const latest = new Set(files.subscriptions.data.map(row => row.latest_invoice))
   const invoices = files.invoices.data.filter(row => mine(row) && (latest.has(row.id) || row.created >= Date.parse('2026-09-01') / 1000))
   const kept = new Set(invoices.map(row => row.id)), intents = new Set(invoices.flatMap(row => row.payments.data.map(paid => paid.payment.payment_intent)))
   const payments = files.payments.data.filter(row => intents.has(row.payment_intent)), charges = new Set(payments.map(row => row.id))
-  const data = { customers: files.customers.data.filter(row => customers.has(row.id)), subscriptions: files.subscriptions.data.filter(mine), invoices, payments,
+  const data = { customers: files.customers.data.filter(row => customers.has(row.id)).map(row => row.id === silent ? { ...row, email: null } : row), subscriptions: files.subscriptions.data.filter(mine), invoices, payments,
     refunds: files.refunds.data.filter(row => charges.has(row.charge)), disputes: files.disputes.data.filter(row => charges.has(row.charge)), credit_notes: files.credit_notes.data.filter(row => kept.has(row.invoice)) }
   return { files: Object.fromEntries(Object.entries(files).map(([name, list]) => [name, data[name] ? { ...list, data: data[name] } : list])), next }
 }
@@ -28,6 +33,7 @@ export async function moveCompanyFlow(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'NY', tax_mode: 'flat_rate', tax_rate: '8', tax_note: 'As charged in Stripe' })
   await api('tax.review', { revision: (await api('business')).revision })
+  await stripeMoveCommand(h, owner)
   const { files, next } = quarter()
   const capture = { ...Object.fromEntries(Object.entries(files).map(([name, list]) => [name, json(name, list)])), manifest: json('manifest', manifest(files)), untaxed_reference: 'No duty to collect tax where this customer is' }
   const move = async () => {
@@ -68,6 +74,8 @@ export async function moveCompanyFlow(h, owner) {
 
   assert.match(await h.page('/app/import?check=yes', owner), new RegExp(`Start all ${check.ready.length} here`))
 
+  const paidAfter = await firstPaymentFlow(h, owner, { check, edge, instant: Date.parse(instant) })
+
   // One owner decision starts them all; a stale plan starts none.
   const stale = await api('subscription.adopt', { plan: '0'.repeat(64) }, 409)
   assert.equal(stale.error, 'cutover_plan_changed')
@@ -78,6 +86,7 @@ export async function moveCompanyFlow(h, owner) {
   assert.equal((await api('shadow.handover', list(false))).billedByBoth.length, live.size, 'Until Stripe is told to stop, both would bill')
   const handover = await api('shadow.handover', list(true))
   assert.deepEqual([handover.clear, handover.billedByBoth, handover.billedByNeither, handover.billedHere], [true, [], [], live.size])
+  await paidAfter(handover, await api('shadow.handover', { subscriptions: json('subscriptions', { ...files.subscriptions, data: [] }) }))
 
   // November here is November there, to the cent, and once.
   await h.advanceClock('2026-11-30T22:00:00Z')
@@ -91,5 +100,18 @@ export async function moveCompanyFlow(h, owner) {
   await api('invoice.finalise', { invoice: one.id, issue_date: '2026-11-30' })
   const again = await api('billrun.prepare', { period: '2026-11' })
   assert.ok(!(await api(`runs/${again.id}`)).invoices.some(row => row.status === 'draft' && row.subscription_id === one.subscription_id), 'An issued renewal is never drafted again')
+  // The rest is approved in one request and issued over as many as Cloudflare's 1,000 queries need, each invoice once.
+  const rest = (await api(`runs/${again.id}`)).invoices.filter(row => row.status === 'draft')
+  assert.equal((await api('invoice.approve', { run: again.id, acknowledge: true })).approved, rest.length)
+  let issued = await api('invoice.finalise', { run: again.id, issue_date: '2026-11-30' }), requests = 1
+  const numbers = [...issued.issued]
+  while (issued.next) {
+    assert.equal(issued.remaining, rest.length - numbers.length)
+    issued = await api(issued.next.action, issued.next.body); numbers.push(...issued.issued); requests++
+  }
+  assert.deepEqual([numbers.length, new Set(numbers).size, issued.refused], [rest.length, rest.length, []])
+  assert.equal((await api(`runs/${again.id}`)).status, 'finalised')
+  assert.ok(h.invocations.every(row => !row.refused), 'No request passes 1,000 database queries')
+  console.log(`Issued ${rest.length} invoices in ${requests} requests; at most ${Math.max(...h.invocations.map(row => row.queries))} queries in one`)
   console.log(`Moved ${preview.create.customer} customers from Stripe Billing: ${live.size} subscriptions start here, undo, renewal dates, amounts, hand-over and first month passed`)
 }
