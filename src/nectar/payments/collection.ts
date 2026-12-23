@@ -6,7 +6,7 @@ import type { Bindings } from '../../auth.server'
 import { actorLabel, requireOwner, type Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
-import { canonical, commit, fingerprint, guard, insist, newId, one, stmt, type Row } from '../core'
+import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
 import type { Input } from '../input'
 import { collectionAuthority, collectionOwner } from '../movein/collection-state'
 import { collectedPaymentStatements } from '../receivables'
@@ -150,7 +150,9 @@ export async function reconcileNativeCollection(env: Bindings, actor: Actor, inp
   const recoveryInFlight = row.status === 'claimed' && !!row.reconfirmation?.claimed_at
   try {
     const selected = await stripeForAccount(env, basis.accountRef)
-    const identity = paymentIdentity(row, basis), intent = await readIntent(selected.stripe, identity, row.payment_intent_ref, row.claimed_at, clockInstant(env))
+    // After a recovery on another card Stripe names either the new card or, when the request never arrived, the refused one.
+    const first = parseJson<NativeCollectionBasis>(row.basis_json, basis), read = async (of: NativeCollectionBasis) => { const identity = paymentIdentity(row, of); return { identity, intent: await readIntent(selected.stripe, identity, row.payment_intent_ref, row.claimed_at, clockInstant(env)) } }
+    const { identity, intent } = first.paymentMethodRef === basis.paymentMethodRef ? await read(basis) : await read(basis).catch(() => read(first))
     // A recovery POST may still be in flight while Stripe exposes its prior
     // refusal. Keep that claim open so the eventual capture can be allocated.
     if (recoveryInFlight && intent.status !== 'succeeded')

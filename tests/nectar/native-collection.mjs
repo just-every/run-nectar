@@ -6,7 +6,7 @@ import { assertNativeRecovery } from './retry-comparison-description.mjs'
 import { assertRecoveryBuckets, assertRecoveryTotals } from './recovery-assertions.mjs'
 
 export function nativeCollectionEdge() {
-  const calls=[],intents=new Map(),charges=new Map(),keys=new Set(),customers=new Map(),accounts=new Map([[1,'synthetic-nectar-native-account-1'],[2,'synthetic-nectar-native-account-2']])
+  const newCards=new Set(),calls=[],intents=new Map(),charges=new Map(),keys=new Set(),customers=new Map(),accounts=new Map([[1,'synthetic-nectar-native-account-1'],[2,'synthetic-nectar-native-account-2']])
   let failIntentRead=false,beforeRecoveryConfirm=null,loseNext=false,loseBeforeNext=false,refusalNext=null,pendingNext=false,searchVisible=true,created=Date.parse('2026-10-22T10:00:00Z')/1000
   for(let n=1;n<=4;n++)customers.set(`synthetic-nectar-native-customer-${n}`,{account:n===2?2:1,method:`synthetic-nectar-native-card-${n}`})
   const list=data=>({object:'list',has_more:false,data})
@@ -61,7 +61,7 @@ export function nativeCollectionEdge() {
       assert.ok(key&&!keys.has(key),'Each recovery confirmation reaches the paid edge once');keys.add(key)
       assert.equal(intent.status,'requires_payment_method')
       for(const field of ['amount','currency','customer','receipt_email'])assert.equal(form.get(field),null,'Recovery cannot replace the original intent economics or request an email')
-      assert.equal(form.get('payment_method'),intent.last_payment_error.payment_method.id)
+      if(!newCards.has(form.get('payment_method')))assert.equal(form.get('payment_method'),intent.last_payment_error.payment_method.id)
       assert.equal(form.get('payment_method'),customers.get(intent.customer).method)
       assert.equal(form.get('off_session'),'true')
       const before=beforeRecoveryConfirm;beforeRecoveryConfirm=null
@@ -95,7 +95,7 @@ export function nativeCollectionEdge() {
     if(method==='GET'&&path==='/charges')return Response.json(list([...charges.values()].filter(row=>row.account===account&&row.value.payment_intent===url.searchParams.get('payment_intent')).map(row=>row.value)))
     throw new Error(`Unexpected native collection paid-edge request ${method} ${path}`)
   }
-  return {fetch,calls,customers,accounts,intents,charges,beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
+  return {fetch,newCards,calls,customers,accounts,intents,charges,beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
 }
 
 export const edge=nativeCollectionEdge()
@@ -627,6 +627,29 @@ export async function nativeCollectionFlow(h,owner,{onState=async()=>{},confirm,
   assert.equal(edge.calls.filter(c=>c.method==='POST'&&c.path==='/payment_intents').length,originalCreates+2,'Only the two independently issued later test invoices create intents; recovery never does')
   assert.equal(edge.intents.size,originalIntents+2)
   assert.equal(edge.calls.filter(c=>c.method==='POST'&&c.path.endsWith('/confirm')).length,3,'Only the three explicitly confirmed recoveries reach the provider')
+  // An expired card is refused for good. The customer's new one pays the same bill, once, with one more yes.
+  {
+    const saved=edge.customers.get('synthetic-nectar-native-customer-1'),before=saved.method
+    edge.capturedAt(new Date(instant).toISOString())
+    for(const lost of [false,true]){
+      saved.method=`synthetic-nectar-expired-card-${lost}`
+      const expired=await refuseSource('card_declined','expired_card')
+      assert.equal(expired.failed.instructions.prepareRecovery,null)
+      await api('collection.recovery.prepare',{request:expired.failed.id},409)
+      assert.ok(['payment_method_unusable','native_recovery_new_card_required'].includes((await api('collection.recovery.prepare',expired.failed.instructions.prepareNewCard,409)).error),'The refused card is never the new one')
+      saved.method=`synthetic-nectar-new-card-${lost}`;edge.newCards.add(saved.method)
+      const review=await api('collection.recovery.prepare',expired.failed.instructions.prepareNewCard)
+      assert.equal(review.instructions.reconfirm.payment_method_ref,saved.method)
+      const creates=edge.intents.size
+      if(lost)edge.losePayment()
+      let paid=await api('collection.recovery.confirm',review.instructions.reconfirm)
+      if(lost){assert.equal(paid.status,'uncertain');paid=await api('collection.reconcile',{request:paid.id})}
+      assert.deepEqual([paid.status,paid.payment_intent_ref,edge.intents.size],['collected',expired.failed.payment_intent_ref,creates])
+      assert.equal((await api(`invoices/${expired.source.id}`)).balanceCents,0)
+      await api('collection.recovery.confirm',review.instructions.reconfirm,409)
+    }
+    saved.method=before
+  }
   // A purchase may expire between the original refusal and recovery, or
   // between recovery review and its separate confirmation. Neither may debit.
   await h.api('mfa.verify',finance,{code:totp(financeFactor.secret,instant)})

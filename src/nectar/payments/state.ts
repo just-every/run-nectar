@@ -55,7 +55,8 @@ export function nativeCollectionView(row: Row): Row {
     reconcile: ['claimed', 'uncertain'].includes(row.status) ? { request: row.id } : null,
     reconfirm: recovery && reconfirmation.authorized && !recovery.claimedAt && row.status === 'declined' ? { request: row.id,
       recovery: recovery.id, basis_hash: recovery.basisHash, confirm: true, amount_cents: row.amount_cents,
-      account_ref: row.account_ref, stripe_customer_ref: row.stripe_customer_ref, payment_method_ref: row.payment_method_ref } : null,
+      account_ref: row.account_ref, stripe_customer_ref: row.stripe_customer_ref, payment_method_ref: recovery.review.paymentMethodRef ?? row.payment_method_ref } : null,
+    prepareNewCard: row.status === 'declined' && !recovery?.claimedAt ? { request: row.id, new_card: true } : null,
     prepareRecovery: row.status === 'declined' && !recovery?.claimedAt && ['insufficient_funds','do_not_honor','processing_error'].includes(parseJson<Row>(proof_json, {}).declineCode ?? row.error_code) ? { request: row.id } : null,
   } }
 }

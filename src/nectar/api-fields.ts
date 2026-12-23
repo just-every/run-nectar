@@ -333,6 +333,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "stripe_customer_ref": "text"
   },
   "collection.recovery.prepare": {
+    "new_card": "flag",
     "request": "text"
   },
   "contact.add": {
