@@ -10,6 +10,7 @@ import { schemaErrors } from '../../src/modules/agent-door/conformance/schema.mj
 import { pairedAgent } from './billing-summary.mjs'
 import { harness } from './harness.mjs'
 import { totp } from './mfa.mjs'
+import { nativeCollectionEdge } from './native-collection.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
 const errorOf = answer => answer.result?._meta?.['com.runeditrun/error']
@@ -17,8 +18,25 @@ const offer = (id, currency, amount, tax, total) => ({ reference: `${id}/1/depos
   customer: { external_id: `crm-${id}`, name: `Synthetic ${id}`, billing_email: `${id}@example.test`.toLowerCase() }, currency,
   lines: [{ description: 'Shop sign: deposit', amount, taxable: !!tax }], ...(tax ? { tax: { label: 'GST', rate: '10', amount: tax } } : {}), total, due_date: '2027-01-22' })
 
+/** The card stand-in, which also refunds a charge in the currency it was paid in. */
+function refundingEdge() {
+  const edge = nativeCollectionEdge(), list = data => Response.json({ object: 'list', has_more: false, data })
+  const taken = id => [...edge.charges.values()].map(row => row.value).find(row => row.id === id)
+  return { ...edge, refund: null, async fetch(request) {
+    const url = new URL(request.url), [, , kind, id] = url.pathname.split('/')
+    if (kind === 'charges' && id) return Response.json(taken(id))
+    if (kind === 'balance_transactions') return Response.json({ object: 'balance_transaction', id, type: 'refund', currency: this.refund.currency, amount: -this.refund.amount, source: this.refund.id })
+    if (kind !== 'refunds') return edge.fetch(request)
+    if (request.method === 'GET') return list(this.refund ? [this.refund] : [])
+    const form = new URLSearchParams(await request.text()), charge = taken(form.get('charge')), amount = Number(form.get('amount'))
+    charge.amount_refunded += amount
+    return Response.json(this.refund = { object: 'refund', id: 'synthetic-refund-1', charge: charge.id, payment_intent: charge.payment_intent, amount, currency: charge.currency, status: 'succeeded', created: charge.created, balance_transaction: 'synthetic-refund-balance-1',
+      metadata: Object.fromEntries([...form].filter(([name]) => name.startsWith('metadata[')).map(([name, value]) => [name.slice(9, -1), value])) })
+  } }
+}
+
 export async function brisbaneFirstBill() {
-  const h = await harness({ localTime: '2026-12-22T14:20:00Z' })
+  const edge = refundingEdge(), h = await harness({ localTime: '2026-12-22T14:20:00Z', stripeFetch: request => edge.fetch(request), stripeSecret: 'synthetic-nectar-1' })
   try {
     await h.raw('/auth/bootstrap', { body: { token: h.vars.SETUP_TOKEN, displayName: 'Synthetic Owner' } })
     const owner = await h.signIn(h.vars.OWNER_EMAIL), api = (path, body, status) => h.api(path, owner, body, status)
@@ -187,6 +205,7 @@ export async function brisbaneFirstBill() {
     assert.match(owing.invoice.creditNote, /holds USD 40\.00 of credit/); assert.equal(owing.invoice.balanceCents, 10000)
     console.log('NEC-14 first bill in Brisbane: prepared at the agent door in USD, approved by a person, and true reports a minute later passed')
     await cardDeskFlow({ h, owner, api, agent, call, read, propose })
+    await savedCardFlow({ h, owner, api, propose, edge })
   } finally { await h.close() }
 }
 
@@ -333,4 +352,75 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   const bank = await read('statement.match', { content: 'Date,Description,Amount\n23/12/2026,TYRO SETTLEMENT,180.00\n23/12/2026,CARD SYNTHETIC BO,90.00\n23/12/2026,CARDPOINT SETTLEMENT 22-23 DEC,181.00' })
   assert.deepEqual(bank.lines.map(row => row.status), ['not_customer_money', 'question', 'not_customer_money'])
   console.log('NEC-11 cardDeskFlow: card money an agent brings is recorded once on one yes, and the mail of a paid bill says paid passed')
+}
+
+/** A card the company keeps in its own Stripe pays a bill in Australian or New Zealand dollars on the owner's yes, and only there. */
+async function savedCardFlow({ h, owner, api, propose, edge }) {
+  const account = 'synthetic-nectar-native-account-1', stripeOf = n => `synthetic-nectar-native-customer-${n}`
+  edge.capturedAt('2026-12-22T14:32:00Z')
+  await applyPolicy(h, owner, 'tax.declare', { tax_country: 'AU', tax_mode: 'gst', tax_rate: '10', tax_registration: '51824753556', tax_note: 'Synthetic GST' })
+  await api('tax.review', { revision: (await api('business')).revision })
+  const issue = async (name, ...money) => {
+    const bill = offer(name, ...money), prepared = (await propose(bill)).result.structuredContent
+    await api('proposal.decide', { proposal: prepared.proposal, decision: 'approved' })
+    return api(`invoices/${(await propose(bill)).result.structuredContent.invoice.id}`)
+  }
+  const link = (bill, n) => api('collection.customer.bind', { customer: bill.customer_id, account_ref: account, stripe_customer_ref: stripeOf(n), confirm: true })
+  const listed = async bill => { const { ready, without } = await api('card-charges'); return [ready.find(row => row.invoice === bill.id), without.find(row => row.invoice === bill.id)] }
+
+  // 200.00 and 10% GST: the card pays 220.00 AUD, and Nectar's books and Stripe say the same.
+  const taxed = await issue('SAVED-1', 'AUD', '200.00', '20.00', '220.00')
+  assert.deepEqual([taxed.currency, taxed.tax_cents, taxed.total_cents, (await listed(taxed))[1].why], ['AUD', 2000, 22000, 'not_linked'])
+  assert.match(await h.page(`/app/invoices/${taxed.id}`, owner), /Collect this invoice/)
+  await link(taxed, 1)
+  const [offered] = await listed(taxed)
+  assert.deepEqual([offered.currency, offered.amountCents, offered.card.last4], ['AUD', 22000, '4242'])
+  assert.match(await h.page('/app/card-charges', owner), /AUD 220\.00/)
+  const paid = await api('collection.confirm', (await api('collection.prepare', { invoice: taxed.id })).instructions.confirm)
+  assert.deepEqual([paid.status, paid.proof.currency, paid.proof.amountCents], ['collected', 'aud', 22000])
+  const [charge] = [...edge.charges.values()].map(row => row.value)
+  assert.deepEqual([edge.charges.size, charge.currency, charge.amount], [1, 'aud', 22000])
+  const settled = await api(`invoices/${taxed.id}`), received = (await api('payments')).find(row => row.customer_id === taxed.customer_id)
+  assert.deepEqual([settled.balanceCents, received.currency, received.amount_cents, received.unallocated_cents], [0, 'AUD', 22000, 0])
+  assert.equal((await listed(taxed)).some(Boolean), false, 'a paid bill is not offered again')
+  // A refund of a taxed bill is made in Stripe, as in every currency; one of an untaxed bill goes from here, below.
+  const back = { invoice: taxed.id, amount: '20.00', destination: 'original' }, { basis, executionAvailable } = await api('invoice.refund.preview', back)
+  assert.equal(executionAvailable, false)
+  assert.equal((await api('invoice.refund.execute', { ...back, basis, reason: 'Synthetic complaint', confirm: true }, 409)).error, 'invoice_refund_provider_tax_required')
+
+  // The bank says no: the bill stays owed and says why, and nothing tries again by itself.
+  const refused = await issue('SAVED-2', 'AUD', '100.00', '10.00', '110.00')
+  await link(refused, 3)
+  edge.refuseNext('card_declined', 'insufficient_funds')
+  const { charge: yes } = (await listed(refused))[0]
+  const { collected, results: [declined] } = await api('collection.charge', { charges: [yes], confirm: true })
+  assert.deepEqual([collected, declined.status, (await api(`invoices/${refused.id}`)).balanceCents], [0, 'declined', 11000])
+  assert.match(await h.page('/app/card-charges', owner), /Card declined\. The bill is still owed\./)
+  assert.equal((await api('collection.recovery.prepare', { request: declined.request }, 409)).error, 'native_recovery_invoice_changed')
+  assert.equal((await api('collection.charge', { charges: [yes], confirm: true })).results[0].status, 'refused')
+  assert.deepEqual([edge.intents.size, edge.charges.size], [2, 1])
+
+  const kiwi = await issue('SAVED-3', 'NZD', '50.00', null, '50.00')
+  await link(kiwi, 4)
+  assert.equal((await api('collection.charge', { charges: [(await listed(kiwi))[0].charge], confirm: true })).collected, 1)
+  assert.deepEqual([(await api(`invoices/${kiwi.id}`)).balanceCents, [...edge.charges.values()].at(-1).value.currency], [0, 'nzd'])
+  const some = { invoice: kiwi.id, amount: '20.00', destination: 'original' }, quote = await api('invoice.refund.preview', some)
+  const sent = await api('invoice.refund.execute', { ...some, basis: quote.basis, reason: 'Synthetic complaint', confirm: true })
+  assert.deepEqual([quote.currency, sent.status, edge.refund.currency, edge.refund.amount], ['NZD', 'completed', 'nzd', 2000])
+  assert.deepEqual((await api(`invoices/${kiwi.id}`)).credits.map(row => [row.currency, row.amount_cents]), [['NZD', 2000]])
+
+  // Every other way to take a card or a bank debit stays with US dollar bills.
+  const open = await issue('SAVED-4', 'AUD', '30.00', '3.00', '33.00')
+  edge.customers.set('synthetic-nectar-au-customer', { account: 1, method: 'synthetic-nectar-au-card' })
+  await api('collection.customer.bind', { customer: open.customer_id, account_ref: account, stripe_customer_ref: 'synthetic-nectar-au-customer', confirm: true })
+  const work = (await api('charge.add', { customer: open.customer_id, amount: '40.00', description: 'Shop sign: rest', effective_date: '2026-12-22', taxable: true })).charge
+  const draft = (await api('invoice.manual', { customer: open.customer_id, charges: [work], service_date: '2026-12-22' })).id
+  for (const [action, body, code] of [
+    ['proposal.create', { kind: 'amendment', title: 'Pay page', payload: { payment_link: true, invoice: open.id } }, 'payment_link_currency_unsupported'],
+    ['invoice.partial.prepare', { invoice: open.id, amount_cents: 1000 }, 'invoice_partial_unsupported_source'],
+    ['automatic.collection.prepare', { invoice: draft, issue_date: '2026-12-23' }, 'automatic_collection_draft_required'],
+    ['payment.ach_evidence.record', { invoice: open.id, account_ref: account, payment_intent_ref: 'synthetic-intent', confirm: true }, 'currency_path_not_supported'],
+  ]) assert.deepEqual([action, (await api(action, body, 409)).error], [action, code])
+  assert.deepEqual([edge.intents.size, edge.calls.filter(call => call.method === 'POST').length], [3, 3], 'three charges were asked for, and nothing else')
+  console.log('First bill in Brisbane: a saved card pays an AUD bill with GST and an NZD bill once each, a decline stays owed, and dollar-only ways stay closed')
 }

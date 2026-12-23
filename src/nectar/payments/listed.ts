@@ -8,7 +8,6 @@ import { BALANCE_SQL } from '../balance-sql'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { all, insist, NectarError, one, parseJson, readsTogether, type Row } from '../core'
-import { MANUAL_ONLY_CURRENCIES } from '../currency'
 import { localDate } from '../dates'
 import { Input } from '../input'
 import { providerKey } from '../live-payment-links'
@@ -99,15 +98,14 @@ const AUTOMATIC = `(NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE i
 const OPEN = `(SELECT i.id, i.number, i.issue_date, i.due_date, i.currency, i.billing_entity_id, i.billing_route_json, c.id AS customer_id, c.name AS customer, p.id AS payer_id, p.name AS payer, ${AUTOMATIC} AS automatic,
     ${BALANCE_SQL} - (SELECT COALESCE(SUM(amount_cents),0) FROM nc_cadence_disputes WHERE invoice_id=i.id AND resolved_at IS NULL) AS amount_cents
   FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id LEFT JOIN nc_invoice_payers d ON d.invoice_id=i.id JOIN nc_customers p ON p.id=COALESCE(d.payer_id,i.customer_id)
-  WHERE i.status='issued' AND c.status='active' AND c.erased_at IS NULL AND p.status='active' AND p.erased_at IS NULL AND i.currency NOT IN (SELECT value FROM json_each(?))
+  WHERE i.status='issued' AND c.status='active' AND c.erased_at IS NULL AND p.status='active' AND p.erased_at IS NULL
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,p.id))
     AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims k JOIN nc_native_collections r ON r.id=k.request_id WHERE k.invoice_id=i.id AND NOT(r.status='uncertain' AND r.error_code='${NOT_SENT}' AND r.payment_intent_ref IS NULL))
     AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE invoice_id=i.id AND payment_intent_ref IS NOT NULL AND status IN ('open','captured'))
   ) WHERE amount_cents BETWEEN 50 AND 99999999`
-const manualOnly = JSON.stringify(MANUAL_ONLY_CURRENCIES)
-const count = async (env: Bindings, which: string, day: string) => (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM ${OPEN} AND due_date<=? AND ${which}`, manualOnly, day))!.n
+const count = async (env: Bindings, which: string, day: string) => (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM ${OPEN} AND due_date<=? AND ${which}`, day))!.n
 const companyDay = async (env: Bindings) => localDate(clockInstant(env), (await requireBusiness(env)).timezone)
 
 /** Due bills of customers linked to a Stripe customer, for the front page. Asks Stripe nothing, so a card may still be missing. */
@@ -119,7 +117,7 @@ export const dueCardBills = async (env: Bindings) =>
 export async function chargeableBills(env: Bindings, actor: Actor) {
   requireOwner(actor)
   const asOf = await companyDay(env)
-  const [open, automatic] = await Promise.all([all(env, `SELECT * FROM ${OPEN} AND NOT automatic ORDER BY due_date, number LIMIT ${LISTED}`, manualOnly), count(env, 'automatic', asOf)])
+  const [open, automatic] = await Promise.all([all(env, `SELECT * FROM ${OPEN} AND NOT automatic ORDER BY due_date, number LIMIT ${LISTED}`), count(env, 'automatic', asOf)])
   const since = clockInstant(env) - 86_400_000
   const recent = await all(env, `SELECT r.id, r.invoice_id, i.number, c.id AS customer_id, c.name AS customer, r.amount_cents, r.currency, r.status, r.error_code, json_extract(r.proof_json, '$.declineCode') AS decline_code, ${BALANCE_SQL}>0 AS owed FROM nc_native_collections r
     JOIN nc_native_collection_claims k ON k.request_id=r.id JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id

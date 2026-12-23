@@ -377,7 +377,7 @@ async function soldElsewhere(h, owner, finance, agent, api) {
   assert.deepEqual(refunds.map(e => [e.amountCents, e.date, e.sourceReference]), [[-12000, '2026-06-10', 'SYNTHETIC-RETURN-9']])
   assert.equal((await api('reports/tax?period=2026-06')).totalCents, taxBefore - 2000)
 
-  // A clinic's desk terminal: AUD is recorded by hand only, so the person's record of a refund is the only one.
+  // A clinic's desk terminal: a person records each card payment, so the person's record of a refund is the only one.
   const patient = (await api('customer.create', { external_id: 'synthetic-aud-1', name: 'Synthetic patient', billing_email: 'synthetic-aud-1@example.test', currency: 'AUD' })).id
   const visit = (await api('charge.add', { customer: patient, amount: '140', description: 'Synthetic visit', effective_date: '2026-06-10', taxable: false })).charge
   const desk = (await api('invoice.manual', { customer: patient, charges: [visit], service_date: '2026-06-10' })).id
