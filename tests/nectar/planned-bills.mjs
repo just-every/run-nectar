@@ -190,6 +190,9 @@ async function losAngeles() {
     // A corrected address stops nothing. A run that breaks off halfway is finished by the next one.
     const { revision } = await api(`customers/${customer}`)
     await api('customer.update', { customer, revision, name: 'Synthetic Clinic Inc', billing_email: 'new@clinic.example', address: '3 Test Blvd, Los Angeles, CA' })
+    const approvedPage = (await h.page(`/app/proposals/${proposal}`, owner)).replaceAll('<wbr>', ''), addressed = reference => approvedPage.split('<tr').find(row => row.includes(reference) && row.includes('@clinic.example'))?.match(/\w+@clinic\.example/)[0]
+    assert.deepEqual(['clinic-site/1', 'clinic-site/2', 'clinic-site/3'].map(addressed), ['old@clinic.example', 'new@clinic.example', 'new@clinic.example'], 'An approved plan names the address each bill still to go out will use')
+    assert.match(approvedPage, /billed at new@clinic\.example/)
     await h.rejectAudit('invoice.issue')
     try { await at('2027-02-01T14:00:00Z', 500) } finally { await h.rejectAudit() }
     assert.deepEqual([(await issued()).length, (await states(plan))['2027-02-01']], [2, 'planned'])
