@@ -37,8 +37,11 @@ async function dependents(db: D1Database, expression: string, id: string) {
 }
 const noDependents = (expression: string, id: string) => ({ text: `${expression.replace(/\?1/g, '?')} = 0`, params: Array((expression.match(/\?1/g) ?? []).length).fill(id) })
 
+// Bills Nectar only rated to compare with Stripe. Nobody was billed, so they never keep a move from being
+// undone, and they go with the subscription they rate (0199_undo_compared_move.sql).
+const COMPARISON_BILL = `(status IN ('shadow', 'discarded') AND EXISTS(SELECT 1 FROM nc_subscriptions s WHERE s.id = nc_invoices.subscription_id AND s.created_by = 'import:stripe' AND s.billing_mode = 'shadow'))`
 const CUSTOMER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_subscriptions WHERE customer_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_usage_events WHERE customer_id = ?1)
-  + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1) + ${ADDED_CONTACTS('?1')} + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1 AND NOT ${COMPARISON_BILL}) + ${ADDED_CONTACTS('?1')} + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_tasks WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_notices WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_notes WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?1)
@@ -48,7 +51,7 @@ const CUSTOMER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_subscriptions WHERE custo
 const PRODUCT_DEPENDENTS = `((SELECT COUNT(*) FROM nc_prices WHERE product_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_features WHERE product_id = ?1) + (SELECT COUNT(*) FROM nc_price_requests WHERE product_id = ?1))`
 const METER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_prices WHERE meter_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_usage_events WHERE meter_id = ?1) + (SELECT COUNT(*) FROM nc_price_requests WHERE meter_id = ?1))`
 const PRICE_DEPENDENTS = `((SELECT COUNT(*) FROM nc_items WHERE price_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_amendments WHERE price_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE new_price_id = ?1))`
-const SUBSCRIPTION_DEPENDENTS = `((SELECT COUNT(*) FROM nc_invoices WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_items WHERE subscription_id = ?1 AND origin = 'native')
+const SUBSCRIPTION_DEPENDENTS = `((SELECT COUNT(*) FROM nc_invoices WHERE subscription_id = ?1 AND NOT ${COMPARISON_BILL}) + (SELECT COUNT(*) FROM nc_items WHERE subscription_id = ?1 AND origin = 'native')
   + (SELECT COUNT(*) FROM nc_amendments WHERE subscription_id = ?1 AND origin <> 'import') + (SELECT COUNT(*) FROM nc_changes WHERE subscription_id = ?1) + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE subscription_id = ?1))`
 
 // A document is built on when its number series continues from it, or its money is collected here.
@@ -234,6 +237,8 @@ const subscription: Kind = {
     ...((value.amountCoupons ?? []) as Value[]).map(a => sql(`INSERT INTO nc_coupon_amount_terms (id, subscription_id, customer_id, ${amountCoupon(a).map(([column]) => column).join(', ')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.id, id, value.customerId, ...amountCoupon(a).map(([, item]) => item ?? null))),
   ],
   remove: id => [
+    sql('DELETE FROM nc_invoice_lines WHERE invoice_id IN (SELECT id FROM nc_invoices WHERE subscription_id = ?)', id),
+    sql('DELETE FROM nc_invoices WHERE subscription_id = ?', id),
     sql('DELETE FROM nc_coupon_amount_terms WHERE subscription_id = ?', id),
     sql("DELETE FROM nc_amendments WHERE subscription_id = ? AND origin = 'import'", id),
     sql("DELETE FROM nc_items WHERE subscription_id = ? AND origin = 'import'", id),
