@@ -1249,16 +1249,16 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "subject": "text",
     "why": "list"
   },
+  "proposal.withdraw": {
+    "note": "text",
+    "proposal": "text"
+  },
   "proposals.decide": {
     "answer": "list",
     "line": "list",
     "proposal": "list",
     "seen": "list",
     "why": "list"
-  },
-  "proposal.withdraw": {
-    "note": "text",
-    "proposal": "text"
   },
   "receivables.export.schedule": {
     "day": "integer",
