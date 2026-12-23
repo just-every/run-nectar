@@ -62,6 +62,7 @@ const NEXT: Record<string, string> = {
   paid_invoice_required: 'This invoice is not paid, so there is no paid copy to send. Read balanceCents and delivery on invoices/ID. A person with approval can resend an open invoice there.',
   invoice_delivery_unavailable: 'Invoice email is off, or this customer is not active. The owner turns invoice email on at /app/billing. Until then a person downloads the PDF from the invoice and shares it.',
   invoice_delivery_held: 'This invoice was voided, credited or written off, or has a dispute or a payment promise, so Nectar does not email it.',
+  invoice_never_mailed: 'Nectar never emailed this invoice, so there is nothing to send again. Send its first email with nectar.invoice.send, or turn on email for newly issued invoices at /app/billing.',
   invoice_delivery_resend_unavailable: 'An earlier email of this invoice is still queued or got no clear answer. Read delivery on invoices/ID. Nectar sends no other until that is settled.',
   invoice_delivery_recipient_unchanged: 'This address already took this copy, its mail bounced, or the person told the company to stop writing. In the last case never write to them another way. To send it to someone else at the customer, name them in recipient.',
   invoice_blocked:'This invoice cannot be issued yet; detail names what is missing. A person records it on the customer, then the same request is sent again.',

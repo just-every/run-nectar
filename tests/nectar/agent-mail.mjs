@@ -122,6 +122,7 @@ export async function agentMailFlow(say = () => {}) {
 
     // A Māori name is on the bill as it is written, and never stops it.
     const kakapo = await bill('Kākāpō', 'books@customer.example')
+    assert.equal((await api('invoice.delivery.prepare', { invoice: kakapo.invoice, recipient: kakapo.email }, 409)).error, 'invoice_never_mailed', 'no earlier email is blamed for a bill nobody sent')
     assert.equal((await sent(BILL, { invoice: kakapo.invoice })).status, 'accepted')
     assert.equal(Buffer.from(mailsTo(kakapo.email)[0].attachments[0].content, 'base64').toString('latin1').match(/ActualText <FEFF0(101|14d)>/g).length, 3)
 

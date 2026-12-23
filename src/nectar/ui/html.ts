@@ -140,6 +140,7 @@ const ERRORS: Record<string, string> = {
   invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',
   invoice_delivery_source_changed: 'the invoice, recipient, mail settings or attachment changed after review.',
   invoice_delivery_recipient_unchanged: 'this address was already sent the invoice, may have been, or opted out. Enter another billing address.',
+  invoice_never_mailed: 'this invoice was never emailed, so there is nothing to send again.',
   invoice_delivery_resend_unavailable: 'this invoice is ineligible for another submission.',
   invoice_delivery_stopped: 'the Business is stopped, so its mail relay is not used. Start it again, then approve the resend.',
   invoice_delivery_transport_unavailable: 'configure Resend, SendGrid, Cloudflare or the Business relay, with its sender.',

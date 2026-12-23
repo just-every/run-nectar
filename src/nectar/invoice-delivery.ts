@@ -211,7 +211,8 @@ export async function resendTarget(env: Bindings, invoiceId: string, recipient: 
   insist(INVOICE_MAILBOX.test(recipient), 'invoice_delivery_recipient_required')
   const paid = await invoicePaid(env, invoiceId)
   const { prepared, prior, refused, corrected, known } = invoiceResendOptions(await invoiceEmailHistory(env, invoiceId), paid)
-  insist((prior || paid) && (corrected || refused.includes(recipient)), 'invoice_delivery_resend_unavailable', 409)
+  insist(prior || paid, 'invoice_never_mailed', 409)
+  insist(corrected || refused.includes(recipient), 'invoice_delivery_resend_unavailable', 409)
   insist((refused.includes(recipient) || !known.includes(recipient)) && !(await closedRecipients(env, [recipient])).size, 'invoice_delivery_recipient_unchanged', 409)
   return { existing: prepared, follows: prior?.id as string ?? invoiceId, current: await currentInvoiceMail(env, invoiceId, [recipient]) }
 }
