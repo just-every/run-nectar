@@ -1,5 +1,8 @@
 // Customer pages have their own frame: no operator navigation, product mark,
 // scripts or third-party assets on a merchant's branded domain.
+import type { BilledTo } from './bill-to'
+import type { Row } from './core'
+import type { CustomerText } from './locale'
 import { h, type Html } from './ui/html'
 
 export const portalHeaders = {
@@ -11,6 +14,17 @@ export function portalPage(title: string, body: Html, { lang = 'en', name = '', 
   const document = h`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}${name ? ` · ${name}` : ''}</title><link rel="stylesheet" href="${style}"></head><body><main>${name ? h`<p class="merchant">${name}</p>` : ''}${body}</main></body></html>`
   return new Response(document.html, { status, headers: { ...portalHeaders, 'content-type': 'text/html; charset=utf-8' } })
 }
+
+/** The name and address the bill was issued with, or was corrected to, and when. */
+export const billedToLines = ({ name, address, corrected }: BilledTo, L: CustomerText) => h`<p>${[name, ...address.split('\n')].filter(Boolean).map((line, index) => h`${index ? h`<br>` : ''}${line}`)}</p>
+  ${corrected ? h`<p>${correctedText(corrected, L)}</p>` : ''}`
+export const correctedText = (corrected: NonNullable<BilledTo['corrected']>, L: CustomerText) =>
+  L.t('invoice.corrected', { date: L.day(corrected.on), name: corrected.from.name })
+
+/** The customer's own money or goodwill that this open bill has not used. Nothing here spends it. */
+export const heldText = (cents: number, merchant: string, L: CustomerText) => L.t('invoice.heldCredit', { merchant, amount: L.money(cents) })
+export const heldCredit = (invoice: Row, merchant: string, L: CustomerText) =>
+  invoice.balance_cents > 0 && invoice.held_credit_cents > 0 ? h`<p><strong>${heldText(invoice.held_credit_cents, merchant, L)}</strong></p>` : ''
 
 /** The payment details frozen on this bill, in the company's own lines. A paid bill asks for nothing and shows none. */
 export const howToPay = (heading: string, details: string | undefined) => details?.trim()

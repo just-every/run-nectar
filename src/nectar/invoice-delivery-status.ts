@@ -51,7 +51,7 @@ export function deliveryNext(state: DeliveryState, code?: string, RESEND = RESEN
   if (state === 'waiting') return 'Nothing has been sent yet. Nectar sends queued invoices each minute; a payment promise or a dispute holds one back, and so does a Business Stop when mail goes through the Business relay. A prepared resend waits for a person to approve it.'
   if (state === 'accepted') return 'The mail service took the message. That does not show it arrived or was read, and says nothing about payment. Check the invoice balance for payment.'
   if (state === 'suppressed') return 'This installation is in demo or development mode, so nothing was sent.'
-  if (state === 'unknown') return 'No clear answer came back, so it may or may not have gone. Nectar will not send it to this address again. Ask the customer or the mail service before anyone shares the PDF another way.'
+  if (state === 'unknown') return 'No clear answer came back, so it may or may not have gone. Nectar will not send it again by itself. Ask the customer or the mail service first; then a person with approval can send it again on the invoice in Nectar.'
   if (state === 'not_sent') return `${UNSENT[code ?? ''] ?? 'Nectar stopped before sending. Check the invoice, its customer and the mail settings.'} ${RESEND}`
   const reason = code ?? ''
   if (optedOut(code)) {

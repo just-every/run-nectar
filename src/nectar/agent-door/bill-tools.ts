@@ -3,20 +3,22 @@
 // that lets any bill go out.
 import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type JsonSchema, type ToolContext } from '../../modules/agent-door/index.ts'
-import type { Actor } from '../actor'
+import type { Actor, Capability } from '../actor'
 import { billedLater } from '../bill-plans'
 import { proposeBills } from '../bills'
-import type { Row } from '../core'
+import { NectarError, type Row } from '../core'
 import { BILLING_CURRENCIES } from '../currency-codes'
 import { plainMoney } from '../decimal'
 import { Input } from '../input'
 import { oneOffInvoiceState, repeatedOneOffInvoice } from '../invoice-proposals'
+import { proposeDraft } from '../proposals'
+import { refusalNext } from '../refusal-next'
 import { fenced } from './bank-tools'
 import { requireBillingRead } from './billing-access'
 
 export const billScope = 'prepare.bills'
-const text = (maxLength: number, description?: string) => ({ type: 'string', minLength: 1, maxLength, ...(description ? { description } : {}) })
-const object = (properties: Record<string, JsonSchema>, required: string[], description?: string) =>
+export const text = (maxLength: number, description?: string) => ({ type: 'string', minLength: 1, maxLength, ...(description ? { description } : {}) })
+export const object = (properties: Record<string, JsonSchema>, required: string[], description?: string) =>
   ({ type: 'object' as const, properties, required, additionalProperties: false, ...(description ? { description } : {}) })
 const day = (description: string) => ({ type: 'string', format: 'date', description })
 const decimal = (description: string) => text(20, `${description} Decimal text such as "315.00", without a currency sign.`)
@@ -105,6 +107,10 @@ const PLAN_NEXT: Record<string, string> = {
   cancelled: 'A person cancelled this. Ask why. To prepare a bill again, send replaces with its proposal’s ID.',
 }
 
+/** The agent as Nectar sees it while it prepares something: what it may read, and preparing. */
+export const preparer = (ctx: ToolContext, reads: Iterable<Capability>): Actor =>
+  ({ kind: 'agent', id: ctx.agent.id, name: ctx.agent.name, email: '', role: null, sessionId: null, capabilities: new Set([...reads, 'propose' as const]) })
+
 /** Word of card money needs its own grant, so a grant to prepare bills gains nothing by it. */
 async function billReads(env: Bindings, ctx: ToolContext, args: Record<string, unknown>) {
   const reads = await requireBillingRead(env, ctx, billScope)
@@ -131,8 +137,7 @@ export const billTool = (env: Bindings) => defineTool({
         ...(card ? [`Already paid by card outside Nectar: ${currency} ${card.amount} on ${card.received_on}, reference ${card.reference}, told by ${card.told_by}`] : [])] }
   },
   async run(args, ctx) {
-    const reads = await billReads(env, ctx, args)
-    const actor: Actor = { kind: 'agent', id: ctx.agent.id, name: ctx.agent.name, email: '', role: null, sessionId: null, capabilities: new Set([...reads, 'propose' as const]) }
+    const actor = preparer(ctx, await billReads(env, ctx, args))
     const bills = billsOf(args as Row), several = bills.length > 1
     // later is for later days. Without one, each bill would be prepared and approved by itself.
     if (several && !await billedLater(env, bills) && !(await Promise.all(bills.map(row => repeatedOneOffInvoice(env, { one_off_invoice: true, bill: row }).catch(() => null)))).every(Boolean))
@@ -147,8 +152,9 @@ export const billTool = (env: Bindings) => defineTool({
     // What still waits for a person speaks for the call, then what was approved.
     const waiting = answered.find(row => row.status === 'pending')
     const status = waiting ? 'pending' : answered.some(row => row.status === 'approved') ? 'approved' : made.status as string
-    const notes = ['still_planned_note', 'payment_note'].filter(name => answered.some(row => row[name]))
-    const told = notes.length ? `Tell the company what ${notes.join(' and ')} ${notes.length > 1 ? 'say' : 'says'}${waiting ? ' before anyone approves' : ''}. ` : ''
+    // An issued bill says what is held inside invoice.
+    const notes = ['still_planned_note', 'payment_note', 'credit_note'].filter(name => answered.some(row => row[name])), credited = !notes.includes('credit_note') && answered.some(row => row.invoice?.creditNote)
+    const told = `${notes.length ? `Tell the company what ${notes.join(' and ')} ${notes.length > 1 ? 'say' : 'says'}${waiting ? ' before anyone approves' : ''}. ` : ''}${credited ? 'Tell the company what invoice.creditNote says. ' : ''}`
     return { result: { ...made, ...(several ? { later: others } : {}), approve_at: `${env.AUTH_ORIGIN}/app/proposals/${(waiting ?? made).proposal}`,
       next: `${told}${(answered.some(row => row.plan) ? PLAN_NEXT : NEXT)[status]}${made.planned === 'held' ? ` This bill: ${own}` : ''}` } }
   },

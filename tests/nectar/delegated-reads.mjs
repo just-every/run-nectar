@@ -143,7 +143,7 @@ export async function delegatedReadsFlow(h, owner) {
   // payments; recording a line, moving a payment or bringing a card payment also needs receivables, and
   // preparing a bill needs a person who may prepare one in Nectar. Mailing a bill
   // needs a person who may approve, and a reminder one who handles receivables.
-  const bills = 'nectar.bills.propose', billed = 'nectar.bills.read', mail = 'nectar.invoice.send', remind = 'nectar.reminder.send'
+  const bills = ['nectar.bill.correct', 'nectar.bills.propose'], billed = 'nectar.bills.read', mail = 'nectar.invoice.send', remind = 'nectar.reminder.send'
   const match = 'nectar.statement.match', recording = ['nectar.card_payments.propose', 'nectar.payment.move', 'nectar.statement.record']
   const fullReads = [billed, 'nectar.books.check', 'nectar.books.entries', match], bookSend = 'nectar.books.send'
   const check = async (who, permitted, others = permitted === tools ? fullReads : []) => {
@@ -166,7 +166,7 @@ export async function delegatedReadsFlow(h, owner) {
   if (process.env.NECTAR_DELEGATION_BASE) {
     for (const tool of tools) console.log('Synthetic accountant', tool, JSON.stringify(args[tool]), 'v0.1.15 401 -> linked 200', JSON.stringify(expected[tool]))
   }
-  await check(finance, tools, [...fullReads, bookSend, bills, mail, remind, ...recording])
+  await check(finance, tools, [...fullReads, bookSend, ...bills, mail, remind, ...recording])
   await check(collections, [due, plan, delivery, refunds, emailed, card, planned], [billed, match, remind, ...recording])
   await check(sales, [])
   await check(ledger, [summary, detail, revenue, retention, refunds], [billed])

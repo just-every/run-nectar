@@ -10,14 +10,18 @@ import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId,
 import { addDays, zonedStart } from './dates'
 import type { Input } from './input'
 import { CLOSED_CODES, deliveryOutcomes, deliveryState, deliverySummary, envelopeRecipients, NOT_TAKEN, optedOut, type DeliveryOutcome } from './invoice-delivery-status'
+import { addressesOnRecord, INVOICE_LINK_LIFETIME } from './invoice-link'
 import { invoicePdf } from './invoice-pdf'
 import { customerText } from './locale'
 import { b64url } from './mfa-crypto'
 import { portalData } from './portal-data'
+import { heldText } from './portal-page'
 import { transferInstructionFacts } from './transfer-instruction-presentation'
 import { h } from './ui/html'
 
-export const INVOICE_LINK_LIFETIME = 30 * 86400_000
+/** How long a queued original may wait for a promise, a dispute or a Stop to end. */
+const QUEUE_LIFETIME = 30 * 86400_000
+const SUBMITTING = 10 * 60_000
 const RESEND_REVIEW_LIFETIME = 30 * 60_000
 const DISPUTE_RECHECK = 15 * 60_000
 const SYSTEM = 'system:invoice-delivery'
@@ -82,6 +86,7 @@ async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Ro
     to, cc, bcc, language: L.tag, subject: L.t(copy && !paid ? 'billing_notice.invoice_issued.copy_subject' : `${words}subject`, values),
     body: said.join(' '),
     linkLabel: L.t('billing_notice.invoice_issued.link'), ...(paid ? { paid: true } : {}), ...(copy ? { copy: true } : {}),
+    ...(corrected && !await addressesOnRecord(env, customer.id, to) ? { offRecord: true } : {}),
     mailBinding: await fingerprint([env.MAIL_PROVIDER, env.MAIL_FROM, env.MAIL_API_KEY, env.MAIL_ACCOUNT_ID, env.RER_DEMO, ...(relay ? [env.MAIL_RELAY_URL] : [])]),
   }
 }
@@ -113,7 +118,7 @@ export async function reserveIssuedInvoice(env: Bindings, invoice: Row, customer
     "EXISTS(SELECT 1 FROM nc_billing_notice_settings WHERE kind='invoice_issued' AND revision=?)", settings.revision)
   if (settings.sender !== 'nectar' || customer.status !== 'active' || customer.erased_at) return [policy]
   const message = await envelope(env, settings, invoice, customer, merchant), at = clockInstant(env)
-  return [policy, ...(await reserve(env, invoice, message, 'invoice_issued', invoice.id, 'pending', at, at + INVOICE_LINK_LIFETIME)).statements]
+  return [policy, ...(await reserve(env, invoice, message, 'invoice_issued', invoice.id, 'pending', at, at + QUEUE_LIFETIME)).statements]
 }
 
 export const invoicePaid = async (env: Bindings, invoice: string) =>
@@ -148,8 +153,12 @@ async function currentInvoiceMail(env: Bindings, invoiceId: string, corrected?: 
     earlier.some(item => item.email === settings.archive_email && !NOT_TAKEN.includes(deliveryState(item.status)))
   const asIssued = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived)
   const L = customerText(customer.language, invoice.currency), part = await partPaid(env, invoice, L)
-  const message = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived,
+  const words = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived,
     paid ? { refundedCents: data.invoices[0].refunded_cents, on: data.invoices[0].paid_on } : undefined, part, asked?.copy) : asIssued
+  const held = paid ? 0 : data.invoices[0].held_credit_cents, correction = data.billedTo!.corrected
+  // True when it is sent, so never part of what was reserved at issue.
+  const message = { ...words, body: [words.body, ...(correction ? [L.t('billing_notice.invoice_issued.corrected', { date: L.day(correction.on) })] : []),
+    ...(held ? [heldText(held, data.merchant!.legal_name, L)] : [])].join(' ') }
   insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const pdf = invoicePdf(data)
   const payment = relaysInvoices(env) && !paid ? paymentDetails(data, L) : []
@@ -206,27 +215,38 @@ export function invoiceResendOptions(history: Row[], paid = false) {
   return { prepared, prior, refused, corrected: !unknown && !queued, known: taken }
 }
 
-/** The checks a resend passes before any wording is built. The first copy of a paid invoice may follow no send at all. */
-export async function resendTarget(env: Bindings, invoiceId: string, recipient: string) {
+/** Where a person may deliberately send the invoice a second time: an address an earlier send
+ * reached, may have reached or bounced from. Nothing while a send is queued or under way. */
+export function invoiceAgainRecipients(history: Row[], at: number) {
+  if (history.some(row => row.status === 'pending' && row.localAuthority || row.status === 'sending' && row.claimed_at > at - SUBMITTING)) return []
+  const items = history.filter(row => row.claimed_at !== null).flatMap(row => row.outcomes as DeliveryOutcome[])
+  const closed = new Set(items.filter(item => optedOut(item.code)).map(item => item.email))
+  return [...new Set(items.filter(item => item.role !== 'archive' && !NOT_TAKEN.includes(deliveryState(item.status)) && !closed.has(item.email)).map(item => item.email))]
+}
+
+/** The checks a resend passes before any wording is built. The first copy of a paid invoice may follow no send at all.
+ * `again` is a person's deliberate second send to the same address; an opt-out still refuses it. */
+export async function resendTarget(env: Bindings, invoiceId: string, recipient: string, again = false) {
   insist(INVOICE_MAILBOX.test(recipient), 'invoice_delivery_recipient_required')
-  const paid = await invoicePaid(env, invoiceId)
-  const { prepared, prior, refused, corrected, known } = invoiceResendOptions(await invoiceEmailHistory(env, invoiceId), paid)
-  insist((prior || paid) && (corrected || refused.includes(recipient)), 'invoice_delivery_resend_unavailable', 409)
-  insist((refused.includes(recipient) || !known.includes(recipient)) && !(await closedRecipients(env, [recipient])).size, 'invoice_delivery_recipient_unchanged', 409)
+  const paid = await invoicePaid(env, invoiceId), history = await invoiceEmailHistory(env, invoiceId)
+  const { prepared, prior, refused, corrected, known } = invoiceResendOptions(history, paid)
+  const repeats = again && invoiceAgainRecipients(history, clockInstant(env)).includes(recipient)
+  insist((prior || paid) && (corrected || refused.includes(recipient) || repeats), 'invoice_delivery_resend_unavailable', 409)
+  insist((refused.includes(recipient) || !known.includes(recipient) || repeats) && !(await closedRecipients(env, [recipient])).size, 'invoice_delivery_recipient_unchanged', 409)
   return { existing: prepared, follows: prior?.id as string ?? invoiceId, current: await currentInvoiceMail(env, invoiceId, [recipient]) }
 }
 
 export async function prepareInvoiceResend(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
-  input.only(['invoice', 'recipient', 'returnTo'])
+  input.only(['invoice', 'recipient', 'again', 'returnTo'])
   const seq = await cadenceSourceSequence(env)
-  const invoiceId = input.text('invoice', { max: 100 }), recipient = input.text('recipient').toLowerCase()
-  const { existing, follows, current: { invoice, message, review, payment } } = await resendTarget(env, invoiceId, recipient)
+  const invoiceId = input.text('invoice', { max: 100 }), recipient = input.text('recipient').toLowerCase(), again = input.flag('again')
+  const { existing, follows, current: { invoice, message, review, payment } } = await resendTarget(env, invoiceId, recipient, again)
   const at = clockInstant(env)
   const { id, hash, statements } = await reserve(env, invoice, message, 'invoice_resend', follows,'prepared', at, at + RESEND_REVIEW_LIFETIME, review, actor, existing ?? undefined)
   await commit(env, [activeFinanceGuard(env, actor), cadenceSourceGuard(env, seq),
     ...(!existing ? [guard(env, 'invoice_delivery_resend_unavailable', "NOT EXISTS(SELECT 1 FROM nc_billing_notices WHERE kind='invoice_resend' AND event_key=?)", follows)] : []),
-    ...statements], { actor: actorLabel(actor), action: 'invoice.delivery.prepare', subject: id, detail: { invoice: invoiceId, original: follows, basisHash: hash, replacedBasis: existing?.basis_hash } })
+    ...statements], { actor: actorLabel(actor), action: 'invoice.delivery.prepare', subject: id, detail: { invoice: invoiceId, original: follows, basisHash: hash, replacedBasis: existing?.basis_hash, ...(again ? { again } : {}) } })
   return { id, basis: hash, recipient, subject: message.subject, body: message.body, payment, bcc: message.bcc }
 }
 
@@ -394,7 +414,8 @@ export async function runInvoiceDelivery(env: Bindings) {
     try {
       insist(row.expires_at > clockInstant(env), 'invoice_delivery_expired', 409)
       const current = await currentInvoiceMail(env, row.invoice_id)
-      insist(canonical(current.asIssued) === row.basis_json, 'invoice_delivery_source_changed', 409)
+      // The subject names the invoice and merchant. The body's wording may be a newer version's.
+      insist(canonical({ ...current.asIssued, body: '' }) === canonical({ ...JSON.parse(row.basis_json), body: '' }), 'invoice_delivery_source_changed', 409)
       await submitInvoiceMail(env, row, current, seq)
     } catch (error) {
       if (!(error instanceof NectarError)) throw error

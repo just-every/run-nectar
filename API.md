@@ -274,7 +274,7 @@ proposal (`proposal_stale`).
 
 A proposal asks for one thing. An `amendment` is contract terms unless `payload`
 carries a request flag. Set one of `payment_link`, `invoice_refund`,
-`invoice_credit`, `invoice_copy`, `subscription_change`, `subscription_cancel` or `setup` to
+`invoice_credit`, `invoice_copy`, `invoice_correction`, `subscription_change`, `subscription_cancel` or `setup` to
 exactly `true` and leave the others out. A look-alike such as `"yes"` is refused
 as `invalid_` and the flag's name, and two flags together as
 `one_request_per_proposal`. Creating a proposal changes no billing record. It is
@@ -285,6 +285,7 @@ with `proposal.create`, so that a repeated request returns the first proposal.
 - **`amendment`** — contract terms from a signed agreement. `payload`: `subscription`, `kind` (`discount_percent`, `fixed_credit`, `price_override`), `value`, `effective_from`, optional `effective_to`, `price`, `note`. `evidence.clauses` (required): `[{quote, reference}]`; `evidence.ambiguities`: what the agreement leaves open. Never guess a renewal date, tax treatment or missing commitment: list it as an ambiguity. Nectar returns the effect on the period the terms start and the next.
 - **`amendment` with `invoice_refund: true`** — money back on a paid invoice, such as a double charge. `payload`: `invoice`, `amount`, `destination` (`original` for the card, `balance` for account credit), `reason`, `explanation`, `subject`, `body` and `citations`, as in the example below. Use `invoice_credit: true` for an invoice with an unpaid balance; on a paid one it answers `invoice_already_settled` with `detail.next: "invoice_refund"`. An identical resend by the same credential while the first is undecided returns that proposal with `replayed: true`. Up to the owner's second-approver limit one approval sends the refund. Above it one person prepares it with `invoice.refund.prepare` and a different person approves. See [refunds from a support ticket](docs/receivables.md#answer-a-refund-request-from-a-support-ticket).
 - **`amendment` with `invoice_copy: true`** — a copy of an invoice the customer already paid. `payload`: `invoice` and optional `recipient` (the billing email when omitted). No `evidence` is needed. Nectar returns `impact.copy`: the address, whether it is on the customer's record, and the exact subject and body. One approval sends it once, and `proposals/ID` then returns the mail outcome as `delivery`. An invoice that is not paid answers `paid_invoice_required`. See [issued invoice email](#issued-invoice-email).
+- **`amendment` with `invoice_correction: true`** — another name or address on an issued invoice, such as the full company name. `payload`: `invoice` (its ID or number), `name`, `reason`, optional `address` (kept when omitted) and `update_customer: true` to change the customer's record too. No `evidence` is needed. Nectar returns `impact.correction` with `from` and `to`. Approval changes what the page and PDF print and says on both that the invoice was corrected and when. The amount, tax and number never change, and nothing is mailed. See [correct the name on an issued invoice](docs/receivables.md#correct-the-name-or-address-on-an-issued-invoice).
 - **`amendment` with `subscription_change: true`** — a plan or seat change one customer asked for. `payload`: `subscription`, `item` (from `subscriptions/ID`), `quantity` for seats, optional `price` (a price id from `catalog`; omit it to keep the plan), `effective_date` in a period that is not invoiced yet. When the subscription renews by itself, that can be the renewal day or later, and the figures include the renewal's uplift. No `evidence` is needed. Nectar returns `impact.change`: the affected period's fixed and seat lines before and after, and the next full period. Approval applies the change once. Use this instead of `change.prepare`, which needs a signed-in member.
 - **`amendment` with `subscription_cancel: true`** — a cancellation the customer asked for. `payload`: `subscription`, `mode` (`term_end` or `immediate`), `reason`, optional `effective_date` (today when omitted). No `evidence` is needed. Nectar returns `impact.cancellation`: the end date and the items that stop. Approval ends the subscription. A cancellation that would credit service already invoiced answers `cancellation_credit_needs_person`: a person starts that one with `subscription.cancel`. When every invoice for the remaining service was already returned in full, `immediate` ends it with no further refund or credit, and `impact.cancellation.returned` lists each invoice and its refunds. A part refund, an unsettled refund, an open dispute or a payment still on its way answers `cancellation_source_already_adjusted`; `next` says what to do.
 - **`price_change`** — a new price version for selected subscriptions. `payload`: `product`, `kind`, `unit_amount`, `meter`, `nickname`, `taxable`, `effective_date`, `subscriptions[]`. Nectar returns each subscription's before and after for the affected and next period. Approval writes the version and moves exactly those subscriptions from that date.
@@ -370,6 +371,11 @@ takes these fields for the first bill and each later amount in `later`.
   waits. `proposals/ID` gives the same as `impact.invoice.paymentNote`, or the
   exact text to be printed as `impact.invoice.paymentDetails`. An unpaid bill
   issued without details has `invoiceState.paymentNote`.
+- **Money held.** When Nectar already holds the customer's own money in the
+  bill's currency, `credit_note` says how much, that the bill still asks for its
+  full amount, and that a person can apply it. `proposals/ID` gives it as
+  `impact.invoice.creditNote`, and as `invoiceState.creditNote` while an issued
+  bill is unpaid. Nothing is applied by itself.
 - **Instalments.** Send every amount of the sale in the same call, each later
   one with its `service_date`, as [below](#plan-the-later-bills-of-a-sale). Do
   not prepare a later amount again on its day.
@@ -2033,13 +2039,21 @@ optional `archive_email` for BCC. Confirm the returned request through
 `policy.decide` as a separate approver, or use the explicit sole-owner path.
 Once enabled, the scheduled job can submit each newly issued invoice once. The customer’s
 billing email and `billing` contacts receive it, and `billing_cc` contacts are
-copied. The localized PDF and a 30-day invoice-only link are included.
+copied. The localized PDF and an invoice-only link are included.
+
+The link opens while the invoice is owed, and for 90 days after it is settled or
+sent, whichever is later. A change of the customer's name, postal address or
+phone leaves it open. It ends when the address it went to is corrected or taken
+off the customer's record, when its mail bounced, when that person says they
+never asked for it, and when the customer is archived or erased. The page then
+says so and whom to ask, and shows nothing of the invoice. The same rules apply
+to links already sent. An address that opted out gets no more mail, but its link
+still opens.
 
 With the Business relay (`MAIL_PROVIDER=rer`), which takes one recipient and no
 attachments, each recipient gets their own message. It carries a private link to
 the invoice, one to its PDF, and the memo, remit-to and transfer details the
-invoice prints. Both links stop after 30 days, or earlier when the customer
-record changes, the customer is erased or a corrected address replaces them. A
+invoice prints. Both links live as long as described above. A
 Business Stop holds queued relay invoices. So does a signed policy that names a
 different installation from the paired Business settings, until they match. If a
 Stop lands while a message is going out, the recipients not yet sent to read
@@ -2051,9 +2065,12 @@ message. Call `invoice.delivery.approve` with that ID as `notice`, that basis
 as `basis_hash`, and `confirm: true`. The invoice read returns `emailDeliveries`
 for those members, including distinct provider submission and event outcomes.
 Finance can refresh a resend review before it is claimed. An address whose mail
-was refused or never submitted can be reviewed again. An address that accepted
-it, said stop or gave no clear answer cannot. An unconfirmed submission cannot be
-retried. Restored history retains the recorded message
+was refused or never submitted can be reviewed again. To send the invoice again
+to an address that already has it, because it was corrected or the customer lost
+it, add `again: true` to `invoice.delivery.prepare`. Each review sends one
+message: a double press or a retry sends nothing more, and another needs a new
+review. An address that said stop stays refused. An unconfirmed submission is
+never retried by itself. Restored history retains the recorded message
 and outcome, with `localAuthority: false` for old links and send approvals.
 
 A paid invoice goes out as a paid invoice. The message, page and PDF say it is
@@ -2061,7 +2078,18 @@ paid, ask for no money, carry no way to pay and name any refund since. Sending i
 starts no reminder. An address that accepted the unpaid invoice can be sent one
 paid copy, by `invoice.delivery.prepare` or an `invoice_copy` proposal. Void,
 disputed, written-off and fully credited invoices are never sent, and an address
-that said stop, bounced or gave no clear answer stays closed.
+that said stop or bounced stays closed.
+
+An issued invoice prints the name and address it was issued with, whatever the
+customer's record says later. The invoice read returns them as `billedTo`, with
+`corrected` when they were changed since. An owner or finance member corrects
+them with `invoice.correct`: `invoice`, `name`, `reason`, `confirm: true`, and
+optional `address` and `update_customer`. The page and PDF then say that the
+invoice was corrected and when. Its amount, tax and number stay. An invoice
+issued before Nectar kept the address prints its issued name and no address.
+When the customer's own money is held in the same currency, the message, the
+page and `heldCreditCents` on the invoice read say how much. Nothing is applied
+by itself.
 
 An invoice paid in part says so in the message: what is paid, or paid and
 credited, and what is still owed.

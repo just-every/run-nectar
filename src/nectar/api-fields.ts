@@ -610,6 +610,14 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "hour": "integer"
   },
   "invoice.automation.run": {},
+  "invoice.correct": {
+    "address": "text",
+    "confirm": "flag",
+    "invoice": "text",
+    "name": "text",
+    "reason": "text",
+    "update_customer": "flag"
+  },
   "invoice.correction.refresh": {
     "invoice": "text"
   },
@@ -619,6 +627,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "notice": "text"
   },
   "invoice.delivery.prepare": {
+    "again": "flag",
     "invoice": "text",
     "recipient": "text"
   },

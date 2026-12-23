@@ -44,7 +44,7 @@ async function prepared(env: Bindings, { bill, reference }: Stated, made: Row) {
     ...(planned?.status === 'held' ? { held: planned.reason, next: heldNext(planned.reason, parseJson<Row>(planned.detail_json, {}).detail) } : {}),
     // Said once for a plan, on its first bill.
     ...(invoice.stillPlanned && (!made.plan || made.plan === made.id) ? { still_planned: invoice.stillPlanned, still_planned_note: invoice.stillPlannedNote } : {}),
-    currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}),
+    currency: invoice.currency, ...(invoice.currencyNote ? { currency_note: invoice.currencyNote } : {}), ...(invoice.paymentNote ? { payment_note: invoice.paymentNote } : {}), ...(invoice.creditNote ? { credit_note: invoice.creditNote } : {}),
     total_cents: invoice.totalCents, tax_cents: invoice.taxCents, due_date: planned?.due_on ?? invoice.dueDate, customer: invoice.customer, signed: invoice.signed, ...(card ? { card_payment: card } : {}),
     ...(['rejected', 'cancelled'].includes(made.status) ? { ...(made.why ? { why: made.why } : {}), next: `A person ${made.status} this bill. Ask why. To propose it again, add replaces with this proposal’s ID to the bill.` } : {}) }
 }

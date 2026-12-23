@@ -203,6 +203,17 @@
       ]
     },
     {
+      "name": "nectar.bill.correct",
+      "scope": "prepare.bills",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "INV-005"
+      ]
+    },
+    {
       "name": "nectar.bills.planned",
       "scope": "read.planned_bills",
       "readOnly": true,
@@ -631,6 +642,23 @@
         ],
         "total": "50.00",
         "due_date": "2099-12-31"
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "bill-correct",
+      "tool": "nectar.bill.correct",
+      "args": {
+        "invoice": "INV-000001",
+        "name": "Harbor Dental Pty Ltd",
+        "reason": "The customer asked for its full company name"
       },
       "expect": [
         {

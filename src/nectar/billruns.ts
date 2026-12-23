@@ -1,4 +1,6 @@
 import { invoiceDeliveryStatus, invoiceEmailHistory, invoicePaid, reserveIssuedInvoice } from './invoice-delivery'
+import { billedTo } from './bill-to'
+import { heldCreditCents } from './held-credit'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
 import { paymentMoves } from './payment-moves'
@@ -242,6 +244,8 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
   return {
     ...await currencyRecord(env,invoice,invoice.total_cents,invoice.issue_date??invoice.period_start),retainedFinancial:await one(env,"SELECT legal_name,document_date,retain_until,tax_json FROM nc_erasure_financial WHERE kind='invoice' AND record_id=?",id),...await metadataFor(env,'invoice',id), creditPolicy: await creditPolicy(env), creditRequests: canRead(actor, 'invoices') ? await creditRequests(env, actor, id) : [], calculation: parseJson(invoice.calculation_json, {}), comparison: parseJson(invoice.comparison_json, {}), exceptions: parseJson(invoice.exceptions_json, []),
     calculation_json: undefined, comparison_json: undefined, exceptions_json: undefined,
+    billedTo: invoice.status === 'issued' ? await billedTo(env, { id, legal_name: invoice.legal_name }, invoice.customer_name) : null,
+    heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],
     voidedBy:credits.find(row=>row.void_replacement_id)??null, reissuedFrom:parseJson<Row>(invoice.calculation_json,{}).inputs?.reissue??null,
@@ -392,7 +396,7 @@ async function finaliseCore(env: Bindings, actor: Actor, input: Input, trialAuth
       ...await prepaidIssueStatements(env,invoice,calculation,issueDate),
       ...await revenueIssueStatements(env,{...invoice,issue_date:issueDate}),
       ...(calculation.inputs?.billing?billingComponentClaimStatements(env,invoice.subscription_id,invoice.id,calculation.inputs.billing):[]),
-    ], [{ actor: actorLabel(actor), action: 'invoice.issue', subject: invoice.id, detail: { number, total: invoice.total_cents, fingerprint: invoice.approved_fingerprint, events: consumed.length, charges } }, ...(card?.audits ?? [])])
+    ], [{ actor: actorLabel(actor), action: 'invoice.issue', subject: invoice.id, detail: { number, total: invoice.total_cents, fingerprint: invoice.approved_fingerprint, events: consumed.length, charges, address: customer.address } }, ...(card?.audits ?? [])])
     await (await import('./automatic-collection-jobs')).collectAutomaticInvoice(env,invoice.id)
     issued.push(number)
     business = accepted(await requireBusiness(env))

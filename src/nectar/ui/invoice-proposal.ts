@@ -49,6 +49,7 @@ export function invoiceProposalBody(p: Row, own: string) {
     ${sale.signed ? signedNote(sale, amount) : ''}
     <p>Service date ${formatDate(sale.serviceDate)}. Due ${formatDate(sale.dueDate)}${sale.signed ? ', or the day of issue if that is later' : ''}. The caller’s reference is ${sale.reference}; it can bill only once.</p>
     ${billCardNote(p, amount)}${payingNote(sale, issued)}
+    ${(issued ?? sale).creditNote ? h`<h3>Credit held</h3><p><strong>${(issued ?? sale).creditNote}</strong></p>` : ''}
     ${issued ? h`<h3>Invoice</h3><p><a href="/app/invoices/${issued.id}">${issued.number ?? 'Not yet numbered'}</a>: ${issued.status === 'issued' ? h`issued ${formatDate(issued.issueDate)}, due ${formatDate(issued.dueDate)}, ${amount(issued.balanceCents)} unpaid` : 'approved but not issued. Open it to issue it.'}</p>${issued.delivery ? h`<p>${DELIVERY_LABELS[issued.delivery.status as DeliveryState]}. ${issued.delivery.next}</p>` : ''}`
       : p.status === 'pending' ? h`<p>Approving issues this invoice today${sale.emailTo ? h` and emails it to ${sale.emailTo}` : '. Nectar does not email it, because issued-invoice email is off'}.${paidByCard(p) ? '' : ' A customer who already authorised automatic payment is charged under that authorisation.'}</p>` : ''}`
 }
