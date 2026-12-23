@@ -172,6 +172,8 @@ export async function agentMailFlow(say = () => {}) {
     assert.match(mailsTo(ben.email).at(-1).text, /You have paid GBP 46\.00 of this invoice\. GBP 46\.00 is still owed\./)
     assert.equal((await read('nectar.reminder.delivery', { invoice: ben.invoice, stage: 1 })).status, 'accepted')
     assert.match(await refused(REMINDER, { invoice: ben.invoice }, 'reminder_already_sent'), /2026-12-22/)
+    // The person who also writes to late customers sees that this one was just reminded.
+    assert.match(await h.page('/app/receivables', owner), new RegExp(`Mailed by Nectar, still owed.*?/app/invoices/${ben.invoice}">[^<]+</a>.*?1 days overdue.*?Provider accepted`, 's'))
     // Nobody is reminded of a bill they never had, have promised to pay, or dispute, nor when a schedule does it.
     await refused(REMINDER, { invoice: fay.invoice }, 'invoice_never_mailed')
     await api('cadence.promise', { invoice: dee.invoice, pay_date: '2026-12-20', note: 'Synthetic promise' })
