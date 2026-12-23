@@ -253,7 +253,9 @@ original collection through `/api/nectar/collection.reconcile` (or
 operations read the existing provider attempt; for a hosted payment link,
 reconcile the original attempt through its customer return door. They do not
 authorize a second
-charge. A successful capture makes the invoice paid and ineligible for void.
+charge. If Stripe's message already recorded the payment, reconciling settles
+the request with that payment and records nothing twice.
+A successful capture makes the invoice paid and ineligible for void.
 A definitive no-capture refusal leaves ordinary unpaid correction available.
 
 Review the replacement through the ordinary `invoice.approve` and

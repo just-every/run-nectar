@@ -5,6 +5,7 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { localDate } from './dates'
+import { settlingOwnCharge } from './payments/recorded'
 import { providerReference, type StripeClient } from './payments/stripe'
 import { allocationFactStatements, issuedInvoice, paymentFactStatement } from './receivables'
 import { bankNetworkReturnCode, processorReturnStatements } from './processor-returns'
@@ -37,6 +38,7 @@ export async function chargeFacts(env:Bindings,stripe:StripeClient,account:strin
   }
  }
  if(captured&&!payment&&!imported){
+  insist(!await settlingOwnCharge(env,charge,intent),'processor_collection_in_progress',409)
   insist(invoice,'processor_invoice_required',409)
   const owed=await issuedInvoice(env,invoice.id)
   insist(owed.balance_cents>=amount&&amount>0,'processor_allocation_exceeds_balance',409)

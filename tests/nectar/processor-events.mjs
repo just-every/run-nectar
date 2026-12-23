@@ -7,6 +7,7 @@ import { csvRows } from './financial-reports.mjs'
 import { processorRecoveryEdge, processorRecoveryFlow } from './processor-recovery.mjs'
 import { processorReturnFlow } from './processor-returns.mjs'
 import { refundCreditFlow } from './refund-credits.mjs'
+import { ownChargeFlow } from './own-charge.mjs'
 export const webhookSecret='synthetic-nectar-webhook'
 export async function processorSetup(edge=processorRecoveryEdge(processorEdge()),{timezone='UTC',...options}={}) {
  const h=await harness({assets:true,localTime:'2026-10-22T12:00:00Z',stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',stripeWebhookSecret:webhookSecret,...options})
@@ -222,7 +223,8 @@ export async function processorEventFlow(h,owner,edge,{onState=async()=>{}}={}) 
  assert.equal(refused.replayed,true)
  assert.equal((await api(`processor-events?customer=${customer}`)).events.length,0)
  await onState({label:'erased',customer,invoice})
- await processorRecoveryFlow(h,owner,edge,{deliver,finance:people.finance.who})
+ const recovering=await processorRecoveryFlow(h,owner,edge,{deliver,finance:people.finance.who})
+ await ownChargeFlow(h,owner,edge,{deliver,customer:recovering.customer})
  await payoutArrivalFlow(api,edge,deliver,manual)
  await processorReturnFlow(h,owner,edge)
  return {customer,invoice,source,deliver,manual,people}

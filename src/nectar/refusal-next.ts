@@ -47,6 +47,7 @@ const NEXT: Record<string, string> = {
   annual_notice_must_be_15_to_45_days: 'A term of 12 months or more that renews by itself needs notice_days from 15 to 45.',
   payment_link_quantity_not_offered: 'This link has a fixed quantity. Leave quantity out.',
   payment_link_payment_pending: 'No payment is confirmed yet. The buyer can return to the Stripe page and try the card again. Read the attempt again later; do not start another.',
+  processor_collection_in_progress: 'Nectar asked Stripe for this charge and is recording it now. Send the event again in a few minutes. Nothing is charged twice.',
   new_product_or_prices_required: 'Send one of these: new_product for something not in the catalog, new_price for another price of a product already there, or prices as [{"price":"PRICE_ID","quantity":1}] from GET /api/nectar/catalog.',
   code_in_use: 'That product already exists. Read GET /api/nectar/catalog and use its price, add one with new_price, or choose another code.',
   product_not_found: 'GET /api/nectar/catalog lists products. To sell something new, prepare it with proposal.create and payload.payment_link.',
