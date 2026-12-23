@@ -5482,7 +5482,7 @@
       "executable": false
     },
     "src/nectar/erasure-records.ts": {
-      "sha256": "9ea5d931b762bbdfb0f7d86ad418ac282c628d357581db1b690468fc1eafd86e",
+      "sha256": "c2eff0112e222306f23ac6f6568aac0cfd627f5a7e73bd64af9561ad4b9500ed",
       "executable": false
     },
     "src/nectar/erasure-requests.ts": {
@@ -5490,7 +5490,7 @@
       "executable": false
     },
     "src/nectar/erasure-snapshots.ts": {
-      "sha256": "6b8213e40e68a464d3da36c63897d21948edddf41b39197088cd3bece50f4884",
+      "sha256": "2f1644b8780cb388f97eebd7e458b3bd3f910bf348cb6e7ea9d9c8f18d9b41e4",
       "executable": false
     },
     "src/nectar/erasure-sql.ts": {
@@ -8414,7 +8414,7 @@
       "executable": false
     },
     "tests/nectar/payment-links.mjs": {
-      "sha256": "45d6b40670c7211b50d6f93bb94e1a893c2c000f58b781856743df59854ef0d2",
+      "sha256": "b4b3fd8d09c1f9e34efdab338659a41c8ec9e856b3532940b5efc2b6e2d0db8e",
       "executable": false
     },
     "tests/nectar/payment-receipts.mjs": {

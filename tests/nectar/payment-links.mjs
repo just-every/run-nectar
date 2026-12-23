@@ -293,6 +293,7 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   await minuteJob('2026-10-27T09:55:00Z');await getOffer(unanswered.id,'en',409)
   await minuteJob('2026-10-27T10:05:00Z');assert.ok((await getOffer(unanswered.id)).offerHash,'A signup without an answer frees its place after a day')
   await h.assertStorageExcludes(['pay006-unanswered@example.test']);await h.advanceClock(new Date(instant).toISOString())
+  const others=(await create()).id,othersTerms=(await getOffer(others)).terms
   for(const [person,attempt,email] of [[completed,signup,'pay006-first@example.test'],[paid,cash,'pay006-cash@example.test']]) {
     const privacy=await api('erasure.request',{customer:person.customer}),mail=h.mails.toReversed().find(value=>[value.to].flat().includes(email))
     const confirmation=new URL(`${mail.text??''} ${mail.html??''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0]).pathname
@@ -302,6 +303,7 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
     const writeCount=edge.calls.length;await post(attempt,'finish',401);assert.equal(edge.calls.length,writeCount)
     if(person.payment){const retained=await api(`customers/${person.customer}`);assert.equal(retained.ledger.paidCents,5276);const receipt=await api(`payments/${person.payment}/receipt`);assert.equal(receipt.amountCents,5276);assert.equal(receipt.erased,true);assert.deepEqual(receipt.provenance,[])}
   }
+  assert.deepEqual((await getOffer(others)).terms,othersTerms,'Erasing two buyers leaves every other link open as it was')
   assert.equal((await api('payment-links')).find(row=>row.id===link.id).uses,1,'Erasure does not replenish a consumed signup')
   await api('access.give',{email:'pay006-finance@example.test',name:'Policy approver',role:'finance'})
   const finance=await h.signIn('pay006-finance@example.test',{requested:true}),financeFactor=await h.api('mfa.totp.start',finance,{})
