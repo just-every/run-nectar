@@ -12,16 +12,18 @@ import { LIVE_LINKS_PATH, liveLinks, providerKey } from '../live-payment-links'
 import { NativeStripeError, savedCards, stripeForAccount } from '../payments/stripe'
 import { chosenCardState, type SavedCardState } from '../saved-card'
 import { ADD_DETAILS_HOW, companyDetails, payPageBill } from '../way-to-pay'
-import { customerSourceSql } from './sources'
+import { chargebeeStripeCustomers } from './chargebee-cards'
+import { customerSourceSql, importedBySource } from './sources'
 
 export const PAY_WAYS = ['saved_card', 'pay_page', 'bank_transfer'] as const
 export type PayWay = typeof PAY_WAYS[number]
-type CardState = Exclude<SavedCardState, 'saved_not_chosen'> | 'not_linked' | 'test_card' | 'not_connected'
+type CardState = Exclude<SavedCardState, 'saved_not_chosen'> | 'not_named' | 'not_linked' | 'test_card' | 'not_connected'
 
 const CARD_WHY: Record<Exclude<CardState, 'chosen'>, string> = {
   not_connected: 'no Stripe account is connected here',
   unknown: 'Stripe did not say whether their card can be charged',
   none: 'the connected Stripe account holds no default card for them',
+  not_named: 'Chargebee names no Stripe card for them',
   unusable: 'their card in Stripe has expired or was refused for good',
   chosen_older_words: 'they allowed their card under earlier words that did not authorize a charge',
   test_card: 'their card is a test card and takes no real money',
@@ -52,13 +54,14 @@ async function cardStates(env: Bindings, people: Row[]) {
     const bindings = await all(env, `SELECT customer_id, account_ref, stripe_customer_ref FROM nc_stripe_customer_bindings b
       WHERE customer_id IN (SELECT value FROM json_each(?)) AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id = b.id)`, JSON.stringify(people.map(row => row.payer)))
     const linked = new Map(bindings.map(row => [`${row.customer_id} ${row.account_ref}`, row.stripe_customer_ref as string]))
+    const chargebee = people.some(row => row.source === 'chargebee') ? await chargebeeStripeCustomers(env) : null
     for (const [account, rows] of grouped(people, row => row.entity_account ?? own.account)) await orUnknown(rows, async () => {
       const { stripe } = account === own.account ? own : await stripeForAccount(env, account)
-      const refOf = (row: Row) => linked.get(`${row.payer} ${account}`) ?? row.stripe_ref as string | null
+      const refOf = (row: Row): string | null => linked.get(`${row.payer} ${account}`) ?? (row.source === 'stripe' ? row.provider_ref : chargebee?.get(row.provider_ref) ?? null)
       const { cards, complete } = await savedCards(stripe, rows.map(refOf).filter(ref => ref !== null))
       await Promise.all(rows.map(async row => {
         const ref = refOf(row), card = ref && cards.get(ref)
-        if (!card) { states.set(row.id, { state: ref && !cards.has(ref) && !complete ? 'unknown' : 'none' }); return }
+        if (!card) { states.set(row.id, { state: ref ? !cards.has(ref) && !complete ? 'unknown' : 'none' : row.source === 'chargebee' ? 'not_named' : 'none' }); return }
         const { state } = card.livemode ? await chosenCardState(together, account, card) : { state: 'test_card' as const }
         states.set(row.id, linked.has(`${row.payer} ${account}`) || state !== 'chosen' ? { state } : { state: 'not_linked', account, stripeCustomer: card.customerRef })
       }))
@@ -76,8 +79,8 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
   }
   const [people, live, settings] = await Promise.all([
     // A consolidated bill goes to the parent. A parent that pays a division's own bill pays it by card, never on a page.
-    all(env, `SELECT c.id, NOT EXISTS(SELECT 1 FROM nc_subscriptions s WHERE s.customer_id = c.id AND s.provider_collection IS NOT 'send_invoice') AS by_invoice, b.billing_email, b.currency, b.billing_entity_id, e.processor_account_ref AS entity_account, h.billing_mode AS parent_mode,
-        p.id AS payer, p.name AS payer_name, CASE WHEN p.origin = 'import' AND ${customerSourceSql('p.provider_ref')} = 'stripe' THEN p.provider_ref END AS stripe_ref
+    all(env, `SELECT c.id, NOT EXISTS(SELECT 1 FROM nc_subscriptions s WHERE s.customer_id = c.id AND s.provider_collection IS NOT CASE s.created_by WHEN '${importedBySource('chargebee')}' THEN '' ELSE 'send_invoice' END) AS by_invoice, b.billing_email, b.currency, b.billing_entity_id, e.processor_account_ref AS entity_account, h.billing_mode AS parent_mode,
+        p.id AS payer, p.name AS payer_name, p.provider_ref, CASE WHEN p.origin = 'import' THEN ${customerSourceSql('p.provider_ref')} END AS source
       FROM json_each(?) j JOIN nc_customers c ON c.id = j.value LEFT JOIN nc_customer_hierarchies h ON h.customer_id = c.id
       JOIN nc_customers b ON b.id = CASE WHEN h.billing_mode = 'consolidated' THEN h.parent_id ELSE c.id END
       JOIN nc_customers p ON p.id = COALESCE(h.parent_id, c.id) LEFT JOIN nc_billing_entities e ON e.id = b.billing_entity_id`, JSON.stringify([...due.keys()])),
@@ -119,7 +122,7 @@ export async function howCustomersPay(env: Bindings, business: Business, bills: 
         : `Live pay pages are off. The owner turns them on at ${LIVE_LINKS_PATH}, with a live Stripe key.` },
       bankTransfer: { customers: count('bank_transfer'), how: details ? 'Every bill prints the payment details the company saved. Nectar does not check that account. When the money arrives a person records it, or an agent records the bank’s own statement.' : `The company has saved no payment details, so its bills do not say how to pay. ${ADD_DETAILS_HOW}` },
       invoiceEmail: { on: emailed, withoutAddress: noEmail, how: emailed ? 'Nectar emails each issued bill to the customer’s billing email.' : 'Nectar does not email bills yet: a person downloads each one and sends it. The owner turns invoice email on under Billing.' },
-      cardsToLink: { customers: cardsToLink.length, how: cardsToLink.length ? 'These customers have a default card in the company’s Stripe account that Nectar may not charge yet. The owner reads the list on the Move in page and links them together, or sends it to collection.customers.bind. A long list takes several goes. Linking charges nothing. A customer with paysByInvoice true pays Stripe’s bills by transfer today, so an old card there is not ticked: link it only if they agreed to pay by card.' : null, list: cardsToLink },
+      cardsToLink: { customers: cardsToLink.length, how: cardsToLink.length ? 'These customers have a default card in the company’s Stripe account that Nectar may not charge yet. The owner reads the list on the Move in page and links them together, or sends it to collection.customers.bind. A long list takes several goes. Linking charges nothing. A customer with paysByInvoice true pays by invoice today, so an old card there is not ticked: link it only if they agreed to pay by card.' : null, list: cardsToLink },
       noWay: noWay.sort(byDue),
     },
   }
