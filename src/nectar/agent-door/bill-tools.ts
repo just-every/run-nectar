@@ -11,6 +11,7 @@ import { BILLING_CURRENCIES } from '../currency-codes'
 import { plainMoney } from '../decimal'
 import { Input } from '../input'
 import { oneOffInvoiceState, repeatedOneOffInvoice } from '../invoice-proposals'
+import { quoted } from '../outside-text'
 import { proposeDraft } from '../proposals'
 import { refusalNext } from '../refusal-next'
 import { fenced } from './bank-tools'
@@ -133,8 +134,8 @@ export const billTool = (env: Bindings) => defineTool({
     // A policy or an approver reads the whole sum this call asks a person to bill. A total that is not a number is refused later.
     const cents = bills.reduce((sum, row) => sum + Math.round(Number(row.total) * 100), 0)
     return { target: { name: customer.name, email: customer.billing_email }, amount: { value: Number.isFinite(cents) ? Number(plainMoney(cents)) : 0, currency },
-      items: [...bills.flatMap(row => [`Prepare a bill for approval, reference ${row.reference}${row.service_date ? `, goes out ${row.service_date}` : ''}, due ${row.due_date}`, ...(row.lines as Row[]).map(line => `${line.description}: ${currency} ${line.amount}`)]),
-        ...(card ? [`Already paid by card outside Nectar: ${currency} ${card.amount} on ${card.received_on}, reference ${card.reference}, told by ${card.told_by}`] : [])] }
+      items: [...bills.flatMap(row => [`Prepare a bill for approval, reference ${quoted(row.reference)}${row.service_date ? `, goes out ${row.service_date}` : ''}, due ${row.due_date}`, ...(row.lines as Row[]).map(line => `${quoted(line.description, 500)}: ${currency} ${line.amount}`)]),
+        ...(card ? [`The agent says it was already paid by card outside Nectar: ${currency} ${card.amount} on ${card.received_on}, reference ${quoted(card.reference)}, told by ${quoted(card.told_by)}`] : [])] }
   },
   async run(args, ctx) {
     const actor = preparer(ctx, await billReads(env, ctx, args))
