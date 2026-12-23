@@ -76,9 +76,10 @@ export async function ratingInputs(env: Bindings, business: Business, subscripti
   const intervals = lifecycleIntervals(await lifecycleHistory(env, sub.id))
   const billableEvents = activeSegments(period.start,period.end,intervals).length ? events : events.filter(e=>blockedAt(localDate(e.occurredAt,business.timezone),intervals).length > 0)
   const creditGovernance = intervals.length ? await creditPolicy(env) : null
-  // A subscription billed only in advance has no later arrears bill: its next bill takes what was added up to its billing day.
-  const chargesInAdvance = !!billing && items.every(item => prices[item.priceId].billing?.timing === 'advance')
-  const charges = (await pendingCharges(env, sub.id, chargesInAdvance ? addDays(billing.dueDate, 1) : period.end)).filter(charge => activeSegments(period.start,period.end,intervals).length > 0 && !intervals.some(i => i.from <= charge.date && (i.to ?? '9999') > charge.date && (i.to ?? '9999') >= period.end))
+  // Issue closes every charge named here, so name only those this bill has a line for: a bill with an arrears part takes
+  // what is dated within that part, and one wholly in advance what was added up to its billing day. Later ones wait.
+  const arrears = billing && billingServiceWindows(billing).filter(window => window.terms.timing === 'arrears').at(-1), chargesInAdvance = !!billing && !arrears
+  const charges = (await pendingCharges(env, sub.id, chargesInAdvance ? addDays(billing.dueDate, 1) : (arrears ?? { period }).period.end)).filter(charge => activeSegments(period.start,period.end,intervals).length > 0 && !intervals.some(i => i.from <= charge.date && (i.to ?? '9999') > charge.date && (i.to ?? '9999') >= period.end))
   const renewals=(await all(env,"SELECT id,effective_date,uplift_percent FROM nc_renewal_events WHERE subscription_id=? AND kind='renew' ORDER BY effective_date,id",sub.id)).map(r=>({id:r.id,effectiveDate:r.effective_date,upliftPercent:r.uplift_percent}))
   // Every late event touching an issued service window must be resolved
   // against that saved window. Even sums can have nonlinear prices or a
