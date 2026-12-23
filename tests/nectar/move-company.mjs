@@ -40,6 +40,8 @@ export async function moveCompanyFlow(h, owner) {
   await api('tax.review', { revision: (await api('business')).revision })
   await stripeMoveCommand(h, owner)
   const { files, next } = quarter()
+  const patient = files.subscriptions.data.find(row => row.collection_method === 'send_invoice' && row.status === 'active')
+  patient.days_until_due = 45
   const capture = { ...Object.fromEntries(Object.entries(files).map(([name, list]) => [name, json(name, list)])), manifest: json('manifest', manifest(files)), untaxed_reference: 'No duty to collect tax where this customer is' }
   const move = async () => {
     const preview = await api('import.preview', capture)
@@ -60,6 +62,7 @@ export async function moveCompanyFlow(h, owner) {
   const nameless = files.customers.data.filter(row => !row.name)
   assert.ok(nameless.length)
   assert.equal(preview.attention.filter(row => /no name in Stripe/.test(row.reason)).length, nameless.length, 'An internal note never becomes the name on a bill unseen')
+  assert.deepEqual(preview.attention.filter(row => /days to pay/.test(row.reason)).map(row => /gives this customer 45 days.*your usual 30/.test(row.reason)), [true], 'Only the customer with other terms is named')
 
   // What arrived is what Stripe exported.
   const check = await api('shadow/check'), invoices = files.invoices.data.filter(row => row.status !== 'draft' && row.currency === 'usd')

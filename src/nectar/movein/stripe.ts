@@ -325,6 +325,8 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const customer = customerById.get(idOf(o.customer)), payable = o.default_payment_method ?? o.default_source ?? customer?.invoice_settings?.default_payment_method ?? customer?.default_source
         const trialPayment = o.status !== 'trialing' ? null : payable ? 'card' : o.trial_settings?.end_behavior?.missing_payment_method === 'cancel' ? 'none' : null
         if (o.schedule) note(source, `Stripe subscription schedule ${idOf(o.schedule)} is recorded, not executed; schedule its future phases as changes in Nectar`)
+        if (o.collection_method === 'send_invoice' && Number.isSafeInteger(o.days_until_due) && o.days_until_due !== business.payment_terms_days)
+          note(source, `Stripe gives this customer ${o.days_until_due} days to pay an invoice; here it would have your usual ${business.payment_terms_days}. Set the customer's payment terms before issuing invoices`)
         if (o.default_tax_rates?.length) note(source, 'Stripe tax rates are not moved; Nectar applies its declared tax policy')
         const billingAnchorDate = anchorDay > 28 || terms.unit !== 'month' || terms.count !== 1 ? anchor : null
         const id = targetIds.subscription(o.id)
