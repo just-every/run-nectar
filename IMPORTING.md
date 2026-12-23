@@ -180,6 +180,7 @@ wrapped records. Omit `next_offset` from the merged files.
 | `item_prices.json` | `GET /api/v2/item_prices` |
 | `subscriptions.json` | `GET /api/v2/subscriptions` |
 | `invoices.json` | `GET /api/v2/invoices`, including each invoice's `line_items` |
+| `coupons.json` (needed when any subscription has a coupon) | `GET /api/v2/coupons` |
 
 Add `manifest.json` with the actual count of rows in each file. For example:
 
@@ -200,9 +201,10 @@ Use the site name from `your-site-name.chargebee.com` in lowercase and keep
 it the same on subsequent captures. Nectar scopes imported IDs and invoice
 references to that site. An invoice retains its original displayed number.
 
-Open **More → Move in → Move in from Chargebee**. Upload the five files, review
+Open **More → Move in → Move in from Chargebee**. Upload the files, review
 the coverage, rejected records and fields kept only in the original files,
-then select **Apply this exact move**.
+then select **Apply this exact move**. A large book lands in several steps: press
+**Continue this move** in the journal until its state says Completed.
 For the JSON API, send `source: "chargebee"` with both `import.preview` and
 `import.apply`. Use the reviewed fingerprint for apply. Applying it again
 returns the same job. The owner can download the original files from the
@@ -210,16 +212,75 @@ journal, and the batch can be undone while its records are untouched. A
 capture that changes a previously imported source record requires a separate
 review. Undo the earlier batch first if its records are still untouched.
 
-The adapter supports monthly USD flat-fee and per-unit plan and add-on prices
-in integer cents, with anchors on days 1–28 in the Nectar business timezone.
+What moves, and what stays in Chargebee with a reason beside it:
+
+- **Prices**: flat-fee and per-unit plan and add-on prices in whole cents, every
+  so many days, weeks, months or years, billed at the start of the period as
+  Chargebee does. Tiered, volume, metered and one-time prices stay. A price a
+  customer agreed that differs from the list price (`unit_price`) becomes one
+  further version of that item price.
+- **Currency**: USD, CAD, EUR, GBP, AUD and NZD. Each customer is billed in the
+  currency of its running subscriptions. Nothing is converted.
+- **Subscriptions**: active, in trial, not renewing, cancelled and future ones,
+  with their billing day, including the 29th to 31st. Paused ones stay. An item
+  whose period differs from the subscription's keeps that subscription there.
+- **Coupons and discounts**: a percentage or an amount off the whole invoice,
+  for good or until a date, and a percentage off one item. One Nectar cannot
+  keep exactly keeps the subscription in Chargebee, so nobody loses a discount.
+- **Other people who get a customer's bills**: a contact that is switched on and
+  gets the bills in Chargebee gets a copy of each bill here (`billing_cc`). Such
+  a contact cannot sign in to the customer's page. The check names each address.
+- **Left behind and named first under Check after the move**: credits, refundable
+  credits and overpayments with their amount, unbilled charges, scheduled
+  changes, contract terms, purchase order numbers, days to pay, and your own
+  custom fields and metadata with their value, because an agreed price often
+  stands only there.
+
 Customer and subscription external IDs use `chargebee:<site>:<source-id>`.
 
-Under **Billing**, prepare a bill run for a completed service month. Open
-the **Shadow drafts** section and select a draft to compare each price line,
-tax and invoice total. Choose a month covered by one captured tax-exclusive
-invoice containing full-period, undiscounted recurring lines for one
-subscription. A full period runs between midnights in the Nectar business
-timezone. Nectar accepts both a line ending at the next midnight and an
+Under **Billing**, prepare a bill run for the month in which the last period
+started. Open the **Shadow drafts** section and select a draft to compare each
+price line, discount, tax and invoice total. Choose a month covered by one
+captured tax-exclusive invoice whose recurring lines all bill the same full
+period of one subscription. One-time charges on that invoice are named and left
+out. Nectar accepts both a line ending when the next period starts and an
 inclusive end one second before it. Chargebee
-continues to handle billing and collection while the imported subscriptions
-stay in shadow.
+continues to bill and collect until the owner starts a subscription here.
+
+### The change-over from Chargebee
+
+1. `GET /api/nectar/shadow/check` (add `?source=chargebee` when Stripe
+   subscriptions wait here too), or **Check what can start here from Chargebee**,
+   rates the last whole term Chargebee billed for every subscription, compares it
+   with Chargebee's invoice and answers `ready`, `held` with its reasons, or
+   `ending`. It gives the first invoice of each one here, the totals per currency
+   and month, the invoices still to be paid in Chargebee, and a `plan`. It writes
+   nothing. An agent's own credential cannot read this check: a signed-in person
+   opens it and hands on what it says. To compare the bills itself, the agent reads
+   `GET /api/nectar/subscriptions/ID/upcoming?period=YYYY-MM` for the month of each
+   renewal; that also works before anything has started here.
+2. The owner starts everything that is ready with `subscription.adopt` and that
+   `plan`. Each starts at its next renewal, never in a term Chargebee billed. A
+   held one, for example with seats added during the term, is started on its own
+   with `subscription`, `cutover_start` and `acknowledge_unreconciled` once a
+   person has compared its first bill.
+3. The same day, cancel each started subscription in Chargebee **at the end of its
+   term**, so Chargebee sends no renewal. Nectar does not do this for you. The
+   customer keeps the term already paid for.
+4. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
+   Move in page, or send it to `shadow.handover`. It names every subscription both
+   would bill, or neither. Repeat until `clear` is true.
+5. Grant the credits that the preview named with `balance.prepare` before that
+   customer's next bill, and clear them in Chargebee. Once that bill is issued,
+   **Take … credit off this invoice** on it uses the credit. Record purchase order
+   numbers and payment terms on the customer.
+6. Leave open Chargebee invoices to be paid there. Saved cards and bank mandates
+   stay with Chargebee and its payment gateway, and Nectar charges none of them by
+   itself: tell the customers who used to be charged that they now pay each
+   invoice here, by its payment link (US dollars only) or by a transfer. Save your
+   bank details under **How customers pay you** in **Business and tax** before you
+   approve the first one: a bill keeps the details it was approved with.
+
+To go back before a subscription's first bill here, take back the cancellation in
+Chargebee and end the subscription here on its cutover date. Until anything has
+started here, **Undo this move** removes the whole import.

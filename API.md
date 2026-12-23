@@ -123,6 +123,8 @@ step by step; `CUSTOMER` may be the internal id or the external id), `imports`,
 `shadow`, `shadow/check` (what can start here, what is held and why, the totals that arrived and
 [how customers pay the first bill](#how-moved-in-customers-pay-the-first-bill)),
 `members` and `roles` (owner), `credentials` (owner or developer), `audit`.
+`subscriptions/ID` names what comes off a bill in two lists: `amendments` (discounts in percent, credits, agreed prices)
+and `couponAmounts` (coupons of a fixed amount, taken off once on each bill; `months` counts from `effective_from`).
 Each door answers only within the caller's record families (`GOV-001`): a
 collections, sales, support or custom-role member gets 403 `forbidden` on
 records their role does not read.
@@ -132,7 +134,9 @@ Customer detail, child accounts and customer exports project invoice facts only 
 `ageing` lists who owes what: every open invoice and customer row names its
 `currency`, and `byCurrency` totals each currency by itself. `totals` and
 `currency` are null when open invoices use more than one, because Nectar never
-adds two currencies.
+adds two currencies. `notIncluded.openInChargebee` names the invoices that were
+still unpaid in Chargebee when its records were taken. They are paid there and
+Nectar hears of no payment, so look there before you say who is late.
 
 ### Keep another tool in step
 
@@ -183,7 +187,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `business.configure` | owner | `legal_name`, `timezone`, `invoice_prefix` (Nectar adds the dash before the number, so `LL` and `LL-` both give `LL-000001`), `payment_terms_days`, optional `address`, `address_country` (any ISO 3166-1 alpha-2 code), `address_region` (a state code for AU and US, required when the country changes; elsewhere optional free text), `billing_email`, `currency`, `customer_category_label`, `revision` when editing |
 | `tax.declare`, `tax.review` | owner | `tax_country` (ISO code; when omitted, `tax_jurisdiction` `AU` or a US state code names it as before), `tax_jurisdiction` (the US state; elsewhere omit it or repeat the country), `tax_mode` (`no_tax`; US `flat_rate`; elsewhere `gst` or `vat`), `tax_rate`, optional `tax_registration` (the business's VAT or GST number, printed on invoices) and `tax_reverse_charge` (EU VAT only; needs `tax_registration`), `tax_note`; review takes `revision`. Every rate is the owner's declaration on tax-exclusive lines: Nectar determines no tax, validates no number and files nothing |
 | `customer.create` | owner, finance | `external_id`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number` (VAT or tax number; needs `tax_country`), `language`, `currency`, `customer_category` |
-| `customer.update` | owner, finance | `customer`, `revision`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number`, `language`, `currency` |
+| `customer.update` | owner, finance | `customer`, `revision`, `name`, `billing_email`, optional `address`, `tax_exempt`, `tax_exempt_ref`, `tax_country`, `tax_number`, `language`, `currency`; an omitted `address` stays, an empty one clears it |
 | `contact.add` | owner, finance | `customer`, `name`, `email`, optional `role` |
 | `exemption.claim` | owner, finance | `customer`, `state`; records a claim while its document is missing |
 | `certificate.collect` | owner, finance | `customer`, `state`, `reference`, `valid_from`, `expires_on` (inclusive), `file` (PDF/PNG/JPEG, max 500 KB) |
@@ -246,8 +250,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `proposals.decide` | a person with approval | parallel lists with one place for each line: `proposal`, `line`, `seen`, `answer`, `why`, as `/app/proposals/waiting` sends them ([below](#card-payments-taken-outside-nectar)). Answers `results`, one for each line |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer`, `why` and optional `seen`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
-| `subscription.adopt` | owner | `plan` from `GET shadow/check` starts every ready subscription and returns `stopInStripe`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
-| `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe subscriptions list. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe`, `notMoved`, [`howCustomersPay`](#how-moved-in-customers-pay-the-first-bill). A subscription that started here but is missing from the list before its cutover date counts as billed by neither: capture with `status=all` |
+| `subscription.adopt` | owner | `plan` from `GET shadow/check` (with its `source` when both Stripe and Chargebee subscriptions wait) starts every ready subscription and returns `stopInStripe` or `stopInChargebee`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
+| `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe or Chargebee subscriptions list, with `site` when several Chargebee sites moved in. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillInStripe` or `stillInChargebee`, `notMoved` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member` |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
 | `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]`, optional `orbit_duration` (timed or until_revoked for orbit_status) / `key` / `key`, `api_version` |
@@ -1092,7 +1096,11 @@ Billed MRR sums issued monthly flat, seat, current-period usage and recurring di
 
 `GET /api/nectar/notes/{kind}/{record}` reads the record's notes. `GET /api/nectar/customers/{id}` includes notes on that customer, its invoices, payments and customer invoice disputes that the reader can access. Both use the existing read capability. `GET /api/nectar/note-members` lets a member with the records capability select active mention recipients. Each note records the server timestamp and author; mention outcomes distinguish provider acceptance, local suppression, failed delivery and uncertain delivery. An uncertain attempt is not automatically retried. Notification links open the signed-in customer or invoice page; payment notifications name the payment reference and link to the customer's notes. For `kind: 'dispute'`, use the customer dispute ID as the record. Dispute mentions link to the exact dispute on the internal invoice page.
 
-`GET /app/exports/customers.csv` requires export capability and contains customer billing details plus `notes_json`, including note contents, author/date, record identity and mention outcomes. Existing installation archives retain both new domain tables through the ordinary export/import path. Operator customer/invoice pages provide the same append-only forms, and customer pages include a payment-note form for each listed payment.
+`GET /app/exports/customers.csv` requires export capability and contains customer billing details, `currency`, exemption and tax number, `language`, `invoice_settings_json` (payment terms, purchase order) and `contacts_json`, plus `notes_json`, including note contents, author/date, record identity and mention outcomes. Existing installation archives retain both new domain tables through the ordinary export/import path. Operator customer/invoice pages provide the same append-only forms, and customer pages include a payment-note form for each listed payment.
+
+`GET /app/exports/subscriptions.csv` requires export capability and has one row for each subscription item. Beside `unit_amount` and `quantity` it names `currency`, `billing_interval` with `billing_interval_count`, `billing_timing`, `price_name`, the pricing model with its tiers, and `discounts_json`: every approved discount, credit, price override and coupon amount with its dates. Another biller can bill the same amounts from this file and `customers.csv`.
+
+`GET /app/exports/payments.csv` requires export capability and read access to payments and invoices. Each row is one payment recorded here: date, amount, `currency`, method, reference, the invoices it paid with the part for each (`invoices_json`), `unallocated`, `refunded` and `refunds_json`. `GET /app/exports/earlier-invoices.csv` lists the invoices and credit notes that a move brought from an earlier biller, with their lines, `paid` and `unpaid` as that biller stated them when they were imported.
 
 ## Live usage and upcoming invoices (`USE-006`)
 

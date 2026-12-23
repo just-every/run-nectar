@@ -18,6 +18,7 @@ import { paymentFacts, paymentTotals } from '../payment-matching'
 import { UNALLOCATED_SQL } from '../receivables'
 import { lastCharge } from './last-charge'
 import { noFigure } from './no-figure'
+import { recordId } from './record-id'
 
 export const billingScopes = ['read.customers', 'read.subscriptions', 'read.invoices', 'read.payments'] as const
 
@@ -32,7 +33,7 @@ export function billingReader(person: Person, scopes: readonly string[]): Actor 
 async function visible(env: Bindings, customer: unknown, externalId: unknown) {
   // The argument name alone selects the namespace, even for UUID-shaped external IDs.
   const external = externalId !== undefined
-  const match = external ? `c.external_id=? AND c.origin='native' AND (EXISTS(
+  const match = external ? `c.external_id=? AND (EXISTS(
     SELECT 1 FROM nc_subscriptions s WHERE s.customer_id=c.id AND s.billing_mode='live'
     AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=s.id)) OR EXISTS(
     SELECT 1 FROM nc_invoices i WHERE i.customer_id=c.id AND i.invoice_kind='manual' AND i.status='issued'
@@ -142,7 +143,7 @@ export const customerBilling = (env: Bindings) => defineTool({
   inputSchema: {
     type: 'object', additionalProperties: false, minProperties: 1, maxProperties: 1,
     properties: {
-      customer: { type: 'string', format: 'uuid' },
+      customer: recordId,
       external_id: { type: 'string', pattern: EXTERNAL_ID.source, maxLength: 80 },
     },
   },

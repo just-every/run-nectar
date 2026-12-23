@@ -10,6 +10,7 @@ import type { Input } from '../input'
 import { chargebeeBillingAddress, CHARGEBEE_CUSTOMERS_BYTES, CHARGEBEE_CUSTOMERS_FIELD, originalOnlyChargebeeFields, readChargebeeCustomers, rejectChargebeePaymentSecrets } from './chargebee-csv'
 import type { Preview } from './import'
 import { billingDestination, importContext, importSources } from './import-context'
+import { chargebeeCustomerSource } from './sources'
 
 const { namespace, mappingVersion } = importSources.chargebee
 export const chargebeeCustomerId = (id: string) => sha256(`nectar:chargebee:customer:${id}`).slice(0, 32)
@@ -85,6 +86,9 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     WHERE NOT EXISTS(SELECT 1 FROM nc_customers c WHERE c.id = w.value ->> '$[0]')
     AND EXISTS(SELECT 1 FROM nc_metadata_revisions m WHERE m.kind = 'customer' AND m.record_id = w.value ->> '$[0]')`, keys)
   const detachedIds = new Set(detached.map(row => row.id))
+  // The full records name the same customer with the site, so this file would add it a second time.
+  const captured = await all<{ provider_ref: string }>(env, "SELECT provider_ref FROM nc_customers WHERE origin = 'import' AND provider_ref LIKE 'chargebee:%'")
+  const capturedIds = new Set(captured.map(row => chargebeeCustomerSource(row.provider_ref)?.ref))
 
   const effects = new Map<string, TargetEffect>()
   const customersToCreate: NonNullable<Preview['chargebee']>['customersToCreate'] = []
@@ -98,6 +102,10 @@ export async function buildChargebeeImport(env: Bindings, actor: Actor, input: I
     }
     if (typeof value === 'string') {
       for (const entry of group) reject(entry.row, value)
+      continue
+    }
+    if (capturedIds.has(id)) {
+      for (const entry of group) reject(entry.row, 'already here from the full Chargebee records; change the customer here instead')
       continue
     }
     const targetId = chargebeeCustomerId(id)

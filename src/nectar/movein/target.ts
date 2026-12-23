@@ -7,6 +7,7 @@
 // Imported subscriptions are written in shadow mode: they can be rated and
 // compared but never issued until the owner adopts them at a cutover date.
 import type { D1Database, D1Sql, D1TargetAdapter, Json, TargetRow } from '../../modules/import-kit/src/d1/index'
+import { ADDED_CONTACTS, contactsMatch, contactsValue, IMPORTED_CONTACTS, removeContacts, writeContacts } from './billing-contacts'
 
 const sql = (text: string, ...params: unknown[]): D1Sql => ({ sql: text, params })
 type Value = Record<string, any>
@@ -35,7 +36,7 @@ async function dependents(db: D1Database, expression: string, id: string) {
 const noDependents = (expression: string, id: string) => ({ text: `${expression.replace(/\?1/g, '?')} = 0`, params: Array((expression.match(/\?1/g) ?? []).length).fill(id) })
 
 const CUSTOMER_DEPENDENTS = `((SELECT COUNT(*) FROM nc_subscriptions WHERE customer_id = ?1 AND origin = 'native') + (SELECT COUNT(*) FROM nc_usage_events WHERE customer_id = ?1)
-  + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_contacts WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
+  + (SELECT COUNT(*) FROM nc_invoices WHERE customer_id = ?1) + ${ADDED_CONTACTS('?1')} + (SELECT COUNT(*) FROM nc_payments WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_move_rollback_plans WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_tasks WHERE customer_id = ?1) + (SELECT COUNT(*) FROM nc_notices WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_notes WHERE customer_id = ?1)
   + (SELECT COUNT(*) FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?1)
@@ -55,7 +56,7 @@ const DOCUMENT_DEPENDENTS = `((SELECT COUNT(*) FROM (${NUMBERING_SOURCES}) WHERE
 export const DEPENDENTS = { customer: CUSTOMER_DEPENDENTS, product: PRODUCT_DEPENDENTS, meter: METER_DEPENDENTS, price: PRICE_DEPENDENTS, subscription: SUBSCRIPTION_DEPENDENTS }
 
 const IMPORTED_CUSTOMERS = `SELECT c.id, c.external_id, c.name, c.billing_email, c.address, c.tax_exempt,
-  c.tax_exempt_ref, c.provider_ref, c.currency, c.revision, ${CUSTOMER_DEPENDENTS.replaceAll('?1', 'c.id')} AS import_dependents
+  c.tax_exempt_ref, c.provider_ref, c.currency, c.revision, ${IMPORTED_CONTACTS('c.id')} AS import_contacts, ${CUSTOMER_DEPENDENTS.replaceAll('?1', 'c.id')} AS import_dependents
   FROM nc_customers c WHERE c.origin = 'import'`
 
 function importedCustomerSnapshot(row: Value) {
@@ -63,7 +64,7 @@ function importedCustomerSnapshot(row: Value) {
   const value = {
     externalId: row.external_id, name: row.name, billingEmail: row.billing_email, address: row.address,
     taxExempt: row.tax_exempt, taxExemptRef: row.tax_exempt_ref, providerRef: row.provider_ref,
-    ...(row.currency === 'USD' ? {} : { currency: row.currency }),
+    ...(row.currency === 'USD' ? {} : { currency: row.currency }), ...contactsValue(row.import_contacts),
   }
   return { revision: row.revision, value: withDependents(value, row.import_dependents) }
 }
@@ -111,14 +112,14 @@ const customer: Kind = {
   },
   matches(value, id, revision) {
     const main = eq([['external_id', value.externalId], ['name', value.name], ['billing_email', value.billingEmail], ['address', value.address], ['tax_exempt', value.taxExempt], ['tax_exempt_ref', value.taxExemptRef], ['provider_ref', value.providerRef], ['currency', value.currency ?? 'USD'], ['status', 'active'], ['revision', revision]])
-    const free = noDependents(CUSTOMER_DEPENDENTS, id)
-    return sql(`EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${free.text}`, id, ...main.params, ...free.params)
+    const free = noDependents(CUSTOMER_DEPENDENTS, id), contacts = contactsMatch(id, value.contacts)
+    return sql(`EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND origin = 'import' AND ${main.text}) AND ${contacts.sql} AND ${free.text}`, id, ...main.params, ...contacts.params!, ...free.params)
   },
   absent: id => sql(`NOT EXISTS(SELECT 1 FROM nc_customers WHERE id = ?)
     AND NOT EXISTS(SELECT 1 FROM nc_metadata_revisions WHERE kind = 'customer' AND record_id = ?)`, id, id),
   write: (value, id, revision) => [sql("INSERT INTO nc_customers (id, external_id, name, billing_email, address, tax_exempt, tax_exempt_ref, origin, provider_ref, currency, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, ?, ?)",
-    id, value.externalId, value.name, value.billingEmail, value.address, value.taxExempt, value.taxExemptRef, value.providerRef, value.currency ?? 'USD', revision, at(), at())],
-  remove: id => [sql("DELETE FROM nc_customers WHERE id = ? AND origin = 'import'", id)],
+    id, value.externalId, value.name, value.billingEmail, value.address, value.taxExempt, value.taxExemptRef, value.providerRef, value.currency ?? 'USD', revision, at(), at()), ...writeContacts(id, at(), value.contacts)],
+  remove: id => [removeContacts(id), sql("DELETE FROM nc_customers WHERE id = ? AND origin = 'import'", id)],
   ids: db => idsOf(db, 'nc_customers'),
   count: "(SELECT COUNT(*) FROM nc_customers WHERE origin = 'import')",
 }

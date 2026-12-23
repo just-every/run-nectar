@@ -56,10 +56,11 @@ Nectar is an invoicing engine. These are its limits.
 
 ## Moving in
 
-- Chargebee move-in covers the customer CSV. Stripe Billing includes catalog,
-  subscriptions and billing history. Recurly and Maxio move-in is pending.
+- Chargebee and Stripe Billing move-in include catalog, subscriptions and past
+  invoices. Recurly and Maxio move-in is pending.
 - A Stripe move is in your company's own currency. Records in another currency,
-  and prices or past invoices that already include tax, stay in Stripe. Chargebee
-  subscription and history captures are in US dollars. Nectar can collect an open
-  imported invoice only in US dollars.
+  and prices or past invoices that already include tax, stay in Stripe. A
+  Chargebee move keeps each customer's own currency; tiered, metered and
+  tax-inclusive terms stay in Chargebee. Nectar can collect an open imported
+  invoice only in US dollars.
 - Stripe subscription schedules are recorded, not carried out.

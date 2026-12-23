@@ -7,6 +7,7 @@ const seconds = iso => Date.parse(iso) / 1000
 function capture() {
   const ref = 'cedar-subscription'
   const customer = { id: 'cedar-customer', company: 'Cedar Imports', first_name: 'Cedar Contact', email: 'account@cedar.example.test',
+    contacts: [{ first_name: 'Cedar', last_name: 'Payables', email: 'Payables@cedar.example.test', enabled: true, send_billing_email: true }, { email: 'billing@cedar.example.test', enabled: true, send_billing_email: true }],
     billing_address: { line3: 'Building C', email: 'billing@cedar.example.test' }, metadata: { private_note: 'Cedar private original value' } }
   const price = { item_type: 'plan', pricing_model: 'flat_fee', price: 12345, currency_code: 'USD', period_unit: 'month', period: 1 }
   const subscription = {
@@ -36,7 +37,7 @@ function capture() {
     item_prices: { list: [
       { item_price: { ...price, id: 'platform-usd-month', item_id: 'platform', name: 'Platform' } },
       { item_price: { ...price, id: 'seat-usd-month', item_id: 'seat', item_type: 'addon', name: 'Seats', pricing_model: 'per_unit', price: 777 } },
-      { item_price: { ...price, id: 'platform-usd-year', item_id: 'platform', period_unit: 'year' } },
+      { item_price: { ...price, id: 'platform-sek-month', item_id: 'platform', currency_code: 'SEK' } },
     ] },
     subscriptions: { list: [{ subscription }] },
     invoices: { list: [
@@ -75,7 +76,7 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.match(review, /Capture coverage/)
   assert.match(review, /Manifest count/)
   assert.match(review, /Records to move/)
-  assert.match(review, /only USD item prices billed every month are supported/)
+  assert.match(review, /Nectar does not bill in SEK/)
   assert.match(review, /Source fields retained in the original file only: metadata, first_name, email/)
   assert.match(review, /line_items\[\]\.description/)
   assert.doesNotMatch(review, /Cedar private original value/)
@@ -195,7 +196,7 @@ export async function chargebeeMoveFlow(h, owner) {
   assert.doesNotMatch(invoicePage, /Approve this invoice|Number and issue this invoice/)
   assert.equal((await api('invoice.approve', { invoice: draft.id }, 409)).error, 'shadow_invoice')
   assert.equal((await api('invoice.finalise', { invoice: draft.id }, 409)).error, 'nothing_approved')
-  assert.equal((await api('subscription.adopt', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'chargebee_shadow_only')
+  assert.equal((await api('subscription.adopt', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'cutover_overlaps_previous_biller')
   assert.equal((await api('move.rollback.prepare', { subscription: subscription.id, cutover_start: '2026-09-01' }, 409)).error, 'shadow_subscription_required')
   assert.equal((await api(`invoices/${draft.id}`)).number, null)
   const september = await shadow('2026-09')

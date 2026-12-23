@@ -14,6 +14,7 @@ import { money as moneyIn } from './decimal'
 import { addDays, daysBetween, formatDate, requireDate, today } from './dates'
 import type { Input } from './input'
 import { openInvoices } from './receivables'
+import { openInChargebee } from './movein/open-in-chargebee'
 import { collectionHold } from './cadence-holds'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
@@ -38,7 +39,7 @@ export async function ageing(env: Bindings, actor: Actor) {
   const byCurrency = currenciesOf(owing, business.currency).map(currency => ({ currency, totals: Object.fromEntries([...BUCKETS, 'total'].map(key =>
     [key, owing.filter(entry => entry.currency === currency).reduce((sum, entry) => sum + entry[key], 0)])) as Record<typeof BUCKETS[number] | 'total', number> }))
   const single = byCurrency.length === 1 ? byCurrency[0] : null
-  return { asOf: day, currency: single?.currency ?? null, invoices: rows, customers: owing, totals: single?.totals ?? null, byCurrency }
+  return { asOf: day, currency: single?.currency ?? null, invoices: rows, customers: owing, totals: single?.totals ?? null, byCurrency, notIncluded: { openInChargebee: await openInChargebee(env) } }
 }
 
 /** The facts a reminder states: overdue invoices and their balances now, plus recent payment evidence. */

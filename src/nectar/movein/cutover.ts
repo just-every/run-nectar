@@ -17,12 +17,12 @@ import type { Input } from '../input'
 import { requireFreshFactor } from '../mfa'
 import { howCustomersPay } from './first-payment'
 
-const BLOCKS_ISSUE = new Set(['tax_undeclared', 'exemption_certificate', 'negative_total', 'po_required'])
+export const BLOCKS_ISSUE = new Set(['tax_undeclared', 'exemption_certificate', 'negative_total', 'po_required'])
 
-function termsOf(sub: Row): BillingTerms {
+export function termsOf(sub: Row): BillingTerms {
   return sub.interval_unit ? { unit: sub.interval_unit, count: sub.interval_count, timing: sub.billing_timing } : MONTHLY_ARREARS
 }
-const anchorOf = (sub: Row) => sub.billing_anchor_date ?? periodContaining(sub.anchor_day, sub.start_date).start
+export const anchorOf = (sub: Row) => sub.billing_anchor_date ?? periodContaining(sub.anchor_day, sub.start_date).start
 
 /** Stripe renews at an instant and Nectar on a date, so a renewal near midnight can fall a day apart across a clock change. */
 function firstStart(sub: Row, day: string) {
@@ -78,7 +78,7 @@ async function evidenceFor(env: Bindings, business: Business, sub: Row, compare 
     last ? draftFor(env, business, sub, last.period, window(last)) : null,
     first ? draftFor(env, business, sub, first.period, window(first)) : null,
   ])
-  return { stripe: compared?.comparison.incumbent as Row | undefined, next, due: calendar.enabled ? sub.earliest : first?.period.end }
+  return { stripe: compared?.comparison.incumbent as Row | undefined, compared, next, due: calendar.enabled ? sub.earliest : first?.period.end }
 }
 
 function verdict(business: Business, sub: Row, evidence: Awaited<ReturnType<typeof evidenceFor>>) {
@@ -195,18 +195,17 @@ export async function adopt(env: Bindings, actor: Actor, input: Input) {
   }
   const sub = (await movedRows(env, IN_SHADOW)).find(row => row.id === input.text('subscription', { max: 100 }))
   insist(sub, 'subscription_not_in_shadow', 404)
-  insist(sub.source === 'stripe', 'chargebee_shadow_only', 409)
   insist(sub.earliest, 'subscription_ends_before_cutover', 409, { ends: sub.end_date })
   const cutover = input.text('cutover_start', { max: 10 })
   insist(isDate(cutover) && billingPeriodContaining(anchorOf(sub), termsOf(sub), cutover).start === cutover, 'cutover_must_start_a_period')
   insist(cutover >= sub.earliest, 'cutover_overlaps_previous_biller', 409, { earliest: sub.earliest })
   insist(sub.reconciled || input.flag('acknowledge_unreconciled'), 'shadow_not_reconciled', 409)
-  await commit(env, adoption(env, sub, cutover), { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, lastBilledByStripe: sub.last_start, reconciled: sub.reconciled } })
+  await commit(env, adoption(env, sub, cutover), { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, [sub.source === 'chargebee' ? 'lastBilledByChargebee' : 'lastBilledByStripe']: sub.last_start, reconciled: sub.reconciled } })
   return { id: sub.id, cutover }
 }
 
 /** Started here, and not ended on or before the day it would have started. */
-const billsHere = (sub: Row) => sub.billing_mode === 'live' && !(sub.end_date && sub.end_date <= sub.cutover_start)
+export const billsHere = (sub: Row) => sub.billing_mode === 'live' && !(sub.end_date && sub.end_date <= sub.cutover_start)
 
 /** Reads a fresh Stripe subscription list against what is live here: who both would bill, and who neither would. Writes nothing. */
 export async function handoverCheck(env: Bindings, actor: Actor, input: Input) {

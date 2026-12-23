@@ -53,7 +53,8 @@ substituting the loopback origin, move ID and exact custom-field header.
 Review the proposed IDs and values before repeating with the displayed
 `--apply DIGEST`.
 
-For a Chargebee capture, follow the [Chargebee shadow import instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import).
+To move subscriptions, prices and past invoices as well, follow the [Chargebee capture instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import)
+and then [the change-over from Chargebee](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#the-change-over-from-chargebee).
 
 ## Rehearse the whole move with one command
 
@@ -216,9 +217,9 @@ This informs; it does not stop the switch. Your agent reads the same with
 2. The same day, in Stripe, set each subscription that was started to cancel at the
    end of its period, before the date shown. Nectar does not do this for you.
    Until then both would bill it.
-3. Capture `subscriptions.json` again, with
-   `node scripts/stripe-move.mjs --subscriptions FILE`, and send it to `shadow.handover`. It names
-   every subscription both would bill, or neither. Repeat until `clear` is true.
+3. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
+   Move in page, or send it to `shadow.handover`. It names every subscription both
+   would bill, or neither. Repeat until `clear` is true.
 4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
    to approve, and clear it in Stripe the same day.
 5. After each renewal date passes, prepare the bill run. Compare the first month's

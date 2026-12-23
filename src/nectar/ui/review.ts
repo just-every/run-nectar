@@ -1,3 +1,4 @@
+import { handoverSection } from './handover'
 import { creditCorrectionBody, refundCorrectionBody, correctionCurrency, correctionImpactRows, draftCorrectionMessages } from './credit-correction'
 import { asideNote, cardPaymentsBody } from './card-payments'
 import { contractSetupBody } from './contract-setup'
@@ -23,11 +24,13 @@ import { formatDate, formatPeriod, today } from '../dates'
 import type { Input } from '../input'
 import { importJobs, importSourceName, previewImport, type Preview } from '../movein/import'
 import { CAPTURE_FIELD } from '../movein/capture'
-import { shadowCheck, shadowSubscriptions } from '../movein/cutover'
+import { changeOverCheck, LANDING } from '../movein/change-over'
+import { shadowSubscriptions, type shadowCheck } from '../movein/cutover'
 import { CHARGEBEE_CUSTOMERS_FIELD } from '../movein/chargebee-csv'
 import { moveSourceName } from '../movein/sources'
 import { RECURLY_ACCOUNTS_FIELD } from '../movein/recurly-accounts-format'
 import { firstPaymentSection } from './first-payment'
+import { chargebeeReadiness } from './chargebee-readiness'
 import { recurlyAccountsPreviewPage, recurlyAccountsUpload } from './recurly-accounts'
 import { WAITING_PATH } from '../proposal-lines'
 import { proposalDetail, proposals } from '../proposals'
@@ -115,7 +118,8 @@ const uploadFields = () => h`${fileField('Manifest (manifest.json)', 'manifest',
 
 const chargebeeFields = () => h`${fileField('Manifest (manifest.json)', 'manifest', { required: true, accept: '.json', hint: 'Include source: chargebee, the Chargebee site name, and each file’s count and has_more: false.' })}
   ${fileField('Customers (GET /api/v2/customers)', 'customers', { required: true, accept: '.json' })}${fileField('Item prices (GET /api/v2/item_prices)', 'item_prices', { required: true, accept: '.json' })}
-  ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}`
+  ${fileField('Subscriptions (GET /api/v2/subscriptions)', 'subscriptions', { required: true, accept: '.json' })}${fileField('Invoices (GET /api/v2/invoices)', 'invoices', { required: true, accept: '.json' })}
+  ${fileField('Coupons (GET /api/v2/coupons), when any subscription has a coupon', 'coupons', { accept: '.json' })}`
 
 /** What the check found, and the owner's one decision for everything that is ready. */
 const readiness = (check: Awaited<ReturnType<typeof shadowCheck>>, owner: boolean) => h`<dl class="figures"><div><dt>Ready to start here</dt><dd>${check.summary.ready}</dd></div><div><dt>Held</dt><dd>${check.summary.held}</dd></div><div><dt>Ending in Stripe</dt><dd>${check.summary.endingInStripe}</dd></div>${check.started.length ? h`<div><dt>Started, first bill ahead</dt><dd>${check.started.length}</dd></div>` : ''}</dl>
@@ -131,15 +135,16 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
   const shadow = await shadowSubscriptions(env, actor)
   const owner = actor.role === 'owner'
   const moved = shadow.some(row => row.source === 'stripe') || jobs.some(job => job.kit === 'stripe' && job.state === 'completed')
-  const ready = moved && url.searchParams.has('check') ? await shadowCheck(env, actor) : null
+  const landing = jobs.some(job => LANDING.includes(job.state))
+  const ready = (moved || shadow.length) &&!landing && url.searchParams.has('check') ? await changeOverCheck(env, actor, url.searchParams.get('source')) : null
   const zone = (await business(env))!.timezone
-  const chargebee = url.searchParams.get('source') === 'chargebee'
+  const chargebee = url.searchParams.get('source') === 'chargebee' || !url.searchParams.has('source') && !!ready && 'staysInChargebee' in ready
   const jobAction = (job: string, action: string, label: string) =>
     form('import.job', '/app/import', h`${hidden('job', job)}${hidden('action', action)}`, label, { secondary: true })
   return page('Move in', actor, h`<h1>Move in from ${chargebee ? 'Chargebee' : 'Stripe Billing'}</h1>
     <p><a href="${chargebee ? '/app/import' : '/app/import?source=chargebee'}">${chargebee ? 'Move in from Stripe Billing' : 'Move in from Chargebee'}</a> · <a href="/app/import/investigations">Review move-in investigations</a></p>
     <section class="card" aria-labelledby="upload"><h2 id="upload">1. Preview</h2><p class="hint">${chargebee
-      ? 'Upload complete Chargebee Product Catalog 2.0 lists from one site. Merge paginated results into one list per file. Monthly USD flat-fee and per-unit subscriptions stay in shadow for comparison.'
+      ? 'Upload complete Chargebee Product Catalog 2.0 lists from one site. Merge paginated results into one list per file. Flat-fee and per-unit subscriptions arrive in shadow for comparison, each in its customer’s own currency and billing period.'
       : h`Upload the Stripe API list responses you captured (expanded with <code>data.items</code> and <code>data.discounts</code> where present).`} The preview writes nothing.</p>
       ${chargebee ? '' : h`<form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'stripe')}${fileField('All the files of one capture', CAPTURE_FIELD, { required: true, accept: '.json', multiple: true, hint: 'Choose every .json file in the folder together, under the names in the guide. A book in parts goes one folder at a time, in order.' })}${untaxedField()}<button type="submit">Preview these files</button></form>
       <h3>Or file by file</h3>`}
@@ -161,11 +166,12 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
       }
       return [when(j.appliedAt, zone), j.source === 'chargebee' ? 'Chargebee' : j.source, tag(j.state === 'completed' ? 'Completed' : j.state), j.processed === undefined || j.state === 'completed' ? j.effects : `${j.processed} of ${j.effects}`, h`${j.source === 'Chargebee' && j.originalFiles.length ? h`<p>Move ID <code>${j.id}</code></p>` : ''}${j.originalFiles.map(file => file.available ? h`<p><a href="/app/import/${j.id}/originals/${file.id}">Download ${file.name}</a></p>` : h`<p>${file.name}: withdrawn</p>`)}`, action]
     }), { empty: 'Nothing moved in yet.' })}</section>
-    <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner can adopt Stripe subscriptions from a new period. Chargebee subscriptions stay in shadow.</p>
-      ${moved ? h`<p><a href="/app/import/switch">See last month as if you had already switched</a></p>` : ''}
-      ${ready ? readiness(ready, owner) : moved ? h`<p><a class="button" href="/app/import?check=yes#shadow">Check what can start here, and how it gets paid</a></p>` : ''}
-      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.source === 'chargebee' ? '—' : s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in Stripe on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
-        owner && s.source === 'stripe' && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>`, { current: '/app/import', url })
+    <section class="card" aria-labelledby="shadow"><h2 id="shadow">3. Shadow and cutover</h2><p class="hint">Moved-in subscriptions bill nothing. Prepare a bill run for a month the source already billed and compare. The owner starts them here, each from a renewal the source has not billed.</p>
+      ${!ready ? '' : 'staysInChargebee' in ready ? chargebeeReadiness(ready, owner) : readiness(ready, owner)}
+      ${landing ? h`<p>The move above is not finished. Press <strong>Continue this move</strong> until its state says Completed. Then check what can start here.</p>` : (['stripe', 'chargebee'] as const).filter(source => shadow.some(row => row.source === source) && !(ready && chargebee === (source === 'chargebee'))).map(source => h`<p><a class="button" href="/app/import?source=${source}&check=yes#shadow">Check what can start here${source === 'chargebee' ? ' from Chargebee' : ''}</a></p>`)}
+      ${table(['Customer', 'Source', 'Last period billed', 'Earliest cutover', 'Shadow comparison', ''], shadow.map((s: any) => [s.customer_name, moveSourceName(s.source), formatDate(s.lastBilledPeriodStart), s.earliestCutover ? formatDate(s.earliestCutover) : `Ends in ${moveSourceName(s.source)} on ${formatDate(s.endDate)}`, tag(s.reconciled ? 'Reconciled' : 'Not reconciled'),
+        owner && s.earliestCutover ? form('subscription.adopt', '/app/import', h`${hidden('subscription', s.id)}${field('Cutover period start', 'cutover_start', { type: 'date', value: s.earliestCutover })}${s.reconciled ? '' : check('Adopt even though no shadow period agrees', 'acknowledge_unreconciled')}`, 'Adopt', { layout: 'row-form' }) : '']), { empty: 'No subscriptions in shadow.' })}</section>
+    ${await handoverSection(env, actor)}`, { current: '/app/import', url })
 }
 
 export async function previewPage(env: Bindings, actor: Actor, input: Input, url: URL) {
@@ -200,7 +206,7 @@ export async function exportsPage(env: Bindings, actor: Actor, url: URL) {
   requireCapability(actor, 'export')
   const list = can(actor, 'read') ? (await runs(env, actor)).filter((r: any) => r.status === 'finalised' || r.status === 'draft') : []
   return page('Exports', actor, h`<h1>Exports</h1>${canRead(actor, 'invoices') ? h`<p><a href="/app/exports/number-register.csv">Invoice and credit-note number register with gap report (CSV)</a></p>` : ''}<p><a href="/app/metadata">Browse, filter and export object metadata</a></p>
-    <section class="card"><h2>Records</h2><ul class="downloads">${canRead(actor, 'customers') ? h`<li><a class="download" href="/app/exports/customers.csv">Customers and notes (CSV)</a> — billing details, append-only notes and retained source history.</li>` : ''}${canRead(actor, 'invoices') ? h`<li><a class="download" href="/app/exports/invoices.csv">Issued invoices (CSV)</a> — totals, credits, payments and balance, with each invoice's calculation fingerprint.</li>` : ''}${can(actor, 'read') ? h`<li><a class="download" href="/app/exports/usage.csv">Usage events (CSV)</a> — every event, its status and the invoice that billed it.</li>` : ''}${canRead(actor, 'subscriptions') ? h`<li><a class="download" href="/app/exports/subscriptions.csv">Subscriptions (CSV)</a> — plans, quantities, dates and cutovers.</li>` : ''}</ul></section>
+    <section class="card"><h2>Records</h2><ul class="downloads">${canRead(actor, 'customers') ? h`<li><a class="download" href="/app/exports/customers.csv">Customers and notes (CSV)</a> — billing details, currency, tax and invoice terms, contacts, append-only notes and retained source history.</li>` : ''}${canRead(actor, 'invoices') ? h`<li><a class="download" href="/app/exports/invoices.csv">Issued invoices (CSV)</a> — totals, credits, payments and balance, with each invoice's calculation fingerprint.</li><li><a class="download" href="/app/exports/earlier-invoices.csv">Invoices of your earlier biller (CSV)</a> — the invoices that came over with a move, with their lines and what was paid.</li>` : ''}${canRead(actor, 'payments') && canRead(actor, 'invoices') ? h`<li><a class="download" href="/app/exports/payments.csv">Payments (CSV)</a> — every payment recorded here, the invoices it paid, refunds and what is left of it. A payment to an earlier biller is in that biller's records, not in this file.</li>` : ''}${can(actor, 'read') ? h`<li><a class="download" href="/app/exports/usage.csv">Usage events (CSV)</a> — every event, its status and the invoice that billed it.</li>` : ''}${canRead(actor, 'subscriptions') ? h`<li><a class="download" href="/app/exports/subscriptions.csv">Subscriptions (CSV)</a> — plans, amounts with their currency and billing period, discounts, quantities, dates and cutovers.</li>` : ''}</ul></section>
     ${can(actor, 'read') ? h`<section class="card"><h2>Bill runs</h2>${table(['Month', 'Status', ''], list.map((r: any) => [r.period, tag(r.status === 'finalised' ? 'Finalized' : 'Draft'), h`<a class="download" href="/app/billing/${r.id}.json">Bill run with calculation evidence (JSON)</a>`]), { empty: 'No bill runs yet.' })}</section>` : ''}
     <section class="card"><h2>Complete restore package</h2><p>The whole installation — every record, approval, calculation and the audit trail — exports as one archive from the computer that runs Nectar:</p><pre class="message">rer export --output nectar.rer</pre><p class="hint">Restore it into a fresh installation with <code>rer import --input nectar.rer --yes</code>. Sign-in accounts are not part of the archive; the owner signs in again.</p></section>`, { current: '/app/exports', url })
 }

@@ -115,7 +115,9 @@ export async function customerBalanceFlow(h, owner) {
   // Manual policy: the balance waits until an approver applies it.
   const third = await manual('80.00', 'Manual application')
   assert.equal((await api(`invoices/${third}`)).balanceCents, 8000)
+  assert.match(await h.page(`/app/invoices/${third}`, owner), /Use this credit: \$80\.00/)
   assert.deepEqual(await api('balance.apply', { invoice: third }), { id: third, appliedCents: 8000 })
+  assert.doesNotMatch(await h.page(`/app/invoices/${third}`, owner), /Use this credit/)
   assert.equal((await api(`invoices/${third}`)).balanceCents, 0)
   await api('balance.apply', { invoice: third }, 409)
   await parity([112000, 0, 112000])

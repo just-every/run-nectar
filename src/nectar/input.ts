@@ -44,6 +44,11 @@ export class Input {
     return value !== undefined && value !== null
   }
 
+  /** The first of these fields that was sent, or undefined. */
+  firstSent(names: string[]) {
+    return names.find(name => this.has(name))
+  }
+
   text(name: string, { max = 200, optional = false, fallback = '' } = {}): string {
     const value = this.raw(name)
     if (value === undefined && optional) return fallback

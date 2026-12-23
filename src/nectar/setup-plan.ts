@@ -36,7 +36,9 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
   insist(input.setup === true, 'invalid_setup')
   const prior = saved ? object(payload.plan, 'saved_setup_plan') : {}
   const source = await setupSource(input), quotes: Row[] = []
-  const basis: Row = { sourceSha256: source.sha256, business, customer: null, products: [], prices: [], meters: [], productVersions: [], newProducts: [], ownership: [] }
+  // The next free numbers move with every bill anybody gets. Nothing previewed here depends on them, so they never make it out of date.
+  const { next_invoice_number: _invoice, next_credit_number: _credit, ...company } = business
+  const basis: Row = { sourceSha256: source.sha256, business: company, customer: null, products: [], prices: [], meters: [], productVersions: [], newProducts: [], ownership: [] }
   const c = object(input.customer, 'customer'); fields(c, ['id', 'external_id', 'name', 'billing_email', 'address', 'tax_exempt', 'tax_exempt_ref', 'quote']); quoted(source, c, 'customer', quotes)
   let customer: Row
   if (c.id) {
@@ -100,7 +102,9 @@ export async function setupPlan(env: Bindings, business: Business, payload: Row,
     const term = await renewingTerm(env, found)
     insist(effectiveDate >= (found.cutover_start ?? found.start_date) && (!found.end_date || effectiveDate < found.end_date || term) && Number(effectiveDate.slice(8)) === found.anchor_day, 'invalid_effective_date')
     insist(!await one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id=? AND status='issued' AND period_end>?", found.id, effectiveDate), 'period_already_invoiced', 409)
-    basis.subscription = found
+    // The daily state check stamps every subscription. That is no change to it; its revision tells of one.
+    const { state_checked_at: _checkpoint, ...record } = found
+    basis.subscription = record
     originals = await all(env, 'SELECT * FROM nc_items WHERE subscription_id=? ORDER BY effective_from,id', found.id)
     basis.items = originals
     subscription = { id: found.id, create: false, revision: found.revision, customerId: customer.id, externalId: found.external_id, startDate: found.start_date, anchorDay: found.anchor_day, trialEnd: found.trial_end, endDate: found.end_date, billFrom: found.cutover_start, effectiveDate, previewStart: effectiveDate, billingAnchorDate: found.billing_anchor_date, contractTermMonths: found.contract_term_months, contractEndDate: found.contract_end_date }

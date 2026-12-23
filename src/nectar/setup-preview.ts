@@ -93,9 +93,13 @@ export async function setupPreview(env: Bindings, business: Business, plan: Row,
     const metricSources = new Set(Object.values({ ...input.prices, ...prices }).flatMap(p => p.metric ? [p.metric.sourceId] : []))
     input = { ...input, ...(billing ? { billing } : {}), invoiceContent: plan.invoiceContent, version, ...(plan.renewal ? { renewals } : {}), prices: { ...input.prices, ...prices }, items, amendments: [...input.amendments, ...amendments].filter(a => a.kind !== 'fixed_credit' || !credited.has(a.id)), events: [...[...input.events, ...recorded.filter(e => !input.events.some(v => v.eventId === e.eventId) && e.occurredAt < zonedStart(period.end, business.timezone))].filter(e => !consumed.has(e.eventId) || !!e.invoiceId || metricSources.has(e.meterId)).map(e => consumed.has(e.eventId) && metricSources.has(e.meterId) ? { ...e, invoiceId: consumed.get(e.eventId)! } : e), ...scenarioEvents.filter(e => e.occurredAt < zonedStart(period.end, business.timezone) && !consumed.has(e.eventId))], charges: (input.charges ?? []).filter(c => !charged.has(c.id)), contracts: { commitments: [...(input.contracts?.commitments ?? []), ...additionalContracts.commitments], included: [...(input.contracts?.included ?? []), ...additionalContracts.included], invoices: [...(input.contracts?.invoices ?? []), ...projected] } }
     if (basis.renewalTerm) input = afterRenewals(input, basis.subscription, basis.renewalTerm)
-    const calculation = rate(input), digest = await fingerprint(input)
+    // Earlier bills of this preview matter only to a minimum or an allowance. Otherwise they are
+    // not repeated in every later period: the plan would grow with the square of its bills.
+    const digest = await fingerprint(input), earlier = input.contracts!
+    if (!earlier.commitments.length && !earlier.included.length) input = { ...input, contracts: { ...earlier, invoices: [] } }
+    const calculation = rate(input)
     const assumedIssueDate = billing?.dueDate ?? period.end
-    periods.push({ period, ...(billing ? { billing } : {}), assumedIssueDate, dueDate: addDays(assumedIssueDate, plan.invoiceContent.paymentTermsDays), invoiceContent: plan.invoiceContent, inputs: input, calculation, fingerprint: digest })
+    periods.push({ period, ...(billing ? { billing } : {}), assumedIssueDate, dueDate: addDays(assumedIssueDate, plan.invoiceContent.paymentTermsDays), invoiceContent: plan.invoiceContent, inputs: input, calculation, fingerprint: await fingerprint(input) })
     basis.ratings.push(digest)
     for (const line of calculation.lines) if (line.kind === 'credit' && typeof line.evidence.amendment === 'string') credited.add(line.evidence.amendment)
     for (const e of calculation.consumedEvents) consumed.set(e, `setup-preview-${index}`)

@@ -22,7 +22,9 @@ import { disputeHref, invoiceDisputeRecords } from '../invoice-dispute-records'
 import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import { invoiceDetail, runDetail, runs } from '../billruns'
+import { monthToBill } from '../bill-run-month'
 import { business } from '../business'
+import { clockInstant } from '../clock'
 import { addDays, formatDate, formatInstant, formatPeriod, today } from '../dates'
 import { invoiceAutomation, invoicePreviewHour, upcomingInvoicePreviews } from '../invoice-automation'
 import { money, plainMoney, quantityText } from '../decimal'
@@ -52,12 +54,10 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
   const list = await runs(env, actor)
   const policy = await invoiceAutomation(env)
   const previews = await upcomingInvoicePreviews(env, b, policy)
-  const now = today(b.timezone).slice(0, 7)
-  const [y, m] = now.split('-').map(Number)
-  const lastMonth = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`
+  const month = await monthToBill(env, today(b.timezone, clockInstant(env)))
   return page('Billing', actor, h`<h1>Billing</h1><p><a href="/app/planned-bills">Planned bills</a> · <a href="/app/revenue">Revenue schedules</a> · <a href="/app/reports/mrr">MRR report</a> · <a href="/app/reports/billings">Billings report</a> · <a href="/app/reports/ar">AR report</a></p>
     ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Legacy monthly subscriptions use completed periods starting in the selected month. Interval plans use the service components due in that month, including advance fees and completed usage separately. A person approves and finalizes manual runs; a separately confirmed automatic policy may issue clean drafts. Preparing again replaces the draft.</p>
-      ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: lastMonth }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}
+      ${form('billrun.prepare', '/app/billing/{id}', field('Month', 'period', { type: 'month', value: month }), 'Prepare draft', { layout: 'row-form' })}</section>` : ''}
     ${policy.enabled ? h`<section class="card" aria-labelledby="evening-preview">
       <h2 id="evening-preview">Evening bill run preview</h2>
       ${previews.length ? h`<p class="hint">These estimates reflect the records at preview time. Update customer details or <a href="/app/usage">check usage</a> before issue. Nectar rates the run again at issue time.</p>
@@ -71,7 +71,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
     </section>` : ''}
     ${await invoiceAutomationSection(env,actor,policy)}
     ${await invoiceDeliveryPolicy(env,actor)}
-    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above once a subscription period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
+    <section class="card" aria-labelledby="runs"><h2 id="runs">Bill runs</h2>${table(['Month', 'Status', 'Invoices$', 'Total$', 'Prepared'], list.map((r: any) => [h`<a href="/app/billing/${r.id}">${r.kind === 'manual' ? 'Standalone · ' : ''}${monthName(r.period)}</a>`, tag(statusLabel(r.status)), h`<a href="/app/billing/${r.id}#drafts">${r.summary.invoices ?? 0}</a>`, h`<a href="/app/billing/${r.id}#drafts">${r.summary.currency==='mixed'?'Separate currency totals':cents(r.summary.totals?.total??0,r.summary.currency??'USD')}</a>`, formatDate(new Date(r.created_at).toISOString().slice(0, 10))]), { empty: 'No bill runs yet. Prepare the first one above: a plan billed ahead in the month its period starts, a monthly plan once its period has ended.', lead: true })}</section>`, { current: '/app/billing', url })
 }
 
 export async function runPage(env: Bindings, actor: Actor, id: string, url: URL) {
@@ -98,7 +98,7 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
       <div><dt>${s.previous ? h`<a href="/app/billing/${s.previous.run}">vs ${monthName(s.previous.period)}</a>` : 'Previous run'}</dt><dd class="delta">${previous === null ? '—' : h`<span class="arrow">${previous >= 0 ? '↑' : '↓'}</span>${previous >= 0 ? '+' : '−'}${money(Math.abs(previous),s.currency??'USD')}${s.previous.totals?.total ? h`<span class="sub">${(Math.abs(previous) * 100 / s.previous.totals?.total).toFixed(1)}% change</span>` : ''}`}</dd></div></dl></section>
     <section class="card exceptions" aria-labelledby="exc"><div class="card-head"><h2 id="exc">Exceptions</h2>${exceptions.length ? h`<span class="count">${exceptions.length} item${exceptions.length === 1 ? '' : 's'}</span>` : ''}</div>
       ${exceptions.length ? h`<ul>${exceptions.map((e: any) => h`<li class="exception${['tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation'].includes(e.code) ? ' blocking' : ''}">${marker('alert')}<strong>${EXCEPTION_TITLES[e.code] ?? e.code}</strong><span><b>${e.invoice.customer_name}:</b> ${e.message}</span><a href="/app/invoices/${e.invoice.id}">View →</a></li>`)}</ul>` : h`<p class="empty">No exceptions. Every draft rated cleanly.</p>`}
-      ${s.open?.length ? h`<p class="hint">Not yet ended, so not drafted: ${s.open.map((o: any) => `${o.customer} (ends ${formatDate(addDays(o.periodEnd, -1))})`).join(', ')}.</p>` : ''}
+      ${s.open?.length ? h`<p class="hint">Not due yet, so not drafted: ${s.open.map((o: any) => o.dueDate ? `${o.customer} (from ${formatDate(o.dueDate)})` : `${o.customer} (period ends ${formatDate(addDays(o.periodEnd, -1))})`).join(', ')}.</p>` : ''}
       ${s.skipped?.length ? h`<p class="hint">Skipped: ${s.skipped.map((o: any) => `${o.customer} — ${o.reason}`).join('; ')}.</p>` : ''}</section>
     <section class="card" aria-labelledby="drafts"><div class="card-head"><h2 id="drafts">${run.status === 'draft' ? 'Draft invoices' : 'Invoices'} (${live.length})</h2><div class="toolbar">${actions}${can(actor, 'export') ? h`<a class="download" href="/app/billing/${run.id}.json">Download bill run (JSON)</a>` : ''}</div></div>
       ${silent ? h`<p class="hint">These invoices do not say how to pay them, because the company has saved no <a href="${PAYMENT_DETAILS_PATH}">payment details</a>. The owner can add them; then prepare the run again. Approve them as they are if customers already know how to pay.</p>` : ''}
@@ -152,7 +152,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${i.comparison.previous ? h`<p>Previous invoice ${i.comparison.previous.number}: subtotal ${cents(i.comparison.previous.subtotalCents)}; change ${cents(i.comparison.previous.deltaCents)}.</p>` : ''}
       ${incumbent?.found ? h`<p>${incumbent.source === 'chargebee' ? 'Chargebee' : 'Previous biller'} (${incumbent.invoices.join(', ')}): ${incumbent.source === 'chargebee'
         ? (incumbent.reconciled ? 'agrees on every line and the invoice total.' : 'differs; review the lines, tax and total below.')
-        : (incumbent.reconciled ? 'agrees on every price.' : 'differs; reconcile each price below.')}</p>
+        : (incumbent.reconciled ? 'agrees on every price.' : 'differs; reconcile each price below.')}${incumbent.oneTimeCents ? ` One-time charges of ${cents(incumbent.oneTimeCents)} on that invoice do not renew and are left out here.` : ''}</p>
         ${table(['Price', 'Nectar$', incumbent.source === 'chargebee' ? 'Chargebee$' : 'Previous biller$', 'Difference$', ...(incumbent.source === 'chargebee' ? ['Line match'] : [])],
           incumbent.rows.map((r: any) => [r.price, cents(r.nectarCents), cents(r.incumbentCents), cents(r.nectarCents - r.incumbentCents),
             ...(incumbent.source === 'chargebee' ? [r.matches ? 'Agrees' : r.differences?.join(', ') || 'Differs'] : [])]))}

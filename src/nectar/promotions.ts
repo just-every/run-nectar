@@ -106,6 +106,10 @@ export interface AmountCouponIn {
   from: string; priceIds: string[]; note: string
 }
 
+/** A subscription's coupons of a fixed amount, as a person or another biller reads them. */
+export const amountCouponTerms = (env: Bindings, subscription: string): Promise<Row[]> =>
+  all(env, "SELECT 'coupon_amount' AS kind, value, duration, months, price_ids_json, effective_from, note FROM nc_coupon_amount_terms WHERE subscription_id = ? ORDER BY effective_from, id", subscription)
+
 /** Saved operands travel with issued invoices and all historical simulations. */
 export async function amountCouponInputs(env: Bindings, subscription: string): Promise<AmountCouponIn[]> {
   return (await all(env, `SELECT t.*,(SELECT json_group_array(p.id) FROM nc_prices p WHERE p.product_id IN

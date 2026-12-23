@@ -38,6 +38,10 @@ export async function invoiceContentFlow(h, owner, { onState } = {}) {
   await onState?.({ label: 'po-missing', path: `/app/invoices/${blocked.id}`, owner, first })
   for (const who of [agent, accountant]) await update(first, { ...settings, poNumber: 'ILLEGAL' }, who, 403)
   await h.api('customer.update', null, {}, 401)
+  const bare = await api(`customers/${first}`), dropped = await api('customer.update', { customer: first, revision: bare.revision, name: bare.name, billing_email: bare.billing_email, invoice_po_number: 'PO-1' }, 400)
+  assert.equal(dropped.error, 'invoice_edit_required', 'a purchase order number is saved or refused, never dropped')
+  const change = async more => { const c = await api(`customers/${first}`); await api('customer.update', { customer: first, revision: c.revision, name: c.name, billing_email: c.billing_email, ...more }); return (await api(`customers/${first}`)).address }
+  assert.deepEqual([await change({ address: '1 Order Street' }), await change({ invoice_settings: settings }), await change({ address: '' })], ['1 Order Street', '1 Order Street', ''], 'a change that does not name the address keeps it on the bill')
   await update(first, { ...settings, paymentTermsDays: 40 }, owner, 400)
   await update(first, { ...settings, customFields: { 'Cost center': ['invalid'] } }, owner, 400)
   assert.equal(JSON.parse((await api(`customers/${first}`)).invoice_settings_json).poNumber, '')
@@ -165,6 +169,7 @@ async function invoicePresentation(h,owner,{first,second,invoice,otherInvoice,br
   }
   const before=(await checkPdf(invoice)).text
   for(const text of ['BUYER-42','Net 45','V-104','Research West',branding.footer,branding.remitTo,'USD 100.00'])assert.ok(before.includes(text),`PDF contains ${text}`)
+  assert.match(before,/Period: [A-Z][a-z]+ 1, 2026 to [A-Z][a-z]+ (28|30|31), 2026/,'The customer reads the time each line pays for')
   const image=await h.raw(path(invoice,first,'logo'))
   assert.equal(image.status,200);assert.equal(Buffer.from(await image.arrayBuffer()).toString('base64'),branding.logo)
   const html=await h.page(path(invoice))

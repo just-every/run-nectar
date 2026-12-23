@@ -4,7 +4,7 @@ import { can, type Actor } from '../actor'
 import { runningTrialForNotice, trialNoticeView } from '../billing-notices'
 import { one, type Row } from '../core'
 import { workspaceCurrency } from '../currency'
-import { formatDate } from '../dates'
+import { addMonthsClamped, formatDate } from '../dates'
 import { promotionsView } from '../promotions'
 import { readTrialCollections } from '../trial-collection'
 import { cents } from './html'
@@ -13,6 +13,11 @@ import { check, describeError, field, form, h, hidden, select, table, tag } from
 const duration = (c: Row) => c.duration === 'once' ? 'once' : c.duration === 'forever' ? 'forever' : `for ${c.months} months`
 // An amount coupon holds no currency: it comes off in the currency of each invoice.
 const value = (c: Row, dollars: boolean) => c.kind === 'percent' ? `${c.value}%` : dollars ? `$${c.value}` : `${c.value} off in the invoice’s currency,`
+
+/** A subscription's coupons of a fixed amount, as rows of its exceptions table. The amount comes off once on each bill, whatever time the bill covers. */
+export const couponAmountRows = (coupons: Row[], unit: string) => coupons.map(c => [
+  `${unit}${c.value} off ${c.duration === 'once' ? 'one bill' : 'each bill'}${c.note ? ` — ${c.note}` : ''}`,
+  formatDate(c.effective_from), c.duration === 'repeating' ? formatDate(addMonthsClamped(c.effective_from, c.months)) : '', tag('Approved'), ''])
 
 export async function promotionsSection(env: Bindings, actor: Actor, products: Row[]) {
   const view = await promotionsView(env, actor)

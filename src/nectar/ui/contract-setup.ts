@@ -9,7 +9,7 @@ export function contractSetupBody(p:Row,actor:Actor) {
   const manual=payload.input.ambiguities??[]
   const currency=plan.customer.currency??'USD',unit=currency==='USD'?'$':`${currency} `,amount=(value:number)=>cents(value,currency)
   return h`<h2>Contract-to-billing setup</h2><p>${plan.subscription.create?'Create the quoted customer, catalog and subscription':'Apply the quoted amendment to the existing subscription'}. ${p.status==='approved'?'The approved setup is installed in ordinary billing.':'Nothing changes until approval.'}</p>
-    <p>${plan.customer.name} · ${plan.customer.billingEmail}<br>Billing starts ${formatDate(plan.subscription.effectiveDate)}. ${impact.periods.length} monthly service periods are previewed.</p>
+    <p>${plan.customer.name} · ${plan.customer.billingEmail}<br>Billing starts ${formatDate(plan.subscription.effectiveDate)}. ${impact.periods.length} ${impact.periods.some((v:Row)=>v.billing)?'bills':'monthly service periods'} are previewed${plan.subscription.evergreen?', because the plan has no end date. Nobody is billed ahead of time':''}.</p>
     <p class="hint">Agent-read source: ${payload.source.name} · ${payload.source.execution_reference}. Execution is buyer-recorded; Nectar has not verified a signature or signer authority.</p>
     <p class="hint">Optional original files are limited to 256,000 bytes in this installation; exact executed text is also accepted without a file.</p>
     <p><a class="download" href="/app/proposals/${p.id}/source">Download the recorded source</a></p>

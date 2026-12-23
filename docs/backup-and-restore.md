@@ -2,7 +2,8 @@
 
 **More → Exports** downloads, for your records or your accountant:
 
-- issued invoices, usage events and subscriptions as CSV,
+- issued invoices, payments, usage events and subscriptions as CSV,
+- the invoices that came over from an earlier biller as CSV,
 - customers as CSV, including their current category in `metadata_json`,
 - current metadata for six record types as CSV, with an optional exact key and value filter,
 - any bill run as one JSON document with every invoice's lines, calculation
