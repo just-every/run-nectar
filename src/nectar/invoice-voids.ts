@@ -1,7 +1,7 @@
 import { refundActorGuard } from './prepaid-refund-records'
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
-import { BALANCE_SQL } from './balance-sql'
+import { BALANCE_SQL, CHARGE_SENT_SQL } from './balance-sql'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
@@ -17,7 +17,7 @@ import { revenueCreditStatements } from './revenue-records'
 
 // A provider write may have succeeded before its response was lost. Its
 // durable claim must settle before a correction can consume the owed balance.
-const chargeUnresolved = (invoice: string) => `SELECT invoice_id FROM nc_native_collections WHERE invoice_id=${invoice} AND status IN ('claimed','uncertain')
+const chargeUnresolved = (invoice: string) => `SELECT invoice_id FROM nc_native_collections WHERE invoice_id=${invoice} AND ${CHARGE_SENT_SQL}
   UNION ALL SELECT invoice_id FROM nc_automatic_collections WHERE invoice_id=${invoice} AND status IN ('claimed','uncertain','pending_settlement')`
 /** A charge Nectar sent for this invoice has no confirmed outcome yet, so other money for it waits. */
 export const chargeUnresolvedSql = (invoice: string) => `EXISTS(${chargeUnresolved(invoice)})`

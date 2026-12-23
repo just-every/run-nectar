@@ -77,6 +77,14 @@ export async function cardChargesFlow(h, owner) {
     const page = await h.page('/app/card-charges', owner)
     assert.ok(page.includes(escape(waits.charge)), 'A bill whose charge never reached Stripe is offered again'); assert.match(page, /Not charged: Stripe was too busy/)
   }
+  // A bill Stripe never received is not held for that charge: when the customer's card changed since, it is paid another way.
+  edge.customers.get(stripeOf(3)).method = 'synthetic-nectar-book-card-3'
+  const third = async () => (await mine()).ready.find(row => row.invoice === bills[2]).charge
+  edge.turnAway((method, path) => method === 'POST' && path === '/payment_intents')
+  assert.equal((await api('collection.charge', { charges: [await third()], confirm: true })).results[0].error, 'native_payment_not_sent')
+  edge.turnAway(null); edge.customers.get(stripeOf(3)).method = 'synthetic-nectar-book-card-new'
+  assert.equal((await api('collection.charge', { charges: [await third()], confirm: true })).results[0].reason, 'native_collection_confirmation_changed')
+  assert.ok((await api('proposal.create', { kind: 'amendment', title: 'Pay page', payload: { payment_link: true, invoice: bills[2] } })).id, 'Its pay page can be made')
   // The same yes from the page itself.
   const posted = await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams({ returnTo: '/app/card-charges', charges: waits.charge, confirm: 'true' }) })
   assert.equal(posted.status, 303); assert.match(posted.headers.get('location'), /notice=/)

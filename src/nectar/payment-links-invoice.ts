@@ -4,7 +4,7 @@
 // customer, and nobody types a name or address there.
 import type { Bindings } from '../auth.server'
 import type { Business } from './business'
-import { BALANCE_SQL, PAID_SQL } from './balance-sql'
+import { BALANCE_SQL, CHARGE_SENT_SQL, PAID_SQL } from './balance-sql'
 import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { currentLinkMode } from './live-payment-links'
@@ -21,7 +21,7 @@ const payable = `i.status='issued' AND i.currency='USD' AND i.billing_entity_id 
   AND NOT EXISTS(SELECT 1 FROM nc_invoice_lines WHERE invoice_id=i.id AND kind='prepaid_purchase')
   AND NOT EXISTS(SELECT 1 FROM nc_cadence_disputes WHERE invoice_id=i.id AND resolved_at IS NULL)
   AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=i.id)
-  AND NOT EXISTS(SELECT 1 FROM nc_native_collections WHERE invoice_id=i.id AND status IN ('claimed','uncertain'))
+  AND NOT EXISTS(SELECT 1 FROM nc_native_collections WHERE invoice_id=i.id AND ${CHARGE_SENT_SQL})
   AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=i.id AND status IN ('active','claimed','uncertain','pending_settlement'))
   AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id)
   AND NOT EXISTS(SELECT 1 FROM nc_processor_cash_applications WHERE invoice_id=i.id AND status='uncertain')
