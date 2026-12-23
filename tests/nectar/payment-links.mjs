@@ -200,7 +200,8 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   assert.deepEqual([second.status,(await second.json()).status],[201,'open'],'A corrected signup finds its place free')
   // An answer that never came keeps its place for the buyer's day, checked below, and then frees it.
   const unanswered=await create({max_uses:1});edge.setFault('lose-customer')
-  assert.equal((await start(unanswered.id,'en','pay006-unanswered@example.test')).body.status,'uncertain');await getOffer(unanswered.id,'en',409)
+  // The call itself answers "uncertain". A buyer in a browser comes back to the signup, which names the step it waits at.
+  assert.equal((await start(unanswered.id,'en','pay006-unanswered@example.test')).body.status,interaction.start?'creating_customer':'uncertain');await getOffer(unanswered.id,'en',409)
   // On a link with limited uses Stripe's page lasts an hour, checked below. Without a limit it keeps Stripe's own day.
   const left=await create({max_uses:1}),leaver=await start(left.id,'en','pay006-left@example.test')
   const inTime=await create({max_uses:1}),finisher=await start(inTime.id,'en','pay006-in-time@example.test'),unlimited=await start((await create()).id,'en','pay006-unlimited@example.test')

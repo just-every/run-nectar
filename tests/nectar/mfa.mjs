@@ -125,6 +125,19 @@ export async function mfaFlow(h, owner) {
   await h.api('mfa.verify', owner, { code: totp(ownerSecret, clock) })
   await h.api('access.give', owner, { email: 'gov007-late@example.test', name: 'Late', role: 'accountant' })
 
+  // A restored copy asks the owner to confirm setup once more, before any page and the check itself opens.
+  // Confirming it as it stands needs no factor and opens nothing else; another name still waits for the check.
+  await at(clock + 60 * 1000); await h.database.prepare('DELETE FROM oa_first_run').run()
+  const restored = await h.signIn(h.vars.OWNER_EMAIL), confirm = async fields => { const sent = await h.raw('/setup', { cookie: restored, form: new URLSearchParams({ confirm: 'yes', ...fields }) }); return [sent.status, sent.headers.get('location')] }
+  const shownName = (await h.page('/setup', restored)).match(/name="displayName"[^>]*value="([^"]*)"/)[1]
+  assert.equal((await h.raw('/app/security', { cookie: restored })).headers.get('location'), '/setup')
+  assert.deepEqual(await confirm({ displayName: 'Late owner' }), [303, '/app/security?error=mfa_required'])
+  assert.deepEqual(await confirm({ displayName: shownName }), [303, '/app'], 'GOV-007 the owner reaches the check after a restore')
+  assert.deepEqual(await confirm({}), [303, '/app'])
+  await held(restored, 'mfa_required')
+  assert.equal((await h.raw('/app/security/verify', { cookie: restored, form: new URLSearchParams({ code: totp(ownerSecret, clock) }) })).status, 303)
+  assert.equal((await h.raw('/app/customers', { cookie: restored })).status, 200)
+
   // A copy without the MFA key (a restore without it) puts members back at enrollment with the reason shown.
   const key = h.vars.MFA_KEY
   h.vars.MFA_KEY = randomBytes(32).toString('base64url'); await at(clock + 60 * 1000)

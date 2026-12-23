@@ -5146,7 +5146,7 @@
       "executable": false
     },
     "src/nectar/auth-hold.ts": {
-      "sha256": "e8088170c8e9815652e63115051519ce8852b61092ce0d88a6f03b9078410208",
+      "sha256": "3c2ce26edebba9a5c64ad525e3bd12c4c41a122958c7d03b793462cb2661b8d0",
       "executable": false
     },
     "src/nectar/automatic-collection-events.ts": {
@@ -8518,7 +8518,7 @@
       "executable": false
     },
     "tests/nectar/mfa.mjs": {
-      "sha256": "0341e99a6c6204e781ab6e0dbd1273e6dc84405a668942ca9650d24d70ad7226",
+      "sha256": "11ab6a6b950eca1afdbfb3e29c75d51cf93fb60afbbaa947a8b4f52a98103343",
       "executable": false
     },
     "tests/nectar/mobile-customer.mjs": {
@@ -8646,7 +8646,7 @@
       "executable": false
     },
     "tests/nectar/payment-links.mjs": {
-      "sha256": "3199f20ec44eaad6434b8eafc74da6b9684dfb588acbdfafcc958327c73fffc8",
+      "sha256": "50fdb91b3be55188165e97d928cdfdb3b8d94ea15f85a77972eaa38191fd6645",
       "executable": false
     },
     "tests/nectar/payment-receipts.mjs": {
