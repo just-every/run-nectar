@@ -17,6 +17,8 @@ import { nativeReportingCurrency } from '../currency'
 import { formatDate, localDate } from '../dates'
 import { money as dollars, namedMoney } from '../decimal'
 import { ONE_PER_PLAN } from '../planned-bill-sql'
+import { BALANCE_SQL } from '../balance-sql'
+import { outcome, stageLabel } from './cadences'
 import { plannedNote } from './planned-bills'
 import { openElsewhereNote } from './open-elsewhere'
 import { payments, receivablesDesk } from '../receivables'
@@ -110,7 +112,9 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
   const usd = desk.currency === 'USD', foreign = [...desk.totals, ...desk.open, ...desk.settled].some(row => row.currency !== desk.currency)
   const money = foreign ? namedMoney : dollars
   const perCurrency = (of: 'owedCents' | 'overdueCents' | 'collectedCents') => desk.totals.map((row, index) => h`${index ? raw('<br>') : ''}${money(row[of], row.currency)}`)
-  const [transfers, held] = await Promise.all([unmatchedProcessorCash(env, actor), heldPayments(env, actor)])
+  const [transfers, held, mailed] = await Promise.all([unmatchedProcessorCash(env, actor), heldPayments(env, actor), handles ? all(env, `SELECT d.invoice_id, d.stage, d.status, d.claimed_at, i.number, i.customer_id, c.name FROM nc_cadence_deliveries d
+    JOIN nc_invoices i ON i.id = d.invoice_id JOIN nc_customers c ON c.id = i.customer_id
+    WHERE d.claimed_at IS NOT NULL AND ${BALANCE_SQL} > 0 ORDER BY d.claimed_at DESC, d.id LIMIT 100`) : []])
   const drafts = noticeList.filter((n: any) => n.status === 'draft')
   const pending = (await all(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`))[0]?.n ?? 0
   const { panel, focus, shown } = await decision(env, actor, desk, drafts, url.searchParams.get('draft'), money)
@@ -134,7 +138,8 @@ export async function receivablesPage(env: Bindings, actor: Actor, url: URL) {
         operator && c.oldest > 0 ? form('reminder.prepare', '/app/receivables', hidden('customer', c.customer), 'Draft reminder', { secondary: true }) : '']), { empty: 'Nothing is owed.' })}
       ${age.customers.length ? age.byCurrency.map(({ currency, totals }) => h`<p class="hint">Total owed ${toReport('/app/reports/ar', money(totals.total, currency))}, of which ${toReport('/app/reports/ar?bucket=overdue', money(totals.total - totals.current, currency))} is past due.</p>`) : ''}
       ${age.byCurrency.length > 1 ? h`<p class="hint">Each currency is totalled by itself. Nectar never adds them together.</p>` : ''}</section>
-    <section class="card" aria-labelledby="reminders"><h2 id="reminders">Reminders</h2><p class="hint">Nectar drafts reminders and exports approved ones for you to send from your own mail. It never sends them.</p>
+    <section class="card" aria-labelledby="reminders"><h2 id="reminders">Reminders</h2><p class="hint">A reminder drafted here is for you to send from your own mail; Nectar does not send it. ${handles ? h`Your agent, or a schedule under <a href="/app/cadences">Collections cadences</a>, can mail one from Nectar. Look below before you write to a customer.` : ''}</p>
+      ${mailed.length ? table(['Mailed by Nectar, still owed', 'Invoice', 'Reminder', 'On', 'Status'], mailed.map(row => [h`<a href="/app/customers/${row.customer_id}">${row.name}</a>`, h`<a href="/app/invoices/${row.invoice_id}">${row.number}</a>`, stageLabel(row.stage), formatDate(localDate(row.claimed_at, timezone)), h`<a href="/app/cadences">${outcome[row.status] || row.status}</a>`])) : ''}
       ${others.length ? others.map((n: any) => h`<article class="notice"><h3>${n.customer_name} — ${cents(n.balance_cents, people.find((c: any) => c.id === n.customer_id)?.currency)} ${tag(n.status === 'draft' ? 'Draft' : n.status === 'approved' ? 'Approved' : 'Exported')}</h3>
         ${n.status === 'draft' ? h`<p><a class="go" href="/app/receivables?draft=${n.id}#decide">Review this draft</a></p>`
         : n.purchase_order_invoice ? h`<p>${can(actor, 'read') ? h`<a href="/app/proposals/${n.proposal_id}">Review purchase order request</a>` : 'Purchase order request'}</p>`
