@@ -255,7 +255,7 @@ const ERRORS: Record<string, string> = {
   sandbox_advance_too_many_previews: 'choose a date within the first 120 billing previews for this sandbox customer.',
   sandbox_usage_amount_too_large: 'the combined charges for that period are too large. Try a smaller usage quantity.',
   sandbox_usage_changed: 'usage changed during the request. Review the recorded events and try again.',
-  period_already_invoiced: 'that period is already invoiced; record a credit note instead.',
+  period_already_invoiced: 'that period is already invoiced. Start the change on the first day after it. For more service before then, add a one-time charge to the subscription, which joins the next invoice; for less, record a credit note.',
   precondition_failed: 'something this rests on is no longer as it was when it was prepared, so nothing was done. Open it again, read what it says now, and prepare it anew if this repeats. Do not go on with a step that depends on it.',
   cutover_overlaps_previous_biller: 'the previous biller already billed that period. Choose a later cutover.',
   move_unfinished: 'the move is not finished. Press Continue this move until its state says Completed, then check again.',

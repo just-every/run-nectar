@@ -55,6 +55,13 @@ period already invoiced is refused: record a credit note instead.
 
 ## Plan and seat changes
 
+A change starts in a period that is not invoiced yet. When a plan is billed in
+advance and seats are added during the month, start the change on the first day
+of the next period and add the part month as a one-time charge to the
+subscription: seats × price × days left ÷ days in the month. Both go on the next
+invoice. An agent with a prepare credential proposes the change; a person adds
+the charge.
+
 On the subscription, **Preview change** shows the affected period as it is and
 with the change (prorated by days), and the next full period. **Approve this
 preview** commits exactly that; the bill run charges what the preview showed. A
