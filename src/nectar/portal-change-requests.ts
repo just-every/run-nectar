@@ -8,6 +8,7 @@ import { micros } from './decimal'
 import type { Input } from './input'
 import { portalChangePolicy, portalUpgradeEnabled } from './portal-change-policy'
 import type { CustomerSession } from './portal-session'
+import { belowSignedMinimum } from './signed-minimum'
 
 // The same complete source image is read for the page and compared inside the
 // request transaction. It includes approved terms and every scheduled item.
@@ -75,11 +76,7 @@ export async function requestPortalChange(env: Bindings, request: Request, sessi
   insist(target.kind === 'seat' ? quantity >= data.policy.minimumSeats : quantity === 1, 'seat_minimum', 409)
   insist(micros(target.unit_amount) * BigInt(quantity) < micros(data.current.unit_amount) * BigInt(data.item.quantity), 'downgrade_required', 409)
   const contracts = data.sourceData.contracts.flatMap((c: Row) => JSON.parse(c.terms).commitments)
-  const belowMinimum = contracts.some((w: Row) => {
-    if (w.from > data.day || w.to <= data.day) return false
-    const months = (Number(w.to.slice(0,4)) - Number(w.from.slice(0,4))) * 12 + Number(w.to.slice(5,7)) - Number(w.from.slice(5,7))
-    return micros(target.unit_amount) * BigInt(quantity) * BigInt(months) < micros(w.minimum)
-  })
+  const belowMinimum = belowSignedMinimum(contracts, data.day, target.unit_amount, quantity)
   const key = await fingerprint({ customer: session.customer, subscription, item: data.item.id, target: target.id, quantity, basis: data.basis })
   const existing = () => one(env, 'SELECT * FROM nc_portal_change_requests WHERE request_key=? AND customer_id=?', key, session.customer)
   const saved = await existing()

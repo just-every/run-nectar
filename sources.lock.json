@@ -6294,7 +6294,7 @@
       "executable": false
     },
     "src/nectar/portal-change-requests.ts": {
-      "sha256": "40e35369150fd1a37f1e38c0f1ea213536761b4d946753c3cf575eab27931011",
+      "sha256": "846fc0d3238603b098976c7919c07ba4a3bd59dfcc26bc60d5c98e6bea9a925f",
       "executable": false
     },
     "src/nectar/portal-correction-data.ts": {
@@ -6346,7 +6346,7 @@
       "executable": false
     },
     "src/nectar/portal-renewal.ts": {
-      "sha256": "782a3ccfccb0b69792d2f9f751b186a4a2ccb8c3ea7f49e68db70b1cb1ec8692",
+      "sha256": "21a93fb326e4c8c264580d2a14e7bd9add89ff93817aa91b2deea30b59f0c1e4",
       "executable": false
     },
     "src/nectar/portal-retention-authority.ts": {
@@ -6859,6 +6859,10 @@
     },
     "src/nectar/signed-bill.ts": {
       "sha256": "7af52d25e73f145e40b3646329214e3ffd116da81f389b5ea3db3284f7a6a917",
+      "executable": false
+    },
+    "src/nectar/signed-minimum.ts": {
+      "sha256": "771b1f693cf180f9f11d8348f87e3b9c3e4d6fb751e35b0f482d3b7736a2a178",
       "executable": false
     },
     "src/nectar/signup-mail.ts": {
@@ -8510,7 +8514,7 @@
       "executable": false
     },
     "tests/nectar/portal-renewal.mjs": {
-      "sha256": "be2e6e0a91d5dc5c1991c674c609ab542f5accc6b7be1bf5eff61aa7d9e353de",
+      "sha256": "12799b85b6140cb399bfc8dd2a2ef2b81a0093cd3c986e810f5cc686ddd60158",
       "executable": false
     },
     "tests/nectar/portal-sessions.mjs": {
