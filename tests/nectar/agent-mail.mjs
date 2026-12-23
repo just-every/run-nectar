@@ -121,6 +121,11 @@ export async function agentMailFlow(say = () => {}) {
     await refused(BILL, { invoice: ben.invoice, copy: true }, 'invoice_copy_just_sent')
     assert.deepEqual(mailsTo(ben.email).map(item => /^Copy of invoice/.test(item.subject) && /not a new charge/.test(item.text)), [false, true])
 
+    // A Māori name is on the bill as it is written, and never stops it.
+    const kakapo = await bill('Kākāpō', 'books@customer.example')
+    assert.equal((await sent(BILL, { invoice: kakapo.invoice })).status, 'accepted')
+    assert.equal(Buffer.from(mailsTo(kakapo.email)[0].attachments[0].content, 'base64').toString('latin1').match(/ActualText <FEFF0(101|14d)>/g).length, 3)
+
     // The mail service can refuse for a while, or give no answer. Neither is called sent, and only a refusal is tried again.
     const cy = await bill('Cy')
     h.mailResponses.push({ to: cy.email, status: 429, body: {} })

@@ -9,10 +9,6 @@ import { customerTaxLines } from './invoice-tax-facts'
 import type { BilledTo } from './bill-to'
 import { correctedText } from './portal-page'
 
-const EXTRA:Record<string,number>={'€':128,'‘':145,'’':146,'“':147,'”':148,'–':150,'—':151,'…':133,'™':153,'œ':156,'Œ':140,'Ÿ':159}
-/** Whether the PDF's font has every character. */
-export const printable = (text: string) => Array.from(text.replace(/\s/g,' '),c=>EXTRA[c]??c.codePointAt(0)!).every(code=>code>=32&&code<=255)
-
 export function invoicePdf(data: Row): Uint8Array {
   const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language)
   const money=(cents:number)=>L.money(cents,row.currency??'USD')
@@ -43,6 +39,30 @@ export function invoiceReceiptPdf(receipt: CustomerInvoiceReceipt, language: str
   ], { color: '#202923', logo: '' })
 }
 
+const EXTRA: Record<string, number> = { '€': 128, '‘': 145, '’': 146, '“': 147, '”': 148, '–': 150, '—': 151, '…': 133, '™': 153, 'œ': 156, 'Œ': 140, 'Ÿ': 159, 'Š': 138, 'š': 154, 'Ž': 142, 'ž': 158 }
+/** The long vowels of Māori and other Pacific names, with each plain letter's Helvetica width. The standard font has no
+ * such letters, and some readers leave them out without a word, so the font's own bar is drawn over the plain letter. */
+const LONG_VOWELS: Record<string, [string, number]> = { 'Ā': ['A', 667], 'ā': ['a', 556], 'Ē': ['E', 667], 'ē': ['e', 556], 'Ī': ['I', 278], 'ī': ['i', 222], 'Ō': ['O', 778], 'ō': ['o', 556], 'Ū': ['U', 722], 'ū': ['u', 556] }
+const MACRON_WIDTH = 333
+const hex = (code: number) => code.toString(16).padStart(2, '0')
+/** Whether the PDF can show every character. */
+export const printable = (text: string) => Array.from(text.normalize('NFC').replace(/\s/g, ' '), c => LONG_VOWELS[c] ? 32 : EXTRA[c] ?? c.codePointAt(0)!).every(code => code >= 32 && code <= 255)
+
+/** One line as PDF text. A character the font cannot show still refuses the document. */
+function shownText(line: string) {
+  return (line.match(/[ĀāĒēĪīŌōŪū]|[^ĀāĒēĪīŌōŪū]+/g) ?? ['']).map(run => {
+    const vowel = LONG_VOWELS[run]
+    if (!vowel) return `<${Array.from(run, c => {
+      const code = EXTRA[c] ?? c.codePointAt(0)!
+      insist(code >= 32 && code <= 255, 'invoice_pdf_character_unsupported', 409)
+      return hex(code)
+    }).join('')}> Tj`
+    const [letter, width] = vowel, rise = /[a-hj-z]/.test(letter) ? 0 : 2.1
+    // Copied or searched text gets the real letter back.
+    return `/Span << /ActualText <FEFF${run.codePointAt(0)!.toString(16).padStart(4, '0')}> >> BDC [<${hex(letter.codePointAt(0)!)}> ${(width + MACRON_WIDTH) / 2}] TJ ${rise} Ts [<af> ${(MACRON_WIDTH - width) / 2}] TJ 0 Ts EMC`
+  }).join(' ')
+}
+
 function customerPdf(rows: string[], brand: { color: string; logo: string }): Uint8Array {
   const wrap=(line:string)=>{
     const wrapped:string[]=[];let current=''
@@ -52,8 +72,7 @@ function customerPdf(rows: string[], brand: { color: string; logo: string }): Ui
     }
     return [...wrapped,current]
   }
-  const lines=rows.filter(Boolean).flatMap(value=>String(value).split(/\r?\n/).flatMap(wrap))
-  const encode=(text:string)=>Array.from(text,c=>{const code=EXTRA[c]??c.codePointAt(0)!;insist(code>=32&&code<=255,'invoice_pdf_character_unsupported',409);return code}).map(c=>c.toString(16).padStart(2,'0')).join('')
+  const lines=rows.filter(Boolean).flatMap(value=>String(value).normalize('NFC').split(/\r?\n/).flatMap(wrap))
   const objects:string[]=[],add=(value:string)=>{objects.push(value);return objects.length}
   const catalog=add(''),pages=add(''),font=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
   let image=0,dimensions={width:1,height:1}
@@ -61,7 +80,7 @@ function customerPdf(rows: string[], brand: { color: string; logo: string }): Ui
   const color=brand.color.slice(1).match(/../g)!.map((c:string)=>(parseInt(c,16)/255).toFixed(4)).join(' '),kids=[]
   for(let start=0;start<lines.length;start+=42){
     const logo=image?`q 72 0 0 ${Math.min(60,72*dimensions.height/dimensions.width)} 480 732 cm /Logo Do Q\n`:''
-    const text=lines.slice(start,start+42).map((line,index)=>`${index?'0 -16 Td ':''}<${encode(line)}> Tj`).join('\n')
+    const text=lines.slice(start,start+42).map((line,index)=>`${index?'0 -16 Td ':''}${shownText(line)}`).join('\n')
     const stream=`${logo}BT /F1 11 Tf ${color} rg 48 720 Td\n${text}\nET`
     const contents=add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
     kids.push(add(`<< /Type /Page /Parent ${pages} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> ${image?`/XObject << /Logo ${image} 0 R >>`:''} >> /Contents ${contents} 0 R >>`))
