@@ -163,6 +163,9 @@ export async function refundCreditFlow(h, owner, edge, deliverEvent) {
   }
   const january = async () => { const { refunds, tax, open } = await month('2027-01'); return [refunds, tax, open.count] }
   const never = await deskPaid('never', false), after = await deskPaid('after'), before = await deskPaid('before')
+  const cannotSend = await api('invoice.refund.preview', { invoice: never.id, amount: '54', destination: 'original' }, 409)
+  assert.equal(cannotSend.error, 'verified_card_capture_required')
+  assert.match(cannotSend.next, /refunds it at the card company.*Record a returned payment.*payment\.return.*refund reference/, 'the refusal names what does record this refund')
   const record = await returned(never, 'TERMINAL-R1')
   assert.deepEqual([record.status, record.taxCents, record.evidence.basis], ['completed', 400, 'person_record'])
   assert.match(record.creditNumber, /^PAY-CN-\d{6}$/, 'A prefix typed with its dash gives one dash')

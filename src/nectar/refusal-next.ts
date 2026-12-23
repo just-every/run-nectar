@@ -9,6 +9,7 @@ const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":
 
 const NEXT: Record<string, string> = {
   refund_not_found: 'Send the processor’s refund reference exactly as GET /api/nectar/revenue-journal lists it in refunds, with the invoice it lists. A refund appears once the processor confirms it.',
+  verified_card_capture_required: 'Nectar did not take this card payment itself, so it cannot send the refund. The company refunds it at the card company. If a person typed the payment in, a person with approval then records the refund on the invoice under “Record a returned payment” (payment.return), with the card company’s refund reference: that credits the invoice and its tax. If the payment’s reference starts with stripe:, Nectar reads the refund itself and credit.issue credits it.',
   refund_credit_month_closed: 'A month closed at the same moment. Send the same request again.',
   refund_required: 'More than one refund of this amount has no credit. Send refund with the reference of the one to credit; detail lists them.',
   processor_refund_not_credited: 'The processor already refunded this invoice, and that refund has no credit yet; detail lists it. Do not send it again. A person with approval credits it with credit.issue or on the invoice page. Request another refund only for more money.',
