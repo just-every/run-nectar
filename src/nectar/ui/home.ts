@@ -61,7 +61,8 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const policies = can(actor, 'approve') ? await count(env, "SELECT COUNT(*) AS n FROM nc_policy_changes WHERE status='pending'") : 0
   const asked = actor.role === 'owner' ? await count(env, "SELECT COUNT(*) AS n FROM agent_door_approvals WHERE state='pending' AND json_extract(saved,'$.expires_at')>?", new Date(clockInstant(env)).toISOString()) : 0
   // The evening preview also prepares months that turn out empty: those leave nothing to review.
-  const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs r WHERE status = 'draft' AND EXISTS (SELECT 1 FROM nc_invoices WHERE bill_run_id = r.id)")
+  // A run that holds only shadow bills, of customers still billed elsewhere, has nothing to approve or finalize.
+  const drafts = await count(env, "SELECT COUNT(*) AS n FROM nc_bill_runs r WHERE status = 'draft' AND EXISTS (SELECT 1 FROM nc_invoices WHERE bill_run_id = r.id AND status <> 'shadow')")
   const late = can(actor, 'approve') ? await billsNotIssued(env) : null
   const changes = await count(env, "SELECT COUNT(*) AS n FROM nc_changes WHERE status = 'draft'") + await count(env, "SELECT COUNT(*) AS n FROM nc_amendments WHERE status = 'proposed'")
   const cancellations = await all<{ subscription_id: string }>(env, "SELECT subscription_id FROM nc_interval_cancellations WHERE status = 'pending' ORDER BY prepared_at")
