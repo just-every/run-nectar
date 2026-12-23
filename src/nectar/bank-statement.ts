@@ -164,13 +164,14 @@ function stated(value: string): string | null {
   return m[0] === '£' ? 'GBP' : m[0] === '€' ? 'EUR' : DOLLARS[m[1]?.toUpperCase() ?? ''] ?? '$'
 }
 
+const CROSSING = 'Money for a bill in another currency is recorded by an answer that names the bill, never by its amount.'
 /** Amounts the file itself marks as another currency are never read as this one. */
 function requireCurrency(headings: string[], amounts: string[], currency: string) {
   const named = headings.flatMap(heading => CURRENCY_SUFFIX.exec(key(heading))?.[1].toUpperCase() ?? [])
   const marks = [...named, ...[...headings, ...amounts].flatMap(value => stated(value) ?? [])]
   const other = marks.find(mark => mark === '$' ? currency === 'GBP' || currency === 'EUR' : mark !== currency)
   if (!other) return
-  problem('statement_currency', `The file’s amounts are in ${other === '$' ? 'dollars' : other}, not ${currency}.`, `Call again with ${other === '$' ? 'the currency of this dollar account' : `currency ${other}`}. One currency is never matched to bills in another.`)
+  problem('statement_currency', `The file’s amounts are in ${other === '$' ? 'dollars' : other}, not ${currency}.`, `Call again with ${other === '$' ? 'the currency of this dollar account' : `currency ${other}`}. ${CROSSING}`)
 }
 
 function csv(content: string, options: StatementOptions): Raw[] {
@@ -217,7 +218,7 @@ function csv(content: string, options: StatementOptions): Raw[] {
 
 function ofx(content: string, options: StatementOptions): Raw[] {
   const currency = /<CURDEF>\s*([A-Z]{3})/i.exec(content)?.[1].toUpperCase()
-  if (currency && currency !== options.currency) problem('statement_currency', `The file is in ${currency}, not ${options.currency}.`, `Call again with currency ${currency}. One currency is never matched to bills in another.`)
+  if (currency && currency !== options.currency) problem('statement_currency', `The file is in ${currency}, not ${options.currency}.`, `Call again with currency ${currency}. ${CROSSING}`)
   const entity = (value: string) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
   return [...content.matchAll(/<STMTTRN>([\s\S]*?)(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>|$)/gi)].map(([, block], index) => {
     const tag = (name: string) => spaced(entity(new RegExp(`<${name}>([^<\\r\\n]*)`, 'i').exec(block)?.[1] ?? ''))

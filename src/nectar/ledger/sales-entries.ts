@@ -3,34 +3,36 @@
 // ledger has one, otherwise as `other` with the reason. The effects of all
 // entries add up to the figure in sales-balance.ts, which reads the balances.
 import type { Bindings } from '../../auth.server'
+import { arrivedFrom, type Arrived } from '../bank-reference'
 import { requireBusiness } from '../business'
 import type { Row } from '../core'
 import { addDays, localDate, zonedStart } from '../dates'
 import { reversingTax } from '../payment-matching'
-import { paymentPieces, takeBack, type PaymentPiece } from './sales-payments'
+import type { BooksSend } from './books-sent'
+import { paymentPieces, takeBack, type PaymentPiece, type Target, type Telling } from './sales-payments'
 import { salesRecords, type SalesRecords } from './sales-records'
 import { inOrder, type SalesCustomer, type SalesEntry, type SalesFact, type SalesLine } from './sales-shape'
 import { creditLines, invoiceLines } from './sales-tax-lines'
 
-/** `held` names entries of an erased customer: compared, never sent for recording. */
-export interface SalesBook { entries: SalesEntry[]; held: Set<string> }
+/** `held` names entries of an erased customer: compared, never sent for recording.
+ * `arrived` is what the bank took for a payment that settles bills in another currency. */
+export interface SalesBook { entries: SalesEntry[]; held: Set<string>; arrived: Map<string, Arrived>; sends: BooksSend[] }
 
-/** `sending` is the instant of a send that is about to tell Pantry these entries. */
-export async function salesEntries(env: Bindings, to: string, sending?: number): Promise<SalesBook> {
+/** Every entry dated up to `to`. `telling` says what the books already know, and when they are closed. */
+export async function salesEntries(env: Bindings, to: string, telling: Telling): Promise<SalesBook> {
   const business = await requireBusiness(env)
-  const records = await salesRecords(env, to, zonedStart(addDays(to, 1), business.timezone))
-  if (sending !== undefined) records.sends.push(sending)
-  return buildEntries(records, business, to)
+  return buildEntries(await salesRecords(env, to, zonedStart(addDays(to, 1), business.timezone)), business, to, telling)
 }
 
 const latest = (a: string, b: string) => a > b ? a : b
 const PREPAID = 'A prepaid purchase. The money is earned as it is used, so it is not an ordinary sale.'
 const ENTITY = 'This belongs to a separate billing entity, not to this company’s books.'
 
-export function buildEntries(records: SalesRecords, business: { timezone: string; tax_country: string; tax_label: string }, to: string): SalesBook {
-  const entries: SalesEntry[] = [], held = new Set<string>()
+export function buildEntries(records: SalesRecords, business: { timezone: string; tax_country: string; tax_label: string }, to: string, telling: Telling): SalesBook {
+  const entries: SalesEntry[] = [], held = new Set<string>(), arrived = new Map<string, Arrived>()
   const day = (at: number) => localDate(at, business.timezone)
   const add = (row: { customer_id: string; currency: string }, id: string, date: string, fact: SalesFact) => {
+    if (date > to) return
     const source = records.customers.get(row.customer_id)!
     const customer: SalesCustomer = { id: source.id, name: source.name,
       ...(source.billing_email && !source.erased_at ? { email: source.billing_email } : {}),
@@ -102,17 +104,23 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
   }
 
   // Receipts, then what was put against an invoice later.
-  const pieces = new Map<string, PaymentPiece[]>()
+  const pieces = new Map<string, PaymentPiece[]>(), wentBack = moneyBack(records, day)
+  const target = (allocation: Row): Target | null => {
+    const invoice = records.invoices.get(allocation.invoice_id), found = recoveryOf.get(allocation.id)
+      ?? (invoice && lines.has(invoice.id) ? { id: `invoice:${invoice.id}`, date: invoice.issue_date as string } : null)
+    return found && { ...found, reopened: (wentBack.get(allocation.invoice_id) ?? []).reduce((date, row) => row.at < allocation.allocated_at ? latest(date, row.date) : date, '') }
+  }
   for (const payment of records.payments.values()) {
+    const bank = arrivedFrom(payment.evidence)
+    if (bank) arrived.set(`payment:${payment.id}`, bank)
     if (separate(payment)) {
       add(payment as never, `payment:${payment.id}`, payment.received_on, { kind: 'other', number: payment.reference, amount: -payment.amount_cents, reason: ENTITY })
       continue
     }
-    const built = paymentPieces(records, payment, business.timezone, allocation => recoveryOf.get(allocation.id)
-      ?? (lines.has(allocation.invoice_id) ? { id: `invoice:${allocation.invoice_id}`, date: records.invoices.get(allocation.invoice_id)!.issue_date } : null))
+    const built = paymentPieces(records, payment, business.timezone, telling, target)
     pieces.set(payment.id, built.pieces)
     for (const { id, reference, amount, applied } of built.pieces) add(payment as never, id, payment.received_on, { kind: 'payment', reference, amount, applied })
-    for (const { id, of, date, applied } of built.later) add(payment as never, id, date, { kind: 'application', of, applied })
+    for (const { id, of, date, matched, applied } of built.later) add(payment as never, id, date, { kind: 'application', of, applied, ...(telling.apart && matched > date ? { matched } : {}) })
   }
 
   // Money that went back. It comes out of its payment and makes the invoice owed
@@ -179,5 +187,20 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
     else add({ customer_id: row.customer_id, currency: records.customers.get(row.customer_id)!.currency }, `goodwill:${row.id}`, day(row.created_at),
       { kind: 'other', amount: -row.amount_cents, reason: `Goodwill credit given in Nectar, which is not a sale or a receipt: ${row.reason || 'no reason recorded'}` })
   }
-  return { entries: inOrder(entries, refundsFirst), held }
+  // An entry in another currency stays what the books were told it is worth.
+  for (const send of records.sends) if (send.inBooks.size) for (const entry of entries) {
+    const books = send.inBooks.get(entry.id)
+    if (books) entry.books = books
+  }
+  return { entries: inOrder(entries, refundsFirst), held, arrived, sends: records.sends }
+}
+
+/** When Nectar heard of money going back out of each invoice, which opens it again, and the day it went. */
+function moneyBack(records: SalesRecords, day: (at: number) => string) {
+  const back = new Map<string, { at: number; date: string }[]>()
+  const add = (invoice: string | null, at: number, date = day(at)) => { if (invoice) back.set(invoice, [...back.get(invoice) ?? [], { at, date }]) }
+  for (const row of records.refunds) if (!row.failed) add(row.invoice_id, row.recorded_at, row.returned_on ?? day(row.completed_at))
+  for (const row of records.processorRefunds) add(row.invoice_id, row.at)
+  for (const row of records.reversals) add(row.invoice_id, row.occurred_at)
+  return back
 }

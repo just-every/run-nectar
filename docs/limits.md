@@ -32,10 +32,10 @@ Nectar is an invoicing engine. These are its limits.
   US dollars only. AUD and NZD have no card collection.
 - Nectar sends a card refund only for an invoice without tax. Refund a taxed one
   in the processor, then credit it in Nectar.
-- Sending to the books needs a Pantry with the sales ledger. Each set of books
-  keeps one currency; a record in another currency is listed as not sent, and so
-  are goodwill credit, prepaid purchases and a few other records
-  ([the list](/docs/agents-and-access#what-the-books-do-not-get)). The older
+- Sending to the books needs a Pantry with the sales ledger. A record in another
+  currency goes only with a recorded or published rate, or the amount the bank
+  moved. Goodwill credit, prepaid purchases and a few other records are never
+  sent ([the list](/docs/agents-and-access#what-the-books-do-not-get)). The older
   one-invoice Pantry link takes US dollar invoices only.
 - Bad-debt and month-close journals carry no currency code. Your ledger reads
   them in its home currency, so keep it in your company's currency. A journal in

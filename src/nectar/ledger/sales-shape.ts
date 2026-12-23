@@ -11,12 +11,17 @@ export interface SalesLine { description: string; net: number; tax: SalesTax | n
 export interface SalesCustomer { id: string; name: string; email?: string; contactId?: string }
 export interface Applied { invoice: string; amount: number }
 
-interface Common { id: string; date: string; currency: string; customer: SalesCustomer }
+/** What an entry in another currency is worth in the books: the rate of the invoice's day with where it is
+ * published, or the whole minor units the bank moved. The books never choose either. */
+export type InBooks = { rate: string; source: string } | { amount: number }
+
+interface Common { id: string; date: string; currency: string; customer: SalesCustomer; books?: InBooks }
 export type SalesEntry = Common & (
   | { kind: 'invoice'; number: string; due: string; total: number; lines: SalesLine[] }
   | { kind: 'credit'; number: string; invoice: string; total: number; lines: SalesLine[]; reason: string }
   | { kind: 'payment'; amount: number; reference: string; applied: Applied[] }
-  | { kind: 'application'; of: string; applied: Applied[] }
+  /** `matched` is given only to books nobody sends to, when Nectar matched the money after `date`. */
+  | { kind: 'application'; of: string; applied: Applied[]; matched?: string }
   | { kind: 'refund'; of: string; amount: number; reason: string; invoice?: string }
   | { kind: 'bad_debt'; invoice: string; amount: number; reason: string }
   | { kind: 'recovery'; number: string; invoice: string; amount: number }
@@ -33,9 +38,6 @@ export function owedChange(entry: SalesEntry): number {
   if (entry.kind === 'application') return 0
   return entry.amount
 }
-
-/** The size of an entry as money, for a policy limit. */
-export const entryMoney = (entry: SalesEntry) => Math.abs(owedChange(entry))
 
 /** The entries this one names, which the books must hold first. */
 export function namedEntries(entry: SalesEntry): string[] {

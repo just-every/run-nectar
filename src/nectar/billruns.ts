@@ -1,6 +1,7 @@
 import { invoiceDeliveryStatus, invoiceEmailHistory, invoicePaid, reserveIssuedInvoice } from './invoice-delivery'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
+import { arrivedFrom } from './bank-reference'
 import { paymentMoves } from './payment-moves'
 import { currencyRecord } from './currency-rates'
 import { planChangeInvoiceFingerprint } from './plan-changes'
@@ -232,7 +233,8 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
   insist(invoice, 'invoice_not_found', 404)
   const lines = await all(env, 'SELECT * FROM nc_invoice_lines WHERE invoice_id = ? ORDER BY seq', id)
   const credits = await sharedCreditNotes(env,'n.invoice_id=?',id)
-  const allocations = await all(env, 'SELECT a.*, p.reference, p.received_on, p.method FROM nc_allocations a JOIN nc_payments p ON p.id = a.payment_id WHERE a.invoice_id = ? ORDER BY a.allocated_at', id)
+  const allocations = (await all(env, 'SELECT a.*, p.reference, p.received_on, p.method, p.evidence FROM nc_allocations a JOIN nc_payments p ON p.id = a.payment_id WHERE a.invoice_id = ? ORDER BY a.allocated_at', id))
+    .map(({ evidence, ...row }): Row => { const arrived = arrivedFrom(evidence); return arrived ? { ...row, arrived } : row })
   const processorReversals=await all(env,'SELECT * FROM nc_processor_reversals WHERE invoice_id=? ORDER BY occurred_at,id',id)
   const carriedApplications=await all(env,'SELECT a.*,n.number,n.correction_id FROM nc_usage_credit_applications a JOIN nc_credit_notes n ON n.id=a.credit_id WHERE a.invoice_id=? ORDER BY a.applied_at,a.id',id)
   const writeOffs = invoice.status === 'issued' ? await writeOffsFor(env, id, canRead(actor,'payments')) : [], writtenOff = writeOffs.reduce((sum, row) => sum + row.netCents, 0)

@@ -6,7 +6,8 @@ import { withMoneyDisplay } from '../../modules/agent-door/page-words.ts'
 import { fingerprint, NectarError } from '../core'
 import { checkBooks, requirePeriod } from '../ledger/books-check'
 import { booksRefusal } from '../ledger/books-messages'
-import { kindCounts, planMoney, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
+import { kindCounts, planSend, SEND_LIMIT, sendBooks, type SendChoices, type SendPlan } from '../ledger/books-send'
+import { inBooksWords } from '../ledger/sales-currency'
 import { salesEntries } from '../ledger/sales-entries'
 import { SHAPE, SOURCE } from '../ledger/sales-shape'
 import { booksAuthority, requireBooksAccess } from './books-authority'
@@ -41,7 +42,7 @@ async function refusing<T>(work: () => Promise<T>): Promise<T> {
 
 const facts = (plan: SendPlan): ClassAndFacts[] => [
   { class: 'standard', facts: { measure: plan.batch.length } },
-  ...(plan.batch.length ? [{ class: 'commitment' as const, facts: { measure: planMoney(plan), currency: plan.books.currency, counterparty: 'internal' as const } }] : []),
+  ...(plan.batch.length ? [{ class: 'commitment' as const, facts: { measure: plan.money, currency: plan.books.currency, counterparty: 'internal' as const } }] : []),
 ]
 
 function sendTool(env: Bindings) {
@@ -50,8 +51,11 @@ function sendTool(env: Bindings) {
   return withMoneyDisplay(defineTool({
     name: 'nectar.books.send', title: 'Send new sales to the books', scope: BOOKS_SCOPES.send, readOnly: false,
     classes: ['standard', 'commitment'], clauses: ['BOOK-001', 'AGENT-003'],
-    description: `Record in Pantry each invoice, credit note, void, payment, refund, returned payment, write-off and recovery in Nectar that Pantry does not hold yet, in the currency of the books, in order, with its own date, tax and customer. Never sent but listed in other: goodwill credit; prepaid purchase invoices; records of a separate billing entity; an invoice below zero or whose tax cannot be stated as sales lines; credits, write-offs and recoveries on those invoices; a refund without its credit note, or a credit without its money; a refund the payment processor later failed; records of a customer erased before sending. An entry in another currency is never sent; attention names it. Nothing is recorded twice, so repeating it is safe. A payment sent here can no longer be moved to another bill in Nectar, so correct wrong bills first. One call sends up to ${SEND_LIMIT}; when more is true, call again with after. Leave the account IDs out first: if Pantry has several, the refusal lists the choices. recordLateOn is a day in an open month for entries dated in a closed month; ask the accountant for it. attention lists each entry not recorded, with what to do next. The books must handle other by hand. Then call nectar.books.check for the month.`,
-    inputSchema: closed({}, { incomeAccountId: account, bankAccountId: account, badDebtAccountId: account, recordLateOn: date, after: account }),
+    description: `Record in Pantry each invoice, credit note, void, payment, refund, returned payment, write-off and recovery in Nectar that Pantry does not hold yet, in order, with its own date, tax and customer. A payment settles its invoice on the day the money came, however late it was matched. Never sent but listed in other: goodwill credit; prepaid purchase invoices; records of a separate billing entity; an invoice below zero or whose tax cannot be stated as sales lines; credits, write-offs and recoveries on those invoices; a refund without its credit note, or a credit without its money; a refund the payment processor later failed; records of a customer erased before sending. An invoice in another currency goes at the rate recorded for its day, and its payment as the amount that arrived in the bank. attention names one without: supply it in inBooks, a published rate with its source or the amount on the bank statement, never an estimate. Nothing is recorded twice, so repeating it is safe. A payment sent here can no longer be moved to another bill in Nectar, so correct wrong bills first. One call sends up to ${SEND_LIMIT}; when more is true, call again with after. Leave the account IDs out first: if Pantry has several, the refusal lists the choices. recordLateOn is a day in an open month for entries dated in a closed month; ask the accountant for it. attention lists each entry not recorded, with what to do next. The books must handle other by hand. Then call nectar.books.check for the month.`,
+    inputSchema: closed({}, { incomeAccountId: account, bankAccountId: account, badDebtAccountId: account, exchangeAccountId: { ...account, description: 'The account for exchange gains and losses. The owner chooses it once.' },
+      inBooks: { ...list(closed({ entry: account }, { rate: { type: 'string', maxLength: 13, description: 'For an invoice: the book currency for one unit of its own, such as 0.79.' }, source: { type: 'string', minLength: 1, maxLength: 300, description: 'Where that rate is published, and for which day.' },
+        amount: { type: 'integer', minimum: 1, description: 'For a payment or refund: what the bank moved, in the smallest unit of the book currency.' } })), maxItems: SEND_LIMIT, description: 'What entries in another currency are worth in the books, by the entry IDs in attention.' },
+      recordLateOn: date, after: account }),
     outputSchema: closed({
       message: text, currency: text, booksStart: date, recorded: integer, already: integer, waiting: integer, refused: integer,
       recordedKinds: { type: 'object', additionalProperties: integer },
@@ -74,12 +78,14 @@ function sendTool(env: Bindings) {
       const dates = plan.batch.map(entry => entry.date).toSorted()
       const which = plan.batch.length
         ? [`Dated ${dates[0]} to ${dates.at(-1)}, batch ${(await fingerprint(plan.batch.map(entry => entry.id))).slice(0, 32)}`] : []
+      // Whoever says yes sees each rate and each amount an agent may have supplied.
+      const abroad = plan.batch.flatMap(entry => { const words = inBooksWords(entry, plan.books.currency); return words ? [`${entry.customer.name}, ${entry.kind} of ${entry.date}: ${words}`] : [] })
       return {
-        items: [`${plan.batch.length} new entries for Pantry${counts.length ? `: ${counts.join(', ')}` : ''}`, ...which,
+        items: [`${plan.batch.length} new entries for Pantry${counts.length ? `: ${counts.join(', ')}` : ''}`, ...which, ...abroad,
           ...(plan.more ? ['More entries wait for a later call'] : []),
           ...(plan.recordLateOn ? [`Entries dated in a closed month are recorded on ${plan.recordLateOn}`] : []),
           ...(plan.other.length ? [`${plan.other.length} amount${plan.other.length === 1 ? '' : 's'} not sent, to be handled by hand`] : [])],
-        amount: { value: planMoney(plan) / 100, currency: plan.books.currency },
+        amount: { value: plan.money / 100, currency: plan.books.currency },
       }
     },
     async run(args, ctx) {
@@ -105,33 +111,37 @@ function booksRead(env: Bindings, scope: string, tool: { name: string; title: st
 }
 
 const figure = closed({ tool: integer, pantry: integer, elsewhere: integer, difference: integer })
+const maybeInteger = { type: ['integer', 'null'] }, compared = closed({ tool: integer, pantry: maybeInteger, difference: maybeInteger })
 
 export function booksTools(env: Bindings) {
   return [
     sendTool(env),
     booksRead(env, BOOKS_SCOPES.check, {
       name: 'nectar.books.check', title: 'Check a period against the books',
-      description: 'Compare Nectar with Pantry from one day to another, normally a whole month, after nectar.books.send. It changes nothing. agrees is true only when every entry is the same on both sides and all four figures match: what customers owe at the end of to, tax on sales, sales, and money received less refunded. Otherwise differences names each entry, its problem and what it means. elsewhere lists records made in Pantry itself. Never call a month finished while agrees is false. Amounts are whole numbers in the smallest unit, so 12000 is 120.00.',
+      description: 'Compare Nectar with Pantry from one day to another, normally a whole month, after nectar.books.send. It changes nothing. agrees is true only when every entry is the same on both sides and all four figures match: what customers owe at the end of to, tax on sales, sales, and money received less refunded. Otherwise differences names each entry, its problem and what it means. currencies compares what is owed in each other currency, and shows what the books hold for it. outsideBooks names what Pantry has no place for, with what to do; it is no difference, so tell the owner. elsewhere lists records made in Pantry itself. Never call a month finished while agrees is false. Amounts are whole numbers in the smallest unit, so 12000 is 120.00.',
       inputSchema: closed({ from: date, to: date }),
       outputSchema: closed({
         message: text, from: date, to: date, currency: text, booksStart: date, agrees: { type: 'boolean' }, entries: integer,
         figures: closed({ customersOwe: figure, taxOnSales: figure, sales: figure, money: figure }),
-        differences: list(closed({ problem: text, id: maybe, kind: maybe, date: maybe, number: maybe, customer: maybe, amount: { type: ['integer', 'null'] }, currency: text, message: text })),
+        differences: list(closed({ problem: text, id: maybe, kind: maybe, date: maybe, number: maybe, customer: maybe, amount: maybeInteger, currency: text, message: text })),
+        currencies: list(closed({ currency: text, customersOwe: compared, inBooks: closed({ currency: text, billed: compared, money: compared, customersOwe: integer, fees: integer, exchangeGain: integer }) })),
+        outsideBooks: list(closed({ id: text, kind: text, date, number: maybe, customer: text, amount: integer, currency: text, message: text, next: text })),
         elsewhere: list({ type: 'object' }), elsewhereCount: integer,
       }),
     }, async ({ from, to }) => {
       const answer = await checkBooks(env, from, to)
-      return { message: answer.agrees ? `Nectar and Pantry agree from ${from} to ${to}.`
-        : `Nectar and Pantry do not agree from ${from} to ${to}. ${answer.differences.length} differences are named.`, ...answer }
+      const outside = answer.outsideBooks.length ? ` ${answer.outsideBooks.length} ${answer.outsideBooks.length === 1 ? 'record has' : 'records have'} no place in these books: tell the owner what outsideBooks says.` : ''
+      return { message: `${answer.agrees ? `Nectar and Pantry agree from ${from} to ${to}.`
+        : `Nectar and Pantry do not agree from ${from} to ${to}. ${answer.differences.length} differences are named.`}${outside}`, ...answer }
     }),
     booksRead(env, BOOKS_SCOPES.entries, {
       name: 'nectar.books.entries', title: 'List sales entries for another ledger',
-      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. A payment moved to another bill changes its entries under the same or new ids, so after a move read those days again and replace that payment’s entries. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
+      description: 'List every sale, credit, receipt, refund and bad debt in Nectar from one day to another as plain bookkeeping entries, for books kept outside Pantry. Record each id once. A payment moved to another bill changes its entries under the same or new ids, so after a move read those days again and replace that payment’s entries. An application counts from its date, the day the money came. One with matched was matched later, and is listed for that day too; if that month is closed in your books, record it on the day in matched. An entry can name another by id in invoice or of; record that one first, reading earlier days if needed. kind other is an amount with no ordinary kind, with its reason. It covers every currency. Pass nextCursor as cursor until it is null. For Pantry use nectar.books.send. Amounts are whole numbers in the smallest unit.',
       inputSchema: closed({ from: date, to: date }, { cursor: account }),
       outputSchema: closed({ shape: text, source: text, from: date, to: date, count: integer, entries: { ...list({ type: 'object' }), maxItems: PAGE }, nextCursor: maybe }),
     }, async ({ from, to, cursor }) => {
       await requirePeriod(env, from, to)
-      const all = (await salesEntries(env, to)).entries.filter(entry => entry.date >= from)
+      const all = (await salesEntries(env, to, { apart: true })).entries.filter(entry => entry.date >= from || entry.kind === 'application' && entry.matched && entry.matched >= from && entry.matched <= to)
       const start = cursor ? all.findIndex(entry => entry.id === cursor) + 1 : 0
       if (cursor && !start) throw new ToolRefusal('cursor_unknown', 'That cursor is not in this period.', { next: 'Start again without cursor.' })
       const entries = all.slice(start, start + PAGE)
