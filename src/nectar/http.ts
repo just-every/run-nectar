@@ -93,7 +93,7 @@ async function apiResponse(env: Bindings, actor: Actor, request: Request, url: U
     if (!action) throw new NectarError('not_found', 404)
     const key = request.headers.get('idempotency-key')
     if (key === null) return send(await action(env, actor, await Input.from(request), request))
-    const stored = await idempotent(env, actor, request, key, `${path}\n${version}`, async () => await action(env, actor, await Input.from(request), request))
+    const stored = await idempotent(env, actor, request, key, path, version, async () => await action(env, actor, await Input.from(request), request))
     return send(stored.body, stored.replayed ? { 'idempotent-replayed': 'true' } : {})
   }
   const { name, view, id } = route(path)
