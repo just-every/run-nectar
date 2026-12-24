@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { collectionCapture } from '../fixtures/stripe-collection-edge.mjs'
 import { file } from './harness.mjs'
+import { nativeCollectionEdge } from './native-collection.mjs'
 import { importedCashEdge } from './processor-cash-imported.mjs'
 
 const ACCOUNT = 'synthetic-nectar-account', NOW = '2026-10-28T10:00:00Z', noon = date => Date.parse(`${date}T19:00:00Z`) / 1000
@@ -11,9 +12,13 @@ let edge
 const disputes = new Map()
 export const harnessOptions = () => {
   edge = importedCashEdge()
+  // The customer's saved card, and what is charged to it here.
+  const cards = nativeCollectionEdge()
+  cards.accounts.set(1, ACCOUNT); cards.customers.set('synthetic-nectar-1', { account: 1, method: 'synthetic-nectar-method' }); cards.capturedAt(NOW)
   const stripeFetch = async request => {
     const url = new URL(request.url), id = url.pathname.split('/').at(-1)
     if (id === 'disputes') return Response.json({ object: 'list', has_more: false, data: [...disputes.values()].filter(row => row.charge === url.searchParams.get('charge')) })
+    if (id === 'customers' || request.method === 'POST' && id === 'payment_intents' || url.href.includes('-native-')) return cards.fetch(request)
     return disputes.has(id) ? Response.json(disputes.get(id)) : edge.fetch(request)
   }
   return { localTime: NOW, stripeFetch, stripeSecret: 'synthetic-nectar-1' }
@@ -41,9 +46,13 @@ export async function bothSidesFlow(h, owner) {
     await consume(event)
   }
   const task = async name => (await api('tasks')).find(row => row.title.includes(name)), state = async name => { const row = await task(name); return [row.status, row.bothSides?.state] }
-  const paidHere = async month => {
-    const run = await api('billrun.prepare', { period: month }), bill = (await api(`runs/${run.id}`)).invoices.find(row => row.subscription_id === sub.id), amount = (bill.total_cents / 100).toFixed(2)
+  const issued = async month => {
+    const run = await api('billrun.prepare', { period: month }), bill = (await api(`runs/${run.id}`)).invoices.find(row => row.subscription_id === sub.id)
     await api('invoice.approve', { invoice: bill.id, acknowledge: true }); await api('invoice.finalise', { invoice: bill.id })
+    return bill
+  }
+  const paidHere = async month => {
+    const bill = await issued(month), amount = (bill.total_cents / 100).toFixed(2)
     const { payment } = await api('payment.record', { customer, amount, received_on: `${month}-05`, method: 'bank_transfer', reference: `SYNTHETIC-${month}` })
     await api('payment.allocate', { payment, invoice: bill.id, amount })
     return bill.id
@@ -86,6 +95,21 @@ export async function bothSidesFlow(h, owner) {
   for (const type of ['payment_intent.succeeded', 'charge.succeeded']) await consume(edge.billsEvent('stripe-gap', type))
   await daily()
   assert.deepEqual(await state('stripe-gap'), ['done', undefined])
+
+  // October's card charge was ticked before Stripe told of its own payment: that tick is refused. The bill is then never ticked
+  // by itself, also once its task is closed, and only the owner's own fresh choice charges it.
+  await api('collection.customer.bind', { customer, account_ref: ACCOUNT, stripe_customer_ref: 'synthetic-nectar-1', confirm: true })
+  await api('business.configure', { ...await api('business'), payment_terms_days: 0 })
+  const october = await issued('2026-10'), listed = async () => (await api('card-charges')).ready.find(row => row.invoice === october.id)
+  const ticked = async () => new RegExp(`value="${october.id}[^>]* checked`).test(await h.page('/app/card-charges', owner)), press = async charge => (await api('collection.charge', { charges: [charge], confirm: true })).results[0]
+  const early = await listed()
+  assert.equal(await ticked(), true)
+  await chargedThere('stripe-october', ['2026-10-01', '2026-11-01'])
+  assert.deepEqual([(await press(early.charge)).status, await ticked()], ['refused', false])
+  await api('task.complete', { task: (await task('stripe-october')).id, outcome: 'Looked fine' })
+  const after = await listed()
+  assert.deepEqual([after.compareWithStripe, after.comparedWithStripe, await ticked(), (await press(early.charge)).status], [false, true, false, 'refused'])
+  assert.deepEqual([(await press(after.charge)).status, (await press(after.charge)).status], ['collected', 'refused'])
 
   // The move is taken back before November: no bill run will bill it, and a refund in Stripe still reaches the task.
   await chargedThere('stripe-after', ['2026-11-01', '2026-12-01'])

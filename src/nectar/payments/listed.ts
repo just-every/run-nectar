@@ -10,14 +10,14 @@ import { clockInstant } from '../clock'
 import { all, insist, NectarError, one, parseJson, readsTogether, type Row } from '../core'
 import { localDate } from '../dates'
 import { Input } from '../input'
+import { COMPARED_SQL, EVIDENCE_SQL, noteComparisons, openComparisons, pausedCharges } from '../charge-review'
 import { providerKey } from '../live-payment-links'
-import { billsToCompare } from '../movein/both-sides'
 import { collectionOwner } from '../movein/collection-state'
 import { queryBudget } from '../query-budget'
 import { UNALLOCATED_SQL } from '../receivables'
 import { chosenCardState } from '../saved-card'
-import { standingInvoice } from '../standing-collection'
-import { confirmNativeCollection, prepareNativeCollection } from './collection'
+import { standingInvoice } from '../standing-authority'
+import { confirmCharge, prepareCharge } from './collection'
 import { bindNativeCollectionCustomer } from './customer'
 import { nativeCollectionView, NOT_SENT, storedNativeCollection } from './state'
 import { NativeStripeError, savedCards, stripeForAccount, type DefaultCard } from './stripe'
@@ -47,7 +47,7 @@ async function eachListed<T, R>(env: Bindings, rows: T[], work: (env: Bindings, 
     answers.forEach((answer, index) => {
       if (answer.status === 'fulfilled') { done.push({ row: together[index]!, result: answer.value }); return }
       if (!(answer.reason instanceof NectarError)) throw answer.reason
-      done.push({ row: together[index]!, refused: answer.reason.code })
+      done.push({ row: together[index]!, refused: answer.reason.reason ?? answer.reason.code })
     })
   }
   return { done, rest: rows.slice(done.length) }
@@ -71,22 +71,25 @@ export async function bindListedCustomers(env: Bindings, actor: Actor, input: In
     ...going('collection.customers.bind', 'customers', rest) }
 }
 
-/** What the owner saw and ticked: this bill, this amount, this card. Any other amount or card is refused. */
-const chargeOf = (invoice: string, amountCents: number, method: string) => `${invoice}.${amountCents}.${method}`
+/** What the owner saw and ticked: this bill, this amount, this card, and how many comparisons with Stripe and separations of
+ * held money were then on record for it. Anything else is refused. */
+const chargeOf = (invoice: string, amountCents: number, method: string, evidence: number) => `${invoice}.${amountCents}.${method}${evidence ? `.${evidence}` : ''}`
 
 export async function chargeListedBills(env: Bindings, actor: Actor, input: Input) {
   await collectionOwner(env, actor)
   input.only(['charges', 'confirm', 'returnTo'])
   insist(input.flag('confirm'), 'native_collection_confirmation_required')
   const charges = [...new Set(input.list('charges'))]
-  insist(charges.length > 0 && charges.length <= LISTED && charges.every(charge => /^[\w-]{1,100}\.\d{2,8}\.[\w-]{1,255}$/.test(charge)), 'invalid_charges')
+  insist(charges.length > 0 && charges.length <= LISTED && charges.every(charge => /^[\w-]{1,100}\.\d{2,8}\.[\w-]{1,255}(\.\d{1,6})?$/.test(charge)), 'invalid_charges')
+  const seen = await noteComparisons(env)
   const { done, rest } = await eachListed(env, charges, async (own, charge) => {
     const [invoice] = charge.split('.') as [string]
     // A charge Stripe never received keeps its claim and is sent under it.
     const waiting = await one(own, 'SELECT r.id FROM nc_native_collections r JOIN nc_native_collection_claims k ON k.request_id=r.id WHERE k.invoice_id=? AND r.error_code=?', invoice, NOT_SENT)
-    const reviewed = waiting ? nativeCollectionView(await storedNativeCollection(own, waiting.id)) : await prepareNativeCollection(own, actor, Input.of({ invoice }))
-    insist(chargeOf(invoice, reviewed.amount_cents, reviewed.payment_method_ref) === charge && reviewed.instructions.confirm, 'native_collection_confirmation_changed', 409)
-    return confirmNativeCollection(own, actor, Input.of(reviewed.instructions.confirm))
+    const reviewed = waiting ? nativeCollectionView(await storedNativeCollection(own, waiting.id)) : await prepareCharge(own, actor, Input.of({ invoice }), seen)
+    insist(Number(charge.split('.')[3] ?? 0) === reviewed.evidence, 'charge_review_changed', 409)
+    insist(chargeOf(invoice, reviewed.amount_cents, reviewed.payment_method_ref, reviewed.evidence) === charge && reviewed.instructions.confirm, 'native_collection_confirmation_changed', 409)
+    return confirmCharge(own, actor, Input.of(reviewed.instructions.confirm), seen)
   })
   const rows = done.map(({ row, result, refused }) => ({ invoice: row.split('.')[0]!, ...(result ? { status: result.status as string, amountCents: result.amount_cents as number, request: result.id as string, error: result.error_code as string | null } : { status: 'refused', reason: refused }) }))
   return { collected: rows.filter(row => row.status === 'collected').length, results: rows, ...going('collection.charge', 'charges', rest) }
@@ -97,7 +100,7 @@ export async function chargeListedBills(env: Bindings, actor: Actor, input: Inpu
 const AUTOMATIC = `(NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
     AND (EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=i.id AND status NOT IN ('revoked','invalidated')) OR ${standingInvoice}))`
 
-const OPEN = `(SELECT i.id, i.number, i.issue_date, i.due_date, i.currency, i.billing_entity_id, i.billing_route_json, c.id AS customer_id, c.name AS customer, p.id AS payer_id, p.name AS payer, ${AUTOMATIC} AS automatic,
+const OPEN = `(SELECT i.id, i.number, i.issue_date, i.due_date, i.currency, i.billing_entity_id, i.billing_route_json, c.id AS customer_id, c.name AS customer, p.id AS payer_id, p.name AS payer, ${AUTOMATIC} AS automatic, ${EVIDENCE_SQL} AS evidence, ${COMPARED_SQL} AS compared,
     ${BALANCE_SQL} - (SELECT COALESCE(SUM(amount_cents),0) FROM nc_cadence_disputes WHERE invoice_id=i.id AND resolved_at IS NULL) AS amount_cents
   FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id LEFT JOIN nc_invoice_payers d ON d.invoice_id=i.id JOIN nc_customers p ON p.id=COALESCE(d.payer_id,i.customer_id)
   WHERE i.status='issued' AND c.status='active' AND c.erased_at IS NULL AND p.status='active' AND p.erased_at IS NULL
@@ -127,11 +130,12 @@ async function moneyBeside(env: Bindings, invoices: string[]) {
 }
 
 /** Every issued bill still owed that nothing else is collecting, with the card a charge would use or why there is none.
- * `automatic` counts the due bills that are left out because automatic charges have them or their customer stopped those. */
+ * `automatic` counts the due bills that are left out because automatic charges have them or their customer stopped those;
+ * `paused` lists the bills whose automatic charge waits for the owner. */
 export async function chargeableBills(env: Bindings, actor: Actor) {
   requireOwner(actor)
   const asOf = await companyDay(env)
-  const [open, automatic] = await Promise.all([all(env, `SELECT * FROM ${OPEN} AND NOT automatic ORDER BY due_date, number LIMIT ${LISTED}`), count(env, 'automatic', asOf)])
+  const [open, automatic, paused, compare] = await Promise.all([all(env, `SELECT * FROM ${OPEN} AND NOT automatic ORDER BY due_date, number LIMIT ${LISTED}`), count(env, 'automatic', asOf), pausedCharges(env), openComparisons(env)])
   const since = clockInstant(env) - 86_400_000
   const recent = await all(env, `SELECT r.id, r.invoice_id, i.number, c.id AS customer_id, c.name AS customer, r.amount_cents, r.currency, r.status, r.error_code, json_extract(r.proof_json, '$.declineCode') AS decline_code, ${BALANCE_SQL}>0 AS owed FROM nc_native_collections r
     JOIN nc_native_collection_claims k ON k.request_id=r.id JOIN nc_invoices i ON i.id=r.invoice_id JOIN nc_customers c ON c.id=r.customer_id
@@ -157,10 +161,10 @@ export async function chargeableBills(env: Bindings, actor: Actor) {
       const { cards, complete } = await savedCards(stripe, rows.map(row => row.stripeCustomer))
       const states = new Map(await Promise.all([...cards].filter((entry): entry is [string, DefaultCard] => !!entry[1]).map(async ([ref, card]) => [ref, (await chosenCardState(together, account, card)).state] as const)))
       for (const row of rows) {
-        const card = cards.get(row.stripeCustomer), state = states.get(row.stripeCustomer)
+        const card = cards.get(row.stripeCustomer), state = states.get(row.stripeCustomer), evidence = row.evidence + Number(compare.unrecorded.has(row.id))
         if (!card) leave([row], !cards.has(row.stripeCustomer) && !complete ? 'unknown' : 'no_card')
         else if (state !== 'chosen') leave([row], state!)
-        else ready.push({ ...shown(row), card: { brand: card.card.brand, last4: card.card.last4 }, livemode: card.livemode, charge: chargeOf(row.id, row.amount_cents, card.paymentMethodRef) })
+        else ready.push({ ...shown(row), card: { brand: card.card.brand, last4: card.card.last4 }, livemode: card.livemode, evidence, comparedWithStripe: !!row.compared || compare.open.has(row.id), charge: chargeOf(row.id, row.amount_cents, card.paymentMethodRef, evidence) })
       }
     } catch (error) {
       if (!(error instanceof NativeStripeError || error instanceof NectarError)) throw error
@@ -170,6 +174,7 @@ export async function chargeableBills(env: Bindings, actor: Actor) {
     if (!(error instanceof NativeStripeError || error instanceof NectarError)) throw error
     leave(open.filter(row => !without.some(left => left.invoice === row.id)), 'unknown')
   }
-  const [beside, compare] = ready.length ? await Promise.all([moneyBeside(env, ready.map(row => row.invoice)), billsToCompare(env)]) : [new Map(), new Set()]
-  return { asOf, ready: ready.map(row => ({ ...row, ...beside.get(row.invoice), compareWithStripe: compare.has(row.invoice) })), without, recent, automatic }
+  const beside = ready.length ? await moneyBeside(env, ready.map(row => row.invoice)) : new Map()
+  return { asOf, ready: ready.map(row => ({ ...row, ...beside.get(row.invoice), compareWithStripe: compare.open.has(row.invoice) })), without, recent, automatic,
+    paused: paused.map(row => ({ ...shown({ ...row, payer_id: row.customer_id }), comparedWithStripe: !!row.compared })) }
 }

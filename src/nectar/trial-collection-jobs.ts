@@ -9,6 +9,7 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, stmt, type Row } from './core'
 import { today } from './dates'
+import { automaticReviewGuard, chargePaused, noteBeforeAutomatic, waitsForPerson } from './charge-review'
 import { moneyHeld, moneyHeldGuard } from './held-credit'
 import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
 import { bindingGuard, paymentIdentity, type NativeCollectionBasis } from './payments/state'
@@ -34,8 +35,10 @@ async function collectTrial(env: Bindings, authorization: string) {
   await issueAuthorizedTrialInvoice(env, authorization)
   let row = await storedTrialCollection(env, authorization)
   insist(row.status === 'active' && row.invoice_id, 'trial_collection_inactive', 409)
-  // Through its approved day the charge waits for a person to say whether money already held pays the bill.
-  if (await moneyHeld(env, row.invoice_id)) return
+  // Through its approved day the charge waits for a person to say whether money already held pays the bill, and then for
+  // the owner to release it: money kept apart is no word to charge.
+  const seen = await noteBeforeAutomatic(env)
+  if (await moneyHeld(env, row.invoice_id) || await chargePaused(env, row.invoice_id)) return
   const { q, selected } = await currentTrialCollection(env, row, true)
   const source = await nativeCollectionSource(env, row.invoice_id)
   insist(source.row.balance_cents === q.amountCents && source.payerId === q.customer
@@ -49,7 +52,7 @@ async function collectTrial(env: Bindings, authorization: string) {
   let native: Row = { id: request, invoice_id: row.invoice_id, customer_id: q.customer, amount_cents: q.amountCents,
     status: 'claimed', revision: newId(), basis_json: canonical(basis) }
   const revision = newId()
-  await commit(env, [trialCollectionGuard(env, row), nativeSourceGuard(env, source), moneyHeldGuard(env, row.invoice_id), bindingGuard(env, basis),unusableMethodGuard(env,q.accountRef,q.customerRef,q.paymentMethodRef),
+  await commit(env, [trialCollectionGuard(env, row), nativeSourceGuard(env, source), moneyHeldGuard(env, row.invoice_id), automaticReviewGuard(env, row.invoice_id, seen), bindingGuard(env, basis),unusableMethodGuard(env,q.accountRef,q.customerRef,q.paymentMethodRef),
     guard(env, 'native_collection_already_claimed', 'NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)', row.invoice_id),
     stmt(env, `INSERT INTO nc_native_collections(id,invoice_id,customer_id,account_ref,stripe_customer_ref,payment_method_ref,status,basis_json,basis_hash,amount_cents,currency,prepared_by,prepared_at,revision)
       VALUES(?,?,?,?,?,?,'pending',?,?,?,'usd',?,?,?)`, request, row.invoice_id, q.customer, q.accountRef, q.customerRef, q.paymentMethodRef, canonical(basis), await fingerprint(basis), q.amountCents, q.owner, at, native.revision),
@@ -120,7 +123,7 @@ export async function runTrialCollections(env: Bindings) {
       // Pre-claim failures invalidate the authority. After a claim the existing
       // native record is the only recovery path, with read-only reconciliation.
       const held = await storedTrialCollection(env, row.id)
-      if (held.status !== 'active') continue
+      if (held.status !== 'active' || waitsForPerson(error)) continue
       const code = error instanceof Error && 'code' in error ? String(error.code) : 'trial_collection_unavailable'
       await commit(env, [guard(env, 'trial_collection_state_changed', "EXISTS(SELECT 1 FROM nc_trial_collections WHERE id=? AND revision=? AND status='active')", held.id, held.revision),
         stmt(env, "UPDATE nc_trial_collections SET status='invalidated',error_code=?,ended_at=?,revision=? WHERE id=?", code, clockInstant(env), newId(), held.id)],

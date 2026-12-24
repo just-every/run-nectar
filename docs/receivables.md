@@ -23,8 +23,10 @@ automatic charges is not offered either; the page says how many these are.
    A bill marked **On hold** cannot be selected. [Review the funds](#credit-held)
    first. A bill with money deliberately kept separate remains unticked. You
    can select it after checking both histories.
-   Nor is one ticked that a follow-up task asks you to
-   [compare with what Stripe took](/docs/move-in#charged-on-both-sides).
+   Nor is one ticked that a follow-up task asked you to
+   [compare with what Stripe took](/docs/move-in#charged-on-both-sides), also
+   after that task is done. Read the task and both histories, then tick the
+   bill yourself if it is still owed.
 2. Record your bank's latest lines first when customers can pay by transfer. A bill that
    prints your payment details can be paid that way while you charge its card, and Nectar
    knows only transfers that were recorded here. The page says how many bills print them.
@@ -32,6 +34,7 @@ automatic charges is not offered either; the page says how many these are.
    charged once at most, for exactly the amount shown, and a decline does not
    stop the others. When a long list takes several presses, check the selection
    again each time. A new transfer or comparison task can leave a bill unticked.
+   A bill you ticked before one of them turned up is not charged.
 4. Read **What the cards answered**.
 
 **Owed, but not by card** names each customer whose card cannot be charged, with
@@ -42,6 +45,29 @@ never charged again: open the invoice and check the existing payment. Only a
 charge Stripe never received is offered again. An invoice is due after the
 **Payment terms (days)** under **Business and tax**; 0 makes it due on the day
 it is issued.
+
+### Automatic charges that wait for you
+
+Nectar charges some bills by itself because the customer agreed to it. That
+charge, and each later try of a refused one, waits for the owner when:
+
+- Stripe Billing took money for the same days, also after you mark the
+  follow-up task done; or
+- you chose **Ask for this bill in full** and kept money apart from the bill.
+
+Home and **Charge saved cards** name these bills. Other bills go on as usual.
+
+1. Open the bill and compare both billing histories.
+2. If the amount is still owed, tick **I checked both histories** and press
+   **Release this charge**. The card or bank account is charged once, within
+   a few minutes.
+3. If it is not owed, correct the bill or use the money held. Leave the charge
+   as it is, or withdraw it.
+
+The release is for that one bill and amount. A new payment, a new comparison or
+a changed amount makes the charge wait again. A charge the customer agreed to for
+the day of issue ends with that day, and one agreed to at signup ends 14 days
+after issue. After that you collect the bill yourself.
 
 ## Credit notes
 
@@ -194,10 +220,12 @@ Only a person with approval can apply the balance or keep it apart. A queued
 bill email is checked again within 15 minutes. A fully paid bill says it is
 paid and a partly paid bill gives the remainder. Check **Invoice email** for
 other holds, a missed send or a changed message that needs fresh approval.
-Releasing the hold can also let an authorized invoice charge or retry proceed
-under its original amount and time limits. Standing charges authorized at signup
-still wait for unused credit, even when kept apart. Review the remaining balance
-before requesting it another way. A decision on this bill does not reserve a
+Keeping money apart takes nothing from the customer's card or bank account. An
+automatic charge of that bill then
+[waits for the owner](#automatic-charges-that-wait-for-you). When you use a part of
+the money, a charge the customer agreed to at signup takes the rest. One that
+was agreed to for the whole amount no longer runs, so collect the rest yourself.
+A decision on this bill does not reserve a
 deposit against automatic application on a future bill.
 The queue expires after 30 days. Do not send a second copy while it waits.
 

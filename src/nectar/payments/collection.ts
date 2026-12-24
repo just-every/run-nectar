@@ -7,6 +7,7 @@ import { actorLabel, requireOwner, type Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
+import { evidenceGuard, evidenceUnchanged, noteComparisons } from '../charge-review'
 import { moneyHeld, moneyHeldGuard } from '../held-credit'
 import type { Input } from '../input'
 import { collectionAuthority, collectionOwner } from '../movein/collection-state'
@@ -21,9 +22,14 @@ import { NativeStripeError, capturedPayment, providerUnavailable, readIntent, sa
 
 export { bindNativeCollectionCustomer } from './customer'
 
-export async function prepareNativeCollection(env: Bindings, actor: Actor, input: Input) {
+export const prepareNativeCollection = (env: Bindings, actor: Actor, input: Input) => prepareCharge(env, actor, input)
+export const confirmNativeCollection = (env: Bindings, actor: Actor, input: Input) => confirmCharge(env, actor, input)
+
+/** `known` is how far a list of charges had read the record of comparisons with Stripe when it began. */
+export async function prepareCharge(env: Bindings, actor: Actor, input: Input, known?: number) {
   await collectionOwner(env, actor)
   input.only(['invoice', 'returnTo'])
+  if (known === undefined) await noteComparisons(env)
   const source = await nativeCollectionSource(env, input.text('invoice', { max: 100 }))
   insist(!await moneyHeld(env, source.row.id), 'invoice_money_held', 409)
   insist(!await one(env,"SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')",source.row.id),'automatic_collection_managed',409)
@@ -100,15 +106,18 @@ export async function recordIntentOutcome(env: Bindings, actor: Actor, row: Row,
   return recordCaptured(env, actor, current, await capturedPayment(stripe, intent, identity, (await requireBusiness(env)).timezone))
 }
 
-export async function confirmNativeCollection(env: Bindings, actor: Actor, input: Input) {
+export async function confirmCharge(env: Bindings, actor: Actor, input: Input, known?: number) {
   await collectionOwner(env, actor)
-  input.only(['request', 'basis_hash', 'confirm', 'amount_cents', 'account_ref', 'stripe_customer_ref', 'payment_method_ref', 'returnTo'])
+  input.only(['request', 'basis_hash', 'confirm', 'amount_cents', 'account_ref', 'stripe_customer_ref', 'payment_method_ref', 'evidence', 'returnTo'])
   insist(input.flag('confirm'), 'native_collection_confirmation_required')
+  const seen = known ?? await noteComparisons(env), evidence = input.integer('evidence', { max: 999999, optional: true }) ?? 0
   const row = await storedNativeCollection(env, input.text('request', { max: 100 }))
   const again = notSent(row)
   insist(row.status === 'pending' || again, 'native_collection_already_claimed', 409)
   const { source, basis } = await currentNativeCollection(env, actor, row)
   insist(!await moneyHeld(env, source.row.id), 'invoice_money_held', 409)
+  // The person confirms the bill as they saw it, with every comparison and separation then on record.
+  insist(row.evidence === evidence, 'charge_review_changed', 409)
   insist(!await one(env,"SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')",row.invoice_id),'automatic_collection_managed',409)
   insist(!await one(env,'SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?',row.invoice_id),'prepaid_topup_invoice_managed',409)
   await prepaidFundingForInvoice(env, row.invoice_id)
@@ -118,7 +127,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
   const selected = await stripeForAccount(env, basis.accountRef).catch(providerUnavailable)
   insist(canonical(await savedCard(selected.stripe, basis.customerRef).catch(providerUnavailable)) === canonical({ customerRef: basis.customerRef, paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, card: basis.card }), 'native_collection_card_changed', 409)
   const revision = newId(), at = clockInstant(env)
-  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), moneyHeldGuard(env, source.row.id), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
+  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), moneyHeldGuard(env, source.row.id), evidenceGuard(env, source.row.id, evidence, seen), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
     guard(env,'prepaid_topup_invoice_managed','NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)',source.row.id),
     ...(again ? [
     guard(env, 'native_collection_already_claimed', "EXISTS(SELECT 1 FROM nc_native_collections r JOIN nc_native_collection_claims k ON k.request_id=r.id WHERE r.id=? AND r.status='uncertain' AND r.error_code=? AND r.payment_intent_ref IS NULL AND r.revision=? AND r.basis_hash=? AND k.invoice_id=?)", row.id, NOT_SENT, row.revision, row.basis_hash, row.invoice_id),
@@ -129,7 +138,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
     stmt(env, 'INSERT INTO nc_native_collection_claims(invoice_id,request_id,customer_id,account_ref,intent_key,claimed_by,claimed_at) VALUES(?,?,?,?,?,?,?)', row.invoice_id, row.id, row.customer_id, basis.accountRef, basis.key, actor.id, at),
     stmt(env, "UPDATE nc_native_collections SET status='claimed',claimed_by=?,claimed_at=?,revision=? WHERE id=?", actor.id, at, revision, row.id),
     ]),
-  ], { actor: actorLabel(actor), action: 'collection.claim', subject: row.id, detail: { invoice: row.invoice_id, basisHash: row.basis_hash, amountCents: row.amount_cents, accountRef: basis.accountRef, onePaymentAttempt: true } })
+  ], { actor: actorLabel(actor), action: 'collection.claim', subject: row.id, detail: { invoice: row.invoice_id, basisHash: row.basis_hash, amountCents: row.amount_cents, accountRef: basis.accountRef, evidence, onePaymentAttempt: true } })
   let current: Row = again ? await storedNativeCollection(env, row.id) : { ...row, status: 'claimed', revision }
   const unsent = async () => nativeCollectionView(await changeOutcome(env, actor, current, { status: 'uncertain', error_code: NOT_SENT }, 'not_sent'))
   try {
@@ -138,6 +147,8 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
     await prepaidFundingForInvoice(env, row.invoice_id)
     insist(canonical(await savedCard(selected.stripe, basis.customerRef)) === canonical({ customerRef: basis.customerRef,
       paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, card: basis.card }), 'native_collection_card_changed', 409)
+    // A receipt or a payment in Stripe can turn up during that last read. Nothing was sent, so the person looks again.
+    insist(!await moneyHeld(env, row.invoice_id) && await evidenceUnchanged(env, row.invoice_id, evidence, seen), 'charge_review_changed', 409)
   } catch { return unsent() }
   let received = false
   try {

@@ -7,6 +7,7 @@ import { actorLabel, type Actor } from './actor'
 import type { Input } from './input'
 import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, stmt, type Row } from './core'
+import { automaticReviewGuard, chargePaused, noteBeforeAutomatic } from './charge-review'
 import { moneyHeld, moneyHeldGuard } from './held-credit'
 import { prepaidFundingStatements } from './prepaid-funding'
 import { prepaidRevisionGuard } from './prepaid-records'
@@ -48,13 +49,15 @@ export async function chargePrepaidTopup(env:Bindings,actor:Actor,id:string){
   if(terminal(row)||['claimed','uncertain'].includes(row.status))return {id:row.id,status:row.status,noRetry:true}
   insist(row.status==='issued'&&row.invoice_id,'topup_purchase_not_issued',409)
   insist(!await moneyHeld(env,row.invoice_id),'invoice_money_held',409)
+  const seen=await noteBeforeAutomatic(env)
+  insist(!await chargePaused(env,row.invoice_id),'automatic_charge_paused',409)
   const {row:auth,q,selected,basis,balance}=await currentTopupAuthorization(env,row.authorization_id)
   const source=await nativeCollectionSource(env,row.invoice_id)
   insist(source.row.customer_id===q.customer&&source.row.balance_cents===q.amountCents&&source.row.total_cents===q.amountCents&&source.row.tax_cents===0&&(source.accountRef===null||source.accountRef===q.accountRef),'topup_purchase_changed',409)
   const purchase=await one(env,"SELECT 1 FROM nc_prepaid_funding_intents f JOIN nc_invoice_lines l ON l.invoice_id=f.invoice_id WHERE f.id=? AND f.invoice_id=? AND f.status='pending' AND f.amount_cents=? AND l.kind='prepaid_purchase' AND l.amount_cents=f.amount_cents AND json_extract(l.evidence_json,'$.prepaidPurchase')=f.id AND NOT EXISTS(SELECT 1 FROM nc_credit_notes WHERE invoice_id=f.invoice_id)",row.funding_id,row.invoice_id,q.amountCents)
   insist(purchase&&balance<=q.thresholdN,'topup_balance_or_purchase_changed',409)
   const revision=newId()
-  await commit(env,[topupRuntimeOwner(env,actor),topupAuthorizationGuard(env,auth),prepaidRevisionGuard(env,q.subscription,basis.revision),nativeSourceGuard(env,source),moneyHeldGuard(env,row.invoice_id),unusableMethodGuard(env,q.accountRef,q.customerRef,q.paymentMethodRef),
+  await commit(env,[topupRuntimeOwner(env,actor),topupAuthorizationGuard(env,auth),prepaidRevisionGuard(env,q.subscription,basis.revision),nativeSourceGuard(env,source),moneyHeldGuard(env,row.invoice_id),automaticReviewGuard(env,row.invoice_id,seen),unusableMethodGuard(env,q.accountRef,q.customerRef,q.paymentMethodRef),
     guard(env,'topup_claim_changed',"EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE id=? AND status='issued' AND revision=?) AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)",row.id,row.revision,row.invoice_id),
     stmt(env,"UPDATE nc_prepaid_topup_claims SET status='claimed',revision=? WHERE id=?",revision,row.id)],{actor:actorLabel(actor),action:'prepaid.topup.charge.claim',subject:row.id,detail:{authorization:auth.id,basis:auth.basis_hash,amountCents:q.amountCents,merchantInitiated:true}})
   row={...row,status:'claimed',revision}

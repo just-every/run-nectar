@@ -47,6 +47,7 @@ import { creditPolicy, creditRequests } from './credit-policy'
 import { reconciliationFor } from './reconciliation'
 import { RATING_VERSION, type Exception, type Rating, type RatingInput } from './rating'
 import { Input } from './input'
+import { automaticCharge } from './charge-review'
 import { queryBudget } from './query-budget'
 import { compareChargebeeInvoice } from './movein/chargebee-comparison'
 
@@ -256,6 +257,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
     calculation_json: undefined, comparison_json: undefined, exceptions_json: undefined,
     billedTo: invoice.status === 'issued' ? await billedTo(env, { id, legal_name: invoice.legal_name }, invoice.customer_name) : null,
     heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
+    automaticCharge: canRead(actor,'payments') ? await automaticCharge(env, id) : null,
     heldMoney: balanceCents !== null && balanceCents > 0 && canRead(actor,'payments') ? await heldMoney(env, { ...invoice, balance_cents: balanceCents }) : null,
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],

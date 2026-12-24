@@ -1,5 +1,6 @@
 import type { Row } from '../core'
 import { formatDate } from '../dates'
+import { restOfCharge } from './charge-review'
 import { cents, form, h, hidden, table } from './html'
 
 const KINDS: Record<string, string> = { payment: 'Payment', remittance: 'Remittance to review', goodwill: 'Goodwill' }
@@ -20,8 +21,8 @@ export function heldMoneySection(i: Row, approver: boolean) {
       : h`<p>The money is kept apart from this bill. The customer still owes ${money(i.balanceCents)}.</p>`}
     ${approver && usable > 0 ? h`${form('balance.apply', back, reviewed, `${held.undecided ? 'Use this credit' : 'Use this credit instead'}: ${money(usable)}`, { primary: held.undecided, secondary: !held.undecided })}
       <p class="hint">Goodwill applies first, then the oldest payment. ${held.undecided ? 'Money already kept apart stays separate.' : 'This changes your earlier decision.'}
-      ${left ? `${money(left)} will remain due.` : 'Nothing will remain due.'}</p>` : ''}
+      ${left ? `${money(left)} will remain due.${restOfCharge(i.automaticCharge, left, money)}` : 'Nothing will remain due.'}</p>` : ''}
     ${remittance ? h`<p>Review the remittance on <a href="/app/receivables#remittances">Receivables</a> to put it on the right bills.</p>` : ''}
     ${approver && held.undecided ? h`${form('balance.keep_apart', back, reviewed, `Ask for this bill in full: ${money(i.balanceCents)}`, { secondary: true })}
-      <p class="hint">Choose this only if the money is for something else, such as a deposit. It stays separate for this bill only. Queued mail and previously authorized charges may resume. Check both billing histories first.</p>` : ''}`
+      <p class="hint">Choose this only if the money is for something else, such as a deposit. It stays separate for this bill only. Queued mail can then go out.${i.automaticCharge ? ' The automatic charge stays paused until the owner releases it.' : ''} Check both billing histories first.</p>` : ''}`
 }

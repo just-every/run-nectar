@@ -1,6 +1,7 @@
 import { invoiceDeliveryPolicy, invoiceDeliverySection } from './invoice-delivery'
 import { billedToSection } from './bill-to'
 import { voidSection } from './invoice-void'
+import { automaticChargeSection } from './charge-review'
 import { heldMoneySection } from './held-money'
 import { purseInvoiceSection } from './purse-invoices'
 import { canReviewPantry } from '../ledger/pantry-sync'
@@ -199,6 +200,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${form('payment.record', `/app/invoices/${i.id}`, h`${hidden('customer', i.customer_id)}${hidden('currency', i.currency)}${paymentEntryFields(i.currency)}`, 'Record payment', { layout: 'columns' })}</section>` : ''}
     ${billedToSection(actor, i)}
     ${invoiceDeliverySection(env,actor,original)}
+    ${automaticChargeSection(i, actor)}
     ${i.currency === 'USD' ? await automaticCollectionSection(env, actor, i) : ''}
     ${await nativeCollectionSection(env, actor, i)}
     ${i.currency === 'USD' ? await invoicePartialSection(env, actor, i) : ''}

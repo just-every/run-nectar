@@ -10,6 +10,7 @@ import { assertMethodUsable, unusableMethodGuard } from '../card-lifecycle'
 import { collectionHold } from '../cadence-holds'
 import { clockInstant } from '../clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
+import { evidenceGuard, evidenceUnchanged, noteComparisons } from '../charge-review'
 import { moneyHeldGuard } from '../held-credit'
 import { setupOwner, setupOwnerFence } from '../hosted-setup-basis'
 import type { Input } from '../input'
@@ -115,9 +116,11 @@ export async function prepareNativeReconfirmation(env: Bindings, actor: Actor, i
 
 export async function confirmNativeReconfirmation(env: Bindings, actor: Actor, input: Input) {
   const factor = await setupOwner(env,actor)
-  input.only(['request','recovery','basis_hash','confirm','amount_cents','account_ref','stripe_customer_ref','payment_method_ref','returnTo'])
+  input.only(['request','recovery','basis_hash','confirm','amount_cents','account_ref','stripe_customer_ref','payment_method_ref','evidence','returnTo'])
   insist(input.flag('confirm'),'native_collection_confirmation_required')
+  const seen = await noteComparisons(env), evidence = input.integer('evidence',{max:999999,optional:true}) ?? 0
   const row = await storedNativeCollection(env,input.text('request',{max:100}))
+  insist(row.evidence === evidence,'charge_review_changed',409)
   const proposal = await one(env,`SELECT r.*,a.session_id,a.factor_reference FROM nc_native_reconfirmations r JOIN nc_native_reconfirmation_authority a ON a.id=r.id
     WHERE r.id=? AND r.collection_id=?`,input.text('recovery',{max:100}),row.id)
   const reviewed = parseJson<Partial<NativeCollectionBasis>>(proposal?.basis_json ?? null, {})
@@ -132,17 +135,17 @@ export async function confirmNativeReconfirmation(env: Bindings, actor: Actor, i
     && input.text('account_ref',{max:255}) === basis.accountRef && input.text('stripe_customer_ref',{max:255}) === basis.customerRef
     && input.text('payment_method_ref',{max:255}) === basis.paymentMethodRef,'native_collection_confirmation_changed',409)
   const selected = await providerBasis(env,row,current), at = clockInstant(env), revision = newId()
-  await commit(env,[...recoveryGuards(env,setupOwnerFence(env,actor),row,current),
+  await commit(env,[...recoveryGuards(env,setupOwnerFence(env,actor),row,current),evidenceGuard(env,row.invoice_id,evidence,seen),
     guard(env,'native_recovery_basis_changed',`EXISTS(SELECT 1 FROM nc_native_reconfirmations r JOIN nc_native_reconfirmation_authority a ON a.id=r.id
       WHERE r.id=? AND r.claimed_at IS NULL AND r.basis_hash=? AND a.session_id=? AND a.factor_reference=?)`,proposal.id,proposal.basis_hash,actor.sessionId,factor.reference),
     stmt(env,'UPDATE nc_native_reconfirmations SET claimed_at=? WHERE id=?',at,proposal.id),
     stmt(env,"UPDATE nc_native_collections SET status='claimed',revision=? WHERE id=?",revision,row.id)],
   {actor:actorLabel(actor),action:'collection.recovery.claim',subject:row.id,detail:{recovery:proposal.id,paymentIntentRef:row.payment_intent_ref,basisHash:proposal.basis_hash,attempt:2}})
-  return sendClaimedRecovery(env,actor,row,{id:proposal.id,holdBasis:proposal.hold_basis,basis},selected,() => setupOwner(env,actor))
+  return sendClaimedRecovery(env,actor,row,{id:proposal.id,holdBasis:proposal.hold_basis,basis,evidence,seen},selected,() => setupOwner(env,actor))
 }
 
 /** The one confirmation a claimed recovery allows. A lost answer leaves it uncertain, and only reads settle it. */
-export async function sendClaimedRecovery(env: Bindings, actor: Actor, row: Row, recovery: { id: string; holdBasis: string; basis: NativeCollectionBasis },
+export async function sendClaimedRecovery(env: Bindings, actor: Actor, row: Row, recovery: { id: string; holdBasis: string; basis: NativeCollectionBasis; evidence: number; seen: number },
   selected: { stripe: StripeClient; identity: PaymentIdentity }, authority: () => Promise<unknown>) {
   const { basis } = recovery
   let claimed = await storedNativeCollection(env,row.id)
@@ -161,6 +164,9 @@ export async function sendClaimedRecovery(env: Bindings, actor: Actor, row: Row,
     if (hold.hold === 'money_held') {
       return nativeCollectionView(await changeOutcome(env, actor, claimed,
         { status: 'declined', error_code: 'invoice_money_held' }, 'recovery.held'))
+    }
+    if (!await evidenceUnchanged(env, row.invoice_id, recovery.evidence, recovery.seen)) {
+      return nativeCollectionView(await changeOutcome(env, actor, claimed, { status: 'declined', error_code: 'charge_review_changed' }, 'recovery.held'))
     }
     insist(!hold.hold && !hold.disputedCents && hold.basis === recovery.holdBasis,'native_recovery_held',409)
     const intent = await confirmExistingCardIntent(selected.stripe,selected.identity,row.payment_intent_ref,`nectar-native-reconfirm-${recovery.id}`)

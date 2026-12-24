@@ -115,15 +115,18 @@ bindings privately. Keep unresolved work paused through these checks.
   the month open. A subscription check cannot clear it. Verify one biller
   per service period even when the check shows zero held subscriptions.
 - Compare bank receipts and [credit held](docs/receivables.md#customer-credit-balance)
-  against actual payments, returns and disputes. Separating money can release
-  an authorized charge. A Stripe comparison alone never blocks it. Check
-  existing attempts before asking for payment. Saving a new default card
-  does not establish payment of any selected invoice.
+  against actual payments, returns and disputes. On this candidate an
+  automatic charge waits when money was kept apart from its bill, also before
+  the switch, or when an open task compares the bill with Stripe. The owner
+  [releases it](docs/receivables.md#automatic-charges-that-wait-for-you) or collects
+  the bill in person. A task closed before the switch leaves no such mark, so
+  review those bills first. Check existing attempts before asking for payment.
+  Saving a new default card does not establish payment of any selected invoice.
 
 For a paused return to signed 0.1.49, **keep 0203 and the current stores**,
 including every decision and erasure. Use the old Worker for inspection
-only. It lacks these holds, can count a retired queued debit again and
-cannot enforce the new credit allocations or card replay checks. Never
+only. It lacks these holds, charges a bill whose automatic charge waits for
+the owner here, can count a retired queued debit again and cannot enforce the new credit allocations or card replay checks. Never
 narrow the constraint, restore old books, repeat a payment, resend a message
 or reverse a decision to undo software. Repair forward before resuming.
 

@@ -18,6 +18,7 @@ import { openAtPreviousBiller } from './movein/open-elsewhere'
 import { collectionHold } from './cadence-holds'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
+import { noteComparisons } from './charge-review'
 import { closedWith, withBothSides } from './movein/both-sides'
 
 export const BUCKETS = ['current', '1-30', '31-60', '61-90', '90+'] as const
@@ -178,6 +179,8 @@ export async function completeTask(env: Bindings, actor: Actor, input: Input) {
   const task = await one(env, 'SELECT * FROM nc_tasks WHERE id = ?', input.text('task', { max: 100 }))
   insist(task, 'task_not_found', 404)
   insist(task.status === 'open', 'already_done', 409)
+  // Closing a comparison with Stripe is no word to charge its bills: they keep the mark of it.
+  if (task.created_by === 'system:processor') await noteComparisons(env)
   const outcome = input.text('outcome', { max: 1000 }), seen = await closedWith(env, task)
   await commit(env, [stmt(env, "UPDATE nc_tasks SET status = 'done', done_by = ?, done_at = ?, outcome = ? WHERE id = ? AND status = 'open'", actorLabel(actor), now(), outcome, task.id)], { actor: actorLabel(actor), action: 'task.complete', subject: task.id, detail: { outcome, ...seen } })
   return { id: task.id }

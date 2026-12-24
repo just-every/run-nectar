@@ -3,6 +3,7 @@ import type { Actor } from '../actor'
 import { all, fingerprint, guard, insist, one, parseJson, type Row } from '../core'
 import { recordedCents } from './recorded'
 import { nativeCollectionSource } from './source'
+import { billEvidence } from '../charge-review'
 import type { PaymentIdentity } from './stripe'
 import { billingCurrency } from '../currency'
 
@@ -17,6 +18,8 @@ export async function storedNativeCollection(env: Bindings, id: string) {
   const row = await one(env, 'SELECT * FROM nc_native_collections WHERE id=?', id)
   insist(row, 'native_collection_not_found', 404)
   await nativeCustomerPresent(env, row.customer_id)
+  // What is on record about this bill now, for whoever is asked to confirm a charge of it.
+  row.evidence = (await billEvidence(env, row.invoice_id)).evidence
   row.reconfirmation = await one(env, `SELECT r.*,EXISTS(SELECT 1 FROM nc_native_reconfirmation_authority a WHERE a.id=r.id) AS authorized
     FROM nc_native_reconfirmations r WHERE r.collection_id=? ORDER BY (r.claimed_at IS NOT NULL) DESC,r.prepared_at DESC,r.rowid DESC LIMIT 1`, row.id)
   return row
@@ -50,17 +53,17 @@ export function paymentIdentity(row: Row, basis: NativeCollectionBasis): Payment
     paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, key: basis.key, amountCents: row.amount_cents, currency: basis.currency }
 }
 export function nativeCollectionView(row: Row): Row {
-  const { basis_json, proof_json, reconfirmation, ...safe } = row
+  const { basis_json, proof_json, reconfirmation, ...safe } = row, seen = row.evidence ? { evidence: row.evidence } : {}
   const basis = parseJson<NativeCollectionBasis | null>(reconfirmation?.claimed_at ? reconfirmation.basis_json : basis_json, null)
   const recovery = reconfirmation ? { id: reconfirmation.id, claimedAt: reconfirmation.claimed_at, basisHash: reconfirmation.basis_hash,
     review: parseJson<Row>(reconfirmation.basis_json, {}), firstFailedAt: reconfirmation.first_failed_at, firstFailure: parseJson<Row>(reconfirmation.failure_json, {}) } : null
   return { ...safe, review: basis, reconfirmation: recovery, proof: parseJson<Row | null>(proof_json, null), instructions: {
     confirm: basis && (row.status === 'pending' || notSent(row)) ? { request: row.id, basis_hash: row.basis_hash, confirm: true,
-      amount_cents: basis.amountCents, account_ref: basis.accountRef, stripe_customer_ref: basis.customerRef, payment_method_ref: basis.paymentMethodRef } : null,
+      amount_cents: basis.amountCents, account_ref: basis.accountRef, stripe_customer_ref: basis.customerRef, payment_method_ref: basis.paymentMethodRef, ...seen } : null,
     reconcile: ['claimed', 'uncertain'].includes(row.status) && !notSent(row) ? { request: row.id } : null,
     reconfirm: recovery && reconfirmation.authorized && !recovery.claimedAt && row.status === 'declined' ? { request: row.id,
       recovery: recovery.id, basis_hash: recovery.basisHash, confirm: true, amount_cents: row.amount_cents,
-      account_ref: row.account_ref, stripe_customer_ref: row.stripe_customer_ref, payment_method_ref: recovery.review.paymentMethodRef ?? row.payment_method_ref } : null,
+      account_ref: row.account_ref, stripe_customer_ref: row.stripe_customer_ref, payment_method_ref: recovery.review.paymentMethodRef ?? row.payment_method_ref, ...seen } : null,
     prepareNewCard: row.status === 'declined' && !recovery?.claimedAt ? { request: row.id, new_card: true } : null,
     prepareRecovery: row.status === 'declined' && !recovery?.claimedAt && ['insufficient_funds','do_not_honor','processing_error'].includes(parseJson<Row>(proof_json, {}).declineCode ?? row.error_code) ? { request: row.id } : null,
   } }

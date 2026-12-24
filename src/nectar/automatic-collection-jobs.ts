@@ -10,6 +10,7 @@ import { actorLabel, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
+import { automaticReviewGuard, chargePaused, noteBeforeAutomatic, waitsForPerson } from './charge-review'
 import { moneyHeld, moneyHeldGuard } from './held-credit'
 import { prepaidFundingStatements } from './prepaid-funding'
 import { prepaidFundingForInvoice } from './prepaid-records'
@@ -96,25 +97,32 @@ export async function reconcileAutomaticCollection(env:Bindings,id:string){
   return automaticView(row)
  }
 }
-export async function collectAutomaticInvoice(env:Bindings,invoice:string){
+/** `known` is how far a run of many charges had read the record of comparisons with Stripe when it began. */
+export async function collectAutomaticInvoice(env:Bindings,invoice:string,known?:number){
  // Restored unclaimed terms are evidence. Only installation-local authority
  // admits a new provider attempt; reconciliation of existing claims stays read-only.
  let row=await one(env,`SELECT a.* FROM nc_automatic_collections a JOIN nc_automatic_collection_authorizations z
  ON z.id=a.id AND z.basis_hash=a.basis_hash WHERE a.invoice_id=? AND a.status='active' ORDER BY a.prepared_at DESC LIMIT 1`,invoice)
  if(!row)return
+ const seen=known??await noteBeforeAutomatic(env)
+ let inTime=false
  try{
   insist(!await one(env,'SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?',invoice),'prepaid_topup_invoice_managed',409)
   const q=await validateAutomaticBasis(row),source=await nativeCollectionSource(env,invoice),{stripe}=await stripeForAccount(env,q.accountRef),at=clockInstant(env)
   const business=await requireBusiness(env)
   // A standing charge covers the invoice for some days after issue; an exact authorization names one day.
-  const inTime=q.standing?addDays(q.issueDate,STANDING_DAYS)>=localDate(at,business.timezone):localDate(at,business.timezone)===q.issueDate
+  inTime=q.standing?addDays(q.issueDate,STANDING_DAYS)>=localDate(at,business.timezone):localDate(at,business.timezone)===q.issueDate
   // The charge waits, while it still may be made, for a person to say whether money already held pays the bill.
   if(await moneyHeld(env,invoice)){if(inTime)return;throw new NectarError('invoice_money_held',409)}
+  // Authorized before anybody knew that this bill may be paid already, it goes only once the owner releases it.
+  const paused=await chargePaused(env,invoice)
+  insist(inTime||!paused,'automatic_charge_paused',409)
   insist(source.payerId===row.customer_id&&source.row.issue_date===q.issueDate&&inTime&&source.collectibleCents===q.amountCents
    &&source.row.source_fingerprint===q.fingerprint&&source.row.calculation_json===q.calculation,'automatic_collection_terms_changed',409)
+  if(paused)return
   insist(canonical(await savedCollectionMethod(stripe,q.method.customerRef,q.method.mandateRef??undefined,q.livemode===true))===canonical(q.method),'automatic_collection_method_changed',409)
   const identity=await identityFor(env,row)
-  await commit(env,[automaticAuthority(env,row),nativeSourceGuard(env,source),moneyHeldGuard(env,invoice),unusableMethodGuard(env,q.accountRef,q.method.customerRef,q.method.paymentMethodRef),
+  await commit(env,[automaticAuthority(env,row),nativeSourceGuard(env,source),moneyHeldGuard(env,invoice),automaticReviewGuard(env,invoice,seen),unusableMethodGuard(env,q.accountRef,q.method.customerRef,q.method.paymentMethodRef),
    guard(env,'native_collection_already_claimed','NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)',invoice),
    stmt(env,"UPDATE nc_automatic_collections SET status='claimed',claimed_at=?,revision=? WHERE id=?",at,newId(),row.id)],
   {actor:actorLabel(system(row.id)),action:'automatic.collection.claim',subject:row.id,detail:{invoice,basis:row.basis_hash,amountCents:q.amountCents,attempts:1}})
@@ -133,15 +141,18 @@ export async function collectAutomaticInvoice(env:Bindings,invoice:string){
  }catch(error){
   const current=await storedAutomaticCollection(env,row.id)
   if(['collected','refused','returned','revoked','invalidated'].includes(current.status))return
+  // Money or a Stripe payment that turned up while Stripe was asked: the authority stands, within its time, for a person to decide.
+  if(!current.claimed_at&&inTime&&waitsForPerson(error))return
   // Stripe did not answer before anything was claimed. Nobody is there to prepare a standing charge again, so the job asks again.
   if(!current.claimed_at&&automaticQuote(current).standing&&error instanceof NativeStripeError)return
-  await outcome(env,current,current.claimed_at?'uncertain':'invalidated',{error_code:error instanceof NectarError?error.code:'processor_outcome_unconfirmed'})
+  await outcome(env,current,current.claimed_at?'uncertain':'invalidated',{error_code:error instanceof NectarError?waitsForPerson(error)?error.reason??error.code:error.code:'processor_outcome_unconfirmed'})
  }
 }
 export async function runAutomaticCollections(env:Bindings){
- await prepareStandingCollections(env)
+ const seen=await noteBeforeAutomatic(env)
+ await prepareStandingCollections(env,seen)
  for(const row of await all(env,"SELECT a.id,a.invoice_id,a.status FROM nc_automatic_collections a JOIN nc_invoices i ON i.id=a.invoice_id JOIN nc_customers c ON c.id=a.customer_id WHERE c.erased_at IS NULL AND i.status='issued' AND (a.status IN ('active','claimed','uncertain','pending_settlement') OR (a.status IN ('refused','returned') AND NOT EXISTS(SELECT 1 FROM nc_retry_series r WHERE r.collection_id=a.id))) ORDER BY a.prepared_at,a.id")){
-  if(row.status==='active')await collectAutomaticInvoice(env,row.invoice_id)
+  if(row.status==='active')await collectAutomaticInvoice(env,row.invoice_id,seen)
   else await reconcileAutomaticCollection(env,row.id)
  }
 }

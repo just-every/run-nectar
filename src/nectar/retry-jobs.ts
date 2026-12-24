@@ -7,7 +7,8 @@ import type { Bindings } from '../auth.server'
 import { all,canonical,commit,guard,insist,newId,one,stmt,NectarError } from './core'
 import { clockInstant } from './clock'
 import { collectionHold } from './cadence-holds'
-import { heldCreditCents, moneyHeldGuard } from './held-credit'
+import { automaticReviewGuard,chargePaused,noteBeforeAutomatic,waitsForPerson } from './charge-review'
+import { moneyHeldGuard } from './held-credit'
 import { automaticAuthority,storedAutomaticCollection } from './automatic-collection-records'
 import { identityFor,settleAutomaticIntent } from './automatic-collection-jobs'
 import { nativeCollectionSource,nativeSourceGuard } from './payments/source'
@@ -16,13 +17,15 @@ import { assertMethodUsable,HARD_CARD_DECLINES,unusableMethodGuard } from './car
 import { NativeStripeError,providerReference,readIntent,stripeForAccount } from './payments/stripe'
 
 export async function runPaymentRetries(env:Bindings){
- const at=clockInstant(env)
- for(const series of await all(env,"SELECT * FROM nc_retry_series WHERE status='scheduled' AND next_at<=? ORDER BY next_at,collection_id",at)){
+ const at=clockInstant(env),due=await all(env,"SELECT * FROM nc_retry_series WHERE status='scheduled' AND next_at<=? ORDER BY next_at,collection_id",at)
+ if(!due.length)return
+ const seen=await noteBeforeAutomatic(env)
+ for(const series of due){
   try{
    const row=await storedAutomaticCollection(env,series.collection_id),q=await effectiveRetryQuote(env,row),hold=await collectionHold(env,row.invoice_id)
-   // Money held and not decided about stops each try, and never keeps a series open past its last day.
+   // Money held and not decided about, or a bill the owner has yet to release, stops each try and never keeps a series open past its last day.
    if(hold.disputedCents||hold.hold&&(hold.hold!=='money_held'||at<=series.deadline)||hold.collectibleCents!==q.amountCents)continue
-   if(q.standing&&at<=series.deadline&&await heldCreditCents(env,row.customer_id,q.currency.toUpperCase())>0)continue
+   if(at<=series.deadline&&await chargePaused(env,row.invoice_id))continue
    if(at>series.deadline){await commit(env,[stmt(env,"UPDATE nc_retry_series SET status='exhausted',next_at=NULL,revision=? WHERE collection_id=? AND revision=?",newId(),row.id,series.revision)],{actor:'system:retries',action:'retry.exhausted',subject:row.invoice_id});continue}
    insist(q.retryPolicy&&['refused','returned'].includes(row.status)&&series.attempts<q.retryPolicy.maxAttempts,'retry_not_authorized',409)
    const source=await nativeCollectionSource(env,row.invoice_id),{stripe}=await stripeForAccount(env,q.accountRef)
@@ -45,7 +48,7 @@ export async function runPaymentRetries(env:Bindings){
    }
    const attempt=series.attempts+1,claimAt=clockInstant(env),dunningStep=await retryDunningStep(env,row,q)
    insist(claimAt<=series.deadline,'retry_window_expired',409)
-   await commit(env,[automaticAuthority(env,row),...await claimRetryMethodRecovery(env,row,q),nativeSourceGuard(env,source),moneyHeldGuard(env,row.invoice_id),unusableMethodGuard(env,q.accountRef,q.method.customerRef,q.method.paymentMethodRef),
+   await commit(env,[automaticAuthority(env,row),...await claimRetryMethodRecovery(env,row,q),nativeSourceGuard(env,source),moneyHeldGuard(env,row.invoice_id),automaticReviewGuard(env,row.invoice_id,seen),unusableMethodGuard(env,q.accountRef,q.method.customerRef,q.method.paymentMethodRef),
     guard(env,'retry_disputed','NOT EXISTS(SELECT 1 FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL)',row.invoice_id),
     guard(env,'retry_state_changed',"EXISTS(SELECT 1 FROM nc_retry_series WHERE collection_id=? AND revision=? AND status='scheduled' AND next_at<=? AND deadline>=?)",row.id,series.revision,claimAt,claimAt),
     stmt(env,"UPDATE nc_retry_series SET attempts=?,next_at=NULL,status='uncertain',revision=? WHERE collection_id=?",attempt,newId(),row.id),
@@ -65,8 +68,8 @@ export async function runPaymentRetries(env:Bindings){
    // Refusal before a durable claim makes no write; an interrupted claimed
    // attempt is reconciled by ordinary collection reads, never repeated.
    if(!(error instanceof NectarError))throw error
-   // Money that arrived at this moment waits for a person; it does not end the retries.
-   if(error.code==='invoice_money_held')continue
+   // Money or a Stripe payment that turned up at this moment waits for a person; it does not end the retries.
+   if(waitsForPerson(error))continue
    const current=await one(env,'SELECT status FROM nc_retry_series WHERE collection_id=?',series.collection_id)
    if(current?.status==='scheduled')await commit(env,[stmt(env,"UPDATE nc_retry_series SET status='blocked',next_at=NULL,revision=? WHERE collection_id=? AND revision=?",newId(),series.collection_id,series.revision)],{actor:'system:retries',action:'retry.blocked',subject:series.invoice_id,detail:{code:error.code}})
   }

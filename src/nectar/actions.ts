@@ -39,6 +39,7 @@ import { configureRetryPolicy } from './retry-policy'
 import { prepareAutomaticCollection,decideAutomaticCollection,revokeAutomaticCollection } from './automatic-collection'
 import { checkAutomaticCollection,consumeAutomaticEvent } from './automatic-collection-events'
 import { prepareHostedSetup } from './hosted-setup'
+import { releaseAutomaticCharge } from './charge-review'
 import { withdrawStandingCollection } from './standing-collection'
 import { investigateMove,scanAssurance,assignAssurance,approveAssurance,recheckAssurance } from './assurance'
 import { prepareInvoiceAutomation,decideInvoiceAutomation,runInvoiceAutomationDoor } from './invoice-automation'
@@ -236,6 +237,7 @@ export const actions: Record<string, Handler> = {
   'automatic.collection.prepare': prepareAutomaticCollection,
   'automatic.collection.decide': decideAutomaticCollection,
   'automatic.collection.revoke': revokeAutomaticCollection,
+  'automatic.charge.release': releaseAutomaticCharge,
   'standing.collection.withdraw': withdrawStandingCollection,
   'automatic.collection.reconcile': checkAutomaticCollection,
   'automatic.collection.event': consumeAutomaticEvent,

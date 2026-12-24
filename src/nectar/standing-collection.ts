@@ -11,7 +11,8 @@ import { assertMethodUsable } from './card-lifecycle'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, stmt, type Row } from './core'
 import { addDays, localDate } from './dates'
-import { heldCreditCents } from './held-credit'
+import { automaticReviewGuard, chargePaused } from './charge-review'
+import { moneyHeld, moneyHeldGuard } from './held-credit'
 import type { Input } from './input'
 import { modeOf, requireLinkMode } from './live-payment-links'
 import { collectionAuthority, collectionOwner } from './movein/collection-state'
@@ -22,7 +23,7 @@ import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
 import { NativeStripeError, stripeForAccount } from './payments/stripe'
 import { customerSessionGuard, type CustomerSession } from './portal-session'
 import { RETRY_TABLE_VERSION } from './retry-policy'
-import { standingAuthorityParams, standingAuthoritySql, standingCardColumns, standingCardSql, standingOpen, standingReplacedAt, standingSignups, type StandingEvidence } from './standing-authority'
+import { refusedForCard, standingAuthorityParams, standingAuthoritySql, standingCardColumns, standingCardSql, standingOpen, standingSignups, standingUnrecorded, type StandingEvidence } from './standing-authority'
 
 /** An invoice that could not be charged for this long is left to a person. Nobody expects the charge any more. */
 export const STANDING_DAYS = 14
@@ -33,22 +34,11 @@ const REFUSED = ['standing_charge_too_late', 'standing_charge_other_payer', 'sta
 const approved = (env: Bindings, link: string) =>
   one(env, `SELECT 1 FROM nc_payment_links l ${linkApprovalSql} WHERE l.id=? AND l.approval_status='approved'`, link)
 
-/** An invoice refused only for its card, before any charge of it, is asked again once the customer has replaced that card. */
-const refusedForCard = `a.status='invalidated' AND a.claimed_at IS NULL AND COALESCE(a.error_code,'') IN ('standing_charge_card_changed','payment_method_unusable','payment_method_removal_claimed','automatic_collection_method_changed')`
-
-/** Invoice `i` of signup `n` has no automatic charge on record yet, or may be asked again on the replaced card.
- * A bill whose money went back and that a person opened again is never the minute job's: a person asks for it. */
-const notRecorded = `i.currency='USD' AND ${BALANCE_SQL} BETWEEN 50 AND 99999999
-    AND NOT EXISTS(SELECT 1 FROM nc_processor_reversals WHERE invoice_id=i.id)
-    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections a WHERE a.invoice_id=i.id AND NOT (${refusedForCard} AND a.prepared_at<COALESCE(${standingReplacedAt},0)))`
-/** Asked of any list of invoices `i` that a person charges at once: this one is still the minute job's to charge, or its customer stopped such charges. */
-export const standingInvoice = `EXISTS(SELECT 1 FROM ${standingSignups} WHERE n.subscription_id=i.subscription_id AND n.customer_id=i.customer_id AND (NOT (${standingOpen}) OR ${notRecorded}))`
-
 // A share each minute, in no fixed order, so invoices on hold cannot keep the others waiting.
 const due = `SELECT i.*,${BALANCE_SQL} AS balance_cents,c.revision AS customer_revision,n.id AS signup,n.link_id,n.consent_hash,n.account_ref AS signup_account,n.customer_ref,${standingCardColumns},
     t.consent_json,l.terms_json,l.created_by AS link_owner,l.approved_by AS link_approver,l.approved_at AS link_approved_at,l.approval_mode AS link_approval_mode
   FROM ${standingSignups} JOIN nc_invoices i ON i.subscription_id=n.subscription_id AND i.customer_id=n.customer_id JOIN nc_customers c ON c.id=i.customer_id
-  WHERE ${standingOpen} AND i.status='issued' AND i.issue_date<=? AND c.status='active' AND c.erased_at IS NULL AND ${notRecorded}
+  WHERE ${standingOpen} AND i.status='issued' AND i.issue_date<=? AND c.status='active' AND c.erased_at IS NULL AND ${standingUnrecorded}
     AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id) AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id,n.id))
   ORDER BY random() LIMIT 40`
@@ -78,7 +68,7 @@ async function record(env: Bindings, row: Row, facts: Pick<AutomaticQuote, 'amou
     detail: { invoice: row.id, basis, amountCents: quote.amountCents, link: row.link_id, signup: row.signup, consentHash: row.consent_hash, errorCode } })
 }
 
-async function prepare(env: Bindings, row: Row, today: string) {
+async function prepare(env: Bindings, row: Row, today: string, seen: number) {
   const terms = linkTerms(row), signed = parseJson<Row>(row.card_json, {})
   try {
     insist(addDays(row.issue_date, STANDING_DAYS) >= today, 'standing_charge_too_late', 409)
@@ -87,8 +77,9 @@ async function prepare(env: Bindings, row: Row, today: string) {
     // A dispute or a promise to pay holds this invoice, as it holds any other collection.
     const hold = await collectionHold(env, row.id)
     if (hold.hold || hold.disputedCents) return
-    // Money of the customer that the company already holds comes first. A person uses it on the bill, or says why not.
-    if (await heldCreditCents(env, row.customer_id, row.currency) > 0) return
+    // Money of the customer that the company already holds comes first: a person uses it on the bill, or keeps it apart.
+    // Keeping it apart is no word to charge, and neither is closing a comparison with Stripe: the owner releases the bill.
+    if (await moneyHeld(env, row.id) || await chargePaused(env, row.id)) return
     const source = await nativeCollectionSource(env, row.id)
     insist(source.payerId === row.customer_id, 'standing_charge_other_payer', 409)
     insist(!source.accountRef || source.accountRef === row.signup_account, 'standing_charge_other_account', 409)
@@ -104,7 +95,7 @@ async function prepare(env: Bindings, row: Row, today: string) {
     await assertMethodUsable(env, row.signup_account, row.customer_ref, method.paymentMethodRef)
     const standing = { attribution: row.signup, link: row.link_id, consentHash: row.consent_hash }
     await record(env, row, { amountCents: source.collectibleCents, bindingId: binding.id, bindingRevision: binding.revision, method },
-      [nativeSourceGuard(env, source), guard(env, 'standing_charge_changed', `${standingAuthoritySql()} AND ${standingCardSql}`, ...standingAuthorityParams(standing, row.customer_id), row.signup, row.customer_id, method.paymentMethodRef)], null)
+      [nativeSourceGuard(env, source), moneyHeldGuard(env, row.id), automaticReviewGuard(env, row.id, seen), guard(env, 'standing_charge_changed', `${standingAuthoritySql()} AND ${standingCardSql}`, ...standingAuthorityParams(standing, row.customer_id), row.signup, row.customer_id, method.paymentMethodRef)], null)
   } catch (error) {
     if (error instanceof NativeStripeError || error instanceof NectarError && !REFUSED.includes(error.code)) return
     if (!(error instanceof NectarError)) throw error
@@ -113,12 +104,13 @@ async function prepare(env: Bindings, row: Row, today: string) {
   }
 }
 
-export async function prepareStandingCollections(env: Bindings) {
+/** `seen` is how far the record of comparisons with Stripe was read before this run. */
+export async function prepareStandingCollections(env: Bindings, seen: number) {
   if (!await one(env, `SELECT 1 FROM ${standingSignups} WHERE ${standingOpen} LIMIT 1`)) return
   const today = localDate(clockInstant(env), (await requireBusiness(env)).timezone)
   let failure: unknown
   // One broken record must not hold back every other customer's charge; the job still reports it.
-  for (const row of await all(env, due, today)) try { await prepare(env, row, today) } catch (error) { failure ??= error }
+  for (const row of await all(env, due, today)) try { await prepare(env, row, today, seen) } catch (error) { failure ??= error }
   if (failure) throw failure
 }
 

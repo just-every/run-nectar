@@ -284,7 +284,12 @@ export async function standingCollectionFlow(h, owner) {
   const june = await bill(Date.parse('2027-06-02T17:00:00Z')), last = edge.writes.length
   await minute(); await minute()
   assert.deepEqual([edge.writes.length, await collections(june[eve.customer]), await balance(june[eve.customer])], [last, [], owed])
-  assert.match(await h.page(`/app/invoices/${june[eve.customer]}`, owner), /Nothing is charged now, because you hold unused credit/)
+  // Kept apart from June's bill, that money no longer hides it, but the charge of the whole bill still waits for the owner.
+  const held = (await own(`invoices/${june[eve.customer]}`)).heldMoney.basis
+  await fresh(); await own('balance.keep_apart', { invoice: june[eve.customer], held }); await minute(); await minute()
+  const waits = (await own(`invoices/${june[eve.customer]}`)).automaticCharge
+  assert.deepEqual([edge.writes.length, waits.paused, waits.amountCents, (await own('card-charges')).paused.map(row => row.invoice)], [last, true, owed, [june[eve.customer]]])
+  assert.ok((await h.page(`/app/invoices/${june[eve.customer]}`, owner)).includes('action="/app/do/automatic.charge.release"'))
   await fresh(); await own('balance.apply', { invoice: june[eve.customer] }); await minute()
   assert.deepEqual([edge.writes.length, await balance(june[eve.customer])], [last, 0])
   // The other way round: the owner charges the bill by hand first, and the job leaves it alone.

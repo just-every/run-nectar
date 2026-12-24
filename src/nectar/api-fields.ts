@@ -59,6 +59,12 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "owner": "text",
     "period": "text"
   },
+  "automatic.charge.release": {
+    "amount_cents": "integer",
+    "confirm": "flag",
+    "evidence": "integer",
+    "invoice": "text"
+  },
   "automatic.collection.decide": {
     "basis_hash": "text",
     "confirm": "flag",
@@ -320,6 +326,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "amount_cents": "integer",
     "basis_hash": "text",
     "confirm": "flag",
+    "evidence": "integer",
     "payment_method_ref": "text",
     "request": "text",
     "stripe_customer_ref": "text"
@@ -345,6 +352,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "amount_cents": "integer",
     "basis_hash": "text",
     "confirm": "flag",
+    "evidence": "integer",
     "payment_method_ref": "text",
     "recovery": "text",
     "request": "text",

@@ -161,7 +161,17 @@ export async function automaticCollectionFlow(h,owner,{onState=async()=>{},prepa
  await api('automatic.collection.decide',{request:exact.id,basis_hash:exact.basis,decision:'approved',confirm:true,confirm_single:true},409)
  const independentApproval=await h.api('automatic.collection.decide',finance,{request:exact.id,basis_hash:exact.basis,decision:'approved',confirm:true})
  assert.equal(independentApproval.approvalMode,'two-person')
+ // A deposit is held for this customer. Keeping it apart lets nothing be taken: only the owner releases the charge, for the sum named.
+ await api('payment.record',{customer:customers[2],amount:'40',received_on:'2026-10-28',method:'bank_transfer',reference:'synthetic-nectar-deposit'})
  await api('invoice.finalise',{invoice:independent,issue_date:'2026-10-28'})
+ const minute=async()=>assert.equal((await h.raw(`/cdn-cgi/local/scheduled?time=${instant}&cron=${encodeURIComponent('* * * * *')}`)).status,200)
+ await api('balance.keep_apart',{invoice:independent,held:(await api(`invoices/${independent}`)).heldMoney.basis});await minute();await minute()
+ const {release}=(await api(`invoices/${independent}`)).automaticCharge
+ assert.equal((await api('automatic.charge.release',{...release,amount_cents:release.amount_cents-1},409)).error,'charge_review_changed')
+ await h.api('automatic.charge.release',finance,release,403)
+ assert.equal(edge.posts(),4)
+ for(let again=0;again<2;again++)assert.equal((await api('automatic.charge.release',release)).released,true)
+ await Promise.all([minute(),minute()]);await minute()
  const independentlyCollected=(await api('automatic-collections')).find(row=>row.id===exact.id)
  assert.equal(independentlyCollected.status,'collected');assert.equal(edge.posts(),5)
  assert.equal((await api(`invoices/${independent}`)).balanceCents,0)

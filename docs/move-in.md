@@ -158,8 +158,9 @@ and then [the change-over from Chargebee](https://github.com/just-every/run-nect
 **Pause automatic billing and collection for the accounts moving, on both
 sides.** Check scheduled bills, automatic charges, retries, top-ups and payments
 in flight separately. Turning off automatic invoice issue alone cannot stop
-them. A comparison task leaves those schedules running. If you cannot isolate
-a held account, keep its shared schedule paused.
+them. A comparison task leaves the schedules in Stripe running. Here it pauses only the
+automatic charge of the bills it compares, and only once Stripe's payment has been
+reported. If you cannot isolate a held account, keep its shared schedule paused.
 
 Check Stripe's paused subscriptions, paused collection and future schedule
 phases. Record when each can resume and which drafts or open invoices could
@@ -373,7 +374,9 @@ here in each way, and names those with no way and what would give them one:
   customer to their Stripe customer, and Stripe holds a live default card. **Move in**
   lists the matches the capture brought, and the owner links the ticked ones together.
   Moving a subscription does not authorize automatic charges. Separate customer
-  agreements can still trigger a charge when a bill issues, even with a task open.
+  agreements can still trigger a charge when a bill issues. It
+  [waits for the owner](/docs/receivables#automatic-charges-that-wait-for-you) when Nectar
+  already knows that Stripe took money for the same days.
   For manual collection, **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
   together. On a long list, check the remaining selection after each press.
@@ -473,7 +476,8 @@ shows what both sides hold now:
 - **The plan ended here** before those days, as when you take a move back: Stripe alone bills it.
   Let it run there and mark the task done;
 - **Nectar's bill is not paid**: do not collect it until you have compared the two.
-  **Charge saved cards** does not tick it meanwhile. An automatic charge does not wait for the task;
+  **Charge saved cards** does not tick it, also once the task is done. An automatic charge
+  [waits until the owner releases it](/docs/receivables#automatic-charges-that-wait-for-you);
 - **Both sides hold money**: compare the lines. Stripe's invoice can hold other items, or
   days before the start here. Count every return and credit, including goodwill and
   credit used on a later bill. A refund and its numbered credit note describe one
@@ -483,11 +487,10 @@ shows what both sides hold now:
   nothing back here for it.
 
 If you also hold money from the customer on no bill, the task says so. It can be a second payment.
-Open **Credit held** on each outstanding invoice. A comparison task only warns
-you. Undecided funds in the bill’s currency pause its email, reminders, pay pages
+Open **Credit held** on each outstanding invoice. Undecided funds in the bill’s currency pause its email, reminders, pay pages
 and new attempts. Keep schedules paused yourself while comparing. Closing a task
-does not release the money. Applying or separating it can let queued work resume
-even with a task open. A new receipt needs its own review. Keep unrelated deposits
+does not release the money or an automatic charge. Applying or separating the money can
+let queued mail go out even with a task open. A new receipt needs its own review. Keep unrelated deposits
 separate and never both use and return the same money.
 
 Then open the subscription in Stripe and see whether it still runs. Leave exactly one side billing.

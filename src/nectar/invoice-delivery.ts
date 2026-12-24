@@ -19,6 +19,7 @@ import { b64url } from './mfa-crypto'
 import { type issuedBy, portalData } from './portal-data'
 import { heldText } from './portal-page'
 import type { SendYes } from './send-yes'
+import { chargePaused } from './charge-review'
 import { standingOpen, standingSignups } from './standing-authority'
 import { transferInstructionFacts } from './transfer-instruction-presentation'
 import { h } from './ui/html'
@@ -163,9 +164,9 @@ export async function currentInvoiceMail(env: Bindings, invoiceId: string, corre
   const words = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, names, corrected, archived,
     paid ? { refundedCents: data.invoices[0].refunded_cents, on: data.invoices[0].paid_on } : undefined, part, asked?.copy) : asIssued
   const held = paid ? '' : heldText(data.invoices[0], data.merchant!.legal_name, L), correction = data.billedTo!.corrected
-  // The card saved at signup pays it, unless a charge of it already failed or held credit makes the charge wait.
+  // The card saved at signup pays it, unless a charge of it already failed or waits for the owner to release it.
   const charged = !paid && !held && invoice.currency === 'USD' && !!await one(env, `SELECT 1 FROM ${standingSignups} WHERE n.subscription_id=? AND n.customer_id=? AND ${standingOpen} AND l.approval_status='approved'
-    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status IN ('refused','returned','revoked','invalidated'))`, invoice.subscription_id, customer.id, invoiceId)
+    AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status IN ('refused','returned','revoked','invalidated'))`, invoice.subscription_id, customer.id, invoiceId) && !await chargePaused(env, invoiceId)
   // True when it is sent, so never part of what was reserved at issue.
   const message = { ...words, body: [words.body, ...(charged ? [L.t('billing_notice.invoice_issued.charged')] : []),...(correction ? [L.t('billing_notice.invoice_issued.corrected', { date: L.day(correction.on) })] : []),
     ...(held ? [held] : [])].join(' ') }

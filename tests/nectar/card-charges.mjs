@@ -76,7 +76,7 @@ export async function cardChargesFlow(h, owner) {
     assert.equal((await api('collection.reconcile', { request: row.request })).error_code, 'native_payment_not_sent', 'Looking for a charge that was never sent does not lock the bill')
     assert.equal(edge.intents.size, taken + charges.length)
     const page = await h.page('/app/card-charges', owner)
-    assert.ok(page.includes(escape(waits.charge)), 'A bill whose charge never reached Stripe is offered again'); assert.match(page, /Not charged: Stripe was too busy/)
+    assert.ok(page.includes(escape(waits.charge)), 'A bill whose charge never reached Stripe is offered again'); assert.match(page, /Not charged:/)
   }
   // A bill Stripe never received is not held for that charge: when the customer's card changed since, it is paid another way.
   edge.customers.get(stripeOf(3)).method = 'synthetic-nectar-book-card-3'

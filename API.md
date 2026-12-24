@@ -241,7 +241,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `balance.return` | a person with approval | `customer`, `payment`, `amount`, `reason`, `reference`, optional `returned_on` (the day the money left; default now); returns unallocated cash and records the transfer the business sent. It counts on that day, or in the first open month once that month is closed. A second return from the same payment under the same `reference` answers `409 return_reference_exists`, directly or by approval, and so does the same amount already recorded under it with `payment.return` |
 | `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes. The `returned_on` a return is prepared with stays its day, however late the approval. Only when it was prepared without one can the approver send `returned_on`; another day answers `409 returned_on_already_given` |
 | `balance.apply` | a person with approval | `invoice`, optional `held` from the [review of money held](#review-money-held-for-a-bill). Applies goodwill then oldest available cash |
-| `balance.keep_apart` | a person with approval | `invoice`, `held` from the same review. Records that these funds are for something else and leaves the outstanding balance unchanged |
+| `balance.keep_apart` | a person with approval | `invoice`, `held` from the same review. Records that these funds are for something else and leaves the outstanding balance unchanged. It charges nothing: an automatic charge of the bill then waits for the owner |
+| `automatic.charge.release` | owner | `invoice`, `evidence`, `amount_cents`, `confirm: true`, as `automaticCharge.release` on the bill gives them. Lets [an automatic charge that waits](#an-automatic-charge-that-waits-for-the-owner) go, once |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
 | `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire, a check or a card payment a person recorded, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency than USD waits the same way |
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount`. A customer has one payment for each `reference`; another under it answers `409 payment_reference_exists`, and `detail` names the earlier `payment`, `amountCents`, `currency`, `receivedOn` and `repeat` (same amount, currency and day) to callers who read payments. A repeat is not recorded again; different money takes the reference followed by the date received. Typing the bank's words, amount and day of a payment already recorded from a statement answers the same way |
@@ -744,7 +745,9 @@ signed-in member with approval can make the following decisions.
   of it, specify its ID and amount with `payment.allocate`.
 - Pass both fields to `balance.keep_apart` only when the remaining money is
   for something else. This records the decision for this bill and these
-  amounts. It neither spends nor returns money. New funds need a new decision.
+  amounts. It neither spends nor returns money, and it charges nothing: an
+  automatic charge of this bill [waits for the owner](#an-automatic-charge-that-waits-for-the-owner).
+  New funds need a new decision.
 
 Send the basis you read. A stale decision returns `409 held_money_changed`.
 Older callers that omit `held` on `balance.apply` request the balance available
@@ -756,6 +759,35 @@ other holds and its 30-day expiry. Check `delivery` before mailing again.
 An earlier approval for exact words does not authorize changed text.
 After `invoice_delivery_words_changed` or `approval_evidence_changed`, review
 the new message and get fresh approval before sending it.
+
+#### An automatic charge that waits for the owner
+
+A customer can authorize a charge before anybody knows that the bill may be
+paid already. Nectar therefore pauses the automatic charge of a bill, with all
+its later tries, once one of these is on record for it:
+
+- Stripe Billing took money for days that the bill covers too.
+- Money held for the customer was kept apart from the bill.
+
+Closing the follow-up task does not end the pause. `automaticCharge` on
+`GET /api/nectar/invoices/ID`, for readers of payments, then says `paused: true`
+with the `authority` (`one_day`, `signup`, `retry`, `trial` or `topup`), the
+`amountCents` it would take, and why (`compared`, `keptApart`). It is `null` when
+nothing charges the bill by itself. Other bills of the customer go on.
+
+The owner checks both billing histories and sends `automaticCharge.release` as it
+stands to `automatic.charge.release`. That sends nothing to Stripe itself. The
+next minute's job then makes the one charge that was authorized, on its card and
+within its own time. Repeating the request changes nothing. No agent can send it.
+
+A release covers this bill, this amount and what was known then. If another
+payment in Stripe, another separation or another amount turns up before the
+charge is sent, the charge waits again and an old release answers
+`409 charge_review_changed`. While held money is undecided it answers
+`409 invoice_money_held`. Without a release a charge for the day of issue ends
+with that day, one from signup 14 days after issue, and later tries at their own
+last day. Nothing is taken, and the owner can still collect the bill at
+`card-charges` or on its page.
 
 #### What came in between two days
 
@@ -1008,8 +1040,9 @@ bills, even when already used. A cash refund's credit note adds nothing to it.
 unallocated payments by currency, including any deliberately kept separate.
 For each bill in `here`, `moneyHeld` flags a collection hold for undecided funds.
 Read [the invoice](#review-money-held-for-a-bill) for the individual decisions. `finding` and `next`
-say it in words. End, charge or refund nothing on the title alone. Comparison tasks
-do not pause automatic charges. [Pause schedules and check both histories before switching](docs/move-in.md#before-switching-from-stripe-billing).
+say it in words. End, charge or refund nothing on the title alone. An automatic
+charge of a bill in `here` [waits for the owner](#an-automatic-charge-that-waits-for-the-owner), also after the task is
+closed. Stripe's own schedule goes on. [Pause schedules and check both histories before switching](docs/move-in.md#before-switching-from-stripe-billing).
 
 `task.complete` closes the task. If no bill here held money for those days then, and both
 sides hold money for them later, the daily run opens the same task again, once (`task.reopen`
@@ -1069,7 +1102,9 @@ the owner's default retry policy. They stay fixed for that link.
 - An open dispute or a hold on the invoice makes the charge wait. So does money
   the company holds for the customer and has not used, such as an invoice paid
   twice. A person uses it on the invoice (`balance.apply`), and Nectar charges
-  what is still owed.
+  what is still owed. If the person keeps it apart instead, or Stripe Billing took
+  money for the same days, the charge
+  [waits for the owner](#an-automatic-charge-that-waits-for-the-owner).
 - When a charge's answer is late and another payment settles the invoice first,
   the charged money becomes the customer's credit. Use it or return it.
 - One card is covered: the one saved at signup, or the one the customer put in
@@ -1921,11 +1956,11 @@ After `imported.collection.execute`, a proven charge remains **mirror pending**.
 
 An owner with a fresh factor prepares `prepaid.prepare` terms (paid or promotional, denomination, effective/expiry dates, global priority and rollover). `prepaid.decide` requires an independent active human approver, or explicit sole-owner confirmation. A paid request prepares a real purchase invoice with `prepaid.purchase.prepare`; `prepaid.funding.confirm` grants credits only against full original, unchanged purchase allocations. Reduced or credited purchases cannot fund grants. Preview reads consume nothing; ordinary invoice issue appends each drawdown once. `prepaid.settle` and the daily job settle approved expiry/rollover; threshold policies alone create uncharged funding requests. Automatic charging additionally requires the exact customer authorization and independent approval described below.
 
-`collection.customer.bind`, `collection.prepare`, `collection.confirm` and `collection.reconcile` are owner-only native issued-invoice operations. Mutations require a fresh required factor. The customer account binding must equal the immutable issued billing-entity processor route. Confirmation binds the exact current owed amount and its currency, customer and saved default card; a durable invoice claim prevents another PaymentIntent. Read-only reconciliation searches and lists existing provider objects. While a charge Nectar asked for is still being recorded, Stripe's own message about it answers 409 `processor_collection_in_progress` for up to ten minutes and Stripe sends it again; after that the message records the payment, and reconciliation settles the request with that same payment. Definitive declines and authentication requirements remain distinct from unknown outcomes. No receipt email is requested. `GET native-collections` is owner-only; it never requires a fresh factor merely to read the retained outcome. This is PAY-008 manual collection, not PAY-003 automatic card/ACH collection or a QuickBooks posting.
+`collection.customer.bind`, `collection.prepare`, `collection.confirm` and `collection.reconcile` are owner-only native issued-invoice operations. Mutations require a fresh required factor. The customer account binding must equal the immutable issued billing-entity processor route. Confirmation binds the exact current owed amount and its currency, customer and saved default card; a durable invoice claim prevents another PaymentIntent. When Stripe Billing took money for the same days, or money was kept apart from the bill, `instructions.confirm` also carries `evidence`, the count of these that you see. If one more turns up before the charge is sent, it answers `409 charge_review_changed` or `native_payment_not_sent` and charges nothing: read the bill again. `collection.recovery.confirm` works the same way. Read-only reconciliation searches and lists existing provider objects. While a charge Nectar asked for is still being recorded, Stripe's own message about it answers 409 `processor_collection_in_progress` for up to ten minutes and Stripe sends it again; after that the message records the payment, and reconciliation settles the request with that same payment. Definitive declines and authentication requirements remain distinct from unknown outcomes. No receipt email is requested. `GET native-collections` is owner-only; it never requires a fresh factor merely to read the retained outcome. This is PAY-008 manual collection, not PAY-003 automatic card/ACH collection or a QuickBooks posting.
 
-`GET card-charges` (owner only) lists every issued bill still owed that nothing else is collecting. `ready` rows name the bill, customer, amount, card and a `charge` string; `heldCents` is money and credit held for that customer on no bill, `waitingCents` is money that arrived and waits for a person, and `printsPaymentDetails` says that the bill tells the customer how to transfer. `compareWithStripe` says that an open follow-up task asks to compare the bill with what Stripe Billing took. Look at all four before you charge: a transfer nobody recorded is not known here. `without` rows say why no card can pay: `no_stripe_key`, `not_linked`, `no_card`, `unusable`, `chosen_older_words` or `unknown`. `recent` holds the last day's outcomes and earlier ones that did not go through and are still owed. `automatic` counts the due bills left out because an automatic charge or its retry has them, or because their customer stopped automatic charges. `/app/card-charges` shows the same list, with a tick by default only if the bill is due by `asOf`, has nothing held or waiting and needs no comparison. A continued list checks for held money and open tasks again. A `ready` row identifies a saved card. When `moneyHeld` is true the invoice is on hold, cannot be ticked and refuses a charge even from a previous list. When false, the owner can choose the bill explicitly after review. Separating funds lifts this hold for that bill only. It grants no charge authority. Existing exact authorizations and retries can proceed within their terms. Standing charges at signup still wait for unused credit.
+`GET card-charges` (owner only) lists every issued bill still owed that nothing else is collecting. `ready` rows name the bill, customer, amount, card and a `charge` string; `heldCents` is money and credit held for that customer on no bill, `waitingCents` is money that arrived and waits for a person, and `printsPaymentDetails` says that the bill tells the customer how to transfer. `compareWithStripe` says that an open follow-up task asks to compare the bill with what Stripe Billing took; `comparedWithStripe` stays true after that task is closed. `evidence` counts these comparisons and the times money was kept apart. Look at all of them before you charge: a transfer nobody recorded is not known here. `without` rows say why no card can pay: `no_stripe_key`, `not_linked`, `no_card`, `unusable`, `chosen_older_words` or `unknown`. `recent` holds the last day's outcomes and earlier ones that did not go through and are still owed. `automatic` counts the due bills left out because an automatic charge or its retry has them, or because their customer stopped automatic charges. `paused` names the bills among them whose automatic charge [waits for the owner](#an-automatic-charge-that-waits-for-the-owner). `/app/card-charges` shows the same list, with a tick by default only if the bill is due by `asOf`, has nothing held or waiting, had no money kept apart and was never compared with Stripe. A continued list checks all of that again. A `ready` row identifies a saved card. When `moneyHeld` is true the invoice is on hold, cannot be ticked and refuses a charge even from a previous list. When false, the owner can choose the bill explicitly after review. Separating funds lifts this hold for that bill only. It grants no charge authority, and automatic charges of that bill wait for the owner.
 
-- `collection.charge` takes `charges`, the `charge` strings the owner chose, and `confirm: true`. Each string fixes one bill, amount and card; anything else is refused with `native_collection_confirmation_changed`. Every bill goes through the same prepare, claim and confirmation as `collection.prepare` and `collection.confirm`, so a repeated request charges nothing twice. It answers `collected` and one row per bill in `results`: `collected`, `declined`, `customer_action_required`, `uncertain` or `refused` with a `reason`. `uncertain` with `error` `native_payment_not_sent` means that Stripe never received the charge, for example because it turned the request away; `card-charges` then offers that bill again.
+- `collection.charge` takes `charges`, the `charge` strings the owner chose, and `confirm: true`. Each string fixes one bill, amount and card, and what was known about it; send it as you read it. Another amount or card is refused with `native_collection_confirmation_changed`. A payment in Stripe or money kept apart since you read the list is refused with `charge_review_changed`. Every bill goes through the same prepare, claim and confirmation as `collection.prepare` and `collection.confirm`, so a repeated request charges nothing twice. It answers `collected` and one row per bill in `results`: `collected`, `declined`, `customer_action_required`, `uncertain` or `refused` with a `reason`. `uncertain` with `error` `native_payment_not_sent` means that Stripe never received the charge, for example because it turned the request away; `card-charges` then offers that bill again.
 - `collection.customers.bind` takes `customers`, each `"CUSTOMER_ID ACCOUNT_REF STRIPE_CUSTOMER_REF"` from one row of `cardsToLink`, and `confirm: true`. It charges nothing. It answers `linked` and `refused`.
 
 Both need the owner's session and a fresh factor. A long list takes several requests: while the answer has `next`, send `next.body` to `next.action`.
@@ -2134,7 +2169,8 @@ false unless explicitly selected. The customer and human approval steps retain
 ordinary automatic-collection custody.
 
 A failed invoice response includes `attempt_count`, `next_payment_attempt`
-(epoch milliseconds, or null), and `retry_status`. The invoice page and the
+(epoch milliseconds, or null), and `retry_status`, which is `charge_paused`
+while the next try [waits for the owner](#an-automatic-charge-that-waits-for-the-owner). The invoice page and the
 consented endpoint's `invoice.payment_failed` snapshot use the same stored count
 and scheduled instant at failure. Later holds and revoked authority suppress the
 current next time; immutable earlier events remain historical snapshots.

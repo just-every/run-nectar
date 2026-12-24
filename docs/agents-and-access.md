@@ -875,7 +875,8 @@ customers, and none of them is counted. A way to pay is not a payment.
 no way, and null means nothing is due at first. Read `nextPage` until it is null.
 
 Before the switch, [pause schedules and check both histories](/docs/move-in#before-switching-from-stripe-billing).
-Comparison tasks do not stop automatic charges. After the switch a person sends a
+An automatic charge waits for the owner only when Stripe has already reported a payment for
+the same days. After the switch a person sends a
 fresh Stripe list to `shadow.handover`, which names every subscription that both
 would bill or neither would.
 
@@ -1787,7 +1788,9 @@ commit the company.
    [charges the saved cards](/docs/receivables#charge-saved-cards) that are
    due. On a live link that card is real and collecting charges it. If the
    offer had `automatic_charges: true`, nobody collects: Nectar charges each
-   invoice within minutes after it is issued. Issuing needs no person either
+   invoice within minutes after it is issued. If money was kept apart from the
+   invoice, the charge [waits until the owner releases it](/docs/receivables#automatic-charges-that-wait-for-you).
+   No agent can release it. Issuing needs no person either
    once the owner turns it on: under **Automatic clean invoices** at
    **Billing**, tick **Enable automatic issue of clean invoices**, press
    **Prepare policy change** and then **Approve exact policy**. `subscriptionBills`
