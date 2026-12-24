@@ -101,11 +101,11 @@ function inBucket(due: string, day: string, selected: string | null) {
 }
 
 /** Reads contributions without inventing recurring amounts or allocating AR to individual lines. */
-export async function report(env: Bindings, actor: Actor, metric: string, url: URL, once?: ReadOnce): Promise<Report> {
+export async function report(env: Bindings, actor: Actor, metric: string, url: URL, once: ReadOnce = read => read()): Promise<Report> {
   requireRead(actor, 'reports')
   if (isNormalizedMetric(metric)) return await normalizedReport(env, actor, metric, url)
   if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReport(env,actor,metric,url,once)
-  return once ? await once(() => billedReport(env, metric, url), metric, url) : await billedReport(env, metric, url)
+  return await once(() => billedReport(env, metric, url), `${metric}${url.search}`)
 }
 async function billedReport(env: Bindings, metric: string, url: URL): Promise<Report> {
   const currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
@@ -172,11 +172,11 @@ async function billedReport(env: Bindings, metric: string, url: URL): Promise<Re
 }
 
 /** Original line and settlement components tie exactly to the selected invoice contribution. */
-export async function reportInvoice(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL, once?: ReadOnce): Promise<ReportInvoice> {
-  const source = await reportSource(env, actor, metric, invoiceId, url, once), currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
+export async function reportInvoice(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL, once: ReadOnce = read => read()): Promise<ReportInvoice> {
+  const source = await reportSource(env, actor, metric, invoiceId, url, once), currency = await once(() => reportCurrency(env, metric, url.searchParams.get('customer')), `currency:${metric}${url.search}`)
   return currency === 'USD' ? source : { ...source, reportingCurrency: currency }
 }
-async function reportSource(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL, once?: ReadOnce): Promise<ReportInvoice> {
+async function reportSource(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL, once: ReadOnce): Promise<ReportInvoice> {
   requireRead(actor, 'reports')
   if (isNormalizedMetric(metric)) return await normalizedReportSource(env, actor, metric, invoiceId, url)
   if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReportSource(env,actor,metric,invoiceId,url,once)
@@ -207,7 +207,7 @@ async function reportSource(env: Bindings, actor: Actor, metric: string, invoice
         method: payment.method, evidence: payment.evidence, customerId: payment.customer_id, customerName: entry.customerName,
         amountCents: payment.amount_cents, ...(payment.currency !== 'USD' ? { currency: payment.currency } : {}), recordedAt: payment.recorded_at, recordedBy: payment.recorded_by } }
   }
-  const invoice = await invoiceRecord(env, actor, invoiceId)
+  const invoice = await once(() => invoiceRecord(env, actor, invoiceId), `invoice:${invoiceId}`)
   const intervalLines=metric==='mrr'&&invoice.billing_key!=='legacy-monthly-arrears'?await intervalRecurringEntries(env,view.period.slice(0,7),invoice.customer_id,invoiceId):null
   const components: ReportComponent[] = (intervalLines?intervalLines.map((row):Row=>({...row,id:row.line_id})):invoice.lines as Row[])
     .filter(line => metric !== 'mrr' || RECURRING.has(line.kind))

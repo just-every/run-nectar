@@ -39,8 +39,7 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
       const reports:Report[]=[]
       // The guard below refuses the snapshot when anything changed since `seq`, so each report is read once for all its entries.
       const read=new Map<string,Promise<unknown>>()
-      const once:ReadOnce=(load,metric,url)=>{
-        const key=`${metric}${url.search}`
+      const once:ReadOnce=(load,key)=>{
         if(!read.has(key))read.set(key,load())
         return read.get(key) as ReturnType<typeof load>
       }

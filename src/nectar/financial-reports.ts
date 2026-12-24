@@ -167,8 +167,8 @@ async function unbilledSources(env: Bindings, business: Business, month: string,
   return sources
 }
 
-/** Reads a report's records, or gives back what one run already read for the same report and filters. */
-export type ReadOnce = <T>(read: () => Promise<T>, metric: string, url: URL) => Promise<T>
+/** Reads records, or gives back what one run already read under the same key. */
+export type ReadOnce = <T>(read: () => Promise<T>, key: string) => Promise<T>
 
 async function contributions(env: Bindings, metric: string, url: URL) {
   const currency = await reportCurrency(env, metric, url.searchParams.get('customer')), selected = await selection(env, metric, url)
@@ -239,13 +239,13 @@ async function contributions(env: Bindings, metric: string, url: URL) {
 /** Every contribution is sourced from actual ledger rows or exact rated usage lines. */
 export async function financialReport(env: Bindings, actor: Actor, metric: string, url: URL, once: ReadOnce = read => read()): Promise<FinancialReport> {
   requireRead(actor, 'reports')
-  return (await once(() => contributions(env, metric, url), metric, url)).report
+  return (await once(() => contributions(env, metric, url), `${metric}${url.search}`)).report
 }
 
 /** Source membership and its components are read together; filtered-out sources refuse. */
 export async function financialReportSource(env: Bindings, actor: Actor, metric: string, sourceId: string, url: URL, once: ReadOnce = read => read()): Promise<FinancialReportSource> {
   requireRead(actor, 'reports')
-  const { report, unbilled, prepaid, refunds, cashReturns, business } = await once(() => contributions(env, metric, url), metric, url)
+  const { report, unbilled, prepaid, refunds, cashReturns, business } = await once(() => contributions(env, metric, url), `${metric}${url.search}`)
   const entry = report.entries.find(row => row.invoiceId === sourceId)
   insist(entry, 'report_invoice_not_found', 404)
   const cashReturn=cashReturns?.get(sourceId)

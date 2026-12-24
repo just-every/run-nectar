@@ -144,7 +144,7 @@ async function capturedContributions(env: Bindings, metric: ReportMetric, month:
 export async function historicalReportSource(env: Bindings, report: Report, id: string, url: URL, day: string, once: ReadOnce = read => read()): Promise<ReportInvoice | null> {
   const entry=report.entries.find(row=>row.invoiceId===id)
   if(!entry?.sourceProvider)return null
-  const sources=await once(()=>historicalContributions(env,report.metric,report.period.slice(0,7),url.searchParams.get('customer'),day,report.reportingCurrency??'USD',url.searchParams.get('bucket')),`history:${report.metric}`,url)
+  const sources=await once(()=>historicalContributions(env,report.metric,report.period.slice(0,7),url.searchParams.get('customer'),day,report.reportingCurrency??'USD',url.searchParams.get('bucket')),`history:${report.metric}${url.search}`)
   const source=sources.find(row=>row.entry.invoiceId===id);insist(source,'report_invoice_not_found',404)
   const {row}=source
   return {...entry,metric:report.metric,title:report.title,definition:report.definition,period:report.period,totalCents:entry.amountCents,components:source.components,
