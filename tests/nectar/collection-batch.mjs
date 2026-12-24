@@ -89,6 +89,12 @@ export async function collectionBatch(h, firstOwner) {
   assert.equal(taken(), 6)
   const finished = await page(done6.split('#')[0])
   assert.deepEqual(ticked(finished), []); assert.match(finished, /Every bill you ticked is done/); assert.ok(finished.includes(waits))
+  // Money the company holds for that member may already pay the bill: a fresh page does not tick it.
+  const { customer_id: payer } = await own(`invoices/${waits.split('.')[0]}`)
+  const { payment: extra } = await own('payment.record', { customer: payer, amount: '29.00', received_on: '2026-11-25', method: 'bank_transfer', reference: 'WIRE-6' })
+  assert.deepEqual([ticked(await page('/app/card-charges')), (await own('card-charges')).ready.find(row => row.charge === waits).heldCents], [[], 2900])
+  await own('balance.return', { customer: payer, payment: extra, amount: '29.00', returned_on: '2026-11-25', reference: 'WIRE-6-BACK', reason: 'Paid twice' })
+  assert.deepEqual(ticked(await page('/app/card-charges')), [waits])
   const partly = await page(`/app/card-charges?left=${waits.slice(0, 10)}`)
   assert.deepEqual(ticked(partly), [waits]); assert.match(partly, /1 bill you ticked, \$29\.00, was not reached yet/)
   assert.match(await press([waits]), /notice=/)
@@ -99,7 +105,7 @@ export async function collectionBatch(h, firstOwner) {
   await own('payment.allocate', { payment, invoice: declined, amount: '29.00' })
   assert.match(await page('/app/card-charges'), /Card declined\. Nothing is owed on the bill any more\./)
   const payments = await own('payments')
-  assert.deepEqual([payments.length, new Set(payments.map(row => row.customer_id)).size, payments.every(row => row.amount_cents === 2900 && row.unallocated_cents === 0)], [7, 7, true], 'Every paid invoice has its own recorded payment')
+  assert.deepEqual([payments.length, new Set(payments.map(row => row.customer_id)).size, payments.every(row => row.amount_cents === 2900 && row.unallocated_cents === 0)], [8, 7, true], 'Every paid invoice has its own recorded payment, beside the transfer that was sent back')
   await allowLaterChargesFlow(h, owner, { edge, link: link.id })
   console.log('Saved-card list: due and later bills, an unticked one, one confirmation, a decline, a repeated list and a bill paid another way passed')
 }

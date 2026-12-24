@@ -4,7 +4,7 @@
 // durable claim, so a repeated or interrupted request charges nothing twice.
 import type { Bindings } from '../../auth.server'
 import { requireOwner, type Actor } from '../actor'
-import { BALANCE_SQL } from '../balance-sql'
+import { BALANCE_SQL, HELD_CREDIT_SQL } from '../balance-sql'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { all, insist, NectarError, one, parseJson, readsTogether, type Row } from '../core'
@@ -13,6 +13,7 @@ import { Input } from '../input'
 import { providerKey } from '../live-payment-links'
 import { collectionOwner } from '../movein/collection-state'
 import { queryBudget } from '../query-budget'
+import { UNALLOCATED_SQL } from '../receivables'
 import { chosenCardState } from '../saved-card'
 import { standingInvoice } from '../standing-collection'
 import { confirmNativeCollection, prepareNativeCollection } from './collection'
@@ -112,6 +113,17 @@ const companyDay = async (env: Bindings) => localDate(clockInstant(env), (await 
 export const dueCardBills = async (env: Bindings) =>
   count(env, 'NOT automatic AND payer_id IN (SELECT customer_id FROM nc_stripe_customer_bindings)', await companyDay(env))
 
+/** What a card charge would come on top of: money the company holds for the bill's customer (`held`), transfers that arrived and
+ * wait for a person to say what they pay (`waiting`), and whether the bill itself prints how to pay, so a transfer may be on its way. */
+async function moneyBeside(env: Bindings, invoices: string[]) {
+  return new Map((await all(env, `SELECT i.id, ${HELD_CREDIT_SQL} AS held,
+      COALESCE((SELECT SUM(MAX(0, ${UNALLOCATED_SQL})) FROM nc_payments p JOIN nc_remittances r ON r.payment_id = p.id WHERE p.customer_id = i.customer_id AND p.currency = i.currency), 0)
+      + COALESCE((SELECT SUM(amount_cents) FROM nc_remittances WHERE status = 'staged' AND customer_id = i.customer_id AND currency = i.currency), 0)
+      + COALESCE((SELECT SUM(amount_cents) FROM nc_processor_cash_unmatched WHERE amount_cents > 0 AND customer_id = i.customer_id AND upper(currency) = i.currency), 0) AS waiting,
+      trim(COALESCE(json_extract(i.calculation_json, '$.inputs.invoiceContent.branding.remitTo'), '')) <> '' AS says
+    FROM nc_invoices i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(invoices))).map(row => [row.id as string, { heldCents: row.held as number, waitingCents: row.waiting as number, printsPaymentDetails: !!row.says }]))
+}
+
 /** Every issued bill still owed that nothing else is collecting, with the card a charge would use or why there is none.
  * `automatic` counts the due bills that are left out because automatic charges have them or their customer stopped those. */
 export async function chargeableBills(env: Bindings, actor: Actor) {
@@ -156,5 +168,6 @@ export async function chargeableBills(env: Bindings, actor: Actor) {
     if (!(error instanceof NativeStripeError || error instanceof NectarError)) throw error
     leave(open.filter(row => !without.some(left => left.invoice === row.id)), 'unknown')
   }
-  return { asOf, ready, without, recent, automatic }
+  const beside = ready.length ? await moneyBeside(env, ready.map(row => row.invoice)) : new Map()
+  return { asOf, ready: ready.map(row => ({ ...row, ...beside.get(row.invoice) })), without, recent, automatic }
 }

@@ -18,11 +18,16 @@ automatic charges is not offered either; the page says how many these are.
 1. Read the list. Nectar asks Stripe for each card and shows the customer, the
    bill, the card and the amount. Bills that are due are ticked. Bills due later
    are shown and not ticked. Opening the page charges nothing.
-2. Untick what should wait and press **Charge the ticked cards**. Each card is
+   A due bill is not ticked either while you hold money or credit for its customer
+   that is on no bill, or while a transfer from them waits for a person: use that first.
+2. Record your bank's latest lines first when customers can pay by transfer. A bill that
+   prints your payment details can be paid that way while you charge its card, and Nectar
+   knows only transfers that were recorded here. The page says how many bills print them.
+3. Untick what should wait and press **Charge the ticked cards**. Each card is
    charged once at most, for exactly the amount shown, and a decline does not
    stop the others. After a long list the page ticks only
    what is left of your choice: press again.
-3. Read **What the cards answered**.
+4. Read **What the cards answered**.
 
 **Owed, but not by card** names each customer whose card cannot be charged, with
 the reason. A declined invoice stays unpaid. Once the customer has a new default card
@@ -155,6 +160,13 @@ presses **Take credit off the next bill by itself** under **Credit balance** and
 confirms it under **Policy changes** (`balance_application` in `credit.policy`);
 goodwill applies first, then the oldest cash. The credit balances report, its
 source pages, CSV and scheduled snapshots equal this ledger.
+
+When a bill was paid twice, for example by card and by bank transfer, the second
+payment stays here as unallocated cash. First check that both payments arrived, each with
+its own reference. Then do one of two things, never both: send the money back and record
+that return, or leave it for the next bill. If credit comes off the next bill by itself,
+record a return before that bill issues. Money used on a bill can no longer be returned
+as balance.
 
 An unpaid bill of a customer whose money you hold shows **Credit held** with the
 amount. **Use this credit** applies it to that bill in one step, and **Use this
