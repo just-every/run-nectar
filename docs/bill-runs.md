@@ -13,6 +13,13 @@ issued invoices untouched. Check usage and totals in the new run, then approve
 and finalize the new drafts. Earlier approvals do not carry over. You do not
 need to undo an import or restore a backup.
 
+A later invoice may already include the earlier month's usage. For a plan
+with a monthly fee and a per-unit price, check which events that invoice
+billed. If March already billed all of February's usage, prepare February
+again and check for just the February fee. Leave the March invoice in place.
+If the draft repeats any usage charges, hold it for review. Otherwise,
+approve and finalize the refreshed February draft once.
+
 ## Review it
 
 The bill run shows the month on one page:

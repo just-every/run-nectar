@@ -98,7 +98,7 @@ the failed group and later groups may still be waiting.
 1. Pause jobs and writes, let current work finish and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
    and objects privately. Keep the latest erasure journal. Check earlier
    receipts and settings [as described below](#check-earlier-removals).
-2. Rehearse on an isolated copy. From 0.1.48 through migration 0199, apply
+2. Rehearse on an isolated copy. For 0.1.48 with migrations through 0199, apply
    `0200_report_parts.sql` then `0201_numbering_source_expiry.sql` once
    through the usual upgrade before starting the updated Worker. The first
    leaves existing monthly reports in place. The second copies existing
@@ -116,6 +116,11 @@ the failed group and later groups may still be waiting.
    numbering captures. The expired documents and retained legal labels go.
    The series, its next numbers, the evidence left after erasure and the
    audit stay. A repeat sweep leaves completed removals alone.
+5. If another customer's draft stalled when a peer was erased, [prepare
+   the original month again](docs/bill-runs.md#prepare-a-bill-run). Check
+   later invoices for usage already billed. For older erasures, [check
+   which voids are uncertain](docs/agents-and-access.md#after-a-customer-is-erased)
+   before interpreting an export.
 
 If a due receipt still has no removal after a retry, preserve the error,
 receipt and audit for investigation. Leave the records and numbering alone.
