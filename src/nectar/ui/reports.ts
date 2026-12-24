@@ -5,7 +5,7 @@ import type { ReportCurrencyEvidence } from '../currency-report-translation'
 // The existing table/card language, with every total leading to its sources.
 import type { Bindings } from '../../auth.server'
 import { canRead, can, type Actor } from '../actor'
-import { report, reportInvoice } from '../reports'
+import { report, reportInvoice, type Report } from '../reports'
 import { canScheduleReceivablesExport } from '../receivables-export'
 import { reportLine } from '../report-lines'
 import { cents as centsIn, details, h, hidden, page, select, table } from './html'
@@ -23,6 +23,11 @@ const opens = (actor: Actor, href: string) => {
 const tabs = (search: string, actor: Actor) => { const params = new URLSearchParams(search); params.delete('bucket'); const query = params.size ? `?${params}` : ''; return h`<p class="crumbs">${can(actor, 'read') ? h`<a href="/app/billing">Billing</a> · ` : ''}<a href="/app/reports/mrr${query}">Billed recurring</a> · <a href="/app/reports/normalized-mrr${query}">Normalized MRR</a> · <a href="/app/reports/normalized-arr${query}">Normalized ARR</a> · <a href="/app/reports/billings${query}">Billings</a> · <a href="/app/reports/ar${query}">AR</a> · <a href="/app/reports/collections${query}">Collections</a> · <a href="/app/reports/settlements${query}">Processor settlements</a> · <a href="/app/reports/refunds${query}">Cash refunds</a> · <a href="/app/reports/credits${query}">Credits</a> · <a href="/app/reports/credit-balances${query}">Credit balances</a> · <a href="/app/reports/tax${query}">Invoice tax</a> · <a href="/app/reports/unbilled${query}">Unbilled usage</a> · <a href="/app/reports/tax-sources">Declared tax sources</a></p>` }
 
 const valuation = (value: ReportCurrencyEvidence) => value.reporting ? h`${centsIn(value.nativeAmountCents,value.nativeCurrency)}<br>${value.reporting.rate} USD / ${value.nativeCurrency} · ${value.reporting.rateDate}<br>${value.reporting.source}` : 'USD'
+
+/** What the total leaves out, on the live report and on a frozen one. */
+export const excludedUsage = (r: Report) => r.excluded?.length ? h`<h3>Not in this total: usage of erased customers</h3>
+  <p>These records were not billed when their customer was erased. They cannot be billed now, and what priced them is gone, so they have no amount.</p>
+  ${table(['Service period','Meter','Unbilled records$','Quantity$'], r.excluded.map(e => [`${e.periodStart} to ${e.periodEnd}`, e.meter, e.usageRecords, `${quantityText(e.quantity)} ${e.unitLabel}`]))}` : ''
 
 export async function reportPage(env: Bindings, actor: Actor, metric: string, url: URL) {
   if (metric === 'tax-nexus') return taxNexusPage(env, actor, url)
@@ -43,7 +48,7 @@ export async function reportPage(env: Bindings, actor: Actor, metric: string, ur
     ${r.series?.length?h`<section class="card"><h2>Recurring revenue history</h2>${table(['Month',normalized?r.title+'$':'Recurring revenue$',normalized?'Source subscriptions':'Source invoices'],r.series.map(month=>[h`<a href="/app/reports/${metric}?period=${month.period}${r.filters?Object.entries(r.filters).filter(([,value])=>value!==null).map(([key,value])=>`&${key}=${encodeURIComponent(value!)}`).join(''):url.searchParams.has('customer')?`&customer=${url.searchParams.get('customer')}`:''}">${month.period}</a>`,cents(month.amountCents),month.sourceCount]))}</section>`:''}
     <section class="card" id="contributions"><h2>Contributing ${normalized ? 'subscriptions' : metric === 'settlements' ? 'processor settlements' : metric === 'refunds' ? 'cash refunds' : metric === 'collections' ? 'payments' : metric === 'unbilled' ? 'subscription periods' : metric==='credit-balances'?'credit notes and prepaid lots':metric==='credits'?'credit notes':'invoices'}</h2>
       ${table([normalized ? 'Subscription' : metric === 'settlements' ? 'Processor transaction' : metric === 'refunds' ? 'Cash refund' : metric === 'collections' ? 'Payment' : metric === 'unbilled' ? 'Subscription period' : metric==='credit-balances'?'Credit source':metric==='credits'?'Credit note':'Invoice', 'Customer', 'Contribution$',...(translated?['Original and daily rate']:[])], r.entries.map(e => [h`<a href="${e.href}">${e.sourceProvider?`${e.sourceProvider} · `:''}${e.number}</a>${e.sourceKind==='invoice_refund'&&e.date?` · ${e.date} · ${e.sourceReference}`:''}`, canRead(actor,'customers') ? h`<a href="/app/customers/${e.customerId}">${e.customerName}</a>` : e.customerName, h`<a href="${e.href}">${cents(e.amountCents)}</a>`,...(translated?[valuation(e)]:[])]), { empty: metric === 'collections' ? 'No recorded payments contribute to this figure.' : 'No source records contribute to this figure.' })}
-      <p>Sum of contributions: ${cents(r.totalCents)}.</p></section>`, { current: '/app/billing', url })
+      <p>Sum of contributions: ${cents(r.totalCents)}.</p>${excludedUsage(r)}</section>`, { current: '/app/billing', url })
 }
 
 export async function reportInvoicePage(env: Bindings, actor: Actor, metric: string, invoice: string, url: URL) {

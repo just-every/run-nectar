@@ -41,14 +41,16 @@ function reconcilesCsv(text, reports) {
     const totals = own.filter(row => row.source === 'TOTAL')
     assert.equal(totals.length, 1, `${report.metric} has one explicit CSV total`)
     assert.equal(totals[0].amount, money(report.totalCents))
-    const entries = own.filter(row => row.source !== 'TOTAL')
+    const entries = own.filter(row => !['TOTAL', 'EXCLUDED'].includes(row.source)), left = own.filter(row => row.source === 'EXCLUDED')
+    assert.deepEqual(left.map(row => [row.customer, row.amount, row.source_reference, row.excluded_reason, row.excluded_period_start, row.excluded_period_end, row.excluded_meter, Number(row.excluded_usage_records), row.excluded_quantity, row.excluded_unit]),
+      (report.excluded ?? []).map(row => [row.customerName, '', row.sourceId, row.reason, row.periodStart, row.periodEnd, row.meter, row.usageRecords, row.quantity, row.unitLabel]), `${report.metric} CSV names what its total leaves out`)
     assert.deepEqual(entries.map(row => [row.customer, row.amount.replace(/^'/, ''), row.source_path]).sort(), report.entries.map(row => [row.customerName, money(row.amountCents), row.href]).sort(), `${report.metric} CSV preserves the same source/customer amounts`)
     for (const row of own) {
       assert.equal(row.period, report.period)
       assert.equal(row.definition, report.definition)
     }
   }
-  assert.equal(rows.length, reports.reduce((n, report) => n + report.entries.length + 1, 0))
+  assert.equal(rows.length, reports.reduce((n, report) => n + report.entries.length + (report.excluded?.length ?? 0) + 1, 0))
 }
 
 async function prepaidReportFixtures(h, owner, { subscription, customer, meter, period, issue, payment }) {
@@ -426,8 +428,38 @@ export async function financialReportsFlow(h, owner) {
   assert.equal(csvRows(erased.csv).length, csvRows(long.csv).length)
   assert.equal(erased.sourceEvidence.find(source => source.metric === 'unbilled').detail.unbilled.events.length, long.sourceEvidence.find(source => source.metric === 'unbilled').detail.unbilled.events.length)
   await h.setBindings({ QUERY_LIMIT: '1000' })
+  // The erased customer still has a live subscription with unbilled usage. Its month opens: the total counts what can be billed and names the rest.
+  const large = Array.from({ length: 1500 }, (_, n) => event(`RPT002-LARGE-${n}`, 'RPT002-BILLED', '2'))
+  for (let at = 0; at < large.length; at += 300) await h.api('usage.submit', owner, { events: large.slice(at, at + 300) })
+  const mixed = await read('unbilled')
+  assert.deepEqual(mixed.entries.map(entry => [entry.customerId, entry.amountCents]), [[billed, 3704]], '3,000 events at $0.012345')
+  assert.equal(mixed.totalCents, 3704)
+  const { sourceId, ...left } = mixed.excluded[0]
+  assert.equal(mixed.excluded.length, 1); assert.equal(sourceId, `${subscriptions[1]}--${period}-01`)
+  assert.deepEqual(left, { reason: 'customer_erased', customerId: pending, customerName: 'Erased customer', subscriptionId: subscriptions[1], periodStart: `${period}-01`, periodEnd: `${next}-01`,
+    meterId: meter, meter: 'rpt002-events', unitLabel: 'events', usageRecords: 1504, quantity: '6000.50', amountCents: null })
+  const alone = await read('unbilled', pending)
+  assert.deepEqual([alone.totalCents, alone.entries, alone.excluded], [0, [], mixed.excluded]); assert.deepEqual((await read('unbilled', billed)).excluded, [])
+  assert.deepEqual((await h.api(`reports/unbilled?period=${prior}`, owner)).excluded, [], 'a month without its usage leaves nothing out')
+  await h.api(`reports/unbilled/${sourceId}?period=${period}`, owner, undefined, 404)
+  reconcilesCsv(await exportCsv(`/app/exports/reports/unbilled.csv?period=${period}`), [mixed])
+  const late = await invite('late'), lateMail = h.mails.length
+  await save(late.who, true)
+  for (const day of ['08', '08', '09']) await tick(`${next}-${day}T20:00:00Z`)
+  assert.deepEqual(h.mails.slice(lateMail).map(mail => [mail.to].flat()), [[late.email]], 'the report is reserved and mailed once')
+  assert.match(content(h.mails[lateMail]), /Unbilled rated usage: USD 37\.04 [^\n]* Not in this total: usage of erased customers in 1 service period/)
+  const { id: lateId, status: lateStatus } = await deliveryOf(late.who), lateReport = await h.api(`report-deliveries/${lateId}`, late.who)
+  assert.equal(lateStatus, 'accepted'); assert.ok((await rowsOf('nc_report_parts', lateId)).length > 10, 'the report is in parts')
+  assert.deepEqual(lateReport.reports.map(report => [report.metric, report.totalCents, report.excluded]), await Promise.all(metrics.map(async metric => { const report = await read(metric); return [metric, report.totalCents, report.excluded] })))
+  for (const report of lateReport.reports) assert.equal(sum(report.entries), report.totalCents)
+  assert.equal(lateReport.sourceEvidence.find(source => source.metric === 'unbilled').detail.unbilled.eventIds.length, 1500)
+  reconcilesCsv(lateReport.csv, lateReport.reports)
+  assert.equal(await exportCsv(`/app/report-deliveries/${lateId}.csv`, late.who), lateReport.csv)
+  for (const html of [await h.page(`/app/reports/unbilled?period=${period}`, owner), await h.page(`/app/report-deliveries/${lateId}`, late.who)]) assert.match(html, /Not in this total: usage of erased customers[^]*1504[^]*6,000\.5 events/)
+  assert.ok(!/RPT002-(PENDING|BUSY)|Unbilled, /.test(JSON.stringify([mixed, lateReport, h.mails[lateMail]])), 'nothing erased comes back')
+  assert.deepEqual(await h.api(`report-deliveries/${longId}`, accountant.who), erased, 'an earlier report still opens as it was')
   await save(owner, initialSchedule.enabled, initialSchedule.day)
-  for (const person of [finance, quiet, accountant]) await h.api('access.end', owner, { member: person.id })
+  for (const person of [finance, quiet, accountant, late]) await h.api('access.end', owner, { member: person.id })
   for (const key of [credential, ingestion]) await h.api('credential.revoke', owner, { key: key.id })
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: before.tax_jurisdiction, tax_mode: before.tax_mode, tax_rate: before.tax_rate, tax_note: before.tax_note })
   if (before.taxReady) await h.api('tax.review', owner, { revision: (await h.api('business', owner)).revision })

@@ -5,7 +5,7 @@ import { translateReportAmount, translateReportComponents, reportingTotal, type 
 import { intervalRecurringEntries } from './interval-reports'
 import { historicalMrrSeries, type HistoricalMrrMonth } from './movein/history-metrics'
 import { historicalContributions, historicalReportSource } from './movein/history-reports'
-import { financialReport, financialReportSource, type ReadOnce, type UnbilledReportEvidence } from './financial-reports'
+import { financialReport, financialReportSource, type ReadOnce, type ReportExclusion, type UnbilledReportEvidence } from './financial-reports'
 // Issued-invoice and recorded-receipt reports. Every total has the same source contributions and
 // signed detail components in the API and the operator pages.
 import type { Bindings } from '../auth.server'
@@ -37,6 +37,8 @@ export interface Report {
   filters?: { customer: string | null; plan: string | null; segment: string | null; entity: string | null }
   /** The currency of every amount here. Absent where a USD company's records needed no conversion. */
   reportingCurrency?: BillingCurrency
+  /** What the unbilled total leaves out. Empty when it leaves out nothing; absent in reports frozen before Nectar recorded it. */
+  excluded?: ReportExclusion[]
   metric: ReportMetric; title: string; definition: string; period: string; totalCents: number; entries: ReportEntry[]; series?:HistoricalMrrMonth[]
 }
 export interface ReportComponent extends ReportCurrencyEvidence { kind: string; label: string; amountCents: number; lineId?: string; href?: string }
