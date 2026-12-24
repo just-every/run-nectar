@@ -1636,12 +1636,14 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "meter": "text"
   },
   "usage.correction.authorize": {
-    "correction": "text"
+    "correction": "text",
+    "review_basis": "text"
   },
   "usage.correction.decide": {
     "confirm_single": "flag",
     "correction": "text",
-    "decision": "text"
+    "decision": "text",
+    "review_basis": "text"
   },
   "usage.correction.policy": {
     "disposition": "text"
@@ -1649,6 +1651,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "usage.correction.prepare": {
     "add_event_ids": "list",
     "add_ids": "text",
+    "credit_review": "list",
     "explanation": "text",
     "from_period": "text",
     "reason": "text",
@@ -1659,6 +1662,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "usage.correction.preview": {
     "add_event_ids": "list",
+    "credit_review": "list",
     "from_period": "text",
     "subscription": "text",
     "through_period": "text",
