@@ -184,9 +184,13 @@ export async function prepareRun(env: Bindings, actor: Actor, input: Input) {
   const runVersion = drafts.find(draft => draft.input.version !== RATING_VERSION)?.input.version ?? RATING_VERSION
   const runId = newId(), at = now(), statements: D1PreparedStatement[] = []
   const prior = await one(env, "SELECT id FROM nc_bill_runs WHERE period = ? AND kind = 'recurring' AND status = 'draft'", month)
-  // A replaced draft keeps any invoice it already issued: it closes as finalised, otherwise it is discarded.
+  // Erasure freezes even unfinished invoices. Close their run without writing to them.
+  // A run with issued invoices closes as finalised so those invoices stay in its history.
   if (prior) statements.push(
-    stmt(env, "UPDATE nc_invoices SET status = 'discarded' WHERE bill_run_id = ? AND status IN ('draft', 'shadow', 'approved')", prior.id),
+    stmt(env, `UPDATE nc_invoices SET status = 'discarded'
+      WHERE bill_run_id = ? AND status IN ('draft', 'shadow', 'approved')
+        AND EXISTS (SELECT 1 FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id
+          WHERE s.id = nc_invoices.subscription_id AND c.id = nc_invoices.customer_id AND c.erased_at IS NULL)`, prior.id),
     stmt(env, "UPDATE nc_bill_runs SET status = CASE WHEN EXISTS(SELECT 1 FROM nc_invoices WHERE bill_run_id = ?1 AND status = 'issued') THEN 'finalised' ELSE 'discarded' END WHERE id = ?1 AND status = 'draft'", prior.id))
   statements.push(stmt(env, "INSERT INTO nc_bill_runs (id, period, cutoff_at, calc_version, status, summary_json, created_by, created_at) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?)", runId, month, at, runVersion, JSON.stringify(summary), actorLabel(actor), at))
   for (const draft of drafts) {

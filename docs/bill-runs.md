@@ -7,6 +7,12 @@ not drafted. A plan billed ahead, such as a yearly one paid in advance, is draft
 from the day its period starts, and the page offers the current month when you
 sell nothing else. Preparing again replaces the draft.
 
+If a run stalled after you erased a customer, choose the same month and press
+**Prepare draft** again. Nectar leaves the erased customer's records and all
+issued invoices untouched. Check usage and totals in the new run, then approve
+and finalize the new drafts. Earlier approvals do not carry over. You do not
+need to undo an import or restore a backup.
+
 ## Review it
 
 The bill run shows the month on one page:
