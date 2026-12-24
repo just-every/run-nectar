@@ -412,7 +412,9 @@ export async function financialReportsFlow(h, owner) {
   for (const change of ["UPDATE nc_report_parts SET csv='' WHERE csv IS NOT NULL", 'DELETE FROM nc_report_parts', `INSERT INTO nc_report_parts(delivery_id,part,place,csv) VALUES ('${longId}',${held.length},'[]','more')`])
     await assert.rejects(h.database.prepare(change).run(), /nectar_immutable/)
   // An erasure reaches every part, also where a file or a list writes a quote in its own way. Figures, order and other customers stay.
-  await h.setBindings({ QUERY_LIMIT: '10000' })
+  // The next month has begun on the billing clock when the owner approves erasure.
+  const approvalTime = `${next}-01T08:00:00Z`
+  await h.setBindings({ QUERY_LIMIT: '10000', NECTAR_LOCAL_TIME: approvalTime })
   const asked = h.mails.length, { id: request } = await h.api('erasure.request', owner, { customer: pending })
   const confirm = new URL(content(h.mails[asked]).match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0]).pathname
   assert.equal((await h.raw(confirm, { form: new URLSearchParams({ confirm: 'yes' }) })).status, 200)
@@ -428,6 +430,11 @@ export async function financialReportsFlow(h, owner) {
   assert.equal(csvRows(erased.csv).length, csvRows(long.csv).length)
   assert.equal(erased.sourceEvidence.find(source => source.metric === 'unbilled').detail.unbilled.events.length, long.sourceEvidence.find(source => source.metric === 'unbilled').detail.unbilled.events.length)
   await h.setBindings({ QUERY_LIMIT: '1000' })
+  assert.equal(receipt.approvedAt, Date.parse(approvalTime))
+  const atErasure = await h.api(`reports/unbilled?period=${next}&customer=${pending}`, owner)
+  assert.deepEqual(atErasure.excluded.map(row => [row.periodStart, row.usageRecords, row.quantity, row.amountCents]),
+    [[`${next}-01`, 1504, '6000.50', null]], 'The period open at approval still shows earlier unbilled usage without pricing it')
+  await h.advanceClock(new Date().toISOString())
   // The erased customer still has a live subscription with unbilled usage. Its month opens: the total counts what can be billed and names the rest.
   const large = Array.from({ length: 1500 }, (_, n) => event(`RPT002-LARGE-${n}`, 'RPT002-BILLED', '2'))
   for (let at = 0; at < large.length; at += 300) await h.api('usage.submit', owner, { events: large.slice(at, at + 300) })

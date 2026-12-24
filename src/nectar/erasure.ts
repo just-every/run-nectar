@@ -25,7 +25,8 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
   insist(customer && !customer.erased_at && customer.revision===request.customer_revision,'stale',409)
   const b=(await business(env))!
   const historyRevenue=await historicalRevenueRetention(env,customer.id)
-  const plan=await erasurePlan(env,customer),at=clockInstant(env)
+  // One business-local cutoff for retained documents and the erased customer's unbilled periods.
+  const at=clockInstant(env),plan=await erasurePlan(env,customer,at)
   const invoices=await all(env,"SELECT * FROM nc_invoices WHERE customer_id=? AND status='issued'",customer.id)
   const payments=await all(env,'SELECT * FROM nc_payments WHERE customer_id=?',customer.id)
   const credits=await all(env,'SELECT * FROM nc_credit_notes WHERE customer_id=?',customer.id)

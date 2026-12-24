@@ -51,7 +51,7 @@ async function* withReportParts(env: Bindings, images: Image[]): AsyncGenerator<
       yield { table: 'nc_report_parts', row, key: { delivery_id: row.delivery_id, part: row.part }, required: new Set(), foreignKeys: new Set(), scoped: false }
 }
 export interface ErasurePlan { linkedUsageVoids:number; generation:number; personalValues:string[]; ownWords:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
-export async function erasurePlan(env: Bindings, customer: Row): Promise<ErasurePlan> {
+export async function erasurePlan(env: Bindings, customer: Row, approvedAt: number): Promise<ErasurePlan> {
   const generation = Number((await all(env,'SELECT value FROM nc_privacy_generation WHERE id=1'))[0].value)
   const tables = await all(env, `SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'nc_*' ORDER BY name`)
   const images: Image[] = [], ids = new Set<string>([customer.id,...(await all(env,'SELECT id FROM nc_erasure_requests WHERE customer_id=?',customer.id)).map(r=>r.id)])
@@ -159,7 +159,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       else updates[column] = column==='body' && table==='nc_notes' ? '[erased]' : ''
     }
     if(['nc_imported_collections','nc_processor_cash_imported_applications'].includes(table)&&affected&&row.charge_ref)updates.history_payment_id=images.find(image=>image.table==='nc_incumbent_history'&&image.row.kind==='payment'&&image.row.status==='succeeded'&&image.row.provider_ref===row.charge_ref)?.row.id??row.history_payment_id
-    if (table==='nc_customers' && row.id===customer.id) { updates.status='archived'; updates.erased_at=Date.now(); updates.revision=crypto.randomUUID(); updates.tax_exempt=0 }
+    if (table==='nc_customers' && row.id===customer.id) { updates.status='archived'; updates.erased_at=approvedAt; updates.revision=crypto.randomUUID(); updates.tax_exempt=0 }
     if (affected) {
       if (['nc_usage_correction_mail','nc_credit_correction_mail','nc_draft_correction_mail','nc_notifications','nc_note_mentions','nc_renewal_notices','nc_card_expiry_notices'].includes(table)) updates.status='suppressed'
       if (table==='nc_cadence_deliveries') updates.status='superseded'
