@@ -18,6 +18,7 @@ import { openAtPreviousBiller } from './movein/open-elsewhere'
 import { collectionHold } from './cadence-holds'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
+import { withBothSides } from './movein/both-sides'
 
 export const BUCKETS = ['current', '1-30', '31-60', '61-90', '90+'] as const
 const bucket = (overdue: number) => overdue <= 0 ? 'current' : overdue <= 30 ? '1-30' : overdue <= 60 ? '31-60' : overdue <= 90 ? '61-90' : '90+'
@@ -157,7 +158,7 @@ export async function notices(env: Bindings, actor: Actor) {
 
 export async function tasks(env: Bindings, actor: Actor) {
   requireAny(actor, ['read', 'receivables'])
-  return await all(env, "SELECT t.*, c.name AS customer_name, i.number AS invoice_number FROM nc_tasks t JOIN nc_customers c ON c.id = t.customer_id LEFT JOIN nc_invoices i ON i.id = t.invoice_id ORDER BY t.status DESC, t.due_date LIMIT 200")
+  return await withBothSides(env, actor, await all(env, "SELECT t.*, c.name AS customer_name, i.number AS invoice_number FROM nc_tasks t JOIN nc_customers c ON c.id = t.customer_id LEFT JOIN nc_invoices i ON i.id = t.invoice_id ORDER BY t.status DESC, t.due_date LIMIT 200"))
 }
 
 export async function createTask(env: Bindings, actor: Actor, input: Input) {

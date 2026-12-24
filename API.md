@@ -915,9 +915,29 @@ that real cards will be charged. The same two owner-session actions exist as
   a Stripe customer Nectar never had (`not_a_nectar_customer`), a payment or
   dispute on a bill Stripe Billing sent (`billed_in_stripe`; settle it in
   Stripe), and an event type Nectar does not use (`event_type_not_used`).
-  One exception: if Stripe Billing took money for a period a moved-in
-  subscription is billed for here too, a follow-up task on Home names the
-  customer, the amount and the subscription to end in Stripe.
+  One exception: if Stripe Billing took money for days in which a moved-in
+  subscription also runs here, one follow-up task for that Stripe invoice asks
+  a person to compare both sides. It does not claim a double payment.
+  Later refunds and disputes in Stripe update the same task.
+
+`GET tasks` gives such an open task `bothSides`, read anew each time, to a reader
+of invoices and payments. `state` is one of:
+
+| `state` | Meaning |
+| --- | --- |
+| `not_billed_here` | Nectar has issued no bill for those days |
+| `draft_here` | Only a draft covers them |
+| `unpaid_here` | Nectar's bill for them is not paid |
+| `both_paid` | Both sides hold money for them |
+| `closed_here` | Nectar's bill is settled and holds no money |
+| `returned_there` | Stripe gave all of its money back |
+
+`stripe` holds Stripe's invoice: `paidCents`, `refundedCents`, `disputed`, the
+`shared` days (`to` is the day after the last), and `whole`, which is `false` when
+that invoice also holds other lines or days. `sharedCents` of `linesCents` is on
+lines that reach into the shared days, before tax and discounts. `here` lists
+Nectar's bills for them. `finding` and `next` say it in words. End, charge or
+refund nothing on the title alone.
 
 Example contract terms, with a `prepare` credential:
 

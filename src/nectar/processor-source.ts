@@ -49,7 +49,7 @@ export async function foreignCustomer(env:Bindings,stripe:StripeClient,account:s
 }
 /** The invoice, only when Stripe names a subscription invoice of its own that this payment pays, as before or during a move from Stripe Billing.
  * A payment that names Nectar, or that Stripe cannot place, stays a failure. */
-export async function billedInStripe(stripe:StripeClient,object:Row):Promise<{subscription:string;invoice:Row}|null> {
+export async function billedInStripe(stripe:StripeClient,object:Row):Promise<{subscription:string;invoice:Row;charge:string}|null> {
  try {
   const charge=object.object==='charge'?object:ref(object.charge)?await stripe(`/charges/${encodeURIComponent(providerReference(ref(object.charge)))}`):null
   const paid=object.object==='payment_intent'?ref(object):ref(charge?.payment_intent)||ref(object.payment_intent)
@@ -60,7 +60,7 @@ export async function billedInStripe(stripe:StripeClient,object:Row):Promise<{su
   if(pays.length!==1||ref(pays[0].payment?.payment_intent)!==paid)return null
   const invoice=await stripe(`/invoices/${encodeURIComponent(providerReference(ref(pays[0].invoice)))}`)
   const subscription=ref(invoice.parent?.subscription_details?.subscription)
-  return invoice.object==='invoice'&&subscription?{subscription,invoice}:null
+  return invoice.object==='invoice'&&subscription?{subscription,invoice,charge:ref(charge)||ref(intent.latest_charge)}:null
  } catch { return null }
 }
 // A one-time checkout proves just this charge. It does not bind the

@@ -63,11 +63,13 @@ export function importedCashEdge() {
   base.invoices.set(name,{object:'invoice',id:name,status:'paid',currency:'usd',amount_paid:11000,parent:{type:'subscription_details',subscription_details:{subscription}},lines:{data:[{amount:11000,period:{start:Date.parse(start)/1000,end:Date.parse(end)/1000}}]}})
   base.payments.set(`${name}-intent`,{...shared,object:'payment_intent',id:`${name}-intent`,amount_received:11000,latest_charge:`${name}-charge`})
   base.charges.set(`${name}-charge`,{...shared,object:'charge',id:`${name}-charge`,payment_intent:`${name}-intent`,paid:true,captured:true,amount_captured:11000,amount_refunded:0,refunded:false,disputed:false,balance_transaction:null})
-  return ['payment_intent.succeeded','charge.succeeded'].map(type=>{
-   const id=`${name}-${type.split(".")[0]}-event`;cash.cashEvents.set(id,{object:'event',id,type,created:at,livemode:false,data:{object:type.startsWith('charge')?base.charges.get(`${name}-charge`):base.payments.get(`${name}-intent`)}});return id
-  })
+  return ['payment_intent.succeeded','charge.succeeded'].map(type=>billsEvent(name,type))
  }
- return {...cash,fetch,billsItself,imported:base,loseDisableResponse(){loseDisable=true},attemptInvoicePayment(value){attempted=value},async cashRefund(intent,amount){
+ const billsEvent=(name,type)=>{
+  const id=`${name}-${type.replace(".","-")}-event`,object=type.startsWith('charge')?base.charges.get(`${name}-charge`):base.payments.get(`${name}-intent`)
+  cash.cashEvents.set(id,{object:'event',id,type,created:object.created,livemode:false,data:{object}});return id
+ }
+ return {...cash,fetch,billsItself,billsEvent,imported:base,loseDisableResponse(){loseDisable=true},attemptInvoicePayment(value){attempted=value},async cashRefund(intent,amount){
   const refund={object:'refund',id:'synthetic-nectar-imported-refund',charge:intent.latest_charge,payment_intent:intent.id,status:'succeeded',amount,currency:'usd',created:intent.created,livemode:false,balance_transaction:'synthetic-nectar-imported-refund-balance'}
   refunds.set(refund.id,refund)
   balanceTransactions.set(refund.balance_transaction,{object:'balance_transaction',id:refund.balance_transaction,source:refund.id,type:'refund',amount:-amount,fee:0,net:-amount,currency:'usd',status:'available',created:intent.created,available_on:intent.created})
@@ -113,13 +115,17 @@ export async function processorCashImportedFlow(h,owner,{cashEdge=edge,keepFinan
   await consume(id);assert.equal((await consume(id)).replayed,true)
  }
  // Stripe Billing still charges the subscription after it started here. A late payment for the time before is its own;
- // one for a period billed here too comes before the company, once.
+ // one for days that run here too comes before the company, once, and claims no double payment while no bill exists here.
  const start=shadow.earliestCutover,after=(date,days)=>new Date(Date.parse(date)+days*86_400_000).toISOString(),open=async()=>(await api('tasks')).filter(row=>row.customer_id===customer)
  for(const event of cashEdge.billsItself('synthetic-nectar-before',shadow.provider_ref,after(start,-30),after(start,1)))assert.equal((await consume(event)).ignored,'billed_in_stripe')
  assert.deepEqual(await open(),[])
  for(const event of cashEdge.billsItself('synthetic-nectar-twice',shadow.provider_ref,after(start,1),after(start,31)))for(let again=0;again<2;again++)assert.equal((await consume(event)).ignored,'billed_in_stripe')
  const told=await open();assert.equal(told.length,1)
- assert.match(told[0].title,new RegExp(`Stripe Billing took \\$110\\.00 for .*, which Nectar bills too\\. End ${shadow.provider_ref} in Stripe now`))
+ assert.match(told[0].title,/^Possible double charge: Stripe Billing took USD 110\.00 on invoice synthetic-nectar-twice of /)
+ assert.deepEqual([told[0].bothSides.state,told[0].bothSides.here,told[0].bothSides.stripe.paidCents],['not_billed_here',[],11000])
+ cashEdge.imported.charges.get('synthetic-nectar-twice-charge').amount_refunded=11000
+ await consume(cashEdge.billsEvent('synthetic-nectar-twice','charge.refunded'))
+ assert.deepEqual((await open()).map(row=>[row.id,row.bothSides.state]),[[told[0].id,'returned_there']],'Money given back in Stripe reaches the same task')
  assert.match(await h.page('/app',owner),/1 open follow-up task/)
  await api('task.complete',{task:told[0].id,outcome:'Ended in Stripe and refunded there'})
  const funding=cashEdge.fund(remote,5000,first.number)

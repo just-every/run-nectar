@@ -300,7 +300,9 @@ period Stripe billed, compares it with Stripe's own invoice and answers:
 
 - **Ready**: the amounts agree, with the date Nectar starts, which is the renewal
   date, and the first invoice here. Stripe renews at an hour and Nectar on a date, so
-  a renewal near midnight can differ by one day. It is still one bill for the period;
+  a renewal near midnight can differ by one day. It is still one bill for the period.
+  When Nectar starts the day before Stripe's period ends, that one day is on both bills,
+  and no follow-up task names it;
 - **Held**: why it cannot start yet, such as a different tax rate, a price that
   does not agree, a schedule still to come, seats added during the period, or a
   renewal today, which Stripe still bills. Start such a one on its own from the
@@ -350,6 +352,10 @@ here in each way, and names those with no way and what would give them one:
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a
   billing email. Record the money when it arrives.
+  Payment details are one text on the bills of all customers. If you charge most of them by
+  card, say so in that text: that the saved card is charged, and who should transfer. A
+  customer who does both has paid twice. Change it before the first bill is issued: a bill
+  already issued keeps its words.
 
 This informs; it does not stop the switch. Your agent reads the same with
 `nectar.move.check` when the owner grants `read.move_check`. After the switch,
@@ -402,9 +408,9 @@ This informs; it does not stop the switch. Your agent reads the same with
    [webhook for payments](https://github.com/just-every/run-nectar/blob/main/API.md#live-payment-links)
    in Stripe. Without it Nectar never hears of a refund you make in Stripe or a card
    dispute, and the bill stays paid here. It hears only what comes after that: for an
-   earlier refund or dispute, send its events again from the Stripe Dashboard. With it
-   Nectar also puts a follow-up task on Home if Stripe Billing took money for a period
-   Nectar bills too.
+   earlier payment, refund or dispute, send its events again from the Stripe Dashboard.
+   With it Nectar also puts a follow-up task on Home if Stripe Billing took money for days
+   in which the plan runs here too: see [Charged on both sides?](#charged-on-both-sides)
 7. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 
@@ -416,6 +422,31 @@ cancelling the scheduled stop in Stripe. After issue, use the first
 verified uncovered period. Never have both services collect it.
 Once Nectar has billed, or a subscription has ended in Stripe, follow
 [Back to Stripe Billing](/docs/backup-and-restore#back-to-stripe-billing).
+
+### Charged on both sides?
+
+The follow-up task says **Possible double charge**. It means that Stripe took money for days
+in which the plan also runs here. That alone does not prove that the customer paid twice, and
+Nectar ends, charges and refunds nothing for it. Under **Receivables → Follow-up tasks** the task
+shows what both sides hold now:
+
+- **Nectar has issued no bill**, or only a draft: nothing is paid twice yet. Decide which side
+  bills those days before the next bill run;
+- **Nectar's bill is not paid**: do not collect it until you have compared the two;
+- **Both sides hold money**: compare the lines. Stripe's invoice can hold other items, or
+  days before the start here. Give back only what is for the same service and the same days,
+  once, on one side;
+- **Stripe gave the money back**: give nothing back here for it.
+
+Then open the subscription in Stripe and see whether it still runs. Leave exactly one side billing.
+If the plan already ends here, do not end it in Stripe as well: nobody would bill the customer.
+Mark the task done with what you did.
+
+No task is not proof that nothing was charged twice. Nectar hears nothing without the webhook.
+It hears of a payment made before the webhook was added only when you send its events again, and
+never connects a new subscription you made in Stripe after the move. It names no overlap of a
+single day at the edge of a period. **Check who bills whom** with a fresh `subscriptions.json`
+is the check for those that still run.
 
 ## Monthly bills from Xero or a spreadsheet
 

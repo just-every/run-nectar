@@ -87,7 +87,7 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
   // Stripe collects, and answers disputes on, the bills Stripe Billing sent. They stay there when a customer moves.
   const theirs=['processor_customer_binding_required','processor_invoice_required'].includes(code)?await billedInStripe(stripe,object):null
   if(theirs) {
-   if(['payment_intent.succeeded','charge.succeeded'].includes(event.type))await noteChargedThere(env,theirs.subscription,theirs.invoice)
+   if(['payment_intent.succeeded','charge.succeeded','charge.refunded','refund.created','refund.updated'].includes(event.type)||event.type.startsWith('charge.dispute.'))await noteChargedThere(env,stripe,theirs)
    return {id,replayed:false,ignored:'billed_in_stripe' as const}
   }
   // Stripe can announce a payment before its checkout page closes, or before Nectar has recorded the charge
