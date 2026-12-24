@@ -591,6 +591,8 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "import.job": {
     "action": "text",
+    "confirm": "flag",
+    "fingerprint": "text",
     "job": "text"
   },
   "import.preview": {

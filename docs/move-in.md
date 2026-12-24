@@ -251,6 +251,12 @@ a batch nobody has edited or billed on; once its records are used, undo lists
 what blocks it. Bills Nectar only rated to compare with Stripe do not block it: they
 are removed with the batch.
 
+Look at the move in the journal before you undo it. If a customer from it was erased,
+the records kept for them can still use its prices, and undo then refuses before it
+removes anything. If an undo stopped part-way, the journal shows what would go and what
+would stay, with **Finish this undo**. See
+[Undo after an erasure](../IMPORTING.md#undo-after-an-erasure).
+
 ## 3. Shadow and cutover
 
 Moved-in subscriptions bill nothing. Press **Check what can start here**, or read
@@ -337,7 +343,8 @@ This informs; it does not stop the switch. Your agent reads the same with
    total with the `firstInvoices` of the check.
 
 To go back, [check each account first](/docs/backup-and-restore#bill-from-another-service).
-Use **Undo this move** only for an untouched import. If a cleared plan has
+Use **Undo this move** only before any subscription starts or is
+billed and only if no retained record depends on the import. If a cleared plan has
 started here but has no bill, coordinate its end here at cutover with
 cancelling the scheduled stop in Stripe. After issue, use the first
 verified uncovered period. Never have both services collect it.

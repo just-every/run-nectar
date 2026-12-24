@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { file } from './harness.mjs'
 import { stripeHistoryCapture } from '../fixtures/stripe-history.mjs'
+import { undoFinishedAfterErasure, undoRefusedAfterErasure } from './undo-after-erasure.mjs'
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 
@@ -98,5 +99,7 @@ export async function importOriginalsFlow(h, owner) {
     assert.ok(!(await response.text()).includes('synthetic-nectar-untrusted-original'))
   }
   assert.equal((await downloads()).length, audit.length, 'Retired-original refusals issue neither bytes nor successful-download receipts')
+  await undoRefusedAfterErasure(h, owner)
+  await undoFinishedAfterErasure(h, owner)
   console.log('MOVE-007 owner-only exact opaque originals, per-file digests and atomic audit, every nonowner/agent refusal and erasure retirement passed')
 }
