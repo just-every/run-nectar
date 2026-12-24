@@ -68,7 +68,7 @@ export async function planBills(env: Bindings, plan: string) {
     const { invoice } = parseJson<Row>(row.impact_json, {})
     return { proposal: row.id as string, reference: invoice.reference as string, stage: (invoice.signed?.stage ?? null) as string | null, status: (row.planned ?? row.status) as string, reason: row.reason as string | null,
       issueOn: (row.issue_on ?? invoice.serviceDate) as string, dueOn: (row.due_on ?? invoice.dueDate) as string, currency: invoice.currency as string,
-      subtotalCents: invoice.subtotalCents as number, taxCents: invoice.taxCents as number, totalCents: invoice.totalCents as number, tax: invoice.tax as Row, 
+      subtotalCents: invoice.subtotalCents as number, taxCents: invoice.taxCents as number, totalCents: invoice.totalCents as number, tax: invoice.tax as Row,
       // A bill still to go out uses the customer's address of its own day, not the one saved with the approval.
       emailTo: (invoice.emailTo ? row.email_now ?? invoice.emailTo : null) as string | null, customer: invoice.customer as Row, lines: invoice.lines as Row[], signed: invoice.signed as Row | undefined,
       ...(row.card ? { cardPayment: await saidCardPayment(env, row.id) } : {}) }
