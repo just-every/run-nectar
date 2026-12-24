@@ -1,15 +1,31 @@
-Nectar moves your records in from Stripe Billing and compares its own invoices
-with Stripe's before you switch. It moves records, not billing: nothing is
-billed twice, and card details stay with Stripe.
+Nectar moves records in from Stripe Billing and compares invoices before
+you switch. Card details stay with Stripe. You decide when each service
+stops or starts billing.
+
+**Before any change of biller, including a move back**, [check which
+accounts must wait](/docs/backup-and-restore#bill-from-another-service).
+Keep automatic billing and charging paused on both sides for corrected,
+voided or erased usage, a missing original month's calculation after
+another customer's erasure, an unsettled import or uncertain relief
+for a duplicate. Leave
+those accounts out of every step that starts a plan, transfers credit or
+collects money, including bulk actions. Never bill erased use.
+
+Match original usage, issued lines and tax, numbered notes, pending and
+approved adjustments and read-only previews for every billed month.
+An export, unbilled total or **Ready** result cannot clear a hold. Review
+[any duplicate and its credits](/docs/bill-runs#check-a-charge-for-usage-already-voided)
+with finance. Never give the same credit again by hand. The instructions
+below apply only to reconciled accounts.
 
 Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? Read
 [Coming from Paddle](/docs/from-paddle) first: you become the seller.
 
 > **No real book has been moved yet.** Every move so far was of an invented company,
-> with Stripe, mail and the bank played by stand-ins. You may import your own records:
-> an import writes no bill, charges nothing and can be undone until the first
-> subscription starts here. Rehearse on a separate installation of the release you
-> will run, compare every first bill, and know what is still open:
+> with Stripe, mail and the bank played by stand-ins. Importing writes no
+> bill and charges nothing. Review the journal before undoing a move.
+> Rehearse on a separate installation of the release you will run and
+> compare every first bill. Keep these limits in mind.
 >
 > - **Not yet run against Stripe itself.** The [one-command rehearsal](#rehearse-the-whole-move-with-one-command)
 >   has passed only over an invented company. One run with a key from a real Stripe
@@ -18,15 +34,25 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 > - **Size.** The largest move finished in one sitting is 179 customers with 1,929
 >   invoices, in 8 parts of up to 250 invoices, on a local installation that we held to
 >   1,000 D1 queries a request. One apply request took up to 23 seconds of CPU there,
->   and a part of 492 invoices ran out of memory. A book of 500 customers, its bill run
->   and reports over it have not been measured.
-> - **Cloudflare plan.** Move in on Workers Paid. It allows 10,000 D1 queries a request
->   and 30 seconds of CPU, and you can raise both. Workers Free allows
+>   and a part of 492 invoices ran out of memory. These are earlier local
+>   measurements. A book of 500 customers, its bill run and reports over it have not been
+>   measured.
+> - **Cloudflare plan.** Plan for Workers Paid. Check the limits for your account,
+>   including 10,000 D1 queries per request, a default 30 seconds of CPU for
+>   requests and 15 minutes for the daily run. Workers Free allows
 >   [1,000 queries](https://developers.cloudflare.com/d1/platform/limits/) but only
 >   [10 milliseconds of CPU](https://developers.cloudflare.com/workers/platform/limits/),
->   too little for a move or for the daily work over a real book.
-> - **Automatic invoicing** does not continue by itself when a large book passes the
->   plan's limit in one run. Issue bill runs by hand: each answer says what remains.
+>   too little for a move or for the daily work over a real book. With 150 usage plans the
+>   daily run made 1,100 to 1,400 queries on a local installation, before any monthly report.
+> - **CPU on Cloudflare has never been measured**, for a move, a bill run or a report.
+>   Every time given here is from one computer. Watch the CPU time of your first runs.
+> - **Interrupted automatic invoicing** needs a person. Check what was
+>   issued and what remains before reviewing outstanding drafts in Billing.
+>   Never repeat the whole run.
+> - **The monthly report** is reserved once for each reader and month, then made. With 150
+>   usage plans it was made and opened whole on a local installation. One that is cut off
+>   after its reservation is not tried again.
+>   [What to do then](/docs/agents-and-access#when-a-daily-run-did-not-finish).
 > - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
 >   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
 >
@@ -38,9 +64,11 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 
 ## Members who must agree again: PayPal and a sheet
 
-A PayPal subscription cannot be moved: only the member can give another service
-leave to charge them. Nectar does not read PayPal's report or your sheet. Each
-member joins through a link instead, and PayPal keeps charging until then.
+[Check account holds](/docs/backup-and-restore#bill-from-another-service)
+before inviting anyone or turning on automatic bills. Only the member
+can give another service leave to charge them. Nectar does not read
+PayPal's report or your sheet. Each member joins through a link, and
+PayPal keeps charging until you cancel that subscription.
 
 1. **List who really pays.** Match the sheet with PayPal's activity report.
    What PayPal last charged is the member's price, and the day it charges next
@@ -83,7 +111,7 @@ of these answers and the owner approves it:
 
 | What happened | What to do |
 |---|---|
-| PayPal took the month after the member had joined | Cancel PayPal the same day. Credit the whole card bill (`invoice_credit`) before the list is charged: the member pays from the next month. |
+| PayPal took the month after the member had joined | Pause billing and charging. Stop further PayPal renewals for that signup. Confirm the period and payment in both services and check for existing relief. For a verified double bill with no prior credit, have finance review the unpaid card bill (`invoice_credit`) before the next charge. |
 | The second box was empty and the finish page is gone | Close the signup before its first day (`subscription_cancel`, `immediate`): no bill is made. An address that already has a record is refused at the end of a signup, so a person first changes the billing email on the old record. Then send the link again. |
 | A member says they joined twice | A second signup with the same address is refused and never charged. With another address it stands: close one of the two. |
 | The card was declined | Prepare [a card link](https://github.com/just-every/run-nectar/blob/main/API.md#a-customers-page-for-a-new-card): the member puts in a new card there and can pay that bill with it. [A pay page for that bill](https://github.com/just-every/run-nectar/blob/main/API.md#take-a-one-time-payment-from-an-existing-customer) takes one payment and does not replace the saved card. |
@@ -280,9 +308,11 @@ This informs; it does not stop the switch. Your agent reads the same with
 
 ### The change-over
 
-1. The owner presses **Start all here** (`subscription.adopt` with the check's
-   `plan`). If anything changed since the check, nothing starts. A single
-   subscription can still be adopted on its own, with a cutover date. If Stripe
+1. [Leave held accounts out](/docs/backup-and-restore#bill-from-another-service).
+   The owner uses **Start all here** (`subscription.adopt` with the
+   check's `plan`) only if every included account is cleared. If anything
+   changed since the check, nothing starts. A single cleared subscription
+   can still be adopted on its own, with a cutover date. If Stripe
    has billed it again since the capture, give its next renewal that Stripe has
    not billed, compare the prices yourself and send `acknowledge_unreconciled`.
    A start today or earlier needs it too: send it only if Stripe was stopped before
@@ -300,19 +330,23 @@ This informs; it does not stop the switch. Your agent reads the same with
    it, unless your customers replace their card in Nectar's portal.
    Repeat this step too while a customer is past due. When Stripe's retries run out it
    can end the subscription before its cutover date, and Nectar would still bill it.
-4. Grant each customer's Stripe credit here with `balance.prepare`, for a person
-   to approve, and clear it in Stripe the same day.
+4. For a verified unused Stripe balance, check for earlier transfers
+   and pending requests. Prepare it once with `balance.prepare` for a person
+   to approve. Record both references and clear it in Stripe the same day.
 5. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 
-Undo works until the first subscription is started or billed on. After that, set
-the Stripe subscriptions not to cancel, and end the ones here on their cutover date.
+To go back, [check each account first](/docs/backup-and-restore#bill-from-another-service).
+Use **Undo this move** only for an untouched import. If a cleared plan has
+started here but has no bill, coordinate its end here at cutover with
+cancelling the scheduled stop in Stripe. After issue, use the first
+verified uncovered period. Never have both services collect it.
 
 ## Monthly bills from Xero or a spreadsheet
 
-Nectar does not import repeating invoices. Enter what you bill now and leave the
-old bills where they are. You
-enter the customers and plans yourself, or an agent does it through the
+Nectar does not import repeating invoices. [Set aside held accounts](/docs/backup-and-restore#bill-from-another-service)
+and leave old bills where they are. Enter verified customers and plans yourself,
+or have an agent do it through the
 [API](https://github.com/just-every/run-nectar/blob/main/API.md). Try it first on a
 separate copy with the same entries.
 
@@ -348,17 +382,18 @@ separate copy with the same entries.
    - **A setup fee or extra charge for the first bill:** date it on the plan's first day,
      not earlier. On a plan with both a fee in advance and usage, a charge dated on the
      day of the bill waits a month: date it the day before.
-5. **Confirm the tax policy.** The owner does this in **Business and tax**. A credit
-   you still owe a customer goes in with `balance.prepare`. It comes off the next
-   bill by itself only if `balance_application` is `automatic`; otherwise a person applies it.
+5. **Confirm the tax policy.** The owner does this in **Business and tax**.
+   Use `balance.prepare` once for a verified unused balance after checking
+   pending and applied credits. It comes off the next bill by itself only
+   if `balance_application` is `automatic`. Otherwise a person applies it.
 6. **Compare before the first day.** Each subscription shows its **Upcoming invoice**
    for the month you choose (`nectar.invoice.preview`). Put its due day, period and total
    with tax beside the repeating invoice it replaces. A bill run drafts nothing before
    the bill is due.
 7. **Stop each repeating invoice before its next date**, as soon as the preview agrees.
    Do not wait for the draft here: the old service makes its bill by itself early that
-   day. If it has already billed a period, void that bill there before you issue the same
-   period here. Otherwise customers get both.
+   day. If it has already billed a period, leave that bill there and verify the
+   first uncovered period before you start here.
 8. **Prepare the bill run** on each day something is due. A monthly plan billed after
    the month is in the run of the month its period began, so prepare last month as well
    as this one. **Home** names the months that still have a bill nobody prepared.
@@ -370,12 +405,11 @@ separate copy with the same entries.
    `notCustomerMoney` if it pays the old one. Record that payment in the old service. If
    it is already on the new bill, `nectar.payment.move` takes it off.
 
-To go back, download customers, subscriptions, invoices and payments from
-**More → Exports**, and start the repeating invoices again from the first day
-Nectar has not billed. [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
-says what each file holds. Your own tax rate, tax number and payment wording are
-not in these files; the bill run JSON on the same page has them as each bill
-used them.
+To go back, follow [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
+before restarting any repeating invoice. Use the first verified day Nectar
+has not billed for each cleared plan. Check your tax rate, tax number and
+payment wording in the bill run JSON. The customer and subscription files
+alone do not carry them.
 
 ## Recurly accounts
 

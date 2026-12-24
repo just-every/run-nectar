@@ -115,6 +115,10 @@ first bill, open the customer, then **Edit details → Invoice terms**, and ente
 
 ## Start here, stop there
 
+[Check for account holds](/docs/backup-and-restore#bill-from-another-service)
+before cutover. Keep automatic billing and charging paused for any account
+under review. Use **Start all here** only if every included account is clear.
+
 1. Press **Check what can start here**, or read `GET /api/nectar/shadow/check`. For each
    subscription it compares Paddle's last bill before tax with what Nectar makes it, and
    says what tax Paddle had added.
@@ -130,9 +134,10 @@ first bill, open the customer, then **Edit details → Invoice terms**, and ente
 
 ## Going back
 
-Until a subscription's first bill here, take back its cancellation in Paddle
+First [reconcile every billed month and any existing credit](/docs/backup-and-restore#bill-from-another-service).
+Keep held accounts paused in both services. For a cleared subscription
+before its first bill here, take back its cancellation in Paddle
 (`PATCH /subscriptions/{id}` with `{"scheduled_change": null}`) and end it here on its
 start date. Once Paddle's period has ended the subscription there is closed for good:
 the customer has to buy again through a Paddle checkout. Bills and payments made here
-stay here. [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
-says which files take the business elsewhere.
+stay here. Check the first uncovered day before any new checkout.

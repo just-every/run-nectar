@@ -11,31 +11,109 @@
 
 ## Bill from another service
 
-Before you leave, stop automatic bills and automatic charges here, then take the files,
-so no period is billed twice or missed. Compare the new service's first month with
-**Billing → Month → Prepare draft** before you change over. These CSV files carry what
-it needs:
+**Stop automatic billing and charging in Nectar before the move.** Keep
+them off at the destination too. Have the owner check **Billing →
+Automatic clean invoices**. Confirm that the approved policy is off.
+This controls issue only. Check planned bills, automatic charges, retries,
+top-ups and payments in flight separately. Turning off live payment links
+alone leaves other collection paths open. A payment with an uncertain
+outcome needs investigation before another attempt.
 
-- `subscriptions.csv`: plan (`product_name`, `price_name`), price, quantity, currency,
-  `discounts_json` and how often each is billed (`billing_interval_count` times
-  `billing_interval`). `bill_day` is the day of the month a customer pays; `anchor_day`
-  stops at 28. `billed_through` is the first day no bill covers yet, so the new service
-  starts there; when it is empty, start at the later of `cutover_start` and `item_from`.
-  Skip rows whose `end_date` or `item_to` has passed, and
-  trials whose `trial_end` has passed with `none` in `trial_payment`: no card was ever
-  given for those.
-- `customers.csv`: name, billing email, address, `contacts_json`, `payment_terms_days`,
-  `purchase_order`, `language` and tax status. `goodwill_credit` is credit not yet used:
-  take it off the next bill. `stripe_customers_json` names the Stripe account and
-  customer Nectar charges. `charges_not_billed_json` holds what you added and have not
-  billed yet: bill it once by hand. A charge there with `not_on_invoice` was closed with
-  that invoice by a version before 0.1.44 without being a line on it.
-- `earlier-invoices.csv`: past bills from the service you came from.
-- `invoices.csv` and `payments.csv`: what each customer still owes, what was sent back
-  (`refunds_json`) and money you hold for them (`unallocated`).
+### Set aside accounts that need review
+
+Keep an account on hold in both services if any of these apply.
+
+- Usage was corrected, voided or erased, or the usage CSV says `unknown`.
+  **Never bill erased usage**, even if an old report still shows an amount.
+- After another customer was erased, the original month's calculation
+  is missing or cannot be reproduced. A replacement draft cannot establish
+  the original usage, base charge or tax.
+- An import, undo or handover is unsettled, or the two services disagree
+  about the last period billed, the balance or who collects it.
+- A duplicate charge may have been credited, refunded or otherwise settled.
+  Hold even an apparently matching credit until you can trace it.
+
+Leave these accounts out of bulk changes, manual charges, credits and
+restarts. Never recreate an erased account to collect usage. If a shared
+schedule would include any held account, leave it off. The operator
+must enforce these holds. An upgrade, a successful import or a clean
+draft cannot lift a hold or reconstruct missing evidence.
+
+### Reconcile each account before moving money
+
+1. Start with the original usage records, service dates, meter and prices.
+   Check opening readings as well as those within each period. Match the
+   `nectar-usage.csv` fields `effective_status` and `correction_id` to
+   the original events and approved voids. A reading with no invoice
+   number may still have affected a bill. Neither an export nor an
+   unbilled total alone tells you what is owed. The unbilled report
+   includes approved next-invoice debits before tax. Its `EXCLUDED`
+   rows for erased use have no amount. Earlier erasures can leave
+   missing void links. Do not guess from counts or restore a pre-erasure
+   copy into service.
+2. For **every billed month**, compare the original issued lines and tax
+   with numbered credit notes, payments, refunds and credits applied or
+   carried forward. Trace pending and approved adjustments to their original
+   bills and any separate or next-invoice lines. Check the import journal
+   and the previous biller's history too. Do not add monthly unbilled
+   previews together. A pending adjustment or late event can appear again.
+3. Check read-only previews for **every billed month**. For metered
+   invoices, open **Historical usage replay** from the first original
+   bill through the latest issue, initially with both event lists empty.
+   Cover longer histories in ranges of up to 36 months. A range shows
+   only those periods. Check later effects across boundaries.
+   If a month is missing, the saved calculation fails to reproduce or the
+   original basis is uncertain, stop. Keep erased records out of service.
+4. If a voided reading was charged again, [review the duplicate and each
+   numbered credit](/docs/bill-runs#check-a-charge-for-usage-already-voided).
+   Even a zero change with **Review needed** leaves the question open.
+   Match each whole note to the duplicate it covered or confirm it was
+   unrelated, then choose **Preview with reviewed credits**. Neither
+   the amount nor the reason alone proves a match. A full credit leaves
+   nothing more for that duplicate. A partial credit leaves only the remainder,
+   including tax. **Never duplicate a credit by hand.** Leave mixed notes,
+   unexplained differences and uncertain relief with finance.
+
+Keep the evidence and the decision for each account. Only proceed when
+finance can account for every difference and the owner has confirmed a
+single biller and cutover date. Leave unresolved accounts paused.
+
+### Transfer verified balances and charges once
+
+Use **More → Exports** and the reconciled records for cleared accounts.
+
+- `nectar-subscriptions.csv` gives the plan (`product_name` and `price_name`),
+  price, quantity, currency, `discounts_json` and frequency
+  (`billing_interval_count` times `billing_interval`).
+  `bill_day` is the billing day and `anchor_day` stops at 28. Check
+  `billed_through` against issued service dates for the first uncovered
+  day. If blank, check the later of `cutover_start` and `item_from`.
+  Skip ended rows (`end_date` or `item_to`) and expired trials with `none`
+  in `trial_payment`.
+- `nectar-customers.csv` gives contact details, `contacts_json`,
+  `payment_terms_days`, `purchase_order`, language, tax status and
+  `stripe_customers_json`. Check the last field and `goodwill_credit`
+  with a reader who has payment access. Transfer verified unused goodwill
+  once. Record the transfer on both sides so it cannot be used twice.
+- For an ordinary outstanding item in `charges_not_billed_json`, match
+  its ID, date, currency, amount and tax to the agreed charge. Verify that
+  no issued line, pending bill, payment or credit covers it.
+  `not_on_invoice` names a bill that closed the charge before 0.1.44
+  without a line for it. Inspect that bill and later activity too. If the
+  charge is still due, enter it once in the new service, record the source
+  ID and new bill number, and leave it out of later transfers.
+- `nectar-earlier-invoices.csv` holds past bills from the previous service.
+  Compare `nectar-invoices.csv` and `nectar-payments.csv` with amounts
+  still owed, returns (`refunds_json`) and money held for the customer
+  (`unallocated`).
+
+Compare the first invoice preview at the destination with the reconciled
+periods and balances before enabling billing or charging there. Check
+the first issued lines and tax against that preview. Leave Nectar's
+automation off for transferred accounts.
 
 Saved cards stay in your Stripe account. A service that charges through the same account
-can use them; with any other, ask Stripe to transfer them first. These files also leave
+can use them. With any other, ask Stripe to transfer them first. These files also leave
 out subscriptions that a move refused, and mail texts.
 Each bill's PDF is on its own page. Customers' sign-ins and links to bills do not move,
 and Nectar's own archive below opens only in Nectar.
@@ -96,8 +174,9 @@ unless you deployed with another `--environment` name. `npx wrangler d1 list` sh
 
    `npx wrangler d1 time-travel restore nectar-production-db --bookmark=BOOKMARK`
    takes the same database back to it for as long as Cloudflare keeps its history.
-   Everything written since is gone, so bills issued, money recorded and stops said
-   after that moment must be entered again. It is a restore point, not a copy to keep.
+   Everything written since is gone, so keep writers and schedules stopped.
+   Reconcile later bills, payments, mail stops and erasures against independent
+   records before recovery. Never repeat a charge or send to rebuild history.
 2. Save a copy. Choose a quiet moment, away from a billing day: Nectar answers
    nothing while the export runs.
 
@@ -131,9 +210,10 @@ npx wrangler d1 execute nectar-restored --remote --file exports/DATE-restore.sql
 The first command changes no row. It names any row longer than Cloudflare takes in
 one statement (100,000 bytes), and such a file does not load. To run on the new
 database, stop the Worker's schedules, point its `DB` binding there, keep the same
-version and secrets, and compare the open bills with what you expect before you turn
-the schedules on. We loaded such a file into an empty database on one computer:
-every table, row, index and trigger was the same. The export and the load were not
+version and secrets, and [reconcile the accounts](#reconcile-each-account-before-moving-money).
+Keep schedules off for any account still on hold. In a local trial we
+loaded the file into an empty database. Every table, row, index and
+trigger was the same. The export and the load were not
 tried on a deployed copy.
 
 ## Restore
@@ -173,15 +253,24 @@ private configuration available there.
 Migration `0200_report_parts.sql` adds a table and triggers for long reports.
 It leaves existing deliveries in place. Keep the whole archive. A delivery
 with its lists saved in parts needs the matching `nc_report_parts` rows in
-order, including the CSV. With the original recipient’s access restored,
-open a long report under **Monthly financial reports**. Compare its totals,
-saved sources and CSV with the same snapshot from the backup date. A live
-report can differ after issue, correction, erasure or expiry.
+order, including the CSV. If a report or download redirects to `/setup`,
+have the restored owner confirm setup before checking it again. Restore
+the original recipient's access and have that person open the report
+under **Monthly financial reports**. Compare its totals, saved sources,
+exclusions and CSV with the same snapshot from the backup date.
+Check all nine reports and one saved source for every contributing entry.
+Excluded usage has no amount or source to open. If parts are missing, out of
+order or inconsistent, stop and verify a complete matching archive in an
+empty destination. Never splice parts from another delivery, edit the
+database or rerun the daily jobs to fill a gap. A live report can differ
+after issue, correction, erasure or expiry. For a reservation without a
+snapshot, [check the run and mail outcome](/docs/agents-and-access#when-a-daily-run-did-not-finish).
 
 Keep writers and scheduled jobs stopped during a rollback. Before any new
 writes, you can return to the matching pre-upgrade checkout and backup in
 an empty destination. Earlier code cannot read split deliveries. Never drop
 the parts or edit migration history. If billing or privacy records changed,
 preserve the latest archive and erasure journal and repair forward. Reconcile
-issued numbers, pending corrections and mail outcomes before resuming.
+issued numbers, pending corrections and mail outcomes. Apply the
+[account holds](#set-aside-accounts-that-need-review) before resuming.
 Restoring an older copy can revive erased data or repeat an issue or send.

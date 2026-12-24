@@ -1026,13 +1026,78 @@ Never insert a guessed event, reissue a bill or close over the gap. If two
 orders still fit, keep the affected figures unavailable. An independent
 book or an intact packet can still be reviewed within its own scope.
 
+### When a daily run did not finish
+
+At 14:00 UTC Nectar runs its daily jobs in order. **Do not restart the
+whole run.** A stopped job may have done part of its work. Repeating
+a bill, charge, export or message can cause harm.
+
+Have the signed-in owner open `GET /api/nectar/job-runs` promptly.
+Only the owner can read the last 50 invocations, including minute runs.
+Find `0 14 * * *` for the date in question. Check the invocation ID,
+scheduled time and **all** the jobs in order. Two invocations can have
+the same scheduled time. If the run has already fallen off the list,
+check the job's own records with the owner. Absence proves nothing.
+
+| What you see | What to do |
+| --- | --- |
+| `running` | Wait and check again. After 30 minutes without a heartbeat a later tick marks the run and its running job `interrupted`. |
+| `failed` or `interrupted` followed by `not_started` | Check the stopped job for partial results. The later jobs did not start in this invocation. Check what is still due at the next normal tick. |
+| `job_reported_failure` with later jobs completed | Inspect that job's own records. The dispatcher continued. Even `completed` does not guarantee each item succeeded. |
+| Only `scheduled-reports` is unfinished | This is the last job. Earlier jobs returned. Check the reader's report below and leave the earlier work alone. |
+
+Give the owner the job name, time and `error_code` for investigation.
+Compare the numbered bills, payment attempts and mail outcomes before
+any follow-up. Ordinary ticks check eligibility and existing claims.
+They do not automatically recover interrupted `invoice-automation`.
+For that job, [hold affected accounts](/docs/backup-and-restore#bill-from-another-service)
+and have finance review which periods actually issued. Use [Billing](/docs/bill-runs)
+only for the verified work still due. Never retry an uncertain payment or send.
+
+#### Check the reader's monthly report
+
+Even after a completed run, each recipient should open **Monthly financial
+reports** at `/app/report-schedule`. Only that reader with current report
+and export access can open their snapshot. Check the previous month in
+the business timezone and the chosen day of the month.
+
+| Mail outcome | How to recover the figures |
+| --- | --- |
+| No entry for the month due | Check the schedule and access. If still eligible, the next daily run can reserve it until the end of the local month in which it is due. |
+| `preparing` | Wait for the run to finish. If interrupted after reservation, there is no snapshot and no automatic second attempt. |
+| `failed` | Open the delivery to check whether a snapshot was saved. The reservation still stands. |
+| `sending` or `uncertain` | Open the saved report here. Mail may have gone out. Do not resend. |
+| `accepted` | Open the saved report. The mail service accepted the message. Arrival is unconfirmed. |
+| `rejected` or `suppressed` | The saved report is available here even though the service refused the message or Nectar withheld it. |
+
+Nectar reserves once per reader and month. In `GET /api/nectar/report-deliveries/ID`,
+`csv: null` with no saved figures and a CSV download returning
+`report_not_ready` (409) mean there is no snapshot. Download the nine
+live reports starting at `/app/reports/billings?period=YYYY-MM` if you
+need a current comparison. Label them with today's date. They cannot
+recreate the earlier figures.
+
+A long snapshot is saved in ordered parts. Check all nine totals, the
+CSV and one `sourceEvidence` record per contributing entry. Keep
+`EXCLUDED` rows separate. If a download fails or entries are missing,
+[check the complete backup](/docs/backup-and-restore#check-a-monthly-report-after-restore).
+Never edit, delete or recreate a reservation to run the job again.
+
 ### After a customer is erased
 
-Approving an erasure clears that customer's personal details. Amounts,
-dates and record links stay until the legal retention date, so other
-customers' months and the next close keep working. An edit to a counted
-amount, or a swap across the first close, is still refused.
+Approving an erasure clears that customer's personal details. Financial
+amounts, dates and record links remain subject to retention. Check the
+months affected before relying on the next close. An edit to a counted
+amount or a swap across the first close is still refused.
 
+- Before approval, check open service periods and corrections with finance
+  and the person responsible for privacy. [Pause billing and charging on
+  affected accounts](/docs/backup-and-restore#bill-from-another-service).
+  A live plan can remain on the erased record. Never bill its erased usage.
+- If approval returns `erasure_row_too_large`, the erasure did not complete.
+  An older unsplit report can be too large to rewrite. Keep the request
+  open, notify the owner and the requester, and preserve the evidence.
+  Do not edit the database. New report storage does not split old snapshots.
 - An erasure approved on 0.1.30 or earlier may already have changed a
   saved close. Its recomputed hash no longer matches, and months that
   depend on it stay refused. The upgrade does not repair it. Keep the
@@ -1052,9 +1117,11 @@ amount, or a swap across the first close, is still refused.
   a missing entry.
 - The unbilled usage report counts only customers who can still be billed. It
   lists the erased customer's unbilled usage as `excluded`, with record counts
-  and quantities but no amount, so its total falls by what that usage was
-  worth. A monthly report frozen before the erasure keeps the earlier figure.
-  Do not estimate the difference or add it back.
+  and plain quantities but no amount. Neither tells you its price. A monthly
+  report frozen before the erasure keeps the earlier figure.
+  Do not estimate the difference or add it back. If a different customer's
+  original month can no longer be reproduced after this erasure, keep that
+  account on hold too.
 - When retention ends, a correction can be removed with the bill it corrected.
   Usage that was never billed stays. With a new erasure, a voided event keeps
   the effective status `voided`, but its `correction_id` can be empty.
@@ -1066,7 +1133,8 @@ amount, or a swap across the first close, is still refused.
   prove it and `unknown` for possible voids. Expiry can remove the service
   dates and counts that narrowed the possibilities. The unbilled report and
   `usage/inspect` say how many counted records may be void. An upgrade cannot
-  recover a lost link. The bills, credit notes and corrected amounts are not affected.
+  recover a lost link. Check the issued bills, credit notes and approved
+  corrections for the financial amounts.
   Do not count an `unknown` event as used or as void. Do not restore a backup
   from before the erasure to find out, because that brings the erased customer
   back.
@@ -1781,5 +1849,7 @@ each payment's invoice, tax and refunds](https://github.com/just-every/run-necta
 Nectar computes each proposal's effect on invoices itself. Open **More →
 Proposals** to read it, then **Approve** or **Reject**. A proposal whose
 records changed after it was prepared cannot be approved; ask for a new one.
-Approving a usage correction prepares the draft run again; its invoices still
-need their own approval.
+Approving an unbilled usage correction prepares the draft run again. Its
+invoices still need their own approval. For issued usage, [reconcile the
+original bills and existing credits](/docs/bill-runs#correct-historical-usage)
+before preparing a historical correction.
