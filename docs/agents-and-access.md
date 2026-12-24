@@ -1050,6 +1050,11 @@ amount, or a swap across the first close, is still refused.
 - The close tie-out leaves out an erased customer as soon as the erasure is
   approved, before the revenue report does. Do not read that difference as
   a missing entry.
+- The unbilled usage report counts only customers who can still be billed. It
+  lists the erased customer's unbilled usage as `excluded`, with record counts
+  and quantities but no amount, so its total falls by what that usage was
+  worth. A monthly report frozen before the erasure keeps the earlier figure.
+  Do not estimate the difference or add it back.
 
 ### Decide a staff-sponsored trial report
 

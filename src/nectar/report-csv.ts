@@ -22,10 +22,21 @@ export function reportsCsvLines(reports: Report[]) {
   const rows: unknown[][] = [['report','period','definition','source','customer','amount','source_path','source_provider','source_reference','prepaid_grant_id','prepaid_kind','prepaid_source','prepaid_meter_id','prepaid_remaining_quantity','prepaid_available_quantity','prepaid_paid_liability','prepaid_as_of']]
   if (translated) rows[0].push(...evidenceFields)
   if (processor) rows[0].push(...processorFields)
+  const own = rows[0].length
   for (const r of reports) {
     rows.push([r.metric,r.period,r.definition,'TOTAL','',plainMoney(r.totalCents),'','','','','','','','','','','', ...(translated ? [native(r) ?? 'USD','','','','','','','',''] : []), ...(processor ? processorFields.map(() => '') : [])])
     for (const e of r.entries) rows.push([r.metric,r.period,r.definition,e.number,e.customerName,plainMoney(e.amountCents),e.href,e.sourceProvider??'nectar',e.sourceReference??e.invoiceId,
       e.prepaid?.grantId,e.prepaid?.kind,e.prepaid?.source,e.prepaid?.meterId,e.prepaid?.remainingQuantity,e.prepaid?.availableQuantity,e.prepaid?plainMoney(e.prepaid.liabilityCents):'',e.prepaid?.asOf, ...(translated ? evidence(r, e) : []), ...(processor ? [e.sourceKind,e.processor?.accountRef,e.processor?.transactionRef,e.processor?.sourceRef,e.processor?.type,e.processor?.basis,e.processor?.status,e.processor?.currency,e.processor?plainMoney(e.processor.grossCents):'',e.processor?plainMoney(e.processor.feeCents):'',e.processor?plainMoney(e.processor.netCents):'',e.processor?new Date(e.processor.occurredAt).toISOString():'',e.processor?new Date(e.processor.availableAt).toISOString():'',e.processor?.payoutRef,e.processor?.invoiceId,e.processor?.paymentId] : [])])
+  }
+  // What a total leaves out follows the figures. Its amount is empty, since it has none, so adding up the column still gives the total.
+  const left = reports.flatMap(r => (r.excluded ?? []).map(e => ({ r, e })))
+  if (left.length) {
+    const facts = ['excluded_reason','excluded_period_start','excluded_period_end','excluded_meter','excluded_usage_records','excluded_quantity','excluded_unit']
+    rows.forEach((row, index) => row.push(...facts.map(name => index ? '' : name)))
+    for (const { r, e } of left) {
+      const row = [r.metric,r.period,r.definition,'EXCLUDED',e.customerName,'','','nectar',e.sourceId]
+      rows.push([...row, ...Array(own - row.length).fill(''), e.reason,e.periodStart,e.periodEnd,e.meter,e.usageRecords,e.quantity,e.unitLabel])
+    }
   }
   return rows.map(row => row.map(cell).join(',') + '\r\n')
 }

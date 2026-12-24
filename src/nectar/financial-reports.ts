@@ -18,6 +18,7 @@ import { selectBillingComponents } from './billing-composition'
 import { subscriptionCalendar } from './billing-plan'
 import { all, fingerprint, insist, one, parseJson, readsTogether, type Row } from './core'
 import { addDays, addMonths, isMonth, localDate, periodStartingIn, today, zonedStart } from './dates'
+import { decimalText, micros } from './decimal'
 import { ratingInputs } from './inputs'
 import { rate, type EventIn, type Exception, type Line, type RatingInput } from './rating'
 import { prepaidFinancialSources, type PrepaidReportBalance } from './financial-prepaid'
@@ -33,6 +34,13 @@ export interface FinancialReportEntry extends Omit<ReportEntry, 'sourceKind'> {
   subscriptionId?: string
   periodStart?: string
   periodEnd?: string
+}
+/** Unbilled usage that the total leaves out, for one meter of one service period. It has no amount: the erasure
+ * removed what prices it, and nothing can be billed to its customer. */
+export interface ReportExclusion {
+  reason: 'customer_erased'
+  sourceId: string; customerId: string; customerName: string; subscriptionId: string; periodStart: string; periodEnd: string
+  meterId: string; meter: string; unitLabel: string; usageRecords: number; quantity: string; amountCents: null
 }
 export interface FinancialReport extends Omit<Report, 'metric' | 'entries'> {
   metric: FinancialReportMetric
@@ -83,7 +91,7 @@ const DEFINITIONS: Record<FinancialReportMetric, { title: string; definition: st
   },
   unbilled: {
     title: 'Unbilled rated usage',
-    definition: 'Usage lines rated by the invoice engine from current recorded inputs for live, unissued service periods starting in the selected month that have begun. Includes late usage, exact metric pricing, included allowances and lifecycle rules. Excludes base and seat charges, discounts, credits, minimum-commitment true-ups, one-time charges and tax. Snapshot metrics carry recorded state across the service period under the billing rule; this is a live calculation, not elapsed-to-now accrual or a forecast of future events. Issued periods, shadow subscriptions and periods owned entirely by the previous biller are excluded.',
+    definition: 'Usage lines rated by the invoice engine from current recorded inputs for live, unissued service periods starting in the selected month that have begun. Includes late usage, exact metric pricing, included allowances and lifecycle rules. Excludes base and seat charges, discounts, credits, minimum-commitment true-ups, one-time charges and tax. Snapshot metrics carry recorded state across the service period under the billing rule; this is a live calculation, not elapsed-to-now accrual or a forecast of future events. Issued periods, shadow subscriptions and periods owned entirely by the previous biller are excluded. Usage of an erased customer is outside this total and has no amount: it cannot be billed, and the erasure removed terms and properties that price it. What was unbilled at the erasure is listed as excluded, in the service periods begun by then, with its record count and quantity.',
   },
 }
 
@@ -124,10 +132,29 @@ async function usagePeriods(env: Bindings, sub: Row, month: string): Promise<{ p
   })
 }
 
+/** What an erased customer's service period still holds, by meter: unbilled records of the subscription's own service dates, since
+ * its successor can use the same meter. A time-weighted metric also carries the state of earlier and of billed records into a period. */
+async function erasedUsage(env: Bindings, business: Business, sub: Row, period: { start: string; end: string }, window?: BillingWindow): Promise<ReportExclusion[]> {
+  const items = window && [...new Set(window.components.map(component => component.itemId))]
+  const from = sub.cutover_start > sub.start_date ? sub.cutover_start : sub.start_date, to = sub.end_date && sub.end_date < period.end ? sub.end_date : period.end
+  const rows = await all(env, `SELECT s.id,s.code,s.unit_label,e.quantity,e.invoice_id FROM nc_usage_events e JOIN nc_meters s ON s.id=e.meter_id
+    WHERE e.customer_id=? AND e.status='active' AND e.occurred_at<? AND EXISTS(SELECT 1 FROM nc_items i JOIN nc_prices p ON p.id=i.price_id JOIN nc_meters m ON m.id=p.meter_id
+      WHERE i.subscription_id=? ${items ? 'AND i.id IN (SELECT value FROM json_each(?))' : ''} AND COALESCE(m.source_meter_id,m.id)=s.id
+      AND (e.invoice_id IS NULL AND e.occurred_at>=? OR json_extract(m.metric_plan_json,'$.aggregation')='time_weighted')) ORDER BY s.code,s.id`,
+  sub.customer_id, zonedStart(to, business.timezone), sub.id, ...(items ? [JSON.stringify(items)] : []), zonedStart(from, business.timezone))
+  return [...new Set(rows.map(row => row.id as string))].map(meterId => {
+    const held = rows.filter(row => row.id === meterId), unbilled = held.filter(row => !row.invoice_id)
+    return { reason: 'customer_erased', sourceId: `${sub.id}--${period.start}`, customerId: sub.customer_id, customerName: 'Erased customer', subscriptionId: sub.id,
+      periodStart: period.start, periodEnd: period.end, meterId, meter: held[0].code, unitLabel: held[0].unit_label, usageRecords: unbilled.length,
+      quantity: decimalText(unbilled.reduce((sum, row) => sum + micros(row.quantity, 'quantity', { negative: true }), 0n)), amountCents: null }
+  })
+}
+
 async function unbilledSources(source: Bindings, business: Business, month: string, customer: string | null) {
   // Plans are rated side by side, so what they read costs a run few queries however many have usage.
   const env = readsTogether(source), day = today(business.timezone), generatedAt = Date.now()
-  const subs = await all(env, `SELECT s.*, c.name AS customer_name FROM nc_subscriptions s
+  const excluded: ReportExclusion[] = []
+  const subs = await all(env, `SELECT s.*, c.name AS customer_name, c.erased_at FROM nc_subscriptions s
     JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
   const periods = (await Promise.all(subs.map(async sub => (await usagePeriods(env, sub, month)).map(found => ({ sub, ...found }))))).flat()
@@ -139,6 +166,11 @@ async function unbilledSources(source: Bindings, business: Business, month: stri
       ? !(await unissuedBillingWindows(env, sub.id, [window])).length
       : one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)
     if (await issued()) return null
+    // A bill run leaves an erased customer out too. No usage arrives after the erasure, so later periods hold nothing new to name.
+    if (sub.erased_at) {
+      if (period.start <= localDate(sub.erased_at, business.timezone)) excluded.push(...await erasedUsage(env, business, sub, period, window))
+      return null
+    }
     const inputs = await ratingInputs(env, business, sub.id, period, undefined, window)
     const result = rate(inputs)
     // Issuance during the input reads must not return a second contribution.
@@ -165,7 +197,9 @@ async function unbilledSources(source: Bindings, business: Business, month: stri
       usageHref: `/app/usage?period=${month}`,
       calculation: { inputs, fingerprint: await fingerprint(inputs), version: inputs.version } } }]
   }))
-  return new Map(sources.filter(source => source !== null))
+  // The periods are read side by side, so their order here is not fixed until it is sorted.
+  const order = (row: ReportExclusion) => `${row.sourceId} ${row.meter} ${row.meterId}`
+  return { sources: new Map(sources.filter(source => source !== null)), excluded: excluded.sort((a, b) => order(a) < order(b) ? -1 : 1) }
 }
 
 /** Reads records, or gives back what one run already read under the same key. */
@@ -174,7 +208,7 @@ export type ReadOnce = <T>(read: () => Promise<T>, key: string) => Promise<T>
 async function contributions(env: Bindings, metric: string, url: URL) {
   const currency = await reportCurrency(env, metric, url.searchParams.get('customer')), selected = await selection(env, metric, url)
   const { month, customer, business } = selected
-  const unbilled = selected.metric === 'unbilled' ? await unbilledSources(env, business, month, customer) : null
+  const usage = selected.metric === 'unbilled' ? await unbilledSources(env, business, month, customer) : null, unbilled = usage?.sources ?? null
   const prepaid = selected.metric === 'credit-balances' ? await prepaidFinancialSources(env, today(business.timezone, clockInstant(env)), customer, id => sourceHref(selected.metric, id, month, customer)) : null
   const refunds = selected.metric === 'refunds' ? await prepaidRefundFinancialSources(env, month, customer, today(business.timezone, clockInstant(env)), business.timezone, id => sourceHref('refunds', id, month, customer)) : null
   const cashReturns=selected.metric==='refunds'?await processorCashReturnSources(env,month,customer,today(business.timezone,clockInstant(env)),business.timezone,currency):null
@@ -233,7 +267,7 @@ async function contributions(env: Bindings, metric: string, url: URL) {
   const historical=selected.metric === 'refunds' ? [] : await historicalContributions(env,selected.metric,month,customer,today(business.timezone),currency)
   entries.push(...historical.map(source=>source.entry as FinancialReportEntry))
   const report: FinancialReport = { metric: selected.metric, ...DEFINITIONS[selected.metric], period: month,
-    totalCents: reportingTotal(entries), entries, ...(currency !== 'USD' || entries.some(entry => entry.reporting) ? { reportingCurrency: currency } : {}) }
+    totalCents: reportingTotal(entries), entries, ...(usage ? { excluded: usage.excluded } : {}), ...(currency !== 'USD' || entries.some(entry => entry.reporting) ? { reportingCurrency: currency } : {}) }
   return { report, unbilled, prepaid, refunds, cashReturns, business }
 }
 
