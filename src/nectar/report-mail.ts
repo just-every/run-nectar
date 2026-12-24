@@ -66,7 +66,12 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
       if(eligible&&mail&&env.MAIL_FROM){
         const link=new URL(`/app/report-deliveries/${id}`,env.AUTH_ORIGIN).href
         const left=(r:Report)=>r.excluded?.length?` Not in this total: usage of erased customers in ${new Set(r.excluded.map(e=>e.sourceId)).size} service period(s), listed in the report.`:''
-        const figures=reports.map(r=>`${r.title}: ${r.reportingCurrency ?? 'USD'} ${plainMoney(r.totalCents)} (${r.period}).${left(r)} ${r.definition}`).join('\n\n')
+        const figures=reports.map(r=>{
+          const currency = r.reportingCurrency ?? 'USD'
+          const usage = r.currentUsageCents === undefined || r.pendingCorrectionCents === undefined ? ''
+            : ` Current usage ${currency} ${plainMoney(r.currentUsageCents)} plus pending corrections ${currency} ${plainMoney(r.pendingCorrectionCents)}.`
+          return `${r.title}: ${currency} ${plainMoney(r.totalCents)} (${r.period}).${usage}${left(r)} ${r.definition}`
+        }).join('\n\n')
         status='uncertain'
         try {
           const result=await mail.send({deliveryId:`financial-report-${id}`,from:env.MAIL_FROM,to:[member.email],subject:`Financial reports: ${period}`,

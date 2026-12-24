@@ -18,7 +18,12 @@ import { daysBetween, isMonth, today } from './dates'
 import { openInvoices } from './receivables'
 
 export type ReportMetric = 'normalized-mrr' | 'normalized-arr' | 'mrr' | 'billings' | 'ar' | 'collections' | 'credits' | 'tax' | 'unbilled' | 'credit-balances' | 'refunds' | 'settlements'
-export interface ReportEntry extends ReportCurrencyEvidence {
+/** Present on new unbilled reports and their sources. Earlier snapshots keep their original figures. */
+export interface UnbilledAmounts {
+  currentUsageCents: number
+  pendingCorrectionCents: number
+}
+export interface ReportEntry extends ReportCurrencyEvidence, Partial<UnbilledAmounts> {
   // invoiceId is the report source id; collections use the payment id here
   // for the shared detail route and identify it explicitly with sourceKind.
   sourcePath?: string
@@ -29,7 +34,7 @@ export interface ReportEntry extends ReportCurrencyEvidence {
   prepaid?: import('./financial-prepaid').PrepaidReportBalance
   refund?: import('./financial-refunds').PrepaidReportRefund
 }
-export interface Report {
+export interface Report extends Partial<UnbilledAmounts> {
   filterOptions?: { plans: { value: string; label: string }[]; segments: { value: string; label: string }[]; entities: { value: string; label: string }[] }
   saas?: import('./saas-metrics').SaasMetrics
   /** Moved-in subscriptions without retained creation events: earlier months are unknown. Those still billed by Stripe count as last captured. */
