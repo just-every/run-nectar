@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "e2a2729e4e2b6ba1d7553df87c2010669a7c1098fc1c13b60cd52fbf68fcefa6",
+      "sha256": "737cd786b09da21d93452280e7953b1adea5b93bdde9fca9dfc9079094efcf45",
       "executable": false
     },
     "base-copies.json": {
@@ -506,7 +506,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "b8d9534ca634c3048b078f190812f612791a3208d0c3f116f00eb2a63bd0731c",
+      "sha256": "770a4e46d1cba4369f825b70dff7f18dd851c5d9ff707735922beb5804ace0b5",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1299,6 +1299,10 @@
     },
     "migrations/core/0199_undo_compared_move.sql": {
       "sha256": "0416c74e94a0a3da91e4e895eae504458259c6c5345aea74b7b096492a1ed0c0",
+      "executable": false
+    },
+    "migrations/core/0200_numbering_source_expiry.sql": {
+      "sha256": "2c98842944059b5dc501974fa63f3af014fbca50babcb7694841f06276df748a",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -5542,7 +5546,7 @@
       "executable": false
     },
     "src/nectar/erasure-history.ts": {
-      "sha256": "9c9546fcc5082076c3b344c0d1c593cb8e86ac23cd5a796bc4a86817a18ac77b",
+      "sha256": "b164239f04276d2e031c5b0bcc1c3e004c87b0be88475fe655864c3ae305d59b",
       "executable": false
     },
     "src/nectar/erasure-import.ts": {
@@ -5554,11 +5558,11 @@
       "executable": false
     },
     "src/nectar/erasure-purge.ts": {
-      "sha256": "f87800dbbb85d0dce2c5accf87fa00e9d5593c945aee032e89d6b508c45c7504",
+      "sha256": "91a1ecabaac9e6b0ccb033e50f4cd85b83742c69a21c5d82d43711900ab0e025",
       "executable": false
     },
     "src/nectar/erasure-records.ts": {
-      "sha256": "a691cc28a612ee5722ce2a0a7de09dbb5952f1af2cd77e43d089154a88077657",
+      "sha256": "df85b816f834bff7ef7367aa79a1c64415e92e3327815353a113ae3daed4ddaa",
       "executable": false
     },
     "src/nectar/erasure-requests.ts": {
@@ -5750,7 +5754,7 @@
       "executable": false
     },
     "src/nectar/invoice-numbering.ts": {
-      "sha256": "e068f69f446f0bf3947c3cc7dcdef479a44214eb3501005517519da7e0e9c5bd",
+      "sha256": "b40fc903130aae6c2e1e0d7eb63de802288308cecdba4904e449153b2434f490",
       "executable": false
     },
     "src/nectar/invoice-partial-payment-http.ts": {
@@ -7346,7 +7350,7 @@
       "executable": false
     },
     "src/nectar/ui/invoice-series.ts": {
-      "sha256": "27e2858ef4be03a97f3468651c816fe9f78c7747e89dea95d6ae6db131448fd4",
+      "sha256": "5ab52b52dabb3b434b8aa98dbb88ed76ba52e0843ed2ef27867ffc9fb2a3f10f",
       "executable": false
     },
     "src/nectar/ui/invoice-void.ts": {
@@ -8369,6 +8373,10 @@
       "sha256": "fc0d02b7d2bc5bb8097f2b2c5f2ddd2ed1533b564ef92ff150d475b77e017803",
       "executable": false
     },
+    "tests/nectar/financial-expiry.mjs": {
+      "sha256": "08a0de0991e9509e362d116a135cc5d25a83d22b22824b03f94a23c87d20bab4",
+      "executable": false
+    },
     "tests/nectar/financial-reports.mjs": {
       "sha256": "7c30fb06c42151d30fb8779578bfa9695e9f16c1288dabd6cd957a8cad1a32ea",
       "executable": false
@@ -8646,7 +8654,7 @@
       "executable": false
     },
     "tests/nectar/numbering-entities.mjs": {
-      "sha256": "35c76fc544679ec8cc786cdbe7b33a1db718a2f0c91c1f68aedfe7d75851b535",
+      "sha256": "8efe151b32f2f7e1848bbcdd6fce4067aaf0d57e6e84536db5bb3b2b3d35e906",
       "executable": false
     },
     "tests/nectar/numbering.mjs": {
@@ -8738,7 +8746,7 @@
       "executable": false
     },
     "tests/nectar/plan-changes.mjs": {
-      "sha256": "fd8d6ee7f6f1ee23f4d741f9537526e0f30001501d1fd13dc45989c8fa0f9344",
+      "sha256": "e5e19c8578e6e70fb29e5ca918b084443abdba9c83f0e85fe3aa9c72cf0a752f",
       "executable": false
     },
     "tests/nectar/planned-bills.mjs": {
@@ -9306,7 +9314,7 @@
       "executable": false
     },
     "UPGRADING.md": {
-      "sha256": "03ff613eab77c7bd53e062bc97354b69beaf19ab5a9a28fc1eddabb9944e49e2",
+      "sha256": "b58ba721cb45538ef61d41bacd849165ae8bb110df31d8ca72fc793f2ac38e73",
       "executable": false
     },
     "verification.json": {
