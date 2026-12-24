@@ -1399,6 +1399,23 @@ Financial actions use that same saved-source engine but replay the complete issu
 - `GET /api/nectar/usage/corrections?subscription=ID`: current read authority receives retained source plans, financial effects and honest mail custody. Erased-customer personal receipts are unavailable.
 - `invoice.correction.refresh`: `invoice` replaces only an unissued correcting draft after available carried credit or invoice settings change. It preserves approved deltas and wording, discards the old draft, and returns the fresh id for ordinary approval/issue.
 
+For a legacy issued charge that added a voided event back, preview includes
+`review.charges` with the original and charging invoice IDs, the adjustment
+`id`, voids, subtotal, tax and `outstandingCents`. When `review.required` is
+true, the preview excludes duplicate relief pending review. Preparation
+returns HTTP 409 `duplicate_credit_review_required`. Check each numbered
+note in `review.credits` against the business records. Send `credit_review`
+on preview and preparation as an array of strings, one per note. Use
+`CREDIT_ID:ADJUSTMENT_ID` for a whole note covering one of its `eligible`
+adjustments or `CREDIT_ID:unrelated` for a separate credit. No amount or
+reason selects a note automatically. Stop for finance review if the split
+is unclear or Nectar returns `duplicate_adjustment_review_required`.
+
+Inspect `plan.review` and the recalculated deltas. When it lists credits,
+human authorization and approval must send `review_basis` equal to the
+prepared correction's `basis` to confirm the allocations. A new note makes
+the plan stale. Reject it and prepare again. Rejection needs no confirmation.
+
 All negative differences create numbered credit notes with exact saved tax attribution. Under `next_invoice`, their full amount carries to later invoices; other policies offset the unpaid original and carry the excess. A fully paid customer's credit remains liability. Later recurring, manual and correcting invoices apply available credits once after total, with a source-citing informational line. Totals/tax/revenue are not reduced again, and backdated application before credit issue is refused. Positive differences become next-invoice lines or a normal separately reviewed correcting draft. Original documents never change; unresolved historical additions or pending corrections block ordinary issue.
 
 Subscription commitment burn-down keeps each effective contribution alongside `originalEarnedCents`, `originalTrueUpCents`, signed `replayEarnedCents`/`replayTrueUpCents` and the approving `corrections` ids. Operator drill-through links those receipts and the unchanged original invoice; subscription CSV exports the identical source breakdown. These fields appear when an original period has an approved replay.

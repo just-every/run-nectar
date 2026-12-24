@@ -41,6 +41,7 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
   const seq = await sequence(env)
   const b = await requireBusiness(env)
   const replay = await replayUsageDisposition(env,actor,Input.of(payload))
+  insist(!replay.review?.required, payload.issue_date ? 'correction_stale' : 'duplicate_credit_review_required', 409, replay.review)
   insist(replay.voidEventIds.length+replay.addEventIds.length>0,'correction_required')
   const sub = await one(env,"SELECT * FROM nc_subscriptions WHERE id=? AND billing_mode='live'",replay.subscription)
   insist(sub,'live_subscription_required',409)
@@ -62,7 +63,7 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
   const reason=String(payload.reason??'').trim(), explanation=String(payload.explanation??'').trim()
   insist(reason.length>0&&reason.length<=500,'correction_reason_required')
   insist(explanation.length>0&&explanation.length<=8000,'correction_explanation_required')
-  const normalized={subscription:sub.id,from_period:replay.fromPeriod,through_period:replay.throughPeriod,void_event_ids:replay.voidEventIds,add_event_ids:replay.addEventIds,reason,explanation,issue_date:issueDate,correction_id:payload.correction_id}
+  const normalized={...(replay.review ? { credit_review: payload.credit_review } : {}),subscription:sub.id,from_period:replay.fromPeriod,through_period:replay.throughPeriod,void_event_ids:replay.voidEventIds,add_event_ids:replay.addEventIds,reason,explanation,issue_date:issueDate,correction_id:payload.correction_id}
   const periods=[]
   for(const p of replay.periods){
     // Reject a newly introduced blocking rating error rather than silently
@@ -92,7 +93,7 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
   const availableCredits=await carriedUsageCredits(env,customer.id)
   const creditCents=periods.reduce((n,p)=>n+p.creditCents,0)
   const L=customerText(customer.language,customer.currency)
-  const summary={...(customer.currency==='USD'?{}:{currency:customer.currency as string}),prepaid,availableCredits,timezone:b.timezone,subscription:sub.id,customer:customer.id,recipient:customer.billing_email,language:customer.language,disposition:policy.disposition,policyRevision:policy.revision,
+  const summary={...(replay.review ? { review: replay.review } : {}),...(customer.currency==='USD'?{}:{currency:customer.currency as string}),prepaid,availableCredits,timezone:b.timezone,subscription:sub.id,customer:customer.id,recipient:customer.billing_email,language:customer.language,disposition:policy.disposition,policyRevision:policy.revision,
     creditPolicyRevision:credit.revision,thresholdCents:credit.two_person_above_cents,issueDate,reason,explanation,periods,delta:replay.delta,
     creditCents,carriedCents:periods.reduce((n,p)=>n+p.carriedCents,0),needsSecondApprover:aboveTwoPersonLimit(credit,creditCents,customer.currency),
     // These are the exact authored words, followed by the calculated changes to
@@ -120,7 +121,7 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
 export async function prepareUsageCorrection(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor,'propose')
   const id=newId()
-  const payload={correction_id:id,subscription:input.text('subscription',{max:100}),from_period:input.text('from_period',{max:7}),through_period:input.text('through_period',{max:7}),
+  const payload={correction_id:id,credit_review:input.list('credit_review'),subscription:input.text('subscription',{max:100}),from_period:input.text('from_period',{max:7}),through_period:input.text('through_period',{max:7}),
     void_event_ids:input.has('void_ids')?input.text('void_ids',{max:1500000}).split(/\s+/).filter(Boolean):input.list('void_event_ids'),add_event_ids:input.has('add_ids')?input.text('add_ids',{max:1500000}).split(/\s+/).filter(Boolean):input.list('add_event_ids'),reason:input.text('reason',{max:500}),explanation:input.text('explanation',{max:8000})}
   const p=await plan(env,actor,payload)
   await commit(env,[sequenceGuard(env,p.seq),stmt(env,`INSERT INTO nc_usage_corrections(id,subscription_id,customer_id,payload_json,plan_json,basis,prepared_by_id,prepared_by_kind,prepared_by,prepared_at,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
@@ -128,12 +129,15 @@ export async function prepareUsageCorrection(env: Bindings, actor: Actor, input:
     {actor:actorLabel(actor),action:'usage.correction.prepare',subject:id,detail:{subscription:p.summary.subscription,basis:p.basis,delta:p.summary.delta,disposition:p.summary.disposition}})
   return {id,status:'pending',basis:p.basis,plan:p.summary}
 }
-async function checked(env: Bindings, actor: Actor, id: string) {
+async function checked(env: Bindings, actor: Actor, id: string, input?: Input) {
   const row=await one(env,'SELECT * FROM nc_usage_corrections WHERE id=?',id)
   insist(row,'correction_not_found',404);insist(row.status==='pending','correction_already_decided',409)
   const p=await plan(env,actor,parseJson<Row>(row.payload_json,{}))
   // A correction prepared by v0.1.36 holds when only Nectar's wording of its message differs.
   insist(p.basis===row.basis || await p.basisWith(parseJson<Row>(row.plan_json,{}).message)===row.basis,'correction_stale',409)
+  if (input && p.summary.review?.credits.length) {
+    insist(input.text('review_basis', { optional: true }) === row.basis, 'confirm_duplicate_credit_review', 409)
+  }
   return {row,p}
 }
 async function financialPreparer(env: Bindings, row: Row) {
@@ -146,7 +150,7 @@ const dayOf = async (env: Bindings, actor: Actor, row: Row, plan: Row) => plan.c
   : {above:false,detail:undefined,alone:[]}
 export async function authorizeUsageCorrection(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'approve');await requireFreshFactor(env,actor)
-  const {row,p}=await checked(env,actor,input.text('correction',{max:100}))
+  const {row,p}=await checked(env,actor,input.text('correction',{max:100}),input)
   insist(!await financialPreparer(env,row),'human_preparer_already_recorded',409)
   await commit(env,[sequenceGuard(env,p.seq),guard(env,'correction_already_decided',"EXISTS(SELECT 1 FROM nc_usage_corrections WHERE id=? AND status='pending' AND authorized_by_id IS NULL)",row.id),
     stmt(env,'UPDATE nc_usage_corrections SET authorized_by_id=?,authorized_basis=? WHERE id=?',actor.id,row.basis,row.id)],
@@ -173,7 +177,7 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
     await commit(env,[pending,stmt(env,"UPDATE nc_usage_corrections SET status='rejected',decided_by=?,decided_at=? WHERE id=?",actorLabel(actor),now(),id)],{actor:actorLabel(actor),action:'usage.correction.reject',subject:id})
     return {id,status:'rejected'}
   }
-  const {row,p}=await checked(env,actor,id),s=p.summary
+  const {row,p}=await checked(env,actor,id,input),s=p.summary
   await requireFreshFactor(env,actor)
   const preparer=await financialPreparer(env,row) ?? row.authorized_by_id
   const day=await dayOf(env,actor,row,s),second=!!preparer&&preparer!==actor.id

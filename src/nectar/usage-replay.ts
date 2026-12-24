@@ -2,6 +2,7 @@ import { prepaidSnapshot } from './prepaid-records'
 import { replayPrepaidPeriods } from './prepaid-corrections'
 // USE-004: read-only historical correction evidence. Issued inputs always win
 // over current catalog, subscription, tax and raw-event records.
+import { reviewDuplicateCharges } from './usage-duplicate-review'
 import { effectiveReplay } from './usage-correction-records'
 import type { Bindings } from '../auth.server'
 import { requireCapability, type Actor } from './actor'
@@ -57,6 +58,7 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
   const removed = new Set(voids), found = new Set<string>()
   const baselineLines = new Map<string, Line[]>(), proposedLines = new Map<string, Line[]>()
   const comparisons = []
+  const restoredVoids = new Map<string, RatingInput>()
   for (const invoice of invoices) {
     const calculation = parseJson<Row>(invoice.calculation_json, {}), saved = calculation.inputs as RatingInput
     insist(saved && saved.subscription?.id === subscription && saved.period?.start === invoice.period_start && saved.period?.end === invoice.period_end && saved.version === invoice.calc_version, 'historical_invoice_inputs_missing', 409)
@@ -65,8 +67,10 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
     insist(original.subtotalCents === invoice.subtotal_cents && original.taxCents === invoice.tax_cents && original.totalCents === invoice.total_cents && canonical(original.lines.map(l => [l.kind,l.priceId,l.amountCents,l.evidence])) === canonical(storedLines.map(l => [l.kind,l.price_id,l.amount_cents,parseJson(l.evidence_json,{})])), 'historical_replay_mismatch', 409)
     // Older replays could add a voided snapshot back. Exclude it on both sides
     // and carry each side's own earnings forward to later minimum settlements.
-    const previous = (await effectiveReplay(env, invoice.id))?.input ?? saved
+    const replay = await effectiveReplay(env, invoice.id)
+    const previous = replay?.input ?? saved
     const events = previous.events.filter(e => !priorVoids.has(e.eventId))
+    if (replay && events.length !== previous.events.length) restoredVoids.set(invoice.id, previous)
     const rebuild = events.length !== previous.events.length || baselineLines.size > 0
     const basis = rebuild ? replayInput(previous, events, baselineLines) : previous
     const before = rate(basis)
@@ -107,6 +111,7 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
       p.after = proposed[index].rating
     }
   }
+  const review = await reviewDuplicateCharges(env, sub.customer_id, comparisons, restoredVoids, input.list('credit_review'))
   const periods = []
   const totals = { subtotalCents: 0, taxCents: 0, totalCents: 0 }
   for (const p of comparisons) {
@@ -119,7 +124,16 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
     totals.totalCents += deltaTotalCents
     insist(Object.values(totals).every(Number.isSafeInteger), 'correction_amount_out_of_range')
   }
-  return { status: 'unresolved', scope: 'selected-issued-range-only', subscription, fromPeriod: from, throughPeriod: through, voidEventIds: voids, addEventIds: additions, periods, delta: totals, fingerprint: await fingerprint(periods.map(p => p.fingerprint)), warning: 'Preview only. Later periods may also be affected by predecessor changes. No event, invoice, credit, approval or issue block has changed; financial disposition requires a separate governed correction.' }
+  const basis = periods.map(p => p.fingerprint)
+  if (review) basis.push(review.fingerprint)
+  return {
+    status: 'unresolved', scope: 'selected-issued-range-only', subscription, fromPeriod: from, throughPeriod: through,
+    voidEventIds: voids, addEventIds: additions, periods, delta: totals, fingerprint: await fingerprint(basis),
+    ...(review ? { review } : {}),
+    warning: review?.required
+      ? 'Review the numbered credits on the original and correcting bills. This preview excludes the duplicate until you identify which notes covered it. No records have changed.'
+      : 'Preview only. Later periods may also be affected by predecessor changes. No event, invoice, credit, approval or issue block has changed; financial disposition requires a separate governed correction.',
+  }
 }
 
 // Read-only exploration keeps its published 36-period bound. Financial
