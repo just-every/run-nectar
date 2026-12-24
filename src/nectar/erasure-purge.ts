@@ -3,41 +3,84 @@ import { actorLabel, requireOwner, type Actor } from './actor'
 import { all, commit, guard, insist, one, parseJson, stmt, type Row } from './core'
 import { clockInstant } from './clock'
 import { business } from './business'
-import { localDate } from './dates'
+import { isDate, localDate } from './dates'
 import { privacyCheckpoint } from './erasure-checkpoint'
-const q = (s:string) => `"${s.replaceAll('"','""')}"`
+import { financialAnniversary, financialHistory } from './erasure-history'
+import { erasureChunks } from './erasure-sql'
+
+// The retention register has no generation trigger. Check its exact membership
+// and dates in the removal transaction without carrying any legal names.
+function retainedGuards(env: Bindings, request: Row, retained: Row[]) {
+  const guards = [guard(env, 'stale', '(SELECT COUNT(*) FROM nc_erasure_financial WHERE request_id=?)=?', request.id, retained.length)]
+  for (const chunk of erasureChunks(retained.map(row => [row.kind, row.record_id, row.document_date]))) {
+    guards.push(guard(env, 'stale', `NOT EXISTS(SELECT 1 FROM json_each(?) entry
+      LEFT JOIN nc_erasure_financial f ON f.kind=json_extract(entry.value,'$[0]') AND f.record_id=json_extract(entry.value,'$[1]')
+      WHERE f.request_id IS NOT ? OR f.retain_until IS NOT ? OR f.document_date IS NOT json_extract(entry.value,'$[2]'))`,
+      JSON.stringify(chunk), request.id, request.retain_until))
+  }
+  return guards
+}
+
 /** Statutory removal is explicit and owner-authorized. An entire customer's
  * financial group expires together, from its latest issue/payment date. */
 export async function purgeErasure(env: Bindings, actor: Actor) {
   requireOwner(actor)
-  const b=await business(env),day=localDate(clockInstant(env),b?.timezone??'UTC'),removed=[]
-  for(const request of await all(env,"SELECT * FROM nc_erasure_requests WHERE status='complete' AND purged_at IS NULL AND retain_until IS NOT NULL AND retain_until<=?",day)) {
-    const tables=await all(env,"SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'nc_*' AND name NOT IN ('nc_remittance_source_keys','nc_erasure_requests','nc_erased_records','nc_erasure_financial','nc_privacy_context','nc_guard','nc_audit')")
-    const ids=new Set((await all(env,'SELECT record_id FROM nc_erasure_financial WHERE request_id=?',request.id)).map(r=>r.record_id))
-    for(const authorization of await all(env,'SELECT id FROM nc_prepaid_topup_authorizations WHERE customer_id=?',request.customer_id))ids.add(authorization.id)
-    const selected=new Map<string,{row:Row;keys:string[]}[]>(),foreign=new Map<string,string[]>()
-    const contents=[]
-    for(const {name} of tables){const columns=await all(env,`PRAGMA table_info(${q(name)})`);const keys=columns.filter(c=>c.pk).map(c=>c.name);foreign.set(name,(await all(env,`PRAGMA foreign_key_list(${q(name)})`)).map(f=>f.table).filter(parent=>!(name==='nc_credit_notes'&&parent==='nc_invoice_refunds')));for(const row of await all(env,`SELECT * FROM ${q(name)}`))contents.push({name,row,keys})}
-    const picked=new Set<Row>()
-    for(let changed=true;changed;){changed=false;for(const entry of contents){if(picked.has(entry.row))continue;if(((entry.name==='nc_transfer_instructions'||entry.name.startsWith('nc_processor_'))&&entry.row.customer_id===request.customer_id)||ids.has(entry.row.id)||Object.entries(entry.row).some(([k,v])=>['receipt_id','invoice_id','payment_id','credit_id','record_id','note_id','correction_id','original_invoice_id','purchase_invoice_id','purchase_line_id','funding_id','grant_id','request_id','allocation_id','authorization_id','refund_id','ledger_id'].includes(k)&&ids.has(v))){picked.add(entry.row);if(entry.row.id)ids.add(entry.row.id);selected.set(entry.name,[...(selected.get(entry.name)??[]),entry]);changed=true}}}
-    const order:string[]=[],remaining=new Set(selected.keys())
-    while(remaining.size){const leaves=[...remaining].filter(parent=>![...remaining].some(child=>child!==parent&&foreign.get(child)?.includes(parent)));insist(leaves.length,'financial_retention_dependency_cycle',409);leaves.forEach(t=>{order.push(t);remaining.delete(t)})}
-    const receipt=parseJson<Row>(request.receipt_json,{})
-    receipt.removal={at:clockInstant(env),records:order.map(kind=>({kind,records:selected.get(kind)!.length})),retainedLegalIdentityRemoved:true}
-    const statements=[guard(env,'stale',"EXISTS(SELECT 1 FROM nc_erasure_requests WHERE id=? AND status='complete' AND purged_at IS NULL AND retain_until<=?)",request.id,day),guard(env,'authority',"EXISTS(SELECT 1 FROM nc_members m JOIN oa_operators o ON o.email=m.email WHERE m.id=? AND m.role='owner' AND m.status='active' AND o.role='owner' AND o.status='active')",actor.id),stmt(env,'UPDATE nc_erasure_requests SET status=\'verified\' WHERE id=?',request.id),stmt(env,'INSERT INTO nc_privacy_context(request_id) VALUES(?)',request.id),stmt(env,'DELETE FROM nc_erasure_financial WHERE request_id=?',request.id)]
-    // A refund and its credit name each other. Release the credit's side, then the refund goes first.
-    for(const {row} of selected.get('nc_credit_notes')??[])if(row.invoice_refund_id)statements.push(stmt(env,'UPDATE nc_credit_notes SET invoice_refund_id=NULL WHERE id=?',row.id))
-    for(const table of order)for(const {row,keys} of selected.get(table)!)statements.push(stmt(env,`DELETE FROM ${q(table)} WHERE ${keys.map(k=>`${q(k)} IS ?`).join(' AND ')}`,...keys.map(k=>row[k])))
-    statements.push(stmt(env,'UPDATE nc_erasure_requests SET status=\'complete\',purged_at=?,receipt_json=? WHERE id=?',clockInstant(env),JSON.stringify(receipt),request.id),stmt(env,'DELETE FROM nc_privacy_context WHERE request_id=?',request.id),...(await privacyCheckpoint(env)).map(s=>stmt(env,s.sql,...(s.params??[]))))
-    await commit(env,statements,{actor:actorLabel(actor),action:'erasure.financial.remove',subject:request.id,detail:receipt.removal});removed.push(request.id)
+  const company = await business(env), removed: string[] = []
+  if (!company) return { removed }
+  const day = localDate(clockInstant(env), company.timezone)
+  // Older approvals could record a nonexistent February 29. Accept that
+  // spelling only when the retained dates prove today's clamped anniversary.
+  const through = day.endsWith('-02-28') && !isDate(day.slice(0, 8) + '29') ? day.slice(0, 8) + '29' : day
+  const due = await all(env, `SELECT id,customer_id,retain_until,receipt_json FROM nc_erasure_requests
+    WHERE status='complete' AND purged_at IS NULL AND retain_until<=?`, through)
+  for (const request of due) {
+    const generation = await one(env, 'SELECT value FROM nc_privacy_generation WHERE id=1')
+    insist(generation, 'erasure_source_changed', 409)
+    const retained = await all(env, `SELECT kind,record_id,document_date,retain_until FROM nc_erasure_financial
+      WHERE request_id=? ORDER BY document_date`, request.id)
+    insist(retained.length && retained.every(row => row.retain_until === request.retain_until && isDate(row.document_date)),
+      'financial_retention_mismatch', 409)
+    const latest = retained.at(-1)!.document_date, anniversary = financialAnniversary(latest)
+    const legacyLeapDay = latest.endsWith('-02-29') && request.retain_until === anniversary.slice(0, 8) + '29'
+    insist(anniversary <= day && (isDate(request.retain_until) || legacyLeapDay), 'financial_retention_mismatch', 409)
+
+    const history = await financialHistory(env, request.customer_id, retained)
+    const receipt = parseJson<Row>(request.receipt_json, {}), at = clockInstant(env)
+    insist(receipt?.request === request.id && receipt.customer === request.customer_id && receipt.retained?.until === request.retain_until,
+      'financial_retention_mismatch', 409)
+    receipt.removal = { at, records: history.records, retainedLegalIdentityRemoved: true }
+    const statements = [
+      guard(env, 'stale', '(SELECT value FROM nc_privacy_generation WHERE id=1)=?', generation.value),
+      guard(env, 'stale', `EXISTS(SELECT 1 FROM nc_erasure_requests r JOIN nc_customers c ON c.id=r.customer_id
+        WHERE r.id=? AND r.customer_id=? AND c.erased_at IS NOT NULL AND r.status='complete' AND r.approved_by IS NOT NULL
+          AND r.purged_at IS NULL AND r.retain_until=? AND r.retain_until<=? AND r.receipt_json=?)`,
+        request.id, request.customer_id, request.retain_until, through, request.receipt_json),
+      ...retainedGuards(env, request, retained),
+      guard(env, 'authority', `EXISTS(SELECT 1 FROM nc_members m JOIN oa_operators o ON o.email=m.email
+        WHERE m.id=? AND m.role='owner' AND m.status='active' AND o.role='owner' AND o.status='active'
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM oa_sessions s WHERE s.id=? AND s.operator_id=o.id AND s.revoked_at IS NULL
+          AND s.expires_at>CAST(strftime('%s','now') AS INTEGER)*1000 AND s.operator_version=o.version)))`,
+        actor.id, actor.sessionId, actor.sessionId),
+      stmt(env, "UPDATE nc_erasure_requests SET status='verified' WHERE id=?", request.id),
+      stmt(env, 'INSERT INTO nc_privacy_context(request_id) VALUES(?)', request.id),
+      stmt(env, 'DELETE FROM nc_erasure_financial WHERE request_id=?', request.id),
+      ...history.statements,
+      stmt(env, "UPDATE nc_erasure_requests SET status='complete',purged_at=?,receipt_json=? WHERE id=?", at, JSON.stringify(receipt), request.id),
+      stmt(env, 'DELETE FROM nc_privacy_context WHERE request_id=?', request.id),
+      ...(await privacyCheckpoint(env)).map(s => stmt(env, s.sql, ...(s.params ?? []))),
+    ]
+    await commit(env, statements, { actor: actorLabel(actor), action: 'erasure.financial.remove', subject: request.id, detail: receipt.removal })
+    removed.push(request.id)
   }
-  return {removed}
+  return { removed }
 }
 
 /** The owner's approved retention decision authorizes the daily statutory sweep.
  * An active owner is rechecked in each removal transaction. */
-export async function removeExpiredFinancialRecords(env:Bindings) {
-  const owner=await one(env,"SELECT m.* FROM nc_members m JOIN oa_operators o ON o.email=m.email WHERE m.role='owner' AND m.status='active' AND o.role='owner' AND o.status='active' ORDER BY m.id LIMIT 1")
-  if(!owner)return {removed:[]}
-  return purgeErasure(env,{id:owner.id,kind:'member',role:'owner',name:owner.name,email:owner.email,sessionId:null,capabilities:new Set(['read','settings'])})
+export async function removeExpiredFinancialRecords(env: Bindings) {
+  const owner = await one(env, `SELECT m.* FROM nc_members m JOIN oa_operators o ON o.email=m.email
+    WHERE m.role='owner' AND m.status='active' AND o.role='owner' AND o.status='active' ORDER BY m.id LIMIT 1`)
+  if (!owner) return { removed: [] }
+  return purgeErasure(env, { id: owner.id, kind: 'member', role: 'owner', name: owner.name, email: owner.email,
+    sessionId: null, capabilities: new Set(['read', 'settings']) })
 }

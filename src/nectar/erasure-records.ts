@@ -63,7 +63,8 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       const owns = image.scoped || (image.table==='nc_remittances' && keyed(json(image.row.source_json),new Set([...ids,customer.external_id,customer.provider_ref,customer.billing_email].filter(Boolean)))) || Object.entries(image.row).some(([k,v]) => relation.has(k) && typeof v === 'string' && ids.has(v)) || (image.table === 'nc_proposals' && !othersToo(json(image.row.payload_json),customer) && (keyed(json(image.row.payload_json),ids) || proposesCustomer(json(image.row.payload_json),customer)))
       if (!owns) continue
       if (!image.scoped) { image.scoped = true; changed = true }
-      if (image.row.id && !ids.has(image.row.id)) { ids.add(image.row.id); changed = true }
+      // Local sequence numbers (including usage replays) are not opaque record IDs.
+      if (typeof image.row.id === 'string' && image.row.id && !ids.has(image.row.id)) { ids.add(image.row.id); changed = true }
     }
   }
   const memberIds=new Map((await all(env,'SELECT id,email FROM nc_members')).map(r=>[r.email,r.id]))

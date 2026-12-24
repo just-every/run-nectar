@@ -1,3 +1,4 @@
+import { correctionExpiry } from './erasure-expiry.mjs'
 import { prepaidReportParity } from './prepaid-report-parity.mjs'
 import assert from 'node:assert/strict'
 import { applyPolicy } from './policy-helper.mjs'
@@ -217,7 +218,7 @@ export async function prepaidCorrectionFlow(h,owner){
   await api('tax.review',{revision:(await api('business')).revision})
   await api('access.give',{email:'synthetic-nectar-351@example.test',name:'Synthetic correction finance',role:'finance'})
   const finance=await h.signIn('synthetic-nectar-351@example.test',{requested:true})
-  const customer=(await api('customer.create',{external_id:'synthetic-nectar-352',name:'Synthetic prepaid correction',billing_email:'synthetic-nectar-352@example.test'})).id
+  const customer=(await api('customer.create',{external_id:'synthetic-nectar-352',name:'Synthetic prepaid correction LLC',billing_email:'synthetic-nectar-352@example.test'})).id
   const meter=(await api('meter.create',{code:'synthetic-nectar-353',name:'Synthetic correction calls',unit_label:'calls'})).id
   const product=(await api('product.create',{code:'synthetic-nectar-354',name:'Synthetic correction usage'})).id
   const price=(await api('price.create',{product,kind:'unit',meter,unit_amount:'1',taxable:true})).id
@@ -280,9 +281,7 @@ export async function prepaidCorrectionFlow(h,owner){
   const receipt=await api('erasure.approve',{request:erase.id,confirm:true})
   assert.ok(receipt.receipt.changed.some(row=>row.kind==='nc_prepaid_corrections'))
   assert.deepEqual((await api(`revenue?from=2026-01&to=2026-12&customer=${customer}`)).months,revenueBefore.months)
-  await h.advanceClock('2033-03-02T18:00:00Z')
-  assert.deepEqual((await api('erasure.purge',{})).removed,[erase.id])
-  assert.deepEqual((await api('erasure.purge',{})).removed,[])
+  await correctionExpiry(h, owner, finance, { customer, request: erase.id, purchase, issued })
   console.log('CAT-004 governed historical prepaid replay: exact tax, signed liability/recognition, immutable originals, repeated correction, source/CSV and stale refusal passed')
   return {subscription,customer,purchase,issued,first,second}
 }

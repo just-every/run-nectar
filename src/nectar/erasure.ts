@@ -5,7 +5,8 @@ import { actorLabel, requireOwner, type Actor } from './actor'
 import { all, insist, one, parseJson, type Row } from './core'
 import { clockInstant } from './clock'
 import { business } from './business'
-import { addMonths,localDate } from './dates'
+import { localDate } from './dates'
+import { financialAnniversary } from './erasure-history'
 import type { Input } from './input'
 import type { D1Sql } from '../modules/import-kit/src/d1/index'
 import { erasurePlan } from './erasure-records'
@@ -37,7 +38,7 @@ export async function approveErasure(env: Bindings, actor: Actor, input: Input) 
   const legacyAnchor=incumbent.some(record=>!record.issue_date)?localDate(at,b.timezone):null
   if(legacyAnchor)dates.push(legacyAnchor)
   dates.sort()
-  const until=dates.length?addMonths(dates.at(-1)!,84):null
+  const until=dates.length?financialAnniversary(dates.at(-1)!):null
   const redact=(text:string)=>plan.personalValues.reduce((s,v)=>s.split(v).join('[erased]'),text)
   if(historyRevenue.closed.length)plan.changes.push({kind:'nc_period_closes',fields:['keys_json','keys_hash'],records:historyRevenue.closed.length})
   plan.changes.push({kind:'nc_erasure_requests',fields:['recipient','claimed_email','token_hash','evidence_base64','evidence_name','verification_reason'],records:(await all(env,'SELECT id FROM nc_erasure_requests WHERE customer_id=?',customer.id)).length})

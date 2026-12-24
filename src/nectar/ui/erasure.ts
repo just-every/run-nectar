@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
 import { parseJson, type Row } from '../core'
+import { isDate } from '../dates'
 import { customers } from '../customers'
 import { erasureRequests } from '../erasure-requests'
 import { area, check, field, fileField, form, h, hidden, page, select, table, tag } from './html'
@@ -9,7 +10,12 @@ const back = '/app/erasures'
 
 function date(value: unknown) {
   if (value === null || value === undefined || value === '') return 'Not recorded'
-  if(/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'medium'}).format(new Date(String(value)+'T00:00:00Z'))+' (business local date)'
+  const day = String(value)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    // Date would silently display an older, impossible anniversary as March 1.
+    if (day.endsWith('-02-29') && !isDate(value)) return `Saved as ${day}. A leap day anniversary falls on February 28 in ${day.slice(0, 4)}.`
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(day + 'T00:00:00Z')) + ' (business local date)'
+  }
   const instant = typeof value === 'number' ? value : /^\d+$/.test(String(value)) ? Number(value) : Date.parse(String(value))
   if (!Number.isFinite(instant) || !Number.isFinite(new Date(instant).getTime())) return 'Not recorded'
   return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' }).format(instant) + ' UTC'
