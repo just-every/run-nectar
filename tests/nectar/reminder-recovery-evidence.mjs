@@ -29,7 +29,15 @@ export async function attempts(h, owner, edge) {
   const record = async (row, amount, reference) => (await api('payment.record', {
     customer: row.customer, amount, reference, method: 'bank_transfer', received_on: '2026-09-27',
   })).payment
-  const allocate = (payment, row, amount) => api('payment.allocate', { payment, invoice: row.id, amount })
+  const allocate = (payment, row, amount, held) => api('payment.allocate', { payment, invoice: row.id, amount, ...(held ? { held } : {}) })
+  const waiting = async row => (await api('invoices/' + row.id)).heldMoney
+  // Nobody is reminded while money of theirs is undecided. A person says it is not for this bill, and the reminder goes.
+  const decide = async row => {
+    const money = await waiting(row)
+    assert.equal(money.undecided, true)
+    await api('balance.keep_apart', { invoice: row.id, held: money.basis })
+    assert.equal((await waiting(row)).undecided, false)
+  }
   await h.advanceClock('2026-09-27T18:00:00Z')
   const old = await record(a, '50', 'private-old')
   await allocate(old, a, '10')
@@ -44,6 +52,12 @@ export async function attempts(h, owner, edge) {
   h.mailResponses.push({ to: e.email, status: 500, body: { name: 'provider_error' } },
     { to: f.email, status: 400, body: { name: 'validation_error' } })
   await api('cadence.run', {})
+  // A's 40.00 left over may pay A or its sibling B, so neither is asked yet. The other four are.
+  const asked = async stage => (await api('cadences')).deliveries.filter(row => row.stage === stage).map(row => row.invoice_id).sort()
+  assert.deepEqual(await asked(-3), [c, d, e, f].map(row => row.id).sort())
+  assert.deepEqual((await waiting(b)).sources.map(row => [row.id, row.cents]), [[old, 4000]])
+  for (const row of [a, b]) await decide(row)
+  await api('cadence.run', {})
   // A tied instant cannot establish that the payment followed the attempt.
   await allocate(await record(b, '2', 'private-tie'), b, '2')
   const stages = (await api('cadences')).deliveries
@@ -57,8 +71,9 @@ export async function attempts(h, owner, edge) {
     for (const row of [a, a, b]) assert.equal(await bounce(row), 204)
     for (const row of [a, c]) assert.equal(await callback(h, 'email.delivered', first(row), '2026-09-28T08:00:00Z'), 204)
     await pause(b.id)
-    await allocate(old, a, '15')
-    await allocate(old, b, '5')
+    // The 40.00 was kept apart from both bills, so using it takes the review of that decision.
+    await assert.rejects(allocate(old, a, '15'), /held_money_kept_apart/)
+    for (const [row, amount] of [[a, '15'], [b, '5']]) await allocate(old, row, amount, (await waiting(row)).basis)
     // One new payment, two applications on A, a sibling outside the cohort
     // and an unallocated remainder. Its receipt day predates its recording.
     const fresh = await record(a, '80', 'private-split')
@@ -67,6 +82,10 @@ export async function attempts(h, owner, edge) {
     await allocate(fresh, outside, '20')
     await policy(true)
     await h.advanceClock(second)
+    await api('cadence.run', {})
+    // What is left of both payments is a new question for A. The other four go on.
+    assert.deepEqual(await asked(1), [c, d, e, f].map(row => row.id).sort())
+    await decide(a)
     await api('cadence.run', {})
     const pending = (await api('cadences')).deliveries.filter(row => row.stage === 1)
     assert.equal(pending.length, 5)

@@ -290,7 +290,10 @@ export async function standingCollectionFlow(h, owner) {
   const waits = (await own(`invoices/${june[eve.customer]}`)).automaticCharge
   assert.deepEqual([edge.writes.length, waits.paused, waits.amountCents, (await own('card-charges')).paused.map(row => row.invoice)], [last, true, owed, [june[eve.customer]]])
   assert.ok((await h.page(`/app/invoices/${june[eve.customer]}`, owner)).includes('action="/app/do/automatic.charge.release"'))
-  await fresh(); await own('balance.apply', { invoice: june[eve.customer] }); await minute()
+  // That money stays apart until a person decides again with what they read now.
+  await fresh(); assert.equal((await own('balance.apply', { invoice: june[eve.customer] }, 409)).error, 'held_money_kept_apart')
+  assert.deepEqual([edge.writes.length, await balance(june[eve.customer])], [last, owed])
+  await own('balance.apply', { invoice: june[eve.customer], held: (await own(`invoices/${june[eve.customer]}`)).heldMoney.basis }); await minute()
   assert.deepEqual([edge.writes.length, await balance(june[eve.customer])], [last, 0])
   // The other way round: the owner charges the bill by hand first, and the job leaves it alone.
   const july = await bill(Date.parse('2027-07-02T17:00:00Z')), hand = await own('collection.prepare', { invoice: july[eve.customer] })
