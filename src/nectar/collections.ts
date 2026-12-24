@@ -179,9 +179,11 @@ export async function completeTask(env: Bindings, actor: Actor, input: Input) {
   const task = await one(env, 'SELECT * FROM nc_tasks WHERE id = ?', input.text('task', { max: 100 }))
   insist(task, 'task_not_found', 404)
   insist(task.status === 'open', 'already_done', 409)
+  const outcome = input.text('outcome', { max: 1000 }), compared = await closedWith(env, task)
+  // Money can arrive while a person reads the page. A close must not settle an amount they never saw.
+  if (input.has('basis')) insist(input.text('basis', { max: 64 }) === compared?.basis, 'comparison_changed', 409)
   // Closing a comparison with Stripe is no word to charge its bills: they keep the mark of it.
-  if (task.created_by === 'system:processor') await noteComparisons(env)
-  const outcome = input.text('outcome', { max: 1000 }), seen = await closedWith(env, task)
-  await commit(env, [stmt(env, "UPDATE nc_tasks SET status = 'done', done_by = ?, done_at = ?, outcome = ? WHERE id = ? AND status = 'open'", actorLabel(actor), now(), outcome, task.id)], { actor: actorLabel(actor), action: 'task.complete', subject: task.id, detail: { outcome, ...seen } })
+  if (compared) await noteComparisons(env)
+  await commit(env, [guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_tasks WHERE id = ? AND status = 'open' AND done_at IS ?)", task.id, task.done_at), stmt(env, "UPDATE nc_tasks SET status = 'done', done_by = ?, done_at = ?, outcome = ? WHERE id = ? AND status = 'open'", actorLabel(actor), now(), outcome, task.id)], { actor: actorLabel(actor), action: 'task.complete', subject: task.id, detail: { outcome, ...compared ? { seen: compared.seen } : {} } })
   return { id: task.id }
 }

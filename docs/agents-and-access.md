@@ -1067,6 +1067,7 @@ check the job's own records with the owner. Absence proves nothing.
 | `running` | Wait and check again. After 30 minutes without a heartbeat a later tick marks the run and its running job `interrupted`. |
 | `failed` or `interrupted` followed by `not_started` | Check the stopped job for partial results. The later jobs did not start in this invocation. Check what is still due at the next normal tick. |
 | `job_reported_failure` with later jobs completed | Inspect that job's own records. The dispatcher continued. Even `completed` does not guarantee each item succeeded. |
+| `job_reported_failure` for `paid-on-both-sides` | A closed [comparison with Stripe](/docs/move-in#charged-on-both-sides) could not be opened again. The others were. Under **Receivables → Follow-up tasks** each closed one says what came in. The next daily run tries again. |
 | Only `scheduled-reports` is unfinished | This is the last job. Earlier jobs returned. Check the reader's report below and leave the earlier work alone. |
 
 Give the owner the job name, time and `error_code` for investigation.

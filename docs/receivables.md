@@ -23,10 +23,10 @@ automatic charges is not offered either; the page says how many these are.
    A bill marked **On hold** cannot be selected. [Review the funds](#credit-held)
    first. A bill with money deliberately kept separate remains unticked. You
    can select it after checking both histories.
-   Nor is one ticked that a follow-up task asked you to
-   [compare with what Stripe took](/docs/move-in#charged-on-both-sides), also
-   after that task is done. Read the task and both histories, then tick the
-   bill yourself if it is still owed.
+   Nor is one ticked that you have to
+   [compare with what Stripe took](/docs/move-in#charged-on-both-sides) for the same days,
+   also when that follow-up task was closed. Read the task and both histories, then
+   tick the bill yourself if it is still owed.
 2. Record your bank's latest lines first when customers can pay by transfer. A bill that
    prints your payment details can be paid that way while you charge its card, and Nectar
    knows only transfers that were recorded here. The page says how many bills print them.

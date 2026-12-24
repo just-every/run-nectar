@@ -1550,6 +1550,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "subscription": "text"
   },
   "task.complete": {
+    "basis": "text",
     "outcome": "text",
     "task": "text"
   },

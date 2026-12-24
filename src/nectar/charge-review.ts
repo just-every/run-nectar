@@ -42,14 +42,15 @@ const AUTHORITY_SQL = `CASE WHEN EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WH
   WHEN ${collecting("'active'")} AND json_type(a.basis_json,'$.standing') IS NULL) THEN 'one_day'
   WHEN ${collecting("'active'")}) OR ${standingDue} THEN 'signup' END`
 
-const OPEN_COMPARISON = "SELECT 1 FROM nc_tasks t WHERE t.status='open' AND t.created_by='system:processor'"
-/** An open comparison concerns the customer of a bill that goes out by itself and does not wait yet. */
-const CHARGE_COMING = `WITH compared AS MATERIALIZED (SELECT DISTINCT t.customer_id FROM nc_tasks t WHERE t.status='open' AND t.created_by='system:processor')
+// A closed comparison counts too: a bill issued after it, for days Stripe took money for, is still to be compared.
+const COMPARISON = "SELECT DISTINCT t.customer_id FROM nc_tasks t WHERE t.created_by='system:processor'"
+/** A comparison concerns the customer of a bill that goes out by itself and does not wait yet. */
+const CHARGE_COMING = `WITH compared AS MATERIALIZED (${COMPARISON})
   SELECT 1 FROM nc_invoices i WHERE i.id IN (SELECT id FROM nc_invoices WHERE customer_id IN (SELECT customer_id FROM compared)
       UNION SELECT h.invoice_id FROM nc_hierarchy_sources h JOIN nc_subscriptions s ON s.id=h.subscription_id WHERE s.customer_id IN (SELECT customer_id FROM compared))
     AND i.status='issued' AND ${AUTHORITY_SQL} IS NOT NULL AND NOT ${CHARGE_PAUSED_SQL} LIMIT 1`
 
-/** The bills an open task compares, and those of them whose newest evidence is not on record yet. */
+/** The bills a person has yet to compare, and those of them whose newest evidence is not on record yet. */
 async function comparisons(env: Bindings, when: string): Promise<{ open: Set<string>; unrecorded: Row[] }> {
   // Comparing reads the whole record, so it is asked for only when it can matter.
   if (!await one(env, when)) return { open: new Set(), unrecorded: [] }
@@ -60,13 +61,13 @@ async function comparisons(env: Bindings, when: string): Promise<{ open: Set<str
 }
 /** For a page, which records nothing: a comparison that is about to be on record counts as evidence there already. */
 export async function openComparisons(env: Bindings) {
-  const { open, unrecorded } = await comparisons(env, `${OPEN_COMPARISON} LIMIT 1`)
+  const { open, unrecorded } = await comparisons(env, `${COMPARISON} LIMIT 1`)
   return { open, unrecorded: new Set(unrecorded.map(row => row.id as string)) }
 }
 
-/** Asked before a person charges a bill or closes a comparison. Puts each open comparison with Stripe on the record of its
- * bill, where it stays when the task is closed, and returns how far the record was read, so that a guard can tell what came after. */
-export const noteComparisons = (env: Bindings) => note(env, `${OPEN_COMPARISON} LIMIT 1`)
+/** Asked before a person charges a bill or closes a comparison. Puts each comparison with Stripe on the record of its bill,
+ * where it stays when the task is closed, and returns how far the record was read, so that a guard can tell what came after. */
+export const noteComparisons = (env: Bindings) => note(env, `${COMPARISON} LIMIT 1`)
 /** The same before automatic charges. Jobs ask this every minute, so it looks only for a charge that is about to go. */
 export const noteBeforeAutomatic = (env: Bindings) => note(env, CHARGE_COMING)
 async function note(env: Bindings, when: string): Promise<number> {

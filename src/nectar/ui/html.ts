@@ -295,6 +295,7 @@ const ERRORS: Record<string, string> = {
   file_size: 'a file is larger than 6 MB. Capture fewer months of invoices, and keep each subscription’s latest one.',
   shadow_not_reconciled: 'no shadow period agrees with the previous biller yet. Reconcile, or confirm that you accept the difference.',
   balances_changed: 'the balances changed since this reminder was drafted. Prepare it again.',
+  comparison_changed: 'what the two sides hold changed since you read this task, so it stays open. Read it again, then mark it done.',
   notice_event_changed: 'the billing event changed before the email was confirmed.',
   notice_preview_unavailable: 'the saved preview is unavailable. This trial end date already has a preparation.',
   notice_recipient_required: 'Add a billing email to the customer before previewing the notice.',

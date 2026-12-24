@@ -19,7 +19,11 @@ export interface ChargedThere {
   customer: string; subscription: string; invoice: string; number: string; currency: string
   paidCents: number; refundedCents: number; dispute: 'open' | 'lost' | 'closed' | null; lostCents: number
   shared: Days[]; theirs: Days[]; sharedCents: number; linesCents: number; whole: boolean
+  /** The dispute could not be read, so `open` is only the careful answer. */
+  unread?: true
 }
+/** What Stripe said, as one task heard it. */
+export interface ToldThere { seq: number; facts: ChargedThere }
 
 /** The days of a Stripe line in which the plan runs here. Stripe renews at an hour and Nectar on a date, so one day at
  * the edge of a period that lies on the other side is the same renewal, not a second charge. */
@@ -40,6 +44,16 @@ function joined(days: Days[]): Days[] {
 
 /** What Stripe still holds of its payment. */
 export const keptThere = (facts: ChargedThere) => Math.max(0, facts.paidCents - facts.refundedCents - facts.lostCents)
+/** All that Stripe ever came to hold: a refund that fails, or a dispute that ends without a loss, brings the money in again.
+ * While a bank decides, the money is on neither side. */
+export function cameInThere(told: ToldThere[]) {
+  let held = 0, total = 0
+  for (const { facts } of told) if (!facts.unread) {
+    const now = facts.dispute === 'open' ? 0 : keptThere(facts)
+    total += Math.max(0, now - held); held = now
+  }
+  return total
+}
 /** Stripe says for good that a charge was disputed, also after the bank has decided, so the disputes themselves are read. */
 const ENDED = ['won', 'warning_closed', 'prevented']
 async function bankOf(stripe: StripeClient, charge: Row): Promise<Pick<ChargedThere, 'dispute' | 'lostCents'>> {
@@ -53,15 +67,20 @@ export function readFacts(detail: string | undefined): ChargedThere | null {
   const facts = parseJson<ChargedThere | null>(detail, null)
   return Array.isArray(facts?.shared) ? facts : null
 }
-export const latestChargedThere = async (env: Bindings, task: string) =>
-  readFacts((await one(env, 'SELECT detail FROM nc_audit WHERE action = ? AND subject = ? ORDER BY seq DESC LIMIT 1', CHARGED_THERE, task))?.detail)
+const latest = (env: Bindings, task: string) => one(env, 'SELECT seq, detail FROM nc_audit WHERE action = ? AND subject = ? ORDER BY seq DESC LIMIT 1', CHARGED_THERE, task)
 
-/** Stripe told of a payment, refund or dispute on a bill of its own. */
-export async function noteChargedThere(env: Bindings, stripe: StripeClient, { subscription, invoice, charge }: { subscription: string; invoice: Row; charge: string }) {
+/** Stripe told of a payment, refund or dispute on a bill of its own. Its messages come several at once and in any order. One that
+ * finds another was saved since it read Stripe reads again, so an older answer never replaces a newer one. */
+export async function noteChargedThere(env: Bindings, stripe: StripeClient, told: { subscription: string; invoice: Row; charge: string }) {
+  for (let tries = 1; ; tries++) try { return await noteOnce(env, stripe, told) } catch (error) {
+    if (tries === 3 || !(error instanceof NectarError && ['stale', 'already_exists'].includes(error.code))) throw error
+  }
+}
+async function noteOnce(env: Bindings, stripe: StripeClient, { subscription, invoice, charge }: { subscription: string; invoice: Row; charge: string }) {
   const sub = await one(env, `SELECT s.customer_id, s.cutover_start, s.end_date FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id
     WHERE s.provider_ref = ? AND s.origin = 'import' AND s.created_by = ? AND s.billing_mode = 'live' AND s.cutover_start IS NOT NULL AND c.erased_at IS NULL`, subscription, importedBySource('stripe'))
   if (!sub || !charge) return
-  const id = await fingerprint({ chargedThere: invoice.id }), known = await latestChargedThere(env, id), { timezone } = await requireBusiness(env)
+  const id = await fingerprint({ chargedThere: invoice.id }), last = await latest(env, id), known = readFacts(last?.detail), { timezone } = await requireBusiness(env)
   // The days are read once, as the plan stood then: a plan that ends here later must not hide a refund or a dispute.
   const what = known ?? await sharedLines(stripe, invoice, sub, timezone)
   if (!what) return
@@ -71,23 +90,19 @@ export async function noteChargedThere(env: Bindings, stripe: StripeClient, { su
   let unread: unknown = null
   const bank = await bankOf(stripe, paid).catch((error: unknown) => { unread = error; return { dispute: 'open' as const, lostCents: known?.lostCents ?? 0 } })
   const facts: ChargedThere = { ...what, customer: sub.customer_id, subscription, invoice: invoice.id, number: String(invoice.number || invoice.id), currency: String(invoice.currency).toUpperCase(),
-    paidCents: integer(invoice.amount_paid), refundedCents: integer(paid.amount_refunded ?? 0), ...bank }
+    paidCents: integer(invoice.amount_paid), refundedCents: integer(paid.amount_refunded ?? 0), ...bank, unread: unread ? true : undefined }
   const at = clockInstant(env), here = guard(env, 'stale', 'EXISTS(SELECT 1 FROM nc_customers WHERE id = ? AND erased_at IS NULL)', sub.customer_id)
   const audit = { actor: 'system:processor', action: CHARGED_THERE, subject: id, detail: facts }
-  if (known) {
-    if (canonical(known) !== canonical(facts)) await commit(env, [here], audit)
+  // Also a task whose facts were kept in a form nobody can read any more: this message brings them up to date.
+  if (last) {
+    if (canonical(known) !== canonical(facts)) await commit(env, [here, guard(env, 'stale', '(SELECT MAX(seq) FROM nc_audit WHERE action = ? AND subject = ?) = ?', CHARGED_THERE, id, last.seq)], audit)
     if (unread) throw unread
     return
   }
   // Given back before anybody was told: nobody paid twice.
   if (!keptThere(facts)) return
-  try {
-    await commit(env, [here, stmt(env, `INSERT INTO nc_tasks (id, customer_id, title, due_date, status, created_by, created_at) VALUES (?, ?, ?, ?, 'open', 'system:processor', ?)`,
-      id, sub.customer_id, `Possible double charge: Stripe Billing took ${namedMoney(facts.paidCents, facts.currency)} on invoice ${facts.number} of ${subscription}, for days the plan was due to run here too (${periodsText(facts.shared)}). Compare both sides before you end, charge or refund anything`, today(timezone, at), at)], audit)
-  } catch (error) {
-    // Stripe sends several messages about one payment at once, and another of them told of it first.
-    if (!(error instanceof NectarError && error.code === 'already_exists')) throw error
-  }
+  await commit(env, [here, stmt(env, `INSERT INTO nc_tasks (id, customer_id, title, due_date, status, created_by, created_at) VALUES (?, ?, ?, ?, 'open', 'system:processor', ?)`,
+    id, sub.customer_id, `Possible double charge: Stripe Billing took ${namedMoney(facts.paidCents, facts.currency)} on invoice ${facts.number} of ${subscription}, for days the plan was due to run here too (${periodsText(facts.shared)}). Compare both sides before you end, charge or refund anything`, today(timezone, at), at)], audit)
   if (unread) throw unread
 }
 

@@ -495,9 +495,25 @@ separate and never both use and return the same money.
 
 Then open the subscription in Stripe and see whether it still runs. Leave exactly one side billing.
 If the plan already ends here, do not end it in Stripe as well: nobody would bill the customer.
-Mark the task done with what you did. If you close it before Nectar has any money for those days
-and Nectar is paid for them later, the next daily run opens it again, once. If you close it with
-both payments in view, it stays closed.
+Mark the task done with what you did. If either side changed while you read, Nectar refuses it
+once and shows the new amounts.
+
+Closing settles the money both sides held at that moment, and no more. The task opens again when
+both sides hold money and some of it came in or came back later:
+
+- a payment here, also the rest of a bill of which you had seen only a part;
+- credit used here from an earlier bill that the customer had paid. Goodwill, a write-off or credit from a bill
+  nobody paid is no money, so it opens nothing;
+- a refund that failed, or a dispute that ended without the money being taken, in Stripe or here.
+
+The closed task says at once what came in. The daily run at 14:00 UTC then opens it, once for
+each change. While a bank decides, it stays closed and says that too. Money that only leaves opens
+nothing. Every outcome stays on the task with what each side held then. Of a task closed
+with an earlier Nectar the amounts were not kept: it can open one time more than needed.
+
+Closing the task does not settle a bill. As long as a bill here asks for days Stripe holds money for,
+the task goes on saying so and **Charge saved cards** leaves the bill unticked. Issue the credit, or
+charge the bill yourself once you have compared the two.
 
 No task is not proof that nothing was charged twice. Nectar hears nothing without the webhook.
 It hears of a payment made before the webhook was added only when you send its events again, and
