@@ -23,8 +23,10 @@ export const correctedText = (corrected: NonNullable<BilledTo['corrected']>, L: 
 
 /** The customer's own money or goodwill that this open bill has not used, and whether a person kept it apart from the bill.
  * Nothing here spends it. */
-export const heldText = (invoice: Row, merchant: string, L: CustomerText) => invoice.balance_cents > 0 && invoice.held_credit_cents > 0
-  ? L.t(invoice.held_apart ? 'invoice.heldApart' : 'invoice.heldCredit', { merchant, amount: L.money(invoice.held_credit_cents) }) : ''
+export const heldText = (invoice: Row, merchant: string, L: CustomerText) => invoice.money_held
+  ? L.t('invoice.heldCredit')
+  : invoice.balance_cents > 0 && invoice.held_credit_cents > 0
+    ? L.t('invoice.heldApart', { merchant, amount: L.money(invoice.held_credit_cents) }) : ''
 export const heldCredit = (invoice: Row, merchant: string, L: CustomerText) => {
   const text = heldText(invoice, merchant, L)
   return text ? h`<p><strong>${text}</strong></p>` : ''

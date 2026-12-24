@@ -58,7 +58,7 @@ export const MONEY_HELD = 'invoice_money_held'
 /** The next step in words. Unrecognised service codes keep the general advice. `RESEND` says how this kind of message is tried again. */
 export function deliveryNext(state: DeliveryState, code?: string, RESEND = RESEND_INVOICE): string {
   if (state === 'not_emailed') return 'Nectar has no email on record for this invoice. By itself it emails only invoices issued while invoice email is on, and turning it on later does not send earlier ones. An agent with send.bills sends this one with nectar.invoice.send, or a person downloads the PDF on the invoice page and sends it another way.'
-  if (state === 'waiting' && code === MONEY_HELD) return 'Nothing has been sent yet. The company holds money of this customer that is on no bill, so Nectar asks for no payment until a person decides. On the invoice, a person with approval uses it with “Use this credit”, or presses “Ask for this bill in full” when it is not for this bill. The email then goes by itself within a quarter of an hour and says what is true then. Do not send the bill another way.'
+  if (state === 'waiting' && code === MONEY_HELD) return 'This email is waiting for a decision about money held for the customer. Review Credit held on the invoice. Nectar checks again within 15 minutes. If the approved words change, a new approval is needed. Do not send the bill another way.'
   if (state === 'waiting' && code) return 'The mail service is at its sending limit and asked Nectar to wait. Nectar sends this by itself when the limit passes, usually within a day, if it is still true then. Do not send it another way.'
   if (state === 'waiting') return 'Nothing has been sent yet. Nectar sends queued invoices each minute; a payment promise or a dispute holds one back, and so do money held for the customer until a person decides about it and a Business Stop when mail goes through the Business relay. A prepared resend waits for a person to approve it.'
   if (state === 'accepted') return 'The mail service took the message. That does not show it arrived or was read, and says nothing about payment. Check the invoice balance for payment.'
@@ -103,6 +103,9 @@ export function deliverySummary(rows: Row[], moneyHeld = false) {
   const worst = (['refused', 'not_sent', 'unknown', 'waiting', 'suppressed', 'accepted'] as const)
     .find(state => billing.some(item => item.status === state)) ?? 'not_emailed'
   const lead = billing.find(item => item.bounced) ?? billing.find(item => item.status === worst)
-  return { status: worst, next: lead?.next ?? deliveryNext('not_emailed'), sends }
+  const next = moneyHeld && worst !== 'waiting'
+    ? 'Do not ask for payment or send the bill another way. Have an approver check Credit held on this invoice, then check delivery again.'
+    : lead?.next ?? deliveryNext('not_emailed')
+  return { status: worst, next, sends }
 }
 export type DeliverySummary = ReturnType<typeof deliverySummary>

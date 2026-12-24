@@ -38,24 +38,26 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
   const { prepared, prior, refused, corrected } = invoiceResendOptions(history, invoice.paidInFull)
   const again = invoiceAgainRecipients(history, clockInstant(env))
   const back = `/app/invoices/${invoice.id}#invoice-email`
+  const held = invoice.heldMoney?.undecided
   return h`<section class="card" aria-labelledby="invoice-email"><h2 id="invoice-email">Invoice email</h2>
     ${table(['Send','Recipient','Outcome'],history.flatMap(row=>(row.outcomes as DeliveryOutcome[]).map((item,index)=>{
       const state=deliveryState(item.status), reason=NOT_TAKEN.includes(state)&&item.code
       return [row.kind==='invoice_issued'?'Original':'Resend', `${ROLES[item.role]}${item.email}`,
         h`${tag(!row.localAuthority && ['pending', 'prepared'].includes(row.status) ? 'Restored without send approval' : row.status==='prepared' ? 'Awaiting approval' : DELIVERY_LABELS[state])}
         ${reason ? h`<span class="sub">Reason: ${reason.replaceAll('_',' ')}</span>` : ''}
-        ${row.status==='prepared' ? '' : h`<span class="sub">${deliveryNext(state,row.status==='pending'&&invoice.balanceCents>0&&invoice.heldMoney?.undecided?MONEY_HELD:item.code)}</span>`}
+        ${row.status==='prepared' ? '' : h`<span class="sub">${deliveryNext(state,row.status==='pending'&&held?MONEY_HELD:item.code)}</span>`}
         ${index ? '' : h`${!row.messageAvailable ? h`<span class="sub">Original message details unavailable</span>` : ''}
         ${row.localAuthority ? observed('Held until next check', row.next_attempt_at) : ''}
         ${observed('Delivered', row.delivered_at)}${observed('Opened', row.opened_at)}${observed('Bounced', row.bounced_at)}
         ${row.bounced_at?h` <a href="/app/receivables#tasks">Review follow-up</a>`:''}`}`]
     })),{empty:'No invoice email was reserved. Invoice email was off when this invoice was issued.'})}
     ${invoice.paidInFull ? h`<p>This invoice is paid. A copy says so, asks for no payment and starts no reminder.</p>` : ''}
-    ${(prior || invoice.paidInFull) && (corrected || refused.length) ? form('invoice.delivery.prepare',back,h`
+    ${held ? h`<p>Before mailing this bill, <a href="#held-credit">review the money held</a>.</p>` : ''}
+    ${!held && (prior || invoice.paidInFull) && (corrected || refused.length) ? form('invoice.delivery.prepare',back,h`
       ${hidden('invoice',invoice.id)}${field(corrected ? 'Billing address' : 'Refused address to try again','recipient',{type:'email',value:prepared?.recipient ?? refused[0]})}`,prepared?'Refresh resend review':invoice.paidInFull?'Review paid copy':'Review resend',{secondary:true}) : ''}
-    ${again.length ? h`<h3 id="send-again">Send it again</h3><p>${invoice.billedTo?.corrected ? 'The bill was corrected, so the customer may need the corrected one. ' : ''}Use this when the customer lost the email or the bill was corrected. Each press reviews one more email.</p>
+    ${!held && again.length ? h`<h3 id="send-again">Send it again</h3><p>${invoice.billedTo?.corrected ? 'The bill was corrected, so the customer may need the corrected one. ' : ''}Use this when the customer lost the email or the bill was corrected. Each press reviews one more email.</p>
       ${form('invoice.delivery.prepare',back,h`${hidden('invoice',invoice.id)}${hidden('again','yes')}${select('Send again to','recipient',again.map(email=>({value:email,label:email})),again[0])}`,'Review sending again',{secondary:true})}` : ''}
-    ${prepared?.localAuthority ? prepared.expires_at > clockInstant(env) ? h`<article><h3>Review resend</h3>
+    ${!held && prepared?.localAuthority ? prepared.expires_at > clockInstant(env) ? h`<article><h3>Review resend</h3>
       <p><strong>${prepared.subject}</strong></p><p>${prepared.body}</p><p>${relaysInvoices(env) ? `A new private invoice link${invoice.paidInFull ? ' and its PDF link' : ', its PDF link and the payment details printed on the invoice'}` : 'The invoice PDF and a new invoice link'} will be included. Links already sent keep working while their address is on the customer’s record. If an earlier address was wrong, correct it on the customer.</p>
       ${form('invoice.delivery.approve',back,h`${hidden('notice',prepared.id)}${hidden('basis_hash',prepared.basis_hash)}
         ${check('Approve this message, invoice and recipient','confirm')}`,'Approve and send',{secondary:true})}</article>` :

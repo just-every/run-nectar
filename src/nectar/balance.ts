@@ -7,6 +7,8 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
+import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
+import { heldMoney } from './held-credit'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
@@ -60,13 +62,23 @@ export async function issueApplicationStatements(env: Bindings, invoice: Row, ca
 /** The manual door: apply the available balance to one issued invoice. */
 export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
+  const seq = await cadenceSourceSequence(env)
   const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
   insist(invoice.balance_cents > 0, 'invoice_already_settled', 409)
-  const plan = applicationPlan(await balanceSources(env, invoice.customer_id), invoice.balance_cents)
+  const held = await heldMoney(env, invoice)
+  if (input.has('held')) insist(input.text('held', { max: 100 }) === held?.basis, 'held_money_changed', 409)
+  const sources = await balanceSources(env, invoice.customer_id)
+  if (held?.undecided) {
+    const apart = new Set(held.sources.filter(row => row.kept_apart_by).map(row => row.id))
+    sources.grants = sources.grants.filter(row => !apart.has(row.id))
+    sources.payments = sources.payments.filter(row => !apart.has(row.id))
+  }
+  const plan = applicationPlan(sources, invoice.balance_cents)
   insist(plan.grants.length || plan.payments.length, 'no_balance_available', 409)
   const applied = [...plan.grants, ...plan.payments].reduce((n, row) => n + row.amount, 0)
   const linked = await assuranceExecution(env, actor, input, CREDIT_KIND, proof => proof.customer === invoice.customer_id && proof.invoices.some((i: Row) => i.invoice === invoice.id))
   await commit(env, [
+    cadenceSourceGuard(env, seq),
     guard(env, 'invoice_changed', `(SELECT ${BALANCE_SQL} FROM nc_invoices i WHERE i.id=?)=?`, invoice.id, invoice.balance_cents),
     ...(linked?.guards ?? []),
     ...applicationStatements(env, plan, invoice as { id: string; customer_id: string; currency: string }, actorLabel(actor), clockInstant(env)),

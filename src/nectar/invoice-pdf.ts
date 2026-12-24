@@ -21,6 +21,7 @@ export function invoicePdf(data: Row): Uint8Array {
   // The title names the document and its number: a bookkeeper files by both. Then who bills, and who is billed.
   const title=L.t('receipt.invoice',{number:row.number}),from=data.merchant.address??''
   const rows=[title,GAP,data.merchant.legal_name,printable(from)?from:'',GAP,printable(name)?name:L.t('invoice.nameNotShown'),printable(address)?address:'',GAP,printable(correction)?correction:'',row.paid_in_full?L.t('invoice.paidInFull',{date:L.day(row.paid_on)}):'',
+    row.money_held ? L.t('invoice.heldCredit') : '',
     `${L.t('portal.issued')}: ${L.day(row.issue_date)}`,`${L.t('portal.due')}: ${L.day(row.due_date)}`,
     content.paymentTermsDays?`${L.t('invoice.terms')}: Net ${content.paymentTermsDays}`:'',
     content.poNumber?`${L.t('invoice.po')}: ${content.poNumber}`:'',content.memo,

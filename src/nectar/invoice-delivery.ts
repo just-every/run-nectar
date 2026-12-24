@@ -199,7 +199,7 @@ export async function invoiceEmailHistory(env: Bindings, invoice: string): Promi
 /** Status without addresses, for anyone who may already read the invoice. `notice` narrows it to one send. */
 export async function invoiceDeliveryStatus(env: Bindings, invoice: string, notice?: string) {
   const rows = (await deliveryRows(env, invoice)).filter(row => !notice || row.id === notice)
-  return deliverySummary(rows, rows.some(row => row.status === 'pending') && await moneyHeld(env, invoice))
+  return deliverySummary(rows, await moneyHeld(env, invoice))
 }
 
 /** Recipients who said they did not ask for this company's mail, on any invoice or reminder, with the relay's code. */

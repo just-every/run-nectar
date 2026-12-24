@@ -9,15 +9,19 @@ export function heldMoneySection(i: Row, approver: boolean) {
   const held = i.heldMoney
   if (!held || !(i.balanceCents > 0)) return ''
   const money = (amount: number) => cents(amount, i.currency), back = `/app/invoices/${i.id}`
-  const usable = Math.min(i.heldCreditCents, i.balanceCents), left = i.balanceCents - usable
-  const apart = [...new Set<string>(held.sources.map((row: Row) => row.kept_apart_by).filter(Boolean))].join(' and ')
+  const usable = Math.min(held.usableCents, i.balanceCents), left = i.balanceCents - usable
+  const reviewed = h`${hidden('invoice', i.id)}${hidden('held', held.basis)}`
+  const remittance = held.sources.some((row: Row) => row.kind === 'remittance' && !row.kept_apart_by)
   return h`<h3 id="held-credit">Credit held</h3>
-    ${table(['Held for this customer', 'Received', 'Unused$'], held.sources.map((row: Row) => [h`${KINDS[row.kind]}${row.reference ? h`<span class="sub">${row.reference}</span>` : ''}`, row.received_on ? formatDate(row.received_on) : '', money(row.cents)]))}
-    ${held.undecided ? h`<p><strong>Is this money for this bill?</strong> Until you say, Nectar does not ask the customer to pay it: no bill email, reminder, pay page or charge goes out, so nobody pays twice.</p>`
-      : h`<p>Kept apart from this bill by ${apart}. The bill is asked for in full, and its email and page say that the money is held separately.</p>`}
-    ${approver && usable > 0 ? h`${form('balance.apply', back, hidden('invoice', i.id), `Use this credit: ${money(usable)}`, { primary: held.undecided, secondary: !held.undecided })}
-      <p class="hint">${left ? `The customer is then asked for the other ${money(left)} only.` : 'The bill is then paid, and its email says so.'}</p>` : ''}
-    ${held.sources.some((row: Row) => row.kind === 'remittance') ? h`<p>A remittance is put on its bills on <a href="/app/receivables#remittances">Receivables</a>.</p>` : ''}
-    ${approver && held.undecided ? h`${form('balance.keep_apart', back, h`${hidden('invoice', i.id)}${hidden('held', held.basis)}`, `Ask for this bill in full: ${money(i.balanceCents)}`, { secondary: true })}
-      <p class="hint">For money that is not for this bill, such as a deposit. It stays held, and the customer is asked for the whole bill.</p>` : ''}`
+    ${table(['Held for this customer', 'Received', 'Unused$'], held.sources.map((row: Row) => [
+      h`${KINDS[row.kind]}${row.reference ? h`<span class="sub">${row.reference}</span>` : ''}${row.kept_apart_by ? h`<span class="sub">Kept apart by ${row.kept_apart_by}</span>` : ''}`,
+      row.received_on ? formatDate(row.received_on) : '', money(row.cents)]))}
+    ${held.undecided ? h`<p><strong>Is this money for this bill?</strong> The bill is issued. While you check, Nectar holds back bill emails, reminders, pay pages and new charges. Check for any payment already in progress.</p>`
+      : h`<p>The money is kept apart from this bill. The customer still owes ${money(i.balanceCents)}.</p>`}
+    ${approver && usable > 0 ? h`${form('balance.apply', back, reviewed, `${held.undecided ? 'Use this credit' : 'Use this credit instead'}: ${money(usable)}`, { primary: held.undecided, secondary: !held.undecided })}
+      <p class="hint">Goodwill applies first, then the oldest payment. ${held.undecided ? 'Money already kept apart stays separate.' : 'This changes your earlier decision.'}
+      ${left ? `${money(left)} will remain due.` : 'Nothing will remain due.'}</p>` : ''}
+    ${remittance ? h`<p>Review the remittance on <a href="/app/receivables#remittances">Receivables</a> to put it on the right bills.</p>` : ''}
+    ${approver && held.undecided ? h`${form('balance.keep_apart', back, reviewed, `Ask for this bill in full: ${money(i.balanceCents)}`, { secondary: true })}
+      <p class="hint">Choose this only if the money is for something else, such as a deposit. It stays separate and the customer can be asked for the full outstanding balance.</p>` : ''}`
 }

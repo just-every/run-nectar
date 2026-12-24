@@ -36,8 +36,12 @@ export async function heldMoney(env: Bindings, invoice: Row) {
       UNION ALL SELECT g.id,'goodwill',NULL,NULL,${GOODWILL_LEFT_SQL} FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=?1 AND g.currency=?2) s
     LEFT JOIN nc_tasks d ON d.id=${keptApartId('?3', 's.id', 's.cents')} WHERE s.cents>0 ORDER BY s.received_on,s.id`, invoice.customer_id, invoice.currency, invoice.id)
   if (!sources.length) return null
-  return { undecided: sources.some(row => !row.kept_apart_by), cents: sources.reduce((sum, row) => sum + row.cents, 0),
-    basis: await fingerprint(sources.map(row => [row.id, row.cents])), sources }
+  const undecided = sources.some(row => !row.kept_apart_by)
+  // A second deposit must not cause a previously separated one to be used first.
+  // When all are separate, the approver can explicitly change that decision.
+  const usableCents = sources.reduce((sum, row) => sum + (row.kind === 'remittance' || undecided && row.kept_apart_by ? 0 : row.cents), 0)
+  return { undecided, usableCents, cents: sources.reduce((sum, row) => sum + row.cents, 0),
+    basis: await fingerprint([invoice.id, invoice.balance_cents, sources.map(row => [row.id, row.kind, row.cents, row.kept_apart_by])]), sources }
 }
 
 /** A person with approval says that the held money is not for this bill, so the bill is asked for in full. Nothing is moved. */
@@ -48,10 +52,11 @@ export async function keepMoneyApart(env: Bindings, actor: Actor, input: Input) 
   insist(invoice.balance_cents > 0, 'invoice_already_settled', 409)
   const held = await heldMoney(env, invoice)
   insist(held, 'no_balance_available', 409)
-  insist(input.text('held', { max: 100 }) === held.basis, 'held_money_changed', 409)
+  const basis = input.text('held', { max: 100 })
   const open = held.sources.filter(row => !row.kept_apart_by), by = actorLabel(actor), at = clockInstant(env)
   const result = { id: invoice.id as string, currency: invoice.currency as string, keptApartCents: held.cents }
   if (!open.length) return result
+  insist(basis === held.basis, 'held_money_changed', 409)
   const day = today((await requireBusiness(env)).timezone, at)
   await commit(env, [cadenceSourceGuard(env, seq), ...open.map(row => stmt(env, `INSERT INTO nc_tasks(id,customer_id,invoice_id,title,due_date,status,created_by,created_at,done_by,done_at,outcome)
     VALUES(${keptApartId('?1', '?2', '?3')},?4,?1,?5,?6,'done',?7,?8,?7,?8,'Not for this bill. The bill is asked for in full.')`,

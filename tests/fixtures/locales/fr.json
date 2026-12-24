@@ -298,7 +298,7 @@
   "invoice.paidInFull": "Payée. Rien n’est dû sur cette facture. Le paiement a été reçu le {date}.",
   "invoice.nameNotShown": "Ce fichier ne peut pas afficher toutes les lettres de votre nom. Votre nom complet figure sur la page de la facture.",
   "invoice.corrected": "Nom et adresse corrigés le {date}. Cette facture a d’abord été émise au nom de {name}. Son numéro, ses montants et ses taxes n’ont pas changé.",
-  "invoice.heldCredit": "{merchant} détient {amount} de crédit en votre faveur. Il n’a pas été utilisé sur cette facture. Demandez à {merchant} de l’utiliser avant de payer.",
+  "invoice.heldCredit": "Ne payez pas encore. Nous vérifions si la somme que nous détenons pour vous couvre cette facture.",
   "invoice.heldApart": "{merchant} détient aussi {amount} en votre faveur. Cette somme est tenue à part et ne règle pas cette facture.",
   "invoice.link.over": "Ce lien n’ouvre plus aucune facture",
   "invoice.link.ask": "Il a pris fin ou a été remplacé. Demandez à {merchant} de vous renvoyer la facture.",

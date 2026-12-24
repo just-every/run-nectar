@@ -84,6 +84,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "balance.apply": {
     "assurance_case": "text",
+    "held": "text",
     "invoice": "text"
   },
   "balance.approve": {
@@ -98,6 +99,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "reason": "text",
     "reference": "text",
     "returned_on": "text"
+  },
+  "balance.keep_apart": {
+    "held": "text",
+    "invoice": "text"
   },
   "balance.prepare": {
     "amount": "text",

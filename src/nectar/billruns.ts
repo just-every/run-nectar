@@ -248,16 +248,17 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
   const writeOffs = invoice.status === 'issued' ? await writeOffsFor(env, id, canRead(actor,'payments')) : [], writtenOff = writeOffs.reduce((sum, row) => sum + row.netCents, 0)
   const balanceApplications = await all(env, "SELECT * FROM nc_balance_entries WHERE kind='application' AND grant_id IS NOT NULL AND invoice_id=? ORDER BY created_at,id", id)
   const credited = credits.reduce((sum, row) => sum + (row.applied_cents??row.amount_cents), 0)+carriedApplications.reduce((n,r)=>n+r.amount_cents,0)+balanceApplications.reduce((n,r)=>n+r.amount_cents,0), paid = allocations.reduce((sum, row) => sum + row.amount_cents, 0)-processorReversals.reduce((sum,row)=>sum+row.amount_cents,0)
+  const balanceCents = invoice.status === 'issued' ? invoice.total_cents - credited - paid - writtenOff : null
   return {
     ...await currencyRecord(env,invoice,invoice.total_cents,invoice.issue_date??invoice.period_start),retainedFinancial:await one(env,"SELECT legal_name,document_date,retain_until,tax_json FROM nc_erasure_financial WHERE kind='invoice' AND record_id=?",id),...await metadataFor(env,'invoice',id), creditPolicy: await creditPolicy(env), givenLastDayCents: await givenLastDay(env, actor, invoice.customer_id, invoice.currency), creditRequests: canRead(actor, 'invoices') ? await creditRequests(env, actor, id) : [], calculation: parseJson(invoice.calculation_json, {}), comparison: parseJson(invoice.comparison_json, {}), exceptions: parseJson(invoice.exceptions_json, []),
     calculation_json: undefined, comparison_json: undefined, exceptions_json: undefined,
     billedTo: invoice.status === 'issued' ? await billedTo(env, { id, legal_name: invoice.legal_name }, invoice.customer_name) : null,
     heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
-    heldMoney: invoice.status === 'issued' && canRead(actor,'payments') ? await heldMoney(env, invoice) : null,
+    heldMoney: balanceCents !== null && balanceCents > 0 && canRead(actor,'payments') ? await heldMoney(env, { ...invoice, balance_cents: balanceCents }) : null,
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],
     voidedBy:credits.find(row=>row.void_replacement_id)??null, reissuedFrom:parseJson<Row>(invoice.calculation_json,{}).inputs?.reissue??null,
-    processorReversals:canRead(actor,'payments')?processorReversals:[],carriedApplications, credits:await withMetadata(env,'credit-note',credits), allocations:canRead(actor,'payments')?allocations:[], paymentMoves:canRead(actor,'payments')?await paymentMoves(env,'invoice_id',id):[], balanceApplications, writeOffs, writtenOffCents: writtenOff, creditedCents: credited, paidCents: paid, balanceCents: invoice.status === 'issued' ? invoice.total_cents - credited - paid - writtenOff : null,
+    processorReversals:canRead(actor,'payments')?processorReversals:[],carriedApplications, credits:await withMetadata(env,'credit-note',credits), allocations:canRead(actor,'payments')?allocations:[], paymentMoves:canRead(actor,'payments')?await paymentMoves(env,'invoice_id',id):[], balanceApplications, writeOffs, writtenOffCents: writtenOff, creditedCents: credited, paidCents: paid, balanceCents,
   }
 }
 

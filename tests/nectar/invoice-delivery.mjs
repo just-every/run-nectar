@@ -120,7 +120,8 @@ export async function invoiceDeliveryFlow(h, owner) {
   const [uncertain] = (await api(`invoices/${unconfirmed.id}`)).emailDeliveries
   assert.equal(first.status, 'accepted')
   assert.equal(uncertain.status, 'uncertain')
-  assert.ok((await h.page('/app', owner)).includes(`Bill ${unconfirmed.number} was issued, but its email may not have reached the customer`), 'Home names a bill whose email got no clear answer')
+  const failedBill = (await h.page('/app', owner)).split('<a ').find(link => link.includes(`href="/app/invoices/${unconfirmed.id}#invoice-email"`))
+  assert.ok(failedBill?.split('</a>')[0].includes(unconfirmed.number), 'Home links the uncertain invoice number to its delivery status')
   await h.api('invoice.delivery.prepare', finance, { invoice: unconfirmed.id, recipient: 'unknown-corrected@invoice.example' }, 409)
   const mail = invoiceMails().find(mail => mail.to.includes(recipient))
   assert.deepEqual(mail.to, ['primary@invoice.example', 'billing@invoice.example'])
@@ -250,6 +251,7 @@ async function billStaysOpen(h, owner, finance, support, tick) {
   const apart = { invoice: bill.id, held: waiting.heldMoney.basis }
   await h.api('balance.keep_apart', support, apart, 403)
   await h.api('balance.keep_apart', finance, apart)
+  assert.equal((await api('balance.apply', apart, 409)).error, 'held_money_changed', 'Another approver kept the payment separate since this page was read')
   await h.advanceClock(new Date(Date.parse(h.vars.NECTAR_LOCAL_TIME) + 16 * 60000).toISOString())
   await tick()
   assert.equal(mails().length, 1)
@@ -258,7 +260,10 @@ async function billStaysOpen(h, owner, finance, support, tick) {
   // The customer's own money is named wherever the full amount is, and spent by nobody.
   assert.match(mails()[0].text, /issued invoice \S+ to Fern for USD 1,234\.56.*holds USD 72\.50 for you\. It is kept apart/s)
   assert.match(await h.page(link), /holds USD 72\.50 for you\. It is kept apart/)
-  assert.match(await h.page(screen, finance), /Use this credit: \$72\.50/)
+  const separated = await api(`invoices/${bill.id}`)
+  assert.equal(separated.heldMoney.undecided, false)
+  const reviewed = await h.page(screen, finance)
+  assert.ok(reviewed.includes('action="/app/do/balance.apply"') && !reviewed.includes('action="/app/do/balance.keep_apart"'), 'A member can still use the credit after keeping it apart')
   assert.equal((await api(`invoices/${bill.id}`)).balanceCents, 123456)
 
   // An ordinary change leaves the link and the issued bill as they are.
