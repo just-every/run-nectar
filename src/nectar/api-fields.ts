@@ -998,6 +998,7 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   },
   "payment.allocate": {
     "amount": "text",
+    "held": "text",
     "invoice": "text",
     "payment": "text"
   },

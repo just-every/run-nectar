@@ -99,12 +99,12 @@ export async function heldCreditNote(env: Bindings, customer: string, currency: 
   if (others.length > pending.length) say.push(`${say.length ? 'Other money' : 'Money'} may already be there for this bill: from the customer that pays it, from a branch it covers, or in a remittance to review.`)
   // The policy at issue reaches the customer's own credit alone.
   const automatic = !issued && cents > 0 && (await creditPolicy(env)).balance_application === 'automatic'
-  if (automatic) say.push('The owner’s policy uses the credit on this bill when it is issued.')
+  if (automatic) say.push('The owner’s policy uses the credit on this bill when it is issued, a deposit included. Tell the company before a yes. To keep a deposit unused, the owner first lets a person apply each credit, under Credit balance on the customer. Once the bill is issued, a person with approval presses “Ask for this bill in full” on it.')
   if (automatic && !others.length) return say.join(' ')
   if (cents > 0 && await one(env, `SELECT 1 FROM ${standingSignups} WHERE n.customer_id=? AND ${standingOpen}`, customer)) say.push('The automatic card charges this customer authorized wait while the credit is unused.')
   if (issued && !money?.undecided) return [...say, 'A person kept it apart from this bill, which is asked for in full.'].join(' ')
   say.push(`Nectar does not use ${automatic ? 'the rest' : 'it'} on this bill by itself, and ${issued ? 'asks for no payment of the bill' : 'once the bill is issued it asks for no payment'} until a person decides: no bill email, reminder, pay page or charge.`)
-  if (cents > 0 && !automatic) say.push(`A person with approval uses it with “Use this credit” on the ${issued ? '' : 'issued '}bill, or balance.apply with the invoice’s ID.`)
+  if (cents > 0 && !automatic) say.push(`A person with approval uses it with “Use this credit” on the ${issued ? '' : 'issued '}bill, or balance.apply with the invoice’s ID and heldMoney.basis as held.`)
   if (others.length) say.push(`The company finds each amount under “Credit held” on the ${issued ? '' : 'issued '}bill.`)
   say.push('If it is not for this bill, a person with approval presses “Ask for this bill in full”, or sends balance.keep_apart. Ask the company which; an agent does not decide that.')
   return say.join(' ')

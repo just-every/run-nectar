@@ -2,6 +2,7 @@ import { PROCESSOR_REVERSED_SQL } from './balance-sql'
 import { sharedCreditNotes } from './shared-credit-custody'
 import { carriedUsageCredits } from './usage-correction-records'
 import { revenueCreditStatements } from './revenue-records'
+import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
 import { documentNumberAllocation } from './invoice-numbering'
 import { withMetadata } from './metadata'
@@ -22,6 +23,8 @@ import { BALANCE_SQL, CARRIED_APPLICATION_SQL, GOODWILL_APPLIED_SQL, WRITE_OFF_N
 import { cents, plainMoney } from './decimal'
 import { addDays, daysBetween, requireDate, today } from './dates'
 import { Input } from './input'
+import { heldMoney } from './held-credit'
+import { keptApart, notKeptApart } from './kept-apart'
 import { assertSameCurrency, billingCurrency, currenciesOf, customerCurrencyGuard } from './currency'
 import { currencyRecord } from './currency-rates'
 import { localDate } from './dates'
@@ -193,8 +196,21 @@ export async function recordPayment(env: Bindings, actor: Actor, input: Input) {
   return { id: customer.id, payment: id }
 }
 
+/** Money a person kept apart from this bill goes on it only when somebody with approval sends the review of that decision.
+ * The guard refuses a decision that lands while this one is being saved. */
+async function reviewedHeld(env: Bindings, actor: Actor, input: Input, invoice: Row, payment: string, seq: number) {
+  const apart = (await keptApart(env, invoice.id)).has(payment)
+  if (input.has('held')) {
+    const held = await heldMoney(env, invoice)
+    insist(input.text('held', { max: 100 }) === held?.basis, 'held_money_changed', 409)
+    if (apart) requireMember(actor, 'approve')
+  } else insist(!apart, 'held_money_kept_apart', 409)
+  return apart ? cadenceSourceGuard(env, seq) : notKeptApart(env, invoice.id, payment)
+}
+
 export async function allocate(env: Bindings, actor: Actor, input: Input) {
   requireCapability(actor, 'receivables')
+  const seq = await cadenceSourceSequence(env)
   const payment = await one(env, `SELECT p.*, ${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.id = ?`, input.text('payment', { max: 100 }))
   insist(payment, 'payment_not_found', 404)
   insist(!await one(env, 'SELECT 1 FROM nc_remittances WHERE payment_id=?', payment.id), 'remittance_confirmation_required', 409)
@@ -205,8 +221,8 @@ export async function allocate(env: Bindings, actor: Actor, input: Input) {
   insist(amount > 0, 'invalid_amount')
   insist(amount <= payment.unallocated, 'exceeds_payment', 409)
   insist(amount <= invoice.balance_cents, 'exceeds_balance', 409)
-  const id = newId()
-  await commit(env, allocationFactStatements(env, actor, payment.id, invoice, amount, id), { actor: actorLabel(actor), action: 'payment.allocate', subject: id, detail: { payment: payment.reference, invoice: invoice.number, amount } })
+  const id = newId(), decided = await reviewedHeld(env, actor, input, invoice, payment.id, seq)
+  await commit(env, [decided, ...allocationFactStatements(env, actor, payment.id, invoice, amount, id)], { actor: actorLabel(actor), action: 'payment.allocate', subject: id, detail: { payment: payment.reference, invoice: invoice.number, amount } })
   return { id: invoice.id, allocation: id }
 }
 

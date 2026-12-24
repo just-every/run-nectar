@@ -315,7 +315,10 @@ async function billStaysOpen(h, owner, finance, support, tick) {
   // It outlives the old thirty days while money is owed, and leaves time to fetch the receipt.
   await h.advanceClock('2027-02-01T12:00:00Z')
   assert.equal((await h.raw(link)).status, 200, 'Money is still owed')
-  await api('balance.apply', { invoice: bill.id })
+  // The payment stays apart from this bill until somebody with approval reads that decision and changes it.
+  assert.equal((await api('balance.apply', { invoice: bill.id }, 409)).error, 'held_money_kept_apart')
+  assert.equal((await api(`invoices/${bill.id}`)).balanceCents, 123456)
+  await api('balance.apply', { invoice: bill.id, held: separated.heldMoney.basis })
   const { payment } = await api('payment.record', { customer, amount: '1162.06', received_on: '2027-02-01', method: 'bank_transfer', reference: 'fern-rest' })
   await api('payment.allocate', { payment, invoice: bill.id, amount: '1162.06' })
   await h.advanceClock('2027-04-20T12:00:00Z')

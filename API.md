@@ -228,7 +228,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `invoice.approve` | a person with approval | `invoice` or `run`, `acknowledge` when exceptions are listed |
 | `invoice.finalise` | a person with approval | `invoice` or `run`, optional `issue_date` |
 | `credit.issue` | a person with approval | `invoice`, `amount`, `reason`, and optional `refund` to credit [a refund the processor made](#refunds-made-in-the-processor-pay-004); above the owner threshold, use a prepared request and a different approver |
-| `credit.policy` | owner | `two_person_above` (decimal dollars; empty disables the threshold), optional `balance_application` (`manual` or `automatic`); prepares a policy request |
+| `credit.policy` | owner | `two_person_above` (decimal dollars; empty disables the threshold), optional `balance_application` (`manual` or `automatic`); prepares a policy request. `automatic` uses held money, deposits included, on [each bill as it issues](#see-what-automatic-credit-will-use) |
 | `credit.prepare` | a person with approval | `invoice`, `amount`, `reason`, optional `refund`; returns `request` against the current balance and policy |
 | `credit.approve` | a person with approval | `request`; above the threshold, the approver must differ from its preparer |
 | `money-back.decide` | a person with approval | `invoice`, `reference`, `decision` (`collect_again` or `leave`), `confirm`; answers a lost dispute or a refund made in Stripe that `GET /api/nectar/money-taken-back` lists. It charges nothing |
@@ -240,13 +240,13 @@ page with `limit` and `next_cursor` to read all of them.
 | `balance.goodwill` | a person with approval | `customer`, `amount`, `reason`; at or below the threshold one person executes |
 | `balance.return` | a person with approval | `customer`, `payment`, `amount`, `reason`, `reference`, optional `returned_on` (the day the money left; default now); returns unallocated cash and records the transfer the business sent. It counts on that day, or in the first open month once that month is closed. A second return from the same payment under the same `reference` answers `409 return_reference_exists`, directly or by approval, and so does the same amount already recorded under it with `payment.return` |
 | `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes. The `returned_on` a return is prepared with stays its day, however late the approval. Only when it was prepared without one can the approver send `returned_on`; another day answers `409 returned_on_already_given` |
-| `balance.apply` | a person with approval | `invoice`, optional `held` from the [review of money held](#review-money-held-for-a-bill). Applies goodwill then oldest available cash |
+| `balance.apply` | a person with approval | `invoice`, optional `held` from the [review of money held](#review-money-held-for-a-bill). Applies goodwill then oldest available cash. Without `held` it never uses money a person kept apart from this bill |
 | `balance.keep_apart` | a person with approval | `invoice`, `held` from the same review. Records that these funds are for something else and leaves the outstanding balance unchanged. It charges nothing: an automatic charge of the bill then waits for the owner |
 | `automatic.charge.release` | owner | `invoice`, `evidence`, `amount_cents`, `confirm: true`, as `automaticCharge.release` on the bill gives them. Lets [an automatic charge that waits](#an-automatic-charge-that-waits-for-the-owner) go, once |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
 | `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire, a check or a card payment a person recorded, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency than USD waits the same way |
-| `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount`. A customer has one payment for each `reference`; another under it answers `409 payment_reference_exists`, and `detail` names the earlier `payment`, `amountCents`, `currency`, `receivedOn` and `repeat` (same amount, currency and day) to callers who read payments. A repeat is not recorded again; different money takes the reference followed by the date received. Typing the bank's words, amount and day of a payment already recorded from a statement answers the same way |
-| `payment.move` | owner, finance | `payment`, `invoice` (the right bill's number), optional `from` (the wrong bill's ID, or `credit` for only the money on no bill; default the whole payment), `reason`; also moves to another customer's bill. The old bill is owed again and keeps the move. A payment already sent to the company's books answers `409 payment_in_company_books`. An agent reads and records a bank statement with [`nectar.statement.record`](docs/agents-and-access.md#record-a-bank-statement) |
+| `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount`, and `held` when a person [kept that payment apart](#review-money-held-for-a-bill) from the bill. A customer has one payment for each `reference`; another under it answers `409 payment_reference_exists`, and `detail` names the earlier `payment`, `amountCents`, `currency`, `receivedOn` and `repeat` (same amount, currency and day) to callers who read payments. A repeat is not recorded again; different money takes the reference followed by the date received. Typing the bank's words, amount and day of a payment already recorded from a statement answers the same way |
+| `payment.move` | owner, finance | `payment`, `invoice` (the right bill's number), optional `from` (the wrong bill's ID, or `credit` for only the money on no bill; default the whole payment), `reason`; also moves to another customer's bill. The old bill is owed again and keeps the move. Held money stays held when a person kept it apart from the right bill (`409 held_money_kept_apart` when nothing else would move). A payment already sent to the company's books answers `409 payment_in_company_books`. An agent reads and records a bank statement with [`nectar.statement.record`](docs/agents-and-access.md#record-a-bank-statement) |
 | `reminder.prepare`, `reminder.approve`, `reminder.discard`, `task.create`, `task.complete` | owner, finance (approve and complete: a person) | `customer` / `notice`, `recipient`, `subject`, `body` / `task`, `outcome` |
 | `proposal.create` | owner, finance, `prepare` credential | `kind`, `title`, `payload`, `evidence` (below) |
 | `bills.propose` | owner, finance, `prepare` credential | `bills`, 1 to 20 [signed in another tool](#bill-what-was-signed-in-another-tool), for today or [each on its later day](#plan-the-later-bills-of-a-sale) |
@@ -388,8 +388,10 @@ takes these fields for the first bill and each later amount in `later`.
 - **Money held.** `credit_note` describes unused cash or goodwill in the
   bill's currency and the application policy. `proposals/ID` gives it as
   `impact.invoice.creditNote` and as `invoiceState.creditNote` while an issued
-  bill is unpaid. With manual application, [review the money held](#review-money-held-for-a-bill)
-  before asking for payment.
+  bill is unpaid. With automatic application, issuing the bill uses that money,
+  [a deposit included](#see-what-automatic-credit-will-use). With manual
+  application, [review the money held](#review-money-held-for-a-bill) before
+  asking for payment.
 - **Instalments.** Send every amount of the sale in the same call, each later
   one with its `service_date`, as [below](#plan-the-later-bills-of-a-sale). Do
   not prepare a later amount again on its day.
@@ -760,7 +762,8 @@ signed-in member with approval can make the following decisions.
   need their own review. If some funds are already separate, they stay
   separate while other funds are undecided. Applying when all are separate
   explicitly changes the earlier decision. To use just one payment or part
-  of it, specify its ID and amount with `payment.allocate`.
+  of it, specify its ID and amount with `payment.allocate`. Add the same
+  `held` if that payment was ever kept apart from this bill.
 - Money of the payer or a branch is not this customer's credit. When it is for
   this bill, `payment.move` with the source's `id` as `payment`, `from: "credit"`
   and `invoice` moves the whole payment to the bill's customer; what is left
@@ -777,9 +780,46 @@ signed-in member with approval can make the following decisions.
   New funds need a new decision.
 
 Send the basis you read. A stale decision returns `409 held_money_changed`.
-Older callers that omit `held` on `balance.apply` request the balance available
-at execution. The invoice form always supplies it. The owner's existing
-`automatic` application policy still applies at issue.
+The invoice form always supplies it.
+
+**Money kept apart stays apart** until a person with approval sends a fresh
+`held`. The decision covers one payment or goodwill credit and one bill:
+
+- `balance.apply` without `held` still works as before for money nobody kept
+  apart. With both kinds present it uses only the free money. If all of it was
+  kept apart, it answers `409 held_money_kept_apart` and changes nothing.
+- This holds for what remains of a deposit after a part was returned or used,
+  although `heldMoney` then asks for a new decision about the new amount.
+- `payment.allocate` without `held` answers the same refusal for such a
+  payment. `payment.move` leaves the held part where it is. Only a person
+  with approval can bring that money to the bill by way of another one.
+- Do not send the request again after this refusal. Read `heldMoney`, ask the
+  person, and send its `basis` only when they decide to use the money here.
+
+An integration that never keeps money apart sees no difference. Another bill
+of the same customer needs its own decision.
+
+#### See what automatic credit will use
+
+With `balance_application: automatic`, issuing a bill uses the customer's
+goodwill, then the oldest held cash. A deposit is used too. Before issue,
+`invoices/ID` shows this as `automaticCredit` to readers of invoices and
+payments: `usedCents`, `leftDueCents`, and `sources` with each `heldCents`,
+`usedCents` and the bill numbers in `keptApartFrom`. It is null when the
+setting is manual, nothing would be used or the bill is issued. `runs/ID`
+gives `automaticCredit` as a list of the `customer`, `name`, `currency` and
+`heldCents` its unissued bills can use. Nectar reads the money again at issue.
+
+The setting covers every customer. To keep a deposit unused:
+
+1. Before the bill issues, the owner sends `credit.policy` with
+   `balance_application: manual` and confirms the policy request.
+2. Issue the bill. Its `heldMoney` lists the deposit.
+3. A person with approval sends `balance.keep_apart` with the basis.
+
+If the owner turns `automatic` on again, the next bill to issue uses the
+deposit, although it was kept apart from an earlier bill. A bill issued already
+is not touched.
 
 Queued issue mail is checked again within 15 minutes while held, subject to
 other holds and its 30-day expiry. Check `delivery` before mailing again.
@@ -2581,7 +2621,7 @@ Repeat the deposit amount and date for each invoice row. Receipt IDs are immutab
 
 `remittance.preview` takes `receipt` and an optional explicitly identified `customer`. For an advice of a head office this may be a branch whose bills it pays, now or on a bill already issued; an advice that names one branch's bills goes to that branch by itself. Choose before you confirm: a confirmed remittance cannot be moved to another customer. It returns proposed allocations, current balances, remaining funds, review reason and `fingerprint`. `remittance.confirm` takes that receipt, identified customer, fingerprint and `confirm: true`; it records one ordinary numbered received-funds receipt and every supported allocation atomically with the audit. Changed balances require a new preview. An exact repeated confirmation returns the existing payment.
 
-`GET /api/nectar/remittances` lists staged sources, short payments and unallocated funds under the same read authority, with the ordinary `limit` and `cursor` pagination. For received funds awaiting allocation, call `remittance.allocate.preview` with `receipt`, `invoice` and `amount`, then `remittance.allocate` with the same values, returned fingerprint and `confirm: true`. Ordinary `payment.allocate` and write-off recovery refuse these sources, and customer-balance application excludes them even under an automatic policy, so the separate review cannot be bypassed. Both confirmation doors require a person; application credentials and read-only members cannot move money. Replays, changed source payloads, stale balances, foreign customers, other currencies and erased sources cannot create another payment or allocation. Source-identity tombstones survive financial removal; restored receipts confer no automatic execution authority.
+`GET /api/nectar/remittances` lists staged sources, short payments and unallocated funds under the same read authority, with the ordinary `limit` and `cursor` pagination. For received funds awaiting allocation, call `remittance.allocate.preview` with `receipt`, `invoice` and `amount`, then `remittance.allocate` with the same values, returned fingerprint and `confirm: true`. If a person kept these funds apart from that invoice, the preview names them in `keptApartBy`, an earlier preview is stale, and only a person with approval can confirm. Ordinary `payment.allocate` and write-off recovery refuse these sources, and customer-balance application excludes them even under an automatic policy, so the separate review cannot be bypassed. Both confirmation doors require a person; application credentials and read-only members cannot move money. Replays, changed source payloads, stale balances, foreign customers, other currencies and erased sources cannot create another payment or allocation. Source-identity tombstones survive financial removal; restored receipts confer no automatic execution authority.
 
 A staged advice pauses requests for the bills it may pay ([review](#review-money-held-for-a-bill)). When the money never came or is recorded already, a person with approval calls `remittance.set_aside` with `receipt` and `reason`. Those bills are asked for again. Nothing is recorded or moved, and the advice can still be confirmed later.
 

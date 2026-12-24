@@ -1,12 +1,13 @@
 // NEC-11: a payment on the wrong bill goes to the right one. The old place is
 // kept in nc_payment_moves before its allocation leaves, in the same transaction.
 import type { Bindings } from '../auth.server'
-import { actorLabel, requireCapability, type Actor } from './actor'
+import { actorLabel, can, requireCapability, type Actor } from './actor'
 import type { Pay } from './bank-matching'
 import { BALANCE_SQL } from './balance-sql'
 import { clockInstant } from './clock'
 import { all, commit, guard, insist, newId, one, stmt, type Audit, type Row } from './core'
 import type { Input } from './input'
+import { keptApart, notKeptApart } from './kept-apart'
 import { cents } from './decimal'
 import { paymentSent } from './ledger/books-sent'
 import { allocationFactStatements, UNALLOCATED_SQL } from './receivables'
@@ -14,7 +15,7 @@ import { allocationFactStatements, UNALLOCATED_SQL } from './receivables'
 export interface MoveInput { payment: string; from?: string; to?: { number: string; amount?: number }[]; customer?: string; reason: string }
 export interface MovePlan {
   payment: Row; reference: string; currency: string; from: { allocation: string; bill: string; number: string; amount: number; at: number }[]
-  to: Pay[]; owner: { id: string; name: string }; newOwner: { id: string; name: string }; left: number; already: boolean
+  to: Pay[]; owner: { id: string; name: string }; newOwner: { id: string; name: string }; left: number; apart: boolean; already: boolean
 }
 
 /** In place of a bill number: the money on no bill, which is the customer's credit. */
@@ -65,20 +66,28 @@ export async function planMove(env: Bindings, actor: Actor, input: MoveInput): P
   insist(!input.from || input.from === CREDIT || source.length, 'payment_not_on_invoice', 409)
   // A payment has one customer, so it goes to another customer whole.
   insist(newOwner.id === payment.customer_id || source.length === places.length, 'move_whole_payment', 409)
-  let left = payment.unallocated + source.reduce((sum, place) => sum + place.amount_cents, 0)
+  // Held money that a person kept apart from one of these bills stays held. What comes off another bill can still move, up to
+  // the part of the payment that was never kept apart: only a person with approval brings the rest by way of another bill.
+  const decided = new Map(await Promise.all(targets.map(async target => [target.id as string, (await keptApart(env, target.id)).get(payment.id) ?? 0] as const)))
+  const apart = [...decided.values()].some(cents => cents > 0), stays = apart ? payment.unallocated : 0
+  const approver = actor.kind === 'member' && can(actor, 'approve')
+  const on = (rows: Row[], id: string) => rows.filter(place => place.invoice_id === id).reduce((sum, place) => sum + place.amount_cents, 0)
+  insist(!stays || source.length, 'held_money_kept_apart', 409)
+  let left = payment.unallocated - stays + source.reduce((sum, place) => sum + place.amount_cents, 0)
   const to = targets.map((target): Pay => {
     // The old place gives its money back first, so a bill can be both.
-    const balance = target.balance + source.filter(place => place.invoice_id === target.id).reduce((sum, place) => sum + place.amount_cents, 0)
+    const balance = target.balance + on(source, target.id), kept = decided.get(target.id)!, now = on(places, target.id)
     const amount = target.asked ?? Math.min(left, balance)
     insist(amount > 0 && amount <= balance, balance > 0 ? 'exceeds_balance' : 'invoice_already_paid', 409)
-    insist(amount <= left, 'exceeds_payment', 409)
+    insist(amount <= left, stays ? 'held_money_kept_apart' : 'exceeds_payment', 409)
+    insist(!kept || approver || now - on(source, target.id) + amount <= Math.max(now, payment.amount_cents - kept), 'held_money_kept_apart', 409)
     left -= amount
     return { bill: target.id, number: target.number, customer: target.customer_id, customerName: target.name, amount, stillOwed: balance - amount }
   })
   const same = (rows: [string, number][]) => JSON.stringify(rows.sort())
   const already = newOwner.id === payment.customer_id && same(source.map(place => [place.invoice_id, place.amount_cents])) === same(to.map(pay => [pay.bill, pay.amount]))
   return { payment, reference: payment.reference, currency: payment.currency, from: source.map(place => ({ allocation: place.id, bill: place.invoice_id, number: place.number, amount: place.amount_cents, at: place.allocated_at })),
-    to, owner: { id: payment.customer_id, name: payment.customer_name }, newOwner: { id: newOwner.id, name: newOwner.name }, left, already }
+    to, owner: { id: payment.customer_id, name: payment.customer_name }, newOwner: { id: newOwner.id, name: newOwner.name }, left: left + stays, apart, already }
 }
 
 export async function movePayment(env: Bindings, actor: Actor, plan: MovePlan, reason: string, requestedFor: string) {
@@ -100,6 +109,7 @@ export async function movePayment(env: Bindings, actor: Actor, plan: MovePlan, r
   ]
   const detail = { payment: payment.id, reference: payment.reference, fromCustomer: owner.id, toCustomer: newOwner.id, to: to.map(pay => ({ invoice: pay.number, amount: pay.amount })), reason, requestedFor }
   const audits: Audit[] = from.length ? from.map(place => ({ actor: by, action: 'payment.move', subject: payment.id, detail: { ...detail, invoice: place.number, amount: place.amount } })) : [{ actor: by, action: 'payment.move', subject: payment.id, detail }]
+  if (!plan.apart) statements.unshift(...to.map(pay => notKeptApart(env, pay.bill, payment.id)))
   for (const pay of to) {
     const id = newId()
     statements.push(...allocationFactStatements(env, actor, payment.id, { id: pay.bill }, pay.amount, id))

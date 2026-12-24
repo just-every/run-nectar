@@ -9,6 +9,7 @@ import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { BALANCE_SQL } from './balance-sql'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { heldMoney } from './held-credit'
+import { keptApart, keptApartFrom } from './kept-apart'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
@@ -52,29 +53,60 @@ export function applicationStatements(env: Bindings, plan: ReturnType<typeof app
   ]
 }
 
-/** Applied automatically when an invoice issues, if the owner's policy is automatic. */
+const automatic = async (env: Bindings) => (await creditPolicy(env)).balance_application === 'automatic'
+/** Applied automatically when an invoice issues, if the owner's policy is automatic. `automaticCredit` shows the same plan first. */
+async function automaticPlan(env: Bindings, invoice: Row, paidFirstCents: number) {
+  const sources = await balanceSources(env, invoice.customer_id, invoice.currency)
+  return { sources, plan: applicationPlan(sources, invoice.total_cents - paidFirstCents) }
+}
 export async function issueApplicationStatements(env: Bindings, invoice: Row, carriedCents: number) {
-  if ((await creditPolicy(env)).balance_application !== 'automatic') return []
-  const plan = applicationPlan(await balanceSources(env, invoice.customer_id, invoice.currency), invoice.total_cents - carriedCents)
+  if (!await automatic(env)) return []
+  const { plan } = await automaticPlan(env, invoice, carriedCents)
   return applicationStatements(env, plan, invoice as { id: string; customer_id: string; currency: string }, 'balance:automatic', clockInstant(env))
 }
 
-/** The manual door: apply the available balance to one issued invoice. */
+/** A division whose head office is billed never issues its own draft, so nothing of its own is used on one. */
+const CONSOLIDATED_SQL = "EXISTS(SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=i.customer_id AND billing_mode='consolidated')"
+
+/** What the automatic policy will take off this unissued bill, deposits included. Null when it takes nothing. */
+export async function automaticCredit(env: Bindings, invoice: Row, paidFirstCents: number) {
+  if (!await automatic(env) || await one(env, `SELECT 1 FROM nc_invoices i WHERE i.id=? AND ${CONSOLIDATED_SQL}`, invoice.id)) return null
+  const { sources, plan } = await automaticPlan(env, invoice, paidFirstCents), apart = await keptApartFrom(env, [...sources.grants, ...sources.payments].map(source => source.id))
+  const used = [...plan.grants, ...plan.payments], usedCents = used.reduce((sum, row) => sum + row.amount, 0)
+  if (!usedCents) return null
+  const row = (kind: 'goodwill' | 'payment', source: Row, heldCents: number) => ({ id: source.id as string, kind, reference: (source.reference ?? null) as string | null, receivedOn: (source.received_on ?? null) as string | null,
+    heldCents, usedCents: used.find(taken => taken.id === source.id)?.amount ?? 0, keptApartFrom: apart.get(source.id) ?? [] })
+  return { usedCents, leftDueCents: invoice.total_cents - paidFirstCents - usedCents,
+    sources: [...sources.grants.map(grant => row('goodwill', grant, grant.remaining)), ...sources.payments.filter(payment => !payment.remittance_id).map(payment => row('payment', payment, payment.unallocated))] }
+}
+
+/** The customers of these unissued bills whose held money the automatic policy will use, for a person who issues many at once. */
+export async function automaticCreditCustomers(env: Bindings, bills: { customer_id: string; currency: string }[]) {
+  if (!bills.length || !await automatic(env)) return []
+  // A run can hold thousands of customers, so what each payment has left is summed once and not bill by bill.
+  return await all<{ customer: string; name: string; currency: string; heldCents: number }>(env, `WITH i AS (SELECT DISTINCT json_extract(value,'$[0]') AS customer_id,json_extract(value,'$[1]') AS currency FROM json_each(?)),
+      used AS (SELECT payment_id,SUM(amount_cents) AS cents FROM nc_allocations GROUP BY payment_id),
+      held AS (SELECT p.customer_id,p.currency,p.amount_cents-COALESCE(used.cents,0)-COALESCE((SELECT SUM(amount_cents) FROM nc_balance_entries WHERE kind='return' AND payment_id=p.id),0) AS cents
+          FROM nc_payments p LEFT JOIN used ON used.payment_id=p.id WHERE p.customer_id IN (SELECT customer_id FROM i) AND NOT EXISTS(SELECT 1 FROM nc_remittances WHERE payment_id=p.id)
+        UNION ALL SELECT g.customer_id,g.currency,${GRANT_REMAINING_SQL} FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id IN (SELECT customer_id FROM i))
+    SELECT c.id AS customer,c.name,i.currency,SUM(held.cents) AS heldCents FROM i JOIN nc_customers c ON c.id=i.customer_id JOIN held ON held.customer_id=i.customer_id AND held.currency=i.currency AND held.cents>0
+    WHERE NOT ${CONSOLIDATED_SQL} GROUP BY c.id,i.currency ORDER BY c.name,c.id,i.currency`, JSON.stringify(bills.map(bill => [bill.customer_id, bill.currency])))
+}
+
+/** The manual door: apply the available balance to one issued invoice. A caller that sends no reviewed `held` has read no
+ * decision, so it never reaches money a person kept apart from this bill, also when a part of it has been returned since. */
 export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
   const seq = await cadenceSourceSequence(env)
   const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
   insist(invoice.balance_cents > 0, 'invoice_already_settled', 409)
-  const held = await heldMoney(env, invoice)
-  if (input.has('held')) insist(input.text('held', { max: 100 }) === held?.basis, 'held_money_changed', 409)
+  const held = await heldMoney(env, invoice), reviewed = input.has('held')
+  if (reviewed) insist(input.text('held', { max: 100 }) === held?.basis, 'held_money_changed', 409)
   const sources = await balanceSources(env, invoice.customer_id, invoice.currency)
-  if (held?.undecided) {
-    const apart = new Set(held.sources.filter(row => row.kept_apart_by).map(row => row.id))
-    sources.grants = sources.grants.filter(row => !apart.has(row.id))
-    sources.payments = sources.payments.filter(row => !apart.has(row.id))
-  }
-  const plan = applicationPlan(sources, invoice.balance_cents)
-  insist(plan.grants.length || plan.payments.length, 'no_balance_available', 409)
+  const apart = reviewed ? new Set(held?.undecided ? held.sources.filter(row => row.kept_apart_by).map(row => row.id) : []) : await keptApart(env, invoice.id)
+  const free = (rows: Row[]) => rows.filter(row => !apart.has(row.id)), some = (of: ReturnType<typeof applicationPlan>) => of.grants.length + of.payments.length > 0
+  const plan = applicationPlan({ ...sources, grants: free(sources.grants), payments: free(sources.payments) }, invoice.balance_cents)
+  insist(some(plan), !reviewed && some(applicationPlan(sources, invoice.balance_cents)) ? 'held_money_kept_apart' : 'no_balance_available', 409)
   const applied = [...plan.grants, ...plan.payments].reduce((n, row) => n + row.amount, 0)
   const linked = await assuranceExecution(env, actor, input, CREDIT_KIND, proof => proof.customer === invoice.customer_id && proof.invoices.some((i: Row) => i.invoice === invoice.id))
   await commit(env, [

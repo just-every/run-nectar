@@ -49,6 +49,11 @@ The bill run shows the month on one page:
   leave every draft with an exception here for a person.
 - **Draft invoices**, each with its change against the last invoice. **Review →**
   opens one.
+- **Credit is used as these bills issue**, when the owner's setting takes credit
+  off the next bill and a customer here has money held. Each name opens the
+  draft, which shows what it will use. To keep a deposit, see
+  [Keep a deposit when credit applies by itself](/docs/receivables#keep-a-deposit-when-credit-applies-by-itself)
+  before you finalize.
 
 ### Reconcile unbilled usage
 

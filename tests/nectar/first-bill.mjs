@@ -335,7 +335,13 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   assert.deepEqual([page.totals, page.customersLeft], [everyone.totals, everyone.customers.length - 1], 'the totals cover everyone, whatever the page')
   assert.deepEqual(everyone.totals.map(row => [row.currency, row.owedCents]).toSorted(), (await api('ageing')).byCurrency.map(row => [row.currency, row.totals.total]).toSorted())
   const use = (payment, bill) => call('payment.move', { payment, from: 'credit', to: [{ number: bill.invoice.number }], reason: 'Paid before the bill', idempotency_key: randomUUID() })
-  assert.equal(structured(await use(transfer, ned)).left, 1000)
+  // A person keeps the transfer apart from the bill. The agent reads that and cannot put it there; it can once a person used some by name.
+  const nedHeld = async () => (await api(`invoices/${ned.invoice.id}`)).heldMoney.basis
+  await api('balance.keep_apart', { invoice: ned.invoice.id, held: await nedHeld() })
+  assert.deepEqual((await read('bills.read', { open: true, customer: nedId })).customers[0].held[0].keptApartFrom, [ned.invoice.number])
+  assert.equal(errorCode(await use(transfer, ned)), 'held_money_kept_apart')
+  assert.equal((await api('payment.allocate', { payment: transfer, invoice: ned.invoice.id, amount: '90.00' }, 409)).error, 'held_money_kept_apart')
+  await api('payment.allocate', { payment: transfer, invoice: ned.invoice.id, amount: '90.00', held: await nedHeld() })
   assert.deepEqual(await owes(nedId), [[0, 1000, ['nectar.payment.move']]])
   assert.equal(errorCode(await use((await api('payments')).find(row => row.reference === 'T-9').id, oda)), 'payment_from_processor')
 

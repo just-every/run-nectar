@@ -10,7 +10,7 @@ import { currencyRecord } from './currency-rates'
 import { planChangeInvoiceFingerprint } from './plan-changes'
 import { consolidationCalculation,hierarchyPreIssue,hierarchyIssueStatements } from './hierarchies'
 import { writeOffsFor } from './write-offs'
-import { issueApplicationStatements } from './balance'
+import { automaticCredit, automaticCreditCustomers, issueApplicationStatements } from './balance'
 import { sharedCreditNotes } from './shared-credit-custody'
 import { prepaidIssueStatements } from './prepaid-issue'
 import { prepaidPurchaseCalculation, prepaidPurchaseIssueStatements } from './prepaid-purchase'
@@ -224,7 +224,8 @@ export async function runDetail(env: Bindings, actor: Actor, id: string): Promis
   insist(run, 'bill_run_not_found', 404)
   const invoices = await all(env, `SELECT i.id, i.subscription_id, i.status, i.number, i.currency, i.period_start, i.period_end, i.subtotal_cents, i.tax_cents, i.total_cents, i.exceptions_json, i.comparison_json, i.approved_by, c.name AS customer_name, c.id AS customer_id, c.external_id, COALESCE(s.billing_mode,'live') AS billing_mode, i.invoice_kind FROM nc_invoices i JOIN nc_customers c ON c.id = i.customer_id LEFT JOIN nc_subscriptions s ON s.id = i.subscription_id WHERE i.bill_run_id = ? ORDER BY c.name`, id)
   const exceptions = await draftExceptions(env, invoices)
-  return { ...run, summary: parseJson(run.summary_json, {}), summary_json: undefined, invoices: invoices.map(row => ({ ...row, exceptions: exceptions.get(row.id), comparison: parseJson(row.comparison_json, {}), exceptions_json: undefined, comparison_json: undefined })) }
+  const automaticCredit = canRead(actor, 'payments') ? await automaticCreditCustomers(env, invoices.filter(row => UNISSUED.includes(row.status)) as { customer_id: string; currency: string }[]) : []
+  return { ...run, summary: parseJson(run.summary_json, {}), summary_json: undefined, automaticCredit, invoices: invoices.map(row => ({ ...row, exceptions: exceptions.get(row.id), comparison: parseJson(row.comparison_json, {}), exceptions_json: undefined, comparison_json: undefined })) }
 }
 
 export async function invoiceDetail(env: Bindings, actor: Actor, id: string): Promise<Row> {
@@ -235,6 +236,13 @@ export async function invoiceDetail(env: Bindings, actor: Actor, id: string): Pr
   return actor.kind === 'member' && can(actor, 'approve')
     ? { ...record, emailDeliveries: await invoiceEmailHistory(env, id), paidInFull: await invoicePaid(env, id) }
     : record
+}
+
+const UNISSUED = ['draft', 'approved']
+/** What goes on a bill at issue before any credit the customer holds: carried correction credit, then card money approved with it. */
+async function paidBeforeCredit(env: Bindings, actor: Actor, invoice: Row) {
+  const carried = usageCreditAllocations(parseJson<Row>(invoice.calculation_json, {}).inputs?.usageCredits ?? [], invoice.total_cents).reduce((sum, credit) => sum + credit.amountCents, 0)
+  return carried + (invoice.invoice_kind === 'manual' ? (await issueCardPayment(env, actor, invoice, '', invoice.total_cents - carried))?.amountCents ?? 0 : 0)
 }
 
 /** An invoice's full record. Callers authorize first: the invoice door, or a
@@ -259,6 +267,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
     heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
     automaticCharge: canRead(actor,'payments') ? await automaticCharge(env, id) : null,
     heldMoney: (['draft', 'approved'].includes(invoice.status) ? invoice.total_cents : balanceCents ?? 0) > 0 ? await readHeldMoney(env, actor, { ...invoice, balance_cents: balanceCents }) : null,
+    automaticCredit: UNISSUED.includes(invoice.status) && canRead(actor, 'payments') ? await automaticCredit(env, invoice, await paidBeforeCredit(env, actor, invoice)) : null,
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],
     voidedBy:credits.find(row=>row.void_replacement_id)??null, reissuedFrom:parseJson<Row>(invoice.calculation_json,{}).inputs?.reissue??null,

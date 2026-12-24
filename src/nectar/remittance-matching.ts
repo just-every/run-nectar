@@ -3,6 +3,7 @@ import type { Bindings } from '../auth.server'
 import { all, fingerprint, insist, one, parseJson, type Row } from './core'
 import { BALANCE_SQL, UNALLOCATED_SQL } from './receivables'
 import { cents } from './decimal'
+import { heldMoney } from './held-credit'
 import { requireDate } from './dates'
 import { parseCsv } from './usage'
 
@@ -109,7 +110,8 @@ export async function remittanceAllocation(env: Bindings, row: Row, invoiceId: s
   const payment = await one(env, `SELECT p.*, ${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.id=?`, row.payment_id)
   insist(payment && payment.customer_id === customer.id && payment.currency === 'USD', 'payment_not_found', 404)
   insist(amountCents > 0 && amountCents <= payment.unallocated && amountCents <= invoice.balance_cents, 'remittance_allocation_exceeds_balance', 409)
+  const keptApartBy = (await heldMoney(env, invoice))?.sources.find(source => source.id === payment.id)?.kept_apart_by as string | null
   const basis = { receipt: row.id, payment: payment.id, customer: customer.id, customerRevision: customer.revision,
-    invoice: invoice.id, number: invoice.number, balanceCents: invoice.balance_cents, availableCents: payment.unallocated, amountCents }
+    invoice: invoice.id, number: invoice.number, balanceCents: invoice.balance_cents, availableCents: payment.unallocated, amountCents, ...(keptApartBy ? { keptApartBy } : {}) }
   return { ...basis, fingerprint: await fingerprint(basis) }
 }

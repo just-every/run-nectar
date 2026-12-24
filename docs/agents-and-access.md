@@ -288,7 +288,9 @@ hold or block the call.
    `credit_note`, or `invoice.creditNote` once the bill is issued, says that
    money may already be there for it: the customer's own credit and how much, a
    transfer nobody confirmed, or money of whoever pays the bill. Tell the
-   company, and call none of it paid. With manual application, have an approver
+   company before a yes, and call none of it paid. With automatic application,
+   issuing the bill uses the customer's own credit, [a deposit included](/docs/receivables#keep-a-deposit-when-credit-applies-by-itself).
+   With manual application, have an approver
    [review the money held](/docs/receivables#credit-held) on the issued bill.
    Leave the decision to them and send no other request for payment.
 4. **Bring bills and money back** to the tool that holds the offer with
@@ -806,6 +808,9 @@ You may put it on that same customer's own open bill yourself:
 
 - Only held money is used, up to what the bill owes. Bills that the payment
   already pays stay paid. Without `from`, the whole payment leaves those bills.
+- Money a person kept apart from that bill, such as a deposit, stays held
+  (`held_money_kept_apart`). `keptApartFrom` on the held payment names those
+  bills. Only a person with approval changes that, under **Credit held** on the bill.
 - It must be a bank transfer, a check or other money that a person or a
   statement recorded. **Held card money stays with a person**, who opens the
   bill and chooses **Use this customer's credit**.
@@ -828,7 +833,8 @@ due or not and however it was made, and every customer with held money.
   refused, and `promisedThrough` the day the customer promised to pay by. When
   a customer tells you a day, ask a person to record it at
   `/app/cadences?invoice=ID`.
-- **`held`**: money received that is on no bill, and who may use it. Goodwill
+- **`held`**: money received that is on no bill, who may use it, and in
+  `keptApartFrom` the bills a person kept it apart from. Goodwill
   and correction credit are not received money and are not listed.
 - **`totals`**: one row for each currency, over everyone and not only this
   page. Never add two currencies.

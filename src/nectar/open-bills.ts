@@ -6,6 +6,7 @@ import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, insist, type Row } from './core'
 import { today } from './dates'
+import { keptApartFrom } from './kept-apart'
 import { MOVABLE_SQL } from './payment-moves'
 import { UNALLOCATED_SQL } from './receivables'
 
@@ -40,6 +41,7 @@ export async function openBills(env: Bindings, { limit = 50, cursor = '', custom
     all(env, `SELECT * FROM (SELECT p.id,p.customer_id,p.currency,p.reference,p.received_on,p.method,${UNALLOCATED_SQL} AS held,${MOVABLE_SQL} AS movable,${rank('p.received_on,p.id', 'p.customer_id,p.currency')}
       FROM nc_payments p WHERE ${HELD} AND p.customer_id ${IN}) WHERE place<=${MAX_ROWS} ORDER BY place`, ids),
   ])
+  const apart = await keptApartFrom(env, held.map(row => row.id))
   for (const row of people) insist([row.owed, row.overdue, row.held].every(Number.isSafeInteger), 'invalid_balance')
   const sum = (rows: Row[], field: string) => rows.reduce((total, row) => total + row[field], 0)
   const refusal = (said: string | null) => {
@@ -58,7 +60,7 @@ export async function openBills(env: Bindings, { limit = 50, cursor = '', custom
       return { customer: row.id, externalId: row.external_id, name: row.name, currency: row.currency, owedCents: row.owed, overdueCents: row.overdue, heldCents: row.held,
         bills: open.map(bill => ({ invoice: bill.id, number: bill.number, issued: bill.issue_date, due: bill.due_date, overdue: bill.due_date < asOf, billedCents: bill.total_cents, taxCents: bill.tax_cents, paidCents: bill.paid,
           creditedCents: bill.total_cents - bill.paid - bill.written_off - bill.owed, writtenOffCents: bill.written_off, owedCents: bill.owed, chargeRefused: refusal(bill.refused), promisedThrough: bill.promised })), billsNotShown: row.bills - open.length,
-        held: money.map(payment => ({ payment: payment.id, reference: payment.reference, receivedOn: payment.received_on, method: payment.method, heldCents: payment.held, usedBy: payment.movable ? 'nectar.payment.move' : 'person' })), heldNotShown: row.payments - money.length }
+        held: money.map(payment => ({ payment: payment.id, reference: payment.reference, receivedOn: payment.received_on, method: payment.method, heldCents: payment.held, usedBy: payment.movable ? 'nectar.payment.move' : 'person', keptApartFrom: apart.get(payment.id) ?? [] })), heldNotShown: row.payments - money.length }
     }),
     customersLeft: left.length - page.length, nextCursor: left.length > page.length ? key(page.at(-1)!) : null,
   }

@@ -146,6 +146,7 @@ const ERRORS: Record<string, string> = {
   automatic_charge_confirmation_required: 'tick the box to confirm that this amount may be taken.',
   automatic_charge_not_found: 'no automatic charge waits for this bill any more. Reload and look again. Nothing was charged.',
   charge_review_changed: 'something about this bill changed since you opened this page: the amount, a payment in Stripe or money kept apart. Look at it again, then choose. Nothing was charged.',
+  held_money_kept_apart: 'a person kept this money apart from this bill. Only a person with approval can change that, under Credit held on the bill.',
   held_money_changed: 'the money held changed since you opened this page. Look at it again, then choose.',
   invoice_delivery_unavailable: 'invoice email is off, or this customer is not active. The owner turns invoice email on under Billing.',
   paid_invoice_required: 'this invoice is not paid, so there is no paid copy to send.',

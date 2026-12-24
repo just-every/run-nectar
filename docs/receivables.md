@@ -189,7 +189,8 @@ invoice when an approver presses **Use this credit** on the
 issued invoice (`balance.apply`), or automatically when it issues if the owner
 presses **Take credit off the next bill by itself** under **Credit balance** and
 confirms it under **Policy changes** (`balance_application` in `credit.policy`);
-goodwill applies first, then the oldest cash. The credit balances report, its
+goodwill applies first, then the oldest cash. That setting uses
+[a deposit too](#keep-a-deposit-when-credit-applies-by-itself). The credit balances report, its
 source pages, CSV and scheduled snapshots equal this ledger.
 
 When a bill was paid twice, for example by card and by bank transfer, the second
@@ -229,6 +230,9 @@ and payment instructions already sent cannot be recalled.
 - For an unrelated deposit, **Ask for this bill in full** keeps the funds
   separate for this bill only. The balance stays due. A new payment calls
   for a new decision. **Use this credit instead** changes an earlier decision.
+  Nothing else does: a connected tool or an agent that asks to use the
+  customer's credit gets only money you did not keep apart from this bill.
+  What is left after you return part of a deposit stays apart too.
 - **Issue credit note** lowers the bill itself and leaves held money unused.
 
 Only a person with approval can apply the balance or keep it apart. A queued
@@ -240,9 +244,28 @@ automatic charge of that bill then
 [waits for the owner](#automatic-charges-that-wait-for-you). When you use a part of
 the money, a charge the customer agreed to at signup takes the rest. One that
 was agreed to for the whole amount no longer runs, so collect the rest yourself.
-A decision on this bill does not reserve a
-deposit against automatic application on a future bill.
 The queue expires after 30 days. Do not send a second copy while it waits.
+
+### Keep a deposit when credit applies by itself
+
+With **Take credit off the next bill by itself**, a bill uses the customer's
+held money as it issues, and Nectar cannot tell a deposit from an overpayment.
+Before you issue, the draft shows **Credit used when this bill issues**: each
+payment, how much of it the bill takes and what is left to pay. The bill run and
+the evening's list name the customers whose money will be used.
+
+To keep the deposit unused:
+
+1. Before the bill issues, the owner opens **Credit balance** on the customer,
+   presses **Let a person apply each credit** and confirms it under **Policy
+   changes**. This covers every customer, so other credit then waits for a person.
+2. Issue the bill.
+3. Open it and choose **Ask for this bill in full**.
+
+That decision is for this bill only. If the owner turns the setting on again,
+bills already issued stay as they are, but the next bill to issue uses the
+deposit. If a bill has already taken it, a credit note does not give it back.
+Decide with the customer what they still owe.
 
 ## Payments
 

@@ -5,6 +5,7 @@ import { all, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, t
 import { clockInstant } from './clock'
 import { cents } from './decimal'
 import { Input } from './input'
+import { keptApart, notKeptApart } from './kept-apart'
 import { allocationFactStatements, BALANCE_SQL, paymentFactStatement, UNALLOCATED_SQL } from './receivables'
 import { remittanceAllocation, remittanceMatch, remittanceSources } from './remittance-matching'
 
@@ -162,8 +163,10 @@ export async function allocateRemittance(env: Bindings, actor: Actor, input: Inp
   }
   const preview = await remittanceAllocation(env, row, invoice, amount)
   insist(preview.fingerprint === hash, 'stale', 409)
+  // Only a person with approval puts money on a bill it was kept apart from, also when a part has been used since.
+  if ((await keptApart(env, invoice)).has(preview.payment)) requireMember(actor, 'approve')
   const allocation = newId()
-  await commit(env, [customerGuard(env, preview.customer, preview.customerRevision),
+  await commit(env, [...(preview.keptApartBy ? [] : [notKeptApart(env, invoice, preview.payment, preview.availableCents)]), customerGuard(env, preview.customer, preview.customerRevision),
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_remittances WHERE id=? AND status='confirmed' AND payment_id=?)", row.id, preview.payment),
     balanceGuard(env, invoice, preview.customer, preview.balanceCents),
     guard(env, 'stale', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)=?`, preview.payment, preview.availableCents),

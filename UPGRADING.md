@@ -122,11 +122,20 @@ bindings privately. Keep unresolved work paused through these checks.
   the bill in person. A task closed before the switch leaves no such mark, so
   review those bills first. Check existing attempts before asking for payment.
   Saving a new default card does not establish payment of any selected invoice.
+- Tell the people who run your integrations about
+  [money kept apart](API.md#review-money-held-for-a-bill). `balance.apply` and
+  `payment.allocate` without `held` work as before until someone chooses
+  **Ask for this bill in full**. After that they answer
+  `409 held_money_kept_apart` for that money and that bill. If credit comes off
+  the next bill by itself, read **Credit used when this bill issues** on the
+  drafts. The setting is unchanged and still uses deposits.
 
 For a paused return to signed 0.1.49, **keep 0203 and the current stores**,
 including every decision and erasure. Use the old Worker for inspection
 only. It lacks these holds, charges a bill whose automatic charge waits for
-the owner here, can count a retired queued debit again and cannot enforce the new credit allocations or card replay checks. Never
+the owner here, uses money kept apart when asked to apply credit, can count a
+retired queued debit again and cannot enforce the new credit allocations or
+card replay checks. Never
 narrow the constraint, restore old books, repeat a payment, resend a message
 or reverse a decision to undo software. Repair forward before resuming.
 

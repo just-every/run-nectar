@@ -38,6 +38,7 @@ export async function remittancesPanel(env: Bindings, actor: Actor, url: URL) {
       if (invoice && amount) {
         const preview = await previewRemittanceAllocation(env, actor, Input.of({ receipt: row.id, invoice, amount }))
         confirmation = h`<p>Apply ${cents(preview.amountCents)} to ${preview.number}; balance after ${cents(preview.balanceCents-preview.amountCents)}. Unallocated after ${cents(preview.availableCents-preview.amountCents)}.</p>
+          ${preview.keptApartBy ? h`<p><strong>Kept apart from this bill by ${preview.keptApartBy}.</strong> Confirming changes that decision, which takes a person with approval.</p>` : ''}
           ${form('remittance.allocate', back, h`${hidden('receipt',row.id)}${hidden('invoice',invoice)}${hidden('amount',amount)}${hidden('fingerprint',preview.fingerprint)}${check('I confirm this exact allocation','confirm')}`, 'Confirm allocation')}`
       }
       review = h`<article class="notice" id="remittance-review"><h3>Allocate receipt ${row.source.receiptId}</h3><p>${row.customer_name}: ${cents(row.available_cents)} unallocated.</p>

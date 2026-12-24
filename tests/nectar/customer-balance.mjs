@@ -22,9 +22,11 @@ export async function customerBalanceFlow(h, owner) {
   await api('invoice.approve', { invoice: draft.id, acknowledge: true }); await api('invoice.finalise', { invoice: draft.id, issue_date: '2026-10-01' })
   const first = draft.id
   const pay = async (amount, reference) => { await api('payment.record', { customer, amount, received_on: '2026-11-02', method: 'bank_transfer', reference }); return (await api('payments')).find(row => row.reference === reference).id }
+  let announced
   const manual = async (amount, description) => {
     const charge = (await api('charge.add', { customer, amount, description, taxable: false, effective_date: '2026-10-15' })).charge
     const id = (await api('invoice.manual', { customer, charges: [charge], service_date: '2026-10-15' })).id
+    announced = (await api(`invoices/${id}`)).automaticCredit
     await api('invoice.approve', { invoice: id, acknowledge: true }); await api('invoice.finalise', { invoice: id, issue_date: '2026-11-03' })
     return id
   }
@@ -78,6 +80,7 @@ export async function customerBalanceFlow(h, owner) {
   const second = await manual('250.00', 'Workshop')
   const applied = await api(`invoices/${second}`)
   assert.deepEqual([applied.total_cents, applied.balanceCents, applied.creditedCents, applied.paidCents], [25000, 0, 10000, 15000], 'goodwill first, then cash, fully applied')
+  assert.deepEqual([announced.usedCents, announced.leftDueCents], [applied.creditedCents + applied.paidCents, applied.balanceCents], 'the draft said what issue would use')
   assert.equal(applied.creditedCents + applied.paidCents + applied.balanceCents, applied.total_cents)
   await parity([5000, 0, 5000])
   await api('balance.return', { customer, payment: wire, amount: '60.00', reason: 'More than remains', reference: 'WIRE-OUT-0' }, 409)
@@ -145,7 +148,7 @@ export async function customerBalanceFlow(h, owner) {
 
   // Manual policy: the balance waits until an approver applies it.
   const third = await manual('80.00', 'Manual application')
-  assert.equal((await api(`invoices/${third}`)).balanceCents, 8000)
+  assert.deepEqual([announced, (await api(`invoices/${third}`)).balanceCents], [null, 8000])
   assert.match(await h.page(`/app/invoices/${third}`, owner), /Use this credit: \$80\.00/)
   assert.deepEqual(await api('balance.apply', { invoice: third }), { id: third, appliedCents: 8000 })
   assert.doesNotMatch(await h.page(`/app/invoices/${third}`, owner), /Use this credit/)

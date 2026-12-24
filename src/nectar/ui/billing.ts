@@ -3,6 +3,7 @@ import { billedToSection } from './bill-to'
 import { voidSection } from './invoice-void'
 import { automaticChargeSection } from './charge-review'
 import { heldMoneySection, waitingMoneySection } from './held-money'
+import { automaticCreditHint, automaticCreditSection } from './automatic-credit'
 import { purseInvoiceSection } from './purse-invoices'
 import { canReviewPantry } from '../ledger/pantry-sync'
 import { invoicePartialSection } from './invoice-partial-payments'
@@ -25,6 +26,8 @@ import { disputeHref, invoiceDisputeRecords } from '../invoice-dispute-records'
 import type { Bindings } from '../../auth.server'
 import { can, canRead, type Actor } from '../actor'
 import { DEBIT_HOLD } from '../staged-usage'
+import { automaticCreditCustomers } from '../balance'
+import { keptApart } from '../kept-apart'
 import { invoiceDetail, runDetail, runs } from '../billruns'
 import { monthToBill } from '../bill-run-month'
 import { business } from '../business'
@@ -58,6 +61,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
   const list = await runs(env, actor)
   const policy = await invoiceAutomation(env)
   const previews = await upcomingInvoicePreviews(env, b, policy)
+  const credit = canRead(actor, 'payments') ? await automaticCreditCustomers(env, previews.flatMap(preview => preview.entries)) : []
   const asked = url.searchParams.get('period'), month = isMonth(asked) ? asked : await monthToBill(env, today(b.timezone, clockInstant(env)))
   return page('Billing', actor, h`<h1>Billing</h1><p><a href="/app/planned-bills">Planned bills</a> · <a href="/app/revenue">Revenue schedules</a> · <a href="/app/reports/mrr">MRR report</a> · <a href="/app/reports/billings">Billings report</a> · <a href="/app/reports/ar">AR report</a></p>
     ${can(actor, 'records') ? h`<section class="card" aria-labelledby="prepare"><h2 id="prepare">Prepare a bill run</h2><p class="hint">Legacy monthly subscriptions use completed periods starting in the selected month. Interval plans use the service components due in that month, including advance fees and completed usage separately. A person approves and finalizes manual runs; a separately confirmed automatic policy may issue clean drafts. Preparing again replaces the draft. If a later bill already includes the usage, check the earlier fee and tax separately. Keep unresolved accounts out of automatic billing, bulk approvals and collection.</p>
@@ -65,6 +69,7 @@ export async function billingPage(env: Bindings, actor: Actor, url: URL) {
     ${policy.enabled ? h`<section class="card" aria-labelledby="evening-preview">
       <h2 id="evening-preview">Evening bill run preview</h2>
       ${previews.length ? h`<p class="hint">These estimates reflect the records at preview time. Update customer details or <a href="/app/usage">check usage</a> before issue. Nectar rates the run again at issue time.</p>
+        ${automaticCreditHint(credit)}
         ${previews.map(preview => h`<h3>Scheduled for ${formatDate(preview.day)} at ${String(policy.hour).padStart(2,'0')}:00 (${b.timezone})</h3>
           <p>Previewed ${formatInstant(preview.createdAt, b.timezone)} · ${preview.entries.length} expected · ${preview.entries.filter(entry => entry.exceptions.length).length} need review</p>
           ${table(['Customer', 'Service period', 'Estimated total$', 'Review'], preview.entries.map(entry => [
@@ -119,6 +124,7 @@ export async function runPage(env: Bindings, actor: Actor, id: string, url: URL)
     <section class="card" aria-labelledby="drafts"><div class="card-head"><h2 id="drafts">${run.status === 'draft' ? 'Draft invoices' : 'Invoices'} (${live.length})</h2><div class="toolbar">${actions}${can(actor, 'export') ? h`<a class="download" href="/app/billing/${run.id}.json">Download bill run (JSON)</a>` : ''}</div></div>
       ${run.status === 'draft' && issued && approved ? h`<p class="flash error" role="alert">${marker('alert')}<span>${issued} of these invoices are issued. ${approved} approved ${approved === 1 ? 'one is' : 'ones are'} not: nobody has received or can pay ${approved === 1 ? 'it' : 'them'} yet.${approver ? ` Press “Finalize approved” to issue ${approved === 1 ? 'it' : 'them'}.` : ''}</span></p>` : ''}
       ${silent ? h`<p class="hint">These invoices do not say how to pay them, because the company has saved no <a href="${PAYMENT_DETAILS_PATH}">payment details</a>. The owner can add them; then prepare the run again. Approve them as they are if customers already know how to pay.</p>` : ''}
+      ${automaticCreditHint(run.automaticCredit, customer => { const bill = live.find((i: Row) => i.customer_id === customer && ['draft', 'approved'].includes(i.status)); return bill && `/app/invoices/${bill.id}#automatic-credit` })}
       ${table(['Customer', 'Period', 'Subtotal$', 'Tax$', 'Total$', 'Change vs last$', 'Status', ''], live.map(row), { empty: 'No invoices in this run.' })}</section>
     ${shadow.length ? h`<section class="card" aria-labelledby="shadow"><h2 id="shadow">Shadow drafts (${shadow.length})</h2><p class="hint">Moved-in subscriptions, rated for comparison with the previous biller. They cannot be approved until the owner adopts the subscription.</p>
       ${table(['Customer', 'Period', 'Subtotal$', 'Previous biller$', 'Agrees'], shadow.map((i: any) => [h`<a href="/app/invoices/${i.id}">${i.customer_name}</a>`, formatPeriod(i.period_start, i.period_end), importedCents(i.subtotal_cents,i.currency), i.comparison.incumbent?.found ? importedCents(i.comparison.incumbent.incumbentSubtotalCents,i.currency) : '—', tag(i.comparison.incumbent?.found ? (i.comparison.incumbent.reconciled ? 'Reconciled' : 'Not reconciled') : 'No Stripe invoice')]))}</section>` : ''}
@@ -136,9 +142,11 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
   const cents=(value:number|null|undefined)=>value===null||value===undefined?'—':money(value,i.currency)
   const approver = actor.kind === 'member' && can(actor, 'approve')
   const held = debitHeld(i)
-  const pays = i.status === 'issued' && can(actor, 'receivables') && canRead(actor, 'payments') ? (await payments(env, actor, i.customer_id)).filter((p: any) => p.currency === i.currency && p.unallocated_cents > 0 && !p.remittance_id) : []
+  const unallocated = i.status === 'issued' && can(actor, 'receivables') && canRead(actor, 'payments') ? (await payments(env, actor, i.customer_id)).filter((p: any) => p.currency === i.currency && p.unallocated_cents > 0 && !p.remittance_id) : []
   // Money this customer already paid that is on no bill, while this one still asks for some.
   const separate = new Set(i.heldMoney?.sources.filter((source: Row) => source.kept_apart_by).map((source: Row) => source.id))
+  // Only a person with approval puts a payment on a bill it was kept apart from.
+  const decided = unallocated.length && !approver ? await keptApart(env, i.id) : null, pays = unallocated.filter((p: any) => !decided?.has(p.id))
   const credit = i.balanceCents > 0 ? pays.reduce((sum: number, p: any) => sum + p.unallocated_cents, 0) : 0
   const title = i.number ? `Invoice ${i.number}` : i.status === 'shadow' ? 'Shadow draft' : 'Draft invoice'
   const incumbent = i.comparison.incumbent
@@ -184,6 +192,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${held && can(actor, 'read') ? h`<p><a href="/app/usage/replay?subscription=${i.subscription_id}">Review the unissued debit and earlier void</a></p>` : ''}
     ${!held&&['draft','approved'].includes(i.status)&&i.calculation.inputs?.usageCorrection&&can(actor,'records')?h`<section class="card"><h2>Refresh correcting invoice</h2><p>If invoice terms or available carried credits changed, create a fresh draft for review. The approved usage correction and its customer message stay fixed.</p>${form('invoice.correction.refresh','/app/invoices/{id}',hidden('invoice',i.id),'Prepare fresh correcting draft',{secondary:true})}</section>`:''}
     ${i.status !== 'issued' && !held ? waitingMoneySection(i, actor) : ''}
+    ${automaticCreditSection(i)}
     ${i.status === 'draft' && !held && approver ? h`<section class="card" aria-labelledby="decide"><h2 id="decide">Approve</h2><p class="hint">Approval names these exact inputs. If usage, prices, contract terms or tax change before finalizing, the approval no longer holds.</p>${payNote ? h`<p>${payNote} <a href="${PAYMENT_DETAILS_PATH}">Payment details</a></p>` : ''}
       ${form('invoice.approve', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${i.exceptions.length ? check('I reviewed the exceptions above', 'acknowledge') : ''}`, 'Approve this invoice', { primary: true })}</section>` : ''}
     ${i.status === 'approved' && !held && approver ? h`<section class="card"><h2>Finalize</h2>${form('invoice.finalise', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Invoice date (default today)', 'issue_date', { type: 'date', required: false, hint: 'Any day from the service date for standalone work, or the saved billing due date, up to today.' })}`, 'Number and issue this invoice', { layout: 'row-form' })}</section>` : ''}
@@ -193,7 +202,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
       ${canRead(actor,'payments')?h`${table(['Payment', 'Received', 'Allocated$'], i.allocations.map((a: any) => [a.arrived ? h`${a.reference}<span class="sub">${importedCents(a.arrived.amount, a.arrived.currency)} arrived at the bank</span>` : a.evidence.startsWith(OUTSIDE_CARD) ? h`${a.reference}<span class="sub">${a.evidence}</span>` : a.reference,formatDate(a.received_on), cents(a.amount_cents)]), { empty: 'No payments allocated.' })}${i.paymentMoves.length ? table(['Payment moved away', 'Amount$', 'Now on', 'Moved'], i.paymentMoves.map((m: any) => [m.reference, cents(m.amount_cents), `${m.now_on ?? 'Credit'}${m.changed_customer ? ` (${m.to_customer})` : ''}`, formatDate(localDate(m.moved_at, zone))])) : ''}<p class="hint">Uploaded remittance funds are reviewed and confirmed on <a href="/app/receivables#remittances">Receivables</a>.</p>`:''}
       <p>Invoiced ${importedCents(i.total_cents,i.currency)} = credited ${cents(i.creditedCents)} + paid ${cents(i.paidCents)}${i.writtenOffCents ? ` + written off ${cents(i.writtenOffCents)}` : ''} + owed ${cents(i.balanceCents)}.</p>
       ${heldMoneySection(i, actor)}
-      ${credit ? h`<p>${i.customer_name} already paid ${cents(credit)} that is on no bill. ${approver && i.heldCreditCents > 0 ? 'To use one payment, or a part of it, choose it here instead.' : 'Put it on this bill here.'} No credit note is needed.</p>${form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference}: ${cents(p.unallocated_cents)}${separate.has(p.id) ? ' kept apart from this bill' : ' of credit'}` })), pays[0].id)}${field(`Amount (${i.currency==='USD'?'$':i.currency})`, 'amount', { value: pays.length === 1 && !separate.has(pays[0].id) ? plainMoney(Math.min(credit, i.balanceCents)) : '' })}`, 'Use this customer’s credit', { layout: 'columns', secondary: true })}` : ''}
+      ${credit ? h`<p>${i.customer_name} already paid ${cents(credit)} that is on no bill. ${approver && i.heldCreditCents > 0 ? 'To use one payment, or a part of it, choose it here instead.' : 'Put it on this bill here.'} No credit note is needed.</p>${form('payment.allocate', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${hidden('held', i.heldMoney.basis)}${select('Payment', 'payment', pays.map((p: any) => ({ value: p.id, label: `${p.reference}: ${cents(p.unallocated_cents)}${separate.has(p.id) ? ' kept apart from this bill' : ' of credit'}` })), pays[0].id)}${field(`Amount (${i.currency==='USD'?'$':i.currency})`, 'amount', { value: pays.length === 1 && !separate.has(pays[0].id) ? plainMoney(Math.min(credit, i.balanceCents)) : '' })}`, 'Use this customer’s credit', { layout: 'columns', secondary: true })}` : ''}
       ${approver && i.balanceCents > 0 && (i.currency === 'USD' || !aboveTwoPersonLimit(i.creditPolicy, 1, i.currency)) ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field(`Credit amount (${i.currency==='USD'?'$':i.currency})`, 'amount', { hint: `A credit note lowers this bill for good.${i.heldCreditCents > 0 ? ' It does not use the credit held above.' : ''}` })}${field('Reason', 'reason')}`, 'Issue credit note', { layout: 'columns', secondary: true }) : ''}
       ${!approver && actor.kind === 'member' && can(actor, 'credits.limited') && i.currency === 'USD' && i.status === 'issued' && i.balanceCents > 0 ? form('credit.issue', `/app/invoices/${i.id}`, h`${hidden('invoice', i.id)}${field('Credit amount ($)', 'amount', { hint: `You may credit this customer up to ${money(supportLimitCents(i.creditPolicy))} in 24 hours, the limit the owner set. So far: ${money(i.givenLastDayCents)}.` })}${field('Reason', 'reason')}`, 'Issue support credit', { layout: 'columns', secondary: true }) : ''}
       ${i.allocations.length && can(actor, 'receivables') ? form('payment.move', '/app/invoices/{id}', h`${hidden('from', i.id)}${select('Payment', 'payment', i.allocations.map((a: any) => ({ value: a.payment_id, label: `${a.reference} — ${cents(a.amount_cents)}` })), i.allocations[0].payment_id)}${field('Right invoice number', 'invoice')}${field('Reason', 'reason')}`, 'Move payment', { layout: 'columns', secondary: true }) : ''}</section>` : ''}
