@@ -111,3 +111,32 @@ reduce new tax or revenue. A correcting draft whose available credits change
 must be refreshed and reviewed again. Approval reserves the frozen customer
 explanation atomically with the financial adjustment. Message outcomes remain
 visible; provider acceptance is not delivery, and uncertain sends are not retried.
+
+### Check a charge for usage already voided
+
+A snapshot from before service started can set the opening quantity on a
+time-weighted bill. Its invoice number can be blank in the usage CSV even when
+it affected the bill. An approved void stands across that customer's
+subscriptions. An attempt to add the event again returns
+`correction_event_already_voided` (HTTP 409), even at approval of an earlier
+request. Reject that request and prepare any valid additions separately.
+
+If an older correction added the event back, a new replay excludes it from
+both sides of the comparison. A zero change leaves earlier charges in place.
+
+1. Match the CSV's `effective_status` of `voided` and `correction_id` to the
+   approved void. Check the customer's other corrections in
+   `GET /api/nectar/usage/corrections?subscription=ID` for that event in
+   `payload.add_event_ids`. Original line citations alone do not prove a charge.
+2. Hold any affected draft for finance review. Trace each approved difference
+   to the correcting invoice or the correction line on a later bill. Check all
+   affected periods, tax, minimums, prepaid draws, payments and credits already
+   applied or carried. For example, a $12.50 bill less a $5 credit leaves $7.50.
+   A separate $5 charge for that same voided usage raises the net to $12.50.
+3. For an issued duplicate, have finance record a [numbered credit](/docs/receivables)
+   on the bill that charged it, up to the amount still owed. In the unpaid
+   example, a $5 note on the second bill leaves $7.50 due on the first and
+   zero on the second. For money already collected, reconcile existing refunds
+   and balance credits before arranging a return through the approved payment
+   process. Reference both corrections and invoice numbers, verify the net
+   amount, and keep the original invoice, credit and event history intact.

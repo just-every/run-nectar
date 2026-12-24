@@ -187,8 +187,14 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
   // A bulk void is a set operation, not 10,000 D1 statements/subrequests.
   for(let n=0;n<p.normalized.void_event_ids.length;n+=1000)statements.push(stmt(env,'INSERT INTO nc_usage_voids(id,event_id,correction_id,customer_id) SELECT lower(hex(randomblob(16))),value,?,? FROM json_each(?)',id,s.customer,JSON.stringify(p.normalized.void_event_ids.slice(n,n+1000))))
   const additions=p.normalized.add_event_ids
-  for(let n=0;n<additions.length;n+=80){const ids=additions.slice(n,n+80);statements.push(guard(env,'already_billed',`NOT EXISTS(SELECT 1 FROM nc_usage_events WHERE event_id IN (${ids.map(()=>'?').join(',')}) AND (invoice_id IS NOT NULL OR status<>'active'))`,...ids),
-    stmt(env,`UPDATE nc_usage_events SET invoice_id=? WHERE event_id IN (${ids.map(()=>'?').join(',')})`,id,...ids))}
+  for (let n = 0; n < additions.length; n += 80) {
+    const ids = additions.slice(n, n + 80), slots = ids.map(() => '?').join(',')
+    statements.push(
+      guard(env, 'correction_source_changed', `(SELECT COUNT(*) FROM nc_usage_events e
+        WHERE e.customer_id=? AND e.event_id IN (${slots}) AND e.status='active' AND e.invoice_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM nc_usage_voids v WHERE v.event_id=e.event_id))=?`, s.customer, ...ids, ids.length),
+      stmt(env, `UPDATE nc_usage_events SET invoice_id=? WHERE event_id IN (${slots})`, id, ...ids))
+  }
   let business=p.business
   const documents:Row[]=[],adjustments:UsageAdjustment[]=[]
   let entitySequenceOffset=0

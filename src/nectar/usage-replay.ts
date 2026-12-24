@@ -15,6 +15,13 @@ function eventIds(ids: string[]) {
   return ids
 }
 
+function replayInput(input: RatingInput, events: EventIn[], history: Map<string, Line[]>): RatingInput {
+  const { contracts } = input
+  if (!contracts) return { ...input, events }
+  const invoices = contracts.invoices.map(i => ({ ...i, lines: history.get(i.id) ?? i.lines }))
+  return { ...input, events, contracts: { ...contracts, invoices } }
+}
+
 async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPeriods: number) {
   requireCapability(actor, 'read')
   const subscription = input.text('subscription', { max: 100 })
@@ -42,19 +49,28 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
     raw.push(...await all(env, `SELECT * FROM nc_usage_events WHERE customer_id=? AND status='active' AND event_id IN (${ids.map(() => '?').join(',')})`, sub.customer_id, ...ids))
   }
   insist(raw.length === selected.length, 'correction_event_not_found', 404)
-  insist(raw.filter(e => added.has(e.event_id)).every(e => !e.invoice_id), 'correction_addition_already_billed', 409)
+  // An opening snapshot can affect an invoice without ever receiving an invoice_id.
+  // Its approved void rules out both another void and an addition, even on a pending plan.
   const priorVoids = new Set((await all(env, 'SELECT event_id FROM nc_usage_voids WHERE customer_id=?', sub.customer_id)).map(row => row.event_id))
-  insist(!voids.some(id => priorVoids.has(id)), 'correction_event_already_voided', 409)
-  const removed = new Set([...priorVoids,...voids]), found = new Set<string>(), rerated = new Map<string, Line[]>()
-  const periods = []
+  insist(!selected.some(id => priorVoids.has(id)), 'correction_event_already_voided', 409)
+  insist(raw.filter(e => added.has(e.event_id)).every(e => !e.invoice_id), 'correction_addition_already_billed', 409)
+  const removed = new Set(voids), found = new Set<string>()
+  const baselineLines = new Map<string, Line[]>(), proposedLines = new Map<string, Line[]>()
+  const comparisons = []
   for (const invoice of invoices) {
     const calculation = parseJson<Row>(invoice.calculation_json, {}), saved = calculation.inputs as RatingInput
     insist(saved && saved.subscription?.id === subscription && saved.period?.start === invoice.period_start && saved.period?.end === invoice.period_end && saved.version === invoice.calc_version, 'historical_invoice_inputs_missing', 409)
     const original = rate(saved)
     const storedLines = await all(env, 'SELECT * FROM nc_invoice_lines WHERE invoice_id=? ORDER BY seq', invoice.id)
     insist(original.subtotalCents === invoice.subtotal_cents && original.taxCents === invoice.tax_cents && original.totalCents === invoice.total_cents && canonical(original.lines.map(l => [l.kind,l.priceId,l.amountCents,l.evidence])) === canonical(storedLines.map(l => [l.kind,l.price_id,l.amount_cents,parseJson(l.evidence_json,{})])), 'historical_replay_mismatch', 409)
-    const basis = (await effectiveReplay(env, invoice.id))?.input ?? saved
+    // Older replays could add a voided snapshot back. Exclude it on both sides
+    // and carry each side's own earnings forward to later minimum settlements.
+    const previous = (await effectiveReplay(env, invoice.id))?.input ?? saved
+    const events = previous.events.filter(e => !priorVoids.has(e.eventId))
+    const rebuild = events.length !== previous.events.length || baselineLines.size > 0
+    const basis = rebuild ? replayInput(previous, events, baselineLines) : previous
     const before = rate(basis)
+    if (rebuild) baselineLines.set(invoice.id, before.lines)
     const sources = new Set(Object.values(saved.prices).flatMap(p => p.metric ? [p.metric.sourceId] : p.meterId ? [p.meterId] : []))
     const start = zonedStart(saved.period.start, saved.timezone), end = zonedStart(saved.period.end, saved.timezone)
     for (const event of basis.events) if (removed.has(event.eventId)) found.add(event.eventId)
@@ -66,17 +82,41 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
       const event: EventIn = { eventId: row.event_id, meterId: row.meter_id, quantity: row.quantity, occurredAt: row.occurred_at, properties: parseJson(row.properties_json, {}), invoiceId: row.occurred_at < start ? 'historical-context' : null }
       merged.set(event.eventId, event)
     }
-    const afterInput: RatingInput = { ...basis, events: [...merged.values()].sort((a,b) => a.occurredAt-b.occurredAt || a.eventId.localeCompare(b.eventId)), ...(basis.contracts ? { contracts: { ...basis.contracts, invoices: basis.contracts.invoices.map(i => ({ ...i, lines: rerated.get(i.id) ?? i.lines })) } } : {}) }
+    const afterInput = replayInput(basis, [...merged.values()].sort((a,b) => a.occurredAt-b.occurredAt || a.eventId.localeCompare(b.eventId)), proposedLines)
     const after = rate(afterInput)
-    rerated.set(invoice.id, after.lines)
-    periods.push({ invoice: invoice.id, number: invoice.number, period: saved.period, version: saved.version, source: `/app/invoices/${invoice.id}`, originalFingerprint: invoice.source_fingerprint, before, after, beforeInput: basis, afterInput, deltaSubtotalCents: after.subtotalCents-before.subtotalCents, deltaTaxCents: after.taxCents-before.taxCents, deltaTotalCents: after.totalCents-before.totalCents, eventIds: [...new Set([...saved.events.map(e => e.eventId), ...basis.events.map(e => e.eventId), ...afterInput.events.map(e => e.eventId)])], fingerprint: await fingerprint({ original: invoice.source_fingerprint, afterInput }) })
+    proposedLines.set(invoice.id, after.lines)
+    comparisons.push({
+      invoice: invoice.id, number: invoice.number, period: saved.period, version: saved.version, source: `/app/invoices/${invoice.id}`,
+      originalFingerprint: invoice.source_fingerprint, before, after, beforeInput: basis, afterInput,
+      eventIds: [...new Set([...saved.events.map(e => e.eventId), ...basis.events.map(e => e.eventId), ...afterInput.events.map(e => e.eventId)])],
+    })
   }
-  const prepaid=await replayPrepaidPeriodsIfPresent(env,subscription,periods)
-  for(const p of periods){const revised=prepaid.find(row=>row.invoice===p.invoice);if(!revised)continue;p.afterInput=revised.input;p.after=revised.rating;p.deltaSubtotalCents=p.after.subtotalCents-p.before.subtotalCents;p.deltaTaxCents=p.after.taxCents-p.before.taxCents;p.deltaTotalCents=p.after.totalCents-p.before.totalCents;p.fingerprint=await fingerprint({original:p.originalFingerprint,afterInput:p.afterInput})}
   insist(selected.every(id => found.has(id)), 'correction_event_outside_range', 409)
+  const prepaid = comparisons.filter(p => p.beforeInput.prepaid)
+  if (prepaid.length) {
+    const entries = (await prepaidSnapshot(env, subscription))?.entries ?? []
+    // An earlier void can also change how much prepaid credit reaches the next period.
+    const baseline = baselineLines.size ? replayPrepaidPeriods(prepaid.map(p => ({ ...p, afterInput: p.beforeInput })), entries) : []
+    const proposed = replayPrepaidPeriods(prepaid, entries)
+    for (const [index, p] of prepaid.entries()) {
+      if (baseline[index]) {
+        p.beforeInput = baseline[index].input
+        p.before = baseline[index].rating
+      }
+      p.afterInput = proposed[index].input
+      p.after = proposed[index].rating
+    }
+  }
+  const periods = []
   const totals = { subtotalCents: 0, taxCents: 0, totalCents: 0 }
-  for (const p of periods) {
-    totals.subtotalCents += p.deltaSubtotalCents; totals.taxCents += p.deltaTaxCents; totals.totalCents += p.deltaTotalCents
+  for (const p of comparisons) {
+    const deltaSubtotalCents = p.after.subtotalCents - p.before.subtotalCents
+    const deltaTaxCents = p.after.taxCents - p.before.taxCents
+    const deltaTotalCents = p.after.totalCents - p.before.totalCents
+    periods.push({ ...p, deltaSubtotalCents, deltaTaxCents, deltaTotalCents, fingerprint: await fingerprint({ original: p.originalFingerprint, afterInput: p.afterInput }) })
+    totals.subtotalCents += deltaSubtotalCents
+    totals.taxCents += deltaTaxCents
+    totals.totalCents += deltaTotalCents
     insist(Object.values(totals).every(Number.isSafeInteger), 'correction_amount_out_of_range')
   }
   return { status: 'unresolved', scope: 'selected-issued-range-only', subscription, fromPeriod: from, throughPeriod: through, voidEventIds: voids, addEventIds: additions, periods, delta: totals, fingerprint: await fingerprint(periods.map(p => p.fingerprint)), warning: 'Preview only. Later periods may also be affected by predecessor changes. No event, invoice, credit, approval or issue block has changed; financial disposition requires a separate governed correction.' }
@@ -86,8 +126,3 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
 // preparation must include all downstream issued windows, even beyond it.
 export const previewUsageCorrection=(env:Bindings,actor:Actor,input:Input)=>historicalReplay(env,actor,input,36)
 export const replayUsageDisposition=(env:Bindings,actor:Actor,input:Input)=>historicalReplay(env,actor,input,Infinity)
-
-async function replayPrepaidPeriodsIfPresent(env:Bindings,subscription:string,periods: Parameters<typeof replayPrepaidPeriods>[0]) {
-  const selected=periods.filter(period=>period.beforeInput.prepaid)
-  return selected.length?replayPrepaidPeriods(selected,(await prepaidSnapshot(env,subscription))?.entries??[]):[]
-}

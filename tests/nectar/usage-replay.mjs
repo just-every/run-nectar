@@ -117,12 +117,88 @@ export async function usageReplayFlow(h, owner, options = {}) {
   assert.deepEqual(await api(`invoices/${bulkInvoice.id}`), savedBulk, 'USE-004 10,000-event replay leaves July immutable')
   const dispositions=await usageDispositionFlow(h,owner,{subscription,customer,issued,late,body,accountant,readerKey,usageKey,bulkSource,bulkPrice,bulkSub,bulk,bulkInvoice,savedBulk,foreign,options})
   await erasedVoidsFlow(h, owner, { meter: source.code, price: prices.find(price => kinds.get(price) === 'time_weighted') })
+  await voidedPredecessor(h, owner, source.code, issued[0].lines.find(line => kinds.get(line.price_id) === 'time_weighted').meter_id)
   console.log('USE-004 historical range, 10,000-event void preview, maximum/unique/latest/time-weighted deltas, predecessor, tax, authority and unresolved blocking passed')
   return { ...dispositions, subscription, invoice: issued[0].id, lateEvent: late.event_id, paths: [`/app/invoices/${issued[0].id}`, `/app/usage/replay?subscription=${subscription}&period=2020-01`] }
 }
 
 // Immutable money and source fields, independent of later ledger projections.
 const issuedEvidence = invoice => Object.fromEntries(['id','number','status','subtotal_cents','tax_cents','total_cents','source_fingerprint','approved_fingerprint','calc_version','calculation','lines','approved_by','approved_at','issued_by','issued_at','issue_date','due_date'].map(k=>[k,invoice[k]]))
+
+async function voidedPredecessor(h, owner, source, meter) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const customer = (await api('customer.create', { external_id: 'opening', name: 'Opening snapshots', billing_email: 'opening@example.test' })).id
+  const product = (await api('product.create', { code: 'opening', name: 'Capacity' })).id
+  const price = (await api('price.create', { product, meter, kind: 'unit', unit_amount: '1', taxable: false })).id
+  const event = (event_id, quantity, day, resource) => ({ event_id, customer: 'opening', meter: source, quantity, occurred_at: day + 'T00:00:00Z', properties: { resource } })
+  const read = invoice => api(`invoices/${invoice}`)
+  async function issue(invoice, issue_date) {
+    await api('invoice.approve', { invoice, acknowledge: true })
+    await api('invoice.finalise', { invoice, issue_date })
+    return read(invoice)
+  }
+  async function month(period) {
+    const { id: subscription } = await api('subscription.create', { customer, start_date: period + '-01', term_months: 1, price: [price] })
+    const run = await api('billrun.prepare', { period })
+    const draft = (await api(`runs/${run.id}`)).invoices.find(i => i.customer_id === customer)
+    return { original: await issue(draft.id, draft.period_end), range: { subscription, from_period: period, through_period: period, void_event_ids: [], add_event_ids: [] } }
+  }
+  const prepare = (body, status) => api('usage.correction.prepare', { ...body, reason: 'Reviewed snapshots', explanation: 'We checked the opening capacity.' }, status)
+  const approve = (correction, status) => api('usage.correction.decide', { correction, decision: 'approved' }, status)
+
+  // February closed before the January snapshot arrived. April used it as
+  // opening context, so it has no invoice number even though it contributed $5.
+  const february = await month('2014-02')
+  const opening = event('opening-state', '10', '2014-01-31', 'one')
+  await api('usage.submit', { events: [opening, event('kept-state', '15', '2014-04-16', 'one')] })
+  const march = await month('2014-03')
+  const { original, range } = await month('2014-04')
+  assert.equal(original.total_cents, (10 * 15 + 15 * 15) * 100 / 30)
+  assert.deepEqual(original.lines.find(line => line.meter_id === meter).evidence.contextEventIds, [opening.event_id])
+  const pending = await prepare({ ...february.range, add_event_ids: [opening.event_id] })
+  assert.equal(pending.plan.delta.totalCents, 1000)
+  const removal = await prepare({ ...range, void_event_ids: [opening.event_id] })
+  assert.equal(removal.plan.delta.totalCents, -500)
+  await approve(removal.id)
+  const credited = await read(original.id)
+  assert.deepEqual(issuedEvidence(credited), issuedEvidence(original))
+  assert.deepEqual([credited.total_cents, credited.creditedCents, credited.balanceCents], [1250, 500, 750])
+  assert.deepEqual(credited.credits.map(c => [c.correction_id, c.amount_cents]), [[removal.id, 500]])
+
+  const late = event('additional-state', '2', '2014-04-16', 'two')
+  await api('usage.submit', { events: [late] })
+  const state = async () => ({
+    audit: await api('audit'), register: await api('number-register'), mails: h.mails.length,
+    corrections: await Promise.all([range, february.range].map(r => api(`usage/corrections?subscription=${r.subscription}`))),
+  })
+  const saved = await state()
+  const refused = response => assert.equal(response.error, 'correction_event_already_voided')
+  refused(await api('usage.correction.authorize', { correction: pending.id }, 409))
+  refused(await approve(pending.id, 409))
+  for (const add_event_ids of [[opening.event_id], [late.event_id, opening.event_id]]) {
+    refused(await api('usage.correction.preview', { ...range, add_event_ids }, 409))
+    refused(await prepare({ ...range, add_event_ids }, 409))
+  }
+  assert.deepEqual(await state(), saved, 'Refusals leave approvals, documents, audit and messages alone')
+  await api('usage.correction.decide', { correction: pending.id, decision: 'rejected' })
+  // The separate March bill still has the voided snapshot in its saved inputs.
+  // Removing it only on the proposed side would invent a $10 credit.
+  const replay = await api('usage.correction.preview', march.range)
+  assert.equal(march.original.total_cents, 1000)
+  assert.deepEqual(replay.periods.map(p => [p.before.totalCents, p.after.totalCents, p.deltaTotalCents]), [[0, 0, 0]])
+  assert.deepEqual(issuedEvidence(await read(march.original.id)), issuedEvidence(march.original))
+  const empty = () => api('usage.correction.preview', range)
+  assert.deepEqual((await empty()).delta, { subtotalCents: 0, taxCents: 0, totalCents: 0 })
+  const valid = await prepare({ ...range, add_event_ids: [late.event_id] })
+  assert.deepEqual(valid.plan.periods.map(p => [p.before.totalCents, p.after.totalCents]), [[750, 850]])
+  const debit = await issue((await approve(valid.id)).invoice)
+  assert.equal(debit.total_cents, 2 * 15 * 100 / 30, 'Only the other resource bills for half a month')
+  assert.equal((await prepare({ ...range, add_event_ids: [late.event_id] }, 409)).error, 'correction_addition_already_billed')
+  assert.equal((await empty()).delta.totalCents, 0)
+  assert.deepEqual(await read(original.id), credited, 'Original invoice and its one numbered credit stay intact')
+  assert.deepEqual(issuedEvidence(await read(february.original.id)), issuedEvidence(february.original))
+  console.log('USE-004 approved opening snapshot void blocks pending and new additions, with no repeated credit or charge')
+}
 
 export async function usageDispositionFlow(h,owner,ctx) {
   const api=(path,body,status)=>h.api(path,owner,body,status), read=id=>api(`invoices/${id}`)
