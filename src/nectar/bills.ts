@@ -2,7 +2,7 @@
 // read back what became of each under the reference it came with.
 import type { Bindings } from '../auth.server'
 import { requireCapability, requireRead, type Actor } from './actor'
-import { BALANCE_SQL } from './balance-sql'
+import { BALANCE_SQL, REFUND_REVERSAL_SQL } from './balance-sql'
 import { requireBusiness } from './business'
 import { billedLater, proposeBillPlan } from './bill-plans'
 import { all, canonical, insist, NectarError, one, parseJson, type Row } from './core'
@@ -139,7 +139,7 @@ export async function billed(env: Bindings, actor: Actor, url: URL) {
     all(env, `SELECT id,invoice_id,number,reason,issued_at,amount_cents,COALESCE(tax_cents,0) AS tax_cents,COALESCE(applied_cents,amount_cents) AS applied_cents FROM nc_credit_notes WHERE invoice_id ${IN} ORDER BY issued_at,rowid`, ids),
     all(env, `SELECT r.id,r.invoice_id,r.payment_id,r.refund_ref,r.amount,r.at,r.refunded_on FROM (${cashRefunds}) r WHERE r.consistent AND r.invoice_id ${IN}
       AND NOT EXISTS(SELECT 1 FROM nc_processor_objects o WHERE o.kind='refund' AND o.account_ref=r.account_ref AND o.object_ref=r.refund_ref AND o.status IN ('failed','canceled')) ORDER BY r.at,r.id`, ids),
-    all(env, `SELECT r.id,r.invoice_id,a.payment_id,r.amount_cents,r.occurred_at FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id WHERE r.invoice_id ${IN} ORDER BY r.occurred_at,r.id`, ids),
+    all(env, `SELECT r.id,r.invoice_id,a.payment_id,r.amount_cents,r.occurred_at FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id WHERE r.invoice_id ${IN} AND NOT ${REFUND_REVERSAL_SQL} ORDER BY r.occurred_at,r.id`, ids),
   ])
   const bills = rows.flatMap(row => {
     const invoice = invoices.find(i => i.id === row.invoice), planned = parseJson<Row>(row.impact_json, {}).invoice, of = (entries: Row[]) => entries.filter(entry => entry.invoice_id === row.invoice)

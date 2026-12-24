@@ -5,7 +5,15 @@
 export const WRITE_OFF_NET_SQL = `(COALESCE((SELECT SUM(amount_cents) FROM nc_write_offs WHERE invoice_id=i.id AND status='executed'),0) - COALESCE((SELECT SUM(amount_cents) FROM nc_write_off_recoveries WHERE invoice_id=i.id),0))`
 export const GOODWILL_APPLIED_SQL = `COALESCE((SELECT SUM(amount_cents) FROM nc_balance_entries WHERE kind='application' AND grant_id IS NOT NULL AND invoice_id=i.id),0)`
 export const PROCESSOR_REVERSED_SQL = `COALESCE((SELECT SUM(amount_cents) FROM nc_processor_reversals WHERE invoice_id=i.id),0)`
-export const BALANCE_SQL = `(i.total_cents - COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id = i.id), 0) - COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id = i.id), 0) - COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0) - ${WRITE_OFF_NET_SQL} - ${GOODWILL_APPLIED_SQL} + ${PROCESSOR_REVERSED_SQL})`
+/** A dispute or refund `object` of `account` after which a person opened the bill again. The bill then asks for that money
+ * itself, so the record holds nothing back any more and no credit belongs to it. */
+export const reopenedSql = (account: string, object: string) => `EXISTS(SELECT 1 FROM nc_processor_reversals z WHERE z.account_ref=${account} AND z.source_ref=${object})`
+/** Reversal `r` stands for a refund the processor made. Whoever lists refunds beside reversals counts that money once. */
+export const REFUND_REVERSAL_SQL = `EXISTS(SELECT 1 FROM nc_processor_objects o WHERE o.kind='refund' AND o.status NOT IN ('failed','canceled') AND o.account_ref=r.account_ref AND o.object_ref=r.source_ref)`
+/** A dispute `o` that still holds what its bill may ask for: open, or lost and not yet opened again by a person. */
+export const holdingDisputeSql =(o: string) => `${o}.kind IN ('dispute','ach_return') AND (${o}.status IN ('needs_response','under_review','warning_needs_response','warning_under_review')
+  OR ${o}.status='lost' AND NOT (${o}.kind='dispute' AND ${reopenedSql(`${o}.account_ref`, `${o}.object_ref`)}))`
+export const BALANCE_SQL =`(i.total_cents - COALESCE((SELECT SUM(COALESCE(applied_cents,amount_cents)) FROM nc_credit_notes WHERE invoice_id = i.id), 0) - COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id = i.id), 0) - COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0) - ${WRITE_OFF_NET_SQL} - ${GOODWILL_APPLIED_SQL} + ${PROCESSOR_REVERSED_SQL})`
 /** A customer's own payment settled this invoice. A void, a write-off, a full credit or a zero total owes nothing either, but nobody paid it. */
 export const PAID_SQL = `(${BALANCE_SQL}<=0 AND COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)>${PROCESSOR_REVERSED_SQL}
   AND NOT EXISTS(SELECT 1 FROM nc_write_offs WHERE invoice_id=i.id AND status='executed'))`

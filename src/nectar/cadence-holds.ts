@@ -4,6 +4,7 @@ import { requireBusiness, type Business } from './business'
 import { today } from './dates'
 import { BALANCE_SQL } from './receivables'
 import { clockInstant } from './clock'
+import { holdingDisputeSql } from './balance-sql'
 
 /** Payments and credits reduce the ledger balance first. Open disputed cents
  * then reduce the collectible remainder, without changing books or attributing tax. */
@@ -16,7 +17,7 @@ export async function collectibleInvoice(env: Bindings, invoiceId: string, insta
     FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=? AND i.status='issued'`,invoiceId)
   insist(invoice,'invoice_not_found',404)
   const disputes=await all(env,'SELECT * FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL ORDER BY id',invoiceId)
-  const processorDisputes=await all(env,"SELECT object_ref,amount_cents FROM nc_processor_objects WHERE invoice_id=? AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review')",invoiceId)
+  const processorDisputes=await all(env,`SELECT p.object_ref,p.amount_cents FROM nc_processor_objects p WHERE p.invoice_id=? AND ${holdingDisputeSql('p')}`,invoiceId)
   const disputedCents=disputes.reduce((sum,row)=>sum+row.amount_cents,0)+processorDisputes.reduce((sum,row)=>sum+row.amount_cents,0)
   const promise=await one(env,'SELECT rowid AS ordinal,* FROM nc_cadence_promises WHERE invoice_id=? ORDER BY rowid DESC LIMIT 1',invoiceId)
   const allocations=await all(env,'SELECT id,payment_id,amount_cents FROM nc_allocations WHERE invoice_id=? ORDER BY id',invoiceId)
@@ -42,7 +43,6 @@ export async function accountContactHold(env: Bindings, customer: string) {
   const local = await all(env, `SELECT d.id,d.invoice_id,d.amount_cents FROM nc_cadence_disputes d
     JOIN nc_invoices i ON i.id=d.invoice_id WHERE i.customer_id=? AND d.resolved_at IS NULL ORDER BY d.id`, customer)
   const processor = await all(env, `SELECT p.account_ref,p.invoice_id,p.object_ref,p.amount_cents,p.status FROM nc_processor_objects p
-    WHERE p.customer_id=? AND p.kind IN ('dispute','ach_return')
-    AND p.status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review') ORDER BY p.account_ref,p.object_ref`, customer)
+    WHERE p.customer_id=? AND ${holdingDisputeSql('p')} ORDER BY p.account_ref,p.object_ref`, customer)
   return { held: local.length > 0 || processor.length > 0, local, processor }
 }

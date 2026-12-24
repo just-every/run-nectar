@@ -105,9 +105,10 @@ agent gave the same customer in the last 24 hours, in credits, goodwill and
 write-offs together, in the bill's currency. A refusal says the sum so far. A
 piece that two people decided is not counted for either of them, and what an
 agent prepared counts for that agent and for the person who approved it. A void
-issues a credit note, so it counts too. Refunds, returned payments and their
-credit notes are money that went back; each is still measured by itself. While
-no limit is set, nothing is counted.
+does not count, because its replacement asks for the same total. Refunds,
+returned payments and their credit notes are money that went back. Voids and
+returned money are each still measured by themselves. While no limit is set,
+nothing is counted.
 
 Each write-off and recovery saves its balanced journal entry in the same
 transaction and posts it to QuickBooks Online with the installation's
@@ -347,6 +348,28 @@ the refund shows as sent, propose `subscription_cancel` with mode `immediate`.
 The approval page lists what ends and what was already returned. Ending it sends
 no further refund and issues no credit. After a part refund, use mode `term_end`:
 service runs to the end of the period already billed.
+
+### When the card company takes a payment back
+
+When you lose a card dispute, or somebody refunds a payment in Stripe, the money
+is gone but the bill still counts as paid and the customer keeps access. Nectar
+puts each such bill on Home for everybody who may approve. The line names the bill,
+the customer and the sum, and opens the bill, where you choose:
+
+- **Collect again** makes the customer owe the sum on that bill once more. No card
+  is charged and no email goes out then. Your reminders include the bill again,
+  unless another dispute still holds the customer.
+- **End access** ends the subscription on the day you name.
+- **Leave as it is** closes the item. Choose it for a refund you meant as a favor.
+
+For a refund, issuing its credit note on the bill closes the item as well. If you
+end access or leave the item and change your mind, the bill still offers
+**Collect again**. If you then give up on the sum, write it off.
+
+If you win a dispute, or a refund fails, after you opened its bill again, the
+customer paid after all. Write off what the bill still asks for, so they are not
+asked twice. An agent with the grant `read.money_taken_back` can tell you what is
+waiting. It cannot decide.
 
 ### Review an agent's invoice refund correction
 

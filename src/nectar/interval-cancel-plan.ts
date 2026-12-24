@@ -54,7 +54,6 @@ export async function cancellationPlan(env: Bindings, subscription: string, date
       }
       if (creditUnused) {
         insist(!(await all(env, 'SELECT id FROM nc_credit_notes WHERE invoice_id=?', invoice.id)).length && !await refundUnconfirmed(env, invoice.id), 'cancellation_source_already_adjusted', 409)
-        insist(!(await uncreditedRefunds(env, invoice.id)).length, 'processor_refund_not_credited', 409)
       }
     }
     if (!creditUnused) continue
@@ -83,6 +82,10 @@ export async function cancellationPlan(env: Bindings, subscription: string, date
     if (!amountCents) continue
     // The card company already took at least these days' money back. The service ends, and no credit repeats it.
     if (!allowAdjusted && await cardDisputedCents(env, invoice.id) >= amountCents) continue
+    // So did a refund made in Stripe. One that covers only some of the days needs its own credit first.
+    const sentBack = allowAdjusted ? [] : await uncreditedRefunds(env, invoice.id)
+    if (sentBack.length && sentBack.reduce((sum, row) => sum + (row.currency === invoice.currency ? row.amountCents : 0), 0) >= amountCents) continue
+    insist(!sentBack.length, 'processor_refund_not_credited', 409)
     // A write-off lowers the balance without money, so the part above it is not money paid.
     // The paid-access detector (allowAdjusted) only reads, and compares payments itself.
     insist(allowAdjusted || invoice.written_off_cents <= 0, 'cancellation_source_written_off', 409)

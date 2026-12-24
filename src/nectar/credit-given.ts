@@ -14,9 +14,9 @@ const TWO_PEOPLE_SQL = `(EXISTS(SELECT 1 FROM nc_credit_requests q WHERE q.credi
 /** An agent's credit is one it prepared and a person approved. */
 const AGENT_SQL = `(EXISTS(SELECT 1 FROM nc_proposals p WHERE p.id=n.proposal_id AND p.created_by_kind='agent' AND p.created_by=g.agent)
   OR EXISTS(SELECT 1 FROM nc_usage_corrections c WHERE c.id=n.correction_id AND c.prepared_by_kind='agent' AND c.prepared_by=g.agent))`
-/** The credit note of money already sent back gives nothing, so it is not in the sum. */
+/** The credit note of money already sent back gives nothing, and neither does a void, whose replacement asks for the same total. */
 const notes = (whose: string) => `COALESCE((SELECT SUM(n.amount_cents) FROM nc_credit_notes n WHERE n.customer_id=g.customer AND n.currency=g.currency AND n.issued_at>g.since AND ${whose}
-  AND n.invoice_refund_id IS NULL AND NOT EXISTS(SELECT 1 FROM nc_prepaid_refund_credits r WHERE r.credit_id=n.id) AND NOT ${TWO_PEOPLE_SQL}),0)`
+  AND n.invoice_refund_id IS NULL AND n.void_replacement_id IS NULL AND NOT EXISTS(SELECT 1 FROM nc_prepaid_refund_credits r WHERE r.credit_id=n.id) AND NOT ${TWO_PEOPLE_SQL}),0)`
 const PERSON_SQL = `${notes('n.issued_by=g.label')}
   +COALESCE((SELECT SUM(b.amount_cents) FROM nc_balance_requests b WHERE b.kind='goodwill' AND b.status='executed' AND b.approval_mode='single-person' AND b.customer_id=g.customer AND b.currency=g.currency AND b.approved_at>g.since AND b.approved_by_id=g.id),0)
   +COALESCE((SELECT SUM(w.amount_cents) FROM nc_write_offs w WHERE w.status='executed' AND w.approval_mode='single-person' AND w.customer_id=g.customer AND w.currency=g.currency AND w.approved_at>g.since AND w.approved_by_id=g.id),0)`

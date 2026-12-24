@@ -5,6 +5,7 @@
 // one record. Nothing in this file sends money.
 import type { Bindings } from '../auth.server'
 import { actorLabel, can, requireMember, type Actor } from './actor'
+import { reopenedSql } from './balance-sql'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
@@ -23,7 +24,7 @@ import { cashRefunds, observedRefunds } from './processor-reports'
 import { REFUND_CREDIT_BLOCKS } from './refund-credit-blocks'
 import { revenueCreditStatements } from './revenue-records'
 
-export const REFUNDS_DEFINITION = 'Cash refunds that belong to these months, by refund date or by the month their credit counts in. Revenue changes only when a refund has its numbered credit. A refund with credited false has not reduced revenue yet, so revenue in its revenuePeriod is not final. Amounts are negative; beforeTaxCents is the revenue part and taxCents the tax. Until a credit is issued both are what it would reverse today. Pending, uncertain and failed refunds are not listed.'
+export const REFUNDS_DEFINITION = 'Cash refunds that belong to these months, by refund date or by the month their credit counts in. Revenue changes only when a refund has its numbered credit. A refund with credited false has not reduced revenue yet, so revenue in its revenuePeriod is not final. Amounts are negative; beforeTaxCents is the revenue part and taxCents the tax. Until a credit is issued both are what it would reverse today. Pending, uncertain and failed refunds are not listed, nor a refund whose invoice a person opened again, because that invoice is owed once more.'
 
 export interface RefundCredit {
   reference: string; date: string
@@ -39,7 +40,7 @@ export interface RefundCredit {
 export interface RefundsNotCredited { count: number; amountCents: number; beforeTaxCents: number | null; taxCents: number | null }
 
 /** What a payment still holds on an invoice after bank reversals, refunds and returns. */
-const heldOf = (payment: string, invoice: string) => `(COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=${payment} AND invoice_id=${invoice}),0)
+export const heldOf = (payment: string, invoice: string) => `(COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=${payment} AND invoice_id=${invoice}),0)
   -COALESCE((SELECT SUM(r.amount_cents) FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id WHERE a.payment_id=${payment} AND r.invoice_id=${invoice}),0)
   -COALESCE((SELECT SUM(amount_cents) FROM nc_invoice_refunds WHERE payment_id=${payment} AND invoice_id=${invoice} AND destination='original' AND status IN ('claimed','uncertain','completed')),0))`
 
@@ -48,14 +49,14 @@ const UNSUPPORTED = "('prepaid_purchase','prepaid_drawdown','prepaid_credit','us
 /** Every confirmed cash refund once, with its credit when it has one. Returns
  * of money that never paid an invoice have no revenue and are left out. A
  * credited refund that later failed keeps its credit and says so. */
-async function refundRows(env: Bindings, filter: { invoice?: string; customer?: string | null } = {}) {
+export async function refundRows(env: Bindings, filter: { invoice?: string; customer?: string | null } = {}) {
   return replaceFailed(await all(env, `SELECT q.*,${paymentMode('q.payment_id')} AS mode,${heldOf('q.payment_id', 'q.invoice_id')} AS held FROM (WITH refunds AS (
       SELECT r.*,COALESCE(r.invoice_id,(SELECT MIN(invoice_id) FROM nc_allocations WHERE payment_id=r.payment_id HAVING COUNT(DISTINCT invoice_id)=1)) AS applied_invoice
       FROM (${cashRefunds}) r WHERE NOT EXISTS(SELECT 1 FROM nc_processor_cash_returns x WHERE x.id=r.native_id)), listed AS (SELECT account_ref,refund_ref,native_id,amount,currency,at,refunded_on,consistent,customer_id,payment_id,applied_invoice,0 AS failed FROM refunds
       UNION ALL SELECT o.account_ref,o.refund_ref,o.native_id,o.amount,o.currency,o.at,o.refunded_on,1,o.customer_id,o.payment_id,o.invoice_id,1 FROM nc_original_method_refunds o
         WHERE o.native_id IN (${observedRefunds}) AND NOT EXISTS(SELECT 1 FROM refunds WHERE native_id=o.native_id))
     SELECT r.account_ref,r.refund_ref,r.native_id,r.amount,r.currency,r.at,r.refunded_on,r.consistent,r.failed,r.customer_id,c.name AS customer_name,c.erased_at,
-      i.id AS invoice_id,i.number,i.currency AS invoice_currency,i.status AS invoice_status,i.total_cents,i.tax_cents,i.billing_entity_id,
+      ${reopenedSql('r.account_ref', 'r.refund_ref')} AS reopened,i.subscription_id,i.id AS invoice_id,i.number,i.currency AS invoice_currency,i.status AS invoice_status,i.total_cents,i.tax_cents,i.billing_entity_id,
       n.id AS credit_id,n.number AS credit_number,n.amount_cents AS credit_cents,n.tax_cents AS credit_tax,n.issued_at AS credit_at,v.recognition_date,v.amount_cents AS recognized,
       COALESCE(r.payment_id,(SELECT MIN(payment_id) FROM nc_allocations WHERE invoice_id=i.id HAVING COUNT(DISTINCT payment_id)=1)) AS payment_id,
       COALESCE((SELECT SUM(amount_cents) FROM nc_credit_notes WHERE invoice_id=i.id),0) AS credited_cents,
@@ -92,8 +93,9 @@ function replaceFailed(rows: Row[]) {
 }
 
 /** Why this refund cannot take a credit now, or null when it can. */
-function blocked(row: Row): keyof typeof REFUND_CREDIT_BLOCKS | null {
+export function blocked(row: Row): keyof typeof REFUND_CREDIT_BLOCKS | null {
   if (row.erased_at) return 'customer_erased'
+  if (row.reopened) return 'refund_payment_reversed'
   if (!row.consistent) return 'processor_refund_source_changed'
   if (!row.invoice_id || !row.payment_id || row.invoice_status !== 'issued') return 'refund_invoice_unknown'
   if (row.currency !== row.invoice_currency) return 'currency_refund_not_supported'
@@ -126,6 +128,8 @@ export async function refundsForRevenue(env: Bindings, range: { from: string; to
   const inRange = (period: string) => period >= range.from && period <= range.to
   const refunds: RefundCredit[] = [], pending = new Map<string, { amount: number; tax: number }>()
   for (const row of await refundRows(env, { customer: range.customer })) {
+    // Its bill asks for this money again, so revenue already stands as it should.
+    if (row.reopened && !row.credit_id) continue
     if (range.entity === 'imported' ? row.invoice_id : range.entity === 'business' ? !row.invoice_id || row.billing_entity_id : range.entity && row.billing_entity_id !== range.entity) continue
     const date = row.refunded_on ?? localDate(row.at, timezone), credited = !!row.credit_id
     // Several open refunds on one invoice share its tax in the order they happened.
@@ -153,17 +157,17 @@ const creditHow = (row: Row) => `A person with approval issues the credit at /ap
 
 /** One invoice's refunds that still need a credit, for its page and its credit answers. */
 export async function uncreditedRefunds(env: Bindings, invoice: string) {
-  return (await refundRows(env, { invoice })).filter(row => !row.credit_id).map(row => {
+  return (await refundRows(env, { invoice })).filter(row => !row.credit_id && !row.reopened).map(row => {
     const block = blocked(row)
     return { reference: row.refund_ref as string, at: row.at as number, currency: row.currency as string, amountCents: row.amount as number, taxCents: block ? null : taxOf(row), blocked: block, note: block && REFUND_CREDIT_BLOCKS[block] }
   })
 }
-/** What the card company took back on one invoice, or holds until it decides. */
+/** What the card company took back on one invoice, or holds until it decides. A bill opened again asks for it itself. */
 export const cardDisputedCents = async (env: Bindings, invoice: string) =>
-  Number((await one(env, "SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_processor_objects WHERE invoice_id=? AND kind='dispute' AND status IN ('needs_response','under_review','lost')", invoice))!.cents)
-/** Confirmed cash that went back on one invoice, credited or not. */
+  Number((await one(env, `SELECT COALESCE(SUM(amount_cents),0) AS cents FROM nc_processor_objects o WHERE invoice_id=? AND kind='dispute' AND status IN ('needs_response','under_review','lost') AND NOT ${reopenedSql('o.account_ref', 'o.object_ref')}`, invoice))!.cents)
+/** Confirmed cash that went back on one invoice, credited or not. What the bill asks for again is in its balance instead. */
 export const cashReturnedCents = async (env: Bindings, invoice: string) =>
-  (await refundRows(env, { invoice })).reduce((sum, row) => sum + (row.failed ? 0 : row.amount as number), 0)
+  (await refundRows(env, { invoice })).reduce((sum, row) => sum + (row.failed || row.reopened ? 0 : row.amount as number), 0)
 const brief = (row: Row) => ({ refund: row.refund_ref, amountCents: row.amount })
 
 /** The refund a credit request is about: the one it names, or the only one that
@@ -179,7 +183,7 @@ export async function refundToCredit(env: Bindings, actor: Actor, input: Input, 
     insist(row.amount === amount, 'refund_credit_amount_mismatch', 409, brief(row))
     return row
   }
-  const open = rows.filter(row => !row.credit_id)
+  const open = rows.filter(row => !row.credit_id && !row.reopened)
   if (!open.length) return null
   const matching = open.filter(row => row.amount === amount)
   insist(matching.length, 'exceeds_balance', 409, { balanceCents: invoice.balance_cents, refundsNotCredited: open.map(brief) })
@@ -239,6 +243,7 @@ export async function creditRefund(env: Bindings, actor: Actor, reason: string, 
     guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision),
     // The live evidence still names one uncredited refund, and nothing else has credited this invoice meanwhile.
     guard(env, 'refund_already_credited', `EXISTS(SELECT 1 FROM (${cashRefunds}) r WHERE r.account_ref=? AND r.refund_ref=? AND r.native_id IS NULL AND r.consistent AND r.amount=?)`, row.account_ref, row.refund_ref, row.amount),
+    guard(env, 'refund_payment_reversed', `NOT ${reopenedSql('?', '?')}`, row.account_ref, row.refund_ref),
     guard(env, 'invoice_refund_unresolved', "NOT EXISTS(SELECT 1 FROM nc_invoice_refunds WHERE invoice_id=? AND status IN ('claimed','uncertain'))", row.invoice_id),
     guard(env, 'refund_already_reversed', `${heldOf('?', '?')}>=? AND COALESCE((SELECT SUM(amount_cents) FROM nc_credit_notes WHERE invoice_id=?),0)=?`,
       ...[1, 2, 3].flatMap(() => [row.payment_id, row.invoice_id]), row.amount, row.invoice_id, row.credited_cents),

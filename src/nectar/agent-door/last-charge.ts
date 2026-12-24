@@ -1,5 +1,6 @@
 import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
+import { REFUND_REVERSAL_SQL } from '../balance-sql'
 import { all } from '../core'
 import { customerProcessorFacts } from '../customer-billing-record'
 import { localDate } from '../dates'
@@ -51,7 +52,7 @@ export async function lastCharge(env: Bindings, actor: Actor, customer: string, 
     UNION ALL
     SELECT 'reversal',r.amount_cents,r.occurred_at,NULL FROM nc_processor_reversals r
       JOIN nc_allocations a ON a.id=r.allocation_id AND a.invoice_id=r.invoice_id
-      WHERE r.customer_id=?1 AND a.payment_id=?2
+      WHERE r.customer_id=?1 AND a.payment_id=?2 AND NOT ${REFUND_REVERSAL_SQL}
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (a.id,r.id,r.invoice_id))
     ORDER BY 3,2`, customer, receipt.payment, receipt.currency)
   return { mode: receipt.mode, date: receipt.receivedOn, amountCents: receipt.amountCents, currency: receipt.currency,

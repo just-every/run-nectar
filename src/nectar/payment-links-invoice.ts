@@ -4,7 +4,7 @@
 // customer, and nobody types a name or address there.
 import type { Bindings } from '../auth.server'
 import type { Business } from './business'
-import { BALANCE_SQL, CHARGE_SENT_SQL, PAID_SQL } from './balance-sql'
+import { BALANCE_SQL, CHARGE_SENT_SQL, holdingDisputeSql, PAID_SQL } from './balance-sql'
 import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { currentLinkMode } from './live-payment-links'
@@ -25,7 +25,7 @@ const payable = `i.status='issued' AND i.currency='USD' AND i.billing_entity_id 
   AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=i.id AND status IN ('active','claimed','uncertain','pending_settlement'))
   AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id)
   AND NOT EXISTS(SELECT 1 FROM nc_processor_cash_applications WHERE invoice_id=i.id AND status='uncertain')
-  AND NOT EXISTS(SELECT 1 FROM nc_processor_objects WHERE invoice_id=i.id AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review'))`
+  AND NOT EXISTS(SELECT 1 FROM nc_processor_objects p WHERE p.invoice_id=i.id AND ${holdingDisputeSql('p')})`
 const owes = (invoice: string, amount: string) => `EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=${invoice} AND ${payable} AND ${BALANCE_SQL}=${amount})`
 
 /** The invoice of link `l` still owes exactly the amount its page shows. */

@@ -8,6 +8,7 @@ import { processorRecoveryEdge, processorRecoveryFlow } from './processor-recove
 import { processorReturnFlow } from './processor-returns.mjs'
 import { refundCreditFlow } from './refund-credits.mjs'
 import { ownChargeFlow } from './own-charge.mjs'
+import { returnedMoneyFlow } from './returned-money.mjs'
 export const webhookSecret='synthetic-nectar-webhook'
 export async function processorSetup(edge=processorRecoveryEdge(processorEdge()),{timezone='UTC',...options}={}) {
  const h=await harness({assets:true,localTime:'2026-10-22T12:00:00Z',stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1',stripeWebhookSecret:webhookSecret,...options})
@@ -345,6 +346,8 @@ if(process.argv[1]===new URL(import.meta.url).pathname){
  }
  await payoutAccountScopeFlow()
  console.log('Processor payouts: same-reference accounts remain distinct across the billing timezone month boundary')
+ const back=await processorSetup(processorEdge())
+ try{await returnedMoneyFlow(back.h,back.owner,back.edge,deliverProcessorEvent);console.log('Returned money: a lost dispute or a Stripe refund waits for one decision, charges nobody and ends no access by itself')}finally{await back.h.close()}
  const {h,owner,edge}=await processorSetup(processorEdge())
  try{await refundCreditFlow(h,owner,edge,deliverProcessorEvent);console.log('Processor refunds: credited once by a person, tax apart, unconfirmed and closed months unchanged')}finally{await h.close()}
 }

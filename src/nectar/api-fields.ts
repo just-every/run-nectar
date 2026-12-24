@@ -855,6 +855,12 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
   "mfa.verify": {
     "code": "text"
   },
+  "money-back.decide": {
+    "confirm": "flag",
+    "decision": "text",
+    "invoice": "text",
+    "reference": "text"
+  },
   "move.investigate": {
     "owner": "text"
   },

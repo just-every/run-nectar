@@ -14,6 +14,7 @@ import { apRejectionSection } from './ap-rejections'
 // and one invoice with its lines, calculation evidence, credits and payments.
 import { metadataLink } from './metadata'
 import { creditApprovals } from './credit-approvals'
+import { takenBackSection } from './money-taken-back'
 import { refundCreditSection } from './refund-credits'
 import { writeOffSection } from './write-offs'
 import { aboveTwoPersonLimit, supportLimitCents } from '../credit-policy'
@@ -145,6 +146,7 @@ export async function invoicePage(env: Bindings, actor: Actor, id: string, url: 
     ${await purseInvoiceSection(env, actor, i)}
     ${i.voidedBy ? h`<section class="card" aria-label="Voided invoice"><h2>Voided by credit ${i.voidedBy.number}</h2><p>The original invoice is preserved. <a href="/app/invoices/${i.voidedBy.void_replacement_id}">Open replacement invoice</a></p></section>` : ''}
     ${i.refunds?.length ? h`<section class="card"><h2>Invoice refunds</h2>${table(['Destination','Amount$','Status','Reference'],i.refunds.map((r:Row)=>[r.paymentReturn?`Returned ${formatDate(r.paymentReturn.returnedOn)}`:r.destination==='balance'?'Customer balance':'Original card',cents(r.amountCents),r.delivery==='failed'&&r.status==='completed'?'Completed, then failed at the processor':r.status,r.refundRef??r.paymentReturn?.reference??'—']))}${approver?i.refunds.filter((r:Row)=>r.paymentReturn&&r.status==='pending'&&r.preparedBy!==actor.id).map((r:Row)=>form('payment.return',`/app/invoices/${i.id}`,hidden('refund',r.id),`Approve return of ${cents(r.amountCents)}`)):''}</section>` : ''}
+    ${await takenBackSection(env,actor,i)}
     ${await refundCreditSection(env,actor,i)}
     ${returnPaymentSection(i,actor)}
     ${i.reissuedFrom ? h`<p>Replacement for <a href="/app/invoices/${i.reissuedFrom.invoice}">the original invoice</a>. The original service and credit evidence are preserved.</p>` : ''}

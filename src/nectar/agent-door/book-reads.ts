@@ -10,6 +10,7 @@ import { BILLING_CURRENCIES, workspaceCurrency } from '../currency'
 import { invoiceDeliveryStatus } from '../invoice-delivery'
 import { DELIVERY_STATES } from '../invoice-delivery-status'
 import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
+import { moneyTakenBack, TAKEN_BACK_CHOICES, TAKEN_BACK_KINDS } from '../money-taken-back'
 import { countsRealMoneyOnly } from '../payment-mode'
 import { plannedBills } from '../planned-bill-records'
 import { collectionPlan } from '../proposals'
@@ -235,6 +236,18 @@ export function bookReads(env: Bindings) {
       return { available: true, asOf: read.asOf, more: read.more || read.attention.length > CARD_PAGE || read.changed.length > CARD_PAGE, next: read.next,
         attention: read.attention.slice(0, CARD_PAGE).map(({ customer, livemode, reasons, card, declinedAt, declineCode }) => ({ customer, livemode, reasons, card, declinedAt, declineCode })),
         changed: read.changed.slice(0, CARD_PAGE).map(({ customer, livemode, at, change, by, card }) => ({ customer, livemode, at, change, by, card })) }
+    }),
+
+    bookRead(env, 'read.money_taken_back', {
+      name: 'nectar.money.taken_back', title: 'Bills whose money went back', clauses: ['PAY-004', 'AR-004'],
+      description: 'Every bill whose money left again and that waits for a person’s decision: a card dispute the company lost (dispute_lost), or a refund made in Stripe that has no credit note yet (refunded_in_stripe). The bill still counts as paid and access goes on, unless accessEndsOn names a day. choices are what a person with approval can do at the page next names: collect_again makes the bill owed again, end_access ends the subscription, leave closes the item. Tell the owner the bill, the amount and the choices. You cannot decide, and nothing is charged by itself. more is true when the list is longer.',
+      inputSchema: closed({}),
+      outputSchema: projection({ asOf: date, more: flag, items: list(closed({ kind: { enum: [...TAKEN_BACK_KINDS] }, reference: text, date, invoice: text, number: text, customer: text, amountCents: integer, currency: text,
+        subscription: { type: ['string', 'null'] }, accessEndsOn: { type: ['string', 'null'] }, choices: list({ enum: [...TAKEN_BACK_CHOICES] }), next: text })) }),
+    }, async (_args, actor) => {
+      const read = await moneyTakenBack(env, actor)
+      return { available: true, asOf: read.asOf, more: read.more || read.items.length > CARD_PAGE,
+        items: read.items.slice(0, CARD_PAGE).map(({ customerName: _name, ...item }) => item) }
     }),
 
     bookRead(env, 'read.refund_status', {

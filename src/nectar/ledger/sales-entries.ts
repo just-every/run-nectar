@@ -182,7 +182,11 @@ export function buildEntries(records: SalesRecords, business: { timezone: string
     const place = credit ? -1 : failed.findIndex(old => old.invoice_id === row.invoice_id && old.amount_cents === row.amount && row.at >= old.completed_at)
     if (place >= 0) { [credit] = failed.splice(place, 1); name = nameOf(credit!) }
     const done = refund(`refund:${name}`, row.payment_id, row.amount, day(row.at), 'Refunded in the payment processor', credit?.invoice_id ?? row.invoice_id, credit?.credit_id)
-    pair(name, records.payments.get(row.payment_id), row.amount, credit, done, day(row.at))
+    // A person opened its bill again instead of crediting it. From that day the bill is owed on both sides.
+    const reopened = !credit && row.reopened_at ? day(row.reopened_at) : null, payment = records.payments.get(row.payment_id)
+    if (!reopened) pair(name, payment, row.amount, credit, done, day(row.at))
+    else if (payment && done && reopened > to) add(payment as never, `unpaired:${name}`, day(row.at), { kind: 'other', amount: -row.amount,
+      reason: `A person opened the invoice of this refund again on ${reopened}, so before that day Nectar shows it as paid.`, next: `Nothing is left to do: issue no credit and post nothing by hand. A check up to ${reopened} or later has both.` })
   }
   for (const row of failed) {
     const payment = records.payments.get(row.payment_id), date = creditDate.get(row.credit_id)

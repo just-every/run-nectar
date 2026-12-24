@@ -26,6 +26,7 @@ import { MORE, check, checks, details, emptyState, field, form, h, marker, hidde
 import { customerPortalSection } from './customer-portal'
 import { policySection } from './policies'
 import { personName } from './shell'
+import { takenBackWork } from './money-taken-back'
 import { notificationSection } from './notifications'
 import { DEFAULT_ROLES, memberFactors, mfaPolicy } from '../mfa'
 import { providerKey } from '../live-payment-links'
@@ -71,6 +72,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = ([
     asked && { icon: 'alert', label: `Your agent asks for ${asked} decision${asked === 1 ? '' : 's'}`, href: '/agents' },
+    ...await takenBackWork(env, actor),
     policies && { icon: 'check', label: `${policies} policy change${policies === 1 ? '' : 's'} waiting for confirmation`, href: '/app/settings#policy-changes' },
     pending && { icon: 'proposals', label: `${pending} proposal${pending === 1 ? '' : 's'} waiting for a decision`, href: '/app/proposals' },
     planned.held && { icon: 'alert', label: `${planned.held} approved bill${planned.held === 1 ? '' : 's'} did not go out on ${planned.held === 1 ? 'its' : 'their'} day`, href: '/app/planned-bills' },

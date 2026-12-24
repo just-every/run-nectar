@@ -1,6 +1,7 @@
 // What each received payment paid for, and what has gone back: the facts
 // another tool needs to match a payment to a sale. Read-only.
 import type { Bindings } from '../auth.server'
+import { REFUND_REVERSAL_SQL } from './balance-sql'
 import { requireBusiness } from './business'
 import { all, type Row } from './core'
 import { localDate } from './dates'
@@ -41,7 +42,7 @@ export async function paymentFacts(env: Bindings, payments: string[]) {
     all(env, `SELECT r.payment_id,r.invoice_id,r.refund_ref,r.amount,r.at,r.refunded_on FROM (${cashRefunds}) r
       WHERE r.consistent AND r.payment_id IN (SELECT value FROM json_each(?)) AND ${erased('r.native_id,r.processor_id,r.invoice_id')} ORDER BY r.at,r.id`, ids),
     all(env, `SELECT a.payment_id,r.invoice_id,r.amount_cents,r.occurred_at FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id AND a.invoice_id=r.invoice_id
-      WHERE a.payment_id IN (SELECT value FROM json_each(?)) AND ${erased('r.id,r.invoice_id')} ORDER BY r.occurred_at,r.id`, ids),
+      WHERE a.payment_id IN (SELECT value FROM json_each(?)) AND NOT ${REFUND_REVERSAL_SQL} AND ${erased('r.id,r.invoice_id')} ORDER BY r.occurred_at,r.id`, ids),
     all(env, `SELECT e.payment_id,e.amount_cents,e.created_at,q.reference,${statedDay('q')} AS returned_on FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id
       WHERE e.kind='return' AND e.payment_id IN (SELECT value FROM json_each(?)) ORDER BY e.created_at,e.id`, ids),
   ])

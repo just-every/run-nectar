@@ -99,7 +99,9 @@ export async function authorizeCredit(env: Bindings, actor: Actor, input: Input,
   // GOV-007: credits above the support limit ask for a fresh factor.
   if (invoice.currency !== 'USD' || amount > support) await requireFreshFactor(env, actor)
   const agent = proposalId ? (await one(env, "SELECT created_by FROM nc_proposals WHERE id=? AND created_by_kind='agent'", proposalId))?.created_by : ''
-  const { above, detail, alone } = await dayAbove(env, actor, policy, invoice.customer_id, amount, invoice.currency, agent)
+  // A void asks for the same total again on its replacement. It gives nothing, so its own amount alone is measured.
+  const { above, detail, alone } = purpose === 'invoice-void' ? { above: aboveTwoPersonLimit(policy, amount, invoice.currency), detail: undefined, alone: [] }
+    : await dayAbove(env, actor, policy, invoice.customer_id, amount, invoice.currency, agent)
   const request = input.has('request') ? await one(env, 'SELECT * FROM nc_credit_requests WHERE id=?', input.text('request', { max: 100 })) : null
   insist(!input.has('request') || request, 'credit_request_not_found', 404)
   insist(!above || request, 'second_approver_required', 409, detail)

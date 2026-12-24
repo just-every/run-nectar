@@ -237,6 +237,18 @@
       ]
     },
     {
+      "name": "nectar.money.taken_back",
+      "scope": "read.money_taken_back",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "PAY-004",
+        "AR-004"
+      ]
+    },
+    {
       "name": "nectar.move.check",
       "scope": "read.move_check",
       "readOnly": true,
@@ -751,6 +763,20 @@
           "class": "sensitive",
           "facts": {
             "kind": "card_attention",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "money-taken-back",
+      "tool": "nectar.money.taken_back",
+      "args": {},
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "money_taken_back",
             "measure": 1
           }
         }

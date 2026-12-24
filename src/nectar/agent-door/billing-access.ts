@@ -9,6 +9,7 @@ import { mfaCovers, mfaPolicy } from '../mfa'
 const families = {
   'read.customer_card': ['customers', 'payments'],
   'read.card_attention': ['customers', 'payments'],
+  'read.money_taken_back': ['customers', 'invoices', 'payments'],
   'read.invoice_preview': ['subscriptions', 'invoices'],
   'read.reminder_due': ['customers', 'invoices', 'payments'],
   'read.reminder_plan': ['customers', 'invoices', 'payments'],

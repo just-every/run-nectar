@@ -1,5 +1,6 @@
 // Nectar's own records behind the sales ledger, up to a cut-off instant. Reads only.
 import type { Bindings } from '../../auth.server'
+import { REFUND_REVERSAL_SQL } from '../balance-sql'
 import { all, type Row } from '../core'
 import { statedDay } from '../money-back'
 import { cashRefunds, observedRefunds } from '../processor-reports'
@@ -38,12 +39,12 @@ export async function salesRecords(env: Bindings, to: string, before: number) {
     all(env, `SELECT r.id,r.payment_id,r.amount_cents,r.credit_id,r.reason,r.refunded_on,k.number AS credit_number,k.issued_at AS credited_at
       FROM nc_prepaid_refunds r LEFT JOIN nc_credit_notes k ON k.id=r.credit_id WHERE r.status='refunded' AND r.refunded_on<=? ORDER BY r.refunded_on,r.id`, to),
     // The processor's own movement gives a refund made there one lasting date, before and after its credit.
-    all(env, `SELECT r.refund_ref,r.amount,r.payment_id,r.invoice_id,COALESCE((SELECT MIN(e.at) FROM nc_cash_refund_evidence e
+    all(env, `SELECT r.refund_ref,r.amount,r.payment_id,r.invoice_id,(SELECT MIN(z.occurred_at) FROM nc_processor_reversals z WHERE z.account_ref=r.account_ref AND z.source_ref=r.refund_ref) AS reopened_at,COALESCE((SELECT MIN(e.at) FROM nc_cash_refund_evidence e
         WHERE e.transaction_id IS NOT NULL AND e.account_ref=r.account_ref AND e.refund_ref=r.refund_ref),r.at) AS at
       FROM (${cashRefunds}) r WHERE r.payment_id IS NOT NULL AND (r.native_id IS NULL OR EXISTS(
         SELECT 1 FROM nc_invoice_refunds n WHERE n.id=r.native_id AND json_type(n.quote_json,'$.processorRefund') IS NOT NULL)) ORDER BY r.at`),
     all(env, `SELECT r.*,a.payment_id FROM nc_processor_reversals r JOIN nc_allocations a ON a.id=r.allocation_id
-      ORDER BY r.occurred_at,r.rowid`),
+      WHERE NOT ${REFUND_REVERSAL_SQL} ORDER BY r.occurred_at,r.rowid`),
     all(env, `SELECT e.*,q.reason,q.reference,${statedDay('q')} AS returned_on FROM nc_balance_entries e JOIN nc_balance_requests q ON q.id=e.request_id
       WHERE e.kind IN ('goodwill','return') AND e.created_at<? ORDER BY e.created_at,e.rowid`, before),
     all(env, 'SELECT * FROM nc_usage_credit_applications WHERE applied_at<? ORDER BY applied_at,rowid', before),

@@ -36,8 +36,10 @@ const approved = (env: Bindings, link: string) =>
 /** An invoice refused only for its card, before any charge of it, is asked again once the customer has replaced that card. */
 const refusedForCard = `a.status='invalidated' AND a.claimed_at IS NULL AND COALESCE(a.error_code,'') IN ('standing_charge_card_changed','payment_method_unusable','payment_method_removal_claimed','automatic_collection_method_changed')`
 
-/** Invoice `i` of signup `n` has no automatic charge on record yet, or may be asked again on the replaced card. */
+/** Invoice `i` of signup `n` has no automatic charge on record yet, or may be asked again on the replaced card.
+ * A bill whose money went back and that a person opened again is never the minute job's: a person asks for it. */
 const notRecorded = `i.currency='USD' AND ${BALANCE_SQL} BETWEEN 50 AND 99999999
+    AND NOT EXISTS(SELECT 1 FROM nc_processor_reversals WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections a WHERE a.invoice_id=i.id AND NOT (${refusedForCard} AND a.prepared_at<COALESCE(${standingReplacedAt},0)))`
 /** Asked of any list of invoices `i` that a person charges at once: this one is still the minute job's to charge, or its customer stopped such charges. */
 export const standingInvoice = `EXISTS(SELECT 1 FROM ${standingSignups} WHERE n.subscription_id=i.subscription_id AND n.customer_id=i.customer_id AND (NOT (${standingOpen}) OR ${notRecorded}))`

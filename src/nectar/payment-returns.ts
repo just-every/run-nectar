@@ -4,6 +4,7 @@
 // and tax, and the cash refunds report shows the return on its own date.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
+import { reopenedSql } from './balance-sql'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, stmt, type Audit, type Row } from './core'
@@ -24,7 +25,7 @@ export const RETURN_EVIDENCE = { basis: 'person_record', note: 'A person recorde
 
 /** Stripe's own references of a refund. */
 const PROVIDER_REFUND = /^(re|pyr)_[A-Za-z0-9_]+$/
-const PROCESSOR_REFUNDS = `SELECT r.refund_ref AS refund,r.amount AS amountCents,r.native_id FROM (${cashRefunds}) r WHERE r.processor_id IS NOT NULL AND r.invoice_id=?`
+const PROCESSOR_REFUNDS = `SELECT r.refund_ref AS refund,r.amount AS amountCents,COALESCE(r.native_id,CASE WHEN ${reopenedSql('r.account_ref', 'r.refund_ref')} THEN 'reopened' END) AS native_id FROM (${cashRefunds}) r WHERE r.processor_id IS NOT NULL AND r.invoice_id=?`
 
 /** A card refund can also reach Nectar from the card company, before or after a person records
  * it. Before: the processor's evidence takes the credit instead. After: the shared account and

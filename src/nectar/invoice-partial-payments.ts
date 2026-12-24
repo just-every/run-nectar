@@ -1,6 +1,7 @@
 import { validateScheduleConfirmation, reconcileScheduledPayment } from './invoice-payment-schedules'
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireOwner, type Actor } from './actor'
+import { holdingDisputeSql } from './balance-sql'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
@@ -52,7 +53,7 @@ export async function sourceForPartial(env: Bindings, invoice: string, reservati
     && !await one(env, 'SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?', invoice)
     && !await one(env, "SELECT 1 FROM nc_native_collections WHERE invoice_id=? AND status='pending'", invoice)
     && !await one(env, WAITING_CREDIT_SQL, invoice)
-    && !await one(env, "SELECT 1 FROM nc_processor_objects WHERE invoice_id=? AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review')", invoice),
+    && !await one(env, `SELECT 1 FROM nc_processor_objects p WHERE p.invoice_id=? AND ${holdingDisputeSql('p')}`, invoice),
   'invoice_partial_unsupported_source', 409)
   return source
 }
@@ -66,7 +67,7 @@ export function eligibleGuard(env: Bindings, invoice: string) {
     AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated'))
     AND NOT EXISTS(SELECT 1 FROM nc_invoice_payers WHERE invoice_id=?)
     AND NOT EXISTS(${WAITING_CREDIT_SQL})
-    AND NOT EXISTS(SELECT 1 FROM nc_processor_objects WHERE invoice_id=? AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review'))`, invoice, invoice, invoice, invoice, invoice, invoice, invoice, invoice, invoice)
+    AND NOT EXISTS(SELECT 1 FROM nc_processor_objects p WHERE p.invoice_id=? AND ${holdingDisputeSql('p')})`, invoice, invoice, invoice, invoice, invoice, invoice, invoice, invoice, invoice)
 }
 export function rowGuard(env: Bindings, row: Row) {
   return guard(env, 'invoice_partial_state_changed', 'EXISTS(SELECT 1 FROM nc_invoice_partial_payments WHERE id=? AND revision=? AND status=?)', row.id, row.revision, row.status)

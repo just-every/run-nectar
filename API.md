@@ -230,6 +230,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `credit.policy` | owner | `two_person_above` (decimal dollars; empty disables the threshold), optional `balance_application` (`manual` or `automatic`); prepares a policy request |
 | `credit.prepare` | a person with approval | `invoice`, `amount`, `reason`, optional `refund`; returns `request` against the current balance and policy |
 | `credit.approve` | a person with approval | `request`; above the threshold, the approver must differ from its preparer |
+| `money-back.decide` | a person with approval | `invoice`, `reference`, `decision` (`collect_again` or `leave`), `confirm`; answers a lost dispute or a refund made in Stripe that `GET /api/nectar/money-taken-back` lists. It charges nothing |
 | `writeoff.issue` | a person with approval | `invoice`, `amount`, `reason`; at or below the owner's `credit.policy` threshold one person executes, above it use `writeoff.prepare` and a different approver. While a correction credit from the invoice is unused it answers `409 write_off_carried_credit`, as do `writeoff.prepare` and `writeoff.approve`; `next` says how to use it up. Posts the bad-debt journal and returns `posting`, `currency` and `taxCents` ([own currency](#money-in-the-customers-own-currency)) |
 | `writeoff.prepare` | a person with approval | `invoice`, `amount`, `reason`; returns `request` saved with the exact balance, amount, reason, accounting effect and policy revision |
 | `writeoff.approve` | a person with approval | `request`; above the threshold the approver must differ from its preparer; a changed balance or policy is refused (`write_off_stale`) |
@@ -675,6 +676,40 @@ Agents on `/mcp` read the same, without names, through `nectar.cards.attention`
 with its own grant `read.card_attention`. This is proven only against a
 simulated Stripe.
 
+#### Bills whose money went back
+
+A card dispute the company lost, and a refund somebody made in Stripe, end no
+access and charge nobody. The bill counts as paid until a person decides.
+`GET /api/nectar/money-taken-back` lists each open one in `items` and needs
+`read.customers`, `read.invoices` and `read.payments`: `kind` (`dispute_lost`
+or `refunded_in_stripe`), Stripe's `reference`, the `date`, the bill's
+`invoice` ID and `number`, the customer, `amountCents` and `currency`, the
+`subscription`, `accessEndsOn` where that day is already set, and `choices`. A
+dispute of a payment that paid several bills gives one item for each bill. A
+dispute that is still open, or that the company won, is not listed. Money that
+paid no bill is not listed either.
+
+An approver sees the same items on Home and decides on the bill:
+
+- **Collect again**: `money-back.decide` with `invoice`, `reference`,
+  `decision: "collect_again"` and `confirm: true`. The bill is owed again by
+  `amountCents`. This charges no card and sends no email. The customer pays on
+  the bill's page or by transfer, a person charges the card where the bill
+  allows it, and reminders that are turned on include it again. While another
+  dispute of the same customer is open, or lost with its bill not opened again,
+  that customer still gets no reminder. Repeating the request answers
+  `replayed: true`.
+- **End access**: the ordinary `subscription.cancel`. Unused days that the
+  returned money already covers get no credit note on top.
+- **Leave it**: `decision: "leave"`. The bill stays paid and access goes on.
+
+The credit note of a refund, issued with `credit.issue`, also closes its item.
+A refund whose bill was opened again takes no credit note, because the customer
+owes that sum. To give the sum up later, write the bill off. Agents on `/mcp`
+read the list, without names, through `nectar.money.taken_back` with its own
+grant `read.money_taken_back`; no agent can decide. This is proven only against
+a simulated Stripe.
+
 #### How moved-in customers pay the first bill
 
 `GET /api/nectar/shadow/check` and `shadow.handover` answer `howCustomersPay`
@@ -844,7 +879,10 @@ that real cards will be charged. The same two owner-session actions exist as
   customer record, and the first customer keeps the portal sign-in. To avoid that,
   use [the invoice's pay page](#take-a-one-time-payment-from-an-existing-customer). A second
   subscription signup with an existing address is refused with
-  `payment_link_existing_customer`, only after the buyer has saved a card.
+  `payment_link_existing_customer`, only after the buyer has saved a card. A
+  record that is only a one-time purchase does not count: with no subscription
+  and no other bill, it never holds up a signup, and the portal sign-in goes to
+  the other customer with that address. Both records stay.
   Within a minute Nectar closes another page the same buyer left open for a link
   they have paid.
 - An invoice keeps the tax and total the buyer accepted, also when the tax
@@ -1038,9 +1076,9 @@ the sum so far; `limitCents` is null for a currency other than US dollars.
 `givenLastDayCents` on `invoices/ID` is the reader's own sum for that bill's
 customer. A piece that two people decided counts for neither. What an agent
 prepared counts for the agent, and for the person who approved it alone. Do not
-split an amount: ask for the second person. Refunds, returned payments, balance
-returns and their credit notes are measured one by one. With no limit set,
-nothing is counted.
+split an amount: ask for the second person. Voids, refunds, returned payments,
+balance returns and their credit notes are measured one by one. With no limit
+set, nothing is counted.
 
 ## Returned wires and checks (`PAY-004`)
 
@@ -1661,7 +1699,7 @@ Both need the owner's session and a fresh factor. A long list takes several requ
 
 
 
-`prepaid.topup.prepare` freezes the approved threshold policy, current card/account, fixed purchase, business-calendar-month cap and start/end dates. The signed customer reviews `/portal/prepaid-topups/ID`, explicitly accepts the exact basis, and can revoke there. A different current human approver confirms `prepaid.topup.decide`; the sole owner must explicitly confirm. Daily evaluation or `prepaid.topup.run` reserves one crossing before one off-session card PaymentIntent. Unknown attempts count against the cap and are reconciled with GET only; card replacement, expiry and revocation end authorization. Original purchase invoices remain immutable; credits become effective on actual capture date. No receipt email, ACH mandate or legal-compliance claim is made.
+`prepaid.topup.prepare` freezes the approved threshold policy, current card/account, fixed purchase, business-calendar-month cap and start/end dates. The signed customer reviews `/portal/prepaid-topups/ID`, explicitly accepts the exact basis, and can revoke there. An `embedded` session shows the terms and can revoke; accepting there is refused with `hosted_session_required` (403). A different current human approver confirms `prepaid.topup.decide`; the sole owner must explicitly confirm. Daily evaluation or `prepaid.topup.run` reserves one crossing before one off-session card PaymentIntent. Unknown attempts count against the cap and are reconciled with GET only; card replacement, expiry and revocation end authorization. Original purchase invoices remain immutable; credits become effective on actual capture date. No receipt email, ACH mandate or legal-compliance claim is made.
 
 The signed customer's `/portal/prepaid`, `/portal/prepaid/data`, `/portal/prepaid.csv` and lot source pages expose only their own live subscriptions' typed money/unit balances and ledger. Source requests cannot change customer scope. English and Spanish retain identical numeric values; session revocation/expiry and erasure withdraw access.
 
@@ -1775,7 +1813,7 @@ Invoice presentation and automatic issue
 
 The existing `business.configure` action accepts `invoice_branding` with `color`, `footer`, `remitTo` and base64 RGB JPEG `logo` (at most 100 KB). `remitTo` is the payment details printed on every invoice, at most 1,000 characters; settings show it as **How customers pay you**. Ordinary settings forms also accept a JPEG upload. Branding and the customer's `invoice_settings.hideUsageDetail` join approved invoice inputs; issued invoices retain that image. Customer summary mode groups each metered price into one total and refuses that invoice's customer-answer evidence; operator records and calculation exports retain their detail. This conservative evidence-door default awaits ct approval.
 
-An issued customer invoice at `/portal/invoices/{id}` offers `format=pdf` and `format=logo`, using the same existing owner-issued, fifteen-minute revocable customer session. Neither an operator cookie nor an invoice ID alone grants access. The PDF includes saved branding, terms and fields plus current credits, payment allocations and balance; unsupported text characters are refused. No new long-lived public capability or processor payment door is implied.
+An issued customer invoice at `/portal/invoices/{id}` offers `format=pdf` and `format=logo`, using the same existing owner-issued, fifteen-minute revocable customer session. Neither an operator cookie nor an invoice ID alone grants access. The PDF includes saved branding, terms and fields plus current credits, payment allocations and balance. A buyer's name or an address that the PDF's font cannot print is left off it, and never stops the PDF or its mail: a line says that the name is in full on the invoice's own page. Other unsupported text, such as in a line or memo, is refused. No new long-lived public capability or processor payment door is implied.
 
 `invoice.automation.prepare` takes `enabled` and `hour` (0 through 23 in the business billing timezone). Only the owner prepares. `invoice.automation.decide` takes `request`, `decision`, and the explicit `confirm_single` flag only for an owner without another active owner or finance approver; otherwise a different owner or finance member approves. Both decisions require a fresh factor when the installation requires one. Agents never approve. The existing billing page shows pending policies and daily outcomes. `invoice.automation.run` is an owner-only local execution door for the same scheduler Cron uses.
 

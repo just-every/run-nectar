@@ -127,6 +127,7 @@ import { cancelPlannedBills, movePlannedBills } from './planned-bills'
 import { proposeCardPayments } from './card-payments'
 import { allocate, approveCredit, issueCreditNote, prepareCredit, recordPayment } from './receivables'
 import { movePaymentCommand } from './payment-moves'
+import { decideTakenBack } from './money-taken-back'
 import { returnPayment } from './payment-returns'
 import { createSubscription, decideAmendment, decideChange, endSubscription, prepareChange, proposeAmendment } from './subscriptions'
 import { acknowledgeControl, recordControl } from './reconciliation'
@@ -411,6 +412,7 @@ export const actions: Record<string, Handler> = {
   'credit.policy': configureCreditPolicy,
   'credit.prepare': prepareCredit,
   'credit.approve': approveCredit,
+  'money-back.decide': decideTakenBack,
   'credit.issue': issueCreditNote,
   'writeoff.issue': issueWriteOff,
   'writeoff.prepare': prepareWriteOff,

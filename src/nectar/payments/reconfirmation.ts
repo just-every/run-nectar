@@ -5,6 +5,7 @@
 // intent identity survive every preparation, timeout and replay.
 import type { Bindings } from '../../auth.server'
 import { actorLabel, type Actor } from '../actor'
+import { holdingDisputeSql } from '../balance-sql'
 import { assertMethodUsable, unusableMethodGuard } from '../card-lifecycle'
 import { collectionHold } from '../cadence-holds'
 import { clockInstant } from '../clock'
@@ -66,7 +67,7 @@ export function recoveryGuards(env: Bindings, authority: D1PreparedStatement[], 
     guard(env,'native_recovery_state_changed',`EXISTS(SELECT 1 FROM nc_native_collections WHERE id=? AND revision=? AND status='declined' AND payment_intent_ref=?)
       AND NOT EXISTS(SELECT 1 FROM nc_native_reconfirmations WHERE collection_id=? AND claimed_at IS NOT NULL)`,row.id,row.revision,row.payment_intent_ref,row.id),
     guard(env,'native_recovery_held',`NOT EXISTS(SELECT 1 FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM nc_processor_objects WHERE invoice_id=? AND kind IN ('dispute','ach_return') AND status IN ('needs_response','under_review','lost','warning_needs_response','warning_under_review'))
+      AND NOT EXISTS(SELECT 1 FROM nc_processor_objects p WHERE p.invoice_id=? AND ${holdingDisputeSql('p')})
       AND NOT EXISTS(SELECT 1 FROM nc_cadence_promises WHERE rowid=(SELECT MAX(rowid) FROM nc_cadence_promises WHERE invoice_id=?) AND pay_date>=?)`,row.invoice_id,row.invoice_id,row.invoice_id,current.day),
     guard(env,'payment_method_removal_claimed',`NOT EXISTS(SELECT 1 FROM nc_portal_method_action_history WHERE account_ref=? AND customer_ref=? AND method_ref=? AND operation='remove' AND status IN ('uncertain','complete'))`,basis.accountRef,basis.customerRef,basis.paymentMethodRef)]
 }

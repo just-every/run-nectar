@@ -181,6 +181,7 @@ export async function invoiceVoidFlow(h, owner, { onState = async () => {} } = {
   assert.equal(recurringReissued.balanceCents, 44161)
   assert.deepEqual(recurringReissued.lines.map(({id,invoice_id,...row}) => row), recurringOriginal.lines.map(({id,invoice_id,...row}) => row))
   assert.deepEqual(recurringReissued.calculation.consumedEvents, [])
+  assert.equal(recurringReissued.givenLastDayCents, 100, 'The one credit counts against the limit of the day; a void gives nothing and does not')
   const revenueShape = source => source.schedules.map(row => ({ kind: row.kind, amountCents: row.amountCents, entries: row.entries.map(entry => [entry.period,entry.amountCents]) })).sort((a,b) => a.kind.localeCompare(b.kind))
   const expectedRevenue = [{ kind: 'flat', amountCents: 30000, entries: [['2026-05',30000]] }, { kind: 'seat', amountCents: 14000, entries: [['2026-05',14000]] }, { kind: 'usage', amountCents: 161, entries: [['2026-05',161]] }]
   assert.deepEqual(revenueShape(await api(`revenue/${recurring.id}`)), expectedRevenue)

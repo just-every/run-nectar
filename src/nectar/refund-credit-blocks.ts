@@ -10,7 +10,7 @@ export const REFUND_CREDIT_BLOCKS = {
   refund_return_recorded: 'A person already recorded money returned from this payment, with its own credit. Check that it is not this same refund.',
   refund_carried_credit_open: 'An earlier credit from this invoice already reduced revenue and is still open for the customer to use. This refund may be paying that credit back. Settle that credit before counting the refund.',
   refund_already_reversed: 'Earlier credits already reversed this part of the invoice, so another credit would count it twice.',
-  refund_payment_reversed: 'A bank return or dispute already took this payment back, so the invoice is owed again. Settle that first; a credit on what the invoice owes is an ordinary credit.',
+  refund_payment_reversed: 'A bank return or dispute already took this payment back, or a person opened the invoice again for this refund, so the invoice is owed again. Settle that first; a credit on what the invoice owes is an ordinary credit.',
   refund_replaces_failed: 'An earlier refund on this invoice, of another amount, was credited and then failed at the processor. This one may be part of that same money, which is already out of revenue. Finance compares the two.',
   credited_refund_failed: 'The processor failed this refund after its credit was issued. The money did not reach the customer, who is still owed it. Revenue stays reduced by the credit; send it again for the same amount in the processor and the new refund takes this credit.',
 } as const
