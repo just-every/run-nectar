@@ -593,7 +593,12 @@ with the same entries.
    the new bill.** So while a customer still owes an old bill, read the statement with
    `nectar.statement.match` before you record it, and answer that customer's line with
    `notCustomerMoney` if it pays the old one. Record that payment in the old service. If
-   it is already on the new bill, `nectar.payment.move` takes it off.
+   it is already on the new bill, `nectar.payment.move` takes it off. During a move some
+   customers pay twice, or pay too much. Nectar holds that money, and with
+   `balance_application` on `manual` the email of the next bill still asks for the full
+   amount and only says that you hold money, so people pay again. Write to them before
+   that bill goes out. With `automatic` the bill uses the money when it is issued, and its
+   email says that it is paid or what is still owed.
 10. **If the old service stays your ledger,** enter each bill, credit and payment there too,
     under Nectar's bill number, and do not mail it from there. An agent lists them with
     `nectar.books.entries`. Turn off that service's own invoice reminders, or its customers
