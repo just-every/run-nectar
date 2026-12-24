@@ -132,6 +132,35 @@ Undo the parts in the reverse order: the first one owns the catalogue.
 2. **Apply** re-reads the same files and applies only if the result still matches the reviewed preview's fingerprint. While it answers `applying`, send the `next` it names until it answers `completed`. Applying the same preview again adds nothing. Each batch is checked against the current session's role in the same database transaction that writes it.
 3. **Undo** removes a batch whose records nobody has edited or built on. Once a moved-in record is part of a bill run, has usage, payments or edits, undo lists the blockers and refuses. A document selected for numbering continuation also blocks undo, including when only its credit-note series has been selected.
 
+### Undo after an erasure
+
+Erasing a moved-in customer keeps the records the law or an open bill needs, and
+those records can still use the prices, products and meters of the move. Undo then
+refuses with `undo_blocked` before it removes anything, and the move stays complete.
+A later move, or a record made here that uses a moved-in one, blocks it the same way.
+A move whose erased customer shares nothing with the kept records can still be undone.
+
+Before you undo, read the move's `blockers` in `GET /api/nectar/imports`, or the journal
+on **More → Move in**. Each names the record, why it stays, and `cause: "erasure"` when an
+erased customer is the reason. No blockers means undo can start. Undo the latest move first.
+
+An undo that had already begun, and whose records are used by now, stays `undoing`. Its
+journal entry then has a `finish`: what would be removed (`remove`), and every record that
+would stay with its reason (`keep`). Read both, then press **Finish this undo**, or send
+`import.job` with `action: "finish"`, that `fingerprint` and `confirm: true`. Then repeat
+`next` until the state is `undone`. The rules:
+
+- Only what you read is done. If anything changed, the answer is `undo_changed` with the
+  new list, and nothing is removed.
+- The person who applied the move finishes it. The owner can also finish a Recurly customer move.
+- Kept records become ordinary records here, and `kept` counts them. This cannot be
+  reversed, and a finished undo does not remove them later.
+- Nothing erased comes back. Files that still name an erased customer are refused with
+  `erased_import_source`.
+- `finish` is not offered for a complete move. Keep that move.
+- Do not go back to a Nectar version without `finish` after you used it. That version cannot
+  read the finished move: it refuses to erase its kept customers and to open its original files.
+
 ## Shadow, then cutover
 
 `GET /api/nectar/shadow/check` rates the last period Stripe billed for every
