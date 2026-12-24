@@ -91,6 +91,7 @@ export async function bookPlanningFlow(h, owner) {
   assert.deepEqual([revenue.openingCents, revenue.netBillingsCents, revenue.recognizedCents, revenue.closingCents], [0, 0, 3000, -3000])
   assert.equal(revenue.closingCents, (await api('revenue?period=' + period)).closingCents)
   await openBillFacts(api, agent)
+  await moneyReceivedFacts(h, owner, { agent, signed, book })
   const plan = 'nectar.reminder.plan'
   assert.equal((await signed(plan, { customer }, { token: null })).status, 401)
   assert.equal(errorCode(await agent.tool('nectar.invoice.approve', { invoice })), 'tool_not_found')
@@ -124,8 +125,7 @@ export async function bookPlanningFlow(h, owner) {
 }
 
 /** What came in between two days adds up by itself, whenever the payments were typed in. */
-export async function moneyReceivedFlow(h, owner) {
-  const { agent, signed, book } = await reader(h, owner)
+async function moneyReceivedFacts(h, owner, { agent, signed, book }) {
   const api = (name, args, status) => h.api(name, owner, args, status), received = 'nectar.money.received'
   const customer = async (external_id, currency) => (await api('customer.create', { external_id, name: 'Customer ' + external_id, billing_email: external_id + '@example.test', currency })).id
   const pay = async (customer, amount, received_on, reference) => (await api('payment.record', { customer, amount, received_on, method: 'bank_transfer', reference })).payment

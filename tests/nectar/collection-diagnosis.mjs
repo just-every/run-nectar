@@ -202,6 +202,9 @@ export async function collectionDiagnosisFlow(h, owner, { onState = async () => 
   const external = processor.seed(null, 10000, 'external')
   external.intent.customer = external.charge.customer = 'synthetic-nectar-native-customer-3'
   const cash = await api('payment.record', { customer: externalCustomer, amount: '100', received_on: '2026-10-22', method: 'card_external', reference: `stripe:synthetic-nectar-native-account-1:${external.intent.id}` })
+  assert.equal((await propose(externalCustomer, {}, 409)).error, 'nothing_overdue')
+  const { heldMoney } = await api(`invoices/${externalInvoice.id}`)
+  await api('balance.keep_apart', { invoice: externalInvoice.id, held: heldMoney.basis })
   const externalProposal = await propose(externalCustomer)
   const externalApproval = await api('proposal.decide', { proposal: externalProposal.id, decision: 'approved' })
   const download = `/app/notices/${externalApproval.notice}.txt`
@@ -358,7 +361,7 @@ async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { on
   await h.page(download, owner)
 
   const payment = await api('payment.record', { customer, amount: '100', received_on: '2026-10-22', method: 'bank_transfer', reference: 'synthetic-nectar-314' })
-  await h.page(download, owner)
+  await h.page(download, owner, 409)
   await api('payment.allocate', { payment: payment.payment, invoice: invoice.id, amount: '100' })
   assert.equal((await api(`invoices/${invoice.id}`)).balanceCents, 0)
   assert.deepEqual((await api(`invoices/${invoice.id}`)).calculation, invoice.calculation)
@@ -370,8 +373,10 @@ async function missingPurchaseOrder(h, owner, issueInvoice, other, instant, { on
   assert.ok(receivables.includes(`href="/app/proposals/${draft.id}"`))
   assert.ok(!receivables.includes(download) && !receivables.includes(review.payload.subject))
   await onState({ label: 'missing-po-paid', proposal: draft.id, invoice: invoice.id })
-  const siblingPayment = await api('payment.record', { customer, amount: '100', received_on: '2026-10-22', method: 'bank_transfer', reference: 'synthetic-nectar-316' })
   const unpaidDraft = await propose(sibling)
+  const siblingPayment = await api('payment.record', { customer, amount: '100', received_on: '2026-10-22', method: 'bank_transfer', reference: 'synthetic-nectar-316' })
+  assert.equal((await detail(unpaidDraft.id)).stale, true, 'Even before allocation, a new payment stops a prepared reminder')
+  await api('proposal.decide', { proposal: unpaidDraft.id, decision: 'approved' }, 409)
   await api('payment.allocate', { payment: siblingPayment.payment, invoice: sibling.id, amount: '100' })
   assert.equal((await detail(unpaidDraft.id)).stale, true)
   await api('proposal.decide', { proposal: unpaidDraft.id, decision: 'approved' }, 409)

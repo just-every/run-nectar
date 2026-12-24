@@ -131,6 +131,11 @@ export async function invoicePartialPaymentsFlow(h,owner,{interaction={},onState
   await request('/portal/invoice-payment/start',foreign,payload,404)
   await request('/portal/invoice-payment/start',session,{...payload,accept:false},400)
   await request('/portal/invoice-payment/start',session,payload,403,{headers:{origin:'https://synthetic.invalid'}})
+  const priorWrites=edge.calls.filter(c=>c.method==='POST').length
+  await request('/portal/invoice-payment/start',session,payload,409)
+  assert.equal(edge.calls.filter(c=>c.method==='POST').length,priorWrites,'Unknown cash stops even an approved checkout')
+  const {heldMoney}=await api(`invoices/${first.id}`)
+  await api('balance.keep_apart',{invoice:first.id,held:heldMoney.basis})
   const original=await api(`invoices/${first.id}`)
   await onState({label:'approved-en',invoice:first.id,session,request:approved})
   const beforeWrites=edge.calls.filter(c=>c.method==='POST').length

@@ -245,12 +245,19 @@ async function billStaysOpen(h, owner, finance, support, tick) {
   await api('customer.update', { customer: moss, revision, name: 'Moss', address: '1 Old Road', language: 'en', billing_email: 'right@moss.example' })
   await change({ address: '1b Old Road' })
   await tick()
+  const waiting = await api(`invoices/${bill.id}`)
+  assert.deepEqual([mails().length, waiting.delivery.status, waiting.delivery.sends[0].reason], [0, 'waiting', 'invoice_money_held'])
+  const apart = { invoice: bill.id, held: waiting.heldMoney.basis }
+  await h.api('balance.keep_apart', support, apart, 403)
+  await h.api('balance.keep_apart', finance, apart)
+  await h.advanceClock(new Date(Date.parse(h.vars.NECTAR_LOCAL_TIME) + 16 * 60000).toISOString())
+  await tick()
   assert.equal(mails().length, 1)
   assert.deepEqual([(await api(`invoices/${mossBill.id}`)).emailDeliveries.map(row => [row.status, row.outcomes[0].code]), h.mails.filter(mail => /moss/.test(mail.to?.[0])).length], [[['blocked', 'invoice_delivery_source_changed']], 0])
   const link = linkOf(mails()[0]), issued = await pdfOf(link)
   // The customer's own money is named wherever the full amount is, and spent by nobody.
-  assert.match(mails()[0].text, /issued invoice \S+ to Fern for USD 1,234\.56.*holds USD 72\.50 of credit for you/s)
-  assert.match(await h.page(link), /holds USD 72\.50 of credit for you/)
+  assert.match(mails()[0].text, /issued invoice \S+ to Fern for USD 1,234\.56.*holds USD 72\.50 for you\. It is kept apart/s)
+  assert.match(await h.page(link), /holds USD 72\.50 for you\. It is kept apart/)
   assert.match(await h.page(screen, finance), /Use this credit: \$72\.50/)
   assert.equal((await api(`invoices/${bill.id}`)).balanceCents, 123456)
 
