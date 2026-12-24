@@ -1807,9 +1807,13 @@ commit the company.
    or the owner linked one. Somebody who only paid by a bill's pay page, or who
    came from Chargebee, Paddle or Xero without that link, has no card page: the page
    tells them to contact you, so send the bill's own pay page.
-   A customer who can opens **Payment methods** and replaces the card. Automatic charges
-   go on with the new card, and it pays the invoice the old one did not. An
-   invoice that a person had charged is paid there when the customer ticks it.
+   The customer opens **Payment methods** and replaces the card.
+   Authorized automatic charges can continue within their limits. For a
+   refused manual charge, the customer selects the exact bill. Check the
+   payment result separately from the card change. A repeat cannot start
+   another payment. If the check is unfinished, wait and have the owner
+   reconcile any submitted attempt. If nothing went out, resolve any held
+   money first. A fresh payment choice may still be needed.
    An agent tells such a customer where that is, or prepares a
    [card link](https://github.com/just-every/run-nectar/blob/main/API.md#a-customers-page-for-a-new-card) for one customer that
    the owner approves. `nectar.cards.attention` lists whose card was declined or
@@ -1866,7 +1870,10 @@ records changed after it was prepared cannot be approved; ask for a new one.
 Approving an unbilled usage correction prepares the draft run again. Its
 invoices still need their own approval. For issued usage, [reconcile the
 original bills and existing credits](/docs/bill-runs#correct-historical-usage)
-before preparing a historical correction. If a voided reading was charged
+before preparing a historical correction. Check each subscription for
+[unissued debits](/docs/bill-runs#review-an-unissued-debit-for-a-voided-reading)
+even when the preview is zero. Only a human approver can retire a verified
+duplicate. If a voided reading was charged
 again, have the agent show all bills and credits for that customer, earlier
 allocations and any other relief. Ask finance what each amount covered,
 including the tax on each part of a mixed note. Matching amounts cannot

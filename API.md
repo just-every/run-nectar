@@ -639,14 +639,19 @@ customer needs a linked Stripe customer; how they joined does not matter.
   more than one subscription the page names each one the card is for and says how
   it is charged.
 - A bill that a person charged, and that the bank refused in the last 14 days,
-  is offered beside the new card. The customer ticks it, and it is charged once.
-  This is the one recovery each refused bill has, the same one the owner starts
-  with `collection.recovery.prepare`. Whoever is first makes the charge; the
-  other is refused, and the page tells the customer how the bill stands either
-  way. When Stripe's answer is lost the page says the payment is being checked
-  and offers no second charge; the owner settles it with `collection.reconcile`.
-  If Stripe never received the charge, the bill is still owed: send its own pay
-  page.
+  can be selected if still eligible. It shares one recovery of the original
+  PaymentIntent with the owner's `collection.recovery.prepare`. Verify the
+  bill, customer permission, outstanding amount and any advance first.
+- The customer's `POST /portal/payment-methods/replaced` fixes the selected
+  `pay` values with the setup. A changed choice returns 409. A matching
+  submission can see `updating` or finish saving the default after an
+  interruption. Repeating it cannot start payment. A `complete` setup
+  confirms the card change only. Read each bill in `bills` separately.
+  `checking` means a check or payment remains unresolved. Do not pay again.
+  The owner uses `collection.reconcile` for a submitted attempt with a lost
+  reply. `not_charged` means this request could not charge that bill.
+  `refused` leaves the attempt unpaid. Verify any held funds, other attempts
+  and current balance before a fresh choice. Only `paid` confirms collection.
 - Who left the box about later charges empty at signup can agree to it here, in
   the same words, for the card that is already saved.
 - A card saved with test keys is not shown or used for real charges.
@@ -1528,6 +1533,10 @@ names the adjustment, original invoice, earlier voids, subtotal and tax.
 A null `target` means the next invoice. The blocking exception
 `usage_debit_held` survives acknowledgment and earlier approval. A pending
 proposal with `voidedAdditions` can only be rejected.
+
+Check each subscription on the account. An unissued line does not consume
+a credit for an issued duplicate. A held debit prevents preparation on that
+subscription even when the issued-charge review below is complete.
 
 After [reviewing an unissued debit](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading),
 an owner or finance member with a fresh required factor may post

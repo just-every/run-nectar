@@ -12,7 +12,9 @@ collects money, including bulk actions. Never bill erased use.
 
 Match original usage, issued lines and tax, numbered notes, pending and
 approved adjustments and read-only previews for every billed month.
-An export, unbilled total or **Ready** result cannot clear a hold. Review
+An export, unbilled total or **Ready** result cannot clear a hold. Check
+[unissued debits on every subscription](/docs/bill-runs#review-an-unissued-debit-for-a-voided-reading),
+including approved drafts and adjustments waiting for the next bill. Review
 [any duplicate and its credits](/docs/bill-runs#check-a-charge-for-usage-already-voided)
 with finance. Never give the same credit again by hand. The instructions
 below apply only to reconciled accounts.

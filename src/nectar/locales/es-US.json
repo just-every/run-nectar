@@ -400,6 +400,7 @@
   "card.agreed": "Tu tarjeta guardada ya está en uso para las facturas posteriores.",
   "card.pay": "Cobrar también la factura {invoice}, {amount}, en mi tarjeta nueva ahora, una sola vez. Mi tarjeta anterior fue rechazada para ella.",
   "card.pay.button": "Pagar con la tarjeta en uso",
+  "card.bill.not_charged": "No se cobró la factura {invoice} en la tarjeta nueva. Consulta con la empresa antes de pagar de otra forma.",
   "card.bill.paid": "La factura {invoice} está pagada. Se cobró una sola vez en tu tarjeta nueva.",
   "card.bill.refused": "La factura {invoice} no se pudo pagar con tu tarjeta nueva. Aquí no se vuelve a cobrar. Contacta con la empresa para pagarla de otra forma.",
   "card.bill.checking": "El pago de la factura {invoice} aún no está confirmado. No la pagues otra vez. La empresa puede comprobar el resultado.",

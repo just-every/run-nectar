@@ -400,6 +400,7 @@
   "card.agreed": "Your saved card is now in use for later invoices.",
   "card.pay": "Also charge invoice {invoice}, {amount}, to my new card now, once. My earlier card was declined for it.",
   "card.pay.button": "Pay with the card in use",
+  "card.bill.not_charged": "The new card was not charged for invoice {invoice}. Check with the business before paying another way.",
   "card.bill.paid": "Invoice {invoice} is paid. It was charged once to your new card.",
   "card.bill.refused": "Invoice {invoice} could not be paid with your new card. It is not charged again here. Contact the business to pay it another way.",
   "card.bill.checking": "The payment of invoice {invoice} is not confirmed yet. Do not pay it again. The business can check the result.",

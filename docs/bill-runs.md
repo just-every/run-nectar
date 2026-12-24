@@ -208,8 +208,13 @@ approved draft can be on hold. **Do not issue it or give a hand credit.**
    needed. Before reverting to older software, stop automatic and manual
    issue. Older software can pick up the queued line again.
 
-If the line already has an issued invoice number, follow the issued-charge
-review below. Retirement cannot reverse an issued charge.
+An account can have both kinds of debit. Open each subscription and check
+its own drafts and pending lines. If a line has an issued invoice number,
+follow the issued-charge review below. Check notes on the other subscriptions
+too. Retirement cannot reverse an issued charge. An allowance for an outage
+stays separate even when it equals the debit. If an older correction has
+already displaced the evidence, reconstruct the amounts from the original
+documents with finance and keep the account paused.
 
 ### Check a charge for usage already voided
 

@@ -70,6 +70,10 @@ draft cannot lift a hold or reconstruct missing evidence.
    only those periods. Check later effects across boundaries.
    If a month is missing, the saved calculation fails to reproduce or the
    original basis is uncertain, stop. Keep erased records out of service.
+   Check [unissued debits](/docs/bill-runs#review-an-unissued-debit-for-a-voided-reading)
+   on every subscription, including approved drafts and the next invoice.
+   Compare held and retired lines with the saved reports. Retiring one never
+   settles a charge that already issued.
 4. If a voided reading was charged again, [review the duplicate and each
    numbered credit](/docs/bill-runs#check-a-charge-for-usage-already-voided).
    Even a zero change with **Review needed** leaves the question open.

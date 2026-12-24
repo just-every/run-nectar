@@ -98,9 +98,10 @@ export async function customerCards(env: Bindings, session: CustomerSession) {
   const offers = []
   for (const { binding, mode, saved, card } of await cardPlaces(env, session.customer)) {
     const agree = await agreementConsent(env, session, binding, saved)
-    const latest = await one(env, `SELECT id,status,session_ref,json_type(consent_json,'$.charges') IS NOT NULL AS automatic,json_type(consent_json,'$.card') IS NOT NULL AS agreed FROM nc_hosted_setups WHERE customer_id=? AND binding_id=? AND created_by=? ORDER BY accepted_at DESC,rowid DESC LIMIT 1`, session.customer, binding.id, replacedBy(session.customer))
+    const latest = await one(env, `SELECT id,status,session_ref,method_json,json_type(consent_json,'$.charges') IS NOT NULL AS automatic,json_type(consent_json,'$.card') IS NOT NULL AS agreed FROM nc_hosted_setups WHERE customer_id=? AND binding_id=? AND created_by=? ORDER BY accepted_at DESC,rowid DESC LIMIT 1`, session.customer, binding.id, replacedBy(session.customer))
+    const selection = latest?.status === 'complete' ? parseJson<Row>(latest.method_json, {}) : {}
     // Without Stripe's session nobody can have entered a card, so there is nothing to use yet.
-    offers.push({ binding: binding.id as string, mode, card, agree, bills: await customerBills(env, session, binding, mode === 'live', card?.methodRef ?? null), latest, pending: latest?.session_ref && ['open', 'updating'].includes(latest.status) ? latest.id as string : null, ...await replacementConsent(env, session, binding, mode) })
+    offers.push({ binding: binding.id as string, mode, card, agree, bills: await customerBills(env, session, binding, mode === 'live', card?.methodRef ?? null, selection.payChecks, selection.missed), latest, pending: latest?.session_ref && ['open', 'updating'].includes(latest.status) ? latest.id as string : null, ...await replacementConsent(env, session, binding, mode) })
   }
   return offers
 }
@@ -163,14 +164,26 @@ export async function startCardReplacement(env: Bindings, session: CustomerSessi
   return { id, status: 'open', url: created.url }
 }
 
-/** Safe to press again: the new card is made the default once, however often Stripe's answer is lost, and a bill the
- * customer ticked beside it is charged once. */
+/** Only the request that starts and completes the replacement may submit the selected bills.
+ * A resumed setup can finish saving the card. It never resumes payment. */
 export async function finishCardReplacement(env: Bindings, session: CustomerSession, input: Input, returned: SetupReturn | null) {
   input.only(['setup', 'pay'])
   const values = refusedBillValues(input.list('pay'))
-  const result = await finishSetup(env, session, input.text('setup', { max: 100 }), returned, values.length ? await fingerprint(values) : null)
-  return { id: result.id, status: result.status, ...(values.length && result.status === 'complete' ? { bills: await payRefusedBills(env, session, values, result.method, result.replay) } : {}) }
+  const result = await finishSetup(env, session, input.text('setup', { max: 100 }), returned, values)
+  const { id, status } = result
+  if (!values.length || status !== 'complete') return { id, status }
+  const bills = await payRefusedBills(env, session, values, result.method, result.replay)
+  // A failed check before claim has no processor record. Keep that outcome on the
+  // operational setup so a later read can distinguish it from work still underway.
+  if (!result.replay && bills.some(b => b.status === 'not_charged')) {
+    await commit(env, [customerSessionGuard(env, session), markMissed(env, id)],
+      { actor: replacedBy(session.customer), action: 'card.replace.unpaid', subject: id })
+  }
+  return { id, status, bills }
 }
+const markMissed = (env: Bindings, id: string) =>
+  stmt(env, "UPDATE nc_hosted_setups SET method_json=json_set(method_json,'$.missed',1) WHERE id=? AND status='complete'", id)
+
 /** The same bills later on, once the new card is in use. */
 export async function payWithSavedCard(env: Bindings, session: CustomerSession, input: Input) {
   input.only(['binding', 'card', 'pay'])
@@ -219,7 +232,9 @@ export async function agreeToSavedCard(env: Bindings, session: CustomerSession, 
   return { id, status: 'complete' }
 }
 
-async function finishSetup(env: Bindings, session: CustomerSession, id: string, returned: SetupReturn | null, payHash: string | null): Promise<{ id: string; status: string; method: string; replay?: boolean }> {
+async function finishSetup(env: Bindings, session: CustomerSession, id: string, returned: SetupReturn | null, values: string[]): Promise<{ id: string; status: string; method: string; replay?: 'checking' | 'not_charged' }> {
+  const payHash = values.length ? await fingerprint(values) : null
+  const unclaimed = (setup: Row) => parseJson<Row>(setup.method_json, {}).missed ? 'not_charged' as const : 'checking' as const
   const customer = session.customer, by = replacedBy(customer)
   insist(!returned || returned.setup === id, 'hosted_setup_return_required', 401)
   const read = () => one(env, `SELECT s.*,b.revision AS current_revision FROM nc_hosted_setups s JOIN nc_stripe_customer_bindings b ON b.id=s.binding_id AND b.account_ref=s.account_ref AND b.stripe_customer_ref=s.customer_ref
@@ -235,7 +250,7 @@ async function finishSetup(env: Bindings, session: CustomerSession, id: string, 
     return saved.methodRef as string
   }
   if (row.status === 'failed') return { id, status: 'failed', method: '' }
-  if (row.status === 'complete') return { id, status: 'complete', method: selectedMethod(row), replay: true }
+  if (row.status === 'complete') return { id, status: 'complete', method: selectedMethod(row), replay: unclaimed(row) }
   const updatingMethod = row.status === 'updating' ? selectedMethod(row) : null
   insist(row.session_ref, 'hosted_setup_unavailable', 409)
   insist(await modeFor(env, row.account_ref) === (row.livemode === 1 ? 'live' : 'test'), 'payment_link_mode_changed', 409)
@@ -257,18 +272,20 @@ async function finishSetup(env: Bindings, session: CustomerSession, id: string, 
     if (!winner || !['updating', 'complete'].includes(winner.status) || winner.current_revision !== row.current_revision
       || winner.binding_id !== row.binding_id || winner.session_ref !== row.session_ref || winner.account_ref !== row.account_ref
       || winner.customer_ref !== row.customer_ref || winner.livemode !== row.livemode || selectedMethod(winner) !== method.methodRef) throw error
-    return { id, status: winner.status as string, method: method.methodRef, replay: true }
+    return { id, status: winner.status as string, method: method.methodRef, replay: unclaimed(winner) }
   }
   try {
     if (row.status === 'open') await commit(env, [...fences(), guard(env, 'card_replacement_advanced', "EXISTS(SELECT 1 FROM nc_hosted_setups WHERE id=? AND status='open')", id),
-      stmt(env, "UPDATE nc_hosted_setups SET status='updating',method_json=? WHERE id=?", saved, id), stmt(env, "UPDATE nc_hosted_setup_history SET status='updating',method_json=? WHERE id=?", saved, id)],
+      stmt(env, "UPDATE nc_hosted_setups SET status='updating',method_json=? WHERE id=?", JSON.stringify({ ...method, payHash, payChecks: values.map(v => v.split('.')[1]) }), id), stmt(env, "UPDATE nc_hosted_setup_history SET status='updating',method_json=? WHERE id=?", saved, id)],
     { actor: by, action: 'card.replace.default', subject: id, detail: { customer, account: row.account_ref, previous: row.previous_default_ref, selected: method.methodRef } })
     if (current !== method.methodRef) await setHostedDefault(stripe, row.customer_ref, method.methodRef, id, row.livemode === 1).catch(providerUnavailable)
     const at = clockInstant(env), charges: { signup: string; text: string }[] = parseJson<Row>(row.consent_json, {}).charges ?? []
     const card = { customerRef: row.customer_ref as string, paymentMethodRef: method.methodRef, kind: 'card' as const, summary: { brand: method.brand!, last4: method.last4, expMonth: method.expMonth!, expYear: method.expYear! }, mandateRef: null }
     const retried = (await Promise.all(charges.map(words => standingNewCardStatements(env, customer, words.signup, card, words.text, row.accepted_at, session)))).flat()
-    await commit(env, [...fences(), ...completed(env, customer, id, at, 'card_replacement_advanced'), ...(returned ? [consumeSetupReturn(env, returned.hash)] : []), ...retried],
+    const resumed = row.status === 'updating' && values.length > 0
+    await commit(env, [...fences(), ...completed(env, customer, id, at, 'card_replacement_advanced'),
+      ...(resumed ? [markMissed(env, id)] : []), ...(returned ? [consumeSetupReturn(env, returned.hash)] : []), ...retried],
     { actor: by, action: 'card.replace.complete', subject: id, detail: { customer, account: row.account_ref, previous: row.previous_default_ref, selected: method.methodRef, signups: charges.map(words => words.signup) } })
-    return { id, status: 'complete', method: method.methodRef }
+    return { id, status: 'complete', method: method.methodRef, replay: resumed ? 'not_charged' : undefined }
   } catch (error) { return replay(error) }
 }

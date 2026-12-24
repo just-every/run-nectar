@@ -105,7 +105,10 @@ export async function stagedUsageFlow(h, owner) {
   const reviewer = await h.signIn('reviewer@example.test', { requested: true })
   const snapshot = async () => [await api('audit'), await api('number-register'), h.mails.length]
   const before = await snapshot()
-  assert.match(await page(pending), /Already voided: pending-opening/)
+  const pendingPage = await page(pending)
+  assert.ok(pendingPage.match(/role="alert">[^<]+/g)?.some(alert => alert.includes(pending.opening)))
+  assert.ok(!pendingPage.includes('name="decision" value="approved"'))
+  let heldTitle
   assert.equal((await approve(pending.correction, 409)).error, 'correction_event_already_voided')
   await api('usage.correction.authorize', { correction: pending.correction }, 409)
   for (const c of [draft, refreshed, approved, queued, accepted, mixed]) {
@@ -113,8 +116,15 @@ export async function stagedUsageFlow(h, owner) {
     const saved = await read(invoice)
     assert.ok(held(saved))
     const detail = await h.page('/app/invoices/' + invoice, owner)
-    assert.match(detail, /Review the unissued debit/)
-    assert.doesNotMatch(detail, /Approve this invoice|Number and issue this invoice|Prepare fresh correcting draft/)
+    assert.ok(detail.includes('/app/usage/replay?subscription=' + c.range.subscription))
+    for (const action of ['invoice.approve', 'invoice.finalise', 'invoice.correction.refresh']) {
+      assert.ok(!detail.includes('/app/do/' + action))
+    }
+    if (c === queued) {
+      const message = saved.exceptions.find(e => e.code === 'usage_debit_held').message
+      heldTitle = [...detail.matchAll(/<strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)].find(m => m[2] === message)?.[1]
+      assert.ok(heldTitle)
+    }
     if (c.target) await api('invoice.correction.refresh', { invoice }, 409)
     if (saved.status === 'approved') assert.equal((await api('invoice.finalise', { invoice }, 409)).error, 'usage_debit_held')
     else assert.equal((await api('invoice.approve', { invoice, acknowledge: true }, 409)).error, 'blocking_exception')
@@ -124,10 +134,11 @@ export async function stagedUsageFlow(h, owner) {
     assert.deepEqual(debit.voids, [{ event: c.opening, correction: c.removal }])
     assert.equal(debit.target, c.target)
     const review = await page(c)
-    assert.match(review, /Unissued debit on hold/)
+    assert.ok(review.includes('href="#correction-' + c.correction + '"'))
+    assert.ok(review.includes('href="#correction-' + c.removal + '">' + c.opening + '</a>'))
     if (c === mixed) {
       assert.ok(record.stagedDebits.every(d => d.reviewBasis === null))
-      assert.doesNotMatch(review, /Retire unissued debit/)
+      assert.ok(!review.includes('/app/do/usage.correction.retire'))
     } else {
       assert.deepEqual([debit.subtotalCents, debit.taxCents, debit.totalCents], [581, 58, 639])
       assert.ok(review.includes(debit.reviewBasis))
@@ -152,7 +163,8 @@ export async function stagedUsageFlow(h, owner) {
     assert.equal((await h.raw('/cdn-cgi/local/scheduled?time=' + Date.parse(instant) + '&cron=' + encodeURIComponent('* * * * *'))).status, 200)
   }
   await tick('2020-04-01T19:00:00Z')
-  assert.match(await h.page('/app/billing', owner), /Voided usage debit on hold/)
+  const evening = await h.page('/app/billing', owner)
+  assert.ok(evening.split('</tr>').some(row => row.includes(queued.customer) && row.includes(heldTitle)))
   await tick('2020-04-02T06:00:00Z')
   const march = async () => api('runs/' + (await api('runs')).find(r => r.period === '2020-03' && r.kind === 'recurring').id)
   const fresh = await march()
@@ -173,7 +185,11 @@ export async function stagedUsageFlow(h, owner) {
   await h.restart()
   for (const c of [approved, accepted]) {
     await api('usage.correction.retire', c.retire, 409)
-    assert.match(await page(c), /Unissued debit retired/)
+    const retired = (await history(c)).find(r => r.id === c.correction).stagedDebits[0]
+    assert.ok(retired.retiredAt && !retired.reviewBasis)
+    const reviewed = await page(c)
+    assert.ok(reviewed.includes('href="#correction-' + c.correction + '"'))
+    assert.ok(!reviewed.includes('/app/do/usage.correction.retire'))
     assert.equal((await replay(c)).heldDebits, undefined)
     assert.deepEqual(await Promise.all(c.issued.map(async id => evidence(await read(id)))), c.originals)
   }

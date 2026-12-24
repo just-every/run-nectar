@@ -87,6 +87,46 @@ Steps 3 and 4 also hold for going back one version when that update brought a mi
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
 
+## Rehearsing this candidate from signed 0.1.49
+
+Keep the signed version and its frozen tools. The instructions for the
+earlier switch below describe that release. On a populated 0.1.49 copy
+through 0202, the only new migration is
+`0203_card_charge_currencies.sql`. It widens the card currency constraint.
+Keep the prior migrations unchanged. Compare the invoice numbers, charge
+claims, recovery attempts, allocations, refunds, credits, both journals,
+saved reports and audit before and after applying it once. Verify database
+integrity and foreign keys before opening the copy.
+
+Pause both billers, collection, retries, reminders, sends and shared jobs
+before the switch. Check approved future bills and outstanding provider
+requests separately. Back up the latest stores, objects, settings and
+bindings privately. Keep unresolved work paused through these checks.
+
+- Inspect every subscription on the account. [Review unissued debits](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading)
+  on correcting drafts and the next bill, including approved drafts.
+  Retirement of an isolated duplicate issues no credit. Rebuild affected
+  runs. Separately [match issued duplicates](docs/bill-runs.md#check-a-charge-for-usage-already-voided)
+  against all notes and verified relief. Confirm each subtotal and tax
+  allocation on a fresh proposal for a genuine change. Keep saved reports
+  and earlier approvals intact. A zero preview cannot clear the account.
+- Check [the journals and both billers](docs/move-in.md#before-switching-from-stripe-billing).
+  Treat blocker counts as minimums. A strict rollback without Finish keeps
+  the month open. A subscription check cannot clear it. Verify one biller
+  per service period even when the check shows zero held subscriptions.
+- Compare bank receipts and [credit held](docs/receivables.md#customer-credit-balance)
+  against actual payments, returns and disputes. Separating money can release
+  an authorized charge. A Stripe comparison alone never blocks it. Check
+  existing attempts before asking for payment. Saving a new default card
+  does not establish payment of any selected invoice.
+
+For a paused return to signed 0.1.49, **keep 0203 and the current stores**,
+including every decision and erasure. Use the old Worker for inspection
+only. It lacks these holds, can count a retired queued debit again and
+cannot enforce the new credit allocations or card replay checks. Never
+narrow the constraint, restore old books, repeat a payment, resend a message
+or reverse a decision to undo software. Repair forward before resuming.
+
 ## Moving from 0.1.48 to 0.1.49
 
 ### Make one switch
@@ -128,11 +168,11 @@ a check on a working installation.
   lines. If all usage was caught up, only the outstanding base fee belongs on
   the refreshed draft. Review it anew. Leave missing or uncertain evidence
   on hold. [Check the service periods](docs/bill-runs.md#prepare-a-bill-run).
-- **Duplicate usage.** [Match each numbered credit](docs/bill-runs.md#check-a-charge-for-usage-already-voided)
-  across the account to verified duplicates or unrelated relief. Check the
-  subtotal and tax of every part of a mixed note and any carried balance.
-  A full credit leaves nothing more for that duplicate. Reject stale proposals.
-  An empty preview issues nothing. Hold related refunds and unresolved differences.
+- **Duplicate usage.** On signed 0.1.49, hold unissued re-additions and
+  check every invoice for earlier credits. Its preview can miss a note on
+  another bill. Leave mixed notes and uncertain relief for finance. The
+  [candidate review](#rehearsing-this-candidate-from-signed-0149) describes
+  the additional checks available after that release.
 - **Blocked completed move.** Keep the move intact. There is no Finish.
 - **Stopped undo or new Recurly rollback with a review.** In **Move journal**
   compare what stays and what goes. Only the original operator, or also the

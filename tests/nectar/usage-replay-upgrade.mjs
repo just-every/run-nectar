@@ -134,8 +134,8 @@ export async function retainedUsageFlow(h, owner) {
       const form = new URLSearchParams({ ...c.range, add_ids: c.late.event_id })
       const page = async () => (await h.raw('/app/usage/replay', { cookie: owner, form })).text()
       const review = await page()
-      assert.ok(review.includes(c.note.number) && review.includes(c.carrier.number) && review.includes('Preview with reviewed credits'))
-      assert.ok(!review.includes('Prepare governed correction'))
+      assert.ok(review.includes(c.note.number) && review.includes(c.carrier.number) && review.includes('name="credit_review"') && review.includes(choice(c.note)))
+      assert.ok(!review.includes('/app/do/usage.correction.prepare'))
       if (c.name === 'mixed') {
         const target = choice(c.note), other = c.note.credit + ':unrelated'
         const first = target + ':581:58'
@@ -149,7 +149,7 @@ export async function retainedUsageFlow(h, owner) {
           assert.equal((await prepare(c, { ...c.change, credit_review: answers }, 409)).error, 'invalid_duplicate_credit_review')
         }
         assert.equal((await preview(c, { credit_review: [target + ':580:59', other + ':329:32'] }, 409)).error, 'duplicate_credit_exceeds_charge')
-        assert.ok(review.includes('Split ' + c.note.number) && review.includes(c.issued[1].number))
+        assert.ok(review.includes('name="part_target" value="' + target + '"') && review.includes('name="part_tax"') && review.includes(c.issued[1].number))
         for (const [id, subtotal, tax] of [[target, '5.81', '0.58'], [other, '3.28', '0.33']]) {
           form.append('part_target', id)
           form.append('part_subtotal', subtotal)
@@ -157,10 +157,10 @@ export async function retainedUsageFlow(h, owner) {
         }
         c.change.credit_review = [first, other + ':328:33']
         const reviewed = await page()
-        assert.ok(reviewed.includes('Unrelated to these duplicates') && reviewed.includes('$3.28 + $0.33 tax'))
+        assert.ok(reviewed.includes(other) && /<p>[^<]+\$3\.28[^<]+\$0\.33[^<]*<\/p>/.test(reviewed))
         for (const answer of c.change.credit_review) assert.ok(reviewed.includes('name="credit_review" value="' + answer + '"'))
       } else for (const answer of c.change.credit_review) form.append('credit_review', answer)
-      assert.ok((await page()).includes('Prepare governed correction'))
+      assert.ok((await page()).includes('/app/do/usage.correction.prepare'))
     }
     if (c.name === 'goodwill') {
       const stale = await prepare(c, c.change)

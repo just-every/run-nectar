@@ -152,11 +152,17 @@ export async function sendClaimedRecovery(env: Bindings, actor: Actor, row: Row,
     const { currentNativeCollection } = await import('./state')
     await currentNativeCollection(env,actor,claimed)
     await prepaidFundingForInvoice(env,row.invoice_id)
-    const hold = await collectionHold(env,row.invoice_id)
-    insist(!hold.hold && !hold.disputedCents && hold.basis === recovery.holdBasis,'native_recovery_held',409)
     const card = await savedCard(selected.stripe,basis.customerRef)
     insist(card.paymentMethodRef === basis.paymentMethodRef && canonical(card.card) === canonical(basis.card),'native_collection_card_changed',409)
     await assertMethodUsable(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef)
+    // A receipt can arrive during the final card read. Preserve the original
+    // refusal and the spent recovery claim, with no uncertain provider write.
+    const hold = await collectionHold(env,row.invoice_id)
+    if (hold.hold === 'money_held') {
+      return nativeCollectionView(await changeOutcome(env, actor, claimed,
+        { status: 'declined', error_code: 'invoice_money_held' }, 'recovery.held'))
+    }
+    insist(!hold.hold && !hold.disputedCents && hold.basis === recovery.holdBasis,'native_recovery_held',409)
     const intent = await confirmExistingCardIntent(selected.stripe,selected.identity,row.payment_intent_ref,`nectar-native-reconfirm-${recovery.id}`)
     return await recordIntentOutcome(env,actor,claimed,selected.stripe,intent,selected.identity)
   } catch(error) {

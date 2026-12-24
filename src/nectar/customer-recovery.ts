@@ -18,17 +18,18 @@ import { DAY } from './retry-policy'
 import { chosenCardState } from './saved-card'
 import { replacedBy } from './standing-authority'
 
-export type CustomerBillState = 'payable' | 'paid' | 'refused' | 'checking'
+export type CustomerBillState = 'payable' | 'not_charged' | 'paid' | 'refused' | 'checking'
 /** `value` names the bill and the words shown beside it, so a changed amount is never paid by an old page.
  * `now`: the card in use is another one than the refused card, so it can pay this bill. */
 export interface CustomerBill { invoice: string; state: CustomerBillState; now: boolean; text: string; value: string }
 
-const outcome = (status: string): CustomerBillState => status === 'collected' ? 'paid' : ['declined', 'customer_action_required'].includes(status) ? 'refused' : 'checking'
+const outcome = ({ status, error_code }: Row): CustomerBillState =>
+  status === 'declined' && error_code === 'invoice_money_held' ? 'not_charged' : status === 'collected' ? 'paid' : ['declined', 'customer_action_required'].includes(status) ? 'refused' : 'checking'
 /** The owner who confirmed the refused charge must still be the owner. */
 const ownerSql = `EXISTS(SELECT 1 FROM nc_members m JOIN oa_operators o ON lower(o.email)=m.email WHERE m.id=? AND m.role='owner' AND m.status='active' AND o.role='owner' AND o.status='active')`
 /** The other card was asked to pay refused bill `n`: by the customer here, or by the owner. The customer reads how it stands either way. */
 const onOtherCard = "EXISTS(SELECT 1 FROM nc_native_reconfirmations r WHERE r.collection_id=n.id AND r.claimed_at IS NOT NULL AND json_extract(r.basis_json,'$.paymentMethodRef')<>n.payment_method_ref)"
-const askedOtherCard = `SELECT 1 FROM nc_native_collections n WHERE n.id=? AND ${onOtherCard}`
+const askedOtherCard = `SELECT status,error_code FROM nc_native_collections n WHERE n.id=? AND ${onOtherCard}`
 
 async function billWords(env: Bindings, session: CustomerSession, row: Row) {
   const L = customerText(session.language, session.currency), number = (await one(env, 'SELECT number FROM nc_invoices WHERE id=?', row.invoice_id))!.number as string
@@ -38,34 +39,40 @@ async function billWords(env: Bindings, session: CustomerSession, row: Row) {
 }
 
 /** From Nectar's own records: the refused bills another card could still pay, and the ones it was asked to pay. */
-export async function customerBills(env: Bindings, session: CustomerSession, binding: Row, livemode: boolean, inUse: string | null): Promise<CustomerBill[]> {
+export async function customerBills(env: Bindings, session: CustomerSession, binding: Row, livemode: boolean, inUse: string | null, checks: string[] = [], missed = false): Promise<CustomerBill[]> {
   const bills: CustomerBill[] = []
   for (const { id } of await all(env, `SELECT n.id FROM nc_native_collections n WHERE n.customer_id=? AND n.account_ref=? AND n.stripe_customer_ref=? AND json_extract(n.basis_json,'$.livemode')=? AND n.reconciled_at>=?
     AND (n.status='declined' OR ${onOtherCard}) ORDER BY n.prepared_at,n.id LIMIT 20`,
   session.customer, binding.account_ref, binding.stripe_customer_ref, Number(livemode), clockInstant(env) - 14 * DAY)) {
     const row = await storedNativeCollection(env, id), { words, value } = await billWords(env, session, row), bill = { invoice: words.invoice, text: words.text, value, now: !!inUse && inUse !== row.payment_method_ref }
-    if (await one(env, askedOtherCard, id)) { bills.push({ ...bill, state: outcome(row.status) }); continue }
+    const submitted = await one(env, askedOtherCard, id)
+    if (submitted) { bills.push({ ...bill, state: outcome(submitted) }); continue }
+    const selected = checks.includes(value.split('.')[1])
+    if (selected && !missed) { bills.push({ ...bill, state: 'checking' }); continue }
     try {
       const card: DefaultCard = { customerRef: binding.stripe_customer_ref, livemode, paymentMethodRef: 'another-card', card: { brand: '', last4: '', expMonth: 0, expYear: 0 } }
       await recoverySource(env, customerPayer(row.prepared_by, session.customer), row, card)
       if (await one(env, `SELECT 1 WHERE ${ownerSql}`, row.prepared_by)) bills.push({ ...bill, state: 'payable' })
-    } catch (error) { if (!(error instanceof NectarError)) throw error }
+    } catch (error) {
+      if (!(error instanceof NectarError)) throw error
+      if (selected) bills.push({ ...bill, state: 'not_charged' })
+    }
   }
   return bills
 }
 
 /** How a bill of this customer stands once the other card was asked to pay it, whoever asked. */
 async function alreadyAsked(env: Bindings, session: CustomerSession, id: string, method: string) {
-  const claim = await one(env, `SELECT n.status,json_extract(r.basis_json,'$.paymentMethodRef') AS method
+  const claim = await one(env, `SELECT n.status,n.error_code,json_extract(r.basis_json,'$.paymentMethodRef') AS method
     FROM nc_native_collections n JOIN nc_native_reconfirmations r ON r.collection_id=n.id
     WHERE n.id=? AND n.customer_id=? AND r.claimed_at IS NOT NULL AND json_extract(r.basis_json,'$.paymentMethodRef')<>n.payment_method_ref`, id, session.customer)
   if (!claim) return null
   insist(claim.method === method, 'native_collection_card_changed', 409)
-  return outcome(claim.status)
+  return outcome(claim)
 }
 
 /** One charge, whoever asks and however often: a bill the other card was already asked to pay only tells how it stands. */
-async function payRefusedBill(env: Bindings, session: CustomerSession, value: string, method: string, replay: boolean): Promise<{ invoice: string; status: CustomerBillState }> {
+async function payRefusedBill(env: Bindings, session: CustomerSession, value: string, method: string, replay?: 'checking' | 'not_charged'): Promise<{ invoice: string; status: CustomerBillState }> {
   const customer = session.customer, by = replacedBy(customer), id = value.split('.')[0]!
   insist(await one(env, 'SELECT 1 FROM nc_native_collections WHERE id=? AND customer_id=?', id, customer), 'native_collection_not_found', 404)
   const row = await storedNativeCollection(env, id), shown = await billWords(env, session, row)
@@ -73,7 +80,8 @@ async function payRefusedBill(env: Bindings, session: CustomerSession, value: st
   const invoice = shown.words.invoice, before = await alreadyAsked(env, session, id, method)
   // The setup may be complete while its selected bill is still being checked before claim.
   // Only the request that completed it may initiate recovery.
-  if (before || replay) return { invoice, status: before ?? 'checking' }
+  if (before) return { invoice, status: before }
+  if (replay) return { invoice, status: replay }
   try {
     const payer = customerPayer(row.prepared_by, customer), { stripe } = await stripeForAccount(env, row.account_ref).catch(providerUnavailable)
     const card = await savedCard(stripe, row.stripe_customer_ref).catch(providerUnavailable)
@@ -92,7 +100,7 @@ async function payRefusedBill(env: Bindings, session: CustomerSession, value: st
         stmt(env, "UPDATE nc_native_collections SET status='claimed',revision=? WHERE id=?", newId(), row.id)],
       { actor: by, action: 'collection.recovery.claim', subject: row.id, detail: { recovery, paymentIntentRef: row.payment_intent_ref, basisHash: hash, attempt: 2, newCard: true, wording: shown.words, owner: row.prepared_by } })
     const sent = await sendClaimedRecovery(env, payer, row, { id: recovery, holdBasis: current.hold.basis, basis }, selected, owner)
-    return { invoice, status: outcome(sent.status) }
+    return { invoice, status: outcome(sent) }
   } catch (error) {
     if (error instanceof NectarError) {
       const status = await alreadyAsked(env, session, id, method)
@@ -107,7 +115,7 @@ export function refusedBillValues(values: string[]) {
   return [...new Set(values)]
 }
 /** Each bill by itself, with the one card the customer saw. What could not be asked for is still unpaid, says why, and may be asked again. */
-export async function payRefusedBills(env: Bindings, session: CustomerSession, values: string[], method: string, replay = false) {
+export async function payRefusedBills(env: Bindings, session: CustomerSession, values: string[], method: string, replay?: 'checking' | 'not_charged') {
   const bills = []
   for (const value of values) {
     try { bills.push(await payRefusedBill(env, session, value, method, replay)) } catch (error) {

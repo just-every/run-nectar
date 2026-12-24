@@ -677,6 +677,7 @@
   "card.agreed": "Votre carte enregistrée est maintenant utilisée pour les prochaines factures.",
   "card.pay": "Débiter aussi la facture {invoice}, {amount}, sur ma nouvelle carte maintenant, une seule fois. Ma carte précédente a été refusée pour elle.",
   "card.pay.button": "Payer avec la carte utilisée",
+  "card.bill.not_charged": "La nouvelle carte n’a pas été débitée pour la facture {invoice}. Consultez l’entreprise avant de payer autrement.",
   "card.bill.paid": "La facture {invoice} est payée. Elle a été débitée une seule fois sur votre nouvelle carte.",
   "card.bill.refused": "La facture {invoice} n’a pas pu être payée avec votre nouvelle carte. Elle n’est plus débitée ici. Contactez l’entreprise pour la payer autrement.",
   "card.bill.checking": "Le paiement de la facture {invoice} n’est pas encore confirmé. Ne la payez pas de nouveau. L’entreprise peut vérifier le résultat.",

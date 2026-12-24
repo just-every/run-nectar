@@ -79,9 +79,11 @@ export async function moveYear() {
     assert.equal(source.schedules.reduce((sum, line) => sum + line.amountCents, 0), 8550)
 
     // The year closes in order, and a closed month reads the same afterwards.
+    const closes = []
     let deferred = 0
     for (const period of CLOSED) {
-      const { rollforward } = await api('revenue.close', { period })
+      const { id, rollforward } = await api('revenue.close', { period })
+      closes.push(id)
       deferred += BILLED[period] - EARNED[period]
       assert.deepEqual([rollforward.recognizedCents, rollforward.closingCents], [EARNED[period], deferred], period)
     }
@@ -95,8 +97,12 @@ export async function moveYear() {
     // Closed months count the move's bills, so it can no longer be taken back.
     const refused = await api('import.job', { job: moved, action: 'undo' }, 409)
     assert.equal(refused.error, 'undo_blocked')
-    assert.match(refused.detail.blockers.find(row => row.kind === 'period_close').reason, /^2025-10 is closed and counts 5 of its invoices/)
-    assert.match(await h.page('/app/import', owner), /12 closed month\(s\) count its invoices/)
+    const blocked = refused.detail.blockers.filter(row => row.kind === 'period_close')
+    assert.deepEqual(blocked.map(row => row.target).sort(), [...closes].sort())
+    assert.deepEqual(blocked.find(row => row.target === closes[0]).reason.match(/\d{4}-\d{2}|\d+/g), [CLOSED[0], '5'])
+    const journal = await h.page('/app/import', owner)
+    const minimum = journal.match(/data-blocker="period_close">≥\s*(\d+)</)
+    assert.equal(Number(minimum?.[1]), CLOSED.length)
     await kept('after a refused undo')
     // Bringing history again says where late history would be reported.
     const late = { ...files, invoices: { ...files.invoices, data: [...files.invoices.data, { ...files.invoices.data[0], id: 'in_Yr_late', number: 'YR-LATE', payments: { ...files.invoices.data[0].payments, data: [] }, lines: { ...files.invoices.data[0].lines, data: files.invoices.data[0].lines.data.map(line => ({ ...line, id: 'il_Yr_late' })) } }] } }

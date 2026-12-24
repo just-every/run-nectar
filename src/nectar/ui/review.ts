@@ -162,7 +162,7 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
         action = h`<div><p><strong>Blocked.</strong> These counts give reasons to stop. The check can end early and miss other dependencies, including usage controls.</p>
           ${changed ? h`<p>At least ${changed} ${changed === 1 ? 'record was' : 'records were'} edited, billed or used since import.</p>` : ''}
           ${erased ? h`<p>At least ${erased} ${erased === 1 ? 'record is' : 'records are'} still used by what is kept for an erased customer.</p>` : ''}
-          ${closed ? h`<p>At least ${closed} closed ${closed === 1 ? 'month counts' : 'months count'} invoices from this move.</p>` : ''}
+          ${closed ? h`<p>Closed months counting invoices from this move: <strong data-blocker="period_close">≥ ${closed}</strong>.</p>` : ''}
           ${j.state === 'rolling_back' ? h`<p>This earlier strict rollback has no Finish option. Month close is blocked. Leave the month open. Preserve the database, move and erasure journals and move ID <code>${j.id}</code>. Give only the ID to the maintainer for shared import-kit support. Do not retry, reimport, erase records, edit the journal or force a close.</p>`
             : j.state === 'completed' ? h`<p>Keep this completed move intact. Undo is blocked and there is no Finish option.</p>` : ''}</div>`
       } else if (j.canManage && j.state === 'completed') {
