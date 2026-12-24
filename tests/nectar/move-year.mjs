@@ -99,7 +99,7 @@ export async function moveYear() {
     assert.match(await h.page('/app/import', owner), /12 closed month\(s\) count its invoices/)
     await kept('after a refused undo')
     // Bringing history again says where late history would be reported.
-    const late = { ...files, invoices: { ...files.invoices, data: [...files.invoices.data, { ...files.invoices.data[0], id: 'in_Yr_late', number: 'YR-LATE', lines: { ...files.invoices.data[0].lines, data: files.invoices.data[0].lines.data.map(line => ({ ...line, id: 'il_Yr_late' })) } }] } }
+    const late = { ...files, invoices: { ...files.invoices, data: [...files.invoices.data, { ...files.invoices.data[0], id: 'in_Yr_late', number: 'YR-LATE', payments: { ...files.invoices.data[0].payments, data: [] }, lines: { ...files.invoices.data[0].lines, data: files.invoices.data[0].lines.data.map(line => ({ ...line, id: 'il_Yr_late' })) } }] } }
     assert.match((await api('import.preview', { ...capture, invoices: json('invoices', late.invoices), manifest: json('manifest', yearManifest(late)) })).gaps.join(' '), /Months before 2026-10 are closed .* is reported in 2026-10/)
 
     // Iris asks to be erased. Her bills leave; the months that counted them do not move.

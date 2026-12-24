@@ -64,7 +64,7 @@ export async function moveRecords(env: Bindings, zone: string): Promise<MoveReco
     for (const entry of plan.entries) {
       if (entry.source.kind === 'subscription') { const ref = (entry.source.payload as Row)?.id; takenAt.set(ref, Math.max(takenAt.get(ref) ?? 0, at)) }
       if (entry.source.kind === 'price' && entry.rejection) prices.set((entry.source.payload as Row)?.id, entry.rejection)
-      if (['subscription', 'invoice'].includes(entry.source.kind) && !entry.erased) latest.set(entry.source.sourceId, entry)
+      if (['subscription', 'invoice'].includes(entry.source.kind) && !entry.erased) latest.set(`${entry.source.kind}:${(entry.source.payload as Row)?.id}`, entry)
     }
   }
   const staying = new Map<string, number>(), refusedInvoices: string[] = []

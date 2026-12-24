@@ -42,6 +42,7 @@ function company() {
   add(files, 'hazel', 'lowrate', ({ sub }) => { sub.default_tax_rates = [{ ...sub.default_tax_rates[0], id: 'txr_FeLow', percentage: 9 }] })
   add(files, 'hazel', 'returns', () => {})
   add(files, 'alder', 'cent', ({ invoice }) => { for (const field of ['total', 'amount_due', 'amount_paid']) invoice[field]--; invoice.total_taxes[0].amount-- })
+  add(files, 'alder', 'paused', ({ sub }) => { sub.pause_collection = { behavior: 'void', resumes_at: null } })
   add(files, 'alder', 'double', () => {})
   const billed = files.invoices.data.at(-1)
   files.invoices.data.push({ ...structuredClone(billed), id: `${billed.id}_again`, number: 'FE-AGAIN', payments: { ...billed.payments, data: [] } })
@@ -62,6 +63,24 @@ export async function moveEdgesFlow(h, owner) {
   assert.match(why('sameday'), /canceled on the day it started/)
   assert.match(why('weekly'), /an amount off every weekly bill/)
   assert.match(why('lowrate'), /tax it at 9%, while Nectar would charge 23%/)
+  // Resumed in Stripe, the paused one comes with a capture of its own, although Stripe changed the customer too. What is here stays.
+  assert.match(why('paused'), /Resume it there, then capture again to move it/)
+  const own = structuredClone(files), of = value => typeof value === 'string' ? value : value?.id
+  for (const name of ['customers', 'subscriptions', 'invoices', 'payments']) own[name].data = own[name].data.filter(row => (name === 'customers' ? row.id : of(row.customer)) === 'cus_Fe_paused')
+  own.subscriptions.data[0].pause_collection = null
+  Object.assign(own.customers.data[0], { next_invoice_sequence: 9, name: 'Paused elsewhere' })
+  const bring = async change => { change?.(own); return { ...Object.fromEntries(Object.entries(own).map(([name, list]) => [name, json(name, list)])), manifest: json('manifest', { ...euroManifest(own), seat_prices: ['price_FeSeat'] }) } }
+  const later = await bring(), seen = await api('import.preview', later)
+  assert.deepEqual([seen.create.customer, seen.create.subscription, seen.rejected.find(row => row.location.includes('(cus_Fe_paused)')).reason], [0, 1, 'already imported, and different in Stripe since. What is here stays as it is; make the same change here if it matters'])
+  assert.match(seen.attention.map(row => row.reason).join(' '), /came with an earlier move, before its subscription did/)
+  assert.equal((await api('import.apply', { ...later, fingerprint: seen.fingerprint })).state, 'completed')
+  assert.equal((await api('import.preview', later)).fingerprint, seen.fingerprint)
+  assert.deepEqual((await api('customers')).filter(row => row.external_id === 'cus_Fe_paused').map(row => row.name), ['paused'])
+  assert.match((await api('shadow/check')).held.find(row => row.stripe === 'sub_Fe_paused').reasons.join(' '), /No Stripe invoice was captured for it/)
+  // A price that would be read another way than before is named, and nothing lands.
+  const other = await bring(own => { own.subscriptions.data[0].items.data[0].quantity = 3 }), refused = await api('import.preview', other, 409)
+  assert.deepEqual([refused.error, refused.detail.map(row => row.record)], ['stripe_capture_conflicts_with_import', ['prices.json #1 (price_FeStudio)']])
+
   const handover = async (data = []) => api('shadow.handover', { subscriptions: json('subscriptions', { ...files.subscriptions, data }) })
   const missing = await handover()
   assert.deepEqual([missing.clear, missing.billedByNeither.length > 8], [false, true], 'A list without them never says the change-over is clear')

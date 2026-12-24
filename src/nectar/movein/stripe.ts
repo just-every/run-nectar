@@ -104,6 +104,16 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
   for (const [file, kind] of [['payments','payment'],['refunds','refund'],['disputes','dispute'],['subscription_events','subscription_event']] as const)
     for (const [index, item] of (lists[file] ?? []).entries()) record(kind, item, file, index)
 
+  // The kit keeps every record it has read, refused ones too, and takes no second content for one. A customer, subscription or
+  // bill that changed in Stripe since is therefore read as a later version, so that one refused before can move now.
+  const read = async (rows: SourceRecord[]) => new Map((await all(env, 'SELECT s.identity, s.source_hash, s.effects_hash FROM ik_sources s JOIN json_each(?) ids ON s.identity = ids.value',
+    JSON.stringify(rows.map(row => sourceIdentity(destination, namespace, row.kind, row.sourceId))))).map(row => [row.identity, row]))
+  const first = await read(records)
+  for (const row of records) {
+    const before = first.get(sourceIdentity(destination, namespace, row.kind, row.sourceId))
+    if (before && before.source_hash !== row.payloadHash && !['meter', 'product', 'price'].includes(row.kind)) row.sourceId += `@${row.payloadHash.slice(0, 16)}`
+  }
+
   // Erased imported identities cannot be revived by replaying their uploaded capture.
   const erasedCustomers = new Set((await all(env, 'SELECT id FROM nc_customers WHERE erased_at IS NOT NULL')).map(row => row.id))
   // A customer who signed up on Nectar's own link is known in Stripe by that signup.
@@ -121,12 +131,15 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
   const conflict = (kind: string, id: string, source: SourceRecord) => { const owner = claimed.get(`${kind}:${id}`); return owner !== undefined && owner !== sourceIdentity(destination, namespace, source.kind, source.sourceId) }
   const existing = new Set<string>()
   for (const [kind, target] of Object.entries(KINDS)) for (const id of await target.ids(env.DB as never)) existing.add(`${kind}:${id}`)
+  // A bill that arrived while its subscription stayed in Stripe is kept without one, so a later move of that subscription agrees with it.
+  const billOf = new Map((await all(env, "SELECT id, subscription_id FROM nc_incumbent_invoices WHERE provider = 'stripe' AND document_kind = 'invoice'")).map(row => [row.id, row.subscription_id as string | null]))
 
+  const kept = 'already imported, and different in Stripe since. What is here stays as it is; make the same change here if it matters'
   const rejected: Preview['rejected'] = [], attention: Preview['attention'] = []
   const create: Record<string, number> = { meter: 0, product: 0, price: 0, customer: 0, subscription: 0, invoice: 0 }
   if (lists.credit_notes) create.credit_note = 0
   if (HISTORY_FILES.some(name => lists[name])) create.history = 0
-  const at = (source: SourceRecord) => `${source.location.artifact} #${source.location.row} (${String(source.sourceId).split(':').slice(1).join(':')})`
+  const at = (source: SourceRecord) => `${source.location.artifact} #${source.location.row} (${(source.payload as Row).id})`
   const reject = (source: SourceRecord, reason: string) => { rejected.push({ location: at(source), reason }); return { effects: [], rejection: reason } }
   const note = (source: SourceRecord, reason: string) => attention.push({ location: at(source), reason })
   const effect = (targetKind: string, targetId: string, value: Record<string, Json>): TargetEffect => ({ targetKind, targetId, value })
@@ -179,7 +192,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const captured = stripeHistoryValue(source.kind as HistorySourceKind, o, historyContext)
         if (captured.reason !== undefined) return reject(source, captured.reason)
         const id = hex(`nectar:stripe:history:${source.kind}:${o.id}`)
-        if (conflict('history', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('history', id, source)) return reject(source, kept)
         if (!existing.has(`history:${id}`)) create.history++
         return { effects: [effect('history', id, { ...captured.value })] }
       }
@@ -188,7 +201,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const code = o.event_name.toLowerCase()
         if (nativeMeters.get(code)?.origin === 'native') { note(source, `uses the existing Nectar meter "${code}"`); return { effects: [], unmapped: [{ reason: 'existing native meter' }] } }
         const id = targetIds.meter(o.id)
-        if (conflict('meter', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('meter', id, source)) return reject(source, kept)
         if (o.default_aggregation?.formula && o.default_aggregation.formula !== 'sum') note(source, `aggregation "${o.default_aggregation.formula}" is not sum; Nectar sums event quantities`)
         if (!existing.has(`meter:${id}`)) create.meter++
         return { effects: [effect('meter', id, { code, name: String(o.display_name ?? code).slice(0, 120), unitLabel: String(o.display_name ?? 'units').slice(0, 40), providerRef: o.id })] }
@@ -197,7 +210,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const code = String(o.id).toLowerCase()
         if (nativeProducts.has(code)) return reject(source, `a Nectar product with code ${code} already exists`)
         const id = targetIds.product(o.id)
-        if (conflict('product', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('product', id, source)) return reject(source, kept)
         if (o.active === false) note(source, 'inactive in Stripe; imported so history keeps its name')
         if (!existing.has(`product:${id}`)) create.product++
         return { effects: [effect('product', id, { code, name: String(o.name ?? code).slice(0, 120), description: String(o.description ?? '').slice(0, 500), providerRef: o.id })] }
@@ -216,7 +229,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const metered = o.recurring.usage_type === 'metered'
         if (metered && !meters.has(o.recurring.meter)) return reject(source, 'metered price without a meter in meters.json')
         const id = targetIds.price(o.id)
-        if (conflict('price', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('price', id, source)) return reject(source, kept)
         const chosenKind = o.metadata?.nectar_kind === 'flat' || o.metadata?.nectar_kind === 'seat' || seatPrices.includes(o.id)
         const kind = metered ? 'unit' : o.metadata?.nectar_kind === 'flat' || o.metadata?.nectar_kind === 'seat' ? o.metadata.nectar_kind : quantityOver1.has(o.id) ? 'seat' : 'flat'
         if (kind === 'seat' && !chosenKind) note(source, 'somebody pays for more than one, so every customer on this price gets a bill that counts seats. The amounts stay the same')
@@ -229,7 +242,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (native && native.origin === 'native') { note(source, 'already in Nectar with this external id; history attaches to it'); return { effects: [], unmapped: [{ reason: 'existing native customer' }] } }
         if (o.deleted) return reject(source, 'deleted in Stripe')
         const id = targetIds.customer(o.id)
-        if (conflict('customer', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('customer', id, source)) return reject(source, kept)
         const email = String(o.email ?? '').toLowerCase()
         if (!email) note(source, 'no email in Stripe; add a billing email before issuing invoices')
         const name = String(o.name || o.description || o.id).slice(0, 160)
@@ -342,7 +355,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         if (o.default_tax_rates?.length) note(source, 'Stripe tax rates are not moved; Nectar applies its declared tax policy')
         const billingAnchorDate = anchorDay > 28 || terms.unit !== 'month' || terms.count !== 1 ? anchor : null
         const id = targetIds.subscription(o.id)
-        if (conflict('subscription', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('subscription', id, source)) return reject(source, kept)
         if (!existing.has(`subscription:${id}`)) create.subscription++
         mappedSubscriptions.add(o.id)
         return { effects: [effect('subscription', id, { customerId, externalId: o.id, anchorDay: Math.min(anchorDay, 28), startDate: start, trialEnd, endDate: end && end > start ? end : null, providerRef: o.id, scheduleRef: o.schedule ? idOf(o.schedule) : null, collection: String(o.collection_method ?? ''), ...(billingAnchorDate ? { billingAnchorDate } : {}), ...(trialPayment ? { trialPayment } : {}), items: mapped.sort((a, b) => a.id.localeCompare(b.id)), amendments: amendments.sort((a, b) => a.id.localeCompare(b.id)), ...(amountCoupons.length ? { amountCoupons: amountCoupons.sort((a, b) => a.id.localeCompare(b.id)) } : {}) })] }
@@ -357,7 +370,7 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
         const evidence = stripeCreditEvidence(o, historyContext)
         if (evidence.reason !== undefined) return reject(source, evidence.reason)
         const id = hex(`nectar:stripe:credit_note:${o.id}`)
-        if (conflict('credit_note', id, source)) return reject(source, 'already imported earlier with different values')
+        if (conflict('credit_note', id, source)) return reject(source, kept)
         if (!existing.has(`credit_note:${id}`)) create.credit_note++
         return { effects: [effect('credit_note', id, { provider:'stripe', providerRef:o.id, customerId, subscriptionId:null, number:o.number, status:o.status, periodStart:dateOf(o.created), periodEnd:null, totalCents:o.total, paidCents:0, remainingCents:0, lines:JSON.stringify({ invoice:idOf(o.invoice) }), ...evidence.value })] }
       }
@@ -368,19 +381,29 @@ export async function buildStripeImport(env: Bindings, input: Input, context: D1
       const subscriptionStripe = idOf(o.subscription ?? o.parent?.subscription_details?.subscription)
       const capturedSubscription = lists.subscriptions.find(s => s.id === subscriptionStripe)
       if (capturedSubscription && idOf(capturedSubscription.customer) !== idOf(o.customer)) return reject(source, 'invoice subscription belongs to a different captured customer')
-      const subscriptionId = subscriptionStripe && (mappedSubscriptions.has(subscriptionStripe) || existing.has(`subscription:${targetIds.subscription(subscriptionStripe)}`)) ? targetIds.subscription(subscriptionStripe) : null
+      const movedTo = subscriptionStripe && (mappedSubscriptions.has(subscriptionStripe) || existing.has(`subscription:${targetIds.subscription(subscriptionStripe)}`)) ? targetIds.subscription(subscriptionStripe) : null
+      const earlier = billOf.get(targetIds.invoice(o.id)), subscriptionId = earlier === undefined ? movedTo : earlier
+      if (movedTo && earlier === null) note(source, 'came with an earlier move, before its subscription did, and stays as it is; the check cannot compare the first bill here with it')
       const evidence = stripeInvoiceEvidence(o, historyContext)
       if (evidence.reason !== undefined) return reject(source, evidence.reason)
       const { lines, discountCents: discount, ...original } = evidence.value
       // Stripe reports discounts on the invoice, not as lines: keep them as one discount line for comparison.
       if (discount && lines.length) lines.push({ description: 'Discounts', amount_cents: -discount, quantity: null, price_ref: null, kind: 'discount', period_start: lines[0].period_start, period_end: lines[0].period_end, proration: false })
       const id = targetIds.invoice(o.id)
-      if (conflict('invoice', id, source)) return reject(source, 'already imported earlier with different values')
+      if (conflict('invoice', id, source)) return reject(source, kept)
       if (!existing.has(`invoice:${id}`)) create.invoice++
       mappedInvoices.add(o.id)
       return { effects: [effect('invoice', id, { provider: 'stripe', providerRef: o.id, customerId, subscriptionId, number: String(o.number ?? ''), status: String(o.status), periodStart: dateOf(o.period_start), periodEnd: dateOf(o.period_end), totalCents: Number(o.total ?? 0), paidCents: Number(o.amount_paid ?? 0), remainingCents: Number(o.amount_remaining ?? 0), lines: JSON.stringify(lines), ...original })] }
     },
   }, context)
+
+  const prior = await read(records)
+  const conflicts = plan.entries.flatMap(({ identity, source, effects }) => {
+    const before = prior.get(identity)
+    if (!before || before.source_hash === source.payloadHash && before.effects_hash === sha256(canonicalJson(effects))) return []
+    return [{ record: at(source), reason: before.source_hash !== source.payloadHash ? 'changed in Stripe since it was imported' : 'reads differently beside the other records of this capture' }]
+  })
+  insist(!conflicts.length, 'stripe_capture_conflicts_with_import', 409, conflicts)
 
   const [{ through }] = await all(env, 'SELECT MAX(period) AS through FROM nc_period_closes'), open = through && nextMonth(through)
   const preview: Preview = {
