@@ -10,6 +10,7 @@ import { BILLING_CURRENCIES, workspaceCurrency } from '../currency'
 import { invoiceDeliveryStatus } from '../invoice-delivery'
 import { DELIVERY_STATES } from '../invoice-delivery-status'
 import { invoiceRefunds, REFUND_DELIVERY } from '../invoice-refunds'
+import { moneyReceived } from '../money-received'
 import { moneyTakenBack, TAKEN_BACK_CHOICES, TAKEN_BACK_KINDS } from '../money-taken-back'
 import { countsRealMoneyOnly } from '../payment-mode'
 import { plannedBills } from '../planned-bill-records'
@@ -285,6 +286,21 @@ export function bookReads(env: Bindings) {
     }, async (args, _actor, ctx) => {
       const result = await confirmedCollections(ctx.db, billingWindow(args, ctx.now()), 'source', await countsRealMoneyOnly(env))
       return { ...args, ...result, available: result.coverage === 'complete' }
+    }),
+
+    bookRead(env, 'read.money_received', {
+      name: 'nectar.money.received', title: 'Money that came in between two days', clauses: ['RPT-002', 'PAY-004'],
+      description: 'What came in from one calendar day to another, both included, and how much it is together: payments by the day they arrived, each currency by itself, with one entry in days for each day that has any. Use it for “what came in since Friday”. receivedCents is the total and equals its days. Money given back stands beside it in givenBackCents and is not taken off. unclearReturns counts returns whose evidence does not agree and which are in no figure. note names what else is left out: say it with the total. Never add two currencies.',
+      inputSchema: closed({ from: date, to: date }),
+      outputSchema: projection({ from: date, to: date, timezone: text, testPayments: { enum: ['included', 'excluded'] }, unclearReturns: integer, note: text,
+        currencies: list(closed({ currency, receivedCents: integer, payments: integer, givenBackCents: integer, returns: integer,
+          days: list(closed({ date, receivedCents: integer, payments: integer, givenBackCents: integer, returns: integer })) })) }),
+    }, async ({ from, to }, actor) => {
+      try { return { available: true, ...await moneyReceived(env, actor, from, to) } }
+      catch (error) {
+        if (error instanceof NectarError && error.code === 'invalid_period') throw new ToolRefusal('invalid_arguments', 'from may not be after to, to may not be after today, and one read covers at most 366 days.')
+        throw error
+      }
     }),
 
     bookRead(env, 'read.revenue_month', {

@@ -716,6 +716,22 @@ read the list, without names, through `nectar.money.taken_back` with its own
 grant `read.money_taken_back`; no agent can decide. This is proven only against
 a simulated Stripe.
 
+#### What came in between two days
+
+`GET /api/nectar/money-received?from=YYYY-MM-DD&to=YYYY-MM-DD` needs
+`read.payments`. Both days are included and are the company's own days. `to`
+may not be after today, and one read covers at most 366 days; otherwise it
+answers `400 invalid_period`. `currencies` holds each currency by itself:
+`receivedCents` and `payments` for the whole range, `givenBackCents` and
+`returns` beside them, and `days` with the same figures for each day that has
+any. The days add up to the totals. A payment counts on the day it arrived
+(`received_on`), however late it was recorded and whether or not it is on a
+bill. Money given back is not taken off. `unclearReturns` counts returns whose
+evidence does not agree; they are in no figure. A payment nobody has recorded,
+and one kept only in an earlier billing service, is not here. Agents on `/mcp`
+read the same through `nectar.money.received` with its own grant
+`read.money_received`.
+
 #### How moved-in customers pay the first bill
 
 `GET /api/nectar/shadow/check` and `shadow.handover` answer `howCustomersPay`

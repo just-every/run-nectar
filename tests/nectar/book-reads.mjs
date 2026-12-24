@@ -123,6 +123,43 @@ export async function bookPlanningFlow(h, owner) {
   assert.deepEqual(await api('notices'), [])
 }
 
+/** What came in between two days adds up by itself, whenever the payments were typed in. */
+export async function moneyReceivedFlow(h, owner) {
+  const { agent, signed, book } = await reader(h, owner)
+  const api = (name, args, status) => h.api(name, owner, args, status), received = 'nectar.money.received'
+  const customer = async (external_id, currency) => (await api('customer.create', { external_id, name: 'Customer ' + external_id, billing_email: external_id + '@example.test', currency })).id
+  const pay = async (customer, amount, received_on, reference) => (await api('payment.record', { customer, amount, received_on, method: 'bank_transfer', reference })).payment
+  const home = await customer('home', 'USD'), abroad = await customer('abroad', 'GBP')
+  const { charge } = await api('charge.add', { customer: home, amount: '100', description: 'Workshop', effective_date: '2026-11-10', taxable: false })
+  const { id: invoice } = await api('invoice.manual', { customer: home, charges: [charge], service_date: '2026-11-10' })
+  await api('invoice.approve', { invoice, acknowledge: true })
+  await api('invoice.finalise', { invoice, issue_date: '2026-11-10' })
+  await pay(home, '7.00', '2026-11-12', 'BEFORE')
+  const paid = await pay(home, '100.00', '2026-11-13', 'FRIDAY'), held = await pay(home, '40.50', '2026-11-16', 'HELD')
+  await pay(home, '9.00', '2026-11-16', 'SAME-DAY')
+  await pay(abroad, '250.00', '2026-11-20', 'ABROAD')
+  await pay(home, '3.00', '2026-11-21', 'AFTER')
+  await api('payment.allocate', { payment: paid, invoice, amount: '100.00' })
+  // One return of a paid bill and one out of the balance, each on the day the money left.
+  await api('payment.return', { payment: paid, amount: '25.00', returned_on: '2026-11-17', reason: 'Half a day less', reference: 'BACK-1' })
+  await api('balance.return', { customer: home, payment: held, amount: '10.50', returned_on: '2026-11-18', reason: 'Paid too much', reference: 'BACK-2' })
+  const range = { from: '2026-11-13', to: '2026-11-20' }, day = (date, receivedCents, payments, givenBackCents = 0, returns = 0) => ({ date, receivedCents, payments, givenBackCents, returns })
+  const answer = await book(received, range)
+  assert.deepEqual(answer.currencies, [
+    { currency: 'GBP', receivedCents: 25000, payments: 1, givenBackCents: 0, returns: 0, days: [day('2026-11-20', 25000, 1)] },
+    { currency: 'USD', receivedCents: 14950, payments: 3, givenBackCents: 3550, returns: 2,
+      days: [day('2026-11-13', 10000, 1), day('2026-11-16', 4950, 2), day('2026-11-17', 0, 0, 2500, 1), day('2026-11-18', 0, 0, 1050, 1)] },
+  ])
+  assert.equal(answer.unclearReturns, 0)
+  const { available, ...same } = answer
+  assert.deepEqual(await api('money-received?from=2026-11-13&to=2026-11-20'), same)
+  assert.deepEqual((await book(received, { from: '2026-11-19', to: '2026-11-19' })).currencies, [])
+  for (const wrong of [{ from: '2026-11-20', to: '2026-11-13' }, { from: '2026-11-13', to: '2026-11-22' }, { from: '2025-11-13', to: '2026-11-20' }])
+    assert.equal(errorCode(await signed(received, wrong)), 'invalid_arguments')
+  assert.equal((await api('money-received?from=2026-11-13', undefined, 400)).error, 'invalid_period')
+  assert.equal((await agent.tool(received, range, { token: await accessToken(agent, { scope: 'read.reports' }) })).status, 403)
+}
+
 export async function bookReconciliationFlow(h, owner) {
   const { agent, read, signed, book } = await reader(h, owner)
   const api = (name, args) => h.api(name, owner, args)

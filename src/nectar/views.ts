@@ -45,6 +45,7 @@ import { customerHistory } from './movein/history-reports'
 import { usageCorrections } from './usage-dispositions'
 import { customerUpcoming } from './customer-upcoming'
 import { cardAttention } from './card-attention'
+import { moneyReceived } from './money-received'
 import { moneyTakenBack } from './money-taken-back'
 import { customerSavedCard } from './saved-card'
 import { revenueJournal } from './revenue-journal'
@@ -197,6 +198,7 @@ export const views: Record<string, View> = {
   savedCard: (env, actor, _r, id) => customerSavedCard(env, actor, id),
   cardAttention: (env, actor) => cardAttention(env, actor),
   moneyTakenBack: (env, actor) => moneyTakenBack(env, actor),
+  moneyReceived: (env, actor, _r, _id, url) => moneyReceived(env, actor, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''),
   customerBalance: (env, actor, _r, id) => balanceView(env, actor, id),
   promotions: (env, actor) => promotionsView(env, actor),
   writeOffs: (env, actor) => writeOffList(env, actor),

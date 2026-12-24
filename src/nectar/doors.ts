@@ -30,6 +30,7 @@ export const API_DOORS: [string, string][] = [
   ['^customers/([\\w-]+)/saved-card$','savedCard'],
   ['^card-attention$','cardAttention'],
   ['^money-taken-back$','moneyTakenBack'],
+  ['^money-received$','moneyReceived'],
   ['^promotions$','promotions'],
   ['^write-offs$','writeOffs'],
   ['^pantry-sync$', 'pantrySync'],

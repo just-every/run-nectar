@@ -308,6 +308,18 @@
       ]
     },
     {
+      "name": "nectar.money.received",
+      "scope": "read.money_received",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "RPT-002",
+        "PAY-004"
+      ]
+    },
+    {
       "name": "nectar.revenue.month",
       "scope": "read.revenue_month",
       "readOnly": true,
@@ -860,6 +872,23 @@
           "class": "sensitive",
           "facts": {
             "kind": "refund_status",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "money-received",
+      "tool": "nectar.money.received",
+      "args": {
+        "from": "2026-11-13",
+        "to": "2026-11-20"
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "money_received",
             "measure": 1
           }
         }
