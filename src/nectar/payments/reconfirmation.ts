@@ -36,7 +36,7 @@ export async function recoverySource(env: Bindings, actor: Actor, row: Row, newC
   const source = await nativeCollectionSource(env, row.invoice_id), hold = await collectionHold(env, row.invoice_id)
   insist(source.row.customer_id === original.customerId && source.payerId === (original.payerCustomerId ?? original.customerId)
     && source.row.balance_cents === row.amount_cents && source.collectibleCents === row.amount_cents && row.amount_cents === original.amountCents
-    && row.currency === 'usd' && original.currency === row.currency && (source.accountRef === null || source.accountRef === original.accountRef)
+    && original.currency === row.currency && source.row.currency.toLowerCase() === row.currency && (source.accountRef === null || source.accountRef === original.accountRef)
     && !hold.hold && !hold.disputedCents && hold.collectibleCents === row.amount_cents,
   'native_recovery_invoice_changed', 409)
   insist(!await one(env, `SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')`, row.invoice_id)

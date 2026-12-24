@@ -38,11 +38,11 @@ export async function newCardFlow(h, owner) {
   assert.deepEqual([approved.status, approved.mode, !!approved.subscription], ['complete', 'live', true])
 
   // Customers billed by hand, who never used a signup link. Each has a real card that the bank refuses for good.
-  const byHand = async name => {
+  const byHand = async (name, currency = 'USD') => {
     const method = `pm_${name}`, ref = `cus_${name}`
     store.methods.set(method, { object: 'payment_method', id: method, type: 'card', livemode: true, customer: ref, card: { brand: 'visa', last4: '1111', exp_month: 12, exp_year: 2030 } })
     store.customers.set(ref, { object: 'customer', id: ref, livemode: true, name, email: `${name}@example.test`, metadata: {}, invoice_settings: { default_payment_method: method } })
-    const customer = (await own('customer.create', { external_id: name, name, billing_email: `${name}@example.test` })).id
+    const customer = (await own('customer.create', { external_id: name, name, billing_email: `${name}@example.test`, currency })).id
     const { id: binding } = await own('collection.customer.bind', { customer, account_ref: 'acct_live', stripe_customer_ref: ref, confirm: true })
     return { customer, ref, binding }
   }
@@ -80,6 +80,14 @@ export async function newCardFlow(h, owner) {
   // The next bill goes to the new card too.
   const next = await bill(hand.customer); await charge(next)
   assert.deepEqual([charged(), await owed(next)], [entered.card, 0])
+
+  // A bill in another currency is paid with the new card in the same way.
+  const abroad = await byHand('abroad', 'CAD'), dollars = await bill(abroad.customer), away = await portal(abroad.customer)
+  await charge(dollars, 'lost_card')
+  const local = await enter(away), offered = await read(away)
+  assert.match(offered, /Also charge invoice [\w-]+, CAD 100\.00, to my new card now, once\./)
+  assert.deepEqual((await send(away, 'replaced', { setup: local.id, pay: [value(offered, 'pay')] })).bills.map(row => row.status), ['paid'])
+  assert.deepEqual([charged(), await owed(dollars)], [local.card, 0])
 
   // Without the tick only the card changes. The bill can be paid later from the same page, and an old page pays nothing.
   // Stripe takes the money, no answer comes, and nobody can charge again. The owner's check settles it.

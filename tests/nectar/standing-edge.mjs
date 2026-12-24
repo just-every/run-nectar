@@ -14,7 +14,7 @@ export function standingEdge() {
     const id = `ch_${++n}`, failed = decline
     decline = null; writes.push([store.live ? 'live' : 'test', intent.amount, failed ?? 'paid'])
     const method = [...store.methods.values()].find(row => row.id === intent.asked)
-    store.charges.set(id, { object: 'charge', id, payment_intent: intent.id, customer: intent.customer, payment_method: method.id, metadata: intent.metadata, livemode: store.live, currency: 'usd', created: clock / 1000, amount: intent.amount, amount_refunded: 0, refunded: false, disputed: false,
+    store.charges.set(id, { object: 'charge', id, payment_intent: intent.id, customer: intent.customer, payment_method: method.id, metadata: intent.metadata, livemode: store.live, currency: intent.currency, created: clock / 1000, amount: intent.amount, amount_refunded: 0, refunded: false, disputed: false,
       ...(failed ? { status: 'failed', paid: false, captured: false, amount_captured: 0 } : { status: 'succeeded', paid: true, captured: true, amount_captured: intent.amount }) })
     Object.assign(intent, { latest_charge: id }, failed
       ? { status: 'requires_payment_method', payment_method: null, amount_received: 0, last_payment_error: { code: 'card_declined', decline_code: failed, payment_method: { id: method.id } } }
@@ -42,7 +42,7 @@ export function standingEdge() {
     }
     if (path === '/payment_intents') {
       assert.deepEqual([form.get('off_session'), form.get('confirm')], ['true', 'true'])
-      const row = { object: 'payment_intent', id: `pi_${++n}`, created: clock / 1000, livemode: store.live, currency: 'usd', customer: form.get('customer'), asked: form.get('payment_method'), amount: Number(form.get('amount')), metadata: nested(form, 'metadata') }
+      const row = { object: 'payment_intent', id: `pi_${++n}`, created: clock / 1000, livemode: store.live, currency: form.get('currency'), customer: form.get('customer'), asked: form.get('payment_method'), amount: Number(form.get('amount')), metadata: nested(form, 'metadata') }
       store.intents.set(row.id, row); return attempt(store, row)
     }
     if (kind === 'payment_intents' && verb === 'confirm') return attempt(store, Object.assign(store.intents.get(id), { asked: form.get('payment_method') }))
