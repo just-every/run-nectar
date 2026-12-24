@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.1.47 — 2026-12-24
+
+Your credit limits now hold for a whole day and not for each piece, and Nectar tells you when a payment was taken back: a card dispute you lost, or a refund made in Stripe. **Nothing here was tried against the real Stripe:** disputes, refunds and top-ups were played with a stand-in.
+
+**One new agent tool, one new grant.** The owner gives the grant to the agents that should have it. **No existing grant gains it.** Clients should list the tools again.
+
+| Grant | What it opens |
+| --- | --- |
+| `read.money_taken_back` | `nectar.money.taken_back`: each bill whose payment a lost dispute or a refund in Stripe took back and that waits for a person, with the sum and the choices. Without names |
+
+**Limits hold for 24 hours.** The limit for support staff and the amount above which a second person approves now count what one person or agent gave the same customer in the last 24 hours, in credits, goodwill and write-offs together, in the bill's currency. A refusal says the sum so far. What an agent prepared counts for that agent, and for the person who approved it alone. What two people decided counts for neither. Voids, refunds and returned payments are still measured one by one. **A company that set no limit sees no change.** See [credit limits hold for a day](API.md#credit-limits-hold-for-a-day).
+
+**A payment that was taken back comes before the owner.** A lost card dispute, or a refund made in Stripe that has no credit note, does not end access and charges nobody. Each affected bill is one item on Home for everybody who may approve. It names the bill, the customer and the sum, and opens the bill, where that person chooses:
+
+- **Collect again**: the customer owes the sum on that bill once more. No card is charged and no email goes out then. Your reminders include the bill again.
+- **End access**: the subscription ends on the day the person names.
+- **Leave as it is**: closes the item, for a refund meant as a favor. The credit note of a refund closes its item too.
+
+An agent with the new grant reads the same list and can tell the owner. It cannot decide. See [bills whose money went back](API.md#bills-whose-money-went-back).
+
+**A one-time purchase holds up no signup.** A customer whose address was used for an earlier one-time purchase can sign up, and gets the sign-in mail for the portal. Both records stay.
+
+**Automatic top-ups** are accepted only on your customer's own portal page. A portal inside another site shows the terms and lets the customer end them, but not accept them.
+
+**An invoice goes out whatever letters the buyer's name has.** When the PDF's font cannot print the name or address, the PDF leaves it off and says that it is in full on the invoice's own page.
+
+**The monthly report mail** reads each report once for each person who gets it, and not again for every line. For 14 bills and 14 plans with usage it needed about 1,500 reads of the database instead of 7,400, with the same figures.
+
+**What changed for a company that already uses Nectar.**
+
+- Where a limit is set, a credit, goodwill or write-off that passed on its own can now need the second person, because of what was given to the same customer that day. The error codes stay. Their `detail` names the sum so far, the piece and the limit.
+- Reports, reminders and the customer's own pages take a bill that was opened again as owed.
+- Accepting a top-up in an embedded portal answers `403 hosted_session_required`.
+
+**Look once, after the update.**
+
+- **Home lists old cases at once**: every dispute lost before and every Stripe refund without a credit note, however old. Decide each one, or leave it as it is.
+- **If you set a limit**, read the credits, goodwill and write-offs of each customer who got several in one day.
+- **Automatic top-ups** that customers agreed to before the update go on. If you show the portal inside another site, ask those customers whether they meant it, and end the ones they did not.
+- **Invoices whose mail never went out** because of the buyer's name: look at the mails that failed, and send them again.
+
+**What a person still does.**
+
+- Decide each payment that was taken back, and collect or write off what is owed again.
+- Approve what is above a limit.
+- Issue the credit note of a refund.
+
+**Known money faults, and what to do about each.**
+
+- **A dispute that you win, or a refund that fails, after you opened its bill again** leaves the bill owed although the customer paid. Write off what the bill still asks for, so the customer is not asked twice.
+- **A lost dispute that you left as it is, or answered by ending access**, stays a paid bill in the reports although the money is gone. Open the bill again and write it off to show the loss.
+- **A dispute of money that paid no bill** gives no item. Compare the disputes in Stripe with Nectar.
+- **A bill that was charged by itself once** cannot be charged that way again after you open it. The customer pays on the bill's page or by transfer.
+- **While a customer has another lost dispute** whose bill was not opened again, that customer gets no reminder, also not for a bill that was. Ask the customer yourself.
+- **A credit placed on a draft bill** by a cancellation is checked against the limit, but does not count for later credits of that day.
+- A refund or dispute smaller than the credit that is left still does not hold that credit back. Compare those with Stripe.
+- The other faults listed under the versions before are still there, except the sign-in of a customer after a one-time purchase, which works now, and the bill after a Stripe refund or a lost dispute, which now comes before a person.
+
+**Other limits.** A second signup for a subscription under the same address still needs a person. A buyer's name that the font lacks cannot be put on a bill as a correction, and a line or memo with such letters is still refused.
+
+**Upgrade and undo.** There is no migration. Switch the whole Worker on the same stores. Follow [the upgrade steps](UPGRADING.md#moving-from-0146-to-0147).
+
+An undo was tried there and back once, from this version to 0.1.46, on invented stores: bills opened again after a lost dispute and after a refund, a refund with its credit note, one left as it is, an item still open, a dispute lost while the older version ran, and a signup beside a one-time purchase. What each customer owed was the same on both versions, and nothing was charged. No real deployment was put back.
+
+**Before the undo, on 0.1.47:**
+
+1. Decide the open items on Home, because the older version does not show them.
+2. Write down the reference of each refund whose bill you opened again.
+
+**On the older version:** a bill that was opened again stays owed. The list, its item on Home and the agent's tool are not there.
+
+- **Issue no credit note there for a refund whose bill you opened again.** The older version still offers it. The credit then counts in the reports although the customer goes on owing the sum.
+- Limits hold for each piece again.
+- The sign-in mail of a customer who signed up beside an earlier one-time purchase opens the record of that purchase. Send that customer a portal link yourself.
+- An invoice whose buyer's name the font lacks is not mailed.
+- If you show the portal inside another site, do not offer automatic top-ups there.
+
+**After moving forward again:** what was decided stays decided. Items that were open come back, and a dispute that was lost in the meantime is on Home too.
+
 ## 0.1.46 — 2026-12-23
 
 A customer whose card was declined, lost or has expired puts in a new one alone and pays the refused bill with it, once. Money given back counts in the month it left. **Nothing here was tried against the real Stripe:** new cards, refused charges and lost answers were played with a stand-in, and so were the automatic charges of customers who joined by a payment link. Try your first new card with a customer you know.

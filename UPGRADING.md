@@ -60,6 +60,7 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.44](#moving-from-0143-to-0144) | Decide contract changes that wait | Look once at bills already made, as the changelog says. Prepare approved drafts that hold an added charge again. New: `stops:read`, `stops:write` | Issue approved bills, bill waiting added charges on their own, close links with a choice of the first day, charge again what says Stripe was too busy, decide plan changes, let webhooks finish, turn off reminders and receipts in your own words |
 | [0.1.45](#moving-from-0144-to-0145) | | Go once through **Look once, after the update** in [the changelog](CHANGELOG.md) | Decide bought credit whose purchase is not paid. Do not repeat there a call that made a key, a secret or a link |
 | [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
+| [0.1.47](#moving-from-0146-to-0147) | | Decide the old lost disputes and Stripe refunds that Home now lists. Limits count 24 hours. New: `read.money_taken_back` | Decide the open items on Home. Issue no credit note there for a refund whose bill was opened again |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
@@ -83,6 +84,17 @@ Go straight back to the version you came from. "Restore only signed v0.1.N" in a
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Moving from 0.1.46 to 0.1.47
+
+The limits for support staff and for the second person count what was given to one customer in 24 hours. A lost card dispute, or a refund made in Stripe, comes before the people who approve and ends nothing by itself. Nothing of this was tried against the real Stripe.
+
+1. Settle waiting approvals and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update).
+2. Switch the whole Worker on the same stores. There is no migration, and no record changes. Keep the minute schedule running.
+3. List the tools again. Give an agent `read.money_taken_back` only if it should see which payments were taken back.
+4. Tell the owner that Home now lists every lost dispute and every Stripe refund without a credit note, old ones too. A person decides each one. Then go through **Look once, after the update** in [the changelog](CHANGELOG.md).
+
+To undo, first follow **Before the undo** for 0.1.47 in [the changelog](CHANGELOG.md): decide the open items and write down the reference of each refund whose bill was opened again. Then restore the signed v0.1.46 on the same stores. A bill that was opened again stays owed there. Issue no credit note there for its refund.
 
 ## Moving from 0.1.45 to 0.1.46
 
