@@ -1,7 +1,7 @@
 import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
 import { business } from './business'
-import { NectarError, all, commit, guard, newId, now, one, stmt } from './core'
+import { NectarError, all, commit, guard, newId, now, one, readsTogether, stmt } from './core'
 import { addMonths, localDate } from './dates'
 import { report, reportInvoice, type Report } from './reports'
 import type { ReadOnce } from './financial-reports'
@@ -36,7 +36,8 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
       const actor:Actor={id:member.id,email:member.email,name:member.name,role:member.role as Role,kind:'member',sessionId:null,
         capabilities:memberCapabilities(member.role as Role,member.custom)}
       const seq=(await one(env,'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq
-      const reports:Report[]=[]
+      // Reads made side by side travel together, so a report over many bills and plans stays within one run's queries.
+      const together=readsTogether(env)
       // The guard below refuses the snapshot when anything changed since `seq`, so each report is read once for all its entries.
       const read=new Map<string,Promise<unknown>>()
       const once:ReadOnce=(load,key)=>{
@@ -44,15 +45,15 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
         return read.get(key) as ReturnType<typeof load>
       }
       // A copy, because the links of these entries change below.
-      for(const metric of ['billings','collections','settlements','refunds','ar','credits','tax','unbilled','credit-balances'])reports.push(structuredClone(await report(env,actor,metric,new URL(`https://report.invalid/?period=${period}`),once)))
-      const sourceEvidence=[]
-      for(const r of reports)for(const entry of r.entries){
-        const sourceUrl=new URL(entry.href,env.AUTH_ORIGIN)
-        const detail=await reportInvoice(env,actor,r.metric,entry.invoiceId,sourceUrl,once)
-        sourceEvidence.push({metric:r.metric,sourceId:entry.invoiceId,sourcePath:entry.href,detail})
-        entry.sourcePath=entry.href
+      const reports:Report[]=await Promise.all(['billings','collections','settlements','refunds','ar','credits','tax','unbilled','credit-balances'].map(async metric=>
+        structuredClone(await report(together,actor,metric,new URL(`https://report.invalid/?period=${period}`),once))))
+      const sourceEvidence=await Promise.all(reports.flatMap(r=>r.entries.map(async entry=>{
+        const sourcePath=entry.href
+        const detail=await reportInvoice(together,actor,r.metric,entry.invoiceId,new URL(sourcePath,env.AUTH_ORIGIN),once)
+        entry.sourcePath=sourcePath
         entry.href=`/app/report-deliveries/${id}#source-${r.metric}-${entry.invoiceId}`
-      }
+        return {metric:r.metric,sourceId:entry.invoiceId,sourcePath,detail}
+      })))
       const csv=reportsCsv(reports)
       await commit(env,[guard(env,'report_source_changed','(SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?',seq),
         stmt(env,"UPDATE nc_report_deliveries SET reports_json=?,sources_json=?,csv=?,status='sending' WHERE id=? AND status='preparing'",JSON.stringify(reports),JSON.stringify(sourceEvidence),csv,id)],

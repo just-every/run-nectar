@@ -69,12 +69,18 @@ export function readsTogether(env: Bindings): Bindings {
     }
   }
   const read = (statement: D1PreparedStatement) => new Promise<D1Result>((done, failed) => { if (!waiting.length) setTimeout(flush, 0); waiting.push({ statement, done, failed }) })
-  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => ({
-    bind: (...params: unknown[]) => wrap(statement.bind(...params)),
-    all: () => read(statement),
-    first: async () => (await read(statement)).results[0] ?? null,
-  }) as unknown as D1PreparedStatement
-  return { ...env, DB: { prepare: (sql: string) => wrap(env.DB.prepare(sql)) } as D1Database }
+  const sources = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const together = {
+      bind: (...params: unknown[]) => wrap(statement.bind(...params)),
+      all: () => read(statement),
+      first: async () => (await read(statement)).results[0] ?? null,
+    } as unknown as D1PreparedStatement
+    sources.set(together, statement)
+    return together
+  }
+  // Work that asks for its own batch keeps it: those reads belong to one moment.
+  return { ...env, DB: { prepare: (sql: string) => wrap(env.DB.prepare(sql)), batch: (list: D1PreparedStatement[]) => env.DB.batch(list.map(row => sources.get(row)!)) } as D1Database }
 }
 
 /** Writes that may meet at once: one of them lands each time, so the last of ten needs ten tries. */

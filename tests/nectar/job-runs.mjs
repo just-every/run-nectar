@@ -99,7 +99,7 @@ export async function jobRunsFlow(h, owner) {
     const [failed] = await read(), assurance = failed.jobs.find(job => job.job === 'assurance')
     assert.equal(failed.status, 'failed'); assert.equal(failed.error_code, 'storage_failure')
     assert.equal(assurance.status, 'failed'); assert.equal(assurance.error_code, 'storage_failure')
-    assert.deepEqual(failed.jobs.at(-1), { ordinal: 34, job: 'subscription-states-final', status: 'not_started', started_at: null, finished_at: null, error_code: null })
+    assert.deepEqual(failed.jobs.slice(-2), ['subscription-states-final', 'scheduled-reports'].map((job, index) => ({ ordinal: 33 + index, job, status: 'not_started', started_at: null, finished_at: null, error_code: null })))
     assert.deepEqual(await api('assurance-runs'), [])
   } finally { await h.rejectAudit() }
   assert.equal((await tick('0 14 * * *')).status, 200)
@@ -117,6 +117,27 @@ export async function jobRunsFlow(h, owner) {
     assert.equal(reported.jobs.find(job => job.job === 'assurance').status, 'failed')
     assert.equal(reported.jobs.at(-1).status, 'completed')
   } finally { await h.rejectAudit() }
+
+  // The monthly report runs last: when it fails, the rest of the day's work is
+  // done, also the final look at the subscriptions. The next daily run sends it once.
+  await api('report.schedule', { enabled: true, day: 1 })
+  const mailed = h.mails.length
+  await h.rejectAudit('report.reserve')
+  try {
+    assert.equal((await tick('0 14 * * *')).status, 500)
+    const [failed] = await read(), report = failed.jobs.at(-1)
+    assert.equal(failed.status, 'failed'); assert.equal(failed.error_code, 'storage_failure')
+    assert.equal(report.job, 'scheduled-reports'); assert.equal(report.status, 'failed'); assert.equal(report.error_code, 'storage_failure')
+    assert.equal(failed.jobs.at(-2).job, 'subscription-states-final')
+    assert.ok(failed.jobs.slice(0, -1).every(job => job.status === 'completed'), 'a failed report holds back no other daily work')
+    assert.equal(h.mails.length, mailed)
+  } finally { await h.rejectAudit() }
+  for (let day = 0; day < 2; day++) {
+    assert.equal((await tick('0 14 * * *')).status, 200)
+    assert.ok((await read())[0].jobs.every(job => job.status === 'completed'))
+    assert.deepEqual(h.mails.slice(mailed).map(mail => mail.subject), ['Financial reports: 2026-09'], 'one report for the month, however often the day runs')
+  }
+  await api('report.schedule', { enabled: false, day: 1 })
 
   const customer = (await api('customer.create', { external_id: 'synthetic-nectar-operations-1', name: 'Synthetic private customer', billing_email: email })).id
   await api('collection.customer.bind', { customer, account_ref: 'synthetic-nectar-native-account-1', stripe_customer_ref: 'synthetic-nectar-native-customer-1', confirm: true })

@@ -16,7 +16,7 @@ import { billingAnchor, billingPeriodContaining, dueBillingWindows, MONTHLY_ARRE
 import { unissuedBillingWindows } from './billing-components'
 import { selectBillingComponents } from './billing-composition'
 import { subscriptionCalendar } from './billing-plan'
-import { all, fingerprint, insist, one, parseJson, type Row } from './core'
+import { all, fingerprint, insist, one, parseJson, readsTogether, type Row } from './core'
 import { addDays, addMonths, isMonth, localDate, periodStartingIn, today, zonedStart } from './dates'
 import { ratingInputs } from './inputs'
 import { rate, type EventIn, type Exception, type Line, type RatingInput } from './rating'
@@ -124,24 +124,25 @@ async function usagePeriods(env: Bindings, sub: Row, month: string): Promise<{ p
   })
 }
 
-async function unbilledSources(env: Bindings, business: Business, month: string, customer: string | null) {
-  const day = today(business.timezone), generatedAt = Date.now()
+async function unbilledSources(source: Bindings, business: Business, month: string, customer: string | null) {
+  // Plans are rated side by side, so what they read costs a run few queries however many have usage.
+  const env = readsTogether(source), day = today(business.timezone), generatedAt = Date.now()
   const subs = await all(env, `SELECT s.*, c.name AS customer_name FROM nc_subscriptions s
     JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
-  const sources = new Map<string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }>()
-  for (const sub of subs) for (const { period, window } of await usagePeriods(env, sub, month)) {
+  const periods = (await Promise.all(subs.map(async sub => (await usagePeriods(env, sub, month)).map(found => ({ sub, ...found }))))).flat()
+  const sources = await Promise.all(periods.map(async ({ sub, period, window }): Promise<[string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }] | null> => {
     if (period.start > day || sub.start_date > day || sub.start_date >= period.end
       || sub.end_date && sub.end_date <= period.start
-      || sub.cutover_start && (period.end <= sub.cutover_start || sub.cutover_start > day)) continue
+      || sub.cutover_start && (period.end <= sub.cutover_start || sub.cutover_start > day)) return null
     const issued = async () => window
       ? !(await unissuedBillingWindows(env, sub.id, [window])).length
       : one(env, "SELECT 1 FROM nc_invoices WHERE subscription_id = ? AND invoice_kind = 'recurring' AND period_start = ? AND status = 'issued'", sub.id, period.start)
-    if (await issued()) continue
+    if (await issued()) return null
     const inputs = await ratingInputs(env, business, sub.id, period, undefined, window)
     const result = rate(inputs)
     // Issuance during the input reads must not return a second contribution.
-    if (await issued()) continue
+    if (await issued()) return null
     const id = `${sub.id}--${period.start}`, href = sourceHref('unbilled', id, month, customer)
     const lines: UnbilledReportLine[] = result.lines.flatMap((line, index) => {
       if (!USAGE.has(line.kind)) return []
@@ -151,20 +152,20 @@ async function unbilledSources(env: Bindings, business: Business, month: string,
     })
     // An unrated/negative metric must remain inspectable rather than silently
     // disappearing as a zero total with no explanation or source evidence.
-    if (!lines.length && !result.exceptions.some(error => error.code.startsWith('metric_') || error.code === 'unrated_usage')) continue
+    if (!lines.length && !result.exceptions.some(error => error.code.startsWith('metric_') || error.code === 'unrated_usage')) return null
     const wanted = new Set(lines.flatMap(line => [...line.eventIds, ...line.contextEventIds]))
     const events = inputs.events.filter(event => wanted.has(event.eventId))
     const entry: FinancialReportEntry = { invoiceId: id, number: `${sub.external_id || sub.id} · ${period.start}`,
       customerId: sub.customer_id, customerName: sub.customer_name, sourceKind: 'subscription_period',
       subscriptionId: sub.id, periodStart: period.start, periodEnd: period.end,
       amountCents: lines.reduce((sum, line) => sum + line.amountCents, 0), href }
-    sources.set(id, { entry, evidence: { subscriptionId: sub.id, period, generatedAt, lines, events,
+    return [id, { entry, evidence: { subscriptionId: sub.id, period, generatedAt, lines, events,
       eventIds: events.map(event => event.eventId), exceptions: result.exceptions,
       subscriptionHref: `/app/subscriptions/${encodeURIComponent(sub.id)}?preview_period=${month}#upcoming`,
       usageHref: `/app/usage?period=${month}`,
-      calculation: { inputs, fingerprint: await fingerprint(inputs), version: inputs.version } } })
-  }
-  return sources
+      calculation: { inputs, fingerprint: await fingerprint(inputs), version: inputs.version } } }]
+  }))
+  return new Map(sources.filter(source => source !== null))
 }
 
 /** Reads records, or gives back what one run already read under the same key. */

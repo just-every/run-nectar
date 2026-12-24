@@ -3,7 +3,7 @@
 // refuses it. What each invocation used is posted to the harness.
 export const METER = 'https://meter.example.test/'
 
-/** An entry around `entry`. `sizes` also weighs every result, which costs CPU. */
+/** An entry around `entry`. A journey may move the limit with the QUERY_LIMIT binding. `sizes` also weighs every result, which costs CPU. */
 export const queryLimitEntry = (entry, limit, sizes = false) => `import app from './${entry}'
 const native = globalThis.fetch.bind(globalThis)
 let subrequests = 0
@@ -11,7 +11,7 @@ globalThis.fetch = (...args) => { subrequests++; return native(...args) }
 function metered(env, use) {
   const DB = env.DB, inner = new WeakMap()
   const spend = async run => {
-    if (++use.queries > ${Number(limit)}) { use.refused++; throw new Error('D1_ERROR: Too many API requests by single Worker invocation.') }
+    if (++use.queries > Number(env.QUERY_LIMIT ?? ${Number(limit)})) { use.refused++; throw new Error('D1_ERROR: Too many API requests by single Worker invocation.') }
     const result = await run()
     if (${Boolean(sizes)}) use.largest = Math.max(use.largest, JSON.stringify(result)?.length ?? 0)
     return result
