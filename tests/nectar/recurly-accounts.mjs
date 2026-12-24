@@ -208,4 +208,92 @@ export async function recurlyAccountsBulkFlow(h, owner) {
   assert.match(next.diagnostics.find(item => item.severity === 'error').message, /edited or used/)
   assert.equal((await h.api('import.apply', owner, { ...followUp, fingerprint: next.fingerprint })).state, 'completed')
   assert.equal((await h.api('customers', owner)).length, 361)
+  await interruptedRollback(h, owner, finance)
+}
+
+// Stop at real request boundaries, while some customers have arrived and then while only some have gone.
+async function interruptedRollback(h, owner, finance) {
+  const api = (path, body, status) => h.api(path, owner, body, status)
+  const before = await api('customers')
+  const csv = upload(['account_code,account_email,account_company_name,account_first_name,account_last_name',
+    ...Array.from({ length: 700 }, (_, i) => `back-${i},back-${i}@example.test,Synthetic rollback ${i},,`)].join('\n'))
+  const move = { ...csv, fingerprint: (await h.api('import.preview', finance, csv)).fingerprint }
+  const journal = async job => (await api('imports')).find(row => row.id === job)
+  const start = async period => {
+    const { job, state } = await h.api('import.apply', finance, move)
+    assert.equal(state, 'applying')
+    assert.equal((await api('import.job', { job, action: 'resume' })).state, 'applying')
+    const partial = await journal(job)
+    const rollback = await api('import.job', { job, action: 'rollback' })
+    assert.equal(rollback.state, 'rolling_back')
+    assert.equal(rollback.next.until, 'state is rolled_back')
+    const left = (await api('customers')).length - before.length
+    assert.ok(left > 0 && left < partial.processed && partial.processed < partial.effects)
+    const blocked = await api('revenue.close', { period }, 409)
+    assert.equal(blocked.error, 'import_unfinished')
+    assert.equal(blocked.detail.job, job)
+    return job
+  }
+  const plain = await start('2025-01')
+  for (let i = 0; i < 5 && (await journal(plain)).state === 'rolling_back'; i++)
+    await api('import.job', { job: plain, action: 'resume' })
+  assert.equal((await journal(plain)).state, 'rolled_back')
+  assert.deepEqual(await api('customers'), before)
+  assert.equal((await api('revenue.close', { period: '2025-01' })).period, '2025-01')
+
+  const job = await start('2025-02')
+  assert.notEqual(job, plain)
+  const pending = async () => (await api('customers')).filter(row => row.external_id.startsWith('recurly:back-'))
+  const remaining = await pending(), [erased, used] = remaining
+  const note = customer => api('note.add', { kind: 'customer', record: customer.id, body: 'Keep this synthetic decision.' })
+  await note(used)
+  const first = (await journal(job)).finish
+  const { id: request } = await api('erasure.request', { customer: erased.id })
+  await api('erasure.verify', { request, reason: 'Verified synthetic identity independently', evidence: file('proof.txt', 'Synthetic confirmation') })
+  await api('erasure.approve', { request, confirm: true })
+  const finish = review => ({ job, action: 'finish', confirm: true, fingerprint: review.fingerprint })
+  assert.equal((await api('import.job', finish(first), 409)).error, 'undo_changed')
+  await api('access.give', { email: 'other-finance@example.test', name: 'Other finance', role: 'finance' })
+  const other = await h.signIn('other-finance@example.test', { requested: true })
+  for (const action of ['resume', 'rollback']) {
+    const blocked = await api('import.job', { job, action }, 409)
+    assert.equal(blocked.error, 'undo_blocked')
+    assert.equal(blocked.detail.next.until, 'state is rolled_back')
+    assert.deepEqual(blocked.detail.finish.keep.map(row => row.target), [used.id])
+    assert.deepEqual(blocked.detail.finish.remove, { customer: remaining.length - 2 })
+  }
+  const review = (await journal(job)).finish
+  await h.api('import.job', other, finish(review), 403)
+  await h.api('import.job', finance, { ...finish(review), confirm: false }, 400)
+  assert.match(await h.page('/app/import', owner), /Finish this rollback/)
+  assert.doesNotMatch(await h.page('/app/import', other), /Finish this rollback/)
+  assert.equal((await api('revenue.close', { period: '2025-02' }, 409)).error, 'import_unfinished')
+  const accepted = (await journal(job)).finish
+  assert.equal((await api('import.job', finish(accepted))).state, 'rolling_back')
+  assert.equal((await api('import.job', finish(accepted), 409)).error, 'undo_changed')
+
+  // A decision already recorded stays put. A new use between batches needs a new decision.
+  const another = (await pending()).find(row => row.id !== used.id)
+  assert.ok(another)
+  await note(another)
+  const next = (await journal(job)).finish
+  assert.deepEqual(next.keep.map(row => row.target), [another.id])
+  assert.equal((await api('import.job', { job, action: 'resume' }, 409)).error, 'undo_blocked')
+  const ended = await h.submit('import.job', finance, finish(next), '/app/import')
+  assert.equal(ended.searchParams.get('error'), null)
+  const done = { job, state: 'rolled_back', kept: 2 }
+  assert.deepEqual(await api('import.job', { job, action: 'rollback' }), done)
+  assert.deepEqual(await api('import.job', { job, action: 'resume' }), done)
+  assert.equal((await api('import.job', finish(next), 409)).error, 'invalid_import_state')
+  assert.equal((await journal(job)).kept, 2)
+  assert.deepEqual((await pending()).map(row => row.id).sort(), [used.id, another.id].sort())
+  for (const row of [used, another]) assert.equal((await api(`notes/customer/${row.id}`)).length, 1)
+  const original = new Set(before.map(row => row.id))
+  assert.deepEqual((await api('customers')).filter(row => original.has(row.id)), before)
+  assert.equal((await api('import.preview', csv, 409)).error, 'erased_import_source')
+  await h.assertStorageExcludes([erased.billing_email])
+  const decisions = (await api('audit')).filter(row => row.action === 'import.rollback.keep' && row.subject === job)
+  assert.deepEqual(decisions.map(row => JSON.parse(row.detail).fingerprint).sort(), [accepted.fingerprint, next.fingerprint].sort())
+  assert.equal((await api('revenue.close', { period: '2025-02' })).period, '2025-02')
+  assert.equal((await api('revenue.close', { period: '2025-02' }, 409)).error, 'period_already_closed')
 }

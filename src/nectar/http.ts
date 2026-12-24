@@ -125,7 +125,7 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
       // An action that answered several lines says in one sentence what became of them.
       const result = await action(env, actor, input, request) as { id?: string; said?: string; status?: string; request?: string; cancellation?: string; next?: { action?: string } } | null
       return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', result?.said
-        ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Press Continue this move until its state says Completed.' : 'Saved.'))
+        ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Check the next step in the move journal.' : 'Saved.'))
     } catch (error) {
       const { code, status, reason, detail } = failure(error)
       if (status >= 500) throw error

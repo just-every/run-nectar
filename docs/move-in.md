@@ -392,9 +392,31 @@ and download it. Unzip it and keep the Accounts CSV. In Nectar, open
 **More → Move in → Recurly accounts** as the owner or a finance operator.
 Upload the UTF-8 CSV (up to 6 MB and 10,000 data rows), preview the row results,
 then choose the same file again and select **Apply this exact move**. In
-**Moves applied**, the importing operator or owner can resume a move in
+**Move journal**, the importing operator or owner can resume a move in
 progress or roll back its untouched records. After completion they can undo
 an untouched move. Large moves can take several resume requests.
+
+Wait for the move to finish before using its customers. While the journal says
+`rolling_back`, **Continue this move** resumes removal. Month close waits until
+the rollback ends. If someone has since used a customer, review **What stays,
+and why** and the count still to remove. Only the importing operator or owner
+can confirm **Finish this rollback**. Check the journal again after each step.
+A new change can require another review. The final state is `rolled_back` and
+the journal shows how many records stayed. A customer whose data was erased
+stays anonymous.
+
+For the JSON API, read `GET /api/nectar/imports`. For an interrupted rollback
+with a `finish` review, check `keep` and `remove`, then send `import.job` with
+the job ID, `action: "finish"`, that review's `fingerprint` and `confirm: true`.
+Each confirmation covers up to 250 customers to keep. If `more` is present,
+that many customers still need review. Read a fresh review after each step
+or if the answer is `undo_changed`.
+
+An earlier move, including one started in 0.1.48, can have blockers but no
+`finish` review during rollback. That move cannot keep a customer in use.
+Stop retrying, preserve the database and give the maintainer just the move ID.
+Do not remove records, request erasure or change the journal to force a close.
+
 See [Recurly’s export instructions](https://docs.recurly.com/recurly-subscriptions/docs/export-overview)
 and [Accounts CSV columns](https://docs.recurly.com/recurly-subscriptions/docs/accounts-export).
 
