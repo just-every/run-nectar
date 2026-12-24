@@ -27,8 +27,8 @@ automatic charges is not offered either; the page says how many these are.
    knows only transfers that were recorded here. The page says how many bills print them.
 3. Untick what should wait and press **Charge the ticked cards**. Each card is
    charged once at most, for exactly the amount shown, and a decline does not
-   stop the others. After a long list the page ticks only
-   what is left of your choice: press again.
+   stop the others. When a long list takes several presses, check the selection
+   again each time. A new transfer or comparison task can leave a bill unticked.
 4. Read **What the cards answered**.
 
 **Owed, but not by card** names each customer whose card cannot be charged, with

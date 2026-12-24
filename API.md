@@ -927,6 +927,7 @@ of invoices and payments. `state` is one of:
 | --- | --- |
 | `disputed` | A bank has yet to decide on a payment of either side, or on another Stripe invoice for the same days: give nothing back and collect nothing more |
 | `charge_unresolved` | A card charge here has no answer yet, so it is not known whether the customer paid here |
+| `refund_unresolved` | A refund or credit here is pending or unconfirmed. Check its outcome before collecting, refunding or crediting |
 | `not_billed_here` | Nectar has issued no bill for those days, and the next bill run can |
 | `not_running_here` | The plan ended here before those days, as when a move is taken back: no bill run will bill them |
 | `draft_here` | Only a draft covers them |
@@ -940,9 +941,13 @@ bank took back), `dispute` (`open`, `lost`, `closed` with the money kept, or `nu
 `shared` days (one entry for each unbroken period; `to` is the day after the last), and `whole`, which is `false` when
 that invoice also holds other lines or days. `sharedCents` of `linesCents` is on
 lines that reach into the shared days, before tax and discounts. `here` lists
-Nectar's bills for them, with `receivedCents` after the `returnedCents`. `onNoBill` is
+Nectar's bills for them, with `receivedCents` after `returnedCents` including
+reversals. `creditedCents` separately counts credit given on that bill for later
+bills, even when already used. A cash refund's credit note adds nothing to it.
+`chargeUnresolved` and `refundUnresolved` still apply during a dispute. `onNoBill` is
 money held from this customer on no bill: its purpose is not known. `finding` and `next`
-say it in words. End, charge or refund nothing on the title alone.
+say it in words. End, charge or refund nothing on the title alone. Comparison tasks
+do not pause automatic charges. [Pause schedules and check both histories before switching](docs/move-in.md#before-switching-from-stripe-billing).
 
 `task.complete` closes the task. If no bill here held money for those days then, and both
 sides hold money for them later, the daily run opens the same task again, once (`task.reopen`
@@ -1802,7 +1807,7 @@ An owner with a fresh factor prepares `prepaid.prepare` terms (paid or promotion
 
 `collection.customer.bind`, `collection.prepare`, `collection.confirm` and `collection.reconcile` are owner-only native issued-invoice operations. Mutations require a fresh required factor. The customer account binding must equal the immutable issued billing-entity processor route. Confirmation binds the exact current owed amount and its currency, customer and saved default card; a durable invoice claim prevents another PaymentIntent. Read-only reconciliation searches and lists existing provider objects. While a charge Nectar asked for is still being recorded, Stripe's own message about it answers 409 `processor_collection_in_progress` for up to ten minutes and Stripe sends it again; after that the message records the payment, and reconciliation settles the request with that same payment. Definitive declines and authentication requirements remain distinct from unknown outcomes. No receipt email is requested. `GET native-collections` is owner-only; it never requires a fresh factor merely to read the retained outcome. This is PAY-008 manual collection, not PAY-003 automatic card/ACH collection or a QuickBooks posting.
 
-`GET card-charges` (owner only) lists every issued bill still owed that nothing else is collecting. `ready` rows name the bill, customer, amount, card and a `charge` string; `heldCents` is money and credit held for that customer on no bill, `waitingCents` is money that arrived and waits for a person, and `printsPaymentDetails` says that the bill tells the customer how to transfer. `compareWithStripe` says that an open follow-up task asks to compare the bill with what Stripe Billing took. Look at all four before you charge: a transfer nobody recorded is not known here. `without` rows say why no card can pay: `no_stripe_key`, `not_linked`, `no_card`, `unusable`, `chosen_older_words` or `unknown`. `recent` holds the last day's outcomes and earlier ones that did not go through and are still owed. `automatic` counts the due bills left out because an automatic charge or its retry has them, or because their customer stopped automatic charges. `/app/card-charges` shows the same list, with a tick on each bill that is due by `asOf` and has nothing held or waiting.
+`GET card-charges` (owner only) lists every issued bill still owed that nothing else is collecting. `ready` rows name the bill, customer, amount, card and a `charge` string; `heldCents` is money and credit held for that customer on no bill, `waitingCents` is money that arrived and waits for a person, and `printsPaymentDetails` says that the bill tells the customer how to transfer. `compareWithStripe` says that an open follow-up task asks to compare the bill with what Stripe Billing took. Look at all four before you charge: a transfer nobody recorded is not known here. `without` rows say why no card can pay: `no_stripe_key`, `not_linked`, `no_card`, `unusable`, `chosen_older_words` or `unknown`. `recent` holds the last day's outcomes and earlier ones that did not go through and are still owed. `automatic` counts the due bills left out because an automatic charge or its retry has them, or because their customer stopped automatic charges. `/app/card-charges` shows the same list, with a tick by default only if the bill is due by `asOf`, has nothing held or waiting and needs no comparison. A continued list checks for held money and open tasks again. The owner can still choose the bill.
 
 - `collection.charge` takes `charges`, the `charge` strings the owner chose, and `confirm: true`. Each string fixes one bill, amount and card; anything else is refused with `native_collection_confirmation_changed`. Every bill goes through the same prepare, claim and confirmation as `collection.prepare` and `collection.confirm`, so a repeated request charges nothing twice. It answers `collected` and one row per bill in `results`: `collected`, `declined`, `customer_action_required`, `uncertain` or `refused` with a `reason`. `uncertain` with `error` `native_payment_not_sent` means that Stripe never received the charge, for example because it turned the request away; `card-charges` then offers that bill again.
 - `collection.customers.bind` takes `customers`, each `"CUSTOMER_ID ACCOUNT_REF STRIPE_CUSTOMER_REF"` from one row of `cardsToLink`, and `confirm: true`. It charges nothing. It answers `linked` and `refused`.

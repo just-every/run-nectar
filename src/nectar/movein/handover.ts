@@ -32,7 +32,9 @@ export async function handoverCheck(env: Bindings, actor: Actor, input: Input) {
     here.delete(ref)
     if (!ours) { if (!stops) { notMoved.push(id); there++ } continue }
     const live = billsHere(ours), row = { [source]: id, subscription: ours.id, customer: ours.customer_name, cutover: live ? ours.cutover_start : null, [`${source}Stops`]: stops }
-    if (live && (!stops || stops > addDays(ours.cutover_start, 1))) both.push({ ...row, do: ours.cutover_start > day ? `Set it to cancel at the end of its current period in ${biller} before the cutover date.`
+    if (live && (!stops || stops > addDays(ours.cutover_start, 1))) both.push({ ...row, do: source === 'stripe'
+      ? `Nectar starts on ${ours.cutover_start}. Stripe shows no stop by then. Keep automatic billing and charges paused on both sides. Check schedules and resume dates, then compare both histories for payments, refunds, credits and disputes. Confirm which side will bill each period before resuming.`
+      : ours.cutover_start > day ? `Set it to cancel at the end of its current period in ${biller} before the cutover date.`
       : `It started here on ${ours.cutover_start} and still runs in ${biller}. First compare what each side billed and was paid since then. Then end it on one side only, and give back once what was paid twice.` })
     else if (live && notBegun(ours)) inNectar++
     else if (live && stops! < addDays(ours.cutover_start, -1)) neither.push({ ...row, do: ended

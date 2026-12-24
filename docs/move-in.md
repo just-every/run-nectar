@@ -151,6 +151,25 @@ Review the proposed IDs and values before repeating with the displayed
 To move subscriptions, prices and past invoices as well, follow the [Chargebee capture instructions](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#chargebee-shadow-import)
 and then [the change-over from Chargebee](https://github.com/just-every/run-nectar/blob/main/IMPORTING.md#the-change-over-from-chargebee).
 
+## Before switching from Stripe Billing
+
+**Pause automatic billing and collection for the accounts moving, on both
+sides.** Check scheduled bills, automatic charges, retries, top-ups and payments
+in flight separately. Turning off automatic invoice issue alone cannot stop
+them. A comparison task leaves those schedules running. If you cannot isolate
+a held account, keep its shared schedule paused.
+
+Check Stripe's paused subscriptions, paused collection and future schedule
+phases. Record when each can resume and which drafts or open invoices could
+still be collected. A pause can expire. It does not establish a last bill.
+
+Before starting a plan, charging, refunding or moving credit, compare **both
+histories** by customer, service, dates and currency. Match the invoice lines
+and tax to payments, bank transfers, pending attempts, credits already granted
+or used, refunds and disputes. Confirm the last period paid and the first
+uncovered period. Settle uncertain outcomes first. Record which side will bill
+each period and resume only that side after checking the handover.
+
 ## Rehearse the whole move with one command
 
 The command reads your Stripe account, moves it into a Nectar on your own
@@ -342,12 +361,11 @@ here in each way, and names those with no way and what would give them one:
 - **Saved card**: your own Stripe account is connected here, the owner has linked the
   customer to their Stripe customer, and Stripe holds a live default card. **Move in**
   lists the matches the capture brought, and the owner links the ticked ones together.
-  Nobody you move in is charged by itself, as Stripe did: automatic charges are for
-  customers who agreed to them on a Nectar sign-up link, in US dollars. A person
-  confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
+  Moving a subscription does not authorize automatic charges. Separate customer
+  agreements can still trigger a charge when a bill issues, even with a task open.
+  For manual collection, **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
-  together. Nothing is charged on a day nobody does. A long list takes several presses:
-  the page then ticks only the bills of your choice it has not reached.
+  together. On a long list, check the remaining selection after each press.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a
@@ -363,7 +381,8 @@ This informs; it does not stop the switch. Your agent reads the same with
 
 ### The change-over
 
-1. [Leave held accounts out](/docs/backup-and-restore#bill-from-another-service).
+1. [Pause schedules and compare both histories](#before-switching-from-stripe-billing).
+   [Leave held accounts out](/docs/backup-and-restore#bill-from-another-service).
    The owner uses **Start all here** (`subscription.adopt` with the
    check's `plan`) only if every included account is cleared. If anything
    changed since the check, nothing starts. A single cleared subscription
@@ -377,13 +396,13 @@ This informs; it does not stop the switch. Your agent reads the same with
    that renewal, or both bill it.
 2. The same day, in Stripe, set each subscription that was started to cancel at the
    end of its period, before the date shown. Nectar does not do this for you.
-   Until then both would bill it. For more than a few, your agent can do it: create a
-   restricted key with **Write** on Subscriptions only, let it send
-   `cancel_at_period_end=true` to `/v1/subscriptions/ID` for each `stripe` in
-   `stopInStripe`, and delete the key once step 3 is clear.
+   Use `stopInStripe` as a checklist. The owner confirms each stop against the
+   renewal and any scheduled changes. Keep automatic charges paused meanwhile.
 3. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
    Move in page, or send it to `shadow.handover`. It names every subscription both
-   would bill, or neither. Repeat until `clear` is true. It knows what was imported from
+   would bill, or neither. Repeat until `clear` is true. This compares stop dates.
+   It cannot confirm payment, the outcome of retries or what a paused schedule
+   will do when it resumes. It knows what was imported from
    Stripe: a subscription you typed in here yourself is not in its count.
    `node scripts/stripe-move.mjs --subscriptions FILE` takes that list for you.
    A customer can take back a planned cancellation on Stripe's own customer page, and
@@ -432,7 +451,8 @@ shows what both sides hold now:
 
 - **A bank disputes a payment**, in Stripe or here: answer it in Stripe. Until the bank has
   decided, give nothing back on either side, or the customer can get the money twice;
-- **A card charge here has no answer yet**: check that payment first;
+- **An unconfirmed charge, refund or credit** needs a check on the bill and in
+  Stripe. Do not collect, credit or refund anything until the outcome is known.
 - **Nectar has issued no bill**, or only a draft: no payment for those days is recorded here.
   Decide which side bills them before the next bill run;
 - **The plan ended here** before those days, as when you take a move back: Stripe alone bills it.
@@ -440,8 +460,10 @@ shows what both sides hold now:
 - **Nectar's bill is not paid**: do not collect it until you have compared the two.
   **Charge saved cards** does not tick it meanwhile. An automatic charge does not wait for the task;
 - **Both sides hold money**: compare the lines. Stripe's invoice can hold other items, or
-  days before the start here. Give back only what is for the same service and the same days,
-  once, on one side;
+  days before the start here. Count every return and credit, including goodwill and
+  credit used on a later bill. A refund and its numbered credit note describe one
+  return. Give back only the remaining duplicate for the same service and dates,
+  once, on one side.
 - **Stripe holds no money any more**, because it was refunded or the bank took it back: give
   nothing back here for it.
 

@@ -850,7 +850,7 @@ customer can count under several ways:
 
 | Way | Counts a customer when | What it takes |
 | --- | --- | --- |
-| `savedCard` | The owner linked them to their Stripe customer, their default card there is live, unexpired and not refused for good, and the bill is at least 50 cents, in any currency Nectar bills in | The owner reads the bills, cards and amounts at `/app/card-charges` and charges the ticked ones together. Nothing is charged until then. The bank can decline. |
+| `savedCard` | The owner linked them to their Stripe customer, their default card there is live, unexpired and not refused for good, and the bill is at least 50 cents, in any currency Nectar bills in | The owner reads the bills, cards and amounts at `/app/card-charges` and charges the ticked ones together. Check separate automatic charges and retries first. The bank can decline. |
 | `payPage` | Company and bill are in US dollars, no billing entity or paying parent is set, live pay pages are on, the bill is at least 50 cents and a billing email is on record | An agent prepares a page for each issued bill, the owner approves it and the company sends its address. |
 | `bankTransfer` | The company saved its payment details and a billing email is on record | Nectar prints the details and does not check them. A person records the money, or an agent records the bank's statement. |
 
@@ -863,7 +863,8 @@ customers, and none of them is counted. A way to pay is not a payment.
 `open_disputes`. Each `ready` and `started` row has `payBy`: an empty list means
 no way, and null means nothing is due at first. Read `nextPage` until it is null.
 
-Nectar cannot see whether Stripe has stopped. After the switch a person sends a
+Before the switch, [pause schedules and check both histories](/docs/move-in#before-switching-from-stripe-billing).
+Comparison tasks do not stop automatic charges. After the switch a person sends a
 fresh Stripe list to `shadow.handover`, which names every subscription that both
 would bill or neither would.
 

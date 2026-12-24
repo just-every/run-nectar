@@ -125,8 +125,9 @@ and Nectar's own archive below opens only in Nectar.
 
 Use these steps only for accounts cleared above. A held account stays paused on both sides.
 
-1. Turn automatic invoices and automatic charges off here first. Collect every bill Nectar
-   has issued here once; Stripe takes over from each `billed_through`.
+1. [Pause schedules and compare both histories](/docs/move-in#before-switching-from-stripe-billing).
+   Check payments, open attempts and prior credits before deciding which issued
+   bills remain due. Verify the first uncovered period against `billed_through`.
 2. A subscription still running in Stripe: set it not to cancel. Its next bill there must
    not be earlier than `billed_through`.
 3. One that has ended there cannot be revived. Make a new one for the same customer with
