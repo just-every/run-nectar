@@ -605,8 +605,13 @@ with the same entries.
     can be reminded from there.
 
 To go back, follow [Bill from another service](/docs/backup-and-restore#bill-from-another-service)
-before restarting any repeating invoice. Use the first verified day Nectar
-has not billed for each cleared plan. Check your tax rate, tax number and
+before any repeating invoice bills again. It gives the order (enter and compare
+first, stop here last) and says what each file holds. For each cleared plan enter a
+new repeating invoice from the first verified day Nectar has not billed: one that
+you deleted in Xero cannot be started again, and it has the old amount and days to
+pay. Customers with approved bills for later days are in `planned_bills_json` of
+`nectar-customers.csv`, not among the subscriptions, with the due day of each.
+Check your tax rate, tax number and
 payment wording in the bill run JSON. The customer and subscription files
 alone do not carry them.
 

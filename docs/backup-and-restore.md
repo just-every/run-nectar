@@ -16,8 +16,8 @@ them off at the destination too. Have the owner check **Billing →
 Automatic clean invoices**. Confirm that the approved policy is off.
 This controls issue only. It does not stop approved
 [bills with a later day](/docs/bill-runs#bills-with-a-later-day): each still goes out
-on its day. Cancel them in **Billing tools → Planned bills** once you have the files,
-because a cancelled bill is no longer in them. Check automatic charges, retries,
+on its day. Turning it off does not hide the previews you compare with below.
+Check planned bills, automatic charges, retries,
 top-ups and payments in flight separately. Turning off live payment links
 alone leaves other collection paths open. A payment with an uncertain
 outcome needs investigation before another attempt.
@@ -117,10 +117,33 @@ Use **More → Exports** and the reconciled records for cleared accounts.
   still owed, returns (`refunds_json`) and money held for the customer
   (`unallocated`).
 
-Compare the first invoice preview at the destination with the reconciled
-periods and balances before enabling billing or charging there. Check
-the first issued lines and tax against that preview. Leave Nectar's
-automation off for transferred accounts.
+### Enter and compare first, stop here last
+
+Do this for cleared accounts only, and start on a day with no bill due in the
+next days. Leave held accounts as they are on both sides.
+
+1. **Take the files.** If a bill goes out here before you have finished, take them again.
+2. **Enter every bill in the new service,** with a first date in the future, so that it
+   sends nothing before step 4. What a customer pays now, and in how many days, can differ
+   from what that service last billed.
+3. **Compare each one with the bill Nectar would send next:** its day, amount, tax and due
+   day. A subscription's page shows it under **Upcoming invoice** for the month you choose,
+   and **Billing tools → Planned bills** shows the approved bills with a later day. End
+   nothing before they agree with each other and with the reconciled periods and
+   balances: an ended subscription has no coming bill to compare with.
+4. **Stop them here before the first one is due.** **End the subscription on** its
+   `billed_through` day (`subscription.end`): it makes no last bill and no credit. One that
+   has not begun ends on its `start_date`. Cancel the bills with a later day too. A
+   cancelled bill is no longer in the files.
+5. **Count both sides:** every customer is billed by one service. For the accounts you
+   moved, Nectar makes no more bills when every row of a new `nectar-subscriptions.csv` has
+   an `end_date` or `item_to` no later than its `billed_through`, or than its `start_date`
+   when it was never billed, and **Planned bills** has none still to go.
+
+Only then enable billing or charging at the destination. Check the first issued
+lines and tax against the preview. Leave Nectar's automation off for transferred
+accounts, and keep Nectar running for payments still to come and for the links in
+bills already sent.
 
 Saved cards stay in your Stripe account. A service that charges through the same account
 can use them. With any other, ask Stripe to transfer them first. These files also leave
