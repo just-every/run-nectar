@@ -4,6 +4,10 @@ import type { Bindings } from '../auth.server'
 import { all, type Row } from './core'
 import { isDate, localDate, validTimeZone, zonedStart } from './dates'
 
+const VOIDED = 'erased-voided-'
+/** The anonymous ID of a usage event that a correction voided. */
+export const voidedUsageId = (record: string) => VOIDED + record
+
 export interface ErasedVoid { status: 'voided' | 'unknown'; correction: string | null }
 
 // Erasure clears the saved inputs. The replay still names each issued bill, and issuing the first bill locks the timezone.
@@ -36,7 +40,27 @@ export async function erasedVoids(env: Bindings): Promise<Map<string, ErasedVoid
     LEFT JOIN nc_invoices i ON i.id=r.invoice_id AND i.subscription_id=c.subscription_id AND i.customer_id=c.customer_id
       AND i.status='issued' AND i.invoice_kind='recurring'
     GROUP BY c.id`)
-  if (!marks.length) return found
+  if (marks.length) await fromMarks(env, marks, found)
+  await afterRemoval(env, found)
+  return found
+}
+
+/** The end of retention can remove a correction with its marks. The events it voided that were never billed stay. */
+async function afterRemoval(env: Bindings, found: Map<string, ErasedVoid>) {
+  for (const { id } of await all(env, `SELECT e.id FROM nc_customers c JOIN nc_usage_events e ON e.customer_id=c.id
+    WHERE c.erased_at IS NOT NULL AND e.event_id='${VOIDED}'||e.id AND NOT EXISTS(SELECT 1 FROM nc_usage_voids v WHERE v.event_id=e.event_id)`))
+    found.set(id, { status: 'voided', correction: null })
+  // The receipt says how many marks went, and how many of them the erasure had kept linked. The rest named no event.
+  const lost = await all(env, `SELECT r.customer_id,(SELECT MAX(a.at) FROM nc_audit a JOIN nc_erased_records x ON x.record_id=a.subject
+      WHERE x.request_id=r.id AND a.action='usage.correction.approve') AS until
+    FROM nc_erasure_requests r WHERE r.purged_at IS NOT NULL AND (SELECT SUM(json_extract(value,'$.records')) FROM json_each(r.receipt_json,'$.removal.records')
+      WHERE json_extract(value,'$.kind')='nc_usage_voids')>COALESCE(json_extract(r.receipt_json,'$.retained.linkedUsageVoids'),0)`)
+  for (const { customer_id, until } of lost)
+    for (const { id } of await all(env, "SELECT id FROM nc_usage_events WHERE customer_id=? AND status='active' AND invoice_id IS NULL AND received_at<=?", customer_id, until ?? Number.MAX_SAFE_INTEGER))
+      if (!found.has(id)) found.set(id, { status: 'unknown', correction: null })
+}
+
+async function fromMarks(env: Bindings, marks: Row[], found: Map<string, ErasedVoid>) {
   // A correction can only void what the customer had sent by then, and never what it adds itself.
   const windows = Object.fromEntries(marks.map(mark => [mark.id, replayWindow(mark)]))
   const rows = await all(env, `WITH windows AS (
@@ -66,5 +90,4 @@ export async function erasedVoids(env: Bindings): Promise<Map<string, ErasedVoid
     const status = complete && left.size === open.reduce((sum, row) => sum + row.count, 0) ? 'voided' : 'unknown'
     for (const event of left) found.set(event, { status, correction: null })
   }
-  return found
 }

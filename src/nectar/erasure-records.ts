@@ -1,5 +1,6 @@
 import { erasedSandboxEventId, erasedSandboxEventPrefix, sandboxRedaction } from './test-mode-privacy'
 import { personalWords,redactShared,redactSnapshotCsv } from './erasure-snapshots'
+import { voidedUsageId } from './erased-voids'
 // Inventory actual rows and fence their exact images before privacy writes.
 // Only opaque relationships, typed financial facts and dates survive on a
 // customer's rows. Free text, arbitrary JSON and file bytes do not.
@@ -49,7 +50,7 @@ async function* withReportParts(env: Bindings, images: Image[]): AsyncGenerator<
     for (const row of await all(env, 'SELECT * FROM nc_report_parts WHERE delivery_id=? ORDER BY part', id))
       yield { table: 'nc_report_parts', row, key: { delivery_id: row.delivery_id, part: row.part }, required: new Set(), foreignKeys: new Set(), scoped: false }
 }
-export interface ErasurePlan { generation:number; personalValues:string[]; ownWords:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
+export interface ErasurePlan { linkedUsageVoids:number; generation:number; personalValues:string[]; ownWords:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
 export async function erasurePlan(env: Bindings, customer: Row): Promise<ErasurePlan> {
   const generation = Number((await all(env,'SELECT value FROM nc_privacy_generation WHERE id=1'))[0].value)
   const tables = await all(env, `SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'nc_*' ORDER BY name`)
@@ -93,8 +94,10 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const mutations: ErasureMutation[] = [], changes = new Map<string,{kind:string;fields:Set<string>;records:number}>()
   const noEventIds = new Map<string, string>()
-  // The mark of a void holds its event's ID, so it takes the anonymous ID of that event and the two stay linked.
-  const usageRecords = new Map<string, string>(images.filter(image => image.scoped && image.table === 'nc_usage_events').map(image => [image.row.event_id, image.row.id]))
+  // The mark of a void holds its event's ID, so it takes the anonymous ID of that event and the two stay linked. That ID also
+  // says the event is void, because the mark can go when retention ends while an event that was never billed stays.
+  const marked = new Set<string>(images.filter(image => image.scoped && image.table === 'nc_usage_voids').map(image => image.row.event_id))
+  const usageRecords = new Map<string, string>(images.filter(image => image.scoped && image.table === 'nc_usage_events').map(image => [image.row.event_id, marked.has(image.row.event_id) ? voidedUsageId(image.row.id) : `erased-${image.row.id}`]))
   for await (const image of withReportParts(env, images)) {
     const { table,row,key,required,foreignKeys } = image
     if (table === 'nc_sandbox_catalogs' || table === 'nc_sandbox_previews' || table === 'nc_sandbox_customers' || table === 'nc_sandbox_invoices' || table === 'nc_sandbox_usage_events') {
@@ -148,7 +151,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (column === 'token_hash') { updates[column] = null; continue }
       if (trialField(table, column)) { updates[column] = null; continue }
       if (foreignKeys.has(column) || (column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) || column === 'id' || (column === 'subject' && table === 'nc_audit') || keep.has(column) || financialIdentifier(table,column) || typedPlanField(table,column) || /(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)) continue
-      if (column === 'external_id' || column === 'event_id' || column === 'reference') updates[column] = `erased-${(table === 'nc_usage_voids' ? usageRecords.get(value) : null) ?? row.id ?? customer.id}`
+      if (column === 'external_id' || column === 'event_id' || column === 'reference') updates[column] = (['nc_usage_events', 'nc_usage_voids'].includes(table) ? usageRecords.get(value) : null) ?? `erased-${row.id ?? customer.id}`
       else if (column === 'name' && table === 'nc_customers') updates[column] = 'Erased customer'
       else if (column === 'email' && table === 'nc_contacts') updates[column] = `erased-${row.id}`
       else if (['payment_intent_ref','charge_ref','payment_method_ref','refund_ref'].includes(column) || (['nc_payment_link_attributions','nc_invoice_partial_payments'].includes(table)&&['customer_ref','session_ref'].includes(column))) updates[column]=`erased-${row.id ?? customer.id}`
@@ -180,5 +183,5 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
     mutations.push({ table, row, key, updates: Object.fromEntries(fields.map(field => [field, updates[field]])) })
     const entry=changes.get(table)??{kind:table,fields:new Set<string>(),records:0};fields.forEach(f=>entry.fields.add(f));entry.records++;changes.set(table,entry)
   }
-  return { generation,personalValues:personal.all, ownWords:personal.elsewhere, statements:erasureMutationStatements(mutations.sort((a,b)=>{const order=['nc_mail_stops','nc_usage_alert_mail','nc_usage_alert_crossings','nc_usage_alerts','nc_billing_notice_authority','nc_billing_notices','nc_trial_ending_notice_authority','nc_trial_ending_notices','nc_native_reconfirmation_authority','nc_native_reconfirmations','nc_dunning_recoveries','nc_dunning_mail_authority','nc_dunning_deliveries','nc_dunning_authority','nc_dunning_series','nc_retry_method_recovery_authorizations','nc_retry_method_recovery_events','nc_retry_method_recoveries','nc_card_expiry_notice_authority','nc_card_expiry_notices','nc_portal_method_actions'];const rank=(table:string)=>{const i=order.indexOf(table);return i<0?order.length:i};return rank(a.table)-rank(b.table)})), changes:[...changes.values()].map(v=>({...v,fields:[...v.fields].sort()})),ids:[...ids] }
+  return { linkedUsageVoids:[...marked].filter(event => usageRecords.has(event)).length, generation,personalValues:personal.all, ownWords:personal.elsewhere, statements:erasureMutationStatements(mutations.sort((a,b)=>{const order=['nc_mail_stops','nc_usage_alert_mail','nc_usage_alert_crossings','nc_usage_alerts','nc_billing_notice_authority','nc_billing_notices','nc_trial_ending_notice_authority','nc_trial_ending_notices','nc_native_reconfirmation_authority','nc_native_reconfirmations','nc_dunning_recoveries','nc_dunning_mail_authority','nc_dunning_deliveries','nc_dunning_authority','nc_dunning_series','nc_retry_method_recovery_authorizations','nc_retry_method_recovery_events','nc_retry_method_recoveries','nc_card_expiry_notice_authority','nc_card_expiry_notices','nc_portal_method_actions'];const rank=(table:string)=>{const i=order.indexOf(table);return i<0?order.length:i};return rank(a.table)-rank(b.table)})), changes:[...changes.values()].map(v=>({...v,fields:[...v.fields].sort()})),ids:[...ids] }
 }
