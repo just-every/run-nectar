@@ -8,6 +8,8 @@ import { NOT_SENT } from '../payments/state'
 import { cents, form, h, hidden, raw, table } from './html'
 
 export const CARD_CHARGES_PATH = '/app/card-charges'
+/** After a press the address names the ticked bills that press did not reach, each by the start of its ID. */
+export const LEFT_KEY = 10
 const WHY: Record<string, string> = {
   no_stripe_key: 'No Stripe account is connected here.',
   not_linked: 'Not linked to a Stripe customer yet.',
@@ -25,11 +27,14 @@ const sums = (rows: { currency: string; amountCents: number }[]) => {
 }
 const bills = (n: number) => `${n} bill${n === 1 ? '' : 's'}`
 
-export async function cardChargesScreen(env: Bindings, actor: Actor) {
+export async function cardChargesScreen(env: Bindings, actor: Actor, url: URL) {
   const { asOf, ready, without, recent, automatic } = await chargeableBills(env, actor)
   type Bill = (typeof ready)[number] & { currency: string; amountCents: number }
-  const rows = ready as Bill[], left = without as Bill[], live = rows.some(row => row.livemode)
+  const rows = ready as Bill[], owed = without as Bill[], live = rows.some(row => row.livemode)
   const due = rows.filter(row => row.due <= asOf), later = rows.length - due.length
+  // Once the owner has chosen, a bill they unticked stays unticked.
+  const chosen = url.searchParams.get('left')?.split('.'), left = chosen ? rows.filter(row => chosen.includes(row.invoice.slice(0, LEFT_KEY))) : null
+  const ticks = (row: Bill) => left ? left.includes(row) : row.due <= asOf
   const who = (row: Bill) => h`<a href="/app/customers/${row.customerId}">${row.customer}</a>${row.payer ? h`<span class="sub">Paid by ${row.payer}</span>` : ''}`
   const bill = (row: Bill) => h`<a href="/app/invoices/${row.invoice}">${row.number}</a>`
   return h`<h1>Charge saved cards</h1>
@@ -37,14 +42,15 @@ export async function cardChargesScreen(env: Bindings, actor: Actor) {
     ${automatic ? h`<p class="hint">${automatic} more due bill${automatic === 1 ? ' belongs' : 's belong'} to automatic charges, or to a customer who stopped them, and ${automatic === 1 ? 'is' : 'are'} never offered here.</p>` : ''}
     <section class="card" aria-labelledby="ready"><h2 id="ready">Ready to charge</h2>
       ${rows.length ? h`<p>${due.length ? `${bills(due.length)} due by ${formatDate(asOf)}, ${sums(due)} in all.` : 'No bill is due yet.'}${later ? ` ${bills(later)} more ${later === 1 ? 'is' : 'are'} due later and not ticked.` : ''}${live? h` <strong>These are real cards. Charging takes real money.</strong>` : ' These are test cards. No real money moves.'}</p>
-        ${form('collection.charge', `${CARD_CHARGES_PATH}#answers`, h`${table(['Charge', 'Customer', 'Bill', 'Due', 'Card', 'Amount$'], rows.map(row => [
-          h`<input type="checkbox" name="charges" value="${row.charge}"${row.due <= asOf ? raw(' checked') : ''} aria-label="Charge ${row.customer}, ${row.number}">`, who(row), bill(row), formatDate(row.due), `${row.card.brand} ending ${row.card.last4}`, cents(row.amountCents, row.currency)]))}
-          ${hidden('confirm', 'true')}<p class="hint">Each ticked card is charged once, for exactly the amount shown. If the amount or the card changed since you opened this page, that one is left out. A long list takes several goes: this page then shows what is left.</p>`, 'Charge the ticked cards', { primary: true })}`
+        ${left ? h`<p role="status"><strong>${left.length ? `${bills(left.length)} you ticked, ${sums(left)}, ${left.length === 1 ? 'was' : 'were'} not reached yet. Only ${left.length === 1 ? 'it is' : 'they are'} ticked now: press once more.` : 'Every bill you ticked is done. Nothing is ticked now.'}</strong></p>` : ''}
+        ${form('collection.charge', `${CARD_CHARGES_PATH}?left={left}#answers`, h`${table(['Charge', 'Customer', 'Bill', 'Due', 'Card', 'Amount$'], rows.map(row => [
+          h`<input type="checkbox" name="charges" value="${row.charge}"${ticks(row) ? raw(' checked') : ''} aria-label="Charge ${row.customer}, ${row.number}">`, who(row), bill(row), formatDate(row.due), `${row.card.brand} ending ${row.card.last4}`, cents(row.amountCents, row.currency)]))}
+          ${hidden('confirm', 'true')}<p class="hint">Each ticked card is charged once, for exactly the amount shown. If the amount or the card changed since you opened this page, that one is left out. A long list takes several goes: this page then ticks only what is left of your choice.</p>`, 'Charge the ticked cards', { primary: true })}`
         : h`<p class="empty">No bill can be charged to a saved card now.</p>`}</section>
     <section class="card" aria-labelledby="answers"><h2 id="answers">What the cards answered</h2>
       <p class="hint">Charges of the last day, and every earlier one that did not go through and is still owed.</p>
       ${table(['Customer', 'Bill', 'Amount$', 'Answer'], (recent as Bill[]).map(row => [h`<a href="/app/customers/${row.customer_id}">${row.customer}</a>`, h`<a href="/app/invoices/${row.invoice_id}#collection">${row.number}</a>`, cents(row.amount_cents, row.currency),
         h`${row.error_code === NOT_SENT ? 'Not charged: Stripe was too busy to take it. Charge it again above.' : RESULT[row.status] ?? row.status}${['declined', 'customer_action_required'].includes(row.status) ? row.owed ? ' The bill is still owed.' : ' Nothing is owed on the bill any more.' : ''}${row.error_code && row.error_code !== NOT_SENT && row.status !== 'collected' ? h`<span class="sub">${(row.decline_code ?? row.error_code).replaceAll('_', ' ')}</span>` : ''}`]), { empty: 'No card was charged in the last day.' })}</section>
-    ${left.length ? h`<section class="card" aria-labelledby="without"><h2 id="without">Owed, but not by card</h2><p>${bills(left.length)}, ${sums(left)} in all.${left.some(row => row.why === 'not_linked') ? raw(' Customers moved in from Stripe are linked on <a href="/app/import?check=yes#ways">Move in</a>.') : ''}</p>
-      ${table(['Customer', 'Bill', 'Due', 'Amount$', 'Why'], left.map(row => [who(row), bill(row), formatDate(row.due), cents(row.amountCents, row.currency), WHY[row.why] ?? row.why]))}</section>` : ''}`
+    ${owed.length ? h`<section class="card" aria-labelledby="without"><h2 id="without">Owed, but not by card</h2><p>${bills(owed.length)}, ${sums(owed)} in all.${owed.some(row => row.why === 'not_linked') ? raw(' Customers moved in from Stripe are linked on <a href="/app/import?check=yes#ways">Move in</a>.') : ''}</p>
+      ${table(['Customer', 'Bill', 'Due', 'Amount$', 'Why'], owed.map(row => [who(row), bill(row), formatDate(row.due), cents(row.amountCents, row.currency), WHY[row.why] ?? row.why]))}</section>` : ''}`
 }

@@ -343,8 +343,10 @@ here in each way, and names those with no way and what would give them one:
   lists the matches the capture brought, and the owner links the ticked ones together.
   A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
-  together. Nothing is charged on a day nobody does. Nectar charges no card in AUD or
-  NZD: those customers would pay by bank transfer, so ask them before you move them.
+  together. Nothing is charged on a day nobody does. A long list takes several presses:
+  the page then ticks only the bills of your choice it has not reached. Nectar charges no
+  card in AUD or NZD: those customers would pay by bank transfer, so ask them before you
+  move them.
 - **Pay page**: live pay pages are on, the bill is in US dollars and at least 50 cents,
   and the customer has a billing email. Each issued bill needs its own page.
 - **Bank transfer**: your payment details are saved in Settings and the customer has a

@@ -16,6 +16,7 @@ import { idempotent } from './idempotency'
 import { paged } from './list-cursor'
 import { route } from './views'
 import { explains, h, page } from './ui/html'
+import { LEFT_KEY } from './ui/card-charges'
 import { pages, postPages } from './ui/pages'
 import { loadShell } from './ui/shell'
 import { SELF_SERVICE, mfaHold } from './mfa'
@@ -123,13 +124,13 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
     const returnTo = safeReturnTo(input.text('returnTo', { optional: true, max: 300 }) || '/app', '/app')
     try {
       // An action that answered several lines says in one sentence what became of them.
-      const result = await action(env, actor, input, request) as { id?: string; said?: string; status?: string; request?: string; cancellation?: string; next?: { action?: string } } | null
-      return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', result?.said
+      const result = await action(env, actor, input, request) as { id?: string; said?: string; status?: string; request?: string; cancellation?: string; next?: { action?: string; body?: { charges?: string[] } } } | null
+      return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')).replace('{left}', leftOf(result?.next?.body?.charges)), 'notice', result?.said
         ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Check the next step in the move journal.' : 'Saved.'))
     } catch (error) {
       const { code, status, reason, detail } = failure(error)
       if (status >= 500) throw error
-      return redirect(env, returnTo.replace('/{id}', ''), 'error', reason && explains(reason) ? reason : code, givenText(detail))
+      return redirect(env, returnTo.replace('/{id}', '').replace('?left={left}', ''), 'error', reason && explains(reason) ? reason : code, givenText(detail))
     }
   }
   // The owner sets up the business before anything else.
@@ -143,6 +144,9 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
   if (['subscription','upcoming','proposal','setupSource','certificateFile','reportLine'].includes(found.name) && await one(env,'SELECT 1 FROM nc_erased_records WHERE record_id=?',found.id.split('/')[0])) return page('Personal data erased',actor,h`<h1>Personal data erased</h1><p>This source was withdrawn by an approved erasure. Required financial figures remain on their invoice until the retention date.</p><p><a href="/app/erasures">Erasure requests and receipts</a></p>`,{status:410})
   return await pages[found.name](env, actor, request, url, found.id)
 }
+
+/** Which of the ticked bills one press did not reach. Short, because a list can be long. */
+const leftOf = (charges: string[] = []) => charges.map(charge => charge.slice(0, LEFT_KEY)).join('.')
 
 function redirect(env: Bindings, target: string, key: 'notice' | 'error', value: string, given: string | null = null) {
   const location = new URL(target, env.AUTH_ORIGIN)

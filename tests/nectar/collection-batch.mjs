@@ -21,7 +21,7 @@ export async function collectionBatch(h, firstOwner) {
   const own = (path, body, code) => h.api(path, owner, body, code)
   const page = path => h.page(path, owner)
   const taken = () => edge.writes.filter(([kind]) => kind === 'charge').length
-  const press = async charges => (await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams([['returnTo', '/app/card-charges'], ...charges.map(charge => ['charges', charge]), ['confirm', 'true']]) })).headers.get('location')
+  const press = async (charges, returnTo = '/app/card-charges') => (await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams([['returnTo', returnTo], ...charges.map(charge => ['charges', charge]), ['confirm', 'true']]) })).headers.get('location')
   const ticked = text => [...text.matchAll(/<input type="checkbox" name="charges" value="([^"]+)" checked/g)].map(([, charge]) => charge)
 
   const { factor, secret } = await own('mfa.totp.start', {})
@@ -83,9 +83,14 @@ export async function collectionBatch(h, firstOwner) {
   assert.deepEqual([results.filter(row => row.status === 'collected').length, results.filter(row => row.status === 'declined').length, taken()], [5, 1, 6])
   const after = await page('/app/card-charges')
   assert.deepEqual(ticked(after), [waits]); assert.match(after, /Card declined\. The bill is still owed\./)
-  // The same list again, as after a lost answer, charges nobody.
-  await press(chosen)
+  // The same list again, as after a lost answer, charges nobody. The page keeps the owner's choice: the bill they
+  // unticked is not ticked again, and what one press did not reach is all that is.
+  const back = after.match(/name="returnTo" value="([^"]+)"/)[1], done6 = await press(chosen, back)
   assert.equal(taken(), 6)
+  const finished = await page(done6.split('#')[0])
+  assert.deepEqual(ticked(finished), []); assert.match(finished, /Every bill you ticked is done/); assert.ok(finished.includes(waits))
+  const partly = await page(`/app/card-charges?left=${waits.slice(0, 10)}`)
+  assert.deepEqual(ticked(partly), [waits]); assert.match(partly, /1 bill you ticked, \$29\.00, was not reached yet/)
   assert.match(await press([waits]), /notice=/)
   assert.equal(taken(), 7)
   // The declined bill is paid another way: the card's answer stays, and says so.
