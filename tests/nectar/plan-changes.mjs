@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { expireAlongsidePeers } from './financial-expiry.mjs'
 import {applyPolicy} from './policy-helper.mjs'
 import {nativeCollectionEdge} from './native-collection.mjs'
 const edge=nativeCollectionEdge()
@@ -143,10 +144,22 @@ export async function planChangesFlow(h,owner,{onState=async()=>{},prepare,decid
   await api('erasure.request',{customer:fixtures[3].customer})
   const mail=h.mails.at(-1),erasureLink=`${mail.text??''} ${mail.html??''}`.match(/https?:\/\/[^\s"<]+\/erase\/[a-f0-9]{64}/)[0]
   await h.raw(new URL(erasureLink).pathname,{form:new URLSearchParams({confirm:'yes'})})
-  await api('erasure.approve',{request:(await api('erasures')).find(r=>r.customer_id===fixtures[3].customer).id,confirm:true})
+  const {receipt}=await api('erasure.approve',{request:(await api('erasures')).find(r=>r.customer_id===fixtures[3].customer).id,confirm:true})
   assert.equal((await api(`invoices/${fixtures[3].invoice}`)).total_cents,240000)
   assert.equal((await api(`revenue/${fixtures[3].invoice}`)).credits.find(c=>c.id===changed.credit).amountCents,-creditAmount)
   await mixedPlanChanges(h,owner,finance,{preview,approve,onState})
+  const pair = () => h.database.prepare(`SELECT n.number,n.amount_cents FROM nc_credit_notes n
+    JOIN nc_plan_changes p ON p.credit_id=n.id AND n.plan_change_id=p.id WHERE n.id=?`).bind(changed.credit).first()
+  assert.deepEqual(await pair(), { number: credit.number, amount_cents: creditAmount })
+  assert.equal(receipt.retained.until, '2034-01-01')
+  const removal = await expireAlongsidePeers(h, owner, { receipt, peerInvoice: fixtures[0].invoice,
+    ordinaryDate: '2027-01-02', laterDate: '2032-07-02', denied: finance })
+  assert.equal(await pair(), null)
+  for (const id of [fixtures[3].invoice, carryInvoice.id]) await api('invoices/' + id, undefined, 404)
+  const removed = Object.fromEntries(removal.records.map(r => [r.kind, r.records]))
+  assert.equal(removed.nc_invoices, 2)
+  for (const kind of ['nc_credit_notes', 'nc_plan_changes', 'nc_plan_change_credit_requests', 'nc_credit_requests', 'nc_revenue_credits'])
+    assert.equal(removed[kind], 1, kind)
   console.log('planChangesFlow: annual upgrade exact preview/debit/PAY-008, period-end downgrade, no proration, paid carried credit, next-invoice delta and stale/duplicate refusal passed')
   return {fixtures,upgraded,changed}
 }
