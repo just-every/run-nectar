@@ -1,8 +1,9 @@
 import type { Bindings } from '../auth.server'
 import { requireRead, actorLabel, requireMember, type Actor } from './actor'
-import { all, commit, insist, newId, now, one, parseJson, stmt, type Row } from './core'
+import { all, commit, insist, newId, now, one, stmt, type Row } from './core'
 import type { Input } from './input'
 import { csvResponse } from './report-csv'
+import { frozenReport } from './report-parts'
 import type { Report } from './reports'
 
 export async function setReportSchedule(env: Bindings, actor: Actor, input: Input) {
@@ -27,7 +28,8 @@ export async function reportDelivery(env: Bindings, actor: Actor, id: string): P
   requireRead(actor,'reports')
   const row=await one(env,'SELECT * FROM nc_report_deliveries WHERE id=? AND member_id=?',id,actor.id)
   insist(row,'report_delivery_not_found',404)
-  return {...row,reports:parseJson<Report[]>(row.reports_json,[]),sourceEvidence:parseJson<Row[]>(row.sources_json,[]),reports_json:undefined,sources_json:undefined,member_id:undefined}
+  const {reports,sources,csv}=await frozenReport(env,row)
+  return {...row,csv,reports,sourceEvidence:sources,reports_json:undefined,sources_json:undefined,member_id:undefined}
 }
 export async function reportDeliveryCsv(env: Bindings, actor: Actor, id: string) {
   const delivery=await reportDelivery(env,actor,id)

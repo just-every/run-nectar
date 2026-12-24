@@ -42,13 +42,20 @@ const proposesCustomer = (payload: Row | null, customer: Row) => [customer.exter
 const othersToo = (payload: Row | null, customer: Row) => payload?.card_payments === true && Array.isArray(payload.payments) && payload.payments.some((line: Row) => line.customer !== customer.id)
 const blankJson = (value: string) => Array.isArray(json(value)) ? '[]' : '{}'
 interface Image { table: string; row: Row; key: Row; required: Set<string>; foreignKeys: Set<string>; scoped: boolean }
+/** Every image, then the parts of long reports. Those own no record and are read one report at a time, since a few years of them do not fit in memory. */
+async function* withReportParts(env: Bindings, images: Image[]): AsyncGenerator<Image> {
+  yield* images
+  for (const { id } of await all(env, 'SELECT DISTINCT delivery_id AS id FROM nc_report_parts'))
+    for (const row of await all(env, 'SELECT * FROM nc_report_parts WHERE delivery_id=? ORDER BY part', id))
+      yield { table: 'nc_report_parts', row, key: { delivery_id: row.delivery_id, part: row.part }, required: new Set(), foreignKeys: new Set(), scoped: false }
+}
 export interface ErasurePlan { generation:number; personalValues:string[]; ownWords:string[]; statements: D1Sql[]; changes: { kind: string; fields: string[]; records: number }[]; ids: string[] }
 export async function erasurePlan(env: Bindings, customer: Row): Promise<ErasurePlan> {
   const generation = Number((await all(env,'SELECT value FROM nc_privacy_generation WHERE id=1'))[0].value)
   const tables = await all(env, `SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'nc_*' ORDER BY name`)
   const images: Image[] = [], ids = new Set<string>([customer.id,...(await all(env,'SELECT id FROM nc_erasure_requests WHERE customer_id=?',customer.id)).map(r=>r.id)])
   for (const { name } of tables) {
-    if (reserved.has(name)) continue
+    if (reserved.has(name) || name === 'nc_report_parts') continue
     const columns = await all(env, `PRAGMA table_info(${quote(name)})`)
     const foreignKeys = new Set<string>((await all(env, `PRAGMA foreign_key_list(${quote(name)})`)).map(key => key.from))
     const keys = columns.filter(c => c.pk).sort((a,b) => a.pk-b.pk).map(c => c.name)
@@ -73,6 +80,8 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   const identity = [customer.name,customer.billing_email,customer.address,customer.external_id,customer.provider_ref,customer.tax_exempt_ref, ...images.filter(i=>i.scoped && i.table==='nc_contacts').flatMap(i=>[i.row.name,i.row.email])].filter(v=>typeof v==='string' && v.length)
   const othersRow = ({ table, row }: { table: string; row: Row }) => !!row.customer_id || table === 'nc_proposals' && !othersToo(json(row.payload_json), customer)
   const personal = personalWords(identity, privateText, images, keep, (await one(env,'SELECT * FROM nc_business')) ?? {}, othersRow)
+  // The same words as they stand inside JSON and CSV, where a quote is written differently.
+  const written = [...new Set(personal.all.flatMap(v => [v, JSON.stringify(v).slice(1, -1), v.replaceAll('"', '""')]))]
   // A saved report has no column for the customer's own reference, so one that is a plain number finds only amounts there.
   const lineKeys = new Set([...ids, ...(/^\d+$/.test(customer.external_id) ? [] : [customer.external_id])])
   const sandboxEventIds = new Map<string, Map<string, string>>()
@@ -84,7 +93,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const mutations: ErasureMutation[] = [], changes = new Map<string,{kind:string;fields:Set<string>;records:number}>()
   const noEventIds = new Map<string, string>()
-  for (const image of images) {
+  for await (const image of withReportParts(env, images)) {
     const { table,row,key,required,foreignKeys } = image
     if (table === 'nc_sandbox_catalogs' || table === 'nc_sandbox_previews' || table === 'nc_sandbox_customers' || table === 'nc_sandbox_invoices' || table === 'nc_sandbox_usage_events') {
       const column = table === 'nc_sandbox_catalogs' ? 'catalog_json' : table === 'nc_sandbox_previews' ? 'preview_json' : table === 'nc_sandbox_invoices' ? 'invoice_json' : table === 'nc_sandbox_usage_events' ? 'event_id' : 'label'
@@ -122,7 +131,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       // The Pantry body contains only that invoice's accounting facts and opaque
       // references. Changing a peer's body would invalidate its idempotency key.
       if (!affected && table === 'nc_pantry_postings' && column === 'body_json') continue
-      const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || personal.all.some(v=>value.includes(v)))
+      const shared = !affected && typeof value === 'string' && (column.endsWith('_json') || column === 'detail' || column === 'csv' || column === 'report_json') && (keyed(json(value),ids) || written.some(v=>value.includes(v)))
       if (!affected && !shared) continue
       // The account ties a retained refund to its processor movement, so the two stay one cash refund. The day it counts on stays with the books.
       if (affected && table === 'nc_invoice_refunds' && column === 'proof_json') { const { proof, accountRef, countsOn } = json(String(value)) ?? {}; updates[column] = JSON.stringify({ proof, accountRef, countsOn }); continue }
