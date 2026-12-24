@@ -137,6 +137,12 @@ export async function agentMailFlow(say = () => {}) {
     assert.equal(printed.match(/ActualText <FEFF0(101|14d)>/g).length, 3)
     // The customer's bookkeeper sees that it is an invoice, its number, who bills and who is billed, and a British company's dates.
     assert.deepEqual(words.slice(0, 4), [`Invoice: ${kakapo.number}`, 'Invented Joinery Ltd', '1 Sample Yard', 'Leeds LS1 1AA'])
+    // A name the PDF cannot print is on the page in full, and the bill still goes out.
+    const kabushiki = await bill('株式会社サンプル')
+    assert.equal((await sent(BILL, { invoice: kabushiki.invoice })).status, 'accepted')
+    const [arrived] = mailsTo(kabushiki.email), document = Buffer.from(arrived.attachments[0].content, 'base64').toString('latin1')
+    assert.match([...document.matchAll(/<([0-9a-f]+)> Tj/g)].map(([, line]) => Buffer.from(line, 'hex').toString('latin1')).join(' '), /This file cannot show every letter of your name\./)
+    assert.match(await h.page(`/app/invoices/${kabushiki.invoice}`, owner), /株式会社サンプル/)
     for (const line of ['2 Example Street', 'York YO1 1AA', 'Issued: 1 December 2026', 'Due: 15 December 2026']) assert.ok(words.includes(line), line)
     assert.equal(words[words.indexOf('Invented Bank 00-00-00 12345678') + 1], `Invoice: ${kakapo.number}`, 'the number to quote is beside the bank details')
 

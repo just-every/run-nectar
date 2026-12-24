@@ -167,6 +167,9 @@ async function unbilledSources(env: Bindings, business: Business, month: string,
   return sources
 }
 
+/** Reads a report's records, or gives back what one run already read for the same report and filters. */
+export type ReadOnce = <T>(read: () => Promise<T>, metric: string, url: URL) => Promise<T>
+
 async function contributions(env: Bindings, metric: string, url: URL) {
   const currency = await reportCurrency(env, metric, url.searchParams.get('customer')), selected = await selection(env, metric, url)
   const { month, customer, business } = selected
@@ -234,15 +237,15 @@ async function contributions(env: Bindings, metric: string, url: URL) {
 }
 
 /** Every contribution is sourced from actual ledger rows or exact rated usage lines. */
-export async function financialReport(env: Bindings, actor: Actor, metric: string, url: URL): Promise<FinancialReport> {
+export async function financialReport(env: Bindings, actor: Actor, metric: string, url: URL, once: ReadOnce = read => read()): Promise<FinancialReport> {
   requireRead(actor, 'reports')
-  return (await contributions(env, metric, url)).report
+  return (await once(() => contributions(env, metric, url), metric, url)).report
 }
 
 /** Source membership and its components are read together; filtered-out sources refuse. */
-export async function financialReportSource(env: Bindings, actor: Actor, metric: string, sourceId: string, url: URL): Promise<FinancialReportSource> {
+export async function financialReportSource(env: Bindings, actor: Actor, metric: string, sourceId: string, url: URL, once: ReadOnce = read => read()): Promise<FinancialReportSource> {
   requireRead(actor, 'reports')
-  const { report, unbilled, prepaid, refunds, cashReturns, business } = await contributions(env, metric, url)
+  const { report, unbilled, prepaid, refunds, cashReturns, business } = await once(() => contributions(env, metric, url), metric, url)
   const entry = report.entries.find(row => row.invoiceId === sourceId)
   insist(entry, 'report_invoice_not_found', 404)
   const cashReturn=cashReturns?.get(sourceId)
@@ -258,7 +261,7 @@ export async function financialReportSource(env: Bindings, actor: Actor, metric:
     const source = refunds.get(sourceId)!
     return { ...entry, metric: report.metric, title: report.title, definition: report.definition, period: report.period, totalCents: entry.amountCents, invoice: null, components: refundReportComponents(actor, source), refund: source.refund }
   }
-  const historical=await historicalReportSource(env,report,sourceId,url,today(business.timezone))
+  const historical=await historicalReportSource(env,report,sourceId,url,today(business.timezone),once)
   if(historical)return historical as FinancialReportSource
   const base = { ...entry, metric: report.metric, title: report.title, definition: report.definition, period: report.period }
   if (entry.sourceKind === 'customer_balance') {

@@ -236,6 +236,13 @@ export async function paymentLinksFlow(h,owner,{onState=async()=>{},interaction=
   const own=await start(taken.id,'en',contact);edge.complete(own.body.id);const theirs=await post(own,'finish');assert.notEqual(theirs.customer,completed.customer)
   assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:contact})})).status,202)
   await expectSignIn(h,completed.customer,contact)
+  // A record that is only a one-time purchase holds up no later signup under its address, and gives it the sign-in.
+  const buyer='pay006-cash@example.test',joined=await start((await create()).id,'en',buyer);edge.complete(joined.body.id);const member=await post(joined,'finish')
+  assert.equal(member.status,'complete');assert.notEqual(member.customer,paid.customer)
+  assert.equal((await h.raw('/portal/sign-in',{form:new URLSearchParams({email:buyer})})).status,202)
+  await expectSignIn(h,member.customer,buyer)
+  const again=await start((await create()).id,'en',buyer);edge.complete(again.body.id)
+  assert.equal((await post(again,'finish',409)).error,'payment_link_existing_customer','a second signup there is still refused')
   // Interrupt allocation after captured cash and invoice issue. The original
   // capture remains owed to that invoice and cannot fund a void and reissue.
   const interruptedLink=await api('payment_link.create',{name:'Synthetic interrupted capture',kind:'one_time',amount:'100',description:'Synthetic service with saved capture',taxable:false,max_uses:1,confirm:true})

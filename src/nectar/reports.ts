@@ -5,7 +5,7 @@ import { translateReportAmount, translateReportComponents, reportingTotal, type 
 import { intervalRecurringEntries } from './interval-reports'
 import { historicalMrrSeries, type HistoricalMrrMonth } from './movein/history-metrics'
 import { historicalContributions, historicalReportSource } from './movein/history-reports'
-import { financialReport, financialReportSource, type UnbilledReportEvidence } from './financial-reports'
+import { financialReport, financialReportSource, type ReadOnce, type UnbilledReportEvidence } from './financial-reports'
 // Issued-invoice and recorded-receipt reports. Every total has the same source contributions and
 // signed detail components in the API and the operator pages.
 import type { Bindings } from '../auth.server'
@@ -101,10 +101,13 @@ function inBucket(due: string, day: string, selected: string | null) {
 }
 
 /** Reads contributions without inventing recurring amounts or allocating AR to individual lines. */
-export async function report(env: Bindings, actor: Actor, metric: string, url: URL): Promise<Report> {
+export async function report(env: Bindings, actor: Actor, metric: string, url: URL, once?: ReadOnce): Promise<Report> {
   requireRead(actor, 'reports')
   if (isNormalizedMetric(metric)) return await normalizedReport(env, actor, metric, url)
-  if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReport(env,actor,metric,url)
+  if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReport(env,actor,metric,url,once)
+  return once ? await once(() => billedReport(env, metric, url), metric, url) : await billedReport(env, metric, url)
+}
+async function billedReport(env: Bindings, metric: string, url: URL): Promise<Report> {
   const currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
   const selected = filters(metric, url)
   const business = await requireBusiness(env)
@@ -169,19 +172,19 @@ export async function report(env: Bindings, actor: Actor, metric: string, url: U
 }
 
 /** Original line and settlement components tie exactly to the selected invoice contribution. */
-export async function reportInvoice(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL): Promise<ReportInvoice> {
-  const source = await reportSource(env, actor, metric, invoiceId, url), currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
+export async function reportInvoice(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL, once?: ReadOnce): Promise<ReportInvoice> {
+  const source = await reportSource(env, actor, metric, invoiceId, url, once), currency = await reportCurrency(env, metric, url.searchParams.get('customer'))
   return currency === 'USD' ? source : { ...source, reportingCurrency: currency }
 }
-async function reportSource(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL): Promise<ReportInvoice> {
+async function reportSource(env: Bindings, actor: Actor, metric: string, invoiceId: string, url: URL, once?: ReadOnce): Promise<ReportInvoice> {
   requireRead(actor, 'reports')
   if (isNormalizedMetric(metric)) return await normalizedReportSource(env, actor, metric, invoiceId, url)
-  if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReportSource(env,actor,metric,invoiceId,url)
-  const view = await report(env, actor, metric, url)
+  if (['credits','tax','unbilled','credit-balances','refunds'].includes(metric)) return await financialReportSource(env,actor,metric,invoiceId,url,once)
+  const view = await report(env, actor, metric, url, once)
   const entry = view.entries.find(row => row.invoiceId === invoiceId)
   insist(entry, 'report_invoice_not_found', 404)
   if (entry.sourceKind?.startsWith('processor_')) return processorReportSource(view, entry, actor)
-  const historical=await historicalReportSource(env,view,invoiceId,url,today((await requireBusiness(env)).timezone, clockInstant(env)))
+  const historical=await historicalReportSource(env,view,invoiceId,url,today((await requireBusiness(env)).timezone, clockInstant(env)),once)
   if(historical)return historical
   if (view.metric === 'collections') {
     const [payment, allocations] = await Promise.all([

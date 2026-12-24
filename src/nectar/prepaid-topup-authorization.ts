@@ -45,6 +45,8 @@ export async function portalPrepaidTopupAuthorization(env:Bindings,request:Reque
 export async function acceptPrepaidTopupAuthorization(env:Bindings,request:Request,input:Input){
   const session=await customerSession(env,request)
   insist(request.method==='POST'&&request.headers.get('origin')===session.origin,'forbidden',403)
+  // A page inside another site can read and revoke. Agreeing to later charges takes the customer's own billing page.
+  insist(session.audience==='hosted'&&session.parent==='','hosted_session_required',403)
   const row=await storedTopupAuthorization(env,input.text('authorization',{max:100})),basis=input.text('basis_hash',{max:100})
   insist(row.customer_id===session.customer,'topup_authorization_not_found',404)
   insist(input.flag('accept')&&row.status==='awaiting_customer'&&basis===row.basis_hash,'topup_acceptance_changed',409)

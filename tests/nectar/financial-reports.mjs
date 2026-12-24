@@ -294,6 +294,10 @@ export async function financialReportsFlow(h, owner) {
       assert.ok(entry.href.startsWith(`/app/report-deliveries/${delivery.id}#`), 'frozen sources link to the delivered evidence')
       assert.ok(reports.find(row => row.metric === report.metric).entries.some(row => row.href === entry.sourcePath))
     }
+    // The run reads each report once for all its entries; every entry keeps the same evidence as its own page.
+    assert.equal(delivery.sourceEvidence.length, delivery.reports.reduce((n, report) => n + report.entries.length, 0))
+    const undated = detail => JSON.parse(JSON.stringify(detail, (key, value) => key === 'generatedAt' ? undefined : value))
+    for (const { sourcePath, detail } of delivery.sourceEvidence) assert.deepEqual(undated(detail), undated(await h.api(sourcePath.replace('/app/', ''), owner)))
     const evidence = delivery.sourceEvidence.find(source => source.metric === 'unbilled')
     assert.ok(evidence)
     assert.equal(evidence.detail.totalCents, 1235)

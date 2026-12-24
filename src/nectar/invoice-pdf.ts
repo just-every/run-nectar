@@ -16,11 +16,11 @@ export function invoicePdf(data: Row): Uint8Array {
   const row=data.invoices[0], content=data.content, brand=content.branding,L=customerText(data.customer.language,row.currency??'USD',data.merchant.day_first)
   const money=(cents:number)=>L.money(cents,row.currency??'USD')
   // A paid invoice asks for nothing, so it says so and leaves out how to pay.
-  // An address the font cannot print stays on the page and off the PDF; it never stops the bill.
-  const {name,address,corrected}:BilledTo=data.billedTo
+  // A name or address the font cannot print stays on the page and off the PDF; it never stops the bill.
+  const {name,address,corrected}:BilledTo=data.billedTo,correction=corrected?correctedText(corrected,L):''
   // The title names the document and its number: a bookkeeper files by both. Then who bills, and who is billed.
   const title=L.t('receipt.invoice',{number:row.number}),from=data.merchant.address??''
-  const rows=[title,GAP,data.merchant.legal_name,printable(from)?from:'',GAP,name,printable(address)?address:'',GAP,corrected?correctedText(corrected,L):'',row.paid_in_full?L.t('invoice.paidInFull',{date:L.day(row.paid_on)}):'',
+  const rows=[title,GAP,data.merchant.legal_name,printable(from)?from:'',GAP,printable(name)?name:L.t('invoice.nameNotShown'),printable(address)?address:'',GAP,printable(correction)?correction:'',row.paid_in_full?L.t('invoice.paidInFull',{date:L.day(row.paid_on)}):'',
     `${L.t('portal.issued')}: ${L.day(row.issue_date)}`,`${L.t('portal.due')}: ${L.day(row.due_date)}`,
     content.paymentTermsDays?`${L.t('invoice.terms')}: Net ${content.paymentTermsDays}`:'',
     content.poNumber?`${L.t('invoice.po')}: ${content.poNumber}`:'',content.memo,

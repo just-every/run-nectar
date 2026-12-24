@@ -5,6 +5,7 @@ import { commit, insist, NectarError, one, type Row } from './core'
 import { currentLinkTerms, activeLinkGuard, frozenPaymentLinkTerms, linkOwnerGuard, linkTerms, requireActivePaymentLink } from './payment-links'
 import { attemptGuard, changePaymentLinkAttempt, endAttempt, pageExpiry, paymentLinkAttemptView } from './payment-links-state'
 import { completePaymentLink } from './payment-links-complete'
+import { signedUpCustomerSql } from './payment-links-known'
 import { createHostedSetup, expiredHostedSetup, readHostedSetup, setHostedDefault } from './payments/hosted-setup'
 import { NativeStripeError, providerReference, type StripeClient } from './payments/stripe'
 import { paymentLinkStripe } from './payment-links-stripe'
@@ -122,7 +123,7 @@ export async function operatePaymentLink(env:Bindings,link:Row,initial:Row,origi
   }
   const method=await readHostedSetup(stripe,identity)
   // Only a buyer who saved a card learns this, never someone who only typed an address.
-  if(await one(env,'SELECT 1 FROM nc_customers WHERE lower(billing_email)=?',row.billing_email)) {
+  if(await one(env,signedUpCustomerSql,row.billing_email)) {
     await releaseAttempt(env,link,row,'existing_customer');insist(false,'payment_link_existing_customer',409)
   }
   const customer=await providerCustomer(stripe,row,livemode)

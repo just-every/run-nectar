@@ -4,6 +4,7 @@ import { business } from './business'
 import { NectarError, all, commit, guard, newId, now, one, stmt } from './core'
 import { addMonths, localDate } from './dates'
 import { report, reportInvoice, type Report } from './reports'
+import type { ReadOnce } from './financial-reports'
 import { reportsCsv } from './report-csv'
 import { memberCapabilities, type Actor, type Role } from './actor'
 import { plainMoney } from './decimal'
@@ -36,11 +37,19 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
         capabilities:memberCapabilities(member.role as Role,member.custom)}
       const seq=(await one(env,'SELECT COALESCE(MAX(seq),0) AS seq FROM nc_audit'))!.seq
       const reports:Report[]=[]
-      for(const metric of ['billings','collections','settlements','refunds','ar','credits','tax','unbilled','credit-balances'])reports.push(await report(env,actor,metric,new URL(`https://report.invalid/?period=${period}`)))
+      // The guard below refuses the snapshot when anything changed since `seq`, so each report is read once for all its entries.
+      const read=new Map<string,Promise<unknown>>()
+      const once:ReadOnce=(load,metric,url)=>{
+        const key=`${metric}${url.search}`
+        if(!read.has(key))read.set(key,load())
+        return read.get(key) as ReturnType<typeof load>
+      }
+      // A copy, because the links of these entries change below.
+      for(const metric of ['billings','collections','settlements','refunds','ar','credits','tax','unbilled','credit-balances'])reports.push(structuredClone(await report(env,actor,metric,new URL(`https://report.invalid/?period=${period}`),once)))
       const sourceEvidence=[]
       for(const r of reports)for(const entry of r.entries){
         const sourceUrl=new URL(entry.href,env.AUTH_ORIGIN)
-        const detail=await reportInvoice(env,actor,r.metric,entry.invoiceId,sourceUrl)
+        const detail=await reportInvoice(env,actor,r.metric,entry.invoiceId,sourceUrl,once)
         sourceEvidence.push({metric:r.metric,sourceId:entry.invoiceId,sourcePath:entry.href,detail})
         entry.sourcePath=entry.href
         entry.href=`/app/report-deliveries/${id}#source-${r.metric}-${entry.invoiceId}`

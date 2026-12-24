@@ -9,12 +9,13 @@ import { activeLinkGuard, currentLinkTerms, frozenPaymentLinkTerms, linkOwnerGua
 import { attemptGuard, paymentLinkAttemptView } from './payment-links-state'
 import type { HostedSetupMethod } from './payments/hosted-setup'
 import { paymentLinkPromotionStatements } from './payment-links-promotions'
+import { signedUpCustomerSql } from './payment-links-known'
 
 export async function completePaymentLink(env: Bindings, link: Row, attempt: Row, method: HostedSetupMethod) {
   await currentLinkTerms(env,link)
   const terms=await frozenPaymentLinkTerms(link,attempt)
   insist(attempt.customer_ref && attempt.session_ref && method.kind==='card','payment_link_evidence_mismatch',409)
-  insist(!await one(env,'SELECT 1 FROM nc_customers WHERE lower(billing_email)=?',attempt.billing_email),'payment_link_existing_customer',409)
+  insist(!await one(env,signedUpCustomerSql,attempt.billing_email),'payment_link_existing_customer',409)
   const customer=newId(),subscription=newId(),binding=newId(),subRevision=newId(),at=clockInstant(env),by='customer:payment-link'
   // The paid calendar opens on the first billable day, so a trial never leaves a part-period first bill.
   const billingStart=attempt.trial_end??attempt.start_date,anchor=Math.min(Number(billingStart.slice(8)),28)
@@ -22,7 +23,7 @@ export async function completePaymentLink(env: Bindings, link: Row, attempt: Row
   const renewal=await paymentLinkRenewalStatements(env,link,attempt,customer,subscription,subRevision,at)
   const promotion=await paymentLinkPromotionStatements(env,terms.promotion,attempt,customer,subscription,terms.items)
   await commit(env,[activeLinkGuard(env,link),linkOwnerGuard(env,link),attemptGuard(env,attempt),...linkTermsGuards(env,terms),
-    guard(env,'payment_link_existing_customer','NOT EXISTS(SELECT 1 FROM nc_customers WHERE lower(billing_email)=?)',attempt.billing_email),
+    guard(env,'payment_link_existing_customer',`NOT EXISTS(${signedUpCustomerSql})`,attempt.billing_email),
     stmt(env,`INSERT INTO nc_customers(id,external_id,name,billing_email,address,language,currency,origin,revision,created_at,updated_at)
       VALUES(?,?,?,?,?,?,'USD','native',?,?,?)`,customer,`PL-${attempt.id}`,attempt.name,attempt.billing_email,attempt.address,attempt.language,newId(),at,at),
     stmt(env,`INSERT INTO nc_subscriptions(id,customer_id,anchor_day,start_date,trial_end,trial_payment,billing_anchor_date,end_date,billing_mode,origin,revision,created_by,created_at,updated_at)

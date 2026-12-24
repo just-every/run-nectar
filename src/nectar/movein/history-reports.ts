@@ -5,6 +5,7 @@ import { canRead, requireRead, type Actor } from '../actor'
 import { all, insist, parseJson, type Row } from '../core'
 import { daysBetween, isDate } from '../dates'
 import type { Report, ReportEntry, ReportInvoice, ReportMetric } from '../reports'
+import type { ReadOnce } from '../financial-reports'
 import { importedCashCollections } from '../processor-cash-imported'
 import type { BillingCurrency } from '../currency'
 import { translateReportAmount, translateReportComponents } from '../currency-report-translation'
@@ -140,10 +141,10 @@ async function capturedContributions(env: Bindings, metric: ReportMetric, month:
   }
   return result
 }
-export async function historicalReportSource(env: Bindings, report: Report, id: string, url: URL, day: string): Promise<ReportInvoice | null> {
+export async function historicalReportSource(env: Bindings, report: Report, id: string, url: URL, day: string, once: ReadOnce = read => read()): Promise<ReportInvoice | null> {
   const entry=report.entries.find(row=>row.invoiceId===id)
   if(!entry?.sourceProvider)return null
-  const sources=await historicalContributions(env,report.metric,report.period.slice(0,7),url.searchParams.get('customer'),day,report.reportingCurrency??'USD',url.searchParams.get('bucket'))
+  const sources=await once(()=>historicalContributions(env,report.metric,report.period.slice(0,7),url.searchParams.get('customer'),day,report.reportingCurrency??'USD',url.searchParams.get('bucket')),`history:${report.metric}`,url)
   const source=sources.find(row=>row.entry.invoiceId===id);insist(source,'report_invoice_not_found',404)
   const {row}=source
   return {...entry,metric:report.metric,title:report.title,definition:report.definition,period:report.period,totalCents:entry.amountCents,components:source.components,
