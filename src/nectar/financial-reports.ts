@@ -23,6 +23,7 @@ import { ratingInputs } from './inputs'
 import { rate, type EventIn, type Exception, type Line, type RatingInput } from './rating'
 import { prepaidFinancialSources, type PrepaidReportBalance } from './financial-prepaid'
 import { clockInstant } from './clock'
+import { erasedVoids, type ErasedVoid } from './erased-voids'
 import type { Report, ReportComponent, ReportEntry, ReportInvoice } from './reports'
 
 export type FinancialReportMetric = 'credits' | 'tax' | 'unbilled' | 'credit-balances' | 'refunds'
@@ -41,6 +42,8 @@ export interface ReportExclusion {
   reason: 'customer_erased'
   sourceId: string; customerId: string; customerName: string; subscriptionId: string; periodStart: string; periodEnd: string
   meterId: string; meter: string; unitLabel: string; usageRecords: number; quantity: string; amountCents: null
+  /** Set when an erasure up to 0.1.47 left open whether some of these records had been voided. */
+  uncertainRecords?: number
 }
 export interface FinancialReport extends Omit<Report, 'metric' | 'entries'> {
   metric: FinancialReportMetric
@@ -134,19 +137,19 @@ async function usagePeriods(env: Bindings, sub: Row, month: string): Promise<{ p
 
 /** What an erased customer's service period still holds, by meter: unbilled records of the subscription's own service dates, since
  * its successor can use the same meter. A time-weighted metric also carries the state of earlier and of billed records into a period. */
-async function erasedUsage(env: Bindings, business: Business, sub: Row, period: { start: string; end: string }, window?: BillingWindow): Promise<ReportExclusion[]> {
+async function erasedUsage(env: Bindings, business: Business, sub: Row, period: { start: string; end: string }, voids: Map<string, ErasedVoid>, window?: BillingWindow): Promise<ReportExclusion[]> {
   const items = window && [...new Set(window.components.map(component => component.itemId))]
   const from = sub.cutover_start > sub.start_date ? sub.cutover_start : sub.start_date, to = sub.end_date && sub.end_date < period.end ? sub.end_date : period.end
-  const rows = await all(env, `SELECT s.id,s.code,s.unit_label,e.quantity,e.invoice_id FROM nc_usage_events e JOIN nc_meters s ON s.id=e.meter_id
-    WHERE e.customer_id=? AND e.status='active' AND e.occurred_at<? AND EXISTS(SELECT 1 FROM nc_items i JOIN nc_prices p ON p.id=i.price_id JOIN nc_meters m ON m.id=p.meter_id
+  const rows = (await all(env, `SELECT s.id,s.code,s.unit_label,e.id AS record,e.quantity,e.invoice_id FROM nc_usage_events e JOIN nc_meters s ON s.id=e.meter_id
+    WHERE e.customer_id=? AND e.status='active' AND NOT EXISTS(SELECT 1 FROM nc_usage_voids v WHERE v.event_id=e.event_id) AND e.occurred_at<? AND EXISTS(SELECT 1 FROM nc_items i JOIN nc_prices p ON p.id=i.price_id JOIN nc_meters m ON m.id=p.meter_id
       WHERE i.subscription_id=? ${items ? 'AND i.id IN (SELECT value FROM json_each(?))' : ''} AND COALESCE(m.source_meter_id,m.id)=s.id
       AND (e.invoice_id IS NULL AND e.occurred_at>=? OR json_extract(m.metric_plan_json,'$.aggregation')='time_weighted')) ORDER BY s.code,s.id`,
-  sub.customer_id, zonedStart(to, business.timezone), sub.id, ...(items ? [JSON.stringify(items)] : []), zonedStart(from, business.timezone))
+  sub.customer_id, zonedStart(to, business.timezone), sub.id, ...(items ? [JSON.stringify(items)] : []), zonedStart(from, business.timezone))).filter(row => voids.get(row.record)?.status !== 'voided')
   return [...new Set(rows.map(row => row.id as string))].map(meterId => {
-    const held = rows.filter(row => row.id === meterId), unbilled = held.filter(row => !row.invoice_id)
+    const held = rows.filter(row => row.id === meterId), unbilled = held.filter(row => !row.invoice_id), uncertain = unbilled.filter(row => voids.has(row.record)).length
     return { reason: 'customer_erased', sourceId: `${sub.id}--${period.start}`, customerId: sub.customer_id, customerName: 'Erased customer', subscriptionId: sub.id,
       periodStart: period.start, periodEnd: period.end, meterId, meter: held[0].code, unitLabel: held[0].unit_label, usageRecords: unbilled.length,
-      quantity: decimalText(unbilled.reduce((sum, row) => sum + micros(row.quantity, 'quantity', { negative: true }), 0n)), amountCents: null }
+      quantity: decimalText(unbilled.reduce((sum, row) => sum + micros(row.quantity, 'quantity', { negative: true }), 0n)), amountCents: null, ...(uncertain ? { uncertainRecords: uncertain } : {}) }
   })
 }
 
@@ -157,6 +160,7 @@ async function unbilledSources(source: Bindings, business: Business, month: stri
   const subs = await all(env, `SELECT s.*, c.name AS customer_name, c.erased_at FROM nc_subscriptions s
     JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
+  const voids = subs.some(sub => sub.erased_at) ? await erasedVoids(env) : new Map<string, ErasedVoid>()
   const periods = (await Promise.all(subs.map(async sub => (await usagePeriods(env, sub, month)).map(found => ({ sub, ...found }))))).flat()
   const sources = await Promise.all(periods.map(async ({ sub, period, window }): Promise<[string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }] | null> => {
     if (period.start > day || sub.start_date > day || sub.start_date >= period.end
@@ -168,7 +172,7 @@ async function unbilledSources(source: Bindings, business: Business, month: stri
     if (await issued()) return null
     // A bill run leaves an erased customer out too. No usage arrives after the erasure, so later periods hold nothing new to name.
     if (sub.erased_at) {
-      if (period.start <= localDate(sub.erased_at, business.timezone)) excluded.push(...await erasedUsage(env, business, sub, period, window))
+      if (period.start <= localDate(sub.erased_at, business.timezone)) excluded.push(...await erasedUsage(env, business, sub, period, voids, window))
       return null
     }
     const inputs = await ratingInputs(env, business, sub.id, period, undefined, window)

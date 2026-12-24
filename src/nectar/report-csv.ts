@@ -32,10 +32,12 @@ export function reportsCsvLines(reports: Report[]) {
   const left = reports.flatMap(r => (r.excluded ?? []).map(e => ({ r, e })))
   if (left.length) {
     const facts = ['excluded_reason','excluded_period_start','excluded_period_end','excluded_meter','excluded_usage_records','excluded_quantity','excluded_unit']
+    const uncertain = left.some(({ e }) => e.uncertainRecords)
+    if (uncertain) facts.push('excluded_uncertain_records')
     rows.forEach((row, index) => row.push(...facts.map(name => index ? '' : name)))
     for (const { r, e } of left) {
       const row = [r.metric,r.period,r.definition,'EXCLUDED',e.customerName,'','','nectar',e.sourceId]
-      rows.push([...row, ...Array(own - row.length).fill(''), e.reason,e.periodStart,e.periodEnd,e.meter,e.usageRecords,e.quantity,e.unitLabel])
+      rows.push([...row, ...Array(own - row.length).fill(''), e.reason,e.periodStart,e.periodEnd,e.meter,e.usageRecords,e.quantity,e.unitLabel,...(uncertain ? [e.uncertainRecords ?? 0] : [])])
     }
   }
   return rows.map(row => row.map(cell).join(',') + '\r\n')

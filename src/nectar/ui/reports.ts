@@ -27,7 +27,8 @@ const valuation = (value: ReportCurrencyEvidence) => value.reporting ? h`${cents
 /** What the total leaves out, on the live report and on a frozen one. */
 export const excludedUsage = (r: Report) => r.excluded?.length ? h`<h3>Not in this total: usage of erased customers</h3>
   <p>These records were not billed when their customer was erased. They cannot be billed now, and what priced them is gone, so they have no amount.</p>
-  ${table(['Service period','Meter','Unbilled records$','Quantity$'], r.excluded.map(e => [`${e.periodStart} to ${e.periodEnd}`, e.meter, e.usageRecords, `${quantityText(e.quantity)} ${e.unitLabel}`]))}` : ''
+  ${r.excluded.some(e => e.uncertainRecords) ? h`<p>An earlier version of Nectar erased which of these records a correction had voided. Where some may be void, the count and the quantity still include them.</p>` : ''}
+  ${table(['Service period','Meter','Unbilled records$','Quantity$'], r.excluded.map(e => [`${e.periodStart} to ${e.periodEnd}`, e.meter, e.uncertainRecords ? `${e.usageRecords} (${e.uncertainRecords} may be void)` : e.usageRecords, `${quantityText(e.quantity)} ${e.unitLabel}`]))}` : ''
 
 export async function reportPage(env: Bindings, actor: Actor, metric: string, url: URL) {
   if (metric === 'tax-nexus') return taxNexusPage(env, actor, url)

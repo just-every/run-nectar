@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { csvRows } from './financial-reports.mjs'
 import { applyPolicy } from './policy-helper.mjs'
+import { erasedVoidsFlow } from './erased-voids.mjs'
 
 // USE-004 public-door historical evidence and governed financial execution.
 export async function usageReplayFlow(h, owner, options = {}) {
@@ -115,6 +116,7 @@ export async function usageReplayFlow(h, owner, options = {}) {
   assert.equal(bulkReplay.periods[0].eventIds.length, 10000, 'USE-004 acceptance-sized replay cites every original event')
   assert.deepEqual(await api(`invoices/${bulkInvoice.id}`), savedBulk, 'USE-004 10,000-event replay leaves July immutable')
   const dispositions=await usageDispositionFlow(h,owner,{subscription,customer,issued,late,body,accountant,readerKey,usageKey,bulkSource,bulkPrice,bulkSub,bulk,bulkInvoice,savedBulk,foreign,options})
+  await erasedVoidsFlow(h, owner, { meter: source.code, price: prices.find(price => kinds.get(price) === 'time_weighted') })
   console.log('USE-004 historical range, 10,000-event void preview, maximum/unique/latest/time-weighted deltas, predecessor, tax, authority and unresolved blocking passed')
   return { ...dispositions, subscription, invoice: issued[0].id, lateEvent: late.event_id, paths: [`/app/invoices/${issued[0].id}`, `/app/usage/replay?subscription=${subscription}&period=2020-01`] }
 }
