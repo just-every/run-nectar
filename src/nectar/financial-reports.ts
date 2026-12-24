@@ -42,7 +42,7 @@ export interface ReportExclusion {
   reason: 'customer_erased'
   sourceId: string; customerId: string; customerName: string; subscriptionId: string; periodStart: string; periodEnd: string
   meterId: string; meter: string; unitLabel: string; usageRecords: number; quantity: string; amountCents: null
-  /** Set when an erasure up to 0.1.47 left open whether some of these records had been voided. */
+  /** Set when an erasure up to 0.1.48 left open whether some of these records had been voided. */
   uncertainRecords?: number
 }
 export interface FinancialReport extends Omit<Report, 'metric' | 'entries'> {

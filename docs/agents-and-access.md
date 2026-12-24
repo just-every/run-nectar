@@ -1056,16 +1056,17 @@ amount, or a swap across the first close, is still refused.
   worth. A monthly report frozen before the erasure keeps the earlier figure.
   Do not estimate the difference or add it back.
 - When retention ends, a correction can be removed with the bill it corrected.
-  Usage that was never billed stays. An event the correction had voided keeps
+  Usage that was never billed stays. With a new erasure, a voided event keeps
   the effective status `voided`, but its `correction_id` can be empty.
 - `usage/inspect` still lists an erased customer's subscriptions, marked
   `erased`. A calculated metric has no total there, only the count and plain
   sum of its records. Do not read that sum as the metric.
-- An erasure on 0.1.47 or earlier lost which usage events a correction had
-  voided. The usage CSV shows `unknown` as the effective status of each
-  event that may be one of them. The unbilled report and `usage/inspect` say
-  how many of the records they count may be void. No upgrade or setting brings
-  that back. The bills, credit notes and corrected amounts are not affected.
+- Erasures through 0.1.48 can lose the link between a correction and the
+  events it voided. The usage CSV shows `voided` when the surviving records
+  prove it and `unknown` for possible voids. Expiry can remove the service
+  dates and counts that narrowed the possibilities. The unbilled report and
+  `usage/inspect` say how many counted records may be void. An upgrade cannot
+  recover a lost link. The bills, credit notes and corrected amounts are not affected.
   Do not count an `unknown` event as used or as void. Do not restore a backup
   from before the erasure to find out, because that brings the erased customer
   back.

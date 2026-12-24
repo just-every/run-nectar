@@ -167,3 +167,21 @@ before replacing a working installation.
 
 Use the same procedure on another computer, with your adapted source and
 private configuration available there.
+
+### Check a monthly report after restore
+
+Migration `0200_report_parts.sql` adds a table and triggers for long reports.
+It leaves existing deliveries in place. Keep the whole archive. A delivery
+with its lists saved in parts needs the matching `nc_report_parts` rows in
+order, including the CSV. With the original recipient’s access restored,
+open a long report under **Monthly financial reports**. Compare its totals,
+saved sources and CSV with the same snapshot from the backup date. A live
+report can differ after issue, correction, erasure or expiry.
+
+Keep writers and scheduled jobs stopped during a rollback. Before any new
+writes, you can return to the matching pre-upgrade checkout and backup in
+an empty destination. Earlier code cannot read split deliveries. Never drop
+the parts or edit migration history. If billing or privacy records changed,
+preserve the latest archive and erasure journal and repair forward. Reconcile
+issued numbers, pending corrections and mail outcomes before resuming.
+Restoring an older copy can revive erased data or repeat an issue or send.

@@ -155,7 +155,7 @@ export async function inspect(env: Bindings, actor: Actor, month: string) {
   const business = await requireBusiness(env)
   insist(isMonth(month), 'invalid_period')
   const zone = business.timezone
-  // Up to 0.1.47 an erasure lost which records a correction had voided. Those that may be void are counted, and their number is said.
+  // Up to 0.1.48 an erasure lost which records a correction had voided. Those that may be void are counted, and their number is said.
   const voids = await erasedVoids(env), held = (rows: Row[]) => rows.filter(row => voids.get(row.id)?.status !== 'voided')
   const maybeVoid = (rows: Row[]) => rows.filter(row => voids.has(row.id)).length
   const subs = await all(env, `SELECT DISTINCT s.id, s.anchor_day, s.start_date, s.end_date, s.trial_end, s.cutover_start, s.customer_id, c.name AS customer_name, c.external_id, c.erased_at

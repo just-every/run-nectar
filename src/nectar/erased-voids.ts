@@ -1,4 +1,4 @@
-// Up to 0.1.47 an erasure gave a usage event and the mark that voided it two unrelated IDs. The mark still says how
+// Up to 0.1.48 an erasure gave a usage event and the mark that voided it two unrelated IDs. The mark still says how
 // many events its correction voided, not which. This reads from the kept records what still follows, and guesses nothing.
 import type { Bindings } from '../auth.server'
 import { all, type Row } from './core'

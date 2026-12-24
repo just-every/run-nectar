@@ -29,6 +29,30 @@ The bill run shows the month on one page:
 - **Draft invoices**, each with its change against the last invoice. **Review →**
   opens one.
 
+### Reconcile unbilled usage
+
+Match the service dates in **Usage** with the source in **Unbilled rated
+usage**. The inspection counts source records. A time-weighted line can also
+use a snapshot from before the period. Use the line’s saved quantity and
+event references to check the charge. Check the usage CSV’s effective status
+before counting a reading.
+
+Add current rated usage and approved next-invoice debits before tax. For
+example, $12.50 of calls plus two $5 debits gives $22.50. A customer with
+only a debit can have a charge with no new events. Match each debit to its
+original invoice and correction. Preparing a new draft leaves it pending.
+After issue, check those lines on the numbered bill and the original tax
+adjustment separately. A monthly snapshot keeps the figures it had when
+generated, even after the live entry disappears.
+
+The report places a debit in the month of the last reviewed period’s
+exclusive end. Check the next eligible invoice if the customer has several
+billing intervals or a different period was issued first. Do not add live
+monthly previews together. The same late reading can appear in more than
+one until billed. A frozen report from an earlier version can lack the
+breakdown and omit pending debits. Use the approved corrections and issued
+lines to reconcile it.
+
 ## Read an invoice
 
 Each line shows its charge, quantity, unit price and amount, with its rule

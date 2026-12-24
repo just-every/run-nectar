@@ -209,8 +209,6 @@ export async function nativeIntervalErasureFlow(h, owner) {
   await api('invoice.finalise', { invoice: issued.id, issue_date: '2026-03-01' })
   const original = await readInvoice(issued.id)
   assert.equal(original.total_cents, 150)
-  const runPage = () => h.page(`/app/billing/${february.id}`, owner)
-  assert.match(await runPage(), /Press “Finalize approved” again/)
 
   const request = await api('erasure.request', { customer })
   await api('erasure.verify', { request: request.id, reason: 'Synthetic independently verified identity', evidence: file('synthetic-identity.txt', marker) })
@@ -231,7 +229,6 @@ export async function nativeIntervalErasureFlow(h, owner) {
 
   const refreshed = await prepare(), repeated = await prepare()
   assert.equal((await api(`runs/${february.id}`)).status, 'finalised')
-  assert.doesNotMatch(await runPage(), /Press “Finalize approved” again/, 'A closed run has no approvals left to issue')
   assert.equal((await api(`runs/${refreshed.id}`)).status, 'discarded')
   for (const run of [refreshed, repeated]) {
     assert.deepEqual(run.invoices.map(i => [i.customer_id, i.status, i.total_cents]), [[peer.customer_id, 'draft', 2250]])

@@ -86,7 +86,7 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
   assert.ok(!/use004-void-(mixed|every|split|window|linked)|Private (mixed|every|split|window|linked)/.test(JSON.stringify(await api('usage/inspect?period=2020-08'))), 'the inspection brings nothing erased back')
   assert.deepEqual(await Promise.all(erased.map(issued)), money, 'bills and credits keep their figures')
 
-  // Erasures up to 0.1.47 gave every mark an ID of its own. Put the marks back as those left them.
+  // Erasures up to 0.1.48 gave every mark an ID of its own. Put the marks back as those left them.
   for (const person of earlier) await h.database.batch([
     h.database.prepare("UPDATE nc_erasure_requests SET status='verified',receipt_json=json_remove(receipt_json,'$.retained.linkedUsageVoids') WHERE id=?").bind(person.request),
     h.database.prepare('INSERT INTO nc_privacy_context(request_id) VALUES(?)').bind(person.request),
@@ -121,6 +121,12 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
   assert.deepEqual(await excluded(people.linked), [[1, '5.00', undefined]], 'the report still leaves it out')
   assert.deepEqual(await left(people.mixed), [['2020-07-20', '2.00', 'active', 'unknown'], ['2020-09-11', '5.00', 'active', 'unknown'], ['2020-09-12', '6.00', 'voided', 'voided']], 'what an earlier erasure lost stays unknown')
   assert.deepEqual(await excluded(people.mixed), [[2, '7.00', 2]], 'the report still says so')
+  await inspects({
+    linked: { '2020-09': [true, null, '5.00', 1, 0, 0, none, none] },
+    mixed: { '2020-09': [true, null, '5.00', 1, 0, 1, 1, 1] },
+  }, 'after expiry, including uncertainty about earlier records')
+  assert.deepEqual(await reportCsv(people.linked), [['1', '5.00', undefined, '']])
+  assert.deepEqual(await reportCsv(people.mixed), [['2', '7.00', '2', '']])
   assert.deepEqual(await shown(people.control), mixed, 'another customer keeps every record')
   console.log('USE-004 voids of erased customers keep their status and correction, and earlier erasures show only what is proven, in the CSV, the unbilled report and the usage inspection')
 }
