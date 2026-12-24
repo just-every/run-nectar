@@ -223,6 +223,12 @@ a batch nobody has edited or billed on; once its records are used, undo lists
 what blocks it. Bills Nectar only rated to compare with Stripe do not block it: they
 are removed with the batch.
 
+Look at the move in the journal before you undo it. If a customer from it was erased,
+the records kept for them can still use its prices, and undo then refuses before it
+removes anything. If an undo stopped part-way, the journal shows what would go and what
+would stay, with **Finish this undo**. See
+[Undo after an erasure](../IMPORTING.md#undo-after-an-erasure).
+
 ## 3. Shadow and cutover
 
 Moved-in subscriptions bill nothing. Press **Check what can start here**, or read
@@ -305,8 +311,9 @@ This informs; it does not stop the switch. Your agent reads the same with
 5. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 
-Undo works until the first subscription is started or billed on. After that, set
-the Stripe subscriptions not to cancel, and end the ones here on their cutover date.
+Undo works until the first subscription is started or billed on, or until a record that
+stays here uses one it brought. Once a subscription has started, set the Stripe
+subscriptions not to cancel, and end the ones here on their cutover date.
 
 ## Monthly bills from Xero or a spreadsheet
 

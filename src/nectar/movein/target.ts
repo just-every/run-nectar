@@ -6,7 +6,7 @@
 // strict undo refuses once billing has started from the imported data.
 // Imported subscriptions are written in shadow mode: they can be rated and
 // compared but never issued until the owner adopts them at a cutover date.
-import type { D1Database, D1Sql, D1TargetAdapter, Json, TargetRow } from '../../modules/import-kit/src/d1/index'
+import { canonicalJson, sha256, type D1Database, type D1Sql, type D1TargetAdapter, type Json, type TargetRow } from '../../modules/import-kit/src/d1/index'
 import { ADDED_CONTACTS, contactsMatch, contactsValue, IMPORTED_CONTACTS, removeContacts, writeContacts } from './billing-contacts'
 import { importedBySource, sourceOfRecord } from './sources'
 
@@ -323,6 +323,9 @@ export const nectarTargets: D1TargetAdapter = {
     for (const [name, kind] of Object.entries(KINDS)) for (const id of await kind.ids(db)) rows.push((await this.read(db, destination, name, id))!)
     return rows
   },
+  // The report of an undo that kept records holds a digest of each, never its name, address or terms. Saved reports are
+  // checked against this, so it cannot change.
+  ownedContent: row => ({ digest: sha256(canonicalJson({ revision: row.revision, value: row.value, attachment: row.attachment ?? null })) }),
   matchesCount(count) {
     return sql(`(${Object.values(KINDS).map(kind => kind.count).join(' + ')}) = ?`, count)
   },

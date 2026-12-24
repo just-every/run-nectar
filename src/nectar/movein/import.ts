@@ -1,5 +1,5 @@
 import type { Bindings } from '../../auth.server'
-import { applyD1ImportBatches, createD1ImportJob, resumeD1Import, rollbackD1Import, undoD1Import, type D1ImportContext, type ImportPlan, type Json } from '../../modules/import-kit/src/d1/index'
+import { applyD1ImportBatches, convertD1ReversalPolicy, createD1ImportJob, D1ReversalPolicyConversionError, previewD1PreservedUndo, resumeD1Import, rollbackD1Import, undoD1Import, type D1ImportContext, type ImportPlan, type Json } from '../../modules/import-kit/src/d1/index'
 import { actorLabel, requireMember, type Actor } from '../actor'
 import { all, commit, insist, NectarError, one } from '../core'
 import { importOriginalFiles } from '../import-originals'
@@ -7,12 +7,13 @@ import type { Input } from '../input'
 import { buildChargebeeImport } from './chargebee'
 import { CHARGEBEE_CUSTOMERS_FIELD } from './chargebee-csv'
 import { buildChargebeeShadowImport } from './chargebee-shadow'
-import { billingDestination, importContext, importSources, knownImportSource } from './import-context'
+import { billingDestination, importContext, importSources, knownImportSource, startsUnchanged } from './import-context'
 import { buildPaddleImport } from './paddle'
 import { isMoveSource, type MoveSource } from './sources'
 import { buildStripeImport } from './stripe'
 import { customerUndoBlockers } from './target'
-import { undoBlockers } from './undo-blockers'
+import { undoBlockers, undoFinish, usedElsewhere, type UndoBlocker, type UndoFinish } from './undo-blockers'
+import { privacyGeneration, withoutRemoved } from './undo-keeping'
 
 export interface Preview {
   source?: MoveSource
@@ -84,29 +85,91 @@ const unfinished = (job: string, state: string) => {
   return until ? { next: { action: 'import.job', body: { job, action: 'resume' }, until: `state is ${until}` } } : {}
 }
 
+type StoredJob = { namespace: string; mapping_version: string; principal_id: string; state: string; reversal_policy: string }
+const TAKING_BACK = ['undoing', 'rolling_back']
+
+/** What keeps this move from being taken back. Moved customers from Recurly have a wording of their own. */
+async function blockersOf(env: Bindings, job: string, recurly: boolean): Promise<UndoBlocker[]> {
+  if (!recurly) return (await undoBlockers(env, [job])).get(job)!
+  const changed = await customerUndoBlockers(env.DB, job)
+  return changed.length ? changed : (await usedElsewhere(env, [job])).get(job)!
+}
+
+/** Refuses before anything is removed. An undo that already began also says how it can end. */
+async function refuseBlocked(env: Bindings, job: string, recurly: boolean) {
+  const blockers = await blockersOf(env, job, recurly)
+  if (!blockers.length) return
+  const { state } = (await one<{ state: string }>(env, 'SELECT state FROM ik_jobs WHERE id = ?', job))!
+  const finish = state === 'undoing' ? await undoFinish(env, job) : null
+  throw new NectarError('undo_blocked', 409, { blockers, ...(finish ? { finish, next: finishNext(job, finish) } : {}) })
+}
+const finishNext = (job: string, finish: UndoFinish) => ({ action: 'import.job', body: { job, action: 'finish', fingerprint: finish.fingerprint }, until: 'state is undone' })
+
+const keptRecords = async (env: Bindings, job: string) => (await one<{ n: number }>(env, 'SELECT COUNT(*) AS n FROM ik_provenance WHERE job_id = ? AND reversed = 0', job))!.n
+
+/** Takes a move back, or goes on doing so. Something can change between the answer that nothing uses the records and their
+ * removal; the kit then removes nothing in that step, and the person is told what changed. */
+async function takeBack<T extends { state: string }>(env: Bindings, job: string, recurly: boolean, keeping: boolean, run: () => Promise<T>) {
+  try {
+    const result = await run(), kept = result.state === 'undone' ? await keptRecords(env, job) : 0
+    return { result, kept: kept ? { kept } : {} }
+  } catch (error) {
+    if (error instanceof D1ReversalPolicyConversionError) throw new NectarError('undo_changed', 409, { job, reason: error.reason })
+    if (!(error instanceof Error && /NATIVE_EDIT_CONFLICT|IMPORT_ATOMIC_GUARD|FOREIGN KEY constraint failed/.test(error.message))) throw error
+    if (!keeping) await refuseBlocked(env, job, recurly)
+    throw new NectarError('undo_changed', 409, { job })
+  }
+}
+
+/** Ends an undo that stopped half-way: a person has read what goes and what stays, and names exactly that. */
+async function finishUndo(env: Bindings, actor: Actor, job: string, stored: StoredJob, reviewed: string, context: D1ImportContext) {
+  insist(stored.state === 'undoing' && stored.reversal_policy === 'strict', 'invalid_import_state', 409)
+  const finish = await undoFinish(env, job)
+  insist(finish, 'undo_changed', 409, { job, ...unfinished(job, stored.state) })
+  insist(finish.fingerprint === reviewed, 'undo_changed', 409, { job, finish, next: finishNext(job, finish) })
+  const keeping = { ...context, maxBatches: 1, storage: { ...context.storage, targets: await withoutRemoved(env, context.storage.targets, job) } }
+  const { result, kept } = await takeBack(env, job, stored.namespace === 'recurly', true, async () => {
+    // The decision is on record before anything follows from it, because the conversion cannot be taken back. An audit entry
+    // moves the generation on, so the kit looks after it, and has to keep exactly the records that were reviewed.
+    await commit(env, [], { actor: actorLabel(actor), action: 'import.undo.keep', subject: job, detail: { fingerprint: reviewed, remove: finish.remove, keep: finish.keep.map(({ kind, target }) => ({ kind, target })) } })
+    const preview = await previewD1PreservedUndo(job, keeping)
+    const stays = new Set(preview.dispositions.filter(record => record.disposition === 'retained').map(record => `${record.targetKind}|${record.targetId}`))
+    insist(stays.size === finish.keep.length && finish.keep.every(record => stays.has(`${record.kind}|${record.target}`)), 'undo_changed', 409, { job })
+    await convertD1ReversalPolicy(job, keeping, { to: 'preserve-conflicts', reviewedFingerprint: preview.reviewedFingerprint })
+    return undoD1Import(job, keeping)
+  })
+  await commit(env, [], { actor: actorLabel(actor), action: 'import.undo', subject: job, detail: { state: result.state, ...kept } })
+  return { job, state: result.state, ...kept, ...unfinished(job, result.state) }
+}
+
 export async function importAction(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'records')
   const job = input.text('job', { max: 100 }), action = input.text('action', { max: 10 })
-  const stored = await one(env, 'SELECT namespace, mapping_version, principal_id, state FROM ik_jobs WHERE id = ? AND destination = ?', job, billingDestination)
+  const reviewed = action === 'finish' ? input.text('fingerprint', { max: 100 }) : ''
+  const stored = await one<StoredJob>(env, 'SELECT namespace, mapping_version, principal_id, state, reversal_policy FROM ik_jobs WHERE id = ? AND destination = ?', job, billingDestination)
   insist(stored, 'import_job_not_found', 404)
   const source = knownImportSource(stored.namespace, stored.mapping_version)
   insist(source, 'import_job_not_found', 404)
-  if (source.namespace === 'recurly') {
-    insist(actor.role === 'owner' || actor.id === stored.principal_id, 'forbidden', 403)
-    const context = importContext(env, actor, source)
-    context.authorization.principalId = stored.principal_id
-    insist(['resume', 'undo', 'rollback'].includes(action), 'invalid_action')
-    if (action === 'rollback') insist(['queued', 'applying', 'failed', 'rolling_back', 'rolled_back'].includes(stored.state), 'invalid_import_state', 409)
-    if (action !== 'resume' || ['undoing', 'rolling_back'].includes(stored.state)) {
-      const blockers = await customerUndoBlockers(env.DB, job)
-      insist(!blockers.length, 'undo_blocked', 409, { blockers })
-    }
+  const recurly = source.namespace === 'recurly', keeping = stored.reversal_policy === 'preserve-conflicts'
+  const back = action === 'undo' || action === 'rollback' || action === 'resume' && TAKING_BACK.includes(stored.state)
+  insist(['resume', 'undo', 'finish', ...(recurly ? ['rollback'] : [])].includes(action), 'invalid_action')
+  if (recurly) insist(actor.role === 'owner' || actor.id === stored.principal_id, 'forbidden', 403)
+  if (action === 'rollback') insist(['queued', 'applying', 'failed', 'rolling_back', 'rolled_back'].includes(stored.state), 'invalid_import_state', 409)
+  const generation = back ? await privacyGeneration(env) : 0
+  // A reviewed end of an undo keeps what is in use by itself, record by record.
+  if (back && !keeping) await refuseBlocked(env, job, recurly)
+  insist(recurly || stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
+  const context = importContext(env, actor, source)
+  context.authorization.principalId = stored.principal_id
+  if (action === 'finish') insist(input.flag('confirm'), 'confirmation_required')
+  if (action === 'finish') return finishUndo(env, actor, job, stored, reviewed, context)
+  const step = back ? { ...startsUnchanged(context, job, generation), ...(keeping ? { maxBatches: 1 } : {}) } : context
+  const run = () => (action === 'resume' ? resumeD1Import : action === 'rollback' ? rollbackD1Import : undoD1Import)(job, step)
+  if (recurly) {
     try {
-      const result = await (action === 'resume' ? resumeD1Import : action === 'rollback' ? rollbackD1Import : undoD1Import)(job, context)
-      if (action !== 'resume' || ['undoing', 'rolling_back'].includes(stored.state)) {
-        await commit(env, [], { actor: actorLabel(actor), action: action === 'rollback' || stored.state === 'rolling_back' ? 'import.rollback' : 'import.undo', subject: job, detail: { state: result.state } })
-      }
-      return { job, state: result.state }
+      const { result, kept } = back ? await takeBack(env, job, recurly, keeping, run) : { result: await run(), kept: {} }
+      if (back) await commit(env, [], { actor: actorLabel(actor), action: action === 'rollback' || stored.state === 'rolling_back' ? 'import.rollback' : 'import.undo', subject: job, detail: { state: result.state, ...kept } })
+      return { job, state: result.state, ...kept }
     } catch (error) {
       if (error instanceof Error && /NATIVE_EDIT_CONFLICT|REVIEW_FINGERPRINT_MISMATCH|SOURCE_ID_CONTENT_CONFLICT|TARGET_REVISION_CONFLICT|IMPORT_ATOMIC_GUARD|(?:FOREIGN KEY|UNIQUE) constraint failed/.test(error.message)) {
         throw new NectarError('recurly_import_conflict', 409)
@@ -114,37 +177,30 @@ export async function importAction(env: Bindings, actor: Actor, input: Input) {
       throw error
     }
   }
-  insist(action === 'undo' || action === 'resume', 'invalid_action')
-  if (action === 'undo') {
-    const blockers = (await undoBlockers(env, [job])).get(job)!
-    insist(!blockers.length, 'undo_blocked', 409, { blockers })
-  }
-  insist(stored.principal_id === actor.id, 'import_job_requires_original_operator', 403)
-  const context = importContext(env, actor, source)
-  if (action === 'resume') {
-    const result = await resumeD1Import(job, context)
-    await commit(env, [], { actor: actorLabel(actor), action: 'import.resume', subject: job, detail: { state: result.state } })
-    return { ...result, ...unfinished(job, result.state) }
-  }
-  const result = await undoD1Import(job, context)
-  await commit(env, [], { actor: actorLabel(actor), action: 'import.undo', subject: job, detail: { state: result.state } })
-  return { job, state: result.state, ...unfinished(job, result.state) }
+  const { result, kept } = back ? await takeBack(env, job, recurly, keeping, run) : { result: await run(), kept: {} }
+  await commit(env, [], { actor: actorLabel(actor), action: action === 'resume' ? 'import.resume' : 'import.undo', subject: job, detail: { state: result.state, ...kept } })
+  return { ...(action === 'resume' ? result : { job, state: result.state }), ...kept, ...unfinished(job, result.state) }
 }
 
 export async function importJobs(env: Bindings, actor: Actor) {
   requireMember(actor, 'records')
-  const jobs = await all<{ id: string; at: number | null; detail: string | null; namespace: string; mapping_version: string; principal_id: string; state: string; total: number; checkpoint: number }>(env,
-    `SELECT j.id, a.at, a.detail, j.namespace, j.mapping_version, j.principal_id, j.state, j.total, j.checkpoint
+  const jobs = await all<{ id: string; at: number | null; detail: string | null; namespace: string; mapping_version: string; principal_id: string; state: string; total: number; checkpoint: number; reversal_policy: string; kept: number }>(env,
+    `SELECT j.id, a.at, a.detail, j.namespace, j.mapping_version, j.principal_id, j.state, j.total, j.checkpoint, j.reversal_policy,
+       CASE WHEN j.state = 'undone' THEN (SELECT COUNT(*) FROM ik_provenance p WHERE p.job_id = j.id AND p.reversed = 0) ELSE 0 END AS kept
      FROM ik_jobs j LEFT JOIN nc_audit a ON a.seq=(SELECT MIN(seq) FROM nc_audit WHERE action IN ('import.apply', 'import.resume') AND subject=j.id)
      WHERE j.destination = ? AND (a.seq IS NOT NULL OR j.principal_id = ? OR j.namespace = 'recurly') ORDER BY a.at DESC, j.id`, billingDestination, actor.id)
   const billing = jobs.filter(job => job.namespace !== 'recurly')
-  const blockers = await undoBlockers(env, billing.filter(job => job.state === 'completed').map(job => job.id))
+  // An undo that stopped half-way is asked the same question again before it may go on.
+  const asked = (job: { state: string; reversal_policy: string }) => job.state === 'completed' || job.state === 'undoing' && job.reversal_policy === 'strict'
+  const blockers = await undoBlockers(env, billing.filter(asked).map(job => job.id))
   const files = actor.kind === 'member' && actor.role === 'owner' ? await importOriginalFiles(env, actor, billing.map(job => job.id)) : null
   const result = []
   for (const job of jobs) {
     const source = knownImportSource(job.namespace, job.mapping_version)
     if (!source) continue
     const isRecurly = source.namespace === 'recurly'
+    const found = !asked(job) ? [] : isRecurly ? await blockersOf(env, job.id, true) : blockers.get(job.id)!
+    const finish = job.state === 'undoing' && found.length ? await undoFinish(env, job.id) : null
     result.push({
       source: source === importSources.chargebeeShadow ? 'chargebee' : source.label, kit: source.namespace, id: job.id, appliedAt: job.at, state: job.state,
       counts: job.detail ? JSON.parse(job.detail).counts ?? null : null,
@@ -152,7 +208,8 @@ export async function importJobs(env: Bindings, actor: Actor) {
       canManage: job.principal_id === actor.id || (isRecurly && actor.role === 'owner'),
       ...(isRecurly ? { processed: job.checkpoint } : {}),
       originalFiles: files?.get(job.id) ?? [],
-      blockers: job.state !== 'completed' ? [] : isRecurly ? await customerUndoBlockers(env.DB, job.id) : blockers.get(job.id)!,
+      blockers: found,
+      ...(finish ? { finish } : {}), ...(job.kept ? { kept: job.kept } : {}),
     })
   }
   return result
