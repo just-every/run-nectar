@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { csvRows } from './financial-reports.mjs'
 import { applyPolicy } from './policy-helper.mjs'
 
 // USE-006: the live preview shares exact billing inputs, then freezes at issue.
@@ -40,6 +41,10 @@ export async function upcomingFlow(h, owner, onReady = async () => {}) {
   assert.equal(empty.credits[0].amountCents, 1000)
   assert.equal(empty.credits[0].appliesThisPeriod, true)
   assert.equal(empty.remainingContractCreditCents, 1000)
+  // The file a company leaves with says which bill has used a credit, so the next service does not take it off again.
+  const exportedCredit = async () => { const row = csvRows(await h.page('/app/exports/subscriptions.csv', owner)).find(row => row.subscription_id === subscription)
+    const [credit, ...more] = JSON.parse(row.discounts_json); assert.deepEqual([credit.kind, credit.value, more], ['fixed_credit', '10.00', []]); return credit.used_on_invoice }
+  assert.equal(await exportedCredit(), undefined)
   assert.ok(!empty.calculation.inputs.amendments.some(a => [proposed.amendment, rejected.amendment].includes(a.id)))
 
   const emptyHtml = await h.page(`/app/subscriptions/${subscription}?preview_period=2026-01`, owner)
@@ -96,6 +101,7 @@ export async function upcomingFlow(h, owner, onReady = async () => {}) {
   assert.deepEqual(issued.calculation, final.calculation)
   assert.equal(issued.remainingContractCreditCents, 0)
   assert.deepEqual(issued.credits, [])
+  assert.equal(await exportedCredit(), (await h.api(`invoices/${invoiceId}`, owner)).number)
   await submit('use006-late-january', '1.75', '2026-01-15T12:00:00-08:00')
   assert.deepEqual((await read()).calculation, issued.calculation, 'USE-006 issued inputs remain frozen after late ingestion')
   const february = await h.api(`${endpoint}?period=2026-02`, owner)

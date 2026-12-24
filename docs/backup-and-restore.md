@@ -95,7 +95,8 @@ Use **More → Exports** and the reconciled records for cleared accounts.
   `billed_through` against issued service dates for the first uncovered
   day. If blank, check the later of `cutover_start` and `item_from`.
   Skip ended rows (`end_date` or `item_to`) and expired trials with `none`
-  in `trial_payment`.
+  in `trial_payment`. A `fixed_credit` in `discounts_json` with
+  `used_on_invoice` is already on that bill: do not take it off again.
 - `nectar-customers.csv` gives contact details, `contacts_json`,
   `payment_terms_days`, `purchase_order`, language, tax status and
   `stripe_customers_json`. Check the last field and `goodwill_credit`

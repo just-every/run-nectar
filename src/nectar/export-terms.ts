@@ -18,13 +18,16 @@ export const PRICE_TERM_SQL = `p.currency, COALESCE(b.interval_unit, p.billing_i
 export const priceTerms = (row: Row, discounts: Row[]) => [row.currency, row.interval_unit, row.interval_count, row.billing_timing, row.nickname, row.pricing_model, row.tiers_json, row.package_size, row.product_name, row.billing_anchor_date, JSON.stringify(discounts),
   row.price_provider_ref, row.provider_collection, row.billed_through, row.billing_anchor_date ? Number(row.billing_anchor_date.slice(8)) : row.anchor_day, row.trial_payment]
 
-/** Every approved discount, credit and price override of a subscription, and its coupons of a fixed amount. */
+/** Every approved discount, credit and price override of a subscription, and its coupons of a fixed amount.
+ * A fixed credit comes off one bill: once an issued bill has it, `used_on_invoice` names that bill. */
 export async function subscriptionDiscounts(env: Bindings, subscription: string): Promise<Row[]> {
   const [amendments, coupons] = await Promise.all([
-    all(env, "SELECT kind, value, price_id, item_id, effective_from, effective_to, note FROM nc_amendments WHERE subscription_id = ? AND status = 'approved' ORDER BY effective_from, id", subscription),
+    all(env, `SELECT a.kind, a.value, a.price_id, a.item_id, a.effective_from, a.effective_to, a.note, CASE WHEN a.kind = 'fixed_credit' THEN (SELECT i.number FROM nc_invoice_lines l JOIN nc_invoices i ON i.id = l.invoice_id
+      WHERE i.subscription_id = a.subscription_id AND i.status = 'issued' AND l.kind = 'credit' AND json_extract(l.evidence_json, '$.amendment') = a.id LIMIT 1) END AS used_on_invoice
+      FROM nc_amendments a WHERE a.subscription_id = ? AND a.status = 'approved' ORDER BY a.effective_from, a.id`, subscription),
     amountCouponTerms(env, subscription),
   ])
-  return [...amendments, ...coupons]
+  return [...amendments.map(({ used_on_invoice, ...row }) => used_on_invoice ? { ...row, used_on_invoice } : row), ...coupons]
 }
 
 export const CUSTOMER_TERM_COLUMNS = ['currency', 'tax_exempt', 'tax_exempt_ref', 'tax_country', 'tax_number', 'language', 'payment_terms_days', 'purchase_order', 'invoice_settings_json', 'contacts_json', 'stripe_customers_json', 'goodwill_credit']
