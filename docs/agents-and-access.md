@@ -1055,6 +1055,9 @@ amount, or a swap across the first close, is still refused.
   and quantities but no amount, so its total falls by what that usage was
   worth. A monthly report frozen before the erasure keeps the earlier figure.
   Do not estimate the difference or add it back.
+- When retention ends, a correction can be removed with the bill it corrected.
+  Usage that was never billed stays. An event the correction had voided keeps
+  the effective status `voided`, but its `correction_id` can be empty.
 - An erasure on 0.1.47 or earlier lost which usage events a correction had
   voided. The usage CSV shows `unknown` as the effective status of each
   event that may be one of them, and the unbilled report says how many of its
