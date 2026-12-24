@@ -5,7 +5,8 @@ import { NectarError, all, commit, guard, newId, now, one, readsTogether, stmt }
 import { addMonths, localDate } from './dates'
 import { report, reportInvoice, type Report } from './reports'
 import type { ReadOnce } from './financial-reports'
-import { reportsCsv } from './report-csv'
+import { reportsCsvLines } from './report-csv'
+import { freezeReport } from './report-parts'
 import { memberCapabilities, type Actor, type Role } from './actor'
 import { plainMoney } from './decimal'
 import { esc } from './ui/html'
@@ -54,9 +55,8 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
         entry.href=`/app/report-deliveries/${id}#source-${r.metric}-${entry.invoiceId}`
         return {metric:r.metric,sourceId:entry.invoiceId,sourcePath,detail}
       })))
-      const csv=reportsCsv(reports)
       await commit(env,[guard(env,'report_source_changed','(SELECT COALESCE(MAX(seq),0) FROM nc_audit)=?',seq),
-        stmt(env,"UPDATE nc_report_deliveries SET reports_json=?,sources_json=?,csv=?,status='sending' WHERE id=? AND status='preparing'",JSON.stringify(reports),JSON.stringify(sourceEvidence),csv,id)],
+        ...freezeReport(env,id,reports,sourceEvidence,reportsCsvLines(reports))],
         [{actor:'system:reports',action:'report.snapshot',subject:id,detail:{period}},{actor:'system:reports',action:'report.mail.claim',subject:id,detail:{period,member:member.id,scheduleRevision:member.revision}}])
       const current=await one(env,`SELECT m.id,m.role,r.capabilities AS custom FROM nc_members m JOIN nc_report_schedules s ON s.member_id=m.id LEFT JOIN nc_roles r ON r.id=m.custom_role_id
         WHERE m.id=? AND m.email=? AND m.status='active' AND s.enabled=1 AND s.revision=?`,member.id,member.email,member.revision)

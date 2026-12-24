@@ -9,7 +9,8 @@ const cell = (value: unknown) => {
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
-export function reportsCsv(reports: Report[]) {
+/** The file's lines, each with its line end. A quoted cell can hold line ends of its own. */
+export function reportsCsvLines(reports: Report[]) {
   const native = (report: Report) => report.reportingCurrency && report.reportingCurrency !== 'USD' ? report.reportingCurrency : null
   const translated = reports.some(report => native(report) || report.entries.some(entry => entry.reporting))
   // Money added in the company's own currency was never valued in USD, so its rate columns stay empty.
@@ -26,7 +27,7 @@ export function reportsCsv(reports: Report[]) {
     for (const e of r.entries) rows.push([r.metric,r.period,r.definition,e.number,e.customerName,plainMoney(e.amountCents),e.href,e.sourceProvider??'nectar',e.sourceReference??e.invoiceId,
       e.prepaid?.grantId,e.prepaid?.kind,e.prepaid?.source,e.prepaid?.meterId,e.prepaid?.remainingQuantity,e.prepaid?.availableQuantity,e.prepaid?plainMoney(e.prepaid.liabilityCents):'',e.prepaid?.asOf, ...(translated ? evidence(r, e) : []), ...(processor ? [e.sourceKind,e.processor?.accountRef,e.processor?.transactionRef,e.processor?.sourceRef,e.processor?.type,e.processor?.basis,e.processor?.status,e.processor?.currency,e.processor?plainMoney(e.processor.grossCents):'',e.processor?plainMoney(e.processor.feeCents):'',e.processor?plainMoney(e.processor.netCents):'',e.processor?new Date(e.processor.occurredAt).toISOString():'',e.processor?new Date(e.processor.availableAt).toISOString():'',e.processor?.payoutRef,e.processor?.invoiceId,e.processor?.paymentId] : [])])
   }
-  return rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n'
+  return rows.map(row => row.map(cell).join(',') + '\r\n')
 }
 export function csvResponse(csv: string, name: string) {
   return new Response(csv, { headers: { 'content-type':'text/csv; charset=utf-8', 'content-disposition':`attachment; filename="${name}.csv"`, 'cache-control':'private, no-store', 'x-content-type-options':'nosniff' } })
@@ -44,5 +45,5 @@ export async function reportCsv(env: Bindings, actor: Actor, metric: string, url
     for (const e of r.unsupported) rows.push([r.period,r.definition,'excluded',e.number,'','','', '',e.reason,'not_covered',e.currency,e.id,'','',...fields.map(() => ''),''])
     return csvResponse(rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n', 'nectar-tax-sources')
   }
-  return csvResponse(reportsCsv([await report(env,actor,metric,url)]),`nectar-${metric}`)
+  return csvResponse(reportsCsvLines([await report(env,actor,metric,url)]).join(''),`nectar-${metric}`)
 }

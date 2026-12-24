@@ -17,7 +17,8 @@ function metered(env, use) {
     return result
   }
   const wrap = statement => {
-    const outer = { bind: (...values) => wrap(statement.bind(...values)) }
+    // An erasure reads its own prepared text and values again, as it can on the platform's statements.
+    const outer = { bind: (...values) => wrap(statement.bind(...values)), statement: statement.statement, params: statement.params }
     for (const name of ['first', 'all', 'run', 'raw']) outer[name] = (...args) => spend(() => statement[name](...args))
     inner.set(outer, statement)
     return outer
