@@ -121,6 +121,22 @@ out subscriptions that a move refused, and mail texts.
 Each bill's PDF is on its own page. Customers' sign-ins and links to bills do not move,
 and Nectar's own archive below opens only in Nectar.
 
+### Back to Stripe Billing
+
+Use these steps only for accounts cleared above. A held account stays paused on both sides.
+
+1. Turn automatic invoices and automatic charges off here first. Collect every bill Nectar
+   has issued here once; Stripe takes over from each `billed_through`.
+2. A subscription still running in Stripe: set it not to cancel. Its next bill there must
+   not be earlier than `billed_through`.
+3. One that has ended there cannot be revived. Make a new one for the same customer with
+   the same price, quantity, tax rate and what is left of a coupon. Set
+   `billing_cycle_anchor` to `billed_through` and `proration_behavior` to `none`, so
+   Stripe charges nothing before that day. Stripe takes no date later than one billing
+   period ahead. It refuses an archived price: activate it, and archive it again after.
+4. Read every new subscription back and compare customer, amount, tax, coupon and next
+   bill with `nectar-subscriptions.csv`, each customer once. Then end the subscriptions here.
+
 ## Save the whole installation
 
 Stop the app and export its durable data from the folder Nectar runs in.

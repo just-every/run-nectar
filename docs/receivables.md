@@ -20,11 +20,14 @@ automatic charges is not offered either; the page says how many these are.
    are shown and not ticked. Opening the page charges nothing.
 2. Untick what should wait and press **Charge the ticked cards**. Each card is
    charged once at most, for exactly the amount shown, and a decline does not
-   stop the others. After a long list the page shows what is left: press again.
+   stop the others. After a long list the page ticks only
+   what is left of your choice: press again.
 3. Read **What the cards answered**.
 
 **Owed, but not by card** names each customer whose card cannot be charged, with
-the reason. A declined invoice stays unpaid. A result that is not known yet is
+the reason. A declined invoice stays unpaid. Once the customer has a new default card
+in Stripe, the owner charges it with **Review the new card** on the invoice.
+A result that is not known yet is
 never charged again: open the invoice and check the existing payment. Only a
 charge Stripe never received is offered again. An invoice is due after the
 **Payment terms (days)** under **Business and tax**; 0 makes it due on the day

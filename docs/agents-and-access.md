@@ -730,7 +730,9 @@ Each line comes back with one status:
   there: the amount, the day it left, the bank's reference and a reason. There
   are two forms:
   - Money that paid a bill goes under **Record a returned payment** on that
-    invoice. Nectar makes the credit note itself, dated the same day.
+    invoice. Nectar makes the credit note itself, dated the same day. The form is
+    there for a transfer, a check or a card taken outside Nectar. A refund in
+    Stripe on a card Nectar charged comes in through Stripe's webhook only.
   - Money the customer paid too much or twice goes under **Record return of
     balance** on the customer's page, with no credit note. First keep the second
     payment to the customer's credit, as an answer to its own line.

@@ -341,7 +341,9 @@ here in each way, and names those with no way and what would give them one:
 - **Saved card**: your own Stripe account is connected here, the owner has linked the
   customer to their Stripe customer, and Stripe holds a live default card. **Move in**
   lists the matches the capture brought, and the owner links the ticked ones together.
-  A person confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
+  Nobody you move in is charged by itself, as Stripe did: automatic charges are for
+  customers who agreed to them on a Nectar sign-up link, in US dollars. A person
+  confirms every charge: **Charge saved cards** (`/app/card-charges`) lists
   each issued bill with its card and amount, and the owner charges the ticked ones
   together. Nothing is charged on a day nobody does. A long list takes several presses:
   the page then ticks only the bills of your choice it has not reached. Nectar charges no
@@ -413,6 +415,8 @@ billed and only if no retained record depends on the import. If a cleared plan h
 started here but has no bill, coordinate its end here at cutover with
 cancelling the scheduled stop in Stripe. After issue, use the first
 verified uncovered period. Never have both services collect it.
+Once Nectar has billed, or a subscription has ended in Stripe, follow
+[Back to Stripe Billing](/docs/backup-and-restore#back-to-stripe-billing).
 
 ## Monthly bills from Xero or a spreadsheet
 

@@ -60,7 +60,8 @@ advance and seats are added during the month, start the change on the first day
 of the next period and add the part month as a one-time charge to the
 subscription: seats × price × days left ÷ days in the month. Both go on the next
 invoice. An agent with a prepare credential proposes the change; a person adds
-the charge.
+the charge. The added charge can make that invoice a large change, and automatic
+invoices then leave it for a person to approve.
 
 On the subscription, **Preview change** shows the affected period as it is and
 with the change (prorated by days), and the next full period. **Approve this
