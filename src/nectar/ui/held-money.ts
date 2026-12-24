@@ -23,5 +23,5 @@ export function heldMoneySection(i: Row, approver: boolean) {
       ${left ? `${money(left)} will remain due.` : 'Nothing will remain due.'}</p>` : ''}
     ${remittance ? h`<p>Review the remittance on <a href="/app/receivables#remittances">Receivables</a> to put it on the right bills.</p>` : ''}
     ${approver && held.undecided ? h`${form('balance.keep_apart', back, reviewed, `Ask for this bill in full: ${money(i.balanceCents)}`, { secondary: true })}
-      <p class="hint">Choose this only if the money is for something else, such as a deposit. It stays separate and the customer can be asked for the full outstanding balance.</p>` : ''}`
+      <p class="hint">Choose this only if the money is for something else, such as a deposit. It stays separate for this bill only. Queued mail and previously authorized charges may resume. Check both billing histories first.</p>` : ''}`
 }

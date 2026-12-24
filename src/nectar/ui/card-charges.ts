@@ -30,32 +30,37 @@ const bills = (n: number) => `${n} bill${n === 1 ? '' : 's'}`
 
 export async function cardChargesScreen(env: Bindings, actor: Actor, url: URL) {
   const { asOf, ready, without, recent, automatic } = await chargeableBills(env, actor)
-  type Bill = (typeof ready)[number] & { currency: string; amountCents: number; heldCents: number; waitingCents: number; printsPaymentDetails: boolean; compareWithStripe: boolean }
+  type Bill = (typeof ready)[number] & { currency: string; amountCents: number; moneyHeld: boolean; heldCents: number; waitingCents: number; printsPaymentDetails: boolean; compareWithStripe: boolean }
   const rows = ready as Bill[], owed = without as Bill[], live = rows.some(row => row.livemode)
   const due = rows.filter(row => row.due <= asOf), later = rows.length - due.length
   // Once the owner has chosen, a bill they unticked stays unticked.
   const chosen = url.searchParams.get('left')?.split('.'), left = chosen ? rows.filter(row => chosen.includes(row.invoice.slice(0, LEFT_KEY))) : null
   // Their own money may already pay it: a person looks at that before the card pays again.
-  const paidAlready = (row: Bill) => row.heldCents > 0 || row.waitingCents > 0, looks = due.filter(paidAlready), compares = due.filter(row => row.compareWithStripe), prints = due.filter(row => row.printsPaymentDetails).length
+  const needsReview = (row: Bill) => row.moneyHeld || row.heldCents > 0 || row.waitingCents > 0, looks = due.filter(needsReview), compares = due.filter(row => row.compareWithStripe), prints = due.filter(row => row.printsPaymentDetails).length
   // The previous selection can predate a transfer or a new comparison task.
-  const ticks = (row: Bill) => (left ? left.includes(row) : row.due <= asOf) && !paidAlready(row) && !row.compareWithStripe
+  const ticks = (row: Bill) => (left ? left.includes(row) : row.due <= asOf) && !needsReview(row) && !row.compareWithStripe
   const remaining = left?.filter(ticks)
-  const beside = (row: Bill) => h`${row.heldCents > 0 ? h`<span class="sub">You hold ${cents(row.heldCents, row.currency)} for this customer on no bill. <a href="/app/invoices/${row.invoice}#held-credit">Use it first</a></span>` : ''}${row.waitingCents > 0 ? h`<span class="sub">${cents(row.waitingCents, row.currency)} arrived from this customer and waits for a person. <a href="/app/customers/${row.customerId}">Look at it first</a></span>` : ''}${row.compareWithStripe ? h`<span class="sub">Stripe Billing took money for these days too. <a href="/app/receivables#tasks">Compare both sides first</a></span>` : ''}`
+  const beside = (row: Bill) => h`
+    ${row.moneyHeld ? h`<span class="sub"><strong>Charge paused.</strong> <a href="/app/invoices/${row.invoice}#held-credit">Review money held</a></span>`
+      : row.heldCents > 0 ? h`<span class="sub"><a href="/app/invoices/${row.invoice}#held-credit">${cents(row.heldCents, row.currency)} kept apart</a> from this bill. Check before ticking.</span>` : ''}
+    ${row.waitingCents > 0 ? h`<span class="sub">${cents(row.waitingCents, row.currency)} in transfers. <a href="/app/customers/${row.customerId}">Check the records</a></span>` : ''}
+    ${row.compareWithStripe ? h`<span class="sub">Stripe Billing took money for these days too. <a href="/app/receivables#tasks">Compare both sides first</a></span>` : ''}`
   const who = (row: Bill) => h`<a href="/app/customers/${row.customerId}">${row.customer}</a>${row.payer ? h`<span class="sub">Paid by ${row.payer}</span>` : ''}`
   const bill = (row: Bill) => h`<a href="/app/invoices/${row.invoice}">${row.number}</a>`
+  const selection = table(['Charge', 'Customer', 'Bill', 'Due', 'Card', 'Amount$'], rows.map(row => [
+    row.moneyHeld ? h`<a href="/app/invoices/${row.invoice}#held-credit">On hold</a>` : h`<input type="checkbox" name="charges" value="${row.charge}"${ticks(row) ? raw(' checked') : ''} aria-label="Charge ${row.customer}, ${row.number}">`, h`${who(row)}${beside(row)}`, bill(row), formatDate(row.due), `${row.card.brand} ending ${row.card.last4}`, cents(row.amountCents, row.currency)]))
   return h`<h1>Charge saved cards</h1>
     <p>None of these cards is charged until you say so. Read this list, untick what should wait, and charge the rest once.</p>
     ${automatic ? h`<p class="hint">${automatic} more due bill${automatic === 1 ? ' belongs' : 's belong'} to automatic charges, or to a customer who stopped them, and ${automatic === 1 ? 'is' : 'are'} never offered here.</p>` : ''}
     ${stripeReports(env) || !rows.length && !recent.length ? '' : h`<p class="hint">Stripe does not report to Nectar yet. Until its webhook for payments is set up, a card dispute or a refund you make in Stripe stays unknown here and the bill stays paid, and nobody is told when Stripe Billing still charges a plan that moved here.</p>`}
-    <section class="card" aria-labelledby="ready"><h2 id="ready">Ready to charge</h2>
+    <section class="card" aria-labelledby="ready"><h2 id="ready">Bills with a saved card</h2>
       ${rows.length ? h`<p>${due.length ? `${bills(due.length)} due by ${formatDate(asOf)}, ${sums(due)} in all.` : 'No bill is due yet.'}${later ? ` ${bills(later)} more ${later === 1 ? 'is' : 'are'} due later and not ticked.` : ''}${live? h` <strong>These are real cards. Charging takes real money.</strong>` : ' These are test cards. No real money moves.'}</p>
-        ${looks.length ? h`<p><strong>${bills(looks.length)} due ${looks.length === 1 ? 'is' : 'are'} not ticked: you already hold money or credit for ${looks.length === 1 ? 'that customer' : 'those customers'} that is on no bill.</strong> Charging the card as well can take more than they owe.</p>` : ''}
-        ${compares.length ? h`<p><strong>${bills(compares.length)} due ${compares.length === 1 ? 'is' : 'are'} not ticked: a follow-up task asks you to compare ${compares.length === 1 ? 'it' : 'them'} with what Stripe Billing took.</strong></p>` : ''}
+        ${looks.length ? h`<p><strong>${bills(looks.length)} due ${looks.length === 1 ? 'is' : 'are'} not ticked: there is money to check for ${looks.length === 1 ? 'that customer' : 'those customers'}.</strong> Charging the card as well can take more than they owe.</p>` : ''}
+        ${compares.length ? h`<p><strong>${bills(compares.length)} due ${compares.length === 1 ? 'is' : 'are'} not ticked: a follow-up task asks you to compare ${compares.length === 1 ? 'it' : 'them'} with what Stripe Billing took.</strong> A task alone does not stop collection. Pause affected schedules on both sides.</p>` : ''}
         ${prints ? h`<p>${bills(prints)} due ${prints === 1 ? 'prints' : 'print'} your payment details, so a transfer for ${prints === 1 ? 'it' : 'them'} can already be on its way. Nectar knows only transfers that were recorded here. Record your bank’s latest lines before you charge.</p>` : ''}
-        ${left && remaining ? h`<p role="status"><strong>${left.length ? `${bills(left.length)} you ticked, ${sums(left)}, ${left.length === 1 ? 'was' : 'were'} not reached yet. ${remaining.length === left.length ? 'Check the remaining selection before you charge.' : `${bills(left.length - remaining.length)} left unticked for review. Check the money held and any Stripe tasks first.`}` : 'Every bill you ticked is done. Nothing is ticked now.'}</strong></p>` : ''}
-        ${form('collection.charge', `${CARD_CHARGES_PATH}?left={left}#answers`, h`${table(['Charge', 'Customer', 'Bill', 'Due', 'Card', 'Amount$'], rows.map(row => [
-          h`<input type="checkbox" name="charges" value="${row.charge}"${ticks(row) ? raw(' checked') : ''} aria-label="Charge ${row.customer}, ${row.number}">`, h`${who(row)}${beside(row)}`, bill(row), formatDate(row.due), `${row.card.brand} ending ${row.card.last4}`, cents(row.amountCents, row.currency)]))}
-          ${hidden('confirm', 'true')}<p class="hint">Each ticked card is charged once, for exactly the amount shown. If the amount or the card changed since you opened this page, that one is left out. A long list takes several goes: this page then ticks only what is left of your choice.</p>`, 'Charge the ticked cards', { primary: true })}`
+        ${left && remaining ? h`<p role="status"><strong>${left.length ? `${bills(left.length)} you ticked, ${sums(left)}, ${left.length === 1 ? 'was' : 'were'} not reached yet. ${remaining.length === left.length ? 'Check the remaining selection before you charge.' : `${bills(left.length - remaining.length)} left unticked for review. Check the money held and any Stripe tasks first.`}` : 'No remaining selection is available here. Check the invoices and charge results.'}</strong></p>` : ''}
+        ${rows.some(row => !row.moneyHeld) ? form('collection.charge', `${CARD_CHARGES_PATH}?left={left}#answers`, h`${selection}
+          ${hidden('confirm', 'true')}<p class="hint">Each ticked card is charged once, for exactly the amount shown. If the amount or the card changed since you opened this page, that one is left out. A long list takes several goes: check the remaining selection each time.</p>`, 'Charge the ticked cards', { primary: true }) : selection}`
         : h`<p class="empty">No bill can be charged to a saved card now.</p>`}</section>
     <section class="card" aria-labelledby="answers"><h2 id="answers">What the cards answered</h2>
       <p class="hint">Charges of the last day, and every earlier one that did not go through and is still owed. A customer’s new card is charged on the bill’s own page.</p>

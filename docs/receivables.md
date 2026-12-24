@@ -19,7 +19,10 @@ automatic charges is not offered either; the page says how many these are.
    bill, the card and the amount. Bills that are due are ticked. Bills due later
    are shown and not ticked. Opening the page charges nothing.
    A due bill is not ticked either while you hold money or credit for its customer
-   that is on no bill, or while a transfer from them waits for a person: use that first.
+   that is on no bill, or while a transfer from them waits for a person.
+   A bill marked **On hold** cannot be selected. [Review the funds](#credit-held)
+   first. A bill with money deliberately kept separate remains unticked. You
+   can select it after checking both histories.
    Nor is one ticked that a follow-up task asks you to
    [compare with what Stripe took](/docs/move-in#charged-on-both-sides).
 2. Record your bank's latest lines first when customers can pay by transfer. A bill that
@@ -191,6 +194,11 @@ Only a person with approval can apply the balance or keep it apart. A queued
 bill email is checked again within 15 minutes. A fully paid bill says it is
 paid and a partly paid bill gives the remainder. Check **Invoice email** for
 other holds, a missed send or a changed message that needs fresh approval.
+Releasing the hold can also let an authorized invoice charge or retry proceed
+under its original amount and time limits. Standing charges authorized at signup
+still wait for unused credit, even when kept apart. Review the remaining balance
+before requesting it another way. A decision on this bill does not reserve a
+deposit against automatic application on a future bill.
 The queue expires after 30 days. Do not send a second copy while it waits.
 
 ## Payments

@@ -26,9 +26,9 @@ import { assuranceExecution } from './assurance'
 
 export const GRANT_REMAINING_SQL = `g.amount_cents - COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0)`
 
-export async function balanceSources(env: Bindings, customerId: string) {
-  const payments = (await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,(SELECT r.id FROM nc_remittances r WHERE r.payment_id=p.id) AS remittance_id,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)).filter(row => row.unallocated > 0)
-  const grants = (await all(env, `SELECT g.*,${GRANT_REMAINING_SQL} AS remaining FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=? ORDER BY g.created_at,g.id`, customerId)).filter(row => row.remaining > 0)
+export async function balanceSources(env: Bindings, customerId: string, currency?: string) {
+  const payments = (await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,(SELECT r.id FROM nc_remittances r WHERE r.payment_id=p.id) AS remittance_id,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? AND (?2 IS NULL OR p.currency=?2) ORDER BY p.received_on,p.id`, customerId, currency ?? null)).filter(row => row.unallocated > 0)
+  const grants = (await all(env, `SELECT g.*,${GRANT_REMAINING_SQL} AS remaining FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=? AND (?2 IS NULL OR g.currency=?2) ORDER BY g.created_at,g.id`, customerId, currency ?? null)).filter(row => row.remaining > 0)
   const carried = await carriedUsageCredits(env, customerId)
   const cashCents = payments.reduce((n, row) => n + row.unallocated, 0), goodwillCents = grants.reduce((n, row) => n + row.remaining, 0), carriedCents = carried.reduce((n, row) => n + row.availableCents, 0)
   const queuedCashCents = payments.filter(row => row.remittance_id).reduce((sum,row) => sum + row.unallocated,0)
@@ -55,7 +55,7 @@ export function applicationStatements(env: Bindings, plan: ReturnType<typeof app
 /** Applied automatically when an invoice issues, if the owner's policy is automatic. */
 export async function issueApplicationStatements(env: Bindings, invoice: Row, carriedCents: number) {
   if ((await creditPolicy(env)).balance_application !== 'automatic') return []
-  const plan = applicationPlan(await balanceSources(env, invoice.customer_id), invoice.total_cents - carriedCents)
+  const plan = applicationPlan(await balanceSources(env, invoice.customer_id, invoice.currency), invoice.total_cents - carriedCents)
   return applicationStatements(env, plan, invoice as { id: string; customer_id: string; currency: string }, 'balance:automatic', clockInstant(env))
 }
 
@@ -67,7 +67,7 @@ export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
   insist(invoice.balance_cents > 0, 'invoice_already_settled', 409)
   const held = await heldMoney(env, invoice)
   if (input.has('held')) insist(input.text('held', { max: 100 }) === held?.basis, 'held_money_changed', 409)
-  const sources = await balanceSources(env, invoice.customer_id)
+  const sources = await balanceSources(env, invoice.customer_id, invoice.currency)
   if (held?.undecided) {
     const apart = new Set(held.sources.filter(row => row.kept_apart_by).map(row => row.id))
     sources.grants = sources.grants.filter(row => !apart.has(row.id))
@@ -225,7 +225,7 @@ export async function balanceView(env: Bindings, actor: Actor, customerId: strin
   const sources = await balanceSources(env, customerId), currency = (await one(env, 'SELECT currency FROM nc_customers WHERE id=?', customerId))?.currency ?? 'USD'
   const requests = await all(env, 'SELECT * FROM nc_balance_requests WHERE customer_id=? ORDER BY prepared_at,id', customerId)
   const entries = await all(env, `SELECT e.*,i.number AS invoice_number,p.reference AS payment_reference,${statedDay('q')} AS returned_on FROM nc_balance_entries e LEFT JOIN nc_invoices i ON i.id=e.invoice_id LEFT JOIN nc_payments p ON p.id=e.payment_id LEFT JOIN nc_balance_requests q ON q.id=e.request_id WHERE e.customer_id=? ORDER BY e.created_at,e.id`, customerId)
-  const receipts = await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? ORDER BY p.received_on,p.id`, customerId)
+  const receipts = await all(env, `SELECT p.id,p.reference,p.received_on,p.amount_cents,${UNALLOCATED_SQL} AS unallocated FROM nc_payments p WHERE p.customer_id=? AND (?2 IS NULL OR p.currency=?2) ORDER BY p.received_on,p.id`, customerId, currency ?? null)
   const allocations = await all(env, 'SELECT a.*,i.number AS invoice_number,p.reference FROM nc_allocations a JOIN nc_invoices i ON i.id=a.invoice_id JOIN nc_payments p ON p.id=a.payment_id WHERE p.customer_id=? ORDER BY a.allocated_at,a.id', customerId)
   const ledger = [
     ...receipts.map(p => ({ at: p.received_on, kind: 'receipt', amountCents: p.amount_cents, reference: p.reference, id: p.id })),

@@ -417,8 +417,9 @@ This informs; it does not stop the switch. Your agent reads the same with
    and pending requests. Prepare it once with `balance.prepare` for a person
    to approve. Record both references and clear it in Stripe the same day.
    It comes off the next bill only if the owner has pressed **Take credit off the
-   next bill by itself** under the customer's **Credit balance**. Otherwise that
-   bill asks for its full amount until a person applies the credit.
+   next bill by itself** under the customer's **Credit balance**. With manual application, the bill still issues. Unused
+   money or goodwill in its currency [pauses requests for payment](/docs/receivables#credit-held).
+   Check the old ledger and any pending charges before applying or separating funds.
 5. Before the first bill, the owner turns on **Invoice email delivery** under
    **Billing**. It starts off, and a bill issued before that is not emailed later by
    itself. Where your tax office asks for the words "Tax invoice", put them in the
@@ -468,7 +469,12 @@ shows what both sides hold now:
   nothing back here for it.
 
 If you also hold money from the customer on no bill, the task says so. It can be a second payment.
-Find out what it is for, then return it or use it for a bill, never both.
+Open **Credit held** on each outstanding invoice. A comparison task only warns
+you. Undecided funds in the bill’s currency pause its email, reminders, pay pages
+and new attempts. Keep schedules paused yourself while comparing. Closing a task
+does not release the money. Applying or separating it can let queued work resume
+even with a task open. A new receipt needs its own review. Keep unrelated deposits
+separate and never both use and return the same money.
 
 Then open the subscription in Stripe and see whether it still runs. Leave exactly one side billing.
 If the plan already ends here, do not end it in Stripe as well: nobody would bill the customer.

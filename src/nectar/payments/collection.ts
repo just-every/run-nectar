@@ -7,7 +7,7 @@ import { actorLabel, requireOwner, type Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
-import { moneyHeldGuard } from '../held-credit'
+import { moneyHeld, moneyHeldGuard } from '../held-credit'
 import type { Input } from '../input'
 import { collectionAuthority, collectionOwner } from '../movein/collection-state'
 import { prepaidFundingForInvoice } from '../prepaid-records'
@@ -25,6 +25,7 @@ export async function prepareNativeCollection(env: Bindings, actor: Actor, input
   await collectionOwner(env, actor)
   input.only(['invoice', 'returnTo'])
   const source = await nativeCollectionSource(env, input.text('invoice', { max: 100 }))
+  insist(!await moneyHeld(env, source.row.id), 'invoice_money_held', 409)
   insist(!await one(env,"SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')",source.row.id),'automatic_collection_managed',409)
   insist(!await one(env,'SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?',source.row.id),'prepaid_topup_invoice_managed',409)
   await prepaidFundingForInvoice(env, source.row.id)
@@ -107,6 +108,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
   const again = notSent(row)
   insist(row.status === 'pending' || again, 'native_collection_already_claimed', 409)
   const { source, basis } = await currentNativeCollection(env, actor, row)
+  insist(!await moneyHeld(env, source.row.id), 'invoice_money_held', 409)
   insist(!await one(env,"SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')",row.invoice_id),'automatic_collection_managed',409)
   insist(!await one(env,'SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?',row.invoice_id),'prepaid_topup_invoice_managed',409)
   await prepaidFundingForInvoice(env, row.invoice_id)

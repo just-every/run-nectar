@@ -4,7 +4,7 @@
 // still return, or to collect what may already be paid.
 import type { Bindings } from '../../auth.server'
 import { canRead, type Actor } from '../actor'
-import { BALANCE_SQL, holdingDisputeSql, PROCESSOR_REVERSED_SQL, reopenedSql } from '../balance-sql'
+import { BALANCE_SQL, holdingDisputeSql, MONEY_HELD_SQL, PROCESSOR_REVERSED_SQL, reopenedSql } from '../balance-sql'
 import { clockInstant } from '../clock'
 import { all, commit, guard, one, readsTogether, stmt, type Row } from '../core'
 import { daysBetween, formatDate, periodsText, today, type Days } from '../dates'
@@ -22,7 +22,7 @@ import { CHARGED_THERE, keptThere, latestChargedThere, readFacts, type ChargedTh
 export type BothSidesState = 'disputed' | 'charge_unresolved' | 'refund_unresolved' | 'both_paid' | 'unpaid_here' | 'closed_here' | 'draft_here' | 'not_billed_here' | 'not_running_here' | 'returned_there'
 export interface BillHere {
   invoice: string; number: string | null; currency: string; totalCents: number; receivedCents: number; returnedCents: number
-  creditedCents: number; owedCents: number; disputed: boolean; chargeUnresolved: boolean; refundUnresolved: boolean
+  creditedCents: number; owedCents: number; moneyHeld: boolean; disputed: boolean; chargeUnresolved: boolean; refundUnresolved: boolean
 }
 interface Held { currency: string; cents: number }
 export interface BothSides { state: BothSidesState; stripe: Omit<ChargedThere, 'customer'>; here: BillHere[]; onNoBill: Held[]; finding: string; next: string }
@@ -32,7 +32,7 @@ const covers = (row: Row, days: Days) => daysBetween(row.period_start > days.fro
 
 /** Bills of this plan whose own lines cover shared days, also one its parent pays. */
 async function billsHere(env: Bindings, facts: ChargedThere) {
-  const lines = await all(env, `SELECT i.id, i.number, i.status, i.currency, i.total_cents, l.period_start, l.period_end, ${BALANCE_SQL} AS owed, ${chargeUnresolvedSql('i.id')} AS unresolved,
+  const lines = await all(env, `SELECT i.id, i.number, i.status, i.currency, i.total_cents, l.period_start, l.period_end, ${BALANCE_SQL} AS owed, ${MONEY_HELD_SQL} AS money_held, ${chargeUnresolvedSql('i.id')} AS unresolved,
       EXISTS(SELECT 1 FROM nc_processor_objects o WHERE o.invoice_id = i.id AND o.status <> 'lost' AND ${holdingDisputeSql('o')}) AS disputed,
       COALESCE((SELECT SUM(o.amount_cents) FROM nc_processor_objects o WHERE o.invoice_id = i.id AND o.kind = 'dispute' AND o.status = 'lost' AND NOT ${reopenedSql('o.account_ref', 'o.object_ref')}), 0) AS lost,
       ${PROCESSOR_REVERSED_SQL} AS reversed,
@@ -50,7 +50,7 @@ async function billsHere(env: Bindings, facts: ChargedThere) {
     // after it has been used, but a credit note for a cash refund must never count a second time.
     const returnedCents = row.received > 0 ? Math.min(row.received, row.reversed + row.lost + await cashReturnedCents(env, row.id)) : 0
     return { issued: row.status === 'issued', bill: { invoice: row.id, number: row.number, currency: row.currency, totalCents: row.total_cents, receivedCents: row.received - returnedCents, returnedCents,
-      creditedCents: row.credited, owedCents: row.status === 'issued' ? row.owed : 0, disputed: !!row.disputed, chargeUnresolved: !!row.unresolved, refundUnresolved: !!row.refund_unresolved } as BillHere }
+      moneyHeld: row.status === 'issued' && !!row.money_held, creditedCents: row.credited, owedCents: row.status === 'issued' ? row.owed : 0, disputed: !!row.disputed, chargeUnresolved: !!row.unresolved, refundUnresolved: !!row.refund_unresolved } as BillHere }
   }))
 }
 
@@ -88,20 +88,22 @@ function said({ facts, beside, state, bills, running, ends, onNoBill }: Read) {
       `Answer the dispute in Stripe before its deadline. Until the bank has decided${uncertain ? ' and you have checked the unconfirmed outcome' : ''}, give nothing back on either side${waits}, issue no credit and collect nothing more for these days. ${onward}`],
     charge_unresolved: [`${uncertain} ${there}`, check],
     refund_unresolved: [`${uncertain} ${there}`, check],
-    both_paid: [`Both sides hold money for ${days}. Stripe holds ${stripe(kept)} and Nectar holds ${received}.${owed ? ` Nectar still asks for ${owed}. Do not collect it before comparing the bills.` : ''}${other}`,
+    both_paid: [`Both sides hold money for ${days}. Stripe holds ${stripe(kept)} and Nectar holds ${received}.${owed ? ` ${owed} remains due here. Do not collect it before comparing the bills.` : ''}${other}`,
       `${compare} ${bills.every(row => row.receivedCents <= row.creditedCents) ? 'The credit already covers the payment here. Do not refund or credit it again.' : 'Return only a verified duplicate amount still outstanding, once, on one side.'} ${onward}`],
-    unpaid_here: [`Nectar’s ${bills.length > 1 ? 'bills' : 'bill'} ${names} ${bills.length > 1 ? 'cover' : 'covers'} ${days} too. Nectar still asks for ${owed}.${other}`,
+    unpaid_here: [`Nectar’s ${bills.length > 1 ? 'bills' : 'bill'} ${names} ${bills.length > 1 ? 'cover' : 'covers'} ${days} too. ${owed} remains due here.${other}`,
       `Compare the lines before you collect it. If they are for the same service, keep one of the two bills. ${onward}`],
     closed_here: [`Nectar’s bill ${names} for ${days} holds no money. Stripe holds ${stripe(kept)}.`, `No refund is due on Nectar’s bill. Do not ask for it again before you have compared the lines of both. ${onward}`],
-    draft_here: [`Nectar has a draft for ${days}, not issued, so no payment for these days is recorded here.`, `Decide which side bills these days before you issue the draft. ${onward}`],
-    not_billed_here: [`Nectar has issued no bill for ${periodsText(running)}, so no payment for these days is recorded here. The next bill run can still bill them.`, `Decide which side bills them before that run, and keep this task open until then. ${onward}`],
+    draft_here: [`Nectar has a draft for ${days}, not issued, so no payment has been applied to a bill here for these days.`, `Decide which side bills these days before you issue the draft. ${onward}`],
+    not_billed_here: [`Nectar has issued no bill for ${periodsText(running)}, so no payment has been applied to a bill here for these days. The next bill run can still bill them.`, `Decide which side bills them before that run, and keep this task open until then. ${onward}`],
     not_running_here: [`The plan ended here${ends ? ` on ${formatDate(ends)}` : ''}, so Nectar has not billed ${days} and no bill run will.`,
       'Nothing here needs a refund or a collection for these days. Stripe is the only side that bills this plan: see there that it still runs, and end it there only if the customer leaves. Then mark this task done.'],
     returned_there: [`${there} ${nectar}`, `Give nothing back here for Stripe’s payment. If the plan still runs in Stripe, its next renewal charges again. ${onward}`],
   }
   const [finding, next] = text[state], waiting = state === 'disputed' || !!uncertain
-  return { finding: `${finding}${back}${restOf(facts, stripe)}${held ? ` You also hold ${held} from this customer on no bill. The records do not say what it is for, so it can be a second payment for these days.` : ''}`,
-    next: `${held && !waiting ? `First find out what the ${held} on no bill is for, and leave it there until you have compared both sides. Then return it or use it for a bill, never both. ` : ''}${next}` }
+  const paused = list(bills.filter(row => row.moneyHeld))
+  const hold = paused ? ` New charges, bill email, reminders and pay pages for ${paused} are paused. Review Credit held on each bill before releasing it.` : ''
+  return { finding: `${finding}${back}${restOf(facts, stripe)}${held ? ` You also hold ${held} from this customer on no bill. Check its purpose and any decision to keep it apart on the invoice.` : ''}${hold}`,
+    next: `This task alone does not stop billing or collection. Pause affected schedules on both sides. ${held && !waiting ? `First find out what the ${held} on no bill is for, and leave it there until you have compared both sides. Keep unrelated deposits separate. Only use or return a verified overpayment once. ` : ''}${next}` }
 }
 
 /** `told` are the facts of every such task: a bank can still be deciding on another Stripe invoice for the same days. */

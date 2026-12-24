@@ -4,7 +4,7 @@
 // durable claim, so a repeated or interrupted request charges nothing twice.
 import type { Bindings } from '../../auth.server'
 import { requireOwner, type Actor } from '../actor'
-import { BALANCE_SQL, HELD_CREDIT_SQL } from '../balance-sql'
+import { BALANCE_SQL, HELD_CREDIT_SQL, MONEY_HELD_SQL } from '../balance-sql'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { all, insist, NectarError, one, parseJson, readsTogether, type Row } from '../core'
@@ -107,22 +107,23 @@ const OPEN = `(SELECT i.id, i.number, i.issue_date, i.due_date, i.currency, i.bi
     AND NOT EXISTS(SELECT 1 FROM nc_invoice_partial_reservations WHERE invoice_id=i.id)
     AND NOT EXISTS(SELECT 1 FROM nc_payment_link_attempts WHERE invoice_id=i.id AND payment_intent_ref IS NOT NULL AND status IN ('open','captured'))
   ) WHERE amount_cents BETWEEN 50 AND 99999999`
-const count = async (env: Bindings, which: string, day: string) => (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM ${OPEN} AND due_date<=? AND ${which}`, day))!.n
+const count = async (env: Bindings, which: string, day: string, ...params: string[]) => (await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM ${OPEN} AND due_date<=? AND ${which}`, day, ...params))!.n
 const companyDay = async (env: Bindings) => localDate(clockInstant(env), (await requireBusiness(env)).timezone)
 
 /** Due bills of customers linked to a Stripe customer, for the front page. Asks Stripe nothing, so a card may still be missing. */
-export const dueCardBills = async (env: Bindings) =>
-  count(env, 'NOT automatic AND payer_id IN (SELECT customer_id FROM nc_stripe_customer_bindings)', await companyDay(env))
+export const dueCardBills = async (env: Bindings, waiting: string[]) =>
+  count(env, 'NOT automatic AND payer_id IN (SELECT customer_id FROM nc_stripe_customer_bindings) AND id NOT IN (SELECT value FROM json_each(?))',
+    await companyDay(env), JSON.stringify(waiting))
 
 /** What a card charge would come on top of: money the company holds for the bill's customer (`held`), transfers that arrived and
  * wait for a person to say what they pay (`waiting`), and whether the bill itself prints how to pay, so a transfer may be on its way. */
 async function moneyBeside(env: Bindings, invoices: string[]) {
-  return new Map((await all(env, `SELECT i.id, ${HELD_CREDIT_SQL} AS held,
+  return new Map((await all(env, `SELECT i.id, ${HELD_CREDIT_SQL} AS held, ${MONEY_HELD_SQL} AS money_held,
       COALESCE((SELECT SUM(MAX(0, ${UNALLOCATED_SQL})) FROM nc_payments p JOIN nc_remittances r ON r.payment_id = p.id WHERE p.customer_id = i.customer_id AND p.currency = i.currency), 0)
       + COALESCE((SELECT SUM(amount_cents) FROM nc_remittances WHERE status = 'staged' AND customer_id = i.customer_id AND currency = i.currency), 0)
       + COALESCE((SELECT SUM(amount_cents) FROM nc_processor_cash_unmatched WHERE amount_cents > 0 AND customer_id = i.customer_id AND upper(currency) = i.currency), 0) AS waiting,
       trim(COALESCE(json_extract(i.calculation_json, '$.inputs.invoiceContent.branding.remitTo'), '')) <> '' AS says
-    FROM nc_invoices i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(invoices))).map(row => [row.id as string, { heldCents: row.held as number, waitingCents: row.waiting as number, printsPaymentDetails: !!row.says }]))
+    FROM nc_invoices i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(invoices))).map(row => [row.id as string, { moneyHeld: !!row.money_held, heldCents: row.held as number, waitingCents: row.waiting as number, printsPaymentDetails: !!row.says }]))
 }
 
 /** Every issued bill still owed that nothing else is collecting, with the card a charge would use or why there is none.

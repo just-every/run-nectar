@@ -73,7 +73,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const cancellations = await all<{ subscription_id: string }>(env, "SELECT subscription_id FROM nc_interval_cancellations WHERE status = 'pending' ORDER BY prepared_at")
   const overdueGroups=await all<{n:number;total:number;currency:string}>(env,`SELECT COUNT(*) AS n,COALESCE(SUM(${BALANCE_SQL}),0) AS total,i.currency FROM nc_invoices i WHERE i.status='issued' AND i.due_date<? AND ${BALANCE_SQL}>0 GROUP BY i.currency ORDER BY i.currency`,localDate(clockInstant(env),b.timezone))
   const overdue={n:overdueGroups.reduce((sum,row)=>sum+row.n,0),amounts:overdueGroups.map(row=>money(row.total,row.currency)).join(' and ')}
-  const chargeable = actor.role === 'owner' ? await dueCardBills(env) : 0
+  const chargeable = actor.role === 'owner' ? await dueCardBills(env, waiting.map(bill => bill.id)) : 0
   const tasksOpen = await count(env, "SELECT COUNT(*) AS n FROM nc_tasks WHERE status = 'open'")
   const work = ([
     asked && { icon: 'alert', label: `Your agent asks for ${asked} decision${asked === 1 ? '' : 's'}`, href: '/agents' },
