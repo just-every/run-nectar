@@ -1055,6 +1055,13 @@ amount, or a swap across the first close, is still refused.
   and quantities but no amount, so its total falls by what that usage was
   worth. A monthly report frozen before the erasure keeps the earlier figure.
   Do not estimate the difference or add it back.
+- An erasure on 0.1.47 or earlier lost which usage events a correction had
+  voided. The usage CSV shows `unknown` as the effective status of each
+  event that may be one of them, and the unbilled report says how many of its
+  records may be void. No upgrade or setting brings that back. The bills,
+  credit notes and corrected amounts are not affected. Do not count an
+  `unknown` event as used or as void. Do not restore a backup from before the
+  erasure to find out, because that brings the erased customer back.
 
 ### Decide a staff-sponsored trial report
 

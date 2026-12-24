@@ -93,6 +93,8 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
   }
   const mutations: ErasureMutation[] = [], changes = new Map<string,{kind:string;fields:Set<string>;records:number}>()
   const noEventIds = new Map<string, string>()
+  // The mark of a void holds its event's ID, so it takes the anonymous ID of that event and the two stay linked.
+  const usageRecords = new Map<string, string>(images.filter(image => image.scoped && image.table === 'nc_usage_events').map(image => [image.row.event_id, image.row.id]))
   for await (const image of withReportParts(env, images)) {
     const { table,row,key,required,foreignKeys } = image
     if (table === 'nc_sandbox_catalogs' || table === 'nc_sandbox_previews' || table === 'nc_sandbox_customers' || table === 'nc_sandbox_invoices' || table === 'nc_sandbox_usage_events') {
@@ -146,7 +148,7 @@ export async function erasurePlan(env: Bindings, customer: Row): Promise<Erasure
       if (column === 'token_hash') { updates[column] = null; continue }
       if (trialField(table, column)) { updates[column] = null; continue }
       if (foreignKeys.has(column) || (column.endsWith('_id') && !['external_id','event_id','customer_external_id'].includes(column)) || column === 'id' || (column === 'subject' && table === 'nc_audit') || keep.has(column) || financialIdentifier(table,column) || typedPlanField(table,column) || /(?:_at|_on|_date|_from|_to|_start|_end)$/.test(column)) continue
-      if (column === 'external_id' || column === 'event_id' || column === 'reference') updates[column] = `erased-${row.id ?? customer.id}`
+      if (column === 'external_id' || column === 'event_id' || column === 'reference') updates[column] = `erased-${(table === 'nc_usage_voids' ? usageRecords.get(value) : null) ?? row.id ?? customer.id}`
       else if (column === 'name' && table === 'nc_customers') updates[column] = 'Erased customer'
       else if (column === 'email' && table === 'nc_contacts') updates[column] = `erased-${row.id}`
       else if (['payment_intent_ref','charge_ref','payment_method_ref','refund_ref'].includes(column) || (['nc_payment_link_attributions','nc_invoice_partial_payments'].includes(table)&&['customer_ref','session_ref'].includes(column))) updates[column]=`erased-${row.id ?? customer.id}`
