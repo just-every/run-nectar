@@ -147,19 +147,36 @@ erased customer is the reason. No blockers means undo can start. Undo the latest
 An undo that had already begun, and whose records are used by now, stays `undoing`. Its
 journal entry then has a `finish`: what would be removed (`remove`), and every record that
 would stay with its reason (`keep`). Read both, then press **Finish this undo**, or send
-`import.job` with `action: "finish"`, that `fingerprint` and `confirm: true`. Then repeat
-`next` until the state is `undone`. The rules:
+`import.job` with `job` set to the move ID, `action: "finish"`, that `fingerprint`
+and `confirm: true`. Read the journal again after each step. The undo ends at `undone`.
 
-- Only what you read is done. If anything changed, the answer is `undo_changed` with the
-  new list, and nothing is removed.
+- Only what you read is done. On `undo_changed`, nothing was removed in that step.
+  Read the journal again before confirming a new review.
 - The person who applied the move finishes it. The owner can also finish a Recurly customer move.
 - Kept records become ordinary records here, and `kept` counts them. This cannot be
   reversed, and a finished undo does not remove them later.
 - Nothing erased comes back. Files that still name an erased customer are refused with
   `erased_import_source`.
 - `finish` is not offered for a complete move. Keep that move.
-- Do not go back to a Nectar version without `finish` after you used it. That version cannot
-  read the finished move: it refuses to erase its kept customers and to open its original files.
+- Never return to an older Worker after using Finish. An older Worker can refuse
+  erasure of a kept customer or access to the original files.
+
+### Rollback of a partial Recurly move
+
+Migration `0202_finish_stopped_undo.sql` adds storage for undo decisions.
+It leaves `0200_report_parts.sql`, frozen reports and existing job policies
+intact. Only new Recurly jobs start with support for retaining conflicts
+during rollback.
+
+- For `rolling_back` **with a review**, the original operator or owner checks
+  `finish.keep` and `finish.remove`, then confirms **Finish this rollback**
+  with the same API fields as above. Each decision covers up to 250 customers to keep.
+  Check the journal for further reviews (`more`) and progress to `rolled_back`.
+- For an **older strict** `rolling_back` job with blockers and **no review**,
+  there is no Finish option. Preserve the database, journal and job ID.
+  Escalate with just the ID to the maintainer for shared import-kit work
+  with sd. Do not retry, request erasure, replay the move, edit its state
+  or bypass month close. The month stays open until the job is resolved.
 
 ## Shadow, then cutover
 

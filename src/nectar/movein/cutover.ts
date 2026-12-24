@@ -10,7 +10,7 @@ import { subscriptionCalendar } from '../billing-plan'
 import { draftFor } from '../billruns'
 import { requireBusiness, taxReady, type Business } from '../business'
 import { clockInstant } from '../clock'
-import { all, commit, fingerprint, guard, insist, newId, now, one, readsTogether, stmt, type Row } from '../core'
+import { all, commit, fingerprint, guard, insist, NectarError, newId, now, one, readsTogether, stmt, type Row } from '../core'
 import { addDays, isDate, localDate, periodContaining, today } from '../dates'
 import { money as moneyText } from '../decimal'
 import type { Input } from '../input'
@@ -63,8 +63,12 @@ export async function previousBiller(env: Bindings, asked?: string | null): Prom
 /** Invoices land last, so a half-landed move would call almost every subscription unproven. */
 export const LANDING = ['applying', 'undoing', 'rolling_back']
 async function requireLanded(env: Bindings, source: MoveSource) {
-  const landing = await one<{ id: string }>(env, `SELECT id FROM ik_jobs WHERE destination = ? AND namespace = ? AND mapping_version = ? AND state IN (${LANDING.map(() => '?')}) LIMIT 1`, MOVE_DESTINATION, source, MOVE_SOURCES[source], ...LANDING)
-  insist(!landing, 'move_unfinished', 409, { next: { action: 'import.job', body: { job: landing?.id, action: 'resume' }, until: 'state is completed' } })
+  const landing = await one<{ id: string; state: string }>(env, `SELECT id, state FROM ik_jobs WHERE destination = ? AND namespace = ? AND mapping_version = ? AND state IN (${LANDING.map(() => '?')}) LIMIT 1`, MOVE_DESTINATION, source, MOVE_SOURCES[source], ...LANDING)
+  if (!landing) return
+  // A reversal may need a person's decision. Only a forward apply can run to completion.
+  const { id: job, state } = landing
+  const next = state === 'applying' ? { action: 'import.job', body: { job, action: 'resume' }, until: 'state is completed' } : undefined
+  throw new NectarError('move_unfinished', 409, { job, state, next })
 }
 
 /** The last period billed is read from the prices a subscription still has; an old add-on's longer term does not move its renewal. */

@@ -269,7 +269,7 @@ const ERRORS: Record<string, string> = {
   precondition_failed: 'something this rests on is no longer as it was when it was prepared, so nothing was done. Open it again, read what it says now, and prepare it anew if this repeats. Do not go on with a step that depends on it.',
   cutover_overlaps_previous_biller: 'the previous biller already billed that period. Choose a later cutover.',
   cutover_billed_by_previous_biller: 'the previous biller bills that renewal itself, or already has. Choose a later cutover, or confirm that you stopped it there before it could bill.',
-  move_unfinished: 'the move is not finished. Press Continue this move until its state says Completed, then check again.',
+  move_unfinished: 'the move is not finished. Check the move journal for its state and any records that need review before cutover.',
   normalized_history_evidence_required: 'Nectar has no record of what these subscriptions were in that month. Choose the month they were read from Stripe, or a later one.',
   cutover_plan_changed: 'what is ready changed since that check. Check again and review it.',
   nothing_ready_to_adopt: 'nothing is ready to start here yet. Check what is held and why.',

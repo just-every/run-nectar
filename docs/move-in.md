@@ -7,8 +7,8 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 
 > **No real book has been moved yet.** Every move so far was of an invented company,
 > with Stripe, mail and the bank played by stand-ins. You may import your own records:
-> an import writes no bill, charges nothing and can be undone until the first
-> subscription starts here. Rehearse on a separate installation of the release you
+> an import writes no bill and charges nothing. You can undo an untouched move
+> while nothing else uses its records. Rehearse on a separate installation of the release you
 > will run, compare every first bill, and know what is still open:
 >
 > - **Not yet run against Stripe itself.** The [one-command rehearsal](#rehearse-the-whole-move-with-one-command)
@@ -223,11 +223,39 @@ a batch nobody has edited or billed on; once its records are used, undo lists
 what blocks it. Bills Nectar only rated to compare with Stripe do not block it: they
 are removed with the batch.
 
-Look at the move in the journal before you undo it. If a customer from it was erased,
-the records kept for them can still use its prices, and undo then refuses before it
-removes anything. If an undo stopped part-way, the journal shows what would go and what
-would stay, with **Finish this undo**. See
-[Undo after an erasure](../IMPORTING.md#undo-after-an-erasure).
+### Undo after an erasure
+
+Open **More → Move in → Move journal** before undoing a move. An erased
+customer's retained financial records can still use imported prices, meters
+and products. Later moves and work in Nectar can also depend on them. A
+blocked **Completed** move stays complete. Nothing is removed and there is
+no Finish option.
+
+For a stopped **undo** (`undoing`), open **What stays, and why**. Check
+every record to keep and the counts still to remove. The person who applied
+the move can check **I have read what stays** and choose **Finish this undo**.
+For Recurly the owner can also confirm. Check the journal after each step.
+When the state is `undone`, the journal counts the records kept. Erased
+information stays erased.
+
+Use the same review for a [new Recurly rollback](#recurly-accounts) only
+when the journal offers **Finish this rollback**. For either decision,
+read a fresh review if anything changes. Month close waits while a move is
+being undone or rolled back.
+
+**Finish is irreversible.** Keep the database and journal. Once you use
+Finish, never switch back to an older Worker. It cannot safely handle
+the decision.
+
+### Confirm an undo or rollback through the API
+
+Read `GET /api/nectar/imports`. Only when the job has a `finish` review,
+check `keep` and `remove`, then send `import.job` with `job` set to the move ID,
+`action: "finish"`, that review's `fingerprint` and `confirm: true`.
+Each confirmation on a new Recurly move covers up to 250 customers to
+keep. If `more` is present, that many still need review. Read the journal
+after each step and get a fresh review on `undo_changed`. A finished job
+shows `kept` when records stayed. Nothing erased comes back.
 
 ## 3. Shadow and cutover
 
@@ -396,26 +424,24 @@ then choose the same file again and select **Apply this exact move**. In
 progress or roll back its untouched records. After completion they can undo
 an untouched move. Large moves can take several resume requests.
 
-Wait for the move to finish before using its customers. While the journal says
-`rolling_back`, **Continue this move** resumes removal. Month close waits until
-the rollback ends. If someone has since used a customer, review **What stays,
-and why** and the count still to remove. Only the importing operator or owner
-can confirm **Finish this rollback**. Check the journal again after each step.
-A new change can require another review. The final state is `rolled_back` and
-the journal shows how many records stayed. A customer whose data was erased
-stays anonymous.
+Wait for the move to finish before using its customers. Rollback takes back
+a partially applied move. For a completed move, follow [Undo after an erasure](#undo-after-an-erasure).
 
-For the JSON API, read `GET /api/nectar/imports`. For an interrupted rollback
-with a `finish` review, check `keep` and `remove`, then send `import.job` with
-the job ID, `action: "finish"`, that review's `fingerprint` and `confirm: true`.
-Each confirmation covers up to 250 customers to keep. If `more` is present,
-that many customers still need review. Read a fresh review after each step
-or if the answer is `undo_changed`.
-
-An earlier move, including one started in 0.1.48, can have blockers but no
-`finish` review during rollback. That move cannot keep a customer in use.
-Stop retrying, preserve the database and give the maintainer just the move ID.
-Do not remove records, request erasure or change the journal to force a close.
+- **New Recurly rollback with a review** (`rolling_back`). If a customer
+  has since been used, open **What stays, and why**. Check the customers
+  listed and the count still to remove. Only the importing operator or
+  owner can choose **Finish this rollback** or
+  [confirm through the API](#confirm-an-undo-or-rollback-through-the-api).
+  Check the journal after each step. A later use can require another
+  review. At `rolled_back` the journal shows how many records stayed.
+  Erased customers remain anonymous. After Finish, never switch back to
+  an older Worker.
+- **Earlier strict rollback with blockers and no Finish** (`rolling_back`).
+  This includes moves started on 0.1.48 before this update. Stop.
+  Preserve the database, journal and move ID. Escalate with just the ID
+  to the maintainer for shared import-kit work with sd. Month close
+  must wait. Do not retry, erase records, replay the move, edit the
+  journal or bypass the close guard.
 
 See [Recurly’s export instructions](https://docs.recurly.com/recurly-subscriptions/docs/export-overview)
 and [Accounts CSV columns](https://docs.recurly.com/recurly-subscriptions/docs/accounts-export).
