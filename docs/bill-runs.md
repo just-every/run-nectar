@@ -158,22 +158,46 @@ subscriptions. An attempt to add the event again returns
 `correction_event_already_voided` (HTTP 409), even at approval of an earlier
 request. Reject that request and prepare any valid additions separately.
 
-If an older correction added the event back, a new replay excludes it from
-both sides of the comparison. A zero change leaves earlier charges in place.
+If an older version billed that event again, **pause before issuing a credit
+by hand**. A later usage correction can already include the duplicate. Check
+the customer's net charges across all affected bills first.
 
-1. Match the CSV's `effective_status` of `voided` and `correction_id` to the
-   approved void. Check the customer's other corrections in
-   `GET /api/nectar/usage/corrections?subscription=ID` for that event in
-   `payload.add_event_ids`. Original line citations alone do not prove a charge.
-2. Hold any affected draft for finance review. Trace each approved difference
-   to the correcting invoice or the correction line on a later bill. Check all
-   affected periods, tax, minimums, prepaid draws, payments and credits already
-   applied or carried. For example, a $12.50 bill less a $5 credit leaves $7.50.
-   A separate $5 charge for that same voided usage raises the net to $12.50.
-3. For an issued duplicate, have finance record a [numbered credit](/docs/receivables)
-   on the bill that charged it, up to the amount still owed. In the unpaid
-   example, a $5 note on the second bill leaves $7.50 due on the first and
-   zero on the second. For money already collected, reconcile existing refunds
-   and balance credits before arranging a return through the approved payment
-   process. Reference both corrections and invoice numbers, verify the net
-   amount, and keep the original invoice, credit and event history intact.
+1. Match the usage CSV's `effective_status` of `voided` and `correction_id`
+   to the approved void. Find the event in a later correction's
+   `payload.add_event_ids` in
+   `GET /api/nectar/usage/corrections?subscription=ID`. Follow its documents
+   to the issued correcting bill or the correction line on the next bill.
+   An event citation by itself does not show that it was charged twice.
+2. Open **Historical usage replay** from the original bill. Include the
+   original period through the latest issued month. Preview with empty event
+   lists to inspect the current position. This cannot issue a note. A zero
+   change with **Review needed** leaves the duplicate undecided.
+3. For a later correction, enter the actual new or corrected events and
+   preview again. Under **Check the duplicate charge**, compare each numbered
+   note on the original and later bills with the finance records. Choose
+   the duplicate it covered, or **Unrelated to the duplicate**. The amount
+   and reason alone cannot establish intent. Choose **Preview with reviewed
+   credits**. Nectar counts each selected note once, including its saved tax.
+   It includes any amount still to credit in the proposed change.
+4. Check the signed change for each period, the tax, the customer explanation
+   and where the credit goes before approving. Under next-invoice policy the
+   note carries forward. Other policies credit the unpaid original and carry
+   the excess. Subtract outstanding carried credit once when checking the net.
+   If someone credited a bill after preparation or a request predates the
+   upgrade, reject the stale request and start again.
+
+For example, a separate $5.81 charge plus $0.58 tax adds $6.39. A numbered
+$6.39 note for that duplicate leaves only the later usage change to credit.
+A $17.89 usage reduction then takes $77.50 to $59.61. Without that note,
+the same correction credits $24.28 against $83.89. A $6.39 service credit
+for a separate outage remains additional relief.
+
+If the charge is still a draft, a note covers several items, the tax or
+service periods cannot be reconciled, or money was returned another way,
+hold the correction for finance. Check payments, refunds, prepaid draws,
+minimums and credits already applied or carried. Do not classify an uncertain
+note as unrelated to proceed. If there is no later usage change, reconcile
+the outstanding duplicate separately with finance before using a
+[numbered credit](/docs/receivables) on an unpaid bill. Keep both invoice
+numbers, the correction references and the reason. Never invent an event
+to trigger a credit.
