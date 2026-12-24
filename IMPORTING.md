@@ -4,6 +4,11 @@ Coming from Paddle, where Paddle is the seller and pays the sales tax: read
 [Coming from Paddle](docs/from-paddle.md). It names the files to capture, what
 stays behind, and when to stay.
 
+Before cutover or a move back, [check for held accounts](docs/backup-and-restore.md#bill-from-another-service).
+Keep automatic billing and charging paused for them in both services. A
+shadow match does not settle missing usage evidence, uncertain credits or
+an unfinished import. Use a bulk start only if all included accounts are clear.
+
 ## Chargebee customers
 
 Use Chargebee’s [Customers import-friendly CSV export](docs/move-in.md#import-chargebee-customers).
@@ -264,21 +269,25 @@ continues to bill and collect until the owner starts a subscription here.
    opens it and hands on what it says. To compare the bills itself, the agent reads
    `GET /api/nectar/subscriptions/ID/upcoming?period=YYYY-MM` for the month of each
    renewal; that also works before anything has started here.
-2. The owner starts everything that is ready with `subscription.adopt` and that
-   `plan`. Each starts at its next renewal, never in a term Chargebee billed. A
-   held one, for example with seats added during the term, is started on its own
-   with `subscription`, `cutover_start` and `acknowledge_unreconciled` once a
-   person has compared its first bill.
+2. Check [account holds](docs/backup-and-restore.md#bill-from-another-service)
+   before the owner uses `subscription.adopt` with that `plan`. Each cleared
+   subscription starts at its next renewal, never in a term Chargebee billed.
+   If the shadow comparison flags a change such as seats added during
+   the term, resolve the difference and compare the first bill. Only then consider an individual start with
+   `subscription`, `cutover_start` and `acknowledge_unreconciled`. Never
+   use that flag to bypass an unresolved account hold.
 3. The same day, cancel each started subscription in Chargebee **at the end of its
    term**, so Chargebee sends no renewal. Nectar does not do this for you. The
    customer keeps the term already paid for.
 4. Capture `subscriptions.json` again and give it to **Check who bills whom** on the
    Move in page, or send it to `shadow.handover`. It names every subscription both
    would bill, or neither. Repeat until `clear` is true.
-5. Grant the credits that the preview named with `balance.prepare` before that
-   customer's next bill, and clear them in Chargebee. Once that bill is issued,
-   **Take … credit off this invoice** on it uses the credit. Record purchase order
-   numbers and payment terms on the customer.
+5. Verify unused credits against the numbered notes, approved and pending
+   adjustments and earlier transfers. Use `balance.prepare` once for each
+   confirmed balance before the next bill and clear it in Chargebee.
+   Check whether the credit was applied automatically on issue. Apply it
+   only if it remains available and due. Record purchase order numbers
+   and payment terms on the customer.
 6. Leave open Chargebee invoices to be paid there. Saved cards and bank mandates
    stay with Chargebee and its payment gateway, and Nectar charges none of them by
    itself: tell the customers who used to be charged that they now pay each
@@ -286,6 +295,8 @@ continues to bill and collect until the owner starts a subscription here.
    bank details under **How customers pay you** in **Business and tax** before you
    approve the first one: a bill keeps the details it was approved with.
 
-To go back before a subscription's first bill here, take back the cancellation in
-Chargebee and end the subscription here on its cutover date. Until anything has
-started here, **Undo this move** removes the whole import.
+To go back, [reconcile the account](docs/backup-and-restore.md#bill-from-another-service)
+before resuming in Chargebee. For a cleared subscription before its first
+bill here, coordinate withdrawing the cancellation in Chargebee with ending
+the subscription here on its cutover date. Use **Undo this move** only for
+an untouched import.

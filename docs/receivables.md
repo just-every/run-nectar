@@ -4,6 +4,11 @@ mail provider; provider acceptance does not confirm mailbox delivery.
 
 ## Charge saved cards
 
+[Keep held accounts out of collections](/docs/backup-and-restore#bill-from-another-service).
+Pause automatic billing and charging for them and untick those bills
+before any batch charge. A listed balance alone cannot settle a usage
+correction or an uncertain payment.
+
 **Receivables → Charge saved cards** is for a company whose customers saved a
 card and allowed later charges. Nectar never works through this list by itself.
 An invoice that an automatic charge or its retry takes is never offered here, so
@@ -27,8 +32,14 @@ it is issued.
 
 ## Credit notes
 
-On an issued invoice, **Issue credit note** with an amount and a reason. A
-credit note is numbered and can never exceed what the invoice still owes.
+For corrected or voided usage, [reconcile every affected bill and prior
+credit](/docs/bill-runs#check-a-charge-for-usage-already-voided) first.
+Keep the account paused while relief is uncertain. Never repeat a usage
+credit by hand or turn it into a second goodwill balance.
+
+For an ordinary reduction on an issued invoice, use **Issue credit note**
+with an amount and a reason. A credit note is numbered and can never
+exceed what the invoice still owes.
 The amount includes tax. Nectar gives tax back in the invoice's own ratio, saves
 the before-tax and tax parts on the note and shows both to the customer. The
 **Invoice tax** report falls by that tax in the month the note is issued. An
@@ -80,13 +91,11 @@ refused and change nothing. End the plan at the end of its term (`term_end`,
 no credit) or make the change at period end (`period_end`). Once the write-off
 is fully recovered, the credit is available again.
 
-The same applies the other way round. An invoice whose correction left credit the
-customer has not used cannot be written off (`write_off_carried_credit`). Use the
-credit up first: bill an untaxed charge for that amount and issue the invoice.
-The credit comes off it, so it owes nothing, and then the write-off goes through.
-The charge is untaxed because the correction note and the write-off already give
-the tax back. Carried credit is used oldest first; if the customer had earlier
-credit, include it in the charge and give it back as goodwill.
+An invoice whose correction left unused credit cannot be written off
+(`write_off_carried_credit`). Review the source note, its tax and any
+applications with finance. Carried credit applies oldest first on a later
+eligible invoice. Do not invent a charge to consume the credit or grant
+it again as goodwill. Leave the write-off pending while the block remains.
 
 Write-offs are in the invoice's own currency. When the invoice carries VAT or
 GST, the write-off shows the tax inside it: the tax reports fall by that tax in
@@ -233,14 +242,17 @@ When an unpaid bill has to go out again under a new number, for example with new
 payment details or a later due date, open it and use **Void and reissue**. It is
 there for an owner or finance person with approval while the bill is wholly
 unpaid and has no credit notes. It works for an ordinary bill in any currency,
-taxed or not. Once any money or credit is on a bill, credit it instead. Above the owner's credit threshold it reads **Ask
+taxed or not. If money or credit has already been applied, check what
+remains with finance. Above the owner's credit threshold it reads **Ask
 another approver to void**, and a different approver confirms it on the same page.
 The replacement draft has the same lines, amount and tax, which cannot be edited.
 Review and issue it like any other. The void mails nothing; the replacement is
 mailed as any new bill is.
 
-If the lines, amount or tax are wrong, issue a credit note for the whole bill
-instead and prepare a new one.
+If the lines, amount or tax are wrong, check the cause before replacing
+a bill. [Correct billed usage](/docs/bill-runs#correct-historical-usage)
+through replay. For other errors on a wholly unpaid, uncredited bill,
+review the full credit and corrected draft together.
 
 The same action is `/api/nectar/invoice.void`, with any required fresh factor.
 Send `invoice`, its `source_fingerprint` as `basis`, a `reason` and `confirm: true`.

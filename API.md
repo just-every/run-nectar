@@ -1352,7 +1352,7 @@ Only open periods that had begun by erasure qualify. Counts and plain sums inclu
 
 An empty `excluded` list means there were no such sources. Reports frozen before these fields existed omit them. A frozen snapshot preserves its own totals and source evidence, subject to erasure of personal details. Use its saved `sourceEvidence` and CSV to check the figures at generation time. A live source can change or disappear on issue or erasure. Report reads require report access. `GET /app/exports/reports/METRIC.csv` uses the same filters, requires export capability and protects spreadsheet formulas.
 
-Humans with export authority use `POST report.schedule {enabled:boolean,day:1..28}` to choose their own monthly report (default off), `GET report-schedule` to read their schedule/outcomes, and `GET report-deliveries/ID` to read only their own frozen reports/source evidence. Unknown recipient/member fields are refused. `/app/report-schedule`, `/app/report-deliveries/ID` and `/app/report-deliveries/ID.csv` are the corresponding signed-in screens/download. The daily scheduled handler reserves the previous-month report on or after the chosen business-local day, freezes current records/AR and source evidence, rechecks active authority and opt-in, then sends figures/definitions with an authenticated snapshot link.
+Members with report read and export authority use `POST report.schedule {enabled:boolean,day:1..28}` to choose their own monthly report (default off), `GET report-schedule` to read their schedule/outcomes, and `GET report-deliveries/ID` to read only their own frozen reports/source evidence. Unknown recipient/member fields are refused. `/app/report-schedule`, `/app/report-deliveries/ID` and `/app/report-deliveries/ID.csv` are the corresponding signed-in screens/download. The daily scheduled handler reserves the previous-month report on or after the chosen business-local day, freezes current records/AR and source evidence, rechecks active authority and opt-in, then sends figures/definitions with an authenticated snapshot link.
 
 Report JSON, source JSON and CSV stay together up to 450,000 combined UTF-8 bytes. Larger snapshots freeze in the same transaction as ordered parts targeting 60,000 bytes each. Whole CSV records and indivisible values can exceed that target. Reads return the complete report and CSV. Splitting does not remove database, memory or request limits. A reservation without a completed snapshot has no saved figures and `csv:null`. The CSV download returns `report_not_ready` (409).
 
@@ -1427,19 +1427,27 @@ Financial actions use that same saved-source engine but replay the complete issu
 For a legacy issued charge that added a voided event back, preview includes
 `review.charges` with the original and charging invoice IDs, the adjustment
 `id`, voids, subtotal, tax and `outstandingCents`. When `review.required` is
-true, the preview excludes duplicate relief pending review. Preparation
-returns HTTP 409 `duplicate_credit_review_required`. Check each numbered
+true, `outstandingCents` is null and the preview excludes duplicate relief
+pending review. A zero delta here does not mean the duplicate was covered.
+Preparation returns HTTP 409 `duplicate_credit_review_required`. Check each numbered
 note in `review.credits` against the business records. Send `credit_review`
 on preview and preparation as an array of strings, one per note. Use
 `CREDIT_ID:ADJUSTMENT_ID` for a whole note covering one of its `eligible`
 adjustments or `CREDIT_ID:unrelated` for a separate credit. No amount or
-reason selects a note automatically. Stop for finance review if the split
-is unclear or Nectar returns `duplicate_adjustment_review_required`.
+reason selects a note automatically. A whole note may cover part of the
+charge. Only the outstanding subtotal and tax enter the comparison. Keep
+the account paused for finance review if evidence is incomplete, a note
+covers several items or Nectar returns `duplicate_adjustment_review_required`
+or `duplicate_credit_exceeds_charge`. Never issue the same credit by hand.
+See [reviewing a duplicate](docs/bill-runs.md#check-a-charge-for-usage-already-voided).
 
 Inspect `plan.review` and the recalculated deltas. When it lists credits,
 human authorization and approval must send `review_basis` equal to the
 prepared correction's `basis` to confirm the allocations. A new note makes
 the plan stale. Reject it and prepare again. Rejection needs no confirmation.
+An empty event selection is useful for read-only preview. Preparation
+requires an actual usage change. An already voided event is refused even
+if it was only an opening reading (`correction_event_already_voided`, 409).
 
 All negative differences create numbered credit notes with exact saved tax attribution. Under `next_invoice`, their full amount carries to later invoices; other policies offset the unpaid original and carry the excess. A fully paid customer's credit remains liability. Later recurring, manual and correcting invoices apply available credits once after total, with a source-citing informational line. Totals/tax/revenue are not reduced again, and backdated application before credit issue is refused. Positive differences become next-invoice lines or a normal separately reviewed correcting draft. Original documents never change; unresolved historical additions or pending corrections block ordinary issue.
 
@@ -2701,6 +2709,15 @@ rather than claiming to distinguish every cause of a lost heartbeat. Neither
 this classification nor reading history retries any work. Ordinary future
 ticks retain each product job's existing eligibility, authority and once-only
 claims; interrupted invoice automation is not automatically recovered.
+
+`scheduled-reports` runs last in the `0 14 * * *` invocation. If only
+this job is unfinished, the preceding jobs returned. Check their own
+outcomes and each recipient's `report-schedule`. An interruption after
+reservation and before the snapshot can leave `preparing`. An interruption
+after the snapshot can leave `sending` with an unknown mail outcome.
+Neither is retried for that reader and month. Follow the
+[partial run guidance](docs/agents-and-access.md#when-a-daily-run-did-not-finish)
+without replaying the invocation.
 
 Error categories are only `storage_failure`, `job_failure`,
 `job_reported_failure` and `execution_lease_expired`. Observations store no

@@ -1,5 +1,15 @@
 ## Prepare a bill run
 
+**Check account holds first.** Pause automatic billing and charging for
+corrected, voided or erased usage, a missing original month's calculation
+after another customer's erasure, unsettled imports or uncertain relief
+for a duplicate.
+[Reconcile the account](/docs/backup-and-restore#bill-from-another-service)
+before approving, applying credit or resuming. Keep held accounts out of
+bulk approvals and finalization even if a draft is clean. Never bill erased
+usage. For an interrupted day, [check the jobs that ran](/docs/agents-and-access#when-a-daily-run-did-not-finish)
+before doing anything by hand.
+
 Open **Billing**, choose the **Month** and press **Prepare draft**. Nectar
 drafts one invoice for every subscription period that started in that month and
 has ended. Periods not yet due, not yet ended or already invoiced are listed,
@@ -9,9 +19,11 @@ sell nothing else. Preparing again replaces the draft.
 
 If a run stalled after you erased a customer, choose the same month and press
 **Prepare draft** again. Nectar leaves the erased customer's records and all
-issued invoices untouched. Check usage and totals in the new run, then approve
-and finalize the new drafts. Earlier approvals do not carry over. You do not
-need to undo an import or restore a backup.
+issued invoices untouched. Earlier approvals do not carry over. A fresh
+draft cannot restore the original month's calculation. If you cannot
+establish that basis for another customer, leave that account paused.
+Compare the new drafts with the source records and review only cleared
+accounts. Do not undo an import or restore erased data to clear a hold.
 
 A later invoice may already include the earlier month's usage. For a plan
 with a monthly fee and a per-unit price, check which events that invoice
@@ -42,7 +54,10 @@ Match the service dates in **Usage** with the source in **Unbilled rated
 usage**. The inspection counts source records. A time-weighted line can also
 use a snapshot from before the period. Use the line’s saved quantity and
 event references to check the charge. Check the usage CSV’s effective status
-before counting a reading.
+before counting a reading. Omit `voided` events. Treat `unknown` as
+unresolved. The report lists erased usage separately under **Not in this
+total**. Its record counts and plain sums have no billable amount. Never
+add them back, even from an earlier frozen report.
 
 Add current rated usage and approved next-invoice debits before tax. For
 example, $12.50 of calls plus two $5 debits gives $22.50. A customer with
@@ -99,8 +114,9 @@ address as they were when you issued it, the customer's name and address, and
 dates the way your country writes them. Nectar never writes "Tax invoice". Where
 your tax office asks for those words, put them in the invoice footer.
 
-Issued invoices never change. To reduce one, issue a credit note
-([Credits, payments and reminders](/docs/receivables)).
+Issued invoices never change. For an ordinary reduction see
+[Credit notes](/docs/receivables#credit-notes). For billed usage, first
+[check for existing corrections and credits](#check-a-charge-for-usage-already-voided).
 
 ## Bills with a later day
 
@@ -128,13 +144,26 @@ calculation inputs, fingerprint, approval and issue events.
 
 ## Correct historical usage
 
-From an issued invoice, open **Historical usage replay**. Choose the original
-periods and recorded event IDs to void or add. Preview reproduces saved prices,
-metric versions, predecessor context and original tax; it writes nothing.
-**Prepare governed correction** freezes the complete affected issued chain,
-its exact before/after tax and revenue effects, reason and customer explanation.
-For histories beyond the preview's 36-period exploration limit, use **Prepare
-complete correction**, then review the saved proposal before deciding.
+Before any action, compare the original readings and service dates with
+issued lines and tax, numbered credits and every pending or approved
+adjustment. From an issued invoice open **Historical usage replay**.
+Preview every billed month through the latest issue, first with empty
+event lists, then with the actual proposed changes. Preview uses saved
+prices, metric versions, opening readings and tax. It writes nothing.
+An export or an unbilled total alone cannot establish the balance.
+
+For more than 36 months, inspect consecutive ranges of up to 36 issued
+months. A later month can depend on an earlier one. Do not sum previews
+or use a short range to settle the full history. If any month or its
+original inputs are missing, leave the account on hold. Check for
+[duplicate charges](#check-a-charge-for-usage-already-voided) before
+preparing a change.
+
+Once reconciled, **Prepare governed correction** saves a proposal for
+the complete affected chain, including tax, revenue, the reason and
+the explanation to the customer. For longer chains use **Prepare
+complete correction**. Verify all periods and any credit assignments
+on the full proposal before deciding. If you cannot verify them, stop.
 
 The owner's governed correction policy chooses the next invoice, a separate
 correcting invoice, or a credit note. Positive differences bill next period or
@@ -158,9 +187,10 @@ subscriptions. An attempt to add the event again returns
 `correction_event_already_voided` (HTTP 409), even at approval of an earlier
 request. Reject that request and prepare any valid additions separately.
 
-If an older version billed that event again, **pause before issuing a credit
-by hand**. A later usage correction can already include the duplicate. Check
-the customer's net charges across all affected bills first.
+If an older version billed that event again, keep automatic billing and
+charging paused. **Never credit the duplicate again by hand.** An upgrade
+does not reconcile past charges. Check the customer's net charges across
+all affected bills first.
 
 1. Match the usage CSV's `effective_status` of `voided` and `correction_id`
    to the approved void. Find the event in a later correction's
@@ -178,26 +208,30 @@ the customer's net charges across all affected bills first.
    the duplicate it covered, or **Unrelated to the duplicate**. The amount
    and reason alone cannot establish intent. Choose **Preview with reviewed
    credits**. Nectar counts each selected note once, including its saved tax.
-   It includes any amount still to credit in the proposed change.
+   A whole note can cover part of the duplicate. Only the remaining
+   subtotal and tax enter the change. A fully credited duplicate contributes
+   nothing more. Inspect the **Still to credit including tax** column.
 4. Check the signed change for each period, the tax, the customer explanation
    and where the credit goes before approving. Under next-invoice policy the
    note carries forward. Other policies credit the unpaid original and carry
    the excess. Subtract outstanding carried credit once when checking the net.
-   If someone credited a bill after preparation or a request predates the
-   upgrade, reject the stale request and start again.
+   When credits are listed, each person authorizing or approving confirms
+   which notes covered the duplicate and what remains. If a new note makes
+   a proposal stale, or an older proposal fails validation, reject that
+   proposal and review a fresh preview. Do not repeat a completed decision.
 
 For example, a separate $5.81 charge plus $0.58 tax adds $6.39. A numbered
 $6.39 note for that duplicate leaves only the later usage change to credit.
 A $17.89 usage reduction then takes $77.50 to $59.61. Without that note,
-the same correction credits $24.28 against $83.89. A $6.39 service credit
-for a separate outage remains additional relief.
+the same correction credits $24.28 against $83.89. Both leave $59.61
+including $5.42 tax. A $6.39 service credit for a separate outage remains
+additional relief and leaves $53.22.
 
 If the charge is still a draft, a note covers several items, the tax or
 service periods cannot be reconciled, or money was returned another way,
 hold the correction for finance. Check payments, refunds, prepaid draws,
 minimums and credits already applied or carried. Do not classify an uncertain
-note as unrelated to proceed. If there is no later usage change, reconcile
-the outstanding duplicate separately with finance before using a
-[numbered credit](/docs/receivables) on an unpaid bill. Keep both invoice
-numbers, the correction references and the reason. Never invent an event
-to trigger a credit.
+note as unrelated to proceed. If no later usage changed, an empty replay
+is for inspection only. Have finance resolve any verified outstanding
+difference against the original records. Retain both bill numbers, the
+correction references and the decision. Never invent an event to trigger a credit.

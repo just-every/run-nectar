@@ -44,9 +44,20 @@ Up to 5,000 events go in one call, reported row by row the same way.
 - unbilled events from earlier periods (billed as late usage in the next
   period, at the price in effect when they occurred).
 
+Inspect `effective_status` in the usage CSV. Exclude voided events.
+`unknown` means the surviving evidence cannot settle whether an event
+was voided. Erased customers can still appear in the inspection. A plain
+sum of their source records cannot establish a calculated metric or a
+charge. Never bill erased use.
+
 ## Correcting usage
 
-Usage is append-only. To correct an event, an agent or a colleague proposes a
-usage correction that voids the wrong events and adds the right ones; Nectar
-checks the additions and computes the effect on the draft invoice before a
-person approves it ([People, roles and agents](/docs/agents-and-access)).
+[Pause billing and charging on affected accounts](/docs/backup-and-restore#bill-from-another-service).
+For unbilled events, an agent or colleague can propose a correction to
+void the wrong events and add the right ones. Review the source and the
+effect on the draft before approving. The new draft needs separate approval.
+
+If a reading affected an issued bill, including an opening reading with
+no invoice number, use [Historical usage replay](/docs/bill-runs#correct-historical-usage).
+Check every billed month and [review existing credits](/docs/bill-runs#check-a-charge-for-usage-already-voided).
+Do not add back a voided event or give duplicate relief by hand.
