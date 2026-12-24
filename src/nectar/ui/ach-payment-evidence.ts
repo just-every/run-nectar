@@ -11,7 +11,7 @@ export async function achPaymentEvidenceSection(env: Bindings, actor: Actor, cus
   const [bindings,invoices]=await Promise.all([
     all(env,'SELECT account_ref FROM nc_stripe_customer_bindings WHERE customer_id=? ORDER BY account_ref',customer.id),
     all(env,`SELECT i.id,i.number,i.currency,${BALANCE_SQL} AS balance_cents FROM nc_invoices i
-      WHERE i.customer_id=? AND i.status='issued' AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
+      WHERE i.customer_id=? AND i.currency='USD' AND i.status='issued' AND NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=i.id)
       AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id)
       AND NOT EXISTS(SELECT 1 FROM nc_invoice_payers WHERE invoice_id=i.id)
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id) ORDER BY i.issue_date,i.id`,customer.id),
