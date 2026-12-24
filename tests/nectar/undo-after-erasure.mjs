@@ -10,12 +10,12 @@ import { file } from './harness.mjs'
 // An erased customer never moves in again, so each part brings a company of its own.
 const SECOND = [['_Nc', '_Second'], ['il_', 'il_second_'], ['api_calls', 'second_calls'], ['ATLAS-', 'SECOND-A'], ['HARBOR-', 'SECOND-H'],
   ['Atlas Freight Inc', 'Second Freight Inc'], ['Harbor Analytics LLC', 'Second Analytics LLC'], ['Willow Bend Studio', 'Second Bend Studio'], ['@', '+second@']]
-const capture = async (changes = []) => Object.fromEntries(await Promise.all(['manifest', 'customers', 'products', 'prices', 'subscriptions', 'invoices', 'meters'].map(async name => {
+export const capture = async (changes = []) => Object.fromEntries(await Promise.all(['manifest', 'customers', 'products', 'prices', 'subscriptions', 'invoices', 'meters'].map(async name => {
   const text = await readFile(new URL(`../fixtures/stripe/${name}.json`, import.meta.url), 'utf8')
   return [name, file(`${name}.json`, changes.reduce((value, [from, to]) => value.replaceAll(from, to), text), 'application/json')]
 })))
 
-function doors(h, owner) {
+export function doors(h, owner) {
   const api = (path, body, status) => h.api(path, owner, body, status)
   return {
     api,

@@ -10,7 +10,8 @@ import { INVOICE_PAGE_HOW } from './saved-card'
 const INVOICE_HOW = 'To bill one sale, POST /api/nectar/proposal.create {"kind":"amendment","title":"Onboarding for Birch","payload":{"one_off_invoice":true,"reference":"YOUR-LASTING-REFERENCE","customer":"ID or external_id","lines":[{"description":"Onboarding","amount":"500.00","taxable":true}],"due_date":"2026-08-01"}}. For a new customer send new_customer {"external_id","name","billing_email"} instead of customer. For several dates send every bill at once to bills.propose, each with the service_date it goes out on.'
 
 const NEXT: Record<string, string> = {
-  import_unfinished: 'A move-in is still landing or being taken back. Check detail.job in GET /api/nectar/imports. Follow the move journal until the job is completed, undone or rolled_back, then close the month.',
+  move_unfinished: 'Check detail.job in GET /api/nectar/imports. If an undo has stopped, review what stays and what goes in the move journal before confirming. Cutover must wait.',
+  import_unfinished: 'Month close must wait. Check detail.job in GET /api/nectar/imports. If rolling_back has blockers and no finish review, preserve the database, journal and job ID and escalate with just the ID to the maintainer.',
   undo_blocked: 'This step removed nothing. Check detail.blockers for the records in use. If detail.finish is present, review what stays and what goes before sending detail.next.body with confirm true. Keep the records of erased customers and closed months.',
   undo_changed: 'A record of this move changed at the same moment, so this step removed nothing. Read GET /api/nectar/imports again and go on from what it shows now.',
   history_revenue_native_overlap: 'Stripe and Nectar both billed this customer for the same days of one service; detail.invoice is the Stripe one. If Stripe’s stands, a person voids the bill here, or credits it in full once paid. No revenue is shown until then, so none is counted twice.',
@@ -144,7 +145,7 @@ function taxMisfitNext({ why, signed, saved_policy: saved }: Row): string | unde
 }
 
 export function refusalNext(code: string, actor: Actor | null, path: string, detail?: unknown): string | undefined {
-  if (code === 'undo_blocked' && (detail as Row)?.state === 'rolling_back') return 'This earlier rollback cannot keep records in use. Keep the records and ask for support with detail.job. Month close remains blocked.'
+  if (code === 'undo_blocked' && (detail as Row)?.state === 'rolling_back') return 'This earlier strict rollback has no Finish option. Preserve the database, journal and job ID (detail.job). Escalate with just the ID to the maintainer for shared import-kit support. Do not retry, erase records, replay the move or bypass month close.'
   if (code === 'signed_total_differs' && detail) { const next = taxMisfitNext(detail as Row); if (next) return next }
   if (actor?.kind === 'agent' && (code === 'forbidden' || code === 'owner_required')) {
     if (!actor.capabilities.has('propose')) return 'This credential’s scope does not cover this. The owner issues scopes at /app/access.'
