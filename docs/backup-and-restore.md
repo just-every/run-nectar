@@ -274,7 +274,7 @@ numbering captures with the erasure register and audit. Compare the invoice
 and credit series and their next numbers separately. For an expired source,
 `source_invoice_id` is empty and `removed_invoice_id` points to the same
 document ID in `nc_erased_records`. Check the count against
-`numberingSourcesDetached` on the [removal receipt](../UPGRADING.md#resume-blocked-financial-removals-after-0148).
+`numberingSourcesDetached` on the [removal receipt](https://github.com/just-every/run-nectar/blob/main/UPGRADING.md#resume-blocked-financial-removals-after-0148).
 Do not recreate the imported invoice or use the capture to restart a series.
 
 ### Check a move after restore
