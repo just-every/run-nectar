@@ -132,7 +132,7 @@ function sendTool<P extends Plan>(env: Bindings, kind: Kind<P>): ToolDefinition 
 }
 const CHANGED = ['cadence_source_changed', 'cadence_already_reserved', 'cadence_already_claimed', 'invoice_delivery_already_claimed', 'already_exists']
 const withdrawn = (error: unknown) => error instanceof NectarError && error.code === 'standing_approval_withdrawn'
-  ? new ToolRefusal(error.code, 'The owner took back the lasting yes to this kind of mail, or agents were stopped, before it was sent. Nothing was sent.', { next: 'Call again with a new idempotency_key. It then waits for the owner.' })
+  ? new ToolRefusal(error.code, 'The owner took back the lasting yes to this kind of mail, or agents were stopped, before it was sent. Nothing was sent.', { next: 'Call again with a new idempotency_key. Company policy or a newer lasting yes can decide it. Otherwise it waits for the owner.' })
   : error instanceof NectarError && REFUSALS[error.code] ? refuse({ refused: error.code }) : error
 
 export const sendTools = (env: Bindings): ToolDefinition[] => [
