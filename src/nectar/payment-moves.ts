@@ -8,6 +8,7 @@ import { clockInstant } from './clock'
 import { all, commit, guard, insist, newId, one, stmt, type Audit, type Row } from './core'
 import type { Input } from './input'
 import { keptApart, notKeptApart } from './kept-apart'
+import { chargeAnswered } from './invoice-voids'
 import { cents } from './decimal'
 import { paymentSent } from './ledger/books-sent'
 import { allocationFactStatements, UNALLOCATED_SQL } from './receivables'
@@ -109,6 +110,7 @@ export async function movePayment(env: Bindings, actor: Actor, plan: MovePlan, r
   ]
   const detail = { payment: payment.id, reference: payment.reference, fromCustomer: owner.id, toCustomer: newOwner.id, to: to.map(pay => ({ invoice: pay.number, amount: pay.amount })), reason, requestedFor }
   const audits: Audit[] = from.length ? from.map(place => ({ actor: by, action: 'payment.move', subject: payment.id, detail: { ...detail, invoice: place.number, amount: place.amount } })) : [{ actor: by, action: 'payment.move', subject: payment.id, detail }]
+  statements.unshift(...await Promise.all(to.map(pay => chargeAnswered(env, pay.bill))))
   if (!plan.apart) statements.unshift(...to.map(pay => notKeptApart(env, pay.bill, payment.id)))
   for (const pay of to) {
     const id = newId()

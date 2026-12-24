@@ -10,6 +10,7 @@ import { BALANCE_SQL } from './balance-sql'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { heldMoney } from './held-credit'
 import { keptApart, keptApartFrom } from './kept-apart'
+import { chargeAnswered } from './invoice-voids'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
@@ -100,7 +101,7 @@ export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
   const seq = await cadenceSourceSequence(env)
   const invoice = await issuedInvoice(env, input.text('invoice', { max: 100 }))
   insist(invoice.balance_cents > 0, 'invoice_already_settled', 409)
-  const held = await heldMoney(env, invoice), reviewed = input.has('held')
+  const answered = await chargeAnswered(env, invoice.id), held = await heldMoney(env, invoice), reviewed = input.has('held')
   if (reviewed) insist(input.text('held', { max: 100 }) === held?.basis, 'held_money_changed', 409)
   const sources = await balanceSources(env, invoice.customer_id, invoice.currency)
   const apart = reviewed ? new Set(held?.undecided ? held.sources.filter(row => row.kept_apart_by).map(row => row.id) : []) : await keptApart(env, invoice.id)
@@ -110,7 +111,7 @@ export async function applyBalance(env: Bindings, actor: Actor, input: Input) {
   const applied = [...plan.grants, ...plan.payments].reduce((n, row) => n + row.amount, 0)
   const linked = await assuranceExecution(env, actor, input, CREDIT_KIND, proof => proof.customer === invoice.customer_id && proof.invoices.some((i: Row) => i.invoice === invoice.id))
   await commit(env, [
-    cadenceSourceGuard(env, seq),
+    cadenceSourceGuard(env, seq), answered,
     guard(env, 'invoice_changed', `(SELECT ${BALANCE_SQL} FROM nc_invoices i WHERE i.id=?)=?`, invoice.id, invoice.balance_cents),
     ...(linked?.guards ?? []),
     ...applicationStatements(env, plan, invoice as { id: string; customer_id: string; currency: string }, actorLabel(actor), clockInstant(env)),

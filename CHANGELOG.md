@@ -18,7 +18,7 @@
 
 **A lasting yes that was taken back** also ends a yes that was given before it and had not started. The agent's answer says what decides the next request: company policy, a newer lasting yes or the owner.
 
-**Known limits.** Nectar does not stop you from using money on a bill whose card payment has no answer. [Ask Stripe first](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder). The list of overdue bills does not leave such a bill out. Nothing here was tried against the real Stripe.
+**Known limits.** A transfer or credit waits while the card payment of its bill has no answer: [ask Stripe first](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder). The list of overdue bills does not leave such a bill out. Nothing here was tried against the real Stripe.
 
 **Upgrade and undo.** Pause both billers. Apply migration 0203 before the new Worker starts. **Before the minute schedule runs again, send Stripe's events for moved plans again:** 0.1.49 kept no record of payments that Stripe Billing took, and charges already agreed go on. Return to 0.1.49 only to look, with jobs and writes off. It has none of these holds.
 

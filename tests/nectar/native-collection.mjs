@@ -217,6 +217,13 @@ export async function nativeCollectionFlow(h,owner,{onState=async()=>{},confirm,
   assert.equal((await api('recovery')).invoices.some(r=>r.invoice===unknown.id),false,'An uncertain first attempt creates neither failed nor recovered cash')
   await onState({label:'uncertain',customer:customers[1],invoice:unknown.id,request:lost})
   assert.equal((await api(`invoices/${unknown.id}`)).paidCents,0,'A lost provider response never fabricates payment evidence')
+  // The customer also sent a transfer. It stays theirs, unused, until Stripe has answered: the card may have paid this bill.
+  const transfer=(await api('payment.record',{customer:customers[1],amount:'5',received_on:'2026-09-30',method:'bank_transfer',reference:'synthetic-nectar-transfer-beside-lost-charge'})).payment
+  const {heldMoney:beside}=await api(`invoices/${unknown.id}`)
+  for(const [action,body] of [['payment.allocate',{payment:transfer,amount:'5'}],['balance.apply',{held:beside.basis}]])
+    assert.equal((await api(action,{invoice:unknown.id,...body},409)).error,'invoice_charge_unresolved')
+  assert.equal((await api(`invoices/${unknown.id}`)).paidCents,0)
+  await api('balance.return',{customer:customers[1],payment:transfer,amount:'5',returned_on:'2026-09-30',reference:'synthetic-nectar-transfer-back',reason:'The customer asked for it back',confirm:true})
   const posts=edge.calls.filter(call=>call.method==='POST').length
   edge.setSearchVisible(false)
   const recoveryStart=edge.calls.length

@@ -130,8 +130,9 @@ The schedule tries agreed charges and retries within minutes. Do this first:
    page until a person uses the money or chooses **Ask for this bill in full**.
 4. Settle anything unclear in [this order](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder):
    the original processor first, then both ledgers, then money, charges and
-   reminders. Nectar does not stop you from using money on a bill whose card
-   payment has no answer. Do not do it.
+   reminders. Nectar now refuses money for a bill whose card payment has no answer
+   (`invoice_charge_unresolved`). For a bill where it was used before the switch,
+   [take it off again](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder).
 5. Inspect every subscription with corrected usage.
    [Review unissued debits](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading)
    on drafts, approved drafts and the next bill, then build affected runs

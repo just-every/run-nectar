@@ -6,6 +6,7 @@ import { clockInstant } from './clock'
 import { cents } from './decimal'
 import { Input } from './input'
 import { keptApart, notKeptApart } from './kept-apart'
+import { chargeAnswered } from './invoice-voids'
 import { allocationFactStatements, BALANCE_SQL, paymentFactStatement, UNALLOCATED_SQL } from './receivables'
 import { remittanceAllocation, remittanceMatch, remittanceSources } from './remittance-matching'
 
@@ -118,7 +119,7 @@ export async function confirmRemittance(env: Bindings, actor: Actor, input: Inpu
     statements.push(guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_remittances WHERE id=? AND status='staged' AND payload_hash=?)", row.id, row.payload_hash),
       paymentFactStatement(env, actor, { paymentId: payment, customerId: preview.customer, amountCents: row.amount_cents, receivedOn: row.received_on,
         currency: 'USD', method: 'bank_transfer', reference: `remittance:${row.id}`, evidence: '' }))
-    for (const allocation of preview.allocations) statements.push(balanceGuard(env, allocation.invoice, preview.customer, allocation.balanceCents),
+    for (const allocation of preview.allocations) statements.push(await chargeAnswered(env, allocation.invoice), balanceGuard(env, allocation.invoice, preview.customer, allocation.balanceCents),
       ...allocationFactStatements(env, actor, payment, { id: allocation.invoice }, allocation.amountCents, newId()))
     statements.push(stmt(env, "UPDATE nc_remittances SET status='confirmed',customer_id=?,payment_id=?,confirmation_hash=?,confirmed_by=?,confirmed_at=? WHERE id=?", preview.customer, payment, hash, actorLabel(actor), clockInstant(env), row.id))
   }
@@ -166,7 +167,7 @@ export async function allocateRemittance(env: Bindings, actor: Actor, input: Inp
   // Only a person with approval puts money on a bill it was kept apart from, also when a part has been used since.
   if ((await keptApart(env, invoice)).has(preview.payment)) requireMember(actor, 'approve')
   const allocation = newId()
-  await commit(env, [...(preview.keptApartBy ? [] : [notKeptApart(env, invoice, preview.payment, preview.availableCents)]), customerGuard(env, preview.customer, preview.customerRevision),
+  await commit(env, [await chargeAnswered(env, invoice), ...(preview.keptApartBy ? [] : [notKeptApart(env, invoice, preview.payment, preview.availableCents)]), customerGuard(env, preview.customer, preview.customerRevision),
     guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_remittances WHERE id=? AND status='confirmed' AND payment_id=?)", row.id, preview.payment),
     balanceGuard(env, invoice, preview.customer, preview.balanceCents),
     guard(env, 'stale', `(SELECT ${UNALLOCATED_SQL} FROM nc_payments p WHERE p.id=?)=?`, preview.payment, preview.availableCents),

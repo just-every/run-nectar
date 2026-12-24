@@ -228,10 +228,11 @@ customer, and for whoever pays their bills:
 If anything is unclear, stay paused.
 
 **Use no other money on a bill whose card payment has no answer.** The bill says
-**Payment result uncertain**. Nectar does not stop you from using a transfer on
-it. If the card was charged after all, **Check existing payment** then refuses,
-and the card money is missing from your books. To put it right, take the transfer
-off the bill again. Under **Credits and payments** enter another open bill of the
+**Payment result uncertain**. Nectar refuses to put a transfer or credit on it until
+the owner has pressed **Check existing payment**. On 0.1.49 and earlier it did not.
+If a transfer was used there and the card was charged after all, **Check existing
+payment** refuses, and the card money is missing from your books. To put it right,
+take the transfer off the bill again. Under **Credits and payments** enter another open bill of the
 same customer as **Right invoice number** and press **Move payment**. If there is
 none, an agent uses
 [`nectar.payment.move`](/docs/agents-and-access#take-a-payment-off-a-bill), which

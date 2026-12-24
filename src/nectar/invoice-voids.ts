@@ -17,10 +17,18 @@ import { revenueCreditStatements } from './revenue-records'
 
 // A provider write may have succeeded before its response was lost. Its
 // durable claim must settle before a correction can consume the owed balance.
-const chargeUnresolved = (invoice: string) => `SELECT invoice_id FROM nc_native_collections WHERE invoice_id=${invoice} AND ${CHARGE_SENT_SQL}
+const confirmedUnresolved = (invoice: string) => `SELECT invoice_id FROM nc_native_collections WHERE invoice_id=${invoice} AND ${CHARGE_SENT_SQL}`
+const chargeUnresolved = (invoice: string) => `${confirmedUnresolved(invoice)}
   UNION ALL SELECT invoice_id FROM nc_automatic_collections WHERE invoice_id=${invoice} AND status IN ('claimed','uncertain','pending_settlement')`
 /** A charge Nectar sent for this invoice has no confirmed outcome yet, so other money for it waits. */
 export const chargeUnresolvedSql = (invoice: string) => `EXISTS(${chargeUnresolved(invoice)})`
+/** A person's money goes on no bill whose card the owner charged without an answer yet: the customer may have paid already, and
+ * a bill that owes less could no longer take that payment in. A charge the customer agreed to in advance keeps what the bill no
+ * longer owes as credit, so it needs no such wait. The guard refuses a charge that is sent while this is being saved. */
+export async function chargeAnswered(env: Bindings, invoice: string) {
+  insist(!await one(env, confirmedUnresolved('?1'), invoice), 'invoice_charge_unresolved', 409)
+  return guard(env, 'invoice_charge_unresolved', `NOT EXISTS(${confirmedUnresolved('?')})`, invoice)
+}
 const unresolvedCollection = `SELECT invoice_id FROM nc_invoice_partial_reservations WHERE invoice_id=?
   UNION ALL ${chargeUnresolved('?')}
   UNION ALL SELECT invoice_id FROM nc_processor_cash_applications WHERE invoice_id=? AND status='uncertain'
