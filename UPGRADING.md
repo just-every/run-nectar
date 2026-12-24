@@ -61,6 +61,7 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.45](#moving-from-0144-to-0145) | | Go once through **Look once, after the update** in [the changelog](CHANGELOG.md) | Decide bought credit whose purchase is not paid. Do not repeat there a call that made a key, a secret or a link |
 | [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
 | [0.1.47](#moving-from-0146-to-0147) | | Decide the old lost disputes and Stripe refunds that Home now lists. Limits count 24 hours. New: `read.money_taken_back` | Decide the open items on Home. Issue no credit note there for a refund whose bill was opened again |
+| [0.1.48](#moving-from-0147-to-0148) | Pause removals and check earlier receipts and settings | Reconcile any loss before resuming | Keep writes and jobs off. Earlier versions can remove settings when records expire |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
@@ -84,6 +85,45 @@ Go straight back to the version you came from. "Restore only signed v0.1.N" in a
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Moving from 0.1.47 to 0.1.48
+
+An older sweep could remove business settings when it removed a customer's expired financial records after a usage correction. It could also leave parts of that correction behind. Both the daily job and **Remove expired retained documents** use the same sweep. The button acts on every group due. **Do not use it to test a working installation.**
+
+1. Pause scheduled jobs, queues, new requests and writes. Let work in progress finish. Keep the current Worker and bindings and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update) and objects privately.
+2. Check for earlier removals as described below. Switch the whole Worker on the same stores. From 0.1.47 with migrations through 0199 there is no migration, backfill, new permission or new setting.
+3. Check the same receipts, a retained invoice and another customer's balance. Compare the prepaid refund notice senders and templates and the retry policy with the owner's approved choices. Resume the usual schedule and traffic only after reconciling any differences.
+
+### Check earlier removals
+
+As the owner, open **Privacy erasure** and expand each **Erasure receipt** with a removal. Read the **removal** record kinds and counts separately from the changes made at approval. Compare with the audit entries for `erasure.financial.remove`. An earlier receipt that lists a settings table needs investigation even if a row exists today.
+
+On a private, isolated copy of the current database, these read-only checks return only counts and table names. Use the database snapshot for this check. A portable archive omits the privacy counter.
+
+```sql
+SELECT
+  (SELECT count(*) FROM nc_privacy_generation WHERE id = 1) AS privacy,
+  (SELECT count(*) FROM nc_prepaid_refund_mail_settings WHERE id = 1) AS refund_mail,
+  (SELECT count(*) FROM nc_retry_selection_generation WHERE id = 1) AS retries;
+
+SELECT json_extract(item.value, '$.kind') AS record_kind,
+       sum(json_extract(item.value, '$.records')) AS removed_rows
+FROM nc_erasure_requests AS r, json_each(r.receipt_json, '$.removal.records') AS item
+WHERE r.purged_at IS NOT NULL
+GROUP BY record_kind ORDER BY record_kind;
+```
+
+The first query should give **1, 1, 1**. These are row counts. The counter values themselves vary. The second query should never list those three tables. Also check any unexpected kind against a trusted earlier snapshot, including `nc_pantry_mapping` and `nc_company_number_start` if used. An empty result alone cannot prove that the settings are intact.
+
+**If anything is missing or uncertain**, keep affected work paused. Preserve the current database, receipts, audit and latest erasure journal. Have the owner and the person responsible for privacy compare trusted backups in isolation with all later changes, including mail stops, payments, erasures and removals. Account for any remaining expired history. Agree on a recovery plan and rehearse it on a separate copy before resuming. Keep erased identities and expired documents out of the working installation.
+
+A receipt records counts, not the lost values. This update does not recreate settings, reset counters or repeat earlier removals. Never insert defaults, rerun migrations, clear removal markers, replay payments or mail, or restore an older database over the current one. Where the evidence cannot establish a value, leave it unresolved and seek recovery help.
+
+### Going back to 0.1.47
+
+For an isolated read-only check, stop traffic, writes and jobs and take a fresh backup. Use the signed 0.1.47 Worker and its original bindings on the same stores. Compare the surviving invoices, settings, receipts and audit. Return to 0.1.48 and check again before allowing writes or jobs. This was tried locally with invented records, including an approved correction and a completed removal. Removed bills stayed absent in both versions.
+
+**Going back is unsafe if either scheduled or manual removal can run.** A group can fall due while the old Worker is running. Stay on 0.1.48 if you cannot keep both paths closed. Switching versions cannot undo a removal.
 
 ## Moving from 0.1.46 to 0.1.47
 

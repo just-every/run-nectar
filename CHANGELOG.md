@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.48 — 2026-12-24
+
+**Removing expired bills keeps the business settings.** When a customer had corrected usage, an earlier removal could mistake a correction number for the number of a settings row. That could stop the next erasure, lose the choice of who sends prepaid refund notices or interfere with payment retries.
+
+Nectar now checks the kind of record and the customer before removing a bill, payment or credit note. It follows the links to the billed usage, approved corrections and purchased prepaid credit. Other customers keep their records. The removal receipt lists the kinds and counts removed.
+
+**The seven-year rule stays the same.** The whole group expires on the seventh anniversary of the latest recorded issue or payment date, in the business timezone. A February 29 anniversary falls on February 28 in a shorter year. Nectar checks the saved dates before acting on an older receipt that says February 29 in such a year.
+
+**If any records have already expired**, check the removal receipts and settings before resuming work. The update prevents another mistaken removal. It cannot recover a missing setting or reconstruct what an earlier removal left behind. Keep a private backup and all later erasure records. Never put an old database back over the current one or guess a missing value.
+
+**Upgrade and undo.** There is no migration or change of access. Switch the whole Worker on the same stores. A local rehearsal with invented records went back to 0.1.47 for reads and forward again. Removed documents stayed gone. The old version can still remove settings. Use it only in isolation with writes and scheduled jobs stopped. If you cannot block both automatic and manual removal, stay on the fixed version.
+
+See [the upgrade and recovery checks](UPGRADING.md#moving-from-0147-to-0148).
+
 ## 0.1.47 — 2026-12-24
 
 Your credit limits now hold for a whole day and not for each piece, and Nectar tells you when a payment was taken back: a card dispute you lost, or a refund made in Stripe. **Nothing here was tried against the real Stripe:** disputes, refunds and top-ups were played with a stand-in.
