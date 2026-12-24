@@ -170,12 +170,28 @@ that return, or leave it for the next bill. If credit comes off the next bill by
 record a return before that bill issues. Money used on a bill can no longer be returned
 as balance.
 
-An unpaid bill of a customer whose money you hold shows **Credit held** with the
-amount. **Use this credit** applies it to that bill in one step, and **Use this
-customer's credit** below it applies one payment that you choose. Until someone does, the bill
-asks for its full amount, and its email and the customer's page say what is held.
-**Issue credit note** is something else: it lowers what the bill asks for and
-leaves the customer's money unused.
+### Credit held
+
+If the next bill issues while you hold money for the customer, open **Credit
+held** on the invoice. Check the references, amounts and any payment already
+under way. Keep the bill on hold if you do not know what a payment was for.
+The bill still has a number and a due date. While you check, Nectar pauses
+its email, reminders, pay pages and new collection attempts. Earlier emails
+and payment instructions already sent cannot be recalled.
+
+- If the money is for this bill, **Use this credit** applies up to the amount
+  owed. For one payment or a portion, choose the reference and amount under
+  **Use this customer’s credit**. Review a remittance on **Receivables**.
+- For an unrelated deposit, **Ask for this bill in full** keeps the funds
+  separate for this bill only. The balance stays due. A new payment calls
+  for a new decision. **Use this credit instead** changes an earlier decision.
+- **Issue credit note** lowers the bill itself and leaves held money unused.
+
+Only a person with approval can apply the balance or keep it apart. A queued
+bill email is checked again within 15 minutes. A fully paid bill says it is
+paid and a partly paid bill gives the remainder. Check **Invoice email** for
+other holds, a missed send or a changed message that needs fresh approval.
+The queue expires after 30 days. Do not send a second copy while it waits.
 
 ## Payments
 

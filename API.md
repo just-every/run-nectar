@@ -240,7 +240,8 @@ page with `limit` and `next_cursor` to read all of them.
 | `balance.goodwill` | a person with approval | `customer`, `amount`, `reason`; at or below the threshold one person executes |
 | `balance.return` | a person with approval | `customer`, `payment`, `amount`, `reason`, `reference`, optional `returned_on` (the day the money left; default now); returns unallocated cash and records the transfer the business sent. It counts on that day, or in the first open month once that month is closed. A second return from the same payment under the same `reference` answers `409 return_reference_exists`, directly or by approval, and so does the same amount already recorded under it with `payment.return` |
 | `balance.prepare` / `balance.approve` | a person with approval | `kind` (`goodwill` or `return`) plus the same fields / `request`; above the threshold a different approver executes. The `returned_on` a return is prepared with stays its day, however late the approval. Only when it was prepared without one can the approver send `returned_on`; another day answers `409 returned_on_already_given` |
-| `balance.apply` | a person with approval | `invoice`; applies goodwill then oldest cash |
+| `balance.apply` | a person with approval | `invoice`, optional `held` from the [review of money held](#review-money-held-for-a-bill). Applies goodwill then oldest available cash |
+| `balance.keep_apart` | a person with approval | `invoice`, `held` from the same review. Records that these funds are for something else and leaves the outstanding balance unchanged |
 | `ledger.post` | a person with approval | optional `posting`; retries pending QuickBooks postings once each and adopts an entry the ledger already holds |
 | `payment.return` | a person with approval | `payment`, `amount`, `returned_on`, `reference`, `reason`, and `invoice` when the payment covers several; records money already sent back from a wire, a check or a card payment a person recorded, applied to an issued invoice in any currency. Above the owner's credit limit it waits, and another person sends `refund` with its ID. While that limit is set, every return in another currency than USD waits the same way |
 | `payment.record`, `payment.allocate` | owner, finance | `customer`, `amount`, `received_on`, `method`, `reference`, `evidence` / `payment`, `invoice`, `amount`. A customer has one payment for each `reference`; another under it answers `409 payment_reference_exists`, and `detail` names the earlier `payment`, `amountCents`, `currency`, `receivedOn` and `repeat` (same amount, currency and day) to callers who read payments. A repeat is not recorded again; different money takes the reference followed by the date received. Typing the bank's words, amount and day of a payment already recorded from a statement answers the same way |
@@ -383,11 +384,11 @@ takes these fields for the first bill and each later amount in `later`.
   issued without details has `invoiceState.paymentNote`.
 - **Memo.** `impact.invoice.memo` is the customer's invoice memo that the bill
   prints, when one is saved. The approval page shows it too.
-- **Money held.** When Nectar already holds the customer's own money in the
-  bill's currency, `credit_note` says how much, that the bill still asks for its
-  full amount, and that a person can apply it. `proposals/ID` gives it as
-  `impact.invoice.creditNote`, and as `invoiceState.creditNote` while an issued
-  bill is unpaid. Nothing is applied by itself.
+- **Money held.** `credit_note` describes unused cash or goodwill in the
+  bill's currency and the application policy. `proposals/ID` gives it as
+  `impact.invoice.creditNote` and as `invoiceState.creditNote` while an issued
+  bill is unpaid. With manual application, [review the money held](#review-money-held-for-a-bill)
+  before asking for payment.
 - **Instalments.** Send every amount of the sale in the same call, each later
   one with its `service_date`, as [below](#plan-the-later-bills-of-a-sale). Do
   not prepare a later amount again on its day.
@@ -716,6 +717,40 @@ owes that sum. To give the sum up later, write the bill off. Agents on `/mcp`
 read the list, without names, through `nectar.money.taken_back` with its own
 grant `read.money_taken_back`; no agent can decide. This is proven only against
 a simulated Stripe.
+
+#### Review money held for a bill
+
+For an open bill, a reader with invoice and payment access can check
+`GET /api/nectar/invoices/ID`. When there is money in the bill's currency on
+no invoice, `heldMoney` lists the sources, their unused amounts in cents and
+who has kept each one apart from this bill. `balanceCents` is still the amount
+owed. Only a recorded allocation or credit changes it.
+
+While `heldMoney.undecided` is true, the bill stays issued. Nectar pauses
+bill mail, reminders, pay pages and new collection attempts for it. Do not
+send another request. Check any earlier payment in flight first. Only a
+signed-in member with approval can make the following decisions.
+
+- Pass `invoice` and `held: heldMoney.basis` to `balance.apply` to use up to
+  `heldMoney.usableCents`, capped at the open balance. Pending remittances
+  need their own review. If some funds are already separate, they stay
+  separate while other funds are undecided. Applying when all are separate
+  explicitly changes the earlier decision. To use just one payment or part
+  of it, specify its ID and amount with `payment.allocate`.
+- Pass both fields to `balance.keep_apart` only when the remaining money is
+  for something else. This records the decision for this bill and these
+  amounts. It neither spends nor returns money. New funds need a new decision.
+
+Send the basis you read. A stale decision returns `409 held_money_changed`.
+Older callers that omit `held` on `balance.apply` request the balance available
+at execution. The invoice form always supplies it. The owner's existing
+`automatic` application policy still applies at issue.
+
+Queued issue mail is checked again within 15 minutes while held, subject to
+other holds and its 30-day expiry. Check `delivery` before mailing again.
+An earlier approval for exact words does not authorize changed text.
+After `invoice_delivery_words_changed` or `approval_evidence_changed`, review
+the new message and get fresh approval before sending it.
 
 #### What came in between two days
 
@@ -1954,7 +1989,7 @@ The existing `business.configure` action accepts `invoice_branding` with `color`
 
 An issued customer invoice at `/portal/invoices/{id}` offers `format=pdf` and `format=logo`, using the same existing owner-issued, fifteen-minute revocable customer session. Neither an operator cookie nor an invoice ID alone grants access. The PDF includes saved branding, terms and fields plus current credits, payment allocations and balance. A buyer's name or an address that the PDF's font cannot print is left off it, and never stops the PDF or its mail: a line says that the name is in full on the invoice's own page. Other unsupported text, such as in a line or memo, is refused. No new long-lived public capability or processor payment door is implied.
 
-`invoice.automation.prepare` takes `enabled` and `hour` (0 through 23 in the business billing timezone). Only the owner prepares. `invoice.automation.decide` takes `request`, `decision`, and the explicit `confirm_single` flag only for an owner without another active owner or finance approver; otherwise a different owner or finance member approves. Both decisions require a fresh factor when the installation requires one. Agents never approve. The existing billing page shows pending policies and daily outcomes. `invoice.automation.run` is an owner-only local execution door for the same scheduler Cron uses.
+`invoice.automation.prepare` takes `enabled` and `hour` (0 through 23 in the business billing timezone). Only the owner prepares. `invoice.automation.decide` takes `request`, `decision`, and the explicit `confirm_single` flag only for an owner without another active owner or finance approver; otherwise a different owner or finance member approves. Both actions require a fresh factor when the installation requires one. Approval uses a signed-in member session. A Finance member can be the second approver. A prepare credential cannot decide, and the delegated Business agent door exposes no decision tool, even when its sponsor is in Finance. Anyone operating a member session acts with that member's authority and attribution. Keep the session with the person who approves. The existing billing page shows pending policies and daily outcomes. `invoice.automation.run` is an owner-only local execution door for the same scheduler Cron uses.
 
 The adopted default is off, with no automatic invoice email or processor charge. A daily durable reservation prevents duplicate attempts; ordinary billing fingerprints, exception refusal and financial transactions remain authoritative. Each approval and issue rechecks the policy revision and current policy-maker and approver roles. Failed or interrupted attempts need human review; automatic recovery and catch-up older than the previous month are not implemented. These automatic-issue defaults await ct approval, and INV-001 remains PARTIAL.
 ### Prepaid refund intake and notices (CAT-012)

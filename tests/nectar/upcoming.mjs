@@ -49,8 +49,8 @@ export async function upcomingFlow(h, owner, onReady = async () => {}) {
 
   const emptyHtml = await h.page(`/app/subscriptions/${subscription}?preview_period=2026-01`, owner)
   assert.ok(emptyHtml.includes('$170.50') && emptyHtml.includes('$10.00'), 'USE-006 operator preview shows the same pending credit and total')
-  const billingDate = new Date(`${empty.billingDueDate}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
-  assert.ok(emptyHtml.includes(billingDate), 'The preview shows the day the run bills this subscription')
+  const billDay = new Date(empty.billingDueDate).toLocaleDateString('en-US', { timeZone: 'UTC', dateStyle: 'medium' })
+  assert.ok(emptyHtml.includes(billDay), 'USE-006 the preview includes the calculated bill date')
 
   const event = ['use006-a', '3.25', '2026-01-05T12:00:00-08:00']
   assert.equal((await submit(...event)).accepted, 1)
@@ -209,8 +209,9 @@ export async function upcomingFlow(h, owner, onReady = async () => {}) {
   const retainer = (await h.api('product.create', owner, { code: 'use006-retainer', name: 'Research retainer' })).id
   const quarterly = (await h.api('price.create', owner, { product: retainer, kind: 'flat', unit_amount: '300', taxable: true, billing_interval: 'quarter', billing_timing: 'advance' })).id
   await h.api('subscription.create', owner, { customer: between, start_date: '2026-01-01', anchor_day: 1, price: [quarterly] })
-  const betweenHtml = await h.page(`/app/customers/${between}?preview_period=2026-02`, owner)
-  assert.ok(betweenHtml.includes('No bill is due in this month.') && !betweenHtml.includes('No calculation exceptions.'), 'CUS-001 a month between two bills says that none is due')
+  const [quiet] = (await h.api(`customers/${between}?preview_period=2026-02`, owner)).upcoming
+  assert.deepEqual([quiet.reason, quiet.totalCents, quiet.invoiceId], ['billing_window_not_due', null, null])
+  assert.ok((await h.page(`/app/customers/${between}?preview_period=2026-02`, owner)).includes(quiet.sourcePath), 'The month without a bill links to its subscription preview')
   await prepaidUpcomingBalances(h, owner, current.period.start.slice(0, 7), localDay)
   await onReady({ h, owner, customer, other, subscription, extra, future, customerPath, rows })
   console.log('CUS-001 customer upcoming composition, exact totals, current usage, issued custody, anchors and authority passed')

@@ -594,11 +594,12 @@ with the same entries.
    `nectar.statement.match` before you record it, and answer that customer's line with
    `notCustomerMoney` if it pays the old one. Record that payment in the old service. If
    it is already on the new bill, `nectar.payment.move` takes it off. During a move some
-   customers pay twice, or pay too much. Nectar holds that money, and with
-   `balance_application` on `manual` the email of the next bill still asks for the full
-   amount and only says that you hold money, so people pay again. Write to them before
-   that bill goes out. With `automatic` the bill uses the money when it is issued, and its
-   email says that it is paid or what is still owed.
+   customers pay twice, or pay too much. With `balance_application` on
+   `manual`, the next bill still issues on schedule. If money is held, its
+   email, reminders, pay page and new collection attempts wait. Open **Credit held**
+   on the invoice and [check what the money was for](/docs/receivables#credit-held)
+   before you ask for payment. With `automatic`, the existing policy applies
+   eligible credit at issue. Check that policy before moving any deposits.
 10. **If the old service stays your ledger,** enter each bill, credit and payment there too,
     under Nectar's bill number, and do not mail it from there. An agent lists them with
     `nectar.books.entries`. Turn off that service's own invoice reminders, or its customers

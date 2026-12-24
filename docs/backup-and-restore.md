@@ -132,13 +132,16 @@ next days. Leave held accounts as they are on both sides.
    nothing before they agree with each other and with the reconciled periods and
    balances: an ended subscription has no coming bill to compare with.
 4. **Stop them here before the first one is due.** **End the subscription on** its
-   `billed_through` day (`subscription.end`): it makes no last bill and no credit. One that
-   has not begun ends on its `start_date`. Cancel the bills with a later day too. A
-   cancelled bill is no longer in the files.
+   `billed_through` day (`subscription.end`) once you have checked that all its
+   items agree. For a regular plan that has not begun, use `start_date`.
+   If service has begun and `billed_through` is blank, set the account aside.
+   Reconcile that unbilled service before choosing the last bill and end date.
+   Cancel approved later bills separately. A cancelled bill leaves the files.
 5. **Count both sides:** every customer is billed by one service. For the accounts you
    moved, Nectar makes no more bills when every row of a new `nectar-subscriptions.csv` has
    an `end_date` or `item_to` no later than its `billed_through`, or than its `start_date`
-   when it was never billed, and **Planned bills** has none still to go.
+   when it had not begun, and **Planned bills** has none still to go.
+   Check for pending approvals and any last bill or credit before switching on.
 
 Only then enable billing or charging at the destination. Check the first issued
 lines and tax against the preview. Leave Nectar's automation off for transferred
