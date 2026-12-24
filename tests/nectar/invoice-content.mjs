@@ -487,6 +487,7 @@ export async function invoiceAutomationEveningIssueFlow(h,owner) {
   assert.match(preview,/Scheduled for Sep 1, 2026 at 20:00/)
   assert.match(preview,/1 expected · 0 need review/)
   assert.match(preview,/due-tomorrow.*?\$100\.00/)
+  assert.match(preview,/July 2026<\/a><\/td><td[^>]*>Nothing to bill yet</,'A checked month without a bill is no open draft')
   assert.doesNotMatch(preview,/due-today/)
   const audit=await api('audit')
   const previews=audit.filter(row=>row.action==='invoice.automation.preview')
