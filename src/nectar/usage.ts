@@ -10,6 +10,7 @@ import { NectarError, all, canonical, commit, insist, newId, now, one, sha256Hex
 import { decimalText, micros } from './decimal'
 import { addDays, daysBetween, isMonth, localDate, parseInstant, periodStartingIn, today, zonedStart } from './dates'
 import { controlTotals } from './reconciliation'
+import { erasedVoids } from './erased-voids'
 import { rated } from './inputs'
 import { eventProperties } from './meter-definitions'
 import { canonical as canonicalJson } from './core'
@@ -154,19 +155,24 @@ export async function inspect(env: Bindings, actor: Actor, month: string) {
   const business = await requireBusiness(env)
   insist(isMonth(month), 'invalid_period')
   const zone = business.timezone
-  const subs = await all(env, `SELECT DISTINCT s.id, s.anchor_day, s.start_date, s.end_date, s.trial_end, s.cutover_start, s.customer_id, c.name AS customer_name, c.external_id
+  // Up to 0.1.47 an erasure lost which records a correction had voided. Those that may be void are counted, and their number is said.
+  const voids = await erasedVoids(env), held = (rows: Row[]) => rows.filter(row => voids.get(row.id)?.status !== 'voided')
+  const maybeVoid = (rows: Row[]) => rows.filter(row => voids.has(row.id)).length
+  const subs = await all(env, `SELECT DISTINCT s.id, s.anchor_day, s.start_date, s.end_date, s.trial_end, s.cutover_start, s.customer_id, c.name AS customer_name, c.external_id, c.erased_at
     FROM nc_subscriptions s JOIN nc_customers c ON c.id = s.customer_id JOIN nc_items i ON i.subscription_id = s.id JOIN nc_prices p ON p.id = i.price_id WHERE p.kind = 'unit' ORDER BY c.name`)
   const subscriptions = []
   for (const sub of subs) {
     const period = periodStartingIn(sub.anchor_day, month)
     if (sub.start_date >= period.end || (sub.end_date && sub.end_date <= period.start)) continue
-    const meters = await all(env, "SELECT DISTINCT m.id, m.code, m.unit_label,m.metric_plan_json FROM nc_items i JOIN nc_prices p ON p.id = i.price_id JOIN nc_meters m ON m.id = p.meter_id WHERE i.subscription_id = ? AND i.effective_from < ? AND (i.effective_to IS NULL OR i.effective_to > ?)", sub.id, period.end, period.start)
+    const meters = await all(env, "SELECT DISTINCT m.id, m.code, m.unit_label,m.source_meter_id,m.metric_plan_json FROM nc_items i JOIN nc_prices p ON p.id = i.price_id JOIN nc_meters m ON m.id = p.meter_id WHERE i.subscription_id = ? AND i.effective_from < ? AND (i.effective_to IS NULL OR i.effective_to > ?)", sub.id, period.end, period.start)
     const from = zonedStart(period.start, zone), to = zonedStart(period.end, zone)
     const perMeter = []
-    const metricLines=meters.some(m=>m.metric_plan_json)?(await rated(env,business,sub.id,period)).rating.lines.filter(l=>l.kind==='metric_usage'):[]
+    // An erasure removes the event properties and terms a metric is calculated from, so an erased customer has only recorded usage to show.
+    const metric=meters.some(m=>m.metric_plan_json)&&!sub.erased_at?await rated(env,business,sub.id,period):null
+    const metricLines=metric?metric.rating.lines.filter(l=>l.kind==='metric_usage'):[],billedIds=new Set(metric?.input.events.filter(e=>e.invoiceId).map(e=>e.eventId))
     for (const meter of meters) {
-      if(meter.metric_plan_json){for(const line of metricLines.filter(l=>l.meterId===meter.id&&l.periodStart===period.start))perMeter.push({meter:meter.code,unit:meter.unit_label,dimensions:line.evidence.dimensions,total:line.quantity,exact:line.evidence.exactQuantity,events:(line.evidence.eventIds as string[]).length,billed:0,daysWithoutUsage:[],receivedAfterPeriodEnd:[]});continue}
-      const events = await all(env, "SELECT event_id, quantity, occurred_at, received_at, invoice_id FROM nc_usage_events WHERE customer_id = ? AND meter_id = ? AND status = 'active' AND NOT EXISTS(SELECT 1 FROM nc_usage_voids v WHERE v.event_id=nc_usage_events.event_id) AND occurred_at >= ? AND occurred_at < ? ORDER BY occurred_at", sub.customer_id, meter.id, from, to)
+      if(meter.metric_plan_json&&!sub.erased_at){for(const line of metricLines.filter(l=>l.meterId===meter.id&&l.periodStart===period.start))perMeter.push({meter:meter.code,unit:meter.unit_label,dimensions:line.evidence.dimensions,total:line.quantity,exact:line.evidence.exactQuantity,events:(line.evidence.eventIds as string[]).length,billed:(line.evidence.eventIds as string[]).filter(id=>billedIds.has(id)).length,daysWithoutUsage:[],receivedAfterPeriodEnd:[]});continue}
+      const events = held(await all(env, "SELECT id, event_id, quantity, occurred_at, received_at, invoice_id FROM nc_usage_events WHERE customer_id = ? AND meter_id = ? AND status = 'active' AND NOT EXISTS(SELECT 1 FROM nc_usage_voids v WHERE v.event_id=nc_usage_events.event_id) AND occurred_at >= ? AND occurred_at < ? ORDER BY occurred_at", sub.customer_id, meter.source_meter_id ?? meter.id, from, to))
       const total = events.reduce((sum, event) => sum + micros(event.quantity, 'quantity'), 0n)
       const days = new Set(events.map(event => localDate(event.occurred_at, zone)))
       const activeFrom = sub.start_date > period.start ? sub.start_date : period.start
@@ -175,13 +181,16 @@ export async function inspect(env: Bindings, actor: Actor, month: string) {
       const activeTo = ends[0]
       const gaps = Array.from({ length: Math.max(0, daysBetween(activeFrom, activeTo)) }, (_, i) => addDays(activeFrom, i)).filter(day => !days.has(day))
       const lateReceived = events.filter(event => event.received_at >= to).map(event => event.event_id)
-      perMeter.push({ meter: meter.code, unit: meter.unit_label, events: events.length, total: decimalText(total), billed: events.filter(event => event.invoice_id).length, daysWithoutUsage: gaps, receivedAfterPeriodEnd: lateReceived })
+      const uncertain = maybeVoid(events)
+      perMeter.push({ meter: meter.code, unit: meter.unit_label, events: events.length, ...(uncertain ? { uncertainRecords: uncertain } : {}),
+        ...(meter.metric_plan_json ? { total: null, exact: null, quantity: decimalText(total) } : { total: decimalText(total) }),
+        billed: events.filter(event => event.invoice_id).length, daysWithoutUsage: meter.metric_plan_json ? [] : gaps, receivedAfterPeriodEnd: lateReceived })
     }
-    const earlier = await one<{ n: number }>(env, `SELECT COUNT(*) AS n FROM nc_usage_events WHERE customer_id = ? AND status = 'active' AND invoice_id IS NULL AND occurred_at < ? AND meter_id IN (SELECT COALESCE(m.source_meter_id,p.meter_id) FROM nc_items i JOIN nc_prices p ON p.id = i.price_id JOIN nc_meters m ON m.id=p.meter_id WHERE i.subscription_id = ? AND p.meter_id IS NOT NULL)`, sub.customer_id, from, sub.id)
-    subscriptions.push({ subscription: sub.id, customer: sub.customer_name, externalId: sub.external_id, period, boundaries: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), timezone: zone }, meters: perMeter, unbilledFromEarlierPeriods: earlier?.n ?? 0 })
+    const earlier = held(await all(env, `SELECT id FROM nc_usage_events WHERE customer_id = ? AND status = 'active' AND invoice_id IS NULL AND NOT EXISTS(SELECT 1 FROM nc_usage_voids v WHERE v.event_id=nc_usage_events.event_id) AND occurred_at < ? AND meter_id IN (SELECT COALESCE(m.source_meter_id,p.meter_id) FROM nc_items i JOIN nc_prices p ON p.id = i.price_id JOIN nc_meters m ON m.id=p.meter_id WHERE i.subscription_id = ? AND p.meter_id IS NOT NULL)`, sub.customer_id, from, sub.id)), uncertainEarlier = maybeVoid(earlier)
+    subscriptions.push({ subscription: sub.id, customer: sub.customer_name, externalId: sub.external_id, ...(sub.erased_at ? { erased: true } : {}), period, boundaries: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), timezone: zone }, meters: perMeter, unbilledFromEarlierPeriods: earlier.length, ...(uncertainEarlier ? { uncertainFromEarlierPeriods: uncertainEarlier } : {}) })
   }
-  const unattributed = await all(env, `SELECT e.event_id, c.external_id AS customer, m.code AS meter, e.quantity, e.occurred_text FROM nc_usage_events e JOIN nc_customers c ON c.id = e.customer_id JOIN nc_meters m ON m.id = e.meter_id
+  const unattributed = (await all(env, `SELECT e.id, e.event_id, c.external_id AS customer, m.code AS meter, e.quantity, e.occurred_text FROM nc_usage_events e JOIN nc_customers c ON c.id = e.customer_id JOIN nc_meters m ON m.id = e.meter_id
     WHERE e.status = 'active' AND e.invoice_id IS NULL AND NOT EXISTS (SELECT 1 FROM nc_items i JOIN nc_prices p ON p.id = i.price_id JOIN nc_subscriptions s ON s.id = i.subscription_id WHERE s.customer_id = e.customer_id AND p.meter_id IN (SELECT id FROM nc_meters WHERE id=e.meter_id OR source_meter_id=e.meter_id))
-    ORDER BY e.occurred_at LIMIT 200`)
+    ORDER BY e.occurred_at LIMIT 200`)).map(({ id, ...event }) => ({ ...event, ...(voids.has(id) ? { effective_status: voids.get(id)!.status } : {}) }))
   return { month, timezone: zone, subscriptions, unattributed, controls: await controlTotals(env, actor, month) }
 }

@@ -929,7 +929,11 @@ curl -X POST "$ORIGIN/api/nectar/proposal.create" \
   -d '{"kind":"amendment","title":"Refund duplicate September charge","payload":{"invoice_refund":true,"invoice":"INVOICE_ID","amount":"49.00","destination":"original","reason":"Charged twice for September","explanation":"Two invoices billed the same September plan.","subject":"Your refund","body":"The exact message the customer receives.","citations":[{"line_id":"LINE_ID","source":"/app/invoices/INVOICE_ID/lines/LINE_ID","quote":"exact words from the line description"}]}}'
 ```
 
-`usage/inspect` includes daily `controls` with expected and ingested counts and exact quantities, differences, acknowledgement and basis. A mismatch blocks invoice approval even with the generic exception checkbox. Replaying missing usage or acknowledging the exact difference clears it on re-preparation. Changes after invoice approval invalidate issue.
+`usage/inspect?period=YYYY-MM` lists each metered subscription with the recorded usage of its period by meter. `billed` counts the records that an issued bill or an approved correction has taken. `unbilledFromEarlierPeriods` counts the unbilled records before the period, also those dated before the subscription began. A record that a correction voided is in none of these figures.
+
+An erased customer's subscriptions stay in the list with `erased:true`, and what was unbilled then cannot be billed. A calculated metric has one row there with `total:null` and `exact:null`, because the erasure removed the event properties behind it. Its `events` and `quantity` are the count and the plain sum of the period's records on the source meter, as in the `excluded` list of `reports/unbilled`. `uncertainRecords` and `uncertainFromEarlierPeriods` are there only when an erasure up to 0.1.47 left open whether that many of the counted records had been voided. An event in `unattributed` that may be one of them has `effective_status:"unknown"`, as in the usage CSV.
+
+`usage/inspect` also includes daily `controls` with expected and ingested counts and exact quantities, differences, acknowledgement and basis. A mismatch blocks invoice approval even with the generic exception checkbox. Replaying missing usage or acknowledging the exact difference clears it on re-preparation. Changes after invoice approval invalidate issue.
 
 ### Automatic charges from signup
 
