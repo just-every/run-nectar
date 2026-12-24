@@ -84,6 +84,8 @@ draft cannot lift a hold or reconstruct missing evidence.
    remainder, including tax. **Never duplicate a credit by hand.** Leave
    unexplained differences and uncertain relief with finance.
 
+Before you use money, give a credit, charge again or remind, [ask the original
+processor and then compare both ledgers](/docs/receivables#before-you-use-money-charge-again-or-send-a-reminder).
 Keep the evidence and the decision for each account. Only proceed when
 finance can account for every difference and the owner has confirmed a
 single biller and cutover date. Leave unresolved accounts paused.

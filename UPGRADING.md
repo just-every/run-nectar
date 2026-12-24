@@ -63,12 +63,13 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.47](#moving-from-0146-to-0147) | | Decide the old lost disputes and Stripe refunds that Home now lists. Limits count 24 hours. New: `read.money_taken_back` | Decide the open items on Home. Issue no credit note there for a refund whose bill was opened again |
 | [0.1.48](#moving-from-0147-to-0148) | Pause removals and check earlier receipts and settings | Reconcile any loss before resuming | Keep writes and jobs off. Earlier versions can remove settings when records expire |
 | [0.1.49](#moving-from-0148-to-0149) | Stop jobs and writes. Save both journals. Check receipts, settings, approvals and next numbers | Apply 0200, 0201, 0202 before starting the Worker. Review removals, reports, credits and moves before resuming | After Finish or any new writes, keep the latest stores and repair forward |
+| [0.1.50](#moving-from-0149-to-0150) | Pause both billers. Note every automatic charge and retry still to come | Apply 0203. **Before jobs run,** send Stripe's events for moved plans again and decide about money held. New: `read.money_received` | Read only, with jobs and writes off. 0.1.49 charges bills that wait for the owner here |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
 ### Go back over several versions
 
-For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
+For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). From 0.1.49 to 0.1.50 only 0203 is new: see [Go back to 0.1.49](#go-back-to-0149). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
 
 1. Do the last column of the table, from the newest row to the first one above your old version. Tell the owner which planned bills stop.
 2. Stop the app and back up again. Do not put the older backup back: it lacks everything that happened since.
@@ -87,57 +88,90 @@ Steps 3 and 4 also hold for going back one version when that update brought a mi
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
 
-## Rehearsing this candidate from signed 0.1.49
+## Moving from 0.1.49 to 0.1.50
 
-Keep the signed version and its frozen tools. The instructions for the
-earlier switch below describe that release. On a populated 0.1.49 copy
-through 0202, the only new migration is
-`0203_card_charge_currencies.sql`. It widens the card currency constraint.
-Keep the prior migrations unchanged. Compare the invoice numbers, charge
-claims, recovery attempts, allocations, refunds, credits, both journals,
-saved reports and audit before and after applying it once. Verify database
-integrity and foreign keys before opening the copy.
+### Switch once to 0.1.50
 
-Pause both billers, collection, retries, reminders, sends and shared jobs
-before the switch. Check approved future bills and outstanding provider
-requests separately. Back up the latest stores, objects, settings and
-bindings privately. Keep unresolved work paused through these checks.
+1. Confirm Stop is adopted. Let running calls settle. **Pause both billers:**
+   traffic, bill runs, automatic charges, retries, reminders, sends, queues and
+   the minute and daily schedules. Look at approved bills with a later day and at
+   requests to Stripe that have no answer, one by one.
+2. [Save the database and objects](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update),
+   Worker, bindings, migration history, erasure journal and move journal privately.
+   Note the next invoice and credit numbers, open approvals, balances, and every
+   automatic charge and retry that is still to come. **Those stay authorized and
+   go on after the switch.**
+3. Rehearse on a copy with the pinned tools and frozen install. The only new
+   migration is `0203_card_charge_currencies.sql`. Apply it once, before the
+   whole 0.1.50 Worker starts. It lets a card charge be in Australian or New
+   Zealand dollars. No other table changes. Compare numbers, card charges,
+   retries, payments, refunds, credits, both journals, saved reports and audit.
+   Check database integrity and foreign keys.
 
-- Inspect every subscription on the account. [Review unissued debits](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading)
-  on correcting drafts and the next bill, including approved drafts.
-  Retirement of an isolated duplicate issues no credit. Rebuild affected
-  runs. Separately [match issued duplicates](docs/bill-runs.md#check-a-charge-for-usage-already-voided)
-  against all notes and verified relief. Confirm each subtotal and tax
-  allocation on a fresh proposal for a genuine change. Keep saved reports
-  and earlier approvals intact. A zero preview cannot clear the account.
-- Check [the journals and both billers](docs/move-in.md#before-switching-from-stripe-billing).
-  Treat blocker counts as minimums. A strict rollback without Finish keeps
-  the month open. A subscription check cannot clear it. Verify one biller
-  per service period even when the check shows zero held subscriptions.
-- Compare bank receipts and [credit held](docs/receivables.md#customer-credit-balance)
-  against actual payments, returns and disputes. On this candidate an
-  automatic charge waits when money was kept apart from its bill, also before
-  the switch, or when an open task compares the bill with Stripe. The owner
-  [releases it](docs/receivables.md#automatic-charges-that-wait-for-you) or collects
-  the bill in person. A task closed before the switch leaves no such mark, so
-  review those bills first. Check existing attempts before asking for payment.
-  Saving a new default card does not establish payment of any selected invoice.
-- Tell the people who run your integrations about
-  [money kept apart](API.md#review-money-held-for-a-bill). `balance.apply` and
-  `payment.allocate` without `held` work as before until someone chooses
-  **Ask for this bill in full**. After that they answer
-  `409 held_money_kept_apart` for that money and that bill. If credit comes off
-  the next bill by itself, read **Credit used when this bill issues** on the
-  drafts. The setting is unchanged and still uses deposits.
+### Before the minute schedule runs again
 
-For a paused return to signed 0.1.49, **keep 0203 and the current stores**,
-including every decision and erasure. Use the old Worker for inspection
-only. It lacks these holds, charges a bill whose automatic charge waits for
-the owner here, uses money kept apart when asked to apply credit, can count a
-retired queued debit again and cannot enforce the new credit allocations or
-card replay checks. Never
-narrow the constraint, restore old books, repeat a payment, resend a message
-or reverse a decision to undo software. Repair forward before resuming.
+The schedule tries agreed charges and retries within minutes. Do this first:
+
+1. **Send Stripe's events again** if a plan moved here from Stripe Billing.
+   0.1.49 heard of payments that Stripe Billing took itself and kept no record
+   of them, so 0.1.50 cannot know them. Let Stripe's webhook for payments reach the
+   new Worker while both schedules stay off. In the Stripe Dashboard send the payment,
+   refund and dispute events of those customers again, from the day each plan
+   started here. Nectar then adds a follow-up task and holds the automatic
+   charge. **A customer whose events you do not send again can be charged by both.**
+   If Stripe no longer has an event, compare that customer by hand.
+2. Go through the bills that Home and **Charge saved cards** name. A deposit
+   that was already on the books holds the automatic charge of an open bill by itself.
+   Nothing is charged while that money is undecided. After **Ask for this bill in
+   full** the owner [releases that charge](docs/receivables.md#automatic-charges-that-wait-for-you)
+   or collects the bill in person.
+3. Decide about [credit held](docs/receivables.md#credit-held). An open bill
+   whose customer has unused money now sends no bill email, reminder or payment
+   page until a person uses the money or chooses **Ask for this bill in full**.
+4. Settle anything unclear in [this order](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder):
+   the original processor first, then both ledgers, then money, charges and
+   reminders. Nectar does not stop you from using money on a bill whose card
+   payment has no answer. Do not do it.
+5. Inspect every subscription with corrected usage.
+   [Review unissued debits](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading)
+   on drafts, approved drafts and the next bill, then build affected runs
+   again. Retiring a duplicate issues no credit and takes none back.
+   [Match issued duplicates](docs/bill-runs.md#check-a-charge-for-usage-already-voided)
+   against all notes and credits given by hand. A zero preview cannot clear
+   the account.
+6. Check [the journals and both billers](docs/move-in.md#before-switching-from-stripe-billing).
+   Treat blocker counts as minimums. A strict rollback without Finish keeps
+   the month open. Verify one biller for each service period even when the check
+   shows no held subscription.
+
+Only resume cleared work with the owner's agreement. Leave the rest paused.
+
+### Tell the people who run your integrations
+
+- `balance.apply` and `payment.allocate` without `held` work as before until
+  someone chooses **Ask for this bill in full**. After that they answer
+  `409 held_money_kept_apart` for that money and that bill. See
+  [money kept apart](API.md#review-money-held-for-a-bill).
+- `automatic.charge.release` is for the owner in person. No agent can call it.
+- If credit comes off the next bill by itself, read **Credit used when this
+  bill issues** on the drafts. The setting is unchanged and still uses deposits.
+- A report of a whole month refuses `from` and `to` with
+  `400 report_takes_a_month`. Read what arrived between two days with
+  `GET /api/nectar/money-received`, or give an agent `read.money_received`.
+
+### Go back to 0.1.49
+
+Return only to look, with traffic, writes and both schedules off. **Keep 0203
+and the current stores**, with every task, decision and erasure. A local
+rehearsal went back this way: pages opened and every row stayed. Going forward
+again, the same bills still waited.
+
+0.1.49 has none of these holds. It charges a bill whose automatic charge waits
+for the owner here, and uses money kept apart when asked to apply credit. It can
+count a retired debit again, and it cannot check a new credit allocation or a card
+replay. Never narrow the constraint, restore old books, repeat a payment, send
+a message again or reverse a decision to undo software. Repair forward before
+you resume.
 
 ## Moving from 0.1.48 to 0.1.49
 
@@ -183,8 +217,8 @@ a check on a working installation.
 - **Duplicate usage.** On signed 0.1.49, hold unissued re-additions and
   check every invoice for earlier credits. Its preview can miss a note on
   another bill. Leave mixed notes and uncertain relief for finance. The
-  [candidate review](#rehearsing-this-candidate-from-signed-0149) describes
-  the additional checks available after that release.
+  [0.1.50 checks](#before-the-minute-schedule-runs-again) also hold and show
+  unissued debits that were counted twice.
 - **Blocked completed move.** Keep the move intact. There is no Finish.
 - **Stopped undo or new Recurly rollback with a review.** In **Move journal**
   compare what stays and what goes. Only the original operator, or also the

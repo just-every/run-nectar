@@ -213,6 +213,16 @@ approved draft can be on hold. **Do not issue it or give a hand credit.**
    needed. Before reverting to older software, stop automatic and manual
    issue. Older software can pick up the queued line again.
 
+**A credit given by hand for this debit is now too much.** Retiring the debit
+does not take that credit back, and neither a preview of zero nor a balance of
+zero shows it. Match every hand credit on the account to the charge it was for.
+If that charge was never issued, finance decides with the customer how the
+amount is billed again. Keep the account paused until then.
+
+Some debits have no **Retire** option: when the reading lasted into a second
+month, or when another reading of the same subscription was billed twice.
+Nectar has no way out of these yet. Leave the subscription on hold.
+
 An account can have both kinds of debit. Open each subscription and check
 its own drafts and pending lines. If a line has an issued invoice number,
 follow the issued-charge review below. Check notes on the other subscriptions

@@ -793,6 +793,9 @@ The invoice form always supplies it.
 - `payment.allocate` without `held` answers the same refusal for such a
   payment. `payment.move` leaves the held part where it is. Only a person
   with approval can bring that money to the bill by way of another one.
+- While a card charge of the bill is `claimed` or `uncertain` in
+  `native-collections`, use no money on it. Nectar does not refuse that. See
+  [the order of the checks](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder).
 - Do not send the request again after this refusal. Read `heldMoney`, ask the
   person, and send its `basis` only when they decide to use the money here.
 

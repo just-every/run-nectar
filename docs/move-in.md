@@ -170,8 +170,10 @@ Before starting a plan, charging, refunding or moving credit, compare **both
 histories** by customer, service, dates and currency. Match the invoice lines
 and tax to payments, bank transfers, pending attempts, credits already granted
 or used, refunds and disputes. Confirm the last period paid and the first
-uncovered period. Settle uncertain outcomes first. Record which side will bill
-each period and resume only that side after checking the handover.
+uncovered period. Settle uncertain outcomes first, in
+[this order](/docs/receivables#before-you-use-money-charge-again-or-send-a-reminder).
+Record which side will bill each period and resume only that side after checking the
+handover.
 
 ## Rehearse the whole move with one command
 

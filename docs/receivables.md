@@ -200,6 +200,44 @@ that return, or leave it for the next bill. If credit comes off the next bill by
 record a return before that bill issues. Money used on a bill can no longer be returned
 as balance.
 
+### Before you use money, charge again or send a reminder
+
+Nectar can miss an answer from Stripe or your bank. A bill can then look owed
+although a card has paid it. Take these steps in this order for each affected
+customer, and for whoever pays their bills:
+
+1. **Pause both sides:** bills, automatic charges, retries and reminders, in
+   Nectar and in the service you moved from.
+2. Open **Billing tools → Planned bills**. Cancel or move every bill of theirs
+   that would go out meanwhile.
+3. Under **Charge saved cards**, untick every bill that is not clear.
+4. **Withdraw the permission to charge** before you use, return or separate
+   money: **Withdraw collection** on the bill, and automatic charges on the
+   subscription's page if the customer agreed to them at signup. Stopping those
+   is final for that subscription, so tell the customer how to pay later bills.
+   A charge already sent cannot be withdrawn.
+5. **Look in Stripe or at the bank first.** Find every charge, refund and
+   transfer already sent. If one is pending or unknown, wait: use no money on
+   the bill, charge nothing again and send no reminder. For a card, press
+   **Check existing payment** on the bill once Stripe shows the result.
+6. **Then compare both ledgers** for the customer and for the payer: payments,
+   refunds, credits and transfers. A refund that failed leaves the money with you.
+7. Only when all of this agrees, put the money on its bill, give a credit or
+   try again. Charge or remind only for what is still owed.
+
+If anything is unclear, stay paused.
+
+**Use no other money on a bill whose card payment has no answer.** The bill says
+**Payment result uncertain**. Nectar does not stop you from using a transfer on
+it. If the card was charged after all, **Check existing payment** then refuses,
+and the card money is missing from your books. To put it right, take the transfer
+off the bill again. Under **Credits and payments** enter another open bill of the
+same customer as **Right invoice number** and press **Move payment**. If there is
+none, an agent uses
+[`nectar.payment.move`](/docs/agents-and-access#take-a-payment-off-a-bill), which
+gives the money back to the customer's credit. Then press **Check existing
+payment**, and decide about the transfer afterwards.
+
 ### Credit held
 
 Money may already be there for a bill you are about to send or charge. Nectar
@@ -234,6 +272,9 @@ and payment instructions already sent cannot be recalled.
   customer's credit gets only money you did not keep apart from this bill.
   What is left after you return part of a deposit stays apart too.
 - **Issue credit note** lowers the bill itself and leaves held money unused.
+
+While a card payment of the bill has no answer yet, do none of this:
+[find out first](#before-you-use-money-charge-again-or-send-a-reminder) what happened to it.
 
 Only a person with approval can apply the balance or keep it apart. A queued
 bill email is checked again within 15 minutes. A fully paid bill says it is
@@ -320,6 +361,14 @@ own money. A cadence rule's minimum is in one currency (the workspace currency
 unless the rule names another) and is never compared with a balance in another.
 An invoice whose segment has rules only in another currency gets no reminder;
 the cadence page and `cadence.enroll` say so, and the owner can prepare a rule.
+
+Before you approve, open the bill. If it says **Payment result uncertain**, the
+card may have been charged already: [check that first](#before-you-use-money-charge-again-or-send-a-reminder).
+The list of overdue bills does not leave such a bill out.
+
+After a charge that was never sent, the bill can still name the reason the bank
+gave for the earlier card, such as a stolen card. Look in Stripe for an attempt
+on the new card before you ask the customer for another one.
 
 Approving a reminder opens a dated follow-up task. Close it with what happened
 (for example, "Ada confirmed payment run").

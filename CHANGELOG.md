@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.50 — 2026-12-24
+
+**Nectar asks before it charges a bill that may be paid already.** When Stripe Billing took money for the same days, or the customer has unused money, the automatic charge and its retries now wait for the owner. The owner compares both histories and releases that one bill and amount, or leaves it. A changed amount or a new payment makes it wait again. A bill email, reminder or payment page waits too while the customer's money is undecided. A person uses the money on the bill or chooses **Ask for this bill in full**.
+
+**Money stays where a person put it.** Money kept apart from a bill is not used on it by a later credit, transfer or bank match. It comes back only when a person decides again. Money of whoever pays the bill, a transfer advice nobody confirmed and cash waiting in Stripe hold the bill as well. **Automatic charges stay off** until a customer agrees and the owner turns them on.
+
+**Double charges are named.** If Stripe Billing still charges a plan that is billed here, a follow-up task names the customer, the days and what each side took, refunded or disputed. If money comes in later, or a refund fails, a task marked done opens again. **Charge saved cards** shows such bills unticked and gives the reason.
+
+**Corrected usage is not billed twice.** A debit that adds a voided reading again is held before it is issued, and finance can retire it. Retiring it gives no credit and takes none back. Some cases have no way out yet and stay on hold: see [the review](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading).
+
+**Cards in Australian and New Zealand dollars.** The owner can charge a saved card for these bills. A bill refused in any currency Nectar bills can be paid with the customer's new card.
+
+**What came in between two days.** The new read `nectar.money.received` lists payments by the day they arrived, with money given back beside them. It needs the new grant `read.money_received`. A report of a whole month now refuses a range of days.
+
+**Moving in and leaving.** The guides for Stripe and Xero say what to compare, when to stop the old service and what the customer sees. The file you leave with names used credits and approved bills with a later day.
+
+**A lasting yes that was taken back** also ends a yes that was given before it and had not started. The agent's answer says what decides the next request: company policy, a newer lasting yes or the owner.
+
+**Known limits.** Nectar does not stop you from using money on a bill whose card payment has no answer. [Ask Stripe first](docs/receivables.md#before-you-use-money-charge-again-or-send-a-reminder). The list of overdue bills does not leave such a bill out. Nothing here was tried against the real Stripe.
+
+**Upgrade and undo.** Pause both billers. Apply migration 0203 before the new Worker starts. **Before the minute schedule runs again, send Stripe's events for moved plans again:** 0.1.49 kept no record of payments that Stripe Billing took, and charges already agreed go on. Return to 0.1.49 only to look, with jobs and writes off. It has none of these holds.
+
+See [the upgrade and recovery checks](UPGRADING.md#moving-from-0149-to-0150).
+
 ## 0.1.49 — 2026-12-24
 
 **Check the books before resuming billing.** A monthly report can now span several database rows. Open the saved report to compare its nine totals, supporting records and CSV. An erasure removes private details while the saved figures stay fixed. Live unbilled usage includes approved debits waiting for the next invoice and shows erased usage separately without a price. A missing mail is no reason to repeat a daily run.

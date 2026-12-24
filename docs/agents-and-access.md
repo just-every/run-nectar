@@ -820,6 +820,26 @@ You may put it on that same customer's own open bill yourself:
 - To undo it, call the tool again with `from` set to that bill and `customer`
   set to the same customer. The money is then held again.
 
+### Take a payment off a bill
+
+A transfer was used on a bill while a card payment of that bill had no answer
+yet. The owner's **Check existing payment** then refuses with
+`native_collectible_balance_required` or `native_collection_basis_changed`. Give
+the transfer back to the customer's credit. No other open bill is needed:
+
+```json
+{"payment":"PAYMENT_ID","from":"INV-000006","customer":"CUSTOMER_ID","reason":"The card payment of this bill has no answer yet","idempotency_key":"NEW_UUID"}
+```
+
+Leave out `to`. The bill is owed again and the money is held, so nothing asks
+for payment. Then the owner presses **Check existing payment**. If the card was
+charged, the bill is paid by card and the transfer stays as credit. If not, a
+person decides with **Use this credit**, and a pay page can take the rest.
+
+Do not put money on a bill, or write to its customer about paying, while its
+card payment has no answer. `nectar.reminder.due` and the list of open bills do
+not leave it out, so ask the owner to look at the bill first.
+
 ### See who owes what
 
 `nectar.bills.read` with `open: true` answers in one call who owes what and whose

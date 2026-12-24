@@ -1,7 +1,7 @@
 {
   "id": "nectar",
   "name": "Nectar",
-  "version": "0.1.49",
+  "version": "0.1.50",
   "maturity": "first-release-local",
   "category": "billing",
   "spine": {
