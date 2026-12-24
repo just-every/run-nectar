@@ -124,6 +124,9 @@ async function every(source: Bindings, status: 'open' | 'done') {
   return Promise.all(rows.filter(row => status === 'open' || row.paid_here === 0).map(async task => ({ task, ...await bothSides(env, told.get(task.id)!, facts) })))
 }
 
+/** Bills here that an open task asks a person to compare with Stripe's before anybody collects them. */
+export const billsToCompare = async (env: Bindings) => new Set((await every(env, 'open')).filter(row => row.state !== 'returned_there').flatMap(row => row.here.map(bill => bill.invoice)))
+
 /** What a person who closes such a task had before them: whether a bill here held money for those days. */
 export async function closedWith(env: Bindings, task: Row): Promise<{ paidHere?: boolean }> {
   const facts = task.created_by === 'system:processor' ? await latestChargedThere(env, task.id) : null

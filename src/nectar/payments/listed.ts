@@ -11,6 +11,7 @@ import { all, insist, NectarError, one, parseJson, readsTogether, type Row } fro
 import { localDate } from '../dates'
 import { Input } from '../input'
 import { providerKey } from '../live-payment-links'
+import { billsToCompare } from '../movein/both-sides'
 import { collectionOwner } from '../movein/collection-state'
 import { queryBudget } from '../query-budget'
 import { UNALLOCATED_SQL } from '../receivables'
@@ -168,6 +169,6 @@ export async function chargeableBills(env: Bindings, actor: Actor) {
     if (!(error instanceof NativeStripeError || error instanceof NectarError)) throw error
     leave(open.filter(row => !without.some(left => left.invoice === row.id)), 'unknown')
   }
-  const beside = ready.length ? await moneyBeside(env, ready.map(row => row.invoice)) : new Map()
-  return { asOf, ready: ready.map(row => ({ ...row, ...beside.get(row.invoice) })), without, recent, automatic }
+  const [beside, compare] = ready.length ? await Promise.all([moneyBeside(env, ready.map(row => row.invoice)), billsToCompare(env)]) : [new Map(), new Set()]
+  return { asOf, ready: ready.map(row => ({ ...row, ...beside.get(row.invoice), compareWithStripe: compare.has(row.invoice) })), without, recent, automatic }
 }

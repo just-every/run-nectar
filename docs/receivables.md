@@ -20,6 +20,8 @@ automatic charges is not offered either; the page says how many these are.
    are shown and not ticked. Opening the page charges nothing.
    A due bill is not ticked either while you hold money or credit for its customer
    that is on no bill, or while a transfer from them waits for a person: use that first.
+   Nor is one ticked that a follow-up task asks you to
+   [compare with what Stripe took](/docs/move-in#charged-on-both-sides).
 2. Record your bank's latest lines first when customers can pay by transfer. A bill that
    prints your payment details can be paid that way while you charge its card, and Nectar
    knows only transfers that were recorded here. The page says how many bills print them.

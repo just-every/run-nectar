@@ -30,15 +30,15 @@ const bills = (n: number) => `${n} bill${n === 1 ? '' : 's'}`
 
 export async function cardChargesScreen(env: Bindings, actor: Actor, url: URL) {
   const { asOf, ready, without, recent, automatic } = await chargeableBills(env, actor)
-  type Bill = (typeof ready)[number] & { currency: string; amountCents: number; heldCents: number; waitingCents: number; printsPaymentDetails: boolean }
+  type Bill = (typeof ready)[number] & { currency: string; amountCents: number; heldCents: number; waitingCents: number; printsPaymentDetails: boolean; compareWithStripe: boolean }
   const rows = ready as Bill[], owed = without as Bill[], live = rows.some(row => row.livemode)
   const due = rows.filter(row => row.due <= asOf), later = rows.length - due.length
   // Once the owner has chosen, a bill they unticked stays unticked.
   const chosen = url.searchParams.get('left')?.split('.'), left = chosen ? rows.filter(row => chosen.includes(row.invoice.slice(0, LEFT_KEY))) : null
   // Their own money may already pay it: a person looks at that before the card pays again.
-  const paidAlready = (row: Bill) => row.heldCents > 0 || row.waitingCents > 0, looks = due.filter(paidAlready), prints = due.filter(row => row.printsPaymentDetails).length
-  const ticks = (row: Bill) => left ? left.includes(row) : row.due <= asOf && !paidAlready(row)
-  const beside = (row: Bill) => h`${row.heldCents > 0 ? h`<span class="sub">You hold ${cents(row.heldCents, row.currency)} for this customer on no bill. <a href="/app/invoices/${row.invoice}#held-credit">Use it first</a></span>` : ''}${row.waitingCents > 0 ? h`<span class="sub">${cents(row.waitingCents, row.currency)} arrived from this customer and waits for a person. <a href="/app/customers/${row.customerId}">Look at it first</a></span>` : ''}`
+  const paidAlready = (row: Bill) => row.heldCents > 0 || row.waitingCents > 0, looks = due.filter(paidAlready), compares = due.filter(row => row.compareWithStripe), prints = due.filter(row => row.printsPaymentDetails).length
+  const ticks = (row: Bill) => left ? left.includes(row) : row.due <= asOf && !paidAlready(row) && !row.compareWithStripe
+  const beside = (row: Bill) => h`${row.heldCents > 0 ? h`<span class="sub">You hold ${cents(row.heldCents, row.currency)} for this customer on no bill. <a href="/app/invoices/${row.invoice}#held-credit">Use it first</a></span>` : ''}${row.waitingCents > 0 ? h`<span class="sub">${cents(row.waitingCents, row.currency)} arrived from this customer and waits for a person. <a href="/app/customers/${row.customerId}">Look at it first</a></span>` : ''}${row.compareWithStripe ? h`<span class="sub">Stripe Billing took money for these days too. <a href="/app/receivables#tasks">Compare both sides first</a></span>` : ''}`
   const who = (row: Bill) => h`<a href="/app/customers/${row.customerId}">${row.customer}</a>${row.payer ? h`<span class="sub">Paid by ${row.payer}</span>` : ''}`
   const bill = (row: Bill) => h`<a href="/app/invoices/${row.invoice}">${row.number}</a>`
   return h`<h1>Charge saved cards</h1>
@@ -48,6 +48,7 @@ export async function cardChargesScreen(env: Bindings, actor: Actor, url: URL) {
     <section class="card" aria-labelledby="ready"><h2 id="ready">Ready to charge</h2>
       ${rows.length ? h`<p>${due.length ? `${bills(due.length)} due by ${formatDate(asOf)}, ${sums(due)} in all.` : 'No bill is due yet.'}${later ? ` ${bills(later)} more ${later === 1 ? 'is' : 'are'} due later and not ticked.` : ''}${live? h` <strong>These are real cards. Charging takes real money.</strong>` : ' These are test cards. No real money moves.'}</p>
         ${looks.length ? h`<p><strong>${bills(looks.length)} due ${looks.length === 1 ? 'is' : 'are'} not ticked: you already hold money or credit for ${looks.length === 1 ? 'that customer' : 'those customers'} that is on no bill.</strong> Charging the card as well can take more than they owe.</p>` : ''}
+        ${compares.length ? h`<p><strong>${bills(compares.length)} due ${compares.length === 1 ? 'is' : 'are'} not ticked: a follow-up task asks you to compare ${compares.length === 1 ? 'it' : 'them'} with what Stripe Billing took.</strong></p>` : ''}
         ${prints ? h`<p>${bills(prints)} due ${prints === 1 ? 'prints' : 'print'} your payment details, so a transfer for ${prints === 1 ? 'it' : 'them'} can already be on its way. Nectar knows only transfers that were recorded here. Record your bank’s latest lines before you charge.</p>` : ''}
         ${left ? h`<p role="status"><strong>${left.length ? `${bills(left.length)} you ticked, ${sums(left)}, ${left.length === 1 ? 'was' : 'were'} not reached yet. Only ${left.length === 1 ? 'it is' : 'they are'} ticked now: press once more.` : 'Every bill you ticked is done. Nothing is ticked now.'}</strong></p>` : ''}
         ${form('collection.charge', `${CARD_CHARGES_PATH}?left={left}#answers`, h`${table(['Charge', 'Customer', 'Bill', 'Due', 'Card', 'Amount$'], rows.map(row => [
