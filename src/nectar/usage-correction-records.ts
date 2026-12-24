@@ -1,4 +1,5 @@
 import type { Bindings } from '../auth.server'
+import { RE_ADDED_VOIDS, RETIRED_DEBIT } from './staged-usage'
 import { all, parseJson } from './core'
 import type { Line, RatingInput } from './rating'
 
@@ -8,11 +9,14 @@ export async function effectiveReplay(env: Bindings, invoice: string) {
   const rows = await all(env, 'SELECT input_json,lines_json FROM nc_usage_replays WHERE invoice_id=? ORDER BY id DESC LIMIT 1', invoice)
   return rows.length ? { input: parseJson<RatingInput>(rows[0].input_json, null as never), lines: parseJson<Line[]>(rows[0].lines_json, []) } : null
 }
-export async function usageAdjustments(env: Bindings, subscription: string): Promise<UsageAdjustment[]> {
-  const historical=(await all(env, 'SELECT * FROM nc_usage_adjustments WHERE subscription_id=? AND invoice_id IS NULL AND target_invoice_id IS NULL ORDER BY id', subscription))
+export async function usageAdjustments(env: Bindings, subscription: string) {
+  const staged = await all(env, `SELECT a.*, EXISTS (${RE_ADDED_VOIDS}) AS held FROM nc_usage_adjustments a
+    WHERE a.subscription_id=? AND a.invoice_id IS NULL AND a.target_invoice_id IS NULL
+      AND NOT EXISTS (${RETIRED_DEBIT}) ORDER BY a.id`, subscription)
+  const historical: UsageAdjustment[] = staged.filter(row => !row.held)
     .map(row => ({ id: row.id, correction: row.correction_id, line: parseJson<Line>(row.line_json, null as never), taxCents: row.tax_cents }))
   const plan=(await all(env,'SELECT * FROM nc_plan_change_adjustments WHERE subscription_id=? AND invoice_id IS NULL ORDER BY id',subscription)).map(row=>({source:'plan-change' as const,id:row.id,correction:row.id,line:{...parseJson<Line>(row.line_json,null as never),taxable:false},taxCents:row.tax_cents}))
-  return [...historical,...plan]
+  return { adjustments: [...historical, ...plan], held: staged.filter(row => row.held).map(row => row.id as string) }
 }
 /** The credit notes whose unapplied part Nectar carries for the customer, and that part. Alias `n`. */
 export const CARRIED_CREDIT_SQL = `NOT EXISTS(SELECT 1 FROM nc_prepaid_refund_credits x WHERE x.credit_id=n.id) AND (n.correction_id IS NOT NULL OR n.cancellation_id IS NOT NULL OR n.plan_change_id IS NOT NULL OR EXISTS(SELECT 1 FROM nc_invoice_refunds r WHERE r.id=n.invoice_refund_id AND r.status='completed' AND r.destination='balance'))`

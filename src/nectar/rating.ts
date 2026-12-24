@@ -1,4 +1,5 @@
 import { amountCouponLines } from './promotions'
+import { DEBIT_HOLD } from './staged-usage'
 import { usageCreditApplicationLines } from './usage-correction-records'
 import { renewalOperands, RENEWAL_RATING_VERSION, type RenewalRate } from './renewal-rating'
 import { metricUsage, METRIC_RATING_VERSION, type MetricPrice } from './metric-rating'
@@ -55,6 +56,7 @@ export interface RatingInput {
   renewals?: RenewalRate[]
   usageAdjustments?: import('./usage-correction-records').UsageAdjustment[]
   usageCredits?: import('./usage-correction-records').UsageCredit[]
+  heldUsageDebits?: string[]
   usageCorrectionPending?: string[]
   unresolvedHistoricalUsage?: {eventId:string;invoice:string;from:string;to:string}[]
   usageCorrection?: string
@@ -238,6 +240,7 @@ function rateCore(input: RatingInput, presentCancellationCredits = true): Rating
   totals.taxCents+=correctionTax;totals.totalCents+=correctionTax
   if(adjustments.length)totals.tax.historicalCorrectionTaxCents=correctionTax
   insist([totals.subtotalCents,totals.taxCents,totals.totalCents].every(Number.isSafeInteger),'correction_amount_out_of_range')
+  if (input.heldUsageDebits?.length) exceptions.push(DEBIT_HOLD)
   if(input.usageCorrectionPending?.length)exceptions.push({code:'usage_correction_pending',message:'A historical usage correction awaits a human decision. Resolve it before issuing.',detail:input.usageCorrectionPending})
   const applicationLines=usageCreditApplicationLines(input.usageCredits??[],totals.totalCents,period)
   return { ...totals, lines: [...correctedLines,...applicationLines], exceptions: [...exceptions, ...committed.exceptions, ...totals.exceptions], consumedEvents: [...new Set(consumed)] }

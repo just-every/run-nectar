@@ -1424,6 +1424,21 @@ Financial actions use that same saved-source engine but replay the complete issu
 - `GET /api/nectar/usage/corrections?subscription=ID`: current read authority receives retained source plans, financial effects and honest mail custody. Erased-customer personal receipts are unavailable.
 - `invoice.correction.refresh`: `invoice` replaces only an unissued correcting draft after available carried credit or invoice settings change. It preserves approved deltas and wording, discards the old draft, and returns the fresh id for ordinary approval/issue.
 
+For an **unissued** debit, check `stagedDebits` on the saved correction
+and `heldDebits` on preview, even when the replay delta is zero. Each
+names the adjustment, original invoice, earlier voids, subtotal and tax.
+A null `target` means the next invoice. The blocking exception
+`usage_debit_held` survives acknowledgment and earlier approval. A pending
+proposal with `voidedAdditions` can only be rejected.
+
+After [reviewing an unissued debit](docs/bill-runs.md#review-an-unissued-debit-for-a-voided-reading),
+an owner or finance member with a fresh required factor may post
+`usage.correction.retire` with `adjustment` set to the debit's `id` and
+`review_basis` set to its current non-null `reviewBasis`. A missing,
+stale or repeated confirmation returns HTTP 409. The audit records this
+one-way decision. The debit stays in the correction history with
+`retiredAt`, outside new bill calculations. Prepare a new bill run.
+
 For a legacy issued charge that added a voided event back, preview includes
 `review.charges` with the original and charging invoice IDs, the adjustment
 `id`, voids, subtotal, tax and `outstandingCents`. When `review.required` is

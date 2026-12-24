@@ -18,6 +18,7 @@ import { billingComponentClaimStatements } from './billing-components'
 import type { BillingWindow } from './billing-calendar'
 import { invoiceContent } from './invoice-content'
 import { canonical } from './core'
+import { DEBIT_HOLD, draftExceptions, RE_ADDED_VOIDS } from './staged-usage'
 import { carriedUsageCredits, usageCreditAllocations } from './usage-correction-records'
 import { fingerprint as correctionFingerprint } from './core'
 import { invoiceNumberAllocation } from './invoice-numbering'
@@ -49,7 +50,7 @@ import { queryBudget } from './query-budget'
 import { compareChargebeeInvoice } from './movein/chargebee-comparison'
 
 /** Exceptions that hold an invoice until a person has resolved them. */
-export const BLOCKING = new Set(['historical_usage_correction','usage_correction_pending','po_required','tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation','commitment_prior_periods','metric_late_correction','metric_duplicate_selection','metric_negative_quantity'])
+export const BLOCKING = new Set([DEBIT_HOLD.code,'historical_usage_correction','usage_correction_pending','po_required','tax_undeclared', 'exemption_certificate', 'negative_total', 'usage_reconciliation','commitment_prior_periods','metric_late_correction','metric_duplicate_selection','metric_negative_quantity'])
 
 interface Draft { sub: Row; period: { start: string; end: string }; rating: Rating; fingerprint: string; input: { version: string;currency?:string }; comparison: Row; exceptions: Exception[] }
 
@@ -220,7 +221,8 @@ export async function runDetail(env: Bindings, actor: Actor, id: string): Promis
   const run = await one(env, 'SELECT * FROM nc_bill_runs WHERE id = ?', id)
   insist(run, 'bill_run_not_found', 404)
   const invoices = await all(env, `SELECT i.id, i.subscription_id, i.status, i.number, i.currency, i.period_start, i.period_end, i.subtotal_cents, i.tax_cents, i.total_cents, i.exceptions_json, i.comparison_json, i.approved_by, c.name AS customer_name, c.id AS customer_id, c.external_id, COALESCE(s.billing_mode,'live') AS billing_mode, i.invoice_kind FROM nc_invoices i JOIN nc_customers c ON c.id = i.customer_id LEFT JOIN nc_subscriptions s ON s.id = i.subscription_id WHERE i.bill_run_id = ? ORDER BY c.name`, id)
-  return { ...run, summary: parseJson(run.summary_json, {}), summary_json: undefined, invoices: invoices.map(row => ({ ...row, exceptions: parseJson(row.exceptions_json, []), comparison: parseJson(row.comparison_json, {}), exceptions_json: undefined, comparison_json: undefined })) }
+  const exceptions = await draftExceptions(env, invoices)
+  return { ...run, summary: parseJson(run.summary_json, {}), summary_json: undefined, invoices: invoices.map(row => ({ ...row, exceptions: exceptions.get(row.id), comparison: parseJson(row.comparison_json, {}), exceptions_json: undefined, comparison_json: undefined })) }
 }
 
 export async function invoiceDetail(env: Bindings, actor: Actor, id: string): Promise<Row> {
@@ -248,7 +250,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
   const balanceApplications = await all(env, "SELECT * FROM nc_balance_entries WHERE kind='application' AND grant_id IS NOT NULL AND invoice_id=? ORDER BY created_at,id", id)
   const credited = credits.reduce((sum, row) => sum + (row.applied_cents??row.amount_cents), 0)+carriedApplications.reduce((n,r)=>n+r.amount_cents,0)+balanceApplications.reduce((n,r)=>n+r.amount_cents,0), paid = allocations.reduce((sum, row) => sum + row.amount_cents, 0)-processorReversals.reduce((sum,row)=>sum+row.amount_cents,0)
   return {
-    ...await currencyRecord(env,invoice,invoice.total_cents,invoice.issue_date??invoice.period_start),retainedFinancial:await one(env,"SELECT legal_name,document_date,retain_until,tax_json FROM nc_erasure_financial WHERE kind='invoice' AND record_id=?",id),...await metadataFor(env,'invoice',id), creditPolicy: await creditPolicy(env), givenLastDayCents: await givenLastDay(env, actor, invoice.customer_id, invoice.currency), creditRequests: canRead(actor, 'invoices') ? await creditRequests(env, actor, id) : [], calculation: parseJson(invoice.calculation_json, {}), comparison: parseJson(invoice.comparison_json, {}), exceptions: parseJson(invoice.exceptions_json, []),
+    ...await currencyRecord(env,invoice,invoice.total_cents,invoice.issue_date??invoice.period_start),retainedFinancial:await one(env,"SELECT legal_name,document_date,retain_until,tax_json FROM nc_erasure_financial WHERE kind='invoice' AND record_id=?",id),...await metadataFor(env,'invoice',id), creditPolicy: await creditPolicy(env), givenLastDayCents: await givenLastDay(env, actor, invoice.customer_id, invoice.currency), creditRequests: canRead(actor, 'invoices') ? await creditRequests(env, actor, id) : [], calculation: parseJson(invoice.calculation_json, {}), comparison: parseJson(invoice.comparison_json, {}), exceptions: (await draftExceptions(env, [invoice])).get(id),
     calculation_json: undefined, comparison_json: undefined, exceptions_json: undefined,
     billedTo: invoice.status === 'issued' ? await billedTo(env, { id, legal_name: invoice.legal_name }, invoice.customer_name) : null,
     heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
@@ -288,7 +290,7 @@ async function approveOne(env: Bindings, actor: Actor, business: Business, invoi
   await cancellationApproval(reads,actor,invoice)
   insist(!await one(reads,"SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=? AND billing_mode='consolidated'",invoice.customer_id),'consolidation_required',409)
   insist(invoice.status === 'draft', invoice.status === 'shadow' ? 'shadow_invoice' : 'not_a_draft', 409)
-  const exceptions = parseJson<Exception[]>(invoice.exceptions_json, [])
+  const exceptions = (await draftExceptions(reads, [invoice])).get(invoice.id)!
   insist(!exceptions.some(e => BLOCKING.has(e.code)), 'blocking_exception', 409, exceptions.filter(e => BLOCKING.has(e.code)))
   insist(!exceptions.length || acknowledged, 'exceptions_not_acknowledged', 409, exceptions)
   insist(await currentFingerprint(reads, business, invoice) === invoice.source_fingerprint, 'source_changed', 409)
@@ -314,8 +316,11 @@ export async function approveWithAuthority(env: Bindings, actor: Actor, input: I
   const run = await one(env, "SELECT * FROM nc_bill_runs WHERE id = ? AND status = 'draft'", input.text('run', { max: 100 }))
   insist(run, 'bill_run_not_found', 404)
   const drafts = await all(env, "SELECT * FROM nc_invoices WHERE bill_run_id = ? AND status = 'draft'", run.id)
-  const clean = drafts.filter(invoice => !parseJson<Exception[]>(invoice.exceptions_json, []).length || acknowledged)
-    .filter(invoice => !parseJson<Exception[]>(invoice.exceptions_json, []).some(e => BLOCKING.has(e.code)))
+  const exceptions = await draftExceptions(env, drafts)
+  const clean = drafts.filter(invoice => {
+    const errors = exceptions.get(invoice.id)!
+    return !errors.length || acknowledged && !errors.some(e => BLOCKING.has(e.code))
+  })
   insist(clean.length, 'nothing_to_approve', 409)
   // Checked side by side, a hundred at a time, so a whole run is approved in one step within one request's queries.
   const reads = readsTogether(env), statements: D1PreparedStatement[] = []
@@ -346,11 +351,16 @@ async function finaliseCore(source: Bindings, actor: Actor, input: Input, trialA
   const day = today(business.timezone,clockInstant(env))
   const issueDate = input.has('issue_date') ? requireDate(input.text('issue_date', { max: 10 }), 'issue_date') : day
   insist(issueDate <= day && targets.every(invoice => issueDate >= (invoice.invoice_kind === 'manual' ? invoice.period_start : parseJson<Row>(invoice.calculation_json,{}).inputs?.billing?.dueDate??invoice.period_end)), 'invalid_issue_date')
+  const exceptions = await draftExceptions(env, targets)
   const issued: string[] = [], refused: Row[] = []
   let done = 0
   for (const invoice of targets) {
     if (!budget.next()) break
     done++
+    if (exceptions.get(invoice.id)!.some(e => e.code === DEBIT_HOLD.code)) {
+      refused.push({ invoice: invoice.id, reason: DEBIT_HOLD.code })
+      continue
+    }
     const trial = trialAuthorization ? await import('./trial-collection-records') : null
     if (trial && trialAuthorization) {
       insist(trialAuthorization.status === 'active' && trialAuthorization.invoice_id === invoice.id, 'trial_collection_authority_changed', 409)
@@ -393,7 +403,9 @@ async function finaliseCore(source: Bindings, actor: Actor, input: Input, trialA
       ...chunk(consumed, 90).map(ids => guard(env, 'already_billed', `NOT EXISTS(SELECT 1 FROM nc_usage_events WHERE event_id IN (${ids.map(() => '?').join(',')}) AND (invoice_id IS NOT NULL OR status <> 'active'))`, ...ids)),
       ...planAdjustments.map((a:Row)=>guard(env,'plan_change_already_billed','EXISTS(SELECT 1 FROM nc_plan_change_adjustments WHERE id=? AND invoice_id IS NULL)',a.id)),
       ...planAdjustments.map((a:Row)=>stmt(env,'UPDATE nc_plan_change_adjustments SET invoice_id=? WHERE id=? AND invoice_id IS NULL',invoice.id,a.id)),
-      ...usageAdjustments.map((a:Row)=>guard(env,'correction_already_billed','EXISTS(SELECT 1 FROM nc_usage_adjustments WHERE id=? AND invoice_id IS NULL AND (target_invoice_id IS NULL OR target_invoice_id=?))',a.id,invoice.id)),
+      ...usageAdjustments.map((a:Row)=>guard(env,'correction_already_billed',`EXISTS(SELECT 1 FROM nc_usage_adjustments a
+        WHERE a.id=? AND a.invoice_id IS NULL AND (a.target_invoice_id IS NULL OR a.target_invoice_id=?)
+          AND NOT EXISTS (${RE_ADDED_VOIDS}))`,a.id,invoice.id)),
       ...usageAdjustments.map((a:Row)=>stmt(env,'UPDATE nc_usage_adjustments SET invoice_id=? WHERE id=? AND invoice_id IS NULL',invoice.id,a.id)),
       ...carried.flatMap(c=>[guard(env,'credit_balance_changed',`(SELECT amount_cents-applied_cents-COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE credit_id=n.id),0) FROM nc_credit_notes n WHERE n.id=?)>=?`,c.id,c.amountCents),
         stmt(env,'INSERT INTO nc_usage_credit_applications(id,credit_id,invoice_id,customer_id,amount_cents,applied_at) VALUES(?,?,?,?,?,?)',newId(),c.id,invoice.id,invoice.customer_id,c.amountCents,now())]),
@@ -421,7 +433,7 @@ async function finaliseCore(source: Bindings, actor: Actor, input: Input, trialA
     if (issued.length && !await one(env, "SELECT 1 FROM nc_invoices WHERE bill_run_id = ? AND status IN ('draft', 'approved')", run))
       await commit(env, [stmt(env, "UPDATE nc_bill_runs SET status = 'finalised', finalised_by = ?, finalised_at = ? WHERE id = ? AND status = 'draft'", actorLabel(actor), now(), run)], { actor: actorLabel(actor), action: 'billrun.finalise', subject: run, detail: { issued } })
   const remaining = targets.length - done
-  insist(issued.length || remaining, 'source_changed', 409, refused)
+  insist(issued.length || remaining, refused.every(r => r.reason === DEBIT_HOLD.code) ? DEBIT_HOLD.code : 'source_changed', 409, refused)
   return { issued, refused, ...(remaining ? { remaining, next: { action: 'invoice.finalise', body: { run: runId, issue_date: issueDate, after: targets[done - 1].id }, until: 'no next' } } : {}) }
 }
 

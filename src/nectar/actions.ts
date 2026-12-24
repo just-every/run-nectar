@@ -81,6 +81,7 @@ import { configureUsagePolicy, prepareUsageCorrection, authorizeUsageCorrection,
 import { configureInvoiceSeries } from './invoice-numbering'
 import { configureFeaturePolicy } from './feature-policy'
 import { configurePortal, issuePortalSession, revokePortalSession } from './portal-policy'
+import { retireUsageDebit } from './usage-debit-review'
 import { previewUsageCorrection } from './usage-replay'
 import { requestErasure, verifyErasureOtherwise } from './erasure-requests'
 import { approveErasure } from './erasure'
@@ -384,6 +385,7 @@ export const actions: Record<string, Handler> = {
   'usage.correction.authorize': authorizeUsageCorrection,
   'usage.correction.decide': decideUsageCorrection,
   'usage.correction.preview': previewUsageCorrection,
+  'usage.correction.retire': retireUsageDebit,
   'usage.submit': submitUsage,
   'usage.control': recordControl,
   'usage.acknowledge': acknowledgeControl,

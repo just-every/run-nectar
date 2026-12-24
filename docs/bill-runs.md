@@ -180,6 +180,37 @@ must be refreshed and reviewed again. Approval reserves the frozen customer
 explanation atomically with the financial adjustment. Message outcomes remain
 visible; provider acceptance is not delivery, and uncertain sends are not retried.
 
+### Review an unissued debit for a voided reading
+
+A correction saved before upgrade may have added an opening reading after
+an earlier correction voided it. A later replay can show zero change while
+the old debit still waits on a separate draft or the next invoice. Even an
+approved draft can be on hold. **Do not issue it or give a hand credit.**
+
+1. Follow **Review the unissued debit and earlier void** on the invoice or
+   open **Historical usage replay** on the subscription. If the request is
+   still pending, reject it. Preview any real additions separately.
+2. For an approved correction, match the reading, earlier void, original
+   bill, saved explanation, subtotal and tax under **Unissued debit on hold**.
+   Check later corrections and any credits. New drafts and live unbilled
+   totals exclude the suspect debit. Saved drafts, evening previews and
+   delivered reports still show the figures captured at the time.
+3. If the entire debit and its tax came from that reading, an owner or
+   finance approver can confirm **Retire unissued debit**. This records the
+   decision in the audit trail and discards any dedicated correcting draft.
+   It sends no message and issues no bill or credit. There is no undo.
+   If the option is absent or the evidence is unclear, leave the debit on
+   hold for finance. Keep automatic billing paused during reconciliation.
+4. Review any genuine usage changes through the latest issued month.
+   Prepare affected bill runs again, compare each month's net charges and
+   tax against the corrected usage, and check the new totals before approval.
+   Keep the earlier reports with the decision and share a fresh report if
+   needed. Before reverting to older software, stop automatic and manual
+   issue. Older software can pick up the queued line again.
+
+If the line already has an issued invoice number, follow the issued-charge
+review below. Retirement cannot reverse an issued charge.
+
 ### Check a charge for usage already voided
 
 A snapshot from before service started can set the opening quantity on a

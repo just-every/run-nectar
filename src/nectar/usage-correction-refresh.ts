@@ -6,6 +6,7 @@ import { all,commit,fingerprint,guard,insist,newId,now,one,parseJson,stmt,type R
 import type { Input } from './input'
 import { requireBusiness } from './business'
 import { invoiceContent } from './invoice-content'
+import { DEBIT_HOLD, draftExceptions } from './staged-usage'
 import { carriedUsageCredits } from './usage-correction-records'
 import { rate,type RatingInput } from './rating'
 export async function refreshCorrectingInvoice(env:Bindings,actor:Actor,input:Input){
@@ -15,6 +16,8 @@ export async function refreshCorrectingInvoice(env:Bindings,actor:Actor,input:In
   insist(previous,'invoice_not_found',404)
   const saved=parseJson<Row>(previous.calculation_json,{}).inputs as RatingInput
   insist(previous.invoice_kind==='manual'&&saved?.usageCorrection&&['draft','approved'].includes(previous.status),'unissued_correcting_invoice_required',409)
+  const exceptions = await draftExceptions(env, [previous])
+  insist(!exceptions.get(previous.id)!.some(e => e.code === DEBIT_HOLD.code), DEBIT_HOLD.code, 409)
   const staged=await all(env,'SELECT id FROM nc_usage_adjustments WHERE target_invoice_id=? AND invoice_id IS NULL',previous.id)
   insist(staged.length===saved.usageAdjustments?.length,'correction_already_billed',409)
   const inputs:RatingInput={...saved,usageCredits:await carriedUsageCredits(env,previous.customer_id),invoiceContent:await invoiceContent(env,await requireBusiness(env),previous.customer_id)}
