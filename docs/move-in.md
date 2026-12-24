@@ -16,13 +16,17 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 >   test account settles the capture, the undo and the comparison with Stripe's own
 >   upcoming invoices, with tax.
 > - **Size.** The largest move finished in one sitting is 179 customers with 1,929
->   invoices, in 8 parts of up to 250 invoices, on a local installation held to
->   1,000 D1 queries a request. One apply request took up to 23 seconds of CPU there;
->   Cloudflare's paid plan stops at 30 unless you raise it. A part of 492 invoices ran
->   out of memory. Expect the free plan, with 50 queries a request, to be too small.
->   A book of 500 customers, its bill run and reports over it have not been measured.
-> - **Automatic invoicing** of a large book can pass 1,000 queries in one run and does
->   not continue by itself. Issue bill runs by hand: each answer says what remains.
+>   invoices, in 8 parts of up to 250 invoices, on a local installation that we held to
+>   1,000 D1 queries a request. One apply request took up to 23 seconds of CPU there,
+>   and a part of 492 invoices ran out of memory. A book of 500 customers, its bill run
+>   and reports over it have not been measured.
+> - **Cloudflare plan.** Move in on Workers Paid. It allows 10,000 D1 queries a request
+>   and 30 seconds of CPU, and you can raise both. Workers Free allows
+>   [1,000 queries](https://developers.cloudflare.com/d1/platform/limits/) but only
+>   [10 milliseconds of CPU](https://developers.cloudflare.com/workers/platform/limits/),
+>   too little for a move or for the daily work over a real book.
+> - **Automatic invoicing** does not continue by itself when a large book passes the
+>   plan's limit in one run. Issue bill runs by hand: each answer says what remains.
 > - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
 >   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
 >
