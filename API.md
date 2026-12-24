@@ -252,7 +252,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `proposals.decide` | a person with approval | parallel lists with one place for each line: `proposal`, `line`, `seen`, `answer`, `why`, as `/app/proposals/waiting` sends them ([below](#card-payments-taken-outside-nectar)). Answers `results`, one for each line |
 | `proposal.decide` | a person with approval | `proposal`, `decision` (`approved`, `rejected`), `note`; card payments also need `receivables`, and take one answer for each payment in `line`, `answer`, `why` and optional `seen`; supplied collection `recipient`, `subject`, `body` must equal the frozen proposal |
 | `proposal.withdraw` | whoever prepared it, `prepare` credential included | `proposal`, optional `note`; takes back a proposal nobody has decided. It closes as rejected and can never be approved. The bills of one sale go together |
-| `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | see [IMPORTING.md](IMPORTING.md) |
+| `import.preview`, `import.apply`, `import.job` | owner, finance (a person) | [preview and apply](IMPORTING.md#preview-apply-undo), [review a stopped undo or rollback](#review-a-stopped-undo-or-rollback) |
 | `subscription.adopt` | owner | `plan` from `GET shadow/check` (with its `source` when subscriptions from more than one earlier biller wait) starts every ready subscription and returns `stopInStripe`, `stopInChargebee` or `stopInPaddle`; or `subscription`, `cutover_start`, `acknowledge_unreconciled` for one |
 | `shadow.handover` | owner, finance (a person) | `subscriptions`: a fresh Stripe, Chargebee or Paddle subscriptions list, with `source` when more than one earlier biller moved in and `site` when several Chargebee sites did. Writes nothing. Returns `clear`, `billedByBoth`, `billedByNeither`, `billedHere`, `stillThere` (also as `stillInStripe` and so on), `notMoved` |
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member`. The answer to `access.end` lists the working `credentials` and `webhooks` that person set up; they keep running until revoked or disabled |
@@ -1348,7 +1348,7 @@ The source’s `unbilled.lines` keeps each correction’s original period and `e
 
 The `excluded` list groups unbillable records by erased subscription, service period and source meter. Each item gives `reason:"customer_erased"`, `sourceId`, service dates, `meter`, `unitLabel`, `usageRecords`, `quantity` and `amountCents:null`. There is no live source to open. Erasure removes pricing evidence. Never substitute zero or add an estimate to the total.
 
-Only open periods that had begun by erasure qualify. Counts and plain sums include earlier unbilled usage and omit known voids. A time-weighted source can have zero unbilled records when only billed context remains. Where a previous erasure through 0.1.48 lost the void link, `uncertainRecords` counts possible voids already included in the figures. The CSV appends `EXCLUDED` rows with blank amounts and adds `excluded_` columns only for reports with exclusions. It adds `excluded_uncertain_records` when any count is uncertain. Retained issued bills, payments, credits and balances still count in their respective reports.
+Only open periods that had begun by the recorded erasure approval time in the billing timezone qualify. Counts and plain sums include earlier unbilled usage and omit known voids. A time-weighted source can have zero unbilled records when only billed context remains. Where a previous erasure through 0.1.48 lost the void link, `uncertainRecords` counts possible voids already included in the figures. The CSV appends `EXCLUDED` rows with blank amounts and adds `excluded_` columns only for reports with exclusions. It adds `excluded_uncertain_records` when any count is uncertain. Retained issued bills, payments, credits and balances still count in their respective reports.
 
 An empty `excluded` list means there were no such sources. Reports frozen before these fields existed omit them. A frozen snapshot preserves its own totals and source evidence, subject to erasure of personal details. Use its saved `sourceEvidence` and CSV to check the figures at generation time. A live source can change or disappear on issue or erasure. Report reads require report access. `GET /app/exports/reports/METRIC.csv` uses the same filters, requires export capability and protects spreadsheet formulas.
 
@@ -2364,6 +2364,31 @@ Repeat the deposit amount and date for each invoice row. Receipt IDs are immutab
 `GET /api/nectar/remittances` lists staged sources, short payments and unallocated funds under the same read authority, with the ordinary `limit` and `cursor` pagination. For received funds awaiting allocation, call `remittance.allocate.preview` with `receipt`, `invoice` and `amount`, then `remittance.allocate` with the same values, returned fingerprint and `confirm: true`. Ordinary `payment.allocate` and write-off recovery refuse these sources, and customer-balance application excludes them even under an automatic policy, so the separate review cannot be bypassed. Both confirmation doors require a person; application credentials and read-only members cannot move money. Replays, changed source payloads, stale balances, foreign customers, other currencies and erased sources cannot create another payment or allocation. Source-identity tombstones survive financial removal; restored receipts confer no automatic execution authority.
 
 These doors record an operator-confirmed USD receipt from a file. They do not charge a processor, attest bank verification, claim processor settlement or complete the Plaid and PAY-007 acceptance still named in AR-002.
+
+### Review a stopped undo or rollback
+
+Read `GET /api/nectar/imports` before changing a move. Check the job ID,
+state, `canManage` and `blockers`. A completed move with blockers must stay
+in place. While a move is applying or reversing, both individual and bulk
+cutover for that source wait (`move_unfinished`, 409). The historical shadow
+list can include anonymous records. An erased customer cannot be adopted. A blocker with `cause: "erasure"` protects dependencies of retained
+financial records. Do not erase anything to unblock a move.
+
+Only when an `undoing` or `rolling_back` job offers `finish` can the importing
+operator (also the owner for Recurly) confirm that review. Check the records
+in `finish.keep` and the counts by kind in `finish.remove`. POST
+`/api/nectar/import.job` with `job`, `action: "finish"`, `fingerprint` from
+that review and `confirm: true`. This is irreversible. Never automate a
+confirmation or reuse it after `undo_changed` (409). Read the journal again,
+including after a lost response. New Recurly jobs can require multiple reviews
+of up to 250 retained customers each. `finish.more` counts those still to
+review. Check the final state (`undone` or `rolled_back`) and `kept` count.
+
+`revenue.close` returns `import_unfinished` (409) with `detail.job` while a
+move is unfinished. For [older strict rollbacks](IMPORTING.md#rollback-of-a-partial-recurly-move)
+with blockers and no review, keep the database, journal and job ID. Escalate
+just the ID. There is no Finish or forced close. Never retry or change the
+job policy. After Finish or any new writes, [repair forward](UPGRADING.md#recovery-after-the-switch).
 
 ### Move-in customer investigations and rollback review
 

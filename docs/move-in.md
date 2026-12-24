@@ -7,8 +7,7 @@ accounts must wait](/docs/backup-and-restore#bill-from-another-service).
 Keep automatic billing and charging paused on both sides for corrected,
 voided or erased usage, a missing original month's calculation after
 another customer's erasure, an unsettled import or uncertain relief
-for a duplicate. Leave
-those accounts out of every step that starts a plan, transfers credit or
+for a duplicate. Leave those accounts out of every step that starts a plan, transfers credit or
 collects money, including bulk actions. Never bill erased use.
 
 Match original usage, issued lines and tax, numbered notes, pending and
@@ -474,7 +473,7 @@ a partially applied move. For a completed move, follow [Undo after an erasure](#
 - **Earlier strict rollback with blockers and no Finish** (`rolling_back`).
   This includes moves started on 0.1.48 before this update. Stop.
   Preserve the database, journal and move ID. Escalate with just the ID
-  to the maintainer for shared import-kit work with sd. Month close
+  to the maintainer for shared import-kit support. Month close
   must wait. Do not retry, erase records, replay the move, edit the
   journal or bypass the close guard.
 

@@ -82,8 +82,15 @@ export async function undoFinishedAfterErasure(h, owner) {
   // One whose customer is erased meanwhile cannot take everything back any more.
   const job = await apply(files)
   await interrupt('import.record.remove', { job, action: 'undo' })
+  const shadow = (await api('shadow')).find(row => row.customer_name === 'Second Freight Inc')
+  const adopt = { subscription: shadow.id, cutover_start: shadow.earliestCutover, acknowledge_unreconciled: true }
+  const stopped = await api('subscription.adopt', adopt, 409)
+  assert.deepEqual([stopped.error, stopped.detail.job, stopped.detail.state], ['move_unfinished', job, 'undoing'])
+  assert.equal(stopped.detail.next, undefined)
+  assert.ok(!(await h.page('/app/import', owner)).includes('action="/app/do/subscription.adopt"'))
   const erased = await customer('Second Freight Inc')
   await erase(erased.id)
+  assert.equal((await api('subscription.adopt', adopt, 404)).error, 'subscription_not_in_shadow')
   for (const action of ['resume', 'undo']) {
     const refused = await api('import.job', { job, action }, 409)
     assert.equal(refused.error, 'undo_blocked')

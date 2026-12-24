@@ -29,7 +29,7 @@ The agent does the steps below. These are for the owner, and most can be answere
 - **What the agent may do.** An update gives no agent a new permission. The table names the new ones.
 - **What sends or charges.** Nothing new is turned on. An older rule for customer sends (`external`) in the policy counts as the owner's yes, or no, to the new mail tools of 0.1.42.
 - **Bills already mailed.** A private bill link that had ended after 30 days opens again on 0.1.43 while the bill is owed, and for 90 days after. A corrected or bounced address keeps it closed.
-- **Going back.** Check the table before promising a rollback. After 0.1.48, new writes can require a [forward repair](#resume-blocked-financial-removals-after-0148). If you return to a version without planned bills, **those bills are not issued and nothing says so.** Read [Go back](#go-back-over-several-versions) before you say yes.
+- **Going back.** Check the table before promising a rollback. From 0.1.49, Finish or any new writes require [forward repair](#recovery-after-the-switch). If you return to a version without planned bills, **those bills are not issued and nothing says so.** Read [Go back](#go-back-over-several-versions) before you say yes.
 
 ### Steps, in this order
 
@@ -62,13 +62,13 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
 | [0.1.47](#moving-from-0146-to-0147) | | Decide the old lost disputes and Stripe refunds that Home now lists. Limits count 24 hours. New: `read.money_taken_back` | Decide the open items on Home. Issue no credit note there for a refund whose bill was opened again |
 | [0.1.48](#moving-from-0147-to-0148) | Pause removals and check earlier receipts and settings | Reconcile any loss before resuming | Keep writes and jobs off. Earlier versions can remove settings when records expire |
-| [After 0.1.48](#resume-blocked-financial-removals-after-0148) | Pause jobs and writes. Save the erasure journal and check receipts, settings and next numbers | Apply 0200 then 0201 before starting the Worker. Reconcile all due removals | Stop here if new records were written. Earlier versions cannot read split reports or detached numbering sources |
+| [0.1.49](#moving-from-0148-to-0149) | Stop jobs and writes. Save both journals. Check receipts, settings, approvals and next numbers | Apply 0200, 0201, 0202 before starting the Worker. Review removals, reports, credits and moves before resuming | After Finish or any new writes, keep the latest stores and repair forward |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
 ### Go back over several versions
 
-For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200 or 0201, follow [the rollback instructions below](#resume-blocked-financial-removals-after-0148) instead. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
+For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
 
 1. Do the last column of the table, from the newest row to the first one above your old version. Tell the owner which planned bills stop.
 2. Stop the app and back up again. Do not put the older backup back: it lacks everything that happened since.
@@ -87,7 +87,68 @@ Steps 3 and 4 also hold for going back one version when that update brought a mi
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
 
-## Resume blocked financial removals after 0.1.48
+## Moving from 0.1.48 to 0.1.49
+
+### Make one switch
+
+1. Confirm Stop is adopted. Let running calls settle. Pause traffic, billing,
+   collection, transfers, queues, writes and both schedules. Have finance
+   [hold unresolved accounts](docs/backup-and-restore.md#bill-from-another-service)
+   in both services. Keep a shared schedule off if it includes one. These are
+   operator controls. Nothing in the upgrade decides a credit or a move.
+2. [Save the database and objects](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update),
+   Worker, bindings, migration history, latest erasure journal and move journal
+   privately. Record job IDs and states, both next numbers, open approvals,
+   balances and delivery outcomes. Check earlier removal receipts and settings.
+3. Rehearse in an empty, isolated destination at the matching revision.
+   From signed 0.1.48 through 0199, use the pinned tools and frozen install.
+   Apply these files once in order through the normal update before starting
+   the whole 0.1.49 Worker. Keep earlier migrations byte for byte.
+
+| Migration | What to compare before enabling writes |
+| --- | --- |
+| `0200_report_parts.sql` | Existing snapshots stay in their rows. Compare a saved report, its sources and CSV. Long new snapshots use ordered parts. |
+| `0201_numbering_source_expiry.sql` | Existing captures keep the same document IDs. Check invoice and credit counters separately for each series. |
+| `0202_finish_stopped_undo.sql` | Adds storage for reviewed decisions. Compare move IDs, states and blockers. No existing reversal policy changes. |
+
+No new grant, provider setup or automatic action is required. Compare an
+unaffected customer's bill and balance too. Rehearse the relevant cases
+below with invented records. Never run a sweep, Finish, charge or send as
+a check on a working installation.
+
+### Decide what can resume
+
+- **Interrupted day or missing report.** Have the owner [check each job and
+  mail outcome](docs/agents-and-access.md#when-a-daily-run-did-not-finish).
+  The monthly report runs last. Earlier work may have committed. Do not
+  replay the day or resend a reservation. [Compare the saved CSV and JSON](docs/backup-and-restore.md#check-a-monthly-report-after-restore)
+  separately from today's figures. Erased usage is never billable. Its live
+  exclusions stop at periods begun by approval in the business timezone.
+- **Stalled bill run.** Reconcile the original month against later issued
+  lines. If all usage was caught up, only the outstanding base fee belongs on
+  the refreshed draft. Review it anew. Leave missing or uncertain evidence
+  on hold. [Check the service periods](docs/bill-runs.md#prepare-a-bill-run).
+- **Duplicate usage.** [Match each numbered credit](docs/bill-runs.md#check-a-charge-for-usage-already-voided)
+  to a verified duplicate or unrelated relief. Check subtotal, tax and any
+  carried balance. A full credit leaves nothing for that duplicate. A partial
+  credit leaves only the remainder. Reject stale proposals. An empty preview
+  issues nothing. Hold mixed notes, refunds and unresolved differences.
+- **Blocked completed move.** Keep the move intact. There is no Finish.
+- **Stopped undo or new Recurly rollback with a review.** In **Move journal**
+  compare what stays and what goes. Only the original operator, or also the
+  owner for Recurly, can [confirm that review](IMPORTING.md#undo-after-an-erasure).
+  Recheck after every step or interruption. Never reuse a stale review.
+  Wait for `undone` or `rolled_back` and reconcile retained and erased records
+  before closing a period once.
+- **Legacy strict `rolling_back` with blockers and no review.** **Blocked.**
+  Preserve the database, journal and job ID. Escalate just the ID to the
+  maintainer. Do not retry, erase, replay, change the policy or force close.
+  Keep the period open and affected billing paused.
+
+Only resume cleared work with the owner's agreement. Check due removals
+before restoring the daily schedule.
+
+### Resume blocked financial removals after 0.1.48
 
 A plan change and its credit could stop the sweep with
 `financial_retention_dependency_cycle`. An imported document used for
@@ -98,13 +159,10 @@ the failed group and later groups may still be waiting.
 1. Pause jobs and writes, let current work finish and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
    and objects privately. Keep the latest erasure journal. Check earlier
    receipts and settings [as described below](#check-earlier-removals).
-2. Rehearse on an isolated copy. For 0.1.48 with migrations through 0199, apply
-   `0200_report_parts.sql` then `0201_numbering_source_expiry.sql` once
-   through the usual upgrade before starting the updated Worker. The first
-   leaves existing monthly reports in place. The second copies existing
-   document links and keeps the captures and series. Compare a saved report,
-   both next numbers (invoice and credit), receipts, a retained bill and an
-   unaffected customer's balance before allowing writes.
+2. Complete [all three migration checks](#make-one-switch). Verify each
+   due date against the latest issue or payment date in the business
+   timezone. Compare the retained bill, plan change and credit or source
+   document with the corresponding erasure receipt.
 3. In **Privacy erasure**, the owner can review each **Erasure receipt** and
    its business-local expiry. Let the daily job run with an active owner,
    or choose **Remove expired retained documents** once ready. **This removes
@@ -125,13 +183,18 @@ the failed group and later groups may still be waiting.
 If a due receipt still has no removal after a retry, preserve the error,
 receipt and audit for investigation. Leave the records and numbering alone.
 
-**Rollback.** Stop traffic, writes and jobs and back up again. Before any
-new writes, you can restore the matching 0.1.48 backup with its original
-Worker and bindings in an empty destination. Keep removals paused there.
-After any new writes, preserve both migrations, the latest stores and
-erasure journal and repair forward. Earlier code cannot read split reports
-or use detached numbering evidence safely. Never restore a pre-removal
-backup over the current installation. [Check reports and numbering together](docs/backup-and-restore.md#check-a-monthly-report-after-restore)
+### Recovery after the switch
+
+Stop traffic, writes and jobs and back up again. Only before any new writes
+or Finish can you restore the matching 0.1.48 backup with its original
+Worker and bindings in an empty destination. Keep it isolated and read-only
+with schedules off. Check the original receipts, counters and move states.
+
+**After Finish or any new writes, repair forward only.** Keep all three
+migrations, the latest stores, erasure and move journals and job IDs.
+An older Worker cannot safely handle a retained decision, split report
+or detached numbering evidence. Never rewind a database, delete migrations,
+put back an older Worker or revive erased records. [Check reports and numbering together](docs/backup-and-restore.md#check-a-monthly-report-after-restore)
 before resuming.
 
 ## Moving from 0.1.47 to 0.1.48

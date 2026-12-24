@@ -28,8 +28,11 @@ Keep an account on hold in both services if any of these apply.
 - After another customer was erased, the original month's calculation
   is missing or cannot be reproduced. A replacement draft cannot establish
   the original usage, base charge or tax.
-- An import, undo or handover is unsettled, or the two services disagree
-  about the last period billed, the balance or who collects it.
+- An import, undo, rollback or handover is unsettled, or the two services
+  disagree about the last period billed, the balance or who collects it.
+  [Check the move journal](#check-a-move-after-restore) before proceeding.
+- A [daily job stopped](/docs/agents-and-access#when-a-daily-run-did-not-finish)
+  and the bills, payment attempts or mail outcomes are still uncertain.
 - A duplicate charge may have been credited, refunded or otherwise settled.
   Hold even an apparently matching credit until you can trace it.
 
@@ -172,11 +175,11 @@ unless you deployed with another `--environment` name. `npx wrangler d1 list` sh
    npx wrangler d1 time-travel info nectar-production-db
    ```
 
-   `npx wrangler d1 time-travel restore nectar-production-db --bookmark=BOOKMARK`
-   takes the same database back to it for as long as Cloudflare keeps its history.
-   Everything written since is gone, so keep writers and schedules stopped.
-   Reconcile later bills, payments, mail stops and erasures against independent
-   records before recovery. Never repeat a charge or send to rebuild history.
+   Keep the bookmark with the backup. A rewind loses later writes and can
+   revive erased data. Never rewind the working database. Rehearse in an
+   empty destination with traffic, writers and schedules stopped. After
+   Finish or any new writes, [repair forward](#check-a-move-after-restore).
+   Never repeat a charge or send to rebuild history.
 2. Save a copy. Choose a quiet moment, away from a billing day: Nectar answers
    nothing while the export runs.
 
@@ -274,11 +277,24 @@ document ID in `nc_erased_records`. Check the count against
 `numberingSourcesDetached` on the [removal receipt](../UPGRADING.md#resume-blocked-financial-removals-after-0148).
 Do not recreate the imported invoice or use the capture to restart a series.
 
-Keep writers and scheduled jobs stopped during a rollback. Before any new
-writes, you can return to the matching pre-upgrade checkout and backup in
-an empty destination. Earlier code cannot read split deliveries. Never drop
-the parts or edit migration history. If billing or privacy records changed,
-preserve the latest archive and erasure journal and repair forward. Reconcile
-issued numbers, pending corrections and mail outcomes. Apply the
-[account holds](#set-aside-accounts-that-need-review) before resuming.
-Restoring an older copy can revive erased data or repeat an issue or send.
+### Check a move after restore
+
+Migration `0202_finish_stopped_undo.sql` follows 0201. Keep the database,
+move and erasure journals, job IDs and all recorded decisions together.
+Open **More → Move in → Move journal**. Match each job ID, state, kept
+count, blockers and audit to the backup. Check that erased information
+stays gone. Never use a saved confirmation after recovery. Read a fresh
+[undo review](/docs/move-in#undo-after-an-erasure) when offered. Leave the
+period open while a move is unfinished. An [earlier strict rollback](/docs/move-in#recurly-accounts)
+with blockers and no review has no Finish. Escalate just the ID. Do not
+retry, erase, replay, change the journal or force close.
+
+Keep writers and scheduled jobs stopped. Only before any new writes or
+Finish can you return to the matching pre-upgrade checkout, bindings and
+backup in an empty destination. Earlier code cannot read split deliveries
+or safely use detached captures or retained decisions. **After Finish or
+any new writes, repair forward only.** Preserve the latest stores, journals
+and all three migrations. Reconcile issued numbers, pending corrections
+and mail outcomes. Apply the [account holds](#set-aside-accounts-that-need-review)
+before resuming. Restoring an older copy can revive erased data or repeat
+an issue or send.

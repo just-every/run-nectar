@@ -29,8 +29,10 @@ A later invoice may already include the earlier month's usage. For a plan
 with a monthly fee and a per-unit price, check which events that invoice
 billed. If March already billed all of February's usage, prepare February
 again and check for just the February fee. Leave the March invoice in place.
-If the draft repeats any usage charges, hold it for review. Otherwise,
-approve and finalize the refreshed February draft once.
+If the draft repeats any usage charges, hold it for review. Once finance
+has verified the original basis, the remaining fee and its tax, approve
+and finalize the refreshed February draft once. Check both invoice numbers
+and confirm the two months together include each event and each fee once.
 
 ## Review it
 

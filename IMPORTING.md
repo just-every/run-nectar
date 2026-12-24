@@ -92,8 +92,10 @@ refunds and disputes. Preview and apply the parts one after another. A later par
 finds the catalogue already here and adds only its customers.
 
 Keep a part to about 250 invoices and 2 MB, so it fits the memory and CPU of one
-Cloudflare request. When `import.apply` or `import.job` answers with `next`, call
-it as given until there is none: every record lands once.
+Cloudflare request. While applying a reviewed move, use the returned
+`next` to continue until the state is `completed`. For an undo or rollback,
+[read the journal](#undo-after-an-erasure) before each step. Never follow a
+Finish instruction automatically.
 
 A licensed price is sold by the seat when some subscription has a quantity other
 than one, and that subscription may be in another part. Name those prices in
@@ -169,9 +171,10 @@ and `confirm: true`. Read the journal again after each step. The undo ends at `u
 ### Rollback of a partial Recurly move
 
 Migration `0202_finish_stopped_undo.sql` adds storage for undo decisions.
-It leaves `0200_report_parts.sql`, frozen reports and existing job policies
-intact. Only new Recurly jobs start with support for retaining conflicts
-during rollback.
+Apply it after `0200_report_parts.sql` and `0201_numbering_source_expiry.sql`
+as part of [the 0.1.49 upgrade](UPGRADING.md#moving-from-0148-to-0149).
+Frozen reports, numbering captures and existing job policies stay intact.
+Only new Recurly jobs start with support for retaining conflicts during rollback.
 
 - For `rolling_back` **with a review**, the original operator or owner checks
   `finish.keep` and `finish.remove`, then confirms **Finish this rollback**
@@ -179,8 +182,8 @@ during rollback.
   Check the journal for further reviews (`more`) and progress to `rolled_back`.
 - For an **older strict** `rolling_back` job with blockers and **no review**,
   there is no Finish option. Preserve the database, journal and job ID.
-  Escalate with just the ID to the maintainer for shared import-kit work
-  with sd. Do not retry, request erasure, replay the move, edit its state
+  Escalate with just the ID to the maintainer for shared import-kit support.
+  Do not retry, request erasure, replay the move, edit its state
   or bypass month close. The month stays open until the job is resolved.
 
 ## Shadow, then cutover

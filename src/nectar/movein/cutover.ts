@@ -62,8 +62,12 @@ export async function previousBiller(env: Bindings, asked?: string | null): Prom
 
 /** Invoices land last, so a half-landed move would call almost every subscription unproven. */
 export const LANDING = ['applying', 'undoing', 'rolling_back']
+const unfinished = `FROM ik_jobs WHERE destination = ? AND namespace = ? AND mapping_version = ? AND state IN (${LANDING.map(() => '?')})`
+const moveParams = (source: MoveSource) => [MOVE_DESTINATION, source, MOVE_SOURCES[source], ...LANDING]
+// An undo can start after the readiness check, before the adoption commits.
+const landedGuard = (env: Bindings, source: MoveSource) => guard(env, 'move_unfinished', `NOT EXISTS(SELECT 1 ${unfinished})`, ...moveParams(source))
 async function requireLanded(env: Bindings, source: MoveSource) {
-  const landing = await one<{ id: string; state: string }>(env, `SELECT id, state FROM ik_jobs WHERE destination = ? AND namespace = ? AND mapping_version = ? AND state IN (${LANDING.map(() => '?')}) LIMIT 1`, MOVE_DESTINATION, source, MOVE_SOURCES[source], ...LANDING)
+  const landing = await one<{ id: string; state: string }>(env, `SELECT id, state ${unfinished} LIMIT 1`, ...moveParams(source))
   if (!landing) return
   // A reversal may need a person's decision. Only a forward apply can run to completion.
   const { id: job, state } = landing
@@ -72,7 +76,7 @@ async function requireLanded(env: Bindings, source: MoveSource) {
 }
 
 /** The last period billed is read from the prices a subscription still has; an old add-on's longer term does not move its renewal. */
-async function movedRows(env: Bindings, which: typeof IN_SHADOW | typeof FIRST_BILL_AHEAD) {
+async function movedRows(env: Bindings, which: typeof IN_SHADOW | typeof FIRST_BILL_AHEAD, includeErased = false) {
   const day = today((await requireBusiness(env)).timezone, clockInstant(env))
   const subs = await all(env, `SELECT s.*, c.name AS customer_name, c.billing_email, c.currency,
       billed.last_start, billed.last_end, b.interval_unit, b.interval_count, b.billing_timing,
@@ -84,7 +88,7 @@ async function movedRows(env: Bindings, which: typeof IN_SHADOW | typeof FIRST_B
         FROM nc_incumbent_invoices i, json_each(i.lines_json) l WHERE i.document_kind = 'invoice' AND i.subscription_id IS NOT NULL)
       GROUP BY subscription_id) billed ON billed.subscription_id = s.id
     LEFT JOIN nc_price_intervals b ON b.price_id = (SELECT i.price_id FROM nc_items i LEFT JOIN nc_price_intervals p ON p.price_id = i.price_id WHERE i.subscription_id = s.id ORDER BY p.price_id IS NULL, i.id LIMIT 1)
-    WHERE ${which} ORDER BY c.name, s.id`)
+    WHERE ${which}${includeErased ? '' : ' AND c.erased_at IS NULL'} ORDER BY c.name, s.id`)
   return subs.map((sub): Row => {
     const source = sourceOfRecord(sub.created_by)
     if (which === FIRST_BILL_AHEAD) return { ...sub, day, source, earliest: sub.cutover_start }
@@ -95,9 +99,10 @@ async function movedRows(env: Bindings, which: typeof IN_SHADOW | typeof FIRST_B
 }
 
 /** Moved-in subscriptions still in shadow, with the last billed period and first available cutover. */
-export async function shadowSubscriptions(env: Bindings, actor: Actor) {
+export async function shadowSubscriptions(env: Bindings, actor: Actor, purpose: 'history' | 'cutover' = 'history') {
   requireMember(actor, 'read')
-  return (await movedRows(env, IN_SHADOW)).map((sub): Row => ({
+  // Preserve the anonymous inventory for reconciliation. It cannot be adopted or rated.
+  return (await movedRows(env, IN_SHADOW, purpose === 'history')).map((sub): Row => ({
     id: sub.id, anchor_day: sub.anchor_day, start_date: sub.start_date, provider_ref: sub.provider_ref, customer_name: sub.customer_name, source: sub.source,
     lastBilledPeriodStart: sub.last_start, earliestCutover: sub.earliest, endDate: sub.end_date, reconciled: sub.reconciled,
     // The previous biller bills this renewal itself, so the first one here is the renewal after it.
@@ -244,10 +249,10 @@ export async function moveCheck(env: Bindings, asked?: string | null) {
   const { payBy, report } = await howCustomersPay(env, business, [...check.ready, ...started])
   const paid = (rows: Row[]) => rows.map((row): Row => ({ ...row, payBy: row.firstInvoice?.totalCents > 0 ? payBy(row.customerId) : null }))
   const waysFirst = report.withoutAWay ? `${report.withoutAWay} customer(s) have no way to pay the first bill yet: see howCustomersPay.noWay. ` : ''
-  const credit = check.source === 'chargebee' ? ' Credit named in the import preview does not move: grant it here with balance.prepare before that customer’s next bill.' : ''
+  const credit = check.source === 'chargebee' ? ' Check credit from the import preview against earlier transfers and pending credits. Use balance.prepare only for a verified unused amount.' : ''
   return {
     ...check, ready: paid(check.ready), started: paid(started), howCustomersPay: report,
-    next: check.ready.length ? `${waysFirst}The owner starts every ready subscription with subscription.adopt and this plan. The same day, in ${biller}, set each one to cancel at the end of its period, before its cutover date. Then send a fresh subscriptions list to shadow.handover: ${WHOLE_LIST[check.source]}.${credit}`
+    next: check.ready.length ? `${waysFirst}Keep unresolved usage, credits and moves on hold in both services. Only use the plan if every ready account is cleared. The owner starts every ready subscription with subscription.adopt and this plan. The same day, in ${biller}, set each one to cancel at the end of its period, before its cutover date. Then send a fresh subscriptions list to shadow.handover: ${WHOLE_LIST[check.source]}.${credit}`
       : started.length ? `${waysFirst}Nectar cannot see whether ${biller} has stopped. Send a fresh subscriptions list to shadow.handover (${WHOLE_LIST[check.source]}): it names every subscription that both would bill or neither would.${check.held.length ? ' Then resolve what is held.' : ''}`
       : check.held.length ? 'Resolve what is held, then check again.' : 'Nothing waits to start here.',
   }
@@ -260,7 +265,7 @@ export async function shadowCheck(env: Bindings, actor: Actor, asked?: string | 
 }
 
 const adoption = (env: Bindings, sub: Row, cutover: string) => [
-  guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_subscriptions WHERE id = ? AND billing_mode = 'shadow' AND revision = ?)", sub.id, sub.revision),
+  guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id = ? AND s.billing_mode = 'shadow' AND s.revision = ? AND c.erased_at IS NULL)", sub.id, sub.revision),
   stmt(env, "UPDATE nc_subscriptions SET billing_mode = 'live', cutover_start = ?, revision = ?, updated_at = ? WHERE id = ?", cutover, newId(), now(), sub.id),
 ]
 
@@ -274,12 +279,13 @@ export async function adopt(env: Bindings, actor: Actor, input: Input) {
     const check = await cutoverCheck(env, input.text('source', { max: 20, optional: true })), biller = moveSourceName(check.source)
     insist(check.ready.length, 'nothing_ready_to_adopt', 409)
     insist(check.plan === plan, 'cutover_plan_changed', 409, { plan: check.plan, summary: check.summary })
-    await commit(env, check.ready.flatMap(row => adoption(env, { id: row.subscription, revision: row.revision }, row.cutover)),
+    await commit(env, [landedGuard(env, check.source), ...check.ready.flatMap(row => adoption(env, { id: row.subscription, revision: row.revision }, row.cutover))],
       check.ready.map(row => ({ actor: actorLabel(actor), action: 'subscription.adopt', subject: row.subscription, detail: { cutover: row.cutover, [`lastBilledBy${biller}`]: row.lastBilledTo, reconciled: true, plan } })))
     return { adopted: check.ready.length, firstInvoices: check.summary.firstInvoices, [`stopIn${biller}`]: check.ready.map(row => ({ [check.source]: row[check.source], customer: row.customer, before: row.cutover })) }
   }
   const sub = (await movedRows(env, IN_SHADOW)).find(row => row.id === input.text('subscription', { max: 100 }))
   insist(sub, 'subscription_not_in_shadow', 404)
+  await requireLanded(env, sub.source)
   insist(sub.earliest, 'subscription_ends_before_cutover', 409, { ends: sub.end_date })
   const cutover = input.text('cutover_start', { max: 10 })
   insist(isDate(cutover) && billingPeriodContaining(anchorOf(sub), termsOf(sub), cutover).start === cutover, 'cutover_must_start_a_period')
@@ -288,6 +294,6 @@ export async function adopt(env: Bindings, actor: Actor, input: Input) {
   insist(sub.reconciled || accepted, 'shadow_not_reconciled', 409)
   // A renewal of today or earlier is the previous biller's own, unless the owner stopped it there in time and says so.
   insist(cutover > sub.day || accepted, 'cutover_billed_by_previous_biller', 409, { later: firstStart(sub, addDays(sub.day, 2)) })
-  await commit(env, adoption(env, sub, cutover), { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, [`lastBilledBy${moveSourceName(sub.source)}`]: sub.last_start, reconciled: sub.reconciled } })
+  await commit(env, [landedGuard(env, sub.source), ...adoption(env, sub, cutover)], { actor: actorLabel(actor), action: 'subscription.adopt', subject: sub.id, detail: { cutover, [`lastBilledBy${moveSourceName(sub.source)}`]: sub.last_start, reconciled: sub.reconciled } })
   return { id: sub.id, cutover }
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.49 — 2026-12-24
+
+**Check the books before resuming billing.** A monthly report can now span several database rows. Open the saved report to compare its nine totals, supporting records and CSV. An erasure removes private details while the saved figures stay fixed. Live unbilled usage includes approved debits waiting for the next invoice and shows erased usage separately without a price. A missing mail is no reason to repeat a daily run.
+
+**Finish overdue removals.** A plan change linked to its credit note or an imported bill used for numbering could stop removal. Nectar now removes the expired records together and keeps the numbering evidence, counters and audit. The seven-year rule is unchanged. Check every due receipt before letting the daily sweep run.
+
+**Check a duplicate before giving credit.** If an older correction billed a voided reading again, finance can now match numbered credits to the charge and check the outstanding subtotal and tax. Nothing is credited by the upgrade. If a later bill caught up an earlier month's usage, check for just the missing base fee before approving a fresh draft. Hold any account whose original figures cannot be verified.
+
+**Review a stopped move.** The move journal shows what an undo would keep and remove. A person can finish a stopped undo or a new Recurly rollback when the journal offers a review. A blocked completed move stays intact. An older strict rollback with blockers has no Finish option. Keep the database, journal and job ID and escalate. Month close must wait.
+
+**Upgrade and undo.** From 0.1.48, stop writes and jobs, back up privately and apply migrations 0200, 0201 and 0202 in order before starting the whole new Worker. No new access is needed. Only before any new writes or Finish can you return to the matching 0.1.48 backup in an empty destination. After either, keep the latest data and repair forward.
+
+See [the upgrade and recovery checks](UPGRADING.md#moving-from-0148-to-0149).
+
 ## 0.1.48 — 2026-12-24
 
 **Removing expired bills keeps the business settings.** When a customer had corrected usage, an earlier removal could mistake a correction number for the number of a settings row. That could stop the next erasure, lose the choice of who sends prepaid refund notices or interfere with payment retries.
