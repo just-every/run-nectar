@@ -73,6 +73,7 @@ export async function returnedMoneyFlow(h, owner, edge, deliverEvent) {
   const agent = await pairedAgent(h, owner), scope = 'read.money_taken_back'
   const read = await agent.tool('nectar.money.taken_back', {}, { token: await accessToken(agent, { scope }) })
   assert.equal(errorCode(read), null)
+  assert.equal(read.result.structuredContent.stripeReports, true)
   assert.deepEqual(read.result.structuredContent.items, items.map(({ customerName, ...item }) => item))
   assert.equal((await agent.tool('nectar.money.taken_back', {}, { token: await accessToken(agent, { scope: 'read.reports' }) })).status, 403)
   const prepare = { bearer: (await api('credential.issue', { name: 'Bookkeeping agent', scopes: ['prepare'] })).key }

@@ -3,6 +3,7 @@
 import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
 import { formatDate } from '../dates'
+import { stripeReports } from '../money-taken-back'
 import { chargeableBills } from '../payments/listed'
 import { NOT_SENT } from '../payments/state'
 import { cents, form, h, hidden, raw, table } from './html'
@@ -40,6 +41,7 @@ export async function cardChargesScreen(env: Bindings, actor: Actor, url: URL) {
   return h`<h1>Charge saved cards</h1>
     <p>None of these cards is charged until you say so. Read this list, untick what should wait, and charge the rest once.</p>
     ${automatic ? h`<p class="hint">${automatic} more due bill${automatic === 1 ? ' belongs' : 's belong'} to automatic charges, or to a customer who stopped them, and ${automatic === 1 ? 'is' : 'are'} never offered here.</p>` : ''}
+    ${stripeReports(env) || !rows.length && !recent.length ? '' : h`<p class="hint">Stripe does not report to Nectar yet. A card dispute, or a refund you make in Stripe, stays unknown here and the bill stays paid until its webhook for payments is set up.</p>`}
     <section class="card" aria-labelledby="ready"><h2 id="ready">Ready to charge</h2>
       ${rows.length ? h`<p>${due.length ? `${bills(due.length)} due by ${formatDate(asOf)}, ${sums(due)} in all.` : 'No bill is due yet.'}${later ? ` ${bills(later)} more ${later === 1 ? 'is' : 'are'} due later and not ticked.` : ''}${live? h` <strong>These are real cards. Charging takes real money.</strong>` : ' These are test cards. No real money moves.'}</p>
         ${left ? h`<p role="status"><strong>${left.length ? `${bills(left.length)} you ticked, ${sums(left)}, ${left.length === 1 ? 'was' : 'were'} not reached yet. Only ${left.length === 1 ? 'it is' : 'they are'} ticked now: press once more.` : 'Every bill you ticked is done. Nothing is ticked now.'}</strong></p>` : ''}

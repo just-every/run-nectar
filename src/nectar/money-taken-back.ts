@@ -91,10 +91,13 @@ export const openTakenBack = async (env: Bindings) => (await found(env)).filter(
 /** One bill's items for its page, with the ones already answered another way than by opening the bill. */
 export const takenBackOf = async (env: Bindings, invoice: string) => (await found(env)).filter(row => row.invoice === invoice)
 
+/** Whether Stripe can tell Nectar of a refund or dispute at all. Without its webhook an empty list proves nothing. */
+export const stripeReports = (env: Bindings) => !!env.STRIPE_WEBHOOK_SECRET?.trim()
+
 export async function moneyTakenBack(env: Bindings, actor: Actor) {
   for (const family of ['customers', 'invoices', 'payments'] as const) requireRead(actor, family)
   const open = await openTakenBack(env)
-  return { asOf: localDate(clockInstant(env), (await requireBusiness(env)).timezone), more: open.length > PAGE,
+  return { asOf: localDate(clockInstant(env), (await requireBusiness(env)).timezone), stripeReports: stripeReports(env), more: open.length > PAGE,
     items: open.slice(0, PAGE).map(({ at: _at, accountRef: _account, paymentId: _payment, state: _state, revision: _revision, ...item }): TakenBack => item) }
 }
 

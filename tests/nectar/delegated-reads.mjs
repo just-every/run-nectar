@@ -122,7 +122,7 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal(expected[preview].invoices[0].totalCents, 3000)
   assert.equal(expected[card].state, 'none')
   assert.deepEqual([expected[cards].attention, expected[cards].changed], [[], []])
-  assert.deepEqual([expected[back].items, expected[back].more], [[], false])
+  assert.deepEqual([expected[back].items, expected[back].more, expected[back].stripeReports], [[], false, false], 'An empty list says that no Stripe webhook could have filled it')
   assert.deepEqual(expected[refunds].requests, [])
   assert.deepEqual([expected[emailed].status, expected[emailed].sends], ['not_emailed', []])
   assert.deepEqual(expected[planned].bills.map(bill => [bill.reference, bill.status, bill.issueOn, bill.totalCents]), [['LATER-1', 'awaiting_approval', '2026-12-01', 3000]])

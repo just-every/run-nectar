@@ -687,7 +687,9 @@ or `refunded_in_stripe`), Stripe's `reference`, the `date`, the bill's
 `subscription`, `accessEndsOn` where that day is already set, and `choices`. A
 dispute of a payment that paid several bills gives one item for each bill. A
 dispute that is still open, or that the company won, is not listed. Money that
-paid no bill is not listed either.
+paid no bill is not listed either. `stripeReports: false` means that
+`STRIPE_WEBHOOK_SECRET` is not saved: Nectar then hears of no dispute or refund
+made in Stripe, and an empty list proves nothing.
 
 An approver sees the same items on Home and decides on the bill:
 
