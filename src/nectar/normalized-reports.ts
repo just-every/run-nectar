@@ -98,6 +98,7 @@ function selection(url: URL, current: string) {
   for (const key of ['period', 'customer', 'plan', 'segment', 'entity']) insist(url.searchParams.getAll(key).length <= 1, `invalid_${key}`)
   const month = url.searchParams.get('period') ?? current, customer = url.searchParams.get('customer')
   insist(isMonth(month) && month >= '0001-01' && month <= '9999-11', 'invalid_period')
+  insist(!url.searchParams.has('from') && !url.searchParams.has('to'), 'report_takes_a_month')
   insist(!customer || /^[\w-]{1,100}$/.test(customer), 'invalid_customer')
   insist(!url.searchParams.has('bucket'), 'invalid_bucket')
   const plan = url.searchParams.get('plan') || null, segment = url.searchParams.get('segment') || null, entity = url.searchParams.get('entity') || null

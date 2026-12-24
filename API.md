@@ -177,7 +177,8 @@ included: `id`, `mode`, `method`, `reference`, `received_on`, `amount_cents`,
 `allocations` (each `invoice`, `invoice_number` and its share before tax and
 tax) and `refunds` (`kind`, `reference`, `date`, `amount_cents`). Tax follows
 the invoice's own ratio and is zero for money not applied to an invoice yet.
-Add `customer=ID` for one customer. Without `limit` it returns the newest 200;
+Add `customer=ID` for one customer, and `from` and `to` (`YYYY-MM-DD`, both
+included) for the payments that arrived on those days. Without `limit` it returns the newest 200;
 page with `limit` and `next_cursor` to read all of them.
 
 ## Actions (POST, JSON body)
@@ -1272,7 +1273,7 @@ Policy preparation doors `credit.policy`, `certificate.policy` and `tax.declare`
 
 ## Reports and calculation sources (`RPT-003`)
 
-`GET /api/nectar/reports/{metric}` accepts `mrr`, `billings`, `ar` or `collections`, optional `period=YYYY-MM` and `customer=<id>`. AR is always current; its optional `bucket` is `current`, `1-30`, `31-60`, `61-90`, `90+` (URL-encode `+`) or `overdue`. Responses publish their definition, period, integer-cent total, source entries and operator-screen links. All doors require the read capability.
+`GET /api/nectar/reports/{metric}` accepts `mrr`, `billings`, `ar` or `collections`, optional `period=YYYY-MM` and `customer=<id>`. AR is always current; its optional `bucket` is `current`, `1-30`, `31-60`, `61-90`, `90+` (URL-encode `+`) or `overdue`. Responses publish their definition, period, integer-cent total, source entries and operator-screen links. All doors require the read capability. These reports count whole months: `from` and `to` answer `400 report_takes_a_month`. [What came in between two days](#what-came-in-between-two-days) has a read of its own.
 
 `normalized-mrr` and `normalized-arr` are separate month-end simple fixed and seat contract reports in the company's one billing currency (`currency`). They retain full source history before adoption and dated native terms afterward, without changing `mrr` (billed recurring revenue). Each response publishes its exact definition and uninterrupted monthly series; source IDs name subscriptions. Source detail contains typed contracted prices, quantities, billing intervals, active discount percentages, exact rational monthly cents, displayed MRR and ARR, the frozen operand fingerprint and a link to retained source events or native terms. The same report CSV preserves displayed cents and source identity. A moved-in subscription without its Stripe creation event is known from the day it was captured: `series` and `saas` then begin in the first month in which every subscription is known, with `knownFrom.month` and `knownFrom.stillInStripe`, the number not yet started in Nectar. That month opens the balance and names no movements. Earlier months, unresolved price references and unsupported currencies or fixed and seat instruments are refused rather than reconstructed from invoice amounts.
 

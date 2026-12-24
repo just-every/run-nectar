@@ -156,6 +156,16 @@ export async function moneyReceivedFlow(h, owner) {
   assert.deepEqual((await book(received, { from: '2026-11-19', to: '2026-11-19' })).currencies, [])
   for (const wrong of [{ from: '2026-11-20', to: '2026-11-13' }, { from: '2026-11-13', to: '2026-11-22' }, { from: '2025-11-13', to: '2026-11-20' }])
     assert.equal(errorCode(await signed(received, wrong)), 'invalid_arguments')
+  // A report of a whole month never answers a question about two days, and the list keeps to them.
+  for (const metric of ['collections', 'refunds', 'normalized-mrr']) {
+    const refused = await api(`reports/${metric}?from=2026-11-13&to=2026-11-20`, undefined, 400)
+    assert.equal(refused.error, 'report_takes_a_month')
+    assert.match(refused.next, /money-received\?from=/)
+  }
+  const list = await api('payments?from=2026-11-13&to=2026-11-20')
+  // Payments of one day can be recorded in the same instant, so only which ones come back is certain.
+  assert.deepEqual((list.items ?? list).map(row => row.reference).sort(), ['ABROAD', 'FRIDAY', 'HELD', 'SAME-DAY'])
+  assert.equal((await api('payments?from=13-11-2026', undefined, 400)).error, 'invalid_from')
   assert.equal((await api('money-received?from=2026-11-13', undefined, 400)).error, 'invalid_period')
   assert.equal((await agent.tool(received, range, { token: await accessToken(agent, { scope: 'read.reports' }) })).status, 403)
 }

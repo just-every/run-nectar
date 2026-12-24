@@ -96,6 +96,7 @@ function filters(metric: string, url: URL) {
   for (const key of ['period', 'customer', 'bucket']) insist(url.searchParams.getAll(key).length <= 1, `invalid_${key}`)
   const period = url.searchParams.get('period'), customer = url.searchParams.get('customer'), bucket = url.searchParams.get('bucket')
   insist(period === null || isMonth(period), 'invalid_period')
+  insist(!url.searchParams.has('from') && !url.searchParams.has('to'), 'report_takes_a_month')
   insist(customer === null || /^[\w-]{1,100}$/.test(customer), 'invalid_customer')
   insist(bucket === null || (metric === 'ar' && BUCKETS.has(bucket)), 'invalid_bucket')
   return { metric: metric as ReportMetric, period, customer, bucket }

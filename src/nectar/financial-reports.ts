@@ -103,6 +103,7 @@ async function selection(env: Bindings, metric: string, url: URL) {
   for (const key of new Set(url.searchParams.keys())) insist(url.searchParams.getAll(key).length <= 1, `invalid_${key}`)
   const period = url.searchParams.get('period'), customer = url.searchParams.get('customer')
   insist(period === null || isMonth(period), 'invalid_period')
+  insist(!url.searchParams.has('from') && !url.searchParams.has('to'), 'report_takes_a_month')
   insist(customer === null || /^[\w-]{1,100}$/.test(customer), 'invalid_customer')
   insist(!url.searchParams.has('bucket'), 'invalid_bucket')
   if (customer) insist(await one(env, 'SELECT id FROM nc_customers WHERE id = ?', customer), 'customer_not_found', 404)

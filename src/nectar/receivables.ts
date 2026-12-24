@@ -215,7 +215,8 @@ export async function payments(env: Bindings, actor: Actor, customerId?: string,
   if (!url) return await paymentRows(env, customerId)
   // Page through every payment; without paging the newest 200 return, as before.
   const customer = url.searchParams.get('customer'), filter = metadataPredicate('payment', 'p.id', metadataFilter(url))
-  const ids = await all(env, `SELECT p.id FROM nc_payments p WHERE ${filter.sql} ${customer ? 'AND p.customer_id=?' : ''} ORDER BY p.received_on DESC,p.recorded_at DESC,p.id`, ...filter.params, ...(customer ? [customer] : []))
+  const from = requireDate(url.searchParams.get('from') ?? '0001-01-01', 'from'), to = requireDate(url.searchParams.get('to') ?? '9999-12-31', 'to')
+  const ids = await all(env, `SELECT p.id FROM nc_payments p WHERE ${filter.sql} AND p.received_on>=? AND p.received_on<=? ${customer ? 'AND p.customer_id=?' : ''} ORDER BY p.received_on DESC,p.recorded_at DESC,p.id`, ...filter.params, from, to, ...(customer ? [customer] : []))
   return await loadPage(ids, url, 'payments', 200, async page => {
     const rows = await paymentRows(env, undefined, undefined, page.map(row => row.id))
     // Which invoice a payment settled, and its tax, are invoice facts.
