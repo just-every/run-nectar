@@ -21,6 +21,11 @@ function retainedGuards(env: Bindings, request: Row, retained: Row[]) {
   return guards
 }
 
+// Numbering evidence stays outside the deletion graph. The register below
+// is checked against the selected documents and fenced in the same batch.
+const capturedInvoices = `source_invoice_id IN (SELECT record_id FROM nc_erasure_financial
+  WHERE request_id=? AND kind='incumbent-invoice')`
+
 /** Statutory removal is explicit and owner-authorized. An entire customer's
  * financial group expires together, from its latest issue/payment date. */
 export async function purgeErasure(env: Bindings, actor: Actor) {
@@ -48,7 +53,10 @@ export async function purgeErasure(env: Bindings, actor: Actor) {
     const receipt = parseJson<Row>(request.receipt_json, {}), at = clockInstant(env)
     insist(receipt?.request === request.id && receipt.customer === request.customer_id && receipt.retained?.until === request.retain_until,
       'financial_retention_mismatch', 409)
-    receipt.removal = { at, records: history.records, retainedLegalIdentityRemoved: true }
+    const captures = retained.some(row => row.kind === 'incumbent-invoice')
+      ? await one(env, `SELECT COUNT(*) AS n FROM nc_numbering_sources WHERE ${capturedInvoices}`, request.id) : null
+    receipt.removal = { at, records: history.records, retainedLegalIdentityRemoved: true,
+      ...(captures?.n ? { numberingSourcesDetached: captures.n } : {}) }
     const statements = [
       guard(env, 'stale', '(SELECT value FROM nc_privacy_generation WHERE id=1)=?', generation.value),
       guard(env, 'stale', `EXISTS(SELECT 1 FROM nc_erasure_requests r JOIN nc_customers c ON c.id=r.customer_id
@@ -63,6 +71,8 @@ export async function purgeErasure(env: Bindings, actor: Actor) {
         actor.id, actor.sessionId, actor.sessionId),
       stmt(env, "UPDATE nc_erasure_requests SET status='verified' WHERE id=?", request.id),
       stmt(env, 'INSERT INTO nc_privacy_context(request_id) VALUES(?)', request.id),
+      ...(captures?.n ? [stmt(env, `UPDATE nc_numbering_sources SET removed_invoice_id=source_invoice_id,
+        source_invoice_id=NULL WHERE ${capturedInvoices}`, request.id)] : []),
       stmt(env, 'DELETE FROM nc_erasure_financial WHERE request_id=?', request.id),
       ...history.statements,
       stmt(env, "UPDATE nc_erasure_requests SET status='complete',purged_at=?,receipt_json=? WHERE id=?", at, JSON.stringify(receipt), request.id),

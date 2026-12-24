@@ -178,6 +178,14 @@ open a long report under **Monthly financial reports**. Compare its totals,
 saved sources and CSV with the same snapshot from the backup date. A live
 report can differ after issue, correction, erasure or expiry.
 
+Migration `0201_numbering_source_expiry.sql` follows 0200. Restore the
+numbering captures with the erasure register and audit. Compare the invoice
+and credit series and their next numbers separately. For an expired source,
+`source_invoice_id` is empty and `removed_invoice_id` points to the same
+document ID in `nc_erased_records`. Check the count against
+`numberingSourcesDetached` on the [removal receipt](../UPGRADING.md#resume-blocked-financial-removals-after-0148).
+Do not recreate the imported invoice or use the capture to restart a series.
+
 Keep writers and scheduled jobs stopped during a rollback. Before any new
 writes, you can return to the matching pre-upgrade checkout and backup in
 an empty destination. Earlier code cannot read split deliveries. Never drop

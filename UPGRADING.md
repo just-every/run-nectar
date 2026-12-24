@@ -29,7 +29,7 @@ The agent does the steps below. These are for the owner, and most can be answere
 - **What the agent may do.** An update gives no agent a new permission. The table names the new ones.
 - **What sends or charges.** Nothing new is turned on. An older rule for customer sends (`external`) in the policy counts as the owner's yes, or no, to the new mail tools of 0.1.42.
 - **Bills already mailed.** A private bill link that had ended after 30 days opens again on 0.1.43 while the bill is owed, and for 90 days after. A corrected or bounced address keeps it closed.
-- **Going back.** It is possible, also over the whole jump, and keeps everything. What only the newer version knows stops there: **planned bills are not issued and nothing says so.** Read [Go back](#go-back-over-several-versions) before you say yes.
+- **Going back.** Check the table before promising a rollback. After 0.1.48, new writes can require a [forward repair](#resume-blocked-financial-removals-after-0148). If you return to a version without planned bills, **those bills are not issued and nothing says so.** Read [Go back](#go-back-over-several-versions) before you say yes.
 
 ### Steps, in this order
 
@@ -62,12 +62,13 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
 | [0.1.47](#moving-from-0146-to-0147) | | Decide the old lost disputes and Stripe refunds that Home now lists. Limits count 24 hours. New: `read.money_taken_back` | Decide the open items on Home. Issue no credit note there for a refund whose bill was opened again |
 | [0.1.48](#moving-from-0147-to-0148) | Pause removals and check earlier receipts and settings | Reconcile any loss before resuming | Keep writes and jobs off. Earlier versions can remove settings when records expire |
+| [After 0.1.48](#resume-blocked-financial-removals-after-0148) | Pause jobs and writes. Save the erasure journal and check receipts, settings and next numbers | Apply 0200 then 0201 before starting the Worker. Reconcile all due removals | Stop here if new records were written. Earlier versions cannot read split reports or detached numbering sources |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
 ### Go back over several versions
 
-Go straight back to the version you came from. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
+For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200 or 0201, follow [the rollback instructions below](#resume-blocked-financial-removals-after-0148) instead. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
 
 1. Do the last column of the table, from the newest row to the first one above your old version. Tell the owner which planned bills stop.
 2. Stop the app and back up again. Do not put the older backup back: it lacks everything that happened since.
@@ -85,6 +86,48 @@ Go straight back to the version you came from. "Restore only signed v0.1.N" in a
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Resume blocked financial removals after 0.1.48
+
+A plan change and its credit could stop the sweep with
+`financial_retention_dependency_cycle`. An imported document used for
+numbering could stop it with a foreign key error. Each customer has a
+separate transaction. Earlier removals may already have committed, while
+the failed group and later groups may still be waiting.
+
+1. Pause jobs and writes, let current work finish and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
+   and objects privately. Keep the latest erasure journal. Check earlier
+   receipts and settings [as described below](#check-earlier-removals).
+2. Rehearse on an isolated copy. From 0.1.48 through migration 0199, apply
+   `0200_report_parts.sql` then `0201_numbering_source_expiry.sql` once
+   through the usual upgrade before starting the updated Worker. The first
+   leaves existing monthly reports in place. The second copies existing
+   document links and keeps the captures and series. Compare a saved report,
+   both next numbers (invoice and credit), receipts, a retained bill and an
+   unaffected customer's balance before allowing writes.
+3. In **Privacy erasure**, the owner can review each **Erasure receipt** and
+   its business-local expiry. Let the daily job run with an active owner,
+   or choose **Remove expired retained documents** once ready. **This removes
+   every due group.** It needs no new approval for an already approved
+   erasure. If approval itself failed on a customer numbering capture, the
+   request still needs the owner's explicit approval after verification.
+4. Match each completed removal to one `erasure.financial.remove` audit entry.
+   Check the deleted record counts and the separate count of detached
+   numbering captures. The expired documents and retained legal labels go.
+   The series, its next numbers, the evidence left after erasure and the
+   audit stay. A repeat sweep leaves completed removals alone.
+
+If a due receipt still has no removal after a retry, preserve the error,
+receipt and audit for investigation. Leave the records and numbering alone.
+
+**Rollback.** Stop traffic, writes and jobs and back up again. Before any
+new writes, you can restore the matching 0.1.48 backup with its original
+Worker and bindings in an empty destination. Keep removals paused there.
+After any new writes, preserve both migrations, the latest stores and
+erasure journal and repair forward. Earlier code cannot read split reports
+or use detached numbering evidence safely. Never restore a pre-removal
+backup over the current installation. [Check reports and numbering together](docs/backup-and-restore.md#check-a-monthly-report-after-restore)
+before resuming.
 
 ## Moving from 0.1.47 to 0.1.48
 

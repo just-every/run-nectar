@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { file } from './harness.mjs'
+import { approveExpiry, expireAlongsidePeers } from './financial-expiry.mjs'
 import { entityRevenueFlow } from './entity-revenue.mjs'
 
 export async function numberingEntitiesFlow(h, owner, { onState = async () => {} } = {}) {
@@ -59,10 +60,10 @@ export async function numberingEntitiesFlow(h, owner, { onState = async () => {}
     const charge = await api('charge.add', { customer, amount: '100', description, effective_date: '2026-09-10' })
     return api('invoice.manual', { customer, charges: [charge.charge], service_date: '2026-09-10' })
   }
-  const issue = async (customer, description) => {
+  const issue = async (customer, description, issueDate = '2026-09-10') => {
     const invoice = await draft(customer, description)
     await api('invoice.approve', { invoice: invoice.id, acknowledge: true })
-    await api('invoice.finalise', { invoice: invoice.id, issue_date: '2026-09-10' })
+    await api('invoice.finalise', { invoice: invoice.id, issue_date: issueDate })
     return api(`invoices/${invoice.id}`)
   }
   const firstA = await issue(atlas, 'Entity A first continuation')
@@ -114,5 +115,48 @@ export async function numberingEntitiesFlow(h, owner, { onState = async () => {}
   await h.api('invoice.series.capture-live', agent, { revision: await revision(), entity: entityA.id, customer: atlas, source_invoice: source.id }, 403)
   assert.match(await h.page('/app/numbering', owner), /owner-recorded|owner observation/i)
   await entityRevenueFlow(h, owner, { entityA: entityA.id, entityB: entityB.id, atlas, harbor, firstA, firstB, next, sourceInvoice: captures.invoices.data[0].id, accountant, agent, onState })
+  // Two observations of one document have different privacy treatment.
+  // A different entity's observation and sequence must remain usable.
+  const own = await mutate('invoice.series.capture', { ...sourceBody, customer: atlas,
+    capture: { ...sourceBody.capture, numbering_mode: 'customer', evidence: 'Private customer numbering note' } })
+  const peer = await mutate('invoice.series.capture', { ...sourceBody, entity: entityB.id, source_invoice: harborSource.id,
+    capture: { ...sourceBody.capture, account_ref: 'synthetic-nectar-processor-2', prefix: 'HARBOR-', next_number: 10 } })
+  const successor = (await api('customer.create', { external_id: 'next-entity-customer', name: 'Cedar East',
+    billing_email: 'east@cedar.example' })).id
+  await mutate('customer.entity', { customer: successor, entity: entityA.id, confirm: true })
+  const receipt = await approveExpiry(h, owner, atlas)
+  assert.equal(receipt.retained.until, '2033-09-10')
+  const before = await state()
+  const account = before.sources.find(row => row.id === captured.id)
+  assert.equal(JSON.parse(account.source_json).evidence, sourceBody.capture.evidence)
+  assert.equal(account.source_hash, captured.sourceHash)
+  assert.equal(before.sources.find(row => row.id === own.id).source_json, '{}')
+  assert.equal((await api('customers/' + atlas)).retainedImportedInvoices.length, 2)
+  const sourceAudit = async () => (await api('audit')).filter(row => row.action.startsWith('invoice.series'))
+  const originalAudit = await sourceAudit()
+  await h.advanceClock('2026-09-11T12:00:00Z')
+  const removal = await expireAlongsidePeers(h, owner, { receipt, peerInvoice: firstB.id,
+    ordinaryDate: '2026-09-11', laterDate: '2028-09-11', denied: accountant })
+  assert.equal(removal.numberingSourcesDetached, 2)
+  assert.equal(removal.records.find(row => row.kind === 'nc_incumbent_invoices').records, 2)
+  assert.ok(!removal.records.some(row => ['nc_numbering_sources', 'nc_entity_customer_numbers'].includes(row.kind)))
+  assert.deepEqual((await api('customers/' + atlas)).retainedImportedInvoices, [])
+  assert.ok(!(await api('number-register')).entries.some(row => row.customerId === atlas))
+  assert.deepEqual(await sourceAudit(), originalAudit)
+  const expected = before.sources.map(row => row.id === peer.id ? row : {
+    ...row, source_invoice_id: null, removed_invoice_id: source.id,
+  })
+  assert.deepEqual(await state(), { ...before, revision: await revision(), sources: expected })
+  await h.assertStorageExcludes(['Private customer numbering note', 'Atlas Freight Inc'])
+  const page = await h.page('/app/numbering', owner)
+  assert.ok(page.includes(peer.id) && !page.includes(captured.id) && !page.includes(own.id))
+  await onState({ label: 'expired' })
+  const refused = await mutate('invoice.series', { entity: entityA.id, mode: 'continue',
+    source_capture: captured.id, source_invoice: harborSource.id }, 404)
+  assert.equal(refused.error, 'numbering_source_not_found')
+  const after = await issue(successor, 'First bill after financial removal', '2033-09-11')
+  assert.equal(after.number, 'ACME-0046')
+  await api('credit.issue', { invoice: after.id, amount: '10', reason: 'Subsequent credit' })
+  assert.equal((await api('invoices/' + after.id)).credits[0].number, 'OPCO-CN-0002')
   console.log('MOVE-011 owner-recorded source configuration, entity/customer sequences, route snapshots, authority, register/filter/CSV passed; live provider and SET-001 routing acceptance remain unproven')
 }
