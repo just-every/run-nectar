@@ -45,6 +45,10 @@ export function remittanceSources(bytes: Uint8Array): RemittanceSource[] {
   return [...sources.values()]
 }
 
+/** One customer pays the bills of another, now or on a bill already issued. */
+const paysFor = (env: Bindings, payer: string, customer: string) => one(env, `SELECT 1 FROM nc_customer_hierarchies WHERE customer_id=?1 AND parent_id=?2 AND billing_mode='separate'
+  UNION ALL SELECT 1 FROM nc_invoice_payers WHERE customer_id=?1 AND payer_id=?2 LIMIT 1`, customer, payer)
+
 export async function remittanceMatch(env: Bindings, row: Row, customerId = '') {
   insist(row.status !== 'erased', 'remittance_erased', 409)
   const source = parseJson<RemittanceSource>(row.source_json, null!)
@@ -53,7 +57,7 @@ export async function remittanceMatch(env: Bindings, row: Row, customerId = '') 
   if (source.customerReference) {
     customer = await one(env, 'SELECT * FROM nc_customers WHERE external_id=? OR id=?', source.customerReference, source.customerReference)
     insist(!customer?.erased_at, 'customer_not_found', 404)
-    insist(!customerId || !customer || customer.id === customerId, 'different_customer', 409)
+    insist(!customerId || !customer || customer.id === customerId || await paysFor(env, customer.id, customerId), 'different_customer', 409)
   }
   const referenced: Row[] = []
   let unresolved = false
@@ -62,6 +66,9 @@ export async function remittanceMatch(env: Bindings, row: Row, customerId = '') 
     if (invoices.length !== 1) { unresolved = true; continue }
     referenced.push({ ...invoices[0], amountCents: line.amountCents })
   }
+  // A head office that names one branch's bills pays that branch, whose money it then is.
+  if (!customerId && customer && referenced.length && referenced.every(i => i.customer_id === referenced[0].customer_id) && referenced[0].customer_id !== customer.id
+    && await paysFor(env, customer.id, referenced[0].customer_id)) customerId = referenced[0].customer_id
   if (customerId) customer = await one(env, 'SELECT * FROM nc_customers WHERE id=?', customerId)
   else if (!customer && !source.customerReference && !unresolved && referenced.length && referenced.every(i => i.customer_id === referenced[0].customer_id))
     customer = await one(env, 'SELECT * FROM nc_customers WHERE id=?', referenced[0].customer_id)

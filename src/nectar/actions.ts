@@ -9,7 +9,7 @@ import { scanCloseTieout } from './close-tieout'
 import { prepareTransferInstructions, confirmTransferInstructions } from './transfer-instructions'
 import { approveLink } from './sso-linking'
 import { preparePortalChangePolicy } from './portal-change-policy'
-import { uploadBankDeposit, uploadRemittances, previewRemittance, confirmRemittance, previewRemittanceAllocation, allocateRemittance } from './remittances'
+import { uploadBankDeposit, uploadRemittances, previewRemittance, confirmRemittance, setRemittanceAside, previewRemittanceAllocation, allocateRemittance } from './remittances'
 import { bindSandboxProcessor, reconcileSandboxBilling } from './test-billing'
 import { consumeProcessorEvent } from './processor-events'
 import { allocateProcessorCash } from './processor-cash-queue'
@@ -442,6 +442,7 @@ export const actions: Record<string, Handler> = {
   'remittance.upload': uploadRemittances,
   'remittance.preview': previewRemittance,
   'remittance.confirm': confirmRemittance,
+  'remittance.set_aside': setRemittanceAside,
   'remittance.allocate.preview': previewRemittanceAllocation,
   'remittance.allocate': allocateRemittance,
   'payment.record': recordPayment,

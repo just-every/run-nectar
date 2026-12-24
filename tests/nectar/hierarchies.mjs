@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {file} from './harness.mjs'
 import {nativeCollectionEdge} from './native-collection.mjs'
 const edge=nativeCollectionEdge()
 export const harnessOptions=()=>({stripeFetch:edge.fetch,stripeSecret:'synthetic-nectar-1'})
@@ -67,6 +68,14 @@ export async function hierarchiesFlow(h,owner,{onState=async()=>{},configure,con
   assert.equal(collection.review.customerId,children[2]);assert.equal(collection.review.payerCustomerId,parent)
   assert.equal(collection.review.customerRef,'synthetic-nectar-native-customer-1')
   await onState({label:'parent-card-review',parent,invoice:separate.id,children})
+  // The parent says it sent a transfer. Its card waits until a person finds that the money never came.
+  const waiting=async id=>(await api(`invoices/${id}`)).heldMoney
+  const advice=(await api('remittance.upload',{file:file('parent.csv','receipt_id,received_on,currency,amount,customer,invoice_reference,allocation_amount\nsynthetic-nectar-parent-transfer,2026-11-02,USD,110.00,synthetic-nectar-hierarchy-0,,\n')})).id
+  assert.deepEqual((await waiting(separate.id)).sources.map(s=>[s.id,s.kind,s.whose,s.cents]),[[advice,'staged','payer',11000]])
+  assert.equal((await api('collection.confirm',collection.instructions.confirm,409)).error,'invoice_money_held')
+  await h.api('remittance.set_aside',agent,{receipt:advice,reason:'Not decided by an agent'},403)
+  await h.api('remittance.set_aside',finance,{receipt:advice,reason:'The bank has no such transfer'})
+  assert.equal(await waiting(separate.id),null)
   const confirmed=await api('collection.confirm',collection.instructions.confirm)
   assert.equal(confirmed.status,'collected')
   assert.equal((await api(`invoices/${separate.id}`)).balanceCents,0)
@@ -86,6 +95,16 @@ export async function hierarchiesFlow(h,owner,{onState=async()=>{},configure,con
   assert.equal(parentRecord.childAccounts.find(row=>row.record.id===children[2]).record.ledger.paidCents,11000)
   assert.ok((await h.page(`/app/customers/${parent}`,owner)).includes(separate.id))
   await onState({label:'parent-card-collected',parent,invoice:separate.id,children})
+  // Money the parent already sent waits on the division's next bill, and moves there when a person says that it is for it.
+  const charge=(await api('charge.add',{customer:children[2],amount:'40',description:'Division setup',effective_date:'2026-11-02',taxable:false})).charge
+  const setup=(await api('invoice.manual',{customer:children[2],charges:[charge],service_date:'2026-11-02'})).id
+  const sent=(await api('payment.record',{customer:parent,amount:'40',received_on:'2026-11-02',method:'bank_transfer',reference:'Parent paid ahead'})).payment
+  await api('invoice.approve',{invoice:setup,acknowledge:true});await api('invoice.finalise',{invoice:setup,issue_date:'2026-11-02'})
+  assert.equal((await api('collection.prepare',{invoice:setup},409)).error,'invoice_money_held')
+  assert.equal((await api('balance.apply',{invoice:setup,held:(await waiting(setup)).basis},409)).error,'no_balance_available','the parent’s money is not spent as the division’s credit')
+  await api('payment.move',{payment:sent,from:'credit',invoice:setup,reason:'Paid for the division'})
+  assert.equal((await api(`invoices/${setup}`)).balanceCents,0)
+  assert.equal((await api(`customers/${parent}`)).ledger.payments.length,0)
   // Erasing one division removes its personal source text without losing the
   // parent's or other divisions' financial facts and saved revenue schedules.
   await api('erasure.request',{customer:children[0]})

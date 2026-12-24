@@ -1,5 +1,6 @@
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, requireRead, type Actor } from './actor'
+import { setAsideId } from './balance-sql'
 import { all, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { clockInstant } from './clock'
 import { cents } from './decimal'
@@ -126,6 +127,25 @@ export async function confirmRemittance(env: Bindings, actor: Actor, input: Inpu
     detail: { customer: preview.customer, receipt: row.id, payment, sources, allocations: preview.allocations, reason: preview.reason } })
   return { id: row.id, payment, duplicate: !!preview.existingPayment }
 }
+
+/** A person with approval says that no bill waits for an advice: the money never came, or is recorded already. Nothing is
+ * recorded or moved, and the advice can still be confirmed later. */
+export async function setRemittanceAside(env: Bindings, actor: Actor, input: Input) {
+  requireMember(actor, 'approve'); readable(actor)
+  input.only(['receipt', 'reason', 'returnTo'])
+  const row = await receipt(env, input), reason = input.text('reason', { max: 200 })
+  insist(row.status === 'staged', 'remittance_already_confirmed', 409)
+  if (await one(env, `SELECT 1 FROM nc_tasks WHERE id=${setAsideId('?')}`, row.id)) return { id: row.id, setAside: true }
+  // An advice for nobody known belongs to the customer whose bill it names.
+  const customer = row.customer_id ?? (await one(env, `SELECT i.customer_id FROM json_each(?,'$.lines') l JOIN nc_invoices i ON i.number=json_extract(l.value,'$.invoiceReference') ORDER BY i.number LIMIT 1`, row.source_json))?.customer_id
+  insist(customer, 'remittance_customer_required', 409)
+  const at = clockInstant(env), by = actorLabel(actor)
+  await commit(env, [guard(env, 'stale', "EXISTS(SELECT 1 FROM nc_remittances WHERE id=? AND status='staged')", row.id),
+    stmt(env, `INSERT INTO nc_tasks(id,customer_id,title,due_date,status,created_by,created_at,done_by,done_at,outcome) VALUES(${setAsideId('?1')},?2,'Transfer advice set aside',?3,'done',?4,?5,?4,?5,?6)`, row.id, customer, row.received_on, by, at, reason)],
+  { actor: by, action: 'remittance.set_aside', subject: row.id, detail: { amount: row.amount_cents, reason } })
+  return { id: row.id, setAside: true }
+}
+
 export async function previewRemittanceAllocation(env: Bindings, actor: Actor, input: Input) {
   operator(actor)
   return remittanceAllocation(env, await receipt(env, input), input.text('invoice', { max: 100 }), cents(input.text('amount', { max: 20 })))
@@ -154,7 +174,7 @@ export async function allocateRemittance(env: Bindings, actor: Actor, input: Inp
 }
 export async function readRemittances(env: Bindings, actor: Actor): Promise<Row[]> {
   readable(actor)
-  const rows = await all(env, `SELECT r.*,c.name AS customer_name,${UNALLOCATED_SQL} AS available_cents FROM nc_remittances r LEFT JOIN nc_customers c ON c.id=r.customer_id LEFT JOIN nc_payments p ON p.id=r.payment_id WHERE r.status<>'erased' ORDER BY r.created_at DESC,r.id`)
+  const rows = await all(env, `SELECT r.*,c.name AS customer_name,${UNALLOCATED_SQL} AS available_cents,(SELECT d.done_by FROM nc_tasks d WHERE d.id=${setAsideId('r.id')}) AS set_aside_by FROM nc_remittances r LEFT JOIN nc_customers c ON c.id=r.customer_id LEFT JOIN nc_payments p ON p.id=r.payment_id WHERE r.status<>'erased' ORDER BY r.created_at DESC,r.id`)
   return Promise.all(rows.map(async row => {
     const source = parseJson<Row>(row.source_json, {}), origins = await all(env, 'SELECT * FROM nc_remittance_origins WHERE receipt_id=? ORDER BY kind,source_reference', row.id)
     if (row.status === 'staged') {

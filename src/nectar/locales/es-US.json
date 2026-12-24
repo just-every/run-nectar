@@ -298,7 +298,7 @@
   "invoice.paidInFull": "Pagada. No se debe nada por esta factura. El pago se recibió el {date}.",
   "invoice.nameNotShown": "Este archivo no puede mostrar todas las letras de su nombre. Su nombre completo está en la página de la factura.",
   "invoice.corrected": "Nombre y dirección corregidos el {date}. Esta factura se emitió primero a nombre de {name}. Su número, sus importes y sus impuestos no han cambiado.",
-  "invoice.heldCredit": "No pague todavía. Estamos comprobando si el dinero que tenemos a su favor cubre esta factura.",
+  "invoice.heldCredit": "No pague todavía. Estamos comprobando si esta factura ya se ha pagado.",
   "invoice.heldApart": "{merchant} también tiene {amount} a su favor. Ese dinero se mantiene aparte y no paga esta factura.",
   "invoice.link.over": "Este enlace ya no abre ninguna factura",
   "invoice.link.ask": "Ha caducado o se ha reemplazado. Pida a {merchant} que le envíe la factura de nuevo.",

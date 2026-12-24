@@ -99,7 +99,7 @@ async function decision(env: Bindings, actor: Actor, desk: Desk, drafts: any[], 
   const held = desk.open.find(r => desk.waitingOnMoney.has(r.id))
   if (!late.length && held) return { focus: null,
     panel: h`<aside class="decision"><h2 id="decide">${held.customer_name}</h2>
-      <p>Before asking for payment on ${held.number}, check whether money already received covers it.</p>${heldLink(held.id)}</aside>` }
+      <p>Before asking for payment on ${held.number}, check the money that may already pay it.</p>${heldLink(held.id)}</aside>` }
   if (!late.length) return { focus: null, panel: h`<aside class="decision quiet" aria-labelledby="decide"><span class="empty-art">${icon('paid')}</span><h2 id="decide">Nothing past due</h2><p class="hint">When an invoice passes its due date, its customer appears here with a reminder to draft.</p></aside>` }
   const worst = late.reduce((a, b) => b.daysOverdue > a.daysOverdue ? b : a)
   const theirs = late.filter(r => r.customer_id === worst.customer_id)

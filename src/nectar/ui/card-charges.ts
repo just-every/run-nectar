@@ -30,21 +30,23 @@ const bills = (n: number) => `${n} bill${n === 1 ? '' : 's'}`
 
 export async function cardChargesScreen(env: Bindings, actor: Actor, url: URL) {
   const { asOf, ready, without, recent, automatic, paused } = await chargeableBills(env, actor)
-  type Bill = (typeof ready)[number] & { currency: string; amountCents: number; moneyHeld: boolean; heldCents: number; waitingCents: number; printsPaymentDetails: boolean; compareWithStripe: boolean; comparedWithStripe: boolean; evidence: number }
+  type Bill = (typeof ready)[number] & { currency: string; amountCents: number; moneyHeld: boolean; heldCents: number; waitingCents: number; payerCents: number; printsPaymentDetails: boolean; compareWithStripe: boolean; comparedWithStripe: boolean; evidence: number }
   const rows = ready as Bill[], owed = without as Bill[], live = rows.some(row => row.livemode)
   const due = rows.filter(row => row.due <= asOf), later = rows.length - due.length
   // Once the owner has chosen, a bill they unticked stays unticked.
   const chosen = url.searchParams.get('left')?.split('.'), left = chosen ? rows.filter(row => chosen.includes(row.invoice.slice(0, LEFT_KEY))) : null
   // Their own money may already pay it: a person looks at that before the card pays again.
-  const needsReview = (row: Bill) => row.moneyHeld || row.heldCents > 0 || row.waitingCents > 0 || row.evidence > 0 && !row.comparedWithStripe, looks = due.filter(needsReview), compares = due.filter(row => row.comparedWithStripe), prints = due.filter(row => row.printsPaymentDetails).length
+  const needsReview = (row: Bill) => row.moneyHeld || row.heldCents > 0 || row.waitingCents > 0 || row.payerCents > 0 || row.evidence > 0 && !row.comparedWithStripe, looks = due.filter(needsReview), compares = due.filter(row => row.comparedWithStripe), prints = due.filter(row => row.printsPaymentDetails).length
   // The previous selection can predate a transfer or a new comparison task, and closing that task ticks nothing.
   const ticks = (row: Bill) => (left ? left.includes(row) : row.due <= asOf) && !needsReview(row) && !row.comparedWithStripe
   const remaining = left?.filter(ticks)
+  const see = (row: Bill) => row.moneyHeld ? '' : h` <a href="/app/invoices/${row.invoice}#held-credit">See it on the bill</a>`
   const beside = (row: Bill) => h`
-    ${row.moneyHeld ? h`<span class="sub"><strong>Charge paused.</strong> <a href="/app/invoices/${row.invoice}#held-credit">Review money held</a></span>`
+    ${row.moneyHeld ? h`<span class="sub"><strong>Charge paused.</strong> <a href="/app/invoices/${row.invoice}#held-credit">Review the money</a></span>`
       : row.heldCents > 0 ? h`<span class="sub"><a href="/app/invoices/${row.invoice}#held-credit">${cents(row.heldCents, row.currency)} kept apart</a> from this bill. Check before ticking.</span>`
-        : row.evidence > 0 && !row.comparedWithStripe ? h`<span class="sub"><a href="/app/invoices/${row.invoice}#recv">Money was kept apart</a> from this bill before. Check before ticking.</span>` : ''}
-    ${row.waitingCents > 0 ? h`<span class="sub">${cents(row.waitingCents, row.currency)} in transfers. <a href="/app/customers/${row.customerId}">Check the records</a></span>` : ''}
+        : row.evidence > 0 && !row.comparedWithStripe && !row.waitingCents && !row.payerCents ? h`<span class="sub"><a href="/app/invoices/${row.invoice}#recv">Money was kept apart</a> from this bill before. Check before ticking.</span>` : ''}
+    ${row.waitingCents > 0 ? h`<span class="sub">${cents(row.waitingCents, row.currency)} in transfers to check.${see(row)}</span>` : ''}
+    ${row.payerCents > 0 ? h`<span class="sub">${cents(row.payerCents, row.currency)} with ${row.payer ?? 'a branch on this bill'}, not on a bill.${see(row)}</span>` : ''}
     ${row.compareWithStripe ? h`<span class="sub">Stripe Billing took money for these days too. <a href="/app/receivables#tasks">Compare both sides first</a></span>`
       : row.comparedWithStripe ? h`<span class="sub">Stripe Billing took money for these days too. Its task is closed. <a href="/app/receivables#tasks">Check what was decided</a> before ticking.</span>` : ''}`
   const who = (row: Bill) => h`<a href="/app/customers/${row.customerId}">${row.customer}</a>${row.payer ? h`<span class="sub">Paid by ${row.payer}</span>` : ''}`

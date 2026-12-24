@@ -4,7 +4,7 @@
 // durable claim, so a repeated or interrupted request charges nothing twice.
 import type { Bindings } from '../../auth.server'
 import { requireOwner, type Actor } from '../actor'
-import { BALANCE_SQL, HELD_CREDIT_SQL, MONEY_HELD_SQL } from '../balance-sql'
+import { BALANCE_SQL, billMoneySql, keptApartId } from '../balance-sql'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { all, insist, NectarError, one, parseJson, readsTogether, type Row } from '../core'
@@ -14,7 +14,6 @@ import { COMPARED_SQL, EVIDENCE_SQL, noteComparisons, openComparisons, pausedCha
 import { providerKey } from '../live-payment-links'
 import { collectionOwner } from '../movein/collection-state'
 import { queryBudget } from '../query-budget'
-import { UNALLOCATED_SQL } from '../receivables'
 import { chosenCardState } from '../saved-card'
 import { standingInvoice } from '../standing-authority'
 import { confirmCharge, prepareCharge } from './collection'
@@ -118,15 +117,21 @@ export const dueCardBills = async (env: Bindings, waiting: string[]) =>
   count(env, 'NOT automatic AND payer_id IN (SELECT customer_id FROM nc_stripe_customer_bindings) AND id NOT IN (SELECT value FROM json_each(?))',
     await companyDay(env), JSON.stringify(waiting))
 
-/** What a card charge would come on top of: money the company holds for the bill's customer (`held`), transfers that arrived and
- * wait for a person to say what they pay (`waiting`), and whether the bill itself prints how to pay, so a transfer may be on its way. */
+/** What a card charge would come on top of: money the company holds for the bill's customer (`held`), transfers for that customer
+ * that wait for a person (`waiting`), money of the customer that pays the bill or of a branch it covers (`payer`), and whether
+ * the bill itself prints how to pay, so a transfer may be on its way. Each listed bill still owes, so any money nobody decided
+ * about pauses it, as in MONEY_HELD_SQL. It is read once for a bill: a long list asks for a thousand. */
 async function moneyBeside(env: Bindings, invoices: string[]) {
-  return new Map((await all(env, `SELECT i.id, ${HELD_CREDIT_SQL} AS held, ${MONEY_HELD_SQL} AS money_held,
-      COALESCE((SELECT SUM(MAX(0, ${UNALLOCATED_SQL})) FROM nc_payments p JOIN nc_remittances r ON r.payment_id = p.id WHERE p.customer_id = i.customer_id AND p.currency = i.currency), 0)
-      + COALESCE((SELECT SUM(amount_cents) FROM nc_remittances WHERE status = 'staged' AND customer_id = i.customer_id AND currency = i.currency), 0)
-      + COALESCE((SELECT SUM(amount_cents) FROM nc_processor_cash_unmatched WHERE amount_cents > 0 AND customer_id = i.customer_id AND upper(currency) = i.currency), 0) AS waiting,
+  const rows = await all(env, `SELECT i.id, (SELECT json_group_array(json_array(m.kind, m.cents, m.customer_id IS NOT NULL AND m.customer_id<>i.customer_id,
+        EXISTS(SELECT 1 FROM nc_tasks d WHERE d.id=${keptApartId('i.id', 'm.id', 'm.cents')}))) FROM (${billMoneySql('i.id', 'i.customer_id', 'i.currency', 'i.number')}) m WHERE m.cents>0) AS money,
       trim(COALESCE(json_extract(i.calculation_json, '$.inputs.invoiceContent.branding.remitTo'), '')) <> '' AS says
-    FROM nc_invoices i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(invoices))).map(row => [row.id as string, { moneyHeld: !!row.money_held, heldCents: row.held as number, waitingCents: row.waiting as number, printsPaymentDetails: !!row.says }]))
+    FROM nc_invoices i WHERE i.id IN (SELECT value FROM json_each(?))`, JSON.stringify(invoices))
+  return new Map(rows.map(row => {
+    const money = parseJson<[string, number, number, number][]>(row.money, []), sum = (which: (kind: string, elsewhere: number) => boolean) => money.reduce((total, [kind, cents, elsewhere]) => total + (which(kind, elsewhere) ? cents : 0), 0)
+    const own = ['payment', 'goodwill']
+    return [row.id as string, { moneyHeld: money.some(([, , , kept]) => !kept), heldCents: sum((kind, elsewhere) => !elsewhere && own.includes(kind)),
+      waitingCents: sum((kind, elsewhere) => !elsewhere && !own.includes(kind)), payerCents: sum((_, elsewhere) => !!elsewhere), printsPaymentDetails: !!row.says }]
+  }))
 }
 
 /** Every issued bill still owed that nothing else is collecting, with the card a charge would use or why there is none.

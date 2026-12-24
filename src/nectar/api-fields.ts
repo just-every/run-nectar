@@ -1327,6 +1327,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "receipt": "text",
     "source": "text"
   },
+  "remittance.set_aside": {
+    "reason": "text",
+    "receipt": "text"
+  },
   "remittance.upload": {
     "file": "file"
   },

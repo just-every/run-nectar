@@ -201,9 +201,12 @@ as balance.
 
 ### Credit held
 
-If the next bill issues while you hold money for the customer, open **Credit
-held** on the invoice. Check the references, amounts and any payment already
-under way. Keep the bill on hold if you do not know what a payment was for.
+Money may already be there for a bill you are about to send or charge. Nectar
+looks for it under the customer, under the head office that pays the bill and,
+on a shared bill, under each branch. It counts recorded money on no bill,
+transfer advices nobody confirmed yet, and transfers waiting in Stripe. A draft
+lists it before you approve. On an issued bill, open **Credit held**. Check the
+references, amounts and any payment already under way. Keep the bill on hold if you do not know what a payment was for.
 The bill still has a number and a due date. While you check, Nectar pauses
 its email, reminders, pay pages and new collection attempts. Earlier emails
 and payment instructions already sent cannot be recalled.
@@ -211,6 +214,18 @@ and payment instructions already sent cannot be recalled.
 - If the money is for this bill, **Use this credit** applies up to the amount
   owed. For one payment or a portion, choose the reference and amount under
   **Use this customer’s credit**. Review a remittance on **Receivables**.
+- **The head office paid ahead.** If the payment is for this bill, press **Move
+  … and use it here**. The whole payment moves to the branch and pays the bill;
+  anything left over stays with the branch as credit. A payment has one
+  customer, so if one transfer paid several branches, record each branch's part
+  as its own payment.
+- **An advice nobody confirmed is not received money.** Look at your bank. If
+  the transfer came, press **Review the advice** and confirm it. If it never
+  came or is recorded already, choose **Set advice aside** there and say why.
+  The bill is then asked for as usual.
+- **A transfer in Stripe:** press **Review the transfer** and put it on the
+  bill. If the customer authorized an automatic charge for the bill, press
+  **Withdraw collection** first, so the card is not charged as well.
 - For an unrelated deposit, **Ask for this bill in full** keeps the funds
   separate for this bill only. The balance stays due. A new payment calls
   for a new decision. **Use this credit instead** changes an earlier decision.

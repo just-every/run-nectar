@@ -286,8 +286,9 @@ hold or block the call.
    due date and balance. `invoice.paymentNote` says when an unpaid bill went
    out without payment details. Nothing is made twice.
    `credit_note`, or `invoice.creditNote` once the bill is issued, says that
-   Nectar already holds the customer's own money in this currency and how much.
-   Tell the company. With manual application, have an approver
+   money may already be there for it: the customer's own credit and how much, a
+   transfer nobody confirmed, or money of whoever pays the bill. Tell the
+   company, and call none of it paid. With manual application, have an approver
    [review the money held](/docs/receivables#credit-held) on the issued bill.
    Leave the decision to them and send no other request for payment.
 4. **Bring bills and money back** to the tool that holds the offer with
@@ -376,7 +377,8 @@ the bill is paid, void, written off, disputed, promised or being collected, or
 when a reminder schedule the owner set up sends it. None goes for a bill
 Nectar never mailed, unless you know the customer got it another way and say so
 with `has_bill: true`. A payment that arrives between the yes and the sending
-stops the reminder. When the company holds money that might pay the bill,
+stops the reminder. When money waits that might already pay the bill, also under its
+head office or in a transfer nobody confirmed,
 `nectar.reminder.due` reports `money_held`. The bill and reminder send tools
 can refuse with `invoice_money_held`. Have the company check **Credit held**
 on the invoice before trying again. A decision to keep money separate leaves

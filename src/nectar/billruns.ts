@@ -1,7 +1,7 @@
 import { invoiceDeliveryStatus, invoiceEmailHistory, invoicePaid, reserveIssuedInvoice } from './invoice-delivery'
 import { issuedBy } from './portal-data'
 import { billedTo } from './bill-to'
-import { heldCreditCents, heldMoney } from './held-credit'
+import { heldCreditCents, readHeldMoney } from './held-credit'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
 import { arrivedFrom } from './bank-reference'
@@ -258,7 +258,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
     billedTo: invoice.status === 'issued' ? await billedTo(env, { id, legal_name: invoice.legal_name }, invoice.customer_name) : null,
     heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
     automaticCharge: canRead(actor,'payments') ? await automaticCharge(env, id) : null,
-    heldMoney: balanceCents !== null && balanceCents > 0 && canRead(actor,'payments') ? await heldMoney(env, { ...invoice, balance_cents: balanceCents }) : null,
+    heldMoney: (['draft', 'approved'].includes(invoice.status) ? invoice.total_cents : balanceCents ?? 0) > 0 ? await readHeldMoney(env, actor, { ...invoice, balance_cents: balanceCents }) : null,
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],
     voidedBy:credits.find(row=>row.void_replacement_id)??null, reissuedFrom:parseJson<Row>(invoice.calculation_json,{}).inputs?.reissue??null,

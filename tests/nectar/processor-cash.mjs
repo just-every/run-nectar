@@ -168,6 +168,9 @@ export async function processorCashFlow(h, owner, { cashEdge = edge, onState=asy
   const transfer=unmatchedState.unmatched.find(row=>row.amount_cents===8000)
   assert.equal(transfer.reference,(await api(`invoices/${otherInvoice}`)).number)
   assert.equal(transfer.sender,'Synthetic transfer sender');assert.equal(transfer.occurred_at,instant)
+  const waiting=(await api(`invoices/${newer.id}`)).heldMoney
+  assert.deepEqual([waiting.undecided,waiting.usableCents,waiting.pendingCents],[true,0,9000],'Cash at the processor pauses the customer’s open bill and is not spendable credit')
+  assert.equal((await api(`invoices/${otherInvoice}`)).heldMoney,null,'It pauses no other customer’s bill')
   const desk=await h.page('/app/receivables',owner)
   assert.ok(desk.includes(transfer.id),'The ordinary receivables desk links to the exact unmatched transfer')
   const allocation={customer,account_ref:account,transfer_ref:transfer.transfer_ref,invoice:newer.id,amount:'45',confirm:true}
