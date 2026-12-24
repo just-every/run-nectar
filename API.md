@@ -1445,6 +1445,28 @@ the quota never changes the catalog price. Hard limits deny at the limit.
 Unpaid restriction starts at due date plus grace calendar days, inclusive, and
 settling the invoice restores access subject to the other restrictions.
 
+### Expired financial records (GOV-005)
+
+The owner's `POST /api/nectar/erasure.purge` with `{}` runs the same due
+sweep as the daily job. It returns `removed`, the request IDs completed by
+this call. Only approved erasures qualify. The seven-year anniversary uses
+the latest retained document or payment date in the business timezone,
+clamping leap days to the last day of February. For missing imported dates
+the receipt records the approval date as the conservative anchor.
+
+Read `GET /api/nectar/erasures` after a failure. Each customer commits
+separately. Approval sets the request status to `complete`. Successful
+removal also sets `purged_at` and adds a `removal` to `receipt_json`
+matching the `erasure.financial.remove` audit entry. The
+`records` counts cover deleted history, including plan changes and their
+issued credits. When present, `numberingSourcesDetached` counts captures
+kept after their source documents expired. Only the link changes at expiry.
+The capture's `source_invoice_id` becomes null and `removed_invoice_id`
+identifies the existing erasure record for that document. The capture
+cannot start a continuation. Account settings evidence keeps its approved
+state and customer-scoped evidence stays redacted. Existing counters and
+series assignments continue unchanged. See [resuming a blocked sweep](UPGRADING.md#resume-blocked-financial-removals-after-0148).
+
 ### Captured invoice series and number register (MOVE-011, partial)
 
 `GET /api/nectar/number-register` returns every retained imported invoice, issued

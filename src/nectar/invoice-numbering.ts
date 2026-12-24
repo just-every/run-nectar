@@ -71,7 +71,7 @@ export async function configureInvoiceSeries(env: Bindings, actor: Actor, input:
     const captureId = input.text('source_capture', { max: 100, optional: true })
     if (captureId) {
       capture = await one(env, 'SELECT * FROM nc_numbering_sources WHERE id=? AND kind=? AND entity_id IS ? AND customer_id IS ?', captureId, kind, entity?.id ?? null, customer?.id ?? null)
-      insist(capture, 'numbering_source_not_found', 404)
+      insist(capture?.source_invoice_id, 'numbering_source_not_found', 404)
       await assertLiveNumberingSourceCurrent(env, capture)
     }
     source = await one(env, 'SELECT i.*,c.billing_entity_id AS customer_entity FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=? AND i.document_kind=? AND c.erased_at IS NULL', capture?.source_invoice_id ?? input.text('source_invoice', { max: 100 }), kind)

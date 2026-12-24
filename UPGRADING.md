@@ -86,6 +86,42 @@ Steps 3 and 4 also hold for going back one version when that update brought a mi
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
 
+## Resume blocked financial removals after 0.1.48
+
+A plan change and its credit could stop the sweep with
+`financial_retention_dependency_cycle`. An imported document used for
+numbering could stop it with a foreign key error. Each customer has a
+separate transaction. Earlier removals may already have committed, while
+the failed group and later groups may still be waiting.
+
+1. Pause jobs and writes, let current work finish and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
+   and objects privately. Keep the latest erasure journal. Check earlier
+   receipts and settings [as described below](#check-earlier-removals).
+2. Rehearse the update on an isolated copy. Apply `0200_numbering_source_expiry.sql`
+   through the usual upgrade before running the updated Worker. It copies
+   existing invoice links and keeps the numbering captures and series.
+   Compare the next invoice and credit numbers, receipts, a retained bill
+   and an unaffected customer's balance before allowing writes.
+3. In **Privacy erasure**, the owner can review each **Erasure receipt** and
+   its business-local expiry. Let the daily job run with an active owner,
+   or choose **Remove expired retained documents** once ready. **This removes
+   every due group.** It needs no new approval for an already approved
+   erasure. If approval itself failed on a customer numbering capture, the
+   request still needs the owner's explicit approval after verification.
+4. Match each completed removal to one `erasure.financial.remove` audit entry.
+   Check the deleted record counts and the separate count of detached
+   numbering captures. The expired documents and retained legal labels go.
+   The series, its next numbers, the evidence left after erasure and the
+   audit stay. A repeat sweep leaves completed removals alone.
+
+If a due receipt still has no removal after a retry, preserve the error,
+receipt and audit for investigation. Leave the records and numbering alone.
+For an isolated read-only rollback, stop traffic and jobs, back up again
+and use the 0.1.48 Worker with its original bindings on the same stores.
+Keep migration 0200 and the latest erasure journal. Return to the updated
+Worker and recheck receipts and numbering before resuming writes or jobs.
+Never restore a pre-removal backup over the current installation.
+
 ## Moving from 0.1.47 to 0.1.48
 
 An older sweep could remove business settings when it removed a customer's expired financial records after a usage correction. It could also leave parts of that correction behind. Both the daily job and **Remove expired retained documents** use the same sweep. The button acts on every group due. **Do not use it to test a working installation.**

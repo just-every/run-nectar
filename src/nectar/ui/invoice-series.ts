@@ -12,7 +12,7 @@ export async function invoiceSeriesForms(env: Bindings, actor: Actor) {
   const customers = await all(env, 'SELECT id,name,billing_entity_id,invoice_prefix,invoice_number_width,next_invoice_number,credit_prefix,credit_number_width,next_credit_number FROM nc_customers WHERE erased_at IS NULL ORDER BY name,id')
   const invoices = await all(env, "SELECT i.id,i.number,i.document_kind,c.name FROM nc_incumbent_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.number<>'' AND c.erased_at IS NULL ORDER BY i.number,i.id")
   const entities = await all(env, 'SELECT * FROM nc_billing_entities ORDER BY legal_name,id')
-  const sources = await all(env, 'SELECT * FROM nc_numbering_sources ORDER BY captured_at,id')
+  const sources = await all(env, 'SELECT * FROM nc_numbering_sources WHERE source_invoice_id IS NOT NULL ORDER BY captured_at,id')
   const customerSeries = await all(env, 'SELECT n.*,c.name FROM nc_entity_customer_numbers n JOIN nc_customers c ON c.id=n.customer_id WHERE c.erased_at IS NULL ORDER BY c.name,n.kind')
   const entity = () => select('Entity sequence','entity',entities.map(row=>({value:row.id,label:row.legal_name})),'',{required:false,blank:'Installation business / selected customer’s entity'})
   const scope = () => select('Sequence scope', 'customer', customers.map(c => ({ value: c.id, label: c.name })), '', { required: false, blank: 'Business (account-level)' })
