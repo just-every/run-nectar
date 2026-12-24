@@ -279,11 +279,20 @@ are removed with the batch.
 
 ### Undo after an erasure
 
-Open **More → Move in → Move journal** before undoing a move. An erased
-customer's retained financial records can still use imported prices, meters
-and products. Later moves and work in Nectar can also depend on them. A
-blocked **Completed** move stays complete. Nothing is removed and there is
-no Finish option.
+Open **More → Move in → Move journal** before undoing a move. **Blockers
+are reasons to stop.** The check can stop early. For example, it may show
+two customers with changes and miss a usage control for a third. Keep
+the move and erasure journals. Review all affected accounts with finance,
+even those absent from the list. Keep billing and collection paused in
+both services until reconciled. If another customer's erasure leaves a
+gap in the [original month's calculation](/docs/bill-runs#prepare-a-bill-run),
+a replacement draft cannot prove the original usage, base charge or tax.
+Never bill erased usage.
+
+An erased customer's retained financial records can still use imported
+prices, meters and products. Later moves and work in Nectar can also
+depend on them. A blocked **Completed** move stays complete. Nothing
+is removed and there is no Finish option.
 
 For a stopped **undo** (`undoing`), open **What stays, and why**. Check
 every record to keep and the counts still to remove. The person who applied
@@ -297,9 +306,9 @@ when the journal offers **Finish this rollback**. For either decision,
 read a fresh review if anything changes. Month close waits while a move is
 being undone or rolled back.
 
-**Finish is irreversible.** Keep the database and journal. Once you use
-Finish, never switch back to an older Worker. It cannot safely handle
-the decision.
+**Finish is irreversible.** Preserve the database and both journals.
+After Finish, never switch back to an older Worker. It cannot safely
+handle the decision.
 
 ### Confirm an undo or rollback through the API
 
@@ -375,9 +384,12 @@ here in each way, and names those with no way and what would give them one:
   customer who does both has paid twice. Change it before the first bill is issued: a bill
   already issued keeps its words.
 
-This informs; it does not stop the switch. Your agent reads the same with
-`nectar.move.check` when the owner grants `read.move_check`. After the switch,
-`shadow.handover` shows it again.
+Missing payment options alone do not block cutover. After the switch,
+`shadow.handover` shows payment options again. An agent
+with `read.move_check` can use `nectar.move.check` for one biller's
+subscriptions. **Zero held subscriptions cannot clear a move.** Stripe
+can show zero while a Recurly rollback still blocks month close. Have
+the owner inspect the [Move journal](#undo-after-an-erasure) before cutover.
 
 ### The change-over
 
@@ -648,10 +660,9 @@ a partially applied move. For a completed move, follow [Undo after an erasure](#
   an older Worker.
 - **Earlier strict rollback with blockers and no Finish** (`rolling_back`).
   This includes moves started on 0.1.48 before this update. Stop.
-  Preserve the database, journal and move ID. Escalate with just the ID
-  to the maintainer for shared import-kit support. Month close
-  must wait. Do not retry, erase records, replay the move, edit the
-  journal or bypass the close guard.
+  Preserve the database, move and erasure journals and move ID. Give only
+  the ID to the maintainer for shared import-kit support. Month close must
+  wait. Do not retry, reimport, erase records, edit the journal or force a close.
 
 See [Recurly’s export instructions](https://docs.recurly.com/recurly-subscriptions/docs/export-overview)
 and [Accounts CSV columns](https://docs.recurly.com/recurly-subscriptions/docs/accounts-export).

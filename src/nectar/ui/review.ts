@@ -147,19 +147,24 @@ export async function importPage(env: Bindings, actor: Actor, url: URL) {
     <section class="card" aria-labelledby="chargebee-upload"><h2 id="chargebee-upload">Chargebee customers</h2>
       <form method="post" action="/app/import/preview" enctype="multipart/form-data">${hidden('source', 'chargebee')}${fileField('Chargebee customer CSV', CHARGEBEE_CUSTOMERS_FIELD, { required: true, accept: '.csv', hint: 'Extract the customer CSV from Chargebee’s Download import-friendly file export.' })}<button type="submit">Preview Chargebee customers</button></form></section>
     ${recurlyAccountsUpload()}
-    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Move journal</h2>${table(['Recorded', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
+    <section class="card" aria-labelledby="jobs"><h2 id="jobs">Move journal</h2>
+      ${jobs.length ? h`<p>Keep billing and collection paused in both services for unsettled accounts. A new draft cannot prove the original usage, charges or tax. Review the move and erasure journals with finance before resuming.</p>` : ''}
+      ${table(['Recorded', 'Source', 'State', 'Records$', 'Originals', 'Action'], jobs.map(j => {
       let action: Html | '' = ''
       if (j.finish) {
         const { remove, keep, fingerprint } = j.finish, going = Object.entries(remove), takingBack = j.state === 'rolling_back' ? 'rollback' : 'undo'
-        action = h`<div><p class="sub">This ${takingBack} stopped because ${keep.length} record(s) are still in use and cannot go.</p>
+        action = h`<div><p class="sub">This ${takingBack} stopped. Review the ${keep.length} ${keep.length === 1 ? 'record' : 'records'} to keep in this step and what remains to remove. Get a fresh review after any change or interruption.</p>
           ${'more' in j.finish && j.finish.more ? h`<p>This step keeps only the listed records. Another ${j.finish.more} need review after this step.</p>` : ''}
           <details><summary>What stays, and why</summary><ul>${keep.map(record => h`<li>${record.kind.replace('_', ' ')} <code>${record.target}</code>: ${record.reason}</li>`)}</ul></details>
           ${j.canManage ? form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'finish')}${hidden('fingerprint', fingerprint)}<p class="hint">${going.length ? `Still to remove: ${going.map(([kind, n]) => `${n} ${kind.replace('_', ' ')}${n === 1 ? '' : 's'}`).join(', ')}.` : 'Nothing is left to remove.'} What stays keeps its place in the books. This cannot be reversed. After Finish, do not switch back to an older Worker.</p>${check('I have read what stays', 'confirm')}`, `Finish this ${takingBack}`, { secondary: true }) : h`<p class="sub">The person who moved it in${j.kit === 'recurly' ? ' or the owner' : ''} can finish it.</p>`}</div>`
-      } else if (j.state === 'rolling_back' && j.blockers.length) {
-        action = h`<p class="sub">This earlier strict rollback has no Finish option. Month close is blocked. Preserve the database, journal and move ID <code>${j.id}</code>. Escalate to the maintainer with just the ID for shared import-kit support. Do not retry, erase records, replay the move or bypass the close guard.</p>`
-      } else if (['completed', 'undoing'].includes(j.state) && j.blockers.length) {
+      } else if (['completed', 'undoing', 'rolling_back'].includes(j.state) && j.blockers.length) {
         const closed = j.blockers.filter(blocker => blocker.kind === 'period_close').length, erased = j.blockers.filter(blocker => blocker.cause === 'erasure').length, changed = j.blockers.length - closed - erased
-        action = h`<span class="sub">Blocked: ${[...(changed ? [`${changed} record(s) were edited, billed or used since`] : []), ...(erased ? [`${erased} record(s) are still used by what is kept for an erased customer`] : []), ...(closed ? [`${closed} closed month(s) count its invoices`] : [])].join('; ')}</span>`
+        action = h`<div><p><strong>Blocked.</strong> These counts give reasons to stop. The check can end early and miss other dependencies, including usage controls.</p>
+          ${changed ? h`<p>At least ${changed} ${changed === 1 ? 'record was' : 'records were'} edited, billed or used since import.</p>` : ''}
+          ${erased ? h`<p>At least ${erased} ${erased === 1 ? 'record is' : 'records are'} still used by what is kept for an erased customer.</p>` : ''}
+          ${closed ? h`<p>At least ${closed} closed ${closed === 1 ? 'month counts' : 'months count'} invoices from this move.</p>` : ''}
+          ${j.state === 'rolling_back' ? h`<p>This earlier strict rollback has no Finish option. Month close is blocked. Leave the month open. Preserve the database, move and erasure journals and move ID <code>${j.id}</code>. Give only the ID to the maintainer for shared import-kit support. Do not retry, reimport, erase records, edit the journal or force a close.</p>`
+            : j.state === 'completed' ? h`<p>Keep this completed move intact. Undo is blocked and there is no Finish option.</p>` : ''}</div>`
       } else if (j.canManage && j.state === 'completed') {
         action = form('import.job', '/app/import', h`${hidden('job', j.id)}${hidden('action', 'undo')}`, 'Undo this move', { secondary: true })
       } else if (j.canManage && j.kit === 'recurly' && ['queued', 'applying', 'failed'].includes(j.state)) {

@@ -147,13 +147,17 @@ refuses with `undo_blocked` before it removes anything, and the move stays compl
 A later move, or a record made here that uses a moved-in one, blocks it the same way.
 A move whose erased customer shares nothing with the kept records can still be undone.
 
-Before you undo, read the move's `blockers` in `GET /api/nectar/imports`, or the journal
-on **More → Move in**. Each names the record, why it stays, and `cause: "erasure"` when an
-erased customer is the reason. No blockers means undo can start. Undo the latest move first.
+Before undo, check **More → Move in → Move journal** and the move's
+`blockers` in `GET /api/nectar/imports`. Each blocker names a record and a reason
+to stop. `cause: "erasure"` identifies a link to records kept after erasure.
+The check can stop at edits or later use before looking for other references.
+A note and a rename can hide a third customer's usage control from this list.
+Never use the count as an inventory or treat an unlisted record as safe to remove.
+Keep a blocked completed move intact. If undo is available, start with the latest move.
 
-An undo that had already begun, and whose records are used by now, stays `undoing`. Its
-journal entry then has a `finish`: what would be removed (`remove`), and every record that
-would stay with its reason (`keep`). Read both, then press **Finish this undo**, or send
+An undo that stops because records are now in use stays `undoing`. When the
+journal offers `finish`, review the counts to remove (`remove`) and the records
+to keep with their reasons (`keep`). Then press **Finish this undo**, or send
 `import.job` with `job` set to the move ID, `action: "finish"`, that `fingerprint`
 and `confirm: true`. Read the journal again after each step. The undo ends at `undone`.
 
@@ -181,9 +185,10 @@ Only new Recurly jobs start with support for retaining conflicts during rollback
   with the same API fields as above. Each decision covers up to 250 customers to keep.
   Check the journal for further reviews (`more`) and progress to `rolled_back`.
 - For an **older strict** `rolling_back` job with blockers and **no review**,
-  there is no Finish option. Preserve the database, journal and job ID.
+  there is no Finish option. Preserve the database, move and erasure journals
+  and job ID.
   Escalate with just the ID to the maintainer for shared import-kit support.
-  Do not retry, request erasure, replay the move, edit its state
+  Do not retry, reimport, request erasure, edit its state
   or bypass month close. The month stays open until the job is resolved.
 
 ## Shadow, then cutover
