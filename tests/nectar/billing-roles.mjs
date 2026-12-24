@@ -162,6 +162,8 @@ export async function billingRolesFlow(h, owner) {
   assert.match(issued.number, /-CN-/)
   assert.equal((await h.api('credit.issue', who.support, credit('600.00'), 403)).error, 'exceeds_support_limit')
   assert.equal((await h.api('credit.issue', who.support, credit('500.01'), 403)).error, 'exceeds_support_limit')
+  // The limit holds for the day, not for each credit, and the refusal says the sum so far.
+  assert.deepEqual((await h.api('credit.issue', who.support, credit('0.01'), 403)).detail, { lastHours: 24, currency: 'USD', givenCents: 50000, amountCents: 1, limitCents: 50000 })
   const birchInvoice = await h.api(`invoices/${invoiceOf(birch)}`, owner)
   assert.equal(birchInvoice.creditedCents, 50000, 'only the $500 support credit reached the invoice')
   assert.equal(birchInvoice.balanceCents, birchInvoice.total_cents - 50000)
@@ -285,6 +287,8 @@ export async function billingRolesFlow(h, owner) {
   const ownerSecret = await enroll(owner)
   await enroll(who.support)
   await at(clock + 20 * 60 * 1000)
+  assert.equal((await h.api('credit.issue', who.support, credit('5.00'), 403)).error, 'exceeds_support_limit', 'within 24 hours the earlier credit still counts')
+  await at(clock + 24 * 60 * 60 * 1000)
   assert.ok((await h.api('credit.issue', who.support, credit('5.00'))).credit, 'GOV-007 a credit within the support limit does not ask again')
   assert.equal((await h.api('credit.policy', owner, { support_limit: '750.00' }, 403)).error, 'mfa_step_up_required', 'GOV-001 the support limit inherits the GOV-007 step-up')
   assert.equal((await h.api('policies/current', owner)).supportLimitCents, 50000)

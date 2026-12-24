@@ -4,7 +4,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { all, commit, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
-import { aboveTwoPersonLimit, authorizeCredit, creditBasis, creditPolicy } from './credit-policy'
+import { authorizeCredit, creditBasis, creditPolicy, dayAbove } from './credit-policy'
 import { clockInstant } from './clock'
 import { localDate } from './dates'
 import { Input } from './input'
@@ -80,7 +80,8 @@ export async function decideIntervalCancellation(env: Bindings, actor: Actor, in
   insist(plan.fingerprint === row.basis, 'cancellation_stale', 409)
   const business = await requireBusiness(env), customer = await one(env, 'SELECT * FROM nc_customers WHERE id=? AND erased_at IS NULL', row.customer_id)
   insist(customer, 'customer_not_found', 404)
-  insist(!aboveTwoPersonLimit(policy, plan.amountCents, customer.currency) || row.prepared_by !== actor.id, 'second_approver_required', 409)
+  const day = await dayAbove(env, actor, policy, customer.id, plan.amountCents, customer.currency)
+  insist(!day.above || row.prepared_by !== actor.id, 'second_approver_required', 409, day.detail)
   const bindings = await all(env, 'SELECT * FROM nc_interval_cancel_requests WHERE cancellation_id=?', id)
   insist(bindings.length === plan.credits.length, 'cancellation_stale', 409)
   const statements = [pending,

@@ -279,6 +279,11 @@ export async function creditCorrectionFlow(h, owner, onState=async()=>{}) {
     assert.equal(highDetail.credits[1].issued_by, financePerson.email)
     assert.equal((await detail(low.id)).correctionMail.body, lowSaved.impact.mail.body)
     await checkBooked(lowSaved, governed, highDetail.credits[1])
+    // What one agent prepared for a customer in 24 hours counts together too, whoever approved each piece.
+    await decide((await propose(await payload(governed, '90.00', 'First piece'))).id, finance)
+    const second = await propose(await payload(governed, '950.00', 'Second piece'))
+    assert.deepEqual((await decide(second.id, owner, 409)).detail, { lastHours: 24, currency: 'USD', givenCents: 9000, amountCents: 95000, limitCents: 100000 })
+    assert.equal((await detail(second.id)).needsCreditPreparation, true, 'the page asks for the second person')
 
     const failed = []
     for (const [status, outcome] of [[400, 'failed'], [500, 'uncertain']]) {

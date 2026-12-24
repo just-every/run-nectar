@@ -11,7 +11,7 @@ import { BALANCE_SQL } from './balance-sql'
 import { CARRIED_AVAILABLE_SQL, CARRIED_CREDIT_SQL, carriedUsageCredits } from './usage-correction-records'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { clockInstant } from './clock'
-import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
+import { creditPolicy, dayAbove } from './credit-policy'
 import { cents } from './decimal'
 import type { Input } from './input'
 import { valueAddedTax } from './invoice-tax-facts'
@@ -71,7 +71,7 @@ async function source(env: Bindings, actor: Actor, invoiceId: string, amountText
   insist(customer && !customer.erased_at, 'customer_not_found', 404)
   await refuseUnusedCredit(env, invoice)
   const policy = await creditPolicy(env), tax = await writeOffTax(env, invoice, amount), effect = accountingEffect(invoice, amount, tax)
-  return { invoice, amount, reason: reasonText, policy, effect, tax: tax?.cents ?? null, above: aboveTwoPersonLimit(policy, amount, invoice.currency), customer, basis: await basisOf(invoice, policy, effect, amount, reasonText) }
+  return { invoice, amount, reason: reasonText, policy, effect, tax: tax?.cents ?? null, day: await dayAbove(env, actor, policy, invoice.customer_id, amount, invoice.currency), customer, basis: await basisOf(invoice, policy, effect, amount, reasonText) }
 }
 const policyGuard = (env: Bindings, policy: Row) => guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision)
 const balanceGuard = (env: Bindings, invoiceId: string, balance: number) => guard(env, 'write_off_stale', `(SELECT ${BALANCE_SQL} FROM nc_invoices i WHERE i.id=? AND i.status='issued')=?`, invoiceId, balance)
@@ -82,7 +82,7 @@ async function executeStatements(env: Bindings, actor: Actor, id: string, s: Awa
   const postingId = newId(), posting = postingStatement(env, { id: postingId, kind: 'bad_debt', sourceId: id, writeOffId: id, invoiceId: s.invoice.id, customerId: s.invoice.customer_id,
     entityId: s.effect.entityId, companyRef: s.effect.companyRef, amountCents: s.amount, lines: entry(s.amount, false), docNumber: docNumber('WO', id) })
   return { postingId, statements: [
-    policyGuard(env, s.policy), activeMember(env, actor.id), balanceGuard(env, s.invoice.id, s.invoice.balance_cents), unusedCreditGuard(env, s.invoice.id),
+    policyGuard(env, s.policy), activeMember(env, actor.id), balanceGuard(env, s.invoice.id, s.invoice.balance_cents), unusedCreditGuard(env, s.invoice.id), ...(mode === 'two-person' ? [] : s.day.alone),
     guard(env, 'customer_erased', 'EXISTS(SELECT 1 FROM nc_customers WHERE id=? AND erased_at IS NULL)', s.invoice.customer_id),
     ...(saved
       ? [guard(env, 'write_off_not_pending', "EXISTS(SELECT 1 FROM nc_write_offs WHERE id=? AND status='pending')", id),
@@ -106,11 +106,11 @@ async function finish(env: Bindings, actor: Actor, id: string, postingId: string
   return { id: s.invoice.id, writeOff: id, amountCents: s.amount, ...taxFigures(s.invoice.currency, s.tax), posting: { id: posting.id, status: posting.status, error: posting.error } }
 }
 
-/** Direct execution: allowed only at or below the owner's two-person limit. */
+/** Direct execution: allowed while what this person gave the customer in 24 hours stays within the owner's two-person limit. */
 export async function issueWriteOff(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor, 'approve')
   const s = await source(env, actor, input.text('invoice', { max: 100 }), input.text('amount', { max: 20 }), input.text('reason', { max: 500 }))
-  insist(!s.above, 'second_approver_required', 409)
+  insist(!s.day.above, 'second_approver_required', 409, s.day.detail)
   const id = newId(), run = await executeStatements(env, actor, id, s, 'single-person', false)
   await commit(env, run.statements, audit(actor, id, s, 'single-person', actorLabel(actor), run.postingId))
   return await finish(env, actor, id, run.postingId, s)
@@ -136,7 +136,7 @@ export async function approveWriteOff(env: Bindings, actor: Actor, input: Input)
   const s = await source(env, actor, request.invoice_id, (request.amount_cents / 100).toFixed(2), request.reason)
   insist(s.invoice.balance_cents === request.balance_cents && s.basis === request.basis && s.policy.revision === request.policy_revision, 'write_off_stale', 409)
   const different = request.prepared_by_id !== actor.id
-  insist(different || !s.above, 'second_approver_required', 409)
+  insist(different || !s.day.above, 'second_approver_required', 409, s.day.detail)
   const mode = different ? 'two-person' : 'single-person', run = await executeStatements(env, actor, request.id, s, mode, true)
   await commit(env, run.statements, audit(actor, request.id, s, mode, request.prepared_name, run.postingId))
   return await finish(env, actor, request.id, run.postingId, s)

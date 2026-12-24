@@ -10,7 +10,7 @@ import { actorLabel, requireCapability, requireMember, requireOwner, type Actor 
 import { all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy, dayAbove } from './credit-policy'
 import { documentNumberAllocation } from './invoice-numbering'
 import { addDays, localDate } from './dates'
 import { Input } from './input'
@@ -139,6 +139,11 @@ async function checked(env: Bindings, actor: Actor, id: string) {
 async function financialPreparer(env: Bindings, row: Row) {
   return row.prepared_by_kind==='member' && await one(env,"SELECT id FROM nc_members WHERE id=? AND status='active' AND role IN ('owner','finance')",row.prepared_by_id) ? row.prepared_by_id : null
 }
+/** The credit of this correction with what the same person, or the agent that prepared it, gave the customer in 24 hours.
+ * The saved plan keeps only its own amount, because the sum changes with the clock. */
+const dayOf = async (env: Bindings, actor: Actor, row: Row, plan: Row) => plan.creditCents > 0
+  ? await dayAbove(env,actor,await creditPolicy(env),row.customer_id,plan.creditCents,row.currency,row.prepared_by_kind==='agent'?row.prepared_by:'')
+  : {above:false,detail:undefined,alone:[]}
 export async function authorizeUsageCorrection(env: Bindings, actor: Actor, input: Input) {
   requireMember(actor,'approve');await requireFreshFactor(env,actor)
   const {row,p}=await checked(env,actor,input.text('correction',{max:100}))
@@ -171,9 +176,10 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
   const {row,p}=await checked(env,actor,id),s=p.summary
   await requireFreshFactor(env,actor)
   const preparer=await financialPreparer(env,row) ?? row.authorized_by_id
-  insist(!s.needsSecondApprover || preparer && preparer!==actor.id,'second_approver_required',409)
-  const statements=[sequenceGuard(env,p.seq),pending,
-    ...(s.needsSecondApprover?[guard(env,'second_approver_required',"EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role IN ('owner','finance'))",preparer)]:[]),
+  const day=await dayOf(env,actor,row,s),second=!!preparer&&preparer!==actor.id
+  insist(!day.above || second,'second_approver_required',409,day.detail)
+  const statements=[sequenceGuard(env,p.seq),pending,...(second?[]:day.alone),
+    ...(day.above?[guard(env,'second_approver_required',"EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active' AND role IN ('owner','finance'))",preparer)]:[]),
     stmt(env,"UPDATE nc_usage_corrections SET status='approved',decided_by=?,decided_at=? WHERE id=?",actorLabel(actor),now(),id)]
   const prepaid=p.prepaidPlan?await prepaidCorrectionStatements(env,actor,id,preparer??'',p.prepaidPlan,p.prepaidPeriods,input.flag('confirm_single')):null
   if(prepaid)statements.push(...prepaid.statements)
@@ -230,6 +236,7 @@ export async function decideUsageCorrection(env: Bindings, actor: Actor, input: 
 /** A correction waiting from v0.1.36 has no approverNote: the approver reads the message this version will send. */
 async function shownPlan(env: Bindings, actor: Actor, row: Row) {
   const saved=parseJson<Row>(row.plan_json,{})
+  if(row.status==='pending'&&!saved.needsSecondApprover)saved.needsSecondApprover=(await dayOf(env,actor,row,saved)).above
   if(row.status!=='pending'||saved.message?.approverNote!==undefined)return saved
   const current=await checked(env,actor,row.id).catch(()=>null)
   return current?{...saved,message:current.p.summary.message}:saved

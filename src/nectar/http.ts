@@ -8,6 +8,7 @@ import { actions } from './actions'
 import { canRead,currentActor,requireCapability,requireRead, type Actor } from './actor'
 import { NectarError,insist,one } from './core'
 import { business } from './business'
+import { givenText } from './credit-given'
 import { Input } from './input'
 import { LIST_DOORS, PAGE_DOORS, match } from './doors'
 import { present, requestVersion } from './api-versions'
@@ -126,9 +127,9 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
       return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')), 'notice', result?.said
         ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Press Continue this move until its state says Completed.' : 'Saved.'))
     } catch (error) {
-      const { code, status, reason } = failure(error)
+      const { code, status, reason, detail } = failure(error)
       if (status >= 500) throw error
-      return redirect(env, returnTo.replace('/{id}', ''), 'error', reason && explains(reason) ? reason : code)
+      return redirect(env, returnTo.replace('/{id}', ''), 'error', reason && explains(reason) ? reason : code, givenText(detail))
     }
   }
   // The owner sets up the business before anything else.
@@ -143,8 +144,9 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
   return await pages[found.name](env, actor, request, url, found.id)
 }
 
-function redirect(env: Bindings, target: string, key: 'notice' | 'error', value: string) {
+function redirect(env: Bindings, target: string, key: 'notice' | 'error', value: string, given: string | null = null) {
   const location = new URL(target, env.AUTH_ORIGIN)
   location.searchParams.set(key, value)
+  if (given) location.searchParams.set('given', given)
   return new Response(null, { status: 303, headers: { location: location.pathname + location.search + location.hash, 'cache-control': 'no-store' } })
 }

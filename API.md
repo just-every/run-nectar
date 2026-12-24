@@ -257,7 +257,7 @@ page with `limit` and `next_cursor` to read all of them.
 | `access.give`, `access.end` | owner | `email`, `name`, `role` (`finance`, `accountant`, `collections`, `sales`, `support`, `developer` or `custom` with `custom_role`) / `member`. The answer to `access.end` lists the working `credentials` and `webhooks` that person set up; they keep running until revoked or disabled |
 | `role.define`, `role.update` | owner | `name`, `capabilities[]` / `role`, `revision`, `capabilities[]` — custom roles combine `read.customers`, `read.catalog`, `read.subscriptions`, `read.invoices`, `read.payments`, `read.reports`, `export`, `notes`, `receivables`, `draft`, `credits.limited`, `propose`; a change applies on each member's next request |
 | `credential.issue`, `credential.revoke`, `credential.version` | owner, developer (only owners issue Orbit or checkout credentials) | `name`, `scopes[]`, optional `orbit_duration` (timed or until_revoked for orbit_status) / `key` / `key`, `api_version` |
-| `credit.issue` (support) | support or a custom role with `credits.limited` | `invoice`, `amount`, `reason`; at most the support credit limit set through `credit.policy` `support_limit` (zero until set) |
+| `credit.issue` (support) | support or a custom role with `credits.limited` | `invoice`, `amount`, `reason`; at most the support credit limit set through `credit.policy` `support_limit` (zero until set), counted over [24 hours](#credit-limits-hold-for-a-day) |
 
 After a local archive restore, native sign-in must be re-established for
 restored members. An owner can call `access.give` with the saved email, name,
@@ -1025,6 +1025,22 @@ After the owner enables certificate mail, the daily 14:00 UTC cron checks dates 
 ## Credit approval slice (`GOV-002`, partial)
 
 The owner sets the credit threshold on an issued invoice. A direct `credit.issue` above it refuses even for the owner. `credit.prepare` saves the amount, reason, preparer, balance and policy revision; `credit.approve` requires another person above the threshold, rechecks the exact balance and policy, and atomically issues one numbered credit and closes the request. A duplicate, changed balance or changed policy refuses; prepare a new request. Credits at or below the threshold still need one authorized person. The threshold is in US dollars and is never compared with other money: when one is set, a second person decides every credit in another currency, and the Support limit covers US dollar invoices only. Each credit note saves the amount before tax and the tax it gives back, in the invoice's own ratio (`beforeTaxCents`, `taxCents`); the last credit takes the rounding remainder. Notes issued before this was saved keep an unknown tax. Refunds and write-offs remain outside the completed governance slices; price and policy approval doors are described below.
+
+### Credit limits hold for a day
+
+`two_person_above` and `support_limit` count what one person or agent gave the
+same customer in the last 24 hours: credits, goodwill and write-offs together,
+in the bill's currency, with the piece being asked for. Above the limit the
+answer is `second_approver_required` (409) or, for Support,
+`exceeds_support_limit` (403), with `detail`:
+`{lastHours: 24, currency, givenCents, amountCents, limitCents}`. `givenCents` is
+the sum so far; `limitCents` is null for a currency other than US dollars.
+`givenLastDayCents` on `invoices/ID` is the reader's own sum for that bill's
+customer. A piece that two people decided counts for neither. What an agent
+prepared counts for the agent, and for the person who approved it alone. Do not
+split an amount: ask for the second person. Refunds, returned payments, balance
+returns and their credit notes are measured one by one. With no limit set,
+nothing is counted.
 
 ## Returned wires and checks (`PAY-004`)
 

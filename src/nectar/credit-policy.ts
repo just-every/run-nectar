@@ -3,6 +3,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, can, requireAny, requireMember, requireOwner, requireRead, type Actor } from './actor'
 import { all, commit, fingerprint, guard, insist, newId, now, one, stmt, type Row } from './core'
 import { BALANCE_SQL } from './balance-sql'
+import { givenDetail, givenGuard, givenLastDay } from './credit-given'
 import { cents } from './decimal'
 import { preparePolicyChange } from './policy-changes'
 import type { Input } from './input'
@@ -19,6 +20,15 @@ export const supportLimitCents = (policy: Row) => Number(policy.support_limit_ce
  * against them: where a limit is set, a second person decides instead. */
 export const aboveTwoPersonLimit = (policy: Row, amountCents: number, currency: string) =>
   policy.two_person_above_cents !== null && amountCents > (currency === 'USD' ? policy.two_person_above_cents : 0)
+
+/** The two-person limit holds for a whole day: this piece counts together with what the same person, or the agent that
+ * prepared it, gave this customer in the last 24 hours. `alone` guards the same sum in the batch of a one-person decision. */
+export async function dayAbove(env: Bindings, actor: Actor, policy: Row, customer: string, amountCents: number, currency: string, agent = '') {
+  if (policy.two_person_above_cents === null) return { above: false, detail: undefined, alone: [] }
+  const given = await givenLastDay(env, actor, customer, currency, agent), limit = policy.two_person_above_cents
+  return { above: aboveTwoPersonLimit(policy, given + amountCents, currency), detail: givenDetail(currency, given, amountCents, limit),
+    alone: [givenGuard(env, 'second_approver_required', actor, customer, currency, amountCents, currency === 'USD' ? limit : 0, agent)] }
+}
 
 export async function configureCreditPolicy(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor)
@@ -78,19 +88,21 @@ export async function authorizeCredit(env: Bindings, actor: Actor, input: Input,
   const policy = await creditPolicy(env)
   // GOV-001: a member without approval issues only bounded support credits,
   // never above the owner-set limit and never through a saved request.
-  const bounded = !can(actor, 'approve')
+  const bounded = !can(actor, 'approve'), support = supportLimitCents(policy)
   if (bounded) {
     requireAny(actor, ['credits.limited'])
     insist(!input.has('request') && !proposalId, 'forbidden', 403)
     insist(invoice.currency === 'USD', 'support_credit_currency_unsupported', 403)
-    insist(amount <= supportLimitCents(policy), 'exceeds_support_limit', 403)
+    const given = support ? await givenLastDay(env, actor, invoice.customer_id, invoice.currency) : 0
+    insist(given + amount <= support, 'exceeds_support_limit', 403, givenDetail(invoice.currency, given, amount, support))
   }
   // GOV-007: credits above the support limit ask for a fresh factor.
-  if (invoice.currency !== 'USD' || amount > supportLimitCents(policy)) await requireFreshFactor(env, actor)
-  const above = aboveTwoPersonLimit(policy, amount, invoice.currency)
+  if (invoice.currency !== 'USD' || amount > support) await requireFreshFactor(env, actor)
+  const agent = proposalId ? (await one(env, "SELECT created_by FROM nc_proposals WHERE id=? AND created_by_kind='agent'", proposalId))?.created_by : ''
+  const { above, detail, alone } = await dayAbove(env, actor, policy, invoice.customer_id, amount, invoice.currency, agent)
   const request = input.has('request') ? await one(env, 'SELECT * FROM nc_credit_requests WHERE id=?', input.text('request', { max: 100 })) : null
   insist(!input.has('request') || request, 'credit_request_not_found', 404)
-  insist(!above || request, 'second_approver_required', 409)
+  insist(!above || request, 'second_approver_required', 409, detail)
   if (request) {
     insist(request.purpose === purpose, 'credit_request_purpose_mismatch', 409)
     const binding = await one(env, 'SELECT proposal_id FROM nc_credit_correction_requests WHERE request_id=?', request.id)
@@ -102,11 +114,13 @@ export async function authorizeCredit(env: Bindings, actor: Actor, input: Input,
     insist(request.status === 'pending', 'credit_request_already_issued', 409)
     insist(request.invoice_id === invoice.id && request.amount_cents === amount && request.reason === reason, 'credit_request_changed', 409)
     insist(request.basis === await creditBasis(invoice, policy), 'credit_request_stale', 409)
-    insist(!above || request.prepared_by !== actor.id, 'second_approver_required', 409)
+    insist(!above || request.prepared_by !== actor.id, 'second_approver_required', 409, detail)
   }
   return { request, guards: [
     guard(env, 'credit_policy_changed', 'COALESCE((SELECT revision FROM nc_credit_policy WHERE singleton=1),0)=?', policy.revision),
-    ...(bounded ? [guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", actor.id)] : []),
+    ...(bounded ? [guard(env, 'forbidden', "EXISTS(SELECT 1 FROM nc_members WHERE id=? AND status='active')", actor.id),
+      givenGuard(env, 'exceeds_support_limit', actor, invoice.customer_id, invoice.currency, amount, support)] : []),
+    ...(request && request.prepared_by !== actor.id ? [] : alone),
     ...(request ? [guard(env, 'credit_request_already_issued', "EXISTS(SELECT 1 FROM nc_credit_requests WHERE id=? AND status='pending' AND purpose=?)", request.id, purpose),
       guard(env, 'credit_request_proposal_bound', 'NOT EXISTS(SELECT 1 FROM nc_credit_correction_requests WHERE request_id=? AND proposal_id<>?)', request.id, proposalId ?? ''),
       guard(env,'credit_request_plan_change_bound','NOT EXISTS(SELECT 1 FROM nc_plan_change_credit_requests WHERE request_id=? AND change_id<>?)',request.id,planChangeId??''),

@@ -7,6 +7,7 @@ import { rampCatchUpCharge } from './one-time-charges'
 import { amendmentPlan, correctionPlan } from './draft-correction-plan'
 import { planInvoiceCredit, invoiceCreditStatements } from './credit-correction'
 import { deliverCorrectionMail } from './credit-correction-mail'
+import { creditPolicy, dayAbove } from './credit-policy'
 import { draftCorrectionPlan, draftCorrectionMailStatements, deliverDraftCorrectionMail } from './draft-correction-mail'
 import { approveCardPayments, cardPaymentLines, cardsSeen, lineAnswers } from './card-payments'
 import { setAsides, WHOLE } from './set-aside'
@@ -266,6 +267,11 @@ export async function proposalDetail(env: Bindings, actor: Actor, id: string): P
   const refundRequest=payload.invoice_refund===true?await proposalRefund(env,id):null
   const needsRefundPreparation=payload.invoice_refund===true&&!!parseJson<Row>(row.impact_json,{}).refund?.needsSecondApprover&&!refundRequest
   if(payload.invoice_refund===true&&parseJson<Row>(row.impact_json,{}).refund?.needsSecondApprover&&refundRequest?.prepared_by_id===actor.id)needsOtherApprover=true
+  // The limit holds for a day, so what was already given to this customer can bring in a second person after this was prepared.
+  if (payload.invoice_credit === true && row.status === 'pending' && impact.credit && !impact.credit.needsSecondApprover) {
+    const day = await dayAbove(env, actor, await creditPolicy(env), impact.invoice.customer, impact.credit.amountCents, impact.invoice.currency, row.created_by_kind === 'agent' ? row.created_by : '')
+    if (day.above) impact = { ...impact, credit: { ...impact.credit, needsSecondApprover: true, day: day.detail } }
+  }
   const needsCreditPreparation=payload.invoice_credit===true && impact.credit?.needsSecondApprover && !binding
   needsOtherApprover=needsOtherApprover || payload.invoice_credit===true && impact.credit?.needsSecondApprover && binding?.prepared_by===actor.id
   const result = row.status === 'pending' ? null : parseJson<Row | null>(row.result_json, null), aside = setAsides(row)[WHOLE]

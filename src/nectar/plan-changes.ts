@@ -9,7 +9,7 @@ import { requireFreshFactor } from './mfa'
 import { requireSubscription } from './subscriptions'
 import { Input } from './input'
 import { planChangeLine,planChangeQuote } from './plan-change-preview'
-import { aboveTwoPersonLimit,creditBasis,creditPolicy,authorizeCredit } from './credit-policy'
+import { aboveTwoPersonLimit,creditBasis,creditPolicy,authorizeCredit,dayAbove } from './credit-policy'
 import { assertSameCurrency } from './currency'
 import { repeatedTaxFacts } from './invoice-tax-facts'
 import { issuedInvoice } from './receivables'
@@ -144,6 +144,6 @@ export async function planChangesFor(env: Bindings, actor: Actor, subscription: 
   if(!full)return rows.filter(r=>r.prepared_by===actor.id&&(can(actor,'draft')||can(actor,'records'))).map(r=>({id:r.id,subscription_id:r.subscription_id,new_price_id:r.new_price_id,new_quantity:r.new_quantity,...(canRead(actor,'catalog')?{target_name:r.target_name,target_version:r.target_version}:{}),effective_date:r.effective_date,mode:r.mode,policy:r.policy,currency:r.currency,status:r.status,prepared_by:r.prepared_by,prepared_name:r.prepared_name,prepared_at:r.prepared_at,quote:quoteView(parseJson<Row>(r.quote_json,{}))}))
   const cp=await creditPolicy(env),alone=actor.kind==='member'&&actor.role==='owner'&&!await one(env,OTHER_APPROVERS,actor.id)
   const result=[]
-  for(const r of rows){const credit=await one(env,'SELECT c.* FROM nc_plan_change_credit_requests b JOIN nc_credit_requests c ON c.id=b.request_id WHERE b.change_id=?',r.id);result.push({...r,singleAllowed:alone&&r.prepared_by===actor.id,quote:parseJson<Row>(r.quote_json,{}),quote_json:undefined,creditRequest:credit?{id:credit.id,preparedBy:credit.prepared_by,requiresOther:aboveTwoPersonLimit(cp,credit.amount_cents,r.currency)}:null})}
+  for(const r of rows){const credit=await one(env,'SELECT c.* FROM nc_plan_change_credit_requests b JOIN nc_credit_requests c ON c.id=b.request_id WHERE b.change_id=?',r.id);result.push({...r,singleAllowed:alone&&r.prepared_by===actor.id,quote:parseJson<Row>(r.quote_json,{}),quote_json:undefined,creditRequest:credit?{id:credit.id,preparedBy:credit.prepared_by,requiresOther:r.status==='pending'?(await dayAbove(env,actor,cp,r.customer_id,credit.amount_cents,r.currency)).above:aboveTwoPersonLimit(cp,credit.amount_cents,r.currency)}:null})}
   return result
 }

@@ -2,6 +2,7 @@
 import branding from '../../branding.json'
 import { canReviewPantry } from '../ledger/pantry-sync'
 import { can, canRead, roleName, type Actor } from '../actor'
+import { givenWords } from '../credit-given'
 import { formatInstant } from '../dates'
 import { money } from '../decimal'
 import { icon, type IconName } from './icons'
@@ -129,7 +130,7 @@ export function page(title: string, actor: Actor | null, body: Html, { current =
   const search = actor && nav && canRead(actor, 'customers') ? h`<section class="card lookup"><form role="search" aria-label="Customer lookup" method="get" action="/app/customers">${field('Find a customer', 'search', { required: false, value: url?.pathname === '/app/customers' ? url.searchParams.get('search') ?? '' : '', hint: 'Name, email, customer ID, invoice or credit number, payment reference or metadata.' })}<button class="secondary" type="submit">Search</button></form></section>` : ''
   const document = h`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · ${branding.name}</title><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/brand/favicon-32.svg" type="image/svg+xml"><link rel="preload" href="/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin="anonymous"><link rel="stylesheet" href="/fonts/fonts.css"><link rel="stylesheet" href="/rer-theme.css"><link rel="stylesheet" href="/nectar.css">${script ? h`<script src="${script}" defer></script>` : ''}</head><body>
 <div class="shell${nav ? '' : ' bare'}"><aside class="side"><div class="side-head"><a class="brand${branding.name.length > 8 ? ' long' : ''}" href="/app"><img src="/brand/mark.svg" alt="" width="36" height="36"><span data-rer-name>${branding.name}</span></a>${menu}</div>${nav ? raw('<input type="checkbox" id="menu" class="menu-toggle" aria-label="Show the menu">') : ''}${nav}${who}</aside>
-<div class="column">${top}<main>${notice ? h`<p class="flash" role="status">${icon('paid')}<span>${notice}</span></p>` : ''}${error ? h`<p class="flash error" role="alert">${icon('alert')}<span>That did not work: ${describeError(error)}</span></p>` : ''}${heading ?? ''}${search}${body}</main></div></div></body></html>`
+<div class="column">${top}<main>${notice ? h`<p class="flash" role="status">${icon('paid')}<span>${notice}</span></p>` : ''}${error ? h`<p class="flash error" role="alert">${icon('alert')}<span>That did not work: ${describeError(error)}${error === 'second_approver_required' || error === 'exceeds_support_limit' ? givenWords(url?.searchParams.get('given')) : ''}</span></p>` : ''}${heading ?? ''}${search}${body}</main></div></div></body></html>`
   // Only a page that names its own same-origin script may run one (GOV-007 passkeys).
   return new Response(document.html, { status, headers: script ? { ...headers, 'content-security-policy': headers['content-security-policy'].replace("default-src 'none';", "default-src 'none'; script-src 'self'; connect-src 'self';") } : headers })
 }
@@ -209,6 +210,7 @@ const ERRORS: Record<string, string> = {
   single_confirmation_required: 'confirm the exact change as single approver before applying it.',
   policy_already_decided: 'this policy request was already decided.',
   second_approver_required: 'another approver must approve this action; the person who prepared it cannot approve it.',
+  exceeds_support_limit: 'this is more than Support may credit this customer in 24 hours. An owner or finance member decides it.',
   processor_cash_return_customer_invalid: 'Stripe needs a customer email before it can request return bank details. Update the customer in Stripe, then review the return again.',
   processor_cash_return_stale: 'the cash balance, customer or approval policy changed. Review the return again.',
   processor_cash_return_unconfirmed: 'the return outcome is not confirmed. Check the existing processor result before authorizing another return.',

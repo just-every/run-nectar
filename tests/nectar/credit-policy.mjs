@@ -58,7 +58,22 @@ export async function creditPolicy(h, owner) {
     await h.api('credit.issue', owner, { invoice, amount: '1500.00', reason: 'Owner also needs second approval' }, 409)
     await credits(expected)
 
-    const highReason = 'Two-person credit for the service outage'
+    // The limit holds for the day: credits, goodwill and write-offs count together, and the refusal says the sum so far.
+    const goodwill = await h.api('balance.goodwill', finance, { customer, amount: '60.00', reason: 'Goodwill the same day' })
+    assert.ok(goodwill.request)
+    const day = { lastHours: 24, currency: 'USD', givenCents: 96_000, amountCents: 4_001, limitCents: 100_000 }
+    for (const [action, fields] of [['credit.issue', { invoice }], ['balance.goodwill', { customer }], ['writeoff.issue', { invoice }]]) {
+      const refused = await h.api(action, finance, { ...fields, amount: '40.01', reason: 'One more piece' }, 409)
+      assert.deepEqual([refused.error, refused.detail], ['second_approver_required', day], action)
+    }
+    const back = await h.submit('credit.issue', finance, { invoice, amount: '40.01', reason: 'One more piece' }, `/app/invoices/${invoice}`)
+    assert.match(await h.page(back.pathname + back.search, finance),/Given to this customer in the last 24 hours, in credits, goodwill and write-offs together: USD 960\.00\./)
+    // Two pieces at one moment: only one of them still fits.
+    const pair = await Promise.all(['a', 'b'].map(part => h.raw('/api/nectar/balance.goodwill', { cookie: finance, body: { customer, amount: '30.00', reason: `Together ${part}` } })))
+    assert.deepEqual(pair.map(answer => answer.status).sort(), [200, 409])
+    await credits(expected)
+
+    const highReason ='Two-person credit for the service outage'
     request = await prepare(highReason)
     await h.api('credit.approve', finance, { request }, 409)
     for (const who of [accountant, agent]) await h.api('credit.approve', who, { request }, 403)

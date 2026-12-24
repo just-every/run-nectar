@@ -10,7 +10,7 @@ import { BALANCE_SQL } from './balance-sql'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, commit, fingerprint, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
-import { aboveTwoPersonLimit, creditPolicy } from './credit-policy'
+import { aboveTwoPersonLimit, creditPolicy, dayAbove } from './credit-policy'
 import { cents } from './decimal'
 import { requireDate, today } from './dates'
 import { Input } from './input'
@@ -109,8 +109,10 @@ async function source(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   }
   const policy = await creditPolicy(env)
   const hash = await fingerprint({ kind, customer: customer.id, amount, reason, payment: payment?.id ?? null, reference, available, policyRevision: policy.revision, threshold: policy.two_person_above_cents, ...(customer.currency === 'USD' ? {} : { currency: customer.currency }), ...(returnedOn ? { returnedOn } : {}) })
+  // Goodwill counts with what the same person gave this customer in 24 hours. A return hands back the customer's own money, so it is measured alone.
+  const day = kind === 'goodwill' ? await dayAbove(env, actor, policy, customer.id, amount, customer.currency) : { above: aboveTwoPersonLimit(policy, amount, customer.currency), detail: undefined, alone: [] }
   // The day stands behind the hash, so whoever approves later records the day the first person gave.
-  return { kind, customer, amount, reason, payment, reference, available, policy, returnedOn, basis: returnedOn ? `${hash} ${returnedOn}` : hash, above: aboveTwoPersonLimit(policy, amount, customer.currency) }
+  return { kind, customer, amount, reason, payment, reference, available, policy, returnedOn, basis: returnedOn ? `${hash} ${returnedOn}` : hash, day }
 }
 /** `statedDay` in SQL reads the same place. */
 const savedDay = (request: Row): string | undefined => request.basis.split(' ')[1]
@@ -150,12 +152,12 @@ const audit = (actor: Actor, id: string, s: Source, mode: string, preparedBy: st
 async function direct(env: Bindings, actor: Actor, input: Input, kind: Kind) {
   requireMember(actor, 'approve')
   const s = await source(env, actor, input, kind)
-  insist(!s.above, 'second_approver_required', 409)
+  insist(!s.day.above, 'second_approver_required', 409, s.day.detail)
   // Only a single-person goodwill grant can name an assurance case: paid service that ended is credited back to the balance.
   insist(kind === 'goodwill' || !input.has('assurance_case'), 'assurance_fix_kind_unsupported', 409)
   const linked = kind === 'goodwill' ? await assuranceExecution(env, actor, input, PAID_KIND, proof => proof.customer === s.customer.id && s.amount <= proof.remainingCents) : null
   const id = newId(), at = clockInstant(env), by = actorLabel(actor), { entryAt, guards } = await entryDay(env, s.returnedOn, at)
-  await commitReturn(env, s, () => commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...guards, ...(linked?.guards ?? []),
+  await commitReturn(env, s, () => commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...s.day.alone, ...guards, ...(linked?.guards ?? []),
     stmt(env, "INSERT INTO nc_balance_requests(id,kind,customer_id,amount_cents,reason,payment_id,reference,basis,policy_revision,available_cents,prepared_by_id,prepared_name,prepared_at,status,approved_by_id,approved_name,approved_at,approval_mode,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'executed',?,?,?,'single-person',?)",
       id, kind, s.customer.id, s.amount, s.reason, s.payment?.id ?? null, s.reference, s.basis, s.policy.revision, s.available, actor.id, by, at, actor.id, by, at, s.customer.currency),
     entryStatement(env, s, id, by, entryAt)], linked ? { ...audit(actor, id, s, 'single-person', by), detail: { ...audit(actor, id, s, 'single-person', by).detail, assuranceCase: linked.case } } : audit(actor, id, s, 'single-person', by)))
@@ -186,14 +188,14 @@ export async function approveBalanceRequest(env: Bindings, actor: Actor, input: 
   const s = await sourceFromRequest(env, actor, request)
   insist(s.basis === request.basis, 'balance_request_stale', 409)
   const different = request.prepared_by_id !== actor.id
-  insist(different || !s.above, 'second_approver_required', 409)
+  insist(different || !s.day.above, 'second_approver_required', 409, s.day.detail)
   // The first person's day stands. Only a request saved without one takes it from whoever approves.
   const stated = s.kind === 'return' && input.has('returned_on') ? await returnDay(env, input, s.payment!) : null, returnedOn = s.returnedOn ?? stated
   insist(!stated || stated === returnedOn, 'returned_on_already_given', 409, { returnedOn })
   const mode = different ? 'two-person' : 'single-person', at = clockInstant(env), by = actorLabel(actor), { entryAt, guards } = await entryDay(env, returnedOn, at)
   await commitReturn(env, s, () => commit(env, [policyGuard(env, s.policy), activeMember(env, actor.id), ...cashGuard(env, s), ...guards,
     guard(env, 'balance_request_already_executed', "EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND status='pending')", request.id),
-    ...(mode === 'two-person' ? [guard(env, 'second_approver_required', 'EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND prepared_by_id<>?)', request.id, actor.id)] : []),
+    ...(mode === 'two-person' ? [guard(env, 'second_approver_required', 'EXISTS(SELECT 1 FROM nc_balance_requests WHERE id=? AND prepared_by_id<>?)', request.id, actor.id)] : s.day.alone),
     stmt(env, "UPDATE nc_balance_requests SET status='executed',approved_by_id=?,approved_name=?,approved_at=?,approval_mode=? WHERE id=? AND status='pending'", actor.id, by, at, mode, request.id),
     entryStatement(env, s, request.id, by, entryAt)], audit(actor, request.id, s, mode, request.prepared_name, returnedOn)), request.id)
   return { id: request.customer_id, request: request.id }

@@ -100,6 +100,15 @@ The second-person threshold is in US dollars and is never compared with other
 money. While one is set, a different person approves every write-off, goodwill
 credit and return in another currency.
 
+The limits hold for a day, not for each piece. Nectar counts what one person or
+agent gave the same customer in the last 24 hours, in credits, goodwill and
+write-offs together, in the bill's currency. A refusal says the sum so far. A
+piece that two people decided is not counted for either of them, and what an
+agent prepared counts for that agent and for the person who approved it. A void
+issues a credit note, so it counts too. Refunds, returned payments and their
+credit notes are money that went back; each is still measured by itself. While
+no limit is set, nothing is counted.
+
 Each write-off and recovery saves its balanced journal entry in the same
 transaction and posts it to QuickBooks Online with the installation's
 `QUICKBOOKS_ACCESS_TOKEN`, `QUICKBOOKS_ENVIRONMENT` (`sandbox` or `production`)
