@@ -9,6 +9,7 @@ import { deliverAlerts } from './notification-mail'
 import { providerReference, stripeForAccount } from './payments/stripe'
 import { chargeFacts, disputeFacts, failureFacts, payoutFacts, refundFacts } from './processor-facts'
 import { billedInStripe, foreignCustomer, instant, processorBinding, ref } from './processor-source'
+import { noteChargedThere } from './movein/charged-there'
 import { reconcileProcessorCash } from './processor-cash'
 import { paymentLinkDecline, settlePaymentLinkCustomer } from './payment-links-expiry'
 import { processorCashObservation, unmatchedProcessorCash } from './processor-cash-queue'
@@ -84,7 +85,11 @@ export async function applyProcessorEvent(env:Bindings,account:string|null,event
   // The same Stripe account can serve customers Nectar never had. Nothing here is Nectar's to record or fix.
   if(code==='processor_customer_binding_required'&&await foreignCustomer(env,stripe,account,object))return {id,replayed:false,ignored:'not_a_nectar_customer' as const}
   // Stripe collects, and answers disputes on, the bills Stripe Billing sent. They stay there when a customer moves.
-  if(['processor_customer_binding_required','processor_invoice_required'].includes(code)&&await billedInStripe(stripe,object))return {id,replayed:false,ignored:'billed_in_stripe' as const}
+  const theirs=['processor_customer_binding_required','processor_invoice_required'].includes(code)?await billedInStripe(stripe,object):null
+  if(theirs) {
+   if(['payment_intent.succeeded','charge.succeeded'].includes(event.type))await noteChargedThere(env,theirs.subscription,theirs.invoice)
+   return {id,replayed:false,ignored:'billed_in_stripe' as const}
+  }
   // Stripe can announce a payment before its checkout page closes, or before Nectar has recorded the charge
   // it asked for itself. Nothing failed: Stripe sends the event again.
   if(['payment_link_payment_pending','processor_collection_in_progress'].includes(code))throw error

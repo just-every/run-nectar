@@ -912,6 +912,9 @@ that real cards will be charged. The same two owner-session actions exist as
   a Stripe customer Nectar never had (`not_a_nectar_customer`), a payment or
   dispute on a bill Stripe Billing sent (`billed_in_stripe`; settle it in
   Stripe), and an event type Nectar does not use (`event_type_not_used`).
+  One exception: if Stripe Billing took money for a period a moved-in
+  subscription is billed for here too, a follow-up task on Home names the
+  customer, the amount and the subscription to end in Stripe.
 
 Example contract terms, with a `prepare` credential:
 

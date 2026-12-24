@@ -397,7 +397,12 @@ This informs; it does not stop the switch. Your agent reads the same with
    **Billing**. It starts off, and a bill issued before that is not emailed later by
    itself. Where your tax office asks for the words "Tax invoice", put them in the
    invoice footer.
-6. After each renewal date passes, prepare the bill run. Compare the first month's
+6. Before you charge the first card, let Stripe tell Nectar what happens there: add the
+   [webhook for payments](https://github.com/just-every/run-nectar/blob/main/API.md#live-payment-links)
+   in Stripe. Without it Nectar never hears of a refund you make in Stripe or a card
+   dispute, and the bill stays paid here. With it Nectar also puts a follow-up task on
+   Home if Stripe Billing took money for a period Nectar bills too.
+7. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 
 To go back, [check each account first](/docs/backup-and-restore#bill-from-another-service).
