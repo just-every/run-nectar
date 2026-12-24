@@ -44,7 +44,8 @@ export async function upcomingFlow(h, owner, onReady = async () => {}) {
 
   const emptyHtml = await h.page(`/app/subscriptions/${subscription}?preview_period=2026-01`, owner)
   assert.ok(emptyHtml.includes('$170.50') && emptyHtml.includes('$10.00'), 'USE-006 operator preview shows the same pending credit and total')
-  assert.match(emptyHtml, /Billed on [A-Z][a-z]{2} \d+, 2026\. The payment terms count from the day the bill is issued/, 'The day the bill is made does not read as the day to pay')
+  const billingDate = new Date(`${empty.billingDueDate}T00:00:00Z`).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
+  assert.ok(emptyHtml.includes(billingDate), 'The preview shows the day the run bills this subscription')
 
   const event = ['use006-a', '3.25', '2026-01-05T12:00:00-08:00']
   assert.equal((await submit(...event)).accepted, 1)

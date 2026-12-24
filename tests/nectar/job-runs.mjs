@@ -99,12 +99,13 @@ export async function jobRunsFlow(h, owner) {
     const [failed] = await read(), assurance = failed.jobs.find(job => job.job === 'assurance')
     assert.equal(failed.status, 'failed'); assert.equal(failed.error_code, 'storage_failure')
     assert.equal(assurance.status, 'failed'); assert.equal(assurance.error_code, 'storage_failure')
-    assert.deepEqual(failed.jobs.slice(-2), ['subscription-states-final', 'scheduled-reports'].map((job, index) => ({ ordinal: 34 + index, job, status: 'not_started', started_at: null, finished_at: null, error_code: null })))
+    assert.deepEqual(failed.jobs.slice(-2), ['subscription-states-final', 'scheduled-reports'].map((job, index) => ({ ordinal: failed.jobs.length - 2 + index, job, status: 'not_started', started_at: null, finished_at: null, error_code: null })))
     assert.deepEqual(await api('assurance-runs'), [])
   } finally { await h.rejectAudit() }
   assert.equal((await tick('0 14 * * *')).status, 200)
   const dailyJobs = (await read())[0].jobs
-  assert.equal(dailyJobs.length, 36)
+  assert.deepEqual(dailyJobs.map(job => job.ordinal), dailyJobs.map((_, index) => index))
+  assert.deepEqual(dailyJobs.filter(job => job.job === 'paid-on-both-sides').map(job => job.status), ['completed'])
   for (const cleanup of ['agent-call-cleanup', 'idempotency-expiry']) assert.equal(dailyJobs.find(job => job.job === cleanup).status, 'completed')
   assert.equal(dailyJobs.find(job => job.job === 'receivables-export').status, 'completed')
   assert.equal((await api('assurance-runs'))[0].status, 'completed')

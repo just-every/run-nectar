@@ -36,7 +36,8 @@ export async function stripeMoveCommand(h, owner) {
     // A key that can only read may not ask for the POST preview; the older GET one answers it.
     // One old plan and its coupon were deleted in Stripe, and another plan was archived. Their customers still pay.
     const deleted = ['price_TrTeam7', 'EARLY20'], priceOf = row => row.items.data[0].price.id
-    at({ deleted, previewNeedsWrite: true, waiting: { [owes]: [{ description: 'Extra training hour', cents: 2500 }] } })
+    const extra = { description: 'Extra training hour', cents: 2500 }
+    at({ deleted, previewNeedsWrite: true, waiting: { [owes]: [extra] } })
     const found = await run(), { rows, check } = found
     assert.ok(found.repeatable, 'The second move brings what the first one did')
     assert.equal(found.previewDoor, 'GET /v1/invoices/upcoming')
@@ -49,7 +50,8 @@ export async function stripeMoveCommand(h, owner) {
     assert.deepEqual(rows.map(row => row.subscription).sort(), running.map(row => row.id).sort(), 'Every running subscription is accounted for once')
     for (const row of rows.filter(row => row.verdict === 'same')) assert.deepEqual([row.nectar.totalCents, row.nectar.taxCents], [bills.get(row.subscription).total, bills.get(row.subscription).taxCents], `${row.customer} is billed what Stripe would bill`)
     assert.deepEqual(rows.filter(row => row.verdict === 'different').map(row => row.subscription), [owes], 'Only the bill with something waiting differs')
-    assert.match(rows.find(row => row.subscription === owes).why, /Extra training hour 25\.00.*Stripe bills that by itself.*only if you delete it there first/)
+    const difference = rows.find(row => row.subscription === owes)
+    assert.ok(difference.why.includes(extra.description) && difference.why.includes((extra.cents / 100).toFixed(2)))
     // A third one is taxed at another country's rate, which is its own reason to stay.
     const onOld = running.filter(row => ['price_TrTeam7', 'price_TrStudio99'].includes(priceOf(row)) && bills.get(row.id).tax !== 'gb')
     assert.deepEqual(new Set(onOld.flatMap(row => [priceOf(row), ...row.discounts.map(discount => discount.source.coupon)])), new Set(['price_TrTeam7', 'EARLY20', 'price_TrStudio99']))

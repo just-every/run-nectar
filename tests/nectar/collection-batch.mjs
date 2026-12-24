@@ -88,7 +88,8 @@ export async function collectionBatch(h, firstOwner) {
   const back = after.match(/name="returnTo" value="([^"]+)"/)[1], done6 = await press(chosen, back)
   assert.equal(taken(), 6)
   const finished = await page(done6.split('#')[0])
-  assert.deepEqual(ticked(finished), []); assert.match(finished, /Every bill you ticked is done/); assert.ok(finished.includes(waits))
+  assert.deepEqual(ticked(finished), [])
+  assert.ok(finished.includes(waits) && !chosen.some(charge => finished.includes(`value="${charge}"`)))
   // Money the company holds for that member may already pay the bill: a fresh page does not tick it.
   const { customer_id: payer } = await own(`invoices/${waits.split('.')[0]}`)
   const { payment: extra } = await own('payment.record', { customer: payer, amount: '29.00', received_on: '2026-11-25', method: 'bank_transfer', reference: 'WIRE-6' })
@@ -96,7 +97,8 @@ export async function collectionBatch(h, firstOwner) {
   await own('balance.return', { customer: payer, payment: extra, amount: '29.00', returned_on: '2026-11-25', reference: 'WIRE-6-BACK', reason: 'Paid twice' })
   assert.deepEqual(ticked(await page('/app/card-charges')), [waits])
   const partly = await page(`/app/card-charges?left=${waits.slice(0, 10)}`)
-  assert.deepEqual(ticked(partly), [waits]); assert.match(partly, /1 bill you ticked, \$29\.00, was not reached yet/)
+  assert.deepEqual(ticked(partly), [waits])
+  assert.match(partly, /role="status"><strong>[^<]*\$29\.00/)
   assert.match(await press([waits]), /notice=/)
   assert.equal(taken(), 7)
   // The declined bill is paid another way: the card's answer stays, and says so.

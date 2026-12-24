@@ -121,13 +121,17 @@ export async function processorCashImportedFlow(h,owner,{cashEdge=edge,keepFinan
  assert.deepEqual(await open(),[])
  for(const event of cashEdge.billsItself('synthetic-nectar-twice',shadow.provider_ref,after(start,1),after(start,31)))for(let again=0;again<2;again++)assert.equal((await consume(event)).ignored,'billed_in_stripe')
  const told=await open();assert.equal(told.length,1)
- assert.match(told[0].title,/^Possible double charge: Stripe Billing took USD 110\.00 on invoice synthetic-nectar-twice of /)
+ const {number,currency,subscription}=told[0].bothSides.stripe
+ assert.deepEqual([number,currency,subscription],['synthetic-nectar-twice','USD',shadow.provider_ref])
+ assert.ok(told[0].title.includes(number)&&told[0].title.includes('USD 110.00'))
  assert.deepEqual([told[0].bothSides.state,told[0].bothSides.here,told[0].bothSides.stripe.paidCents],['not_billed_here',[],11000])
  cashEdge.imported.charges.get('synthetic-nectar-twice-charge').amount_refunded=11000
  await consume(cashEdge.billsEvent('synthetic-nectar-twice','charge.refunded'))
  assert.deepEqual((await open()).map(row=>[row.id,row.bothSides.state]),[[told[0].id,'returned_there']],'Money given back in Stripe reaches the same task')
- assert.match(await h.page('/app',owner),/1 open follow-up task/)
+ const workLinks=async()=>((await h.page('/app',owner)).match(/<ul class="work">([\s\S]*?)<\/ul>/)?.[1]??'').split('href="/app/receivables"').length-1
+ const withTask=await workLinks()
  await api('task.complete',{task:told[0].id,outcome:'Ended in Stripe and refunded there'})
+ assert.equal(await workLinks(),withTask-1)
  const funding=cashEdge.fund(remote,5000,first.number)
  await consume(funding)
  assert.equal(cashEdge.cashCalls.length,0,'Imported open invoices are ineligible before owner takeover')

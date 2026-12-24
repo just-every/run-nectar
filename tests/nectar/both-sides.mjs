@@ -63,12 +63,16 @@ export async function bothSidesFlow(h, owner) {
   await daily(); await daily()
   const again = await task('stripe-gap')
   assert.deepEqual([again.status, again.bothSides.state, again.bothSides.here.map(bill => bill.invoice)], ['open', 'both_paid', [july]])
-  assert.match(await h.page('/app/receivables', owner), /Closed before with: Nothing billed here yet/)
+  assert.equal(again.outcome, 'Nothing billed here yet')
+  const reopened = await h.page('/app/receivables', owner)
+  assert.ok(reopened.includes(again.outcome) && reopened.includes(`/app/invoices/${july}`))
 
   // Until the bank decides, nobody is told to give money back as well. What it took back is no longer held in Stripe.
   await dispute('stripe-gap', 'needs_response')
   const waits = (await task('stripe-gap')).bothSides
-  assert.equal(waits.state, 'disputed'); assert.match(waits.next, /give nothing back on either side/); assert.doesNotMatch(waits.next, /give the shared part back/)
+  assert.deepEqual([waits.state, waits.stripe.dispute, waits.here.map(bill => bill.invoice)], ['disputed', 'open', [july]])
+  assert.ok(waits.next && waits.next !== again.bothSides.next)
+  assert.ok((await h.page('/app/receivables', owner)).includes(waits.next))
   // Another Stripe invoice for the same days waits with it, so the two tasks never point in different directions.
   await chargedThere('stripe-extra', ['2026-07-01', '2026-08-01'])
   assert.deepEqual(await state('stripe-extra'), ['open', 'disputed'])

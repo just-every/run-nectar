@@ -85,7 +85,8 @@ export async function newCardFlow(h, owner) {
   const abroad = await byHand('abroad', 'AUD'), dollars = await bill(abroad.customer), away = await portal(abroad.customer)
   await charge(dollars, 'lost_card')
   const local = await enter(away), offered = await read(away)
-  assert.match(offered, /Also charge invoice [\w-]+, AUD 100\.00, to my new card now, once\./)
+  const due = await own(`invoices/${dollars}`)
+  assert.ok(value(offered, 'pay') && offered.includes(due.number) && offered.includes(`${due.currency} ${(due.balanceCents / 100).toFixed(2)}`))
   assert.deepEqual((await send(away, 'replaced', { setup: local.id, pay: [value(offered, 'pay')] })).bills.map(row => row.status), ['paid'])
   assert.deepEqual([charged(), await owed(dollars)], [local.card, 0])
 
