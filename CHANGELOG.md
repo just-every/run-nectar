@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.1.48 — 2026-12-24
+
+The day's billing work gets done even when the monthly report fails, and the monthly report of a large book is made, mailed once and opens whole. **Nothing here ran on Cloudflare:** queries, sizes and times were measured on one computer with an invented book of 55 and of 150 usage plans. CPU time on Cloudflare has never been measured.
+
+**No new agent tool and no new grant.** No existing grant gains anything, and no agent key can open a monthly report. Clients should list the tools again after the update, as always; the list is the same.
+
+**The monthly report runs last.** That day's receivables export, correction mails, refund notices, checks and the last look at the subscriptions are done before it starts. In 0.1.47 seven of those jobs were left out when the report failed. When the owner's run history shows only `scheduled-reports` unfinished, an agent knows that the day's other work is done and must not be repeated. [When a daily run did not finish](docs/agents-and-access.md#when-a-daily-run-did-not-finish) says what each case means and what to do.
+
+**A long report is kept in parts.** Cloudflare's database takes 2 MB in a row. In 0.1.47 a report over that failed: the invented book reached it between 55 and 100 plans with usage. Now a report over 450,000 bytes is saved in parts of about 60,000 bytes, all of them together with the note that its mail is on the way, or none. The page, the CSV and the JSON give it whole. Later usage, payments, credits or a changed name do not change it.
+
+| Monthly report for one reader | 55 usage plans | 150 usage plans |
+| --- | --- | --- |
+| Longest row | 60,024 bytes, in 23 parts | 60,009 bytes, in 62 parts |
+| Database queries for the report | 74 | 125 |
+| Queries of the whole daily run | 1,020 | 1,513 |
+| Queries to open it: JSON, page or CSV | 10, 18 | 10, 18 |
+| Sources of the figures, all present | 271 | 735 |
+
+**Erasing a customer whose plan was still live no longer stops the reports.** In every version before this one, the unbilled report then answered `customer_not_found`, and every later monthly report failed for every reader. The plan of an erased customer cannot be ended or billed any more, so it is now left out, as it already is in bill runs.
+
+**Moving in needs Workers Paid.** [The move-in page](docs/move-in.md) now separates what an earlier trial measured from what each Cloudflare plan allows today, and says what was never measured.
+
+**Look once, after the update.**
+
+- **Months whose report says `failed` or stays on `preparing`** are not made again. For a month you need, download the CSV of each of the nine reports. They show the books as they are today.
+- **If you ever erased a customer whose plan was still live**, every monthly report since then failed. The next one goes out again.
+
+**What a person still does.**
+
+- Each reader turns their own monthly report on or off, opens it and gives an agent its CSV. Nobody else can open it, the owner included.
+- The owner reads the run history for the agent.
+- End a customer's plan and bill the usage that is left **before** you approve an erasure.
+
+**Known faults that can lose a record, and what to do about each.**
+
+- **A report that is cut off after it was begun, or during which any record changes, is not made again** for that reader and month. The books themselves are not touched. Download the nine CSVs the same day.
+- **An erasure that answers `erasure_row_too_large` changes nothing.** A monthly report saved by 0.1.47 or earlier that names the customer is too long to rewrite, from about 1.4 MB. There is no way around this yet. Keep the request open and tell the person who asked. Reports made by this version do not cause it.
+- **Usage that was not billed before an erasure** can never be billed, and no report shows it any more. Bill it first.
+- **Two daily runs at the same moment** can leave the report `failed`, without a mail.
+- No new fault that can lose money is known. The money faults listed under the versions before are still there.
+
+**Other limits.** A book of 500 customers was not measured. The daily run of 150 plans made 1,100 to 1,400 queries without any report, more than Workers Free allows. A report near 32 MB would not fit one database call. A report that 0.1.47 saved in one row of more than 100,000 bytes still does not load from a database copy into a new database.
+
+**Upgrade and undo.** Apply `0200_report_parts.sql` once. It adds one table and changes no record. Reports already saved stay as they are. Follow [the upgrade steps](UPGRADING.md#moving-from-0147-to-0148).
+
+An undo was tried there and back twice on one invented store, with a report from 0.1.47, a long and a short one from this version, and customers erased on either side. Nothing was mailed twice, and the old and the short report were the same on both versions. No real deployment was put back.
+
+**Before the undo, on 0.1.48.** Going back deletes nothing, but a monthly report that falls due on 0.1.47 can be lost for good. So do this first:
+
+1. **Every reader turns off their own monthly report** at `/app/report-schedule`, when any report is kept in parts or a customer with a live plan was ever erased. 0.1.47 marks a report over 2 MB as `failed` and it is never made again, also not after you move forward. One between about 1.4 and 2 MB it saves in one row, and then no customer named in it can be erased, on either version.
+2. **Every reader saves the CSV** of each report in parts they need in the meantime. [The upgrade page](UPGRADING.md#moving-from-0147-to-0148) has the command that names them.
+3. Decide the erasure requests that wait.
+
+If you cannot do the first step, do not go back while a report is due.
+
+**The undo:** copy `0200_report_parts.sql` unchanged into `migrations/core` of the signed 0.1.47 and deploy that on the same stores. Without it `rer deploy` refuses with `changed-or-uncertain-migration-history`. **Do not put an older backup back and do not drop the new table:** either one loses records.
+
+**On the older version:** old and short reports open as before. A report in parts opens without figures, and its CSV answers `409 report_not_ready`. It is all still there. Do not approve an erasure there: a name with quotation marks can stay in the parts. A failed report holds back that day's later jobs again.
+
+**After moving forward again:** reports in parts open whole. Each reader turns the monthly report on again. The month that is due then is made at the next daily run; a month that passed in between is not.
+
 ## 0.1.47 — 2026-12-24
 
 Your credit limits now hold for a whole day and not for each piece, and Nectar tells you when a payment was taken back: a card dispute you lost, or a refund made in Stripe. **Nothing here was tried against the real Stripe:** disputes, refunds and top-ups were played with a stand-in.

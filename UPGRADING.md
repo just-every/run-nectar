@@ -61,6 +61,7 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.45](#moving-from-0144-to-0145) | | Go once through **Look once, after the update** in [the changelog](CHANGELOG.md) | Decide bought credit whose purchase is not paid. Do not repeat there a call that made a key, a secret or a link |
 | [0.1.46](#moving-from-0145-to-0146) | | New: `read.card_attention` | Decide proposals for a card link and end the open links. Record or drop returns that wait for a second person. Check each charge that is not confirmed |
 | [0.1.47](#moving-from-0146-to-0147) | | Decide the old lost disputes and Stripe refunds that Home now lists. Limits count 24 hours. New: `read.money_taken_back` | Decide the open items on Home. Issue no credit note there for a refund whose bill was opened again |
+| [0.1.48](#moving-from-0147-to-0148) | | Download the CSVs of months whose monthly report failed | **Every reader turns off the monthly report and saves the CSV of long ones.** Decide erasure requests, and approve none there |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
@@ -78,12 +79,40 @@ Go straight back to the version you came from. "Restore only signed v0.1.N" in a
    git commit -m "Keep the applied migrations"
    ```
 
-4. Run `rer install` and `rer build`, then `rer setup` or `rer deploy` as in the update. `rer deploy --put-back` refuses when an update brought a migration, and every jump across 0.1.34, 0.1.38, 0.1.39, 0.1.41, 0.1.42, 0.1.44 or 0.1.46 does.
+4. Run `rer install` and `rer build`, then `rer setup` or `rer deploy` as in the update. `rer deploy --put-back` refuses when an update brought a migration, and every jump across 0.1.34, 0.1.38, 0.1.39, 0.1.41, 0.1.42, 0.1.44, 0.1.46 or 0.1.48 does.
 5. Private bill links older than 30 days are closed again below 0.1.42. New permissions do nothing there.
 
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Moving from 0.1.47 to 0.1.48
+
+The day's billing work is done even when the monthly report fails, and the monthly report of a large book is made and opens whole. This was measured on one computer, not on Cloudflare.
+
+> **Before you ever go back to 0.1.47:** every reader turns off their own monthly report. A long one that falls due there fails and is never made again. The steps are below.
+
+1. Settle waiting approvals and [save the database](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update). Choose a time when no daily run is at work: it starts at 14:00 UTC.
+2. Apply `0200_report_parts.sql` once, then switch the whole Worker on the same stores. It adds one table. No record changes, and reports already saved stay as they are. Keep the schedules running.
+3. List the tools again. There is no new permission to give.
+4. Go through **Look once, after the update** in [the changelog](CHANGELOG.md): a month whose report failed is not made again.
+
+To undo:
+
+1. See which reports are kept in parts. Hosted:
+
+   ```sh
+   npx wrangler d1 execute nectar-production-db --remote --command "SELECT DISTINCT m.email, d.period FROM nc_report_parts p JOIN nc_report_deliveries d ON d.id=p.delivery_id JOIN nc_members m ON m.id=d.member_id"
+   ```
+
+   On one computer use `--local` in place of `--remote`. If the command does not run there, treat every monthly report as one of them.
+2. Each reader named there downloads those CSVs at `/app/report-schedule`. 0.1.47 cannot open them.
+3. Each reader turns off the monthly report on the same page. Only they can. **If one of them cannot do it before the next daily run on or after their chosen day, wait with the undo.**
+4. Decide the erasure requests that wait.
+5. Stop the app and save the database again. **Do not put the older copy back, and do not drop the new table:** either one loses records.
+6. Copy `0200_report_parts.sql` unchanged into `migrations/core` of the signed v0.1.47 and deploy that on the same stores. Without it `rer deploy` refuses.
+
+On 0.1.47 approve no erasure. After moving forward again, each reader turns the monthly report on again, and the reports in parts open whole. The changelog says what else the older version does.
 
 ## Moving from 0.1.46 to 0.1.47
 
