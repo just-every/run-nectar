@@ -404,8 +404,10 @@ This informs; it does not stop the switch. Your agent reads the same with
 6. Before you charge the first card, let Stripe tell Nectar what happens there: add the
    [webhook for payments](https://github.com/just-every/run-nectar/blob/main/API.md#live-payment-links)
    in Stripe. Without it Nectar never hears of a refund you make in Stripe or a card
-   dispute, and the bill stays paid here. With it Nectar also puts a follow-up task on
-   Home if Stripe Billing took money for a period Nectar bills too.
+   dispute, and the bill stays paid here. It hears only what comes after that: for an
+   earlier refund or dispute, send its events again from the Stripe Dashboard. With it
+   Nectar also puts a follow-up task on Home if Stripe Billing took money for a period
+   Nectar bills too.
 7. After each renewal date passes, prepare the bill run. Compare the first month's
    total with the `firstInvoices` of the check.
 

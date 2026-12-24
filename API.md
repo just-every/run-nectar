@@ -689,7 +689,8 @@ dispute of a payment that paid several bills gives one item for each bill. A
 dispute that is still open, or that the company won, is not listed. Money that
 paid no bill is not listed either. `stripeReports: false` means that
 `STRIPE_WEBHOOK_SECRET` is not saved: Nectar then hears of no dispute or refund
-made in Stripe, and an empty list proves nothing.
+made in Stripe, and an empty list proves nothing. Nectar also does not know what
+happened before the webhook was added, until Stripe sends those events again.
 
 An approver sees the same items on Home and decides on the bill:
 
