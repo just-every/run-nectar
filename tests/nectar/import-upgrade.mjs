@@ -290,7 +290,9 @@ async function completedMove({ h, owner, api, upgrade, journal }) {
     assert.equal(refused.detail.finish, undefined)
   }
   assert.deepEqual(await journal(job), move)
-  assert.deepEqual(await book(), before)
+  // This move never ran a shadow bill. The new comparison flag must say so
+  // for both the retained anonymous subscription and the active one.
+  assert.deepEqual(await book(), { ...before, shadow: before.shadow.map(row => ({ ...row, compared: false })) })
   assert.ok(!(await api('audit')).some(row => row.action === 'import.record.remove'))
   assert.doesNotMatch(await h.page('/app/import', owner), /Finish this undo/)
 }
