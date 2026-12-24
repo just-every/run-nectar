@@ -72,14 +72,15 @@ export async function partPaid(env: Bindings, invoice: Row, L: ReturnType<typeof
 }
 
 /** `paid` is present only once the invoice is paid, and then the words ask for nothing. `part` says what is still owed
- * on one that is paid in part, and `copy` that the customer already has this invoice. */
-async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, merchant: string, corrected?: string[], archived = false, paid?: { refundedCents: number; on: string }, part?: string | null, copy = false) {
+ * on one that is paid in part, and `copy` that the customer already has this invoice. One reader can pay for two
+ * companies, so the mail names the one its bill is for, as the bill prints it. */
+async function envelope(env: Bindings, settings: Row, invoice: Row, customer: Row, { merchant, billed }: { merchant: string; billed: string }, corrected?: string[], archived = false, paid?: { refundedCents: number; on: string }, part?: string | null, copy = false) {
   const relay = relaysInvoices(env)
   const { to, cc } = corrected ? { to: corrected, cc: [] as string[] } : await invoiceRecipients(env, customer)
   const archive = archived ? '' : settings.archive_email
   const bcc = archive && ![...to, ...cc].includes(archive) ? [archive] : []
   const L = customerText(customer.language, invoice.currency)
-  const values = { invoice: invoice.number, merchant, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), paid: paid ? L.day(paid.on) : '', days: INVOICE_LINK_LIFETIME / 86400_000 }
+  const values = { invoice: invoice.number, merchant, customer: billed, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date), paid: paid ? L.day(paid.on) : '', days: INVOICE_LINK_LIFETIME / 86400_000 }
   const words = `billing_notice.invoice_issued.${paid ? 'paid_' : ''}` as const, body = L.t(`${words}${relay ? 'body_link' : 'body'}`, values)
   const said = [...(copy ? [L.t('billing_notice.invoice_issued.copy')] : []), body, ...(part ? [part] : []),
     ...(paid?.refundedCents ? [L.t('billing_notice.invoice_issued.paid_refunded', { merchant, refunded: L.money(paid.refundedCents) })] : [])]
@@ -119,7 +120,7 @@ export async function reserveIssuedInvoice(env: Bindings, invoice: Row, customer
   const policy = guard(env, 'invoice_delivery_settings_changed',
     "EXISTS(SELECT 1 FROM nc_billing_notice_settings WHERE kind='invoice_issued' AND revision=?)", settings.revision)
   if (settings.sender !== 'nectar' || customer.status !== 'active' || customer.erased_at) return [policy]
-  const message = await envelope(env, settings, invoice, customer, merchant), at = clockInstant(env)
+  const message = await envelope(env, settings, invoice, customer, { merchant, billed: customer.name }), at = clockInstant(env)
   return [policy, ...(await reserve(env, invoice, message, 'invoice_issued', invoice.id, 'pending', at, at + QUEUE_LIFETIME)).statements]
 }
 
@@ -154,9 +155,10 @@ export async function currentInvoiceMail(env: Bindings, invoiceId: string, corre
   const earlier = corrected ? (await deliveryRows(env, invoiceId)).filter(row => row.id !== own && (row.claimed_at !== null || row.status === 'blocked')).flatMap(deliveryOutcomes) : []
   const archived = !!corrected && earlier.some(item => corrected.includes(item.email)) &&
     earlier.some(item => item.email === settings.archive_email && !NOT_TAKEN.includes(deliveryState(item.status)))
-  const asIssued = await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived)
+  const names = { merchant: data.merchant!.legal_name, billed: data.billedTo!.name }
+  const asIssued = await envelope(env, settings, invoice, customer, names, corrected, archived)
   const L = customerText(customer.language, invoice.currency), part = await partPaid(env, invoice, L)
-  const words = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, data.merchant!.legal_name, corrected, archived,
+  const words = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, names, corrected, archived,
     paid ? { refundedCents: data.invoices[0].refunded_cents, on: data.invoices[0].paid_on } : undefined, part, asked?.copy) : asIssued
   const held = paid ? 0 : data.invoices[0].held_credit_cents, correction = data.billedTo!.corrected
   // The card saved at signup pays it, unless a charge of it already failed or held credit makes the charge wait.
