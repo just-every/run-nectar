@@ -1,7 +1,7 @@
 import { invoiceDeliveryStatus, invoiceEmailHistory, invoicePaid, reserveIssuedInvoice } from './invoice-delivery'
 import { issuedBy } from './portal-data'
 import { billedTo } from './bill-to'
-import { heldCreditCents } from './held-credit'
+import { heldCreditCents, heldMoney } from './held-credit'
 import { transferInstructionIssue } from './transfer-instructions'
 import { invoiceRefunds } from './invoice-refunds'
 import { arrivedFrom } from './bank-reference'
@@ -253,6 +253,7 @@ export async function invoiceRecord(env: Bindings, actor: Actor, id: string): Pr
     calculation_json: undefined, comparison_json: undefined, exceptions_json: undefined,
     billedTo: invoice.status === 'issued' ? await billedTo(env, { id, legal_name: invoice.legal_name }, invoice.customer_name) : null,
     heldCreditCents: invoice.status === 'issued' && canRead(actor,'payments') ? await heldCreditCents(env, invoice.customer_id, invoice.currency) : null,
+    heldMoney: invoice.status === 'issued' && canRead(actor,'payments') ? await heldMoney(env, invoice) : null,
     lines: lines.map(line => ({ ...line, evidence: parseJson(line.evidence_json, {}), evidence_json: undefined })),
     refunds:canRead(actor,'payments')?await invoiceRefunds(env,actor,id):[],
     voidedBy:credits.find(row=>row.void_replacement_id)??null, reissuedFrom:parseJson<Row>(invoice.calculation_json,{}).inputs?.reissue??null,

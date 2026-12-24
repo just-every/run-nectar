@@ -55,8 +55,8 @@ export async function reminderBasis(env: Bindings, customerId: string, invoiceId
   const overdue = (await Promise.all(candidates.map(async row => {
     const held = await collectionHold(env, row.id)
     return { id: row.id, number: row.number, sourceFingerprint: row.source_fingerprint, dueDate: row.due_date, balanceCents: held.collectibleCents, daysOverdue: daysBetween(row.due_date, day),
-      invoiceBalanceCents: row.balance_cents, disputedCents: held.disputedCents, holdBasis: held.basis, paused: held.paused }
-  }))).filter(row => !row.paused && row.balanceCents > 0)
+      invoiceBalanceCents: row.balance_cents, disputedCents: held.disputedCents, holdBasis: held.basis, paused: held.paused, moneyHeld: held.hold === 'money_held' }
+  }))).filter(row => !row.paused && !row.moneyHeld && row.balanceCents > 0).map(({ moneyHeld: _, ...row }) => row)
   const recentPayments = invoiceId === undefined
     ? (await all(env, 'SELECT reference, amount_cents, received_on FROM nc_payments WHERE customer_id = ? ORDER BY received_on DESC LIMIT 3', customerId)).map(row => ({ reference: row.reference, amountCents: row.amount_cents, receivedOn: row.received_on }))
     : []

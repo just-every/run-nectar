@@ -4,6 +4,7 @@ import { storedAutomaticCollection } from './automatic-collection-records'
 import { identityFor, settleAutomaticIntent } from './automatic-collection-jobs'
 import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, stmt } from './core'
+import { moneyHeldGuard } from './held-credit'
 import type { Input } from './input'
 import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
 import { savedCollectionMethod } from './payments/default-method'
@@ -32,7 +33,7 @@ export async function authenticateRetryRecovery(env:Bindings,request:Request,inp
   const source=await nativeCollectionSource(env,row.invoice_id),series=await one(env,'SELECT * FROM nc_retry_series WHERE collection_id=?',row.id)
   insist(series&&series.status==='blocked'&&at<=series.deadline,'retry_authentication_not_eligible',409)
   const attempt=series.attempts+1
-  await commit(env,[...await claimRetryMethodRecovery(env,row,quote,`customer:${session.customer}`),portalFence(env,session),nativeSourceGuard(env,source),
+  await commit(env,[...await claimRetryMethodRecovery(env,row,quote,`customer:${session.customer}`),portalFence(env,session),nativeSourceGuard(env,source),moneyHeldGuard(env,row.invoice_id),
    guard(env,'retry_disputed','NOT EXISTS(SELECT 1 FROM nc_cadence_disputes WHERE invoice_id=? AND resolved_at IS NULL)',row.invoice_id),
    guard(env,'retry_state_changed',"EXISTS(SELECT 1 FROM nc_retry_series WHERE collection_id=? AND revision=? AND status='blocked' AND deadline>=?)",row.id,series.revision,clockInstant(env)),
    stmt(env,"UPDATE nc_retry_series SET attempts=?,next_at=NULL,status='uncertain',revision=? WHERE collection_id=?",attempt,newId(),row.id),

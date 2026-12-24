@@ -39,6 +39,7 @@ async function action(env: Bindings, row: Invoice) {
     if (error.code === 'invalid_recipient') return { next: 'hold', hold: 'plan_unavailable', promisedThrough: null }
     if (error.code !== 'nothing_overdue') throw error
     const held = await collectionHold(env, row.invoice)
+    if (held.hold === 'money_held') return { next: 'hold', hold: 'money_held', promisedThrough: null }
     if (!held.paused) throw error
     return { next: 'hold', hold: 'promise', promisedThrough: held.promisedThrough }
   }

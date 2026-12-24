@@ -159,7 +159,7 @@ export async function billImpactNow(env: Bindings, status: string, payload: Row,
     if (verdict?.state === 'fits' && card!.amountCents >= verdict.owedCents) return impact
     const content = await printedContent(env, business, customer, !!created), memo = content.memo?.trim()
     const [paying, credit] = await Promise.all([plannedWayToPay(env, business, content, impact.invoice.currency, impact.invoice.totalCents, !!payload.bill_plan, status === 'planned'),
-      created ? null : heldCreditNote(env, customer.id, impact.invoice.currency, false)])
+      created ? null : heldCreditNote(env, customer.id, impact.invoice.currency)])
     return { ...impact, invoice: { ...impact.invoice, ...paying, ...(memo ? { memo } : {}), ...(credit ? { creditNote: credit } : {}) } }
   } catch (error) {
     // The customer has gone since. Approval refuses this bill, and its reader is told that instead.
@@ -278,7 +278,7 @@ export async function oneOffInvoiceState(env: Bindings, id: string) {
   const row = await one(env, `SELECT i.id,i.number,i.status,i.customer_id,i.issue_date,i.due_date,i.total_cents,i.currency,i.calculation_json,(SELECT currency FROM nc_business WHERE singleton=1) AS own_currency,CASE WHEN i.status='issued' THEN ${BALANCE_SQL} END AS balance_cents
     FROM nc_invoices i WHERE i.id=? AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=i.id)`, id)
   const note = row && await issuedPaymentNote(env, row.own_currency, row)
-  const credit = row && row.balance_cents > 0 && await heldCreditNote(env, row.customer_id, row.currency, true)
+  const credit = row && row.balance_cents > 0 && await heldCreditNote(env, row.customer_id, row.currency, row.id)
   return { invoiceState: row && { id: row.id, number: row.number, status: row.status, issueDate: row.issue_date, dueDate: row.due_date, totalCents: row.total_cents, balanceCents: row.balance_cents, currency: row.currency,
     ...(note ? { paymentNote: note } : {}), ...(credit ? { creditNote: credit } : {}), delivery: row.status === 'issued' ? await invoiceDeliveryStatus(env, id) : null, url: `${env.AUTH_ORIGIN}/app/invoices/${row.id}` } }
 }

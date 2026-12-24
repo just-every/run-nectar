@@ -140,6 +140,8 @@ const ERRORS: Record<string, string> = {
   card_payments_set_aside: 'every payment on this list was set aside. Answer each one by itself.',
   invoice_delivery_settings_changed: 'the invoice email policy changed. Reload and try issuing the invoice again.',
   invoice_delivery_held: 'this invoice was voided, credited or written off, or has a promise or dispute hold. Review the receivables record.',
+  invoice_money_held: 'you hold money of this customer that is on no bill, and nobody has said yet whether it is for this one. Under Credit held on the bill, use it, or ask for the bill in full. Nothing was sent or charged.',
+  held_money_changed: 'the money held changed since you opened this page. Look at it again, then choose.',
   invoice_delivery_unavailable: 'invoice email is off, or this customer is not active. The owner turns invoice email on under Billing.',
   paid_invoice_required: 'this invoice is not paid, so there is no paid copy to send.',
   invoice_delivery_review_required: 'review and confirm the saved resend while its approval is still open.',

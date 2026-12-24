@@ -109,7 +109,7 @@ export function bookReads(env: Bindings) {
           currency, balanceCents: { ...integer, minimum: 1 }, stage: { enum: [...CADENCE_STAGES] },
           recordedStage: { enum: [...CADENCE_STAGES, null] },
           next: { enum: ['review_plan', 'check_delivery', 'review_stale_evidence', 'hold'] },
-          hold: { enum: ['account_disputed', 'promise', 'plan_unavailable', null] },
+          hold: { enum: ['account_disputed', 'promise', 'money_held', 'plan_unavailable', null] },
           promisedThrough: { type: ['string', 'null'], format: 'date' },
         })), maxItems: MAX_PAGE },
       }),

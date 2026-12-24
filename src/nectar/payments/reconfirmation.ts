@@ -10,6 +10,7 @@ import { assertMethodUsable, unusableMethodGuard } from '../card-lifecycle'
 import { collectionHold } from '../cadence-holds'
 import { clockInstant } from '../clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
+import { moneyHeldGuard } from '../held-credit'
 import { setupOwner, setupOwnerFence } from '../hosted-setup-basis'
 import type { Input } from '../input'
 import { today } from '../dates'
@@ -62,7 +63,7 @@ export type RecoverySource = Awaited<ReturnType<typeof recoverySource>>
 /** `authority` says who asks: the owner's fresh session, or the customer's own in the portal. */
 export function recoveryGuards(env: Bindings, authority: D1PreparedStatement[], row: Row, current: RecoverySource) {
   const { source, basis, selection } = current
-  return [...authority,nativeSourceGuard(env,source),bindingGuard(env,basis),selection.fence,
+  return [...authority,nativeSourceGuard(env,source),moneyHeldGuard(env,row.invoice_id),bindingGuard(env,basis),selection.fence,
     unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
     guard(env,'native_recovery_state_changed',`EXISTS(SELECT 1 FROM nc_native_collections WHERE id=? AND revision=? AND status='declined' AND payment_intent_ref=?)
       AND NOT EXISTS(SELECT 1 FROM nc_native_reconfirmations WHERE collection_id=? AND claimed_at IS NOT NULL)`,row.id,row.revision,row.payment_intent_ref,row.id),

@@ -10,6 +10,7 @@ import { actorLabel, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { all, canonical, commit, guard, insist, NectarError, newId, one, stmt, type Row } from './core'
+import { moneyHeld, moneyHeldGuard } from './held-credit'
 import { prepaidFundingStatements } from './prepaid-funding'
 import { prepaidFundingForInvoice } from './prepaid-records'
 import { addDays, localDate } from './dates'
@@ -106,11 +107,14 @@ export async function collectAutomaticInvoice(env:Bindings,invoice:string){
   const q=await validateAutomaticBasis(row),source=await nativeCollectionSource(env,invoice),{stripe}=await stripeForAccount(env,q.accountRef),at=clockInstant(env)
   const business=await requireBusiness(env)
   // A standing charge covers the invoice for some days after issue; an exact authorization names one day.
-  insist(source.payerId===row.customer_id&&source.row.issue_date===q.issueDate&&(q.standing?addDays(q.issueDate,STANDING_DAYS)>=localDate(at,business.timezone):localDate(at,business.timezone)===q.issueDate)&&source.collectibleCents===q.amountCents
+  const inTime=q.standing?addDays(q.issueDate,STANDING_DAYS)>=localDate(at,business.timezone):localDate(at,business.timezone)===q.issueDate
+  // The charge waits, while it still may be made, for a person to say whether money already held pays the bill.
+  if(await moneyHeld(env,invoice)){if(inTime)return;throw new NectarError('invoice_money_held',409)}
+  insist(source.payerId===row.customer_id&&source.row.issue_date===q.issueDate&&inTime&&source.collectibleCents===q.amountCents
    &&source.row.source_fingerprint===q.fingerprint&&source.row.calculation_json===q.calculation,'automatic_collection_terms_changed',409)
   insist(canonical(await savedCollectionMethod(stripe,q.method.customerRef,q.method.mandateRef??undefined,q.livemode===true))===canonical(q.method),'automatic_collection_method_changed',409)
   const identity=await identityFor(env,row)
-  await commit(env,[automaticAuthority(env,row),nativeSourceGuard(env,source),unusableMethodGuard(env,q.accountRef,q.method.customerRef,q.method.paymentMethodRef),
+  await commit(env,[automaticAuthority(env,row),nativeSourceGuard(env,source),moneyHeldGuard(env,invoice),unusableMethodGuard(env,q.accountRef,q.method.customerRef,q.method.paymentMethodRef),
    guard(env,'native_collection_already_claimed','NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)',invoice),
    stmt(env,"UPDATE nc_automatic_collections SET status='claimed',claimed_at=?,revision=? WHERE id=?",at,newId(),row.id)],
   {actor:actorLabel(system(row.id)),action:'automatic.collection.claim',subject:row.id,detail:{invoice,basis:row.basis_hash,amountCents:q.amountCents,attempts:1}})

@@ -18,10 +18,21 @@ export const BALANCE_SQL =`(i.total_cents - COALESCE((SELECT SUM(COALESCE(applie
 export const PAID_SQL = `(${BALANCE_SQL}<=0 AND COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id=i.id),0)>${PROCESSOR_REVERSED_SQL}
   AND NOT EXISTS(SELECT 1 FROM nc_write_offs WHERE invoice_id=i.id AND status='executed'))`
 export const CARRIED_APPLICATION_SQL = `COALESCE((SELECT SUM(amount_cents) FROM nc_usage_credit_applications WHERE invoice_id=i.id),0)`
+/** What of payment `p` is on no bill and was not sent back, and what of goodwill `g` is unused. */
+export const PAYMENT_LEFT_SQL = `MAX(0,p.amount_cents-COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=p.id),0)-COALESCE((SELECT SUM(amount_cents) FROM nc_balance_entries WHERE kind='return' AND payment_id=p.id),0))`
+export const GOODWILL_LEFT_SQL = `(g.amount_cents-COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0))`
 /** What the customer has with the company and could still use on this invoice, in its currency: money received and not applied, and goodwill. A remittance awaiting review is not counted. */
-export const HELD_CREDIT_SQL = `(COALESCE((SELECT SUM(MAX(0,p.amount_cents-COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE payment_id=p.id),0)-COALESCE((SELECT SUM(amount_cents) FROM nc_balance_entries WHERE kind='return' AND payment_id=p.id),0)))
-  FROM nc_payments p WHERE p.customer_id=i.customer_id AND p.currency=i.currency AND NOT EXISTS(SELECT 1 FROM nc_remittances r WHERE r.payment_id=p.id)),0)
-  +COALESCE((SELECT SUM(g.amount_cents-COALESCE((SELECT SUM(a.amount_cents) FROM nc_balance_entries a WHERE a.grant_id=g.id),0)) FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=i.customer_id AND g.currency=i.currency),0))`
+export const HELD_CREDIT_SQL = `(COALESCE((SELECT SUM(${PAYMENT_LEFT_SQL}) FROM nc_payments p WHERE p.customer_id=i.customer_id AND p.currency=i.currency AND NOT EXISTS(SELECT 1 FROM nc_remittances r WHERE r.payment_id=p.id)),0)
+  +COALESCE((SELECT SUM(${GOODWILL_LEFT_SQL}) FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=i.customer_id AND g.currency=i.currency),0))`
+/** A person's word that a held payment or goodwill is not for one bill: a finished task under this ID. The ID names the unused
+ * amount too, so money that arrives later, or an amount that changes, is asked about again. A bound number is a float. */
+export const keptApartId = (invoice: string, source: string, cents: string) => `'held-apart:'||${invoice}||':'||${source}||':'||CAST(${cents} AS INTEGER)`
+/** Open invoice `i` may already be paid: the company holds money of its customer that nobody has used on it or kept apart from
+ * it. Until a person decides, nothing asks for payment of it. A remittance awaiting review is such money too. */
+export const MONEY_HELD_SQL = `(${BALANCE_SQL}>0 AND (EXISTS(SELECT 1 FROM nc_payments p WHERE p.customer_id=i.customer_id AND p.currency=i.currency AND ${PAYMENT_LEFT_SQL}>0
+    AND NOT EXISTS(SELECT 1 FROM nc_tasks d WHERE d.id=${keptApartId('i.id', 'p.id', PAYMENT_LEFT_SQL)}))
+  OR EXISTS(SELECT 1 FROM nc_balance_entries g WHERE g.kind='goodwill' AND g.customer_id=i.customer_id AND g.currency=i.currency AND ${GOODWILL_LEFT_SQL}>0
+    AND NOT EXISTS(SELECT 1 FROM nc_tasks d WHERE d.id=${keptApartId('i.id', 'g.id', GOODWILL_LEFT_SQL)}))))`
 /** A row of nc_native_collections whose charge may have reached Stripe and has no answer yet. One that Stripe never received
  * holds no money, so the invoice may be paid another way or voided; sending it again takes this mark back first. */
 export const CHARGE_SENT_SQL = `(status='claimed' OR status='uncertain' AND NOT(COALESCE(error_code,'')='native_payment_not_sent' AND payment_intent_ref IS NULL))`

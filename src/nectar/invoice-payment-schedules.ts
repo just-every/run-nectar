@@ -5,6 +5,7 @@ import { clockInstant } from './clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { localDate, requireDate } from './dates'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
+import { moneyHeldGuard } from './held-credit'
 import type { Input } from './input'
 import { bindingFence, currentSource, eligibleGuard, partialAuthorityGuard, partialPaymentRow, partialPaymentView, reservationGuard, rowGuard, sourceForPartial, submittedSource } from './invoice-partial-payments'
 import { customerText } from './locale'
@@ -38,7 +39,7 @@ export async function prepareInvoiceSchedule(env: Bindings, actor: Actor, input:
     execution: 'fresh-owner-confirmation-on-exact-date' }
   dateAllowed(env, basis)
   const id = newId(), at = clockInstant(env), hash = await fingerprint(basis), factor = await setupOwner(env, actor)
-  await commit(env, [...setupOwnerFence(env, actor), nativeSourceGuard(env, source), eligibleGuard(env, source.row.id),
+  await commit(env, [...setupOwnerFence(env, actor), nativeSourceGuard(env, source), eligibleGuard(env, source.row.id), moneyHeldGuard(env, source.row.id),
     bindingFence(env, {binding_id: binding.id, binding_revision: binding.revision, customer_id: source.row.customer_id, account_ref: account, customer_ref: binding.stripe_customer_ref}),
     stmt(env, `INSERT INTO nc_invoice_partial_payments(id,invoice_id,customer_id,status,amount_cents,balance_cents,basis_json,basis_hash,account_ref,customer_ref,binding_id,binding_revision,prepared_by,prepared_at,revision,payment_kind)
       VALUES(?,?,?,'prepared',?,?,?,?,?,?,?,?,?,?,?,'scheduled_ach')`, id, source.row.id, source.row.customer_id, source.row.balance_cents, source.row.balance_cents, canonical(basis), hash, account, binding.stripe_customer_ref, binding.id, binding.revision, actor.id, at, newId()),
@@ -74,7 +75,7 @@ export async function acceptInvoiceSchedule(env: Bindings, session: CustomerSess
   dateAllowed(env, basis)
   await unchangedMethod((await stripeForAccount(env, row.account_ref)).stripe, basis)
   await commit(env, [customerSessionGuard(env, session), partialAuthorityGuard(env, row), rowGuard(env, row), reservationGuard(env, row),
-    nativeSourceGuard(env, source), bindingFence(env, row), eligibleGuard(env, row.invoice_id), businessFence(env, row),
+    nativeSourceGuard(env, source), bindingFence(env, row), eligibleGuard(env, row.invoice_id), moneyHeldGuard(env, row.invoice_id), businessFence(env, row),
     stmt(env, 'INSERT INTO nc_invoice_schedule_authority(id,customer_id,portal_session_id,basis_hash,accepted_at) VALUES(?,?,?,?,?)', row.id, row.customer_id, session.jti, row.basis_hash, at),
     stmt(env, "UPDATE nc_invoice_partial_payments SET status='open',accepted_at=?,consent_json=?,revision=? WHERE id=?", at,
       canonical({version: 1, wording: L.t('schedule.accept'), language: L.tag, basisHash: row.basis_hash, scheduledOn: basis.scheduledOn,
@@ -111,7 +112,7 @@ export async function executeInvoiceSchedule(env: Bindings, actor: Actor, input:
   // The financial reservation and all existing conflicts are checked in the
   // same transaction as the permanent once-only submission claim.
   await commit(env, [...setupOwnerFence(env, actor), rowGuard(env, row), reservationGuard(env, row), acceptedFence(env, row), businessFence(env, row),
-    nativeSourceGuard(env, source), bindingFence(env, row), eligibleGuard(env, row.invoice_id),
+    nativeSourceGuard(env, source), bindingFence(env, row), eligibleGuard(env, row.invoice_id), moneyHeldGuard(env, row.invoice_id),
     stmt(env, "UPDATE nc_invoice_partial_payments SET status='claimed',claimed_at=?,revision=? WHERE id=?", clockInstant(env), newId(), row.id)],
   {actor: actorLabel(actor), action: 'invoice.schedule.claim', subject: row.id, detail: {invoice: row.invoice_id, scheduledOn: basis.scheduledOn, amountCents: row.amount_cents}})
   row = await partialPaymentRow(env, row.id)

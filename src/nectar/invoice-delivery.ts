@@ -8,6 +8,7 @@ import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, NectarError, newId, one, parseJson, sha256Hex, stmt, type Audit, type Row } from './core'
 import { addDays, zonedStart } from './dates'
 import { didNotAskTask } from './did-not-ask'
+import { moneyHeld } from './held-credit'
 import type { Input } from './input'
 import { closedTo, cutOff, deliveryOutcomes, deliveryState, deliverySummary, DID_NOT_ASK, envelopeRecipients, NOT_TAKEN, type DeliveryOutcome } from './invoice-delivery-status'
 import { addressesOnRecord, INVOICE_LINK_LIFETIME } from './invoice-link'
@@ -22,12 +23,12 @@ import { standingOpen, standingSignups } from './standing-authority'
 import { transferInstructionFacts } from './transfer-instruction-presentation'
 import { h } from './ui/html'
 
-/** How long a queued bill may wait for a promise, a dispute, a Stop or a sending limit to end. */
+/** How long a queued bill may wait for a promise, a dispute, a decision about held money, a Stop or a sending limit to end. */
 const QUEUE_LIFETIME = 30 * 86400_000
 /** A send still under way after this long was cut off. */
 export const SUBMITTING = 10 * 60_000
 const RESEND_REVIEW_LIFETIME = 30 * 60_000
-const DISPUTE_RECHECK = 15 * 60_000
+const HELD_RECHECK = 15 * 60_000
 export const SYSTEM = 'system:invoice-delivery'
 export const INVOICE_MAILBOX = /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/
 const RESENDABLE = ['accepted', 'rejected', 'rate_limited', 'suppressed', 'blocked']
@@ -147,8 +148,9 @@ export async function currentInvoiceMail(env: Bindings, invoiceId: string, corre
     !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id IN (?,?)', invoiceId, customer.id), 'invoice_delivery_unavailable', 409)
   const retryAfter = invoice.balance_cents > 0 && (invoice.paused
     ? zonedStart(addDays(invoice.promise!.pay_date, 1), invoice.business.timezone)
-    : invoice.disputedCents > 0 ? clockInstant(env) + DISPUTE_RECHECK : null)
+    : invoice.disputedCents > 0 ? clockInstant(env) + HELD_RECHECK : null)
   const paid = invoice.hold === 'paid' && await invoicePaid(env, invoiceId)
+  insist(invoice.hold !== 'money_held', 'invoice_money_held', 409, clockInstant(env) + HELD_RECHECK)
   insist((!invoice.hold || paid) && !invoice.disputedCents, 'invoice_delivery_held', 409, retryAfter || undefined)
   const data = await portalData(env, { customer: customer.id }, invoiceId)
   // Trying a refused address again must not mail the archive a second copy.
@@ -160,13 +162,13 @@ export async function currentInvoiceMail(env: Bindings, invoiceId: string, corre
   const L = customerText(customer.language, invoice.currency, dayFirst), part = await partPaid(env, invoice, L)
   const words = paid || part || asked?.copy ? await envelope(env, settings, invoice, customer, names, corrected, archived,
     paid ? { refundedCents: data.invoices[0].refunded_cents, on: data.invoices[0].paid_on } : undefined, part, asked?.copy) : asIssued
-  const held = paid ? 0 : data.invoices[0].held_credit_cents, correction = data.billedTo!.corrected
+  const held = paid ? '' : heldText(data.invoices[0], data.merchant!.legal_name, L), correction = data.billedTo!.corrected
   // The card saved at signup pays it, unless a charge of it already failed or held credit makes the charge wait.
   const charged = !paid && !held && invoice.currency === 'USD' && !!await one(env, `SELECT 1 FROM ${standingSignups} WHERE n.subscription_id=? AND n.customer_id=? AND ${standingOpen} AND l.approval_status='approved'
     AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status IN ('refused','returned','revoked','invalidated'))`, invoice.subscription_id, customer.id, invoiceId)
   // True when it is sent, so never part of what was reserved at issue.
   const message = { ...words, body: [words.body, ...(charged ? [L.t('billing_notice.invoice_issued.charged')] : []),...(correction ? [L.t('billing_notice.invoice_issued.corrected', { date: L.day(correction.on) })] : []),
-    ...(held ? [heldText(held, data.merchant!.legal_name, L)] : [])].join(' ') }
+    ...(held ? [held] : [])].join(' ') }
   insist([...message.to, ...message.cc, ...message.bcc].every(email => INVOICE_MAILBOX.test(email)), 'invoice_delivery_recipient_required', 409)
   const pdf = invoicePdf(data)
   const payment = relaysInvoices(env) && !paid ? paymentDetails(data, L) : []
@@ -195,8 +197,10 @@ export async function invoiceEmailHistory(env: Bindings, invoice: string): Promi
 }
 
 /** Status without addresses, for anyone who may already read the invoice. `notice` narrows it to one send. */
-export const invoiceDeliveryStatus = async (env: Bindings, invoice: string, notice?: string) =>
-  deliverySummary((await deliveryRows(env, invoice)).filter(row => !notice || row.id === notice))
+export async function invoiceDeliveryStatus(env: Bindings, invoice: string, notice?: string) {
+  const rows = (await deliveryRows(env, invoice)).filter(row => !notice || row.id === notice)
+  return deliverySummary(rows, rows.some(row => row.status === 'pending') && await moneyHeld(env, invoice))
+}
 
 /** Recipients who said they did not ask for this company's mail, on any invoice or reminder, with the relay's code. */
 export const closedRecipients = async (env: Bindings, emails: string[]) => new Map((await all(env, `SELECT email,MAX(code) AS code FROM (

@@ -16,7 +16,7 @@ const NEXT = {
   mixed_currency_report_requires_currency_report: SEVERAL_CURRENCIES,
   nothing_owed: 'This customer has no unpaid issued bill, so there is nothing to remind them of.',
   not_yet_due: 'This customer owes money, but no bill is past its due date. Send no reminder before then.',
-  nothing_overdue: 'Every overdue bill of this customer is paused by a payment promise or an open dispute. Send no reminder. nectar.reminder.due names the hold.',
+  nothing_overdue: 'Every overdue bill of this customer is paused by a payment promise, an open dispute or money the company already holds. Send no reminder. nectar.reminder.due names the hold.',
   collection_account_disputed: 'The customer disputes the account, so no reminder may be planned. A person settles the dispute in Nectar first.',
   invalid_recipient: 'The customer record has no usable billing email. A person corrects it on the customer’s page.',
 } satisfies Record<string, string>

@@ -21,10 +21,14 @@ export const billedToLines = ({ name, address, corrected }: BilledTo, L: Custome
 export const correctedText = (corrected: NonNullable<BilledTo['corrected']>, L: CustomerText) =>
   L.t('invoice.corrected', { date: L.day(corrected.on), name: corrected.from.name })
 
-/** The customer's own money or goodwill that this open bill has not used. Nothing here spends it. */
-export const heldText = (cents: number, merchant: string, L: CustomerText) => L.t('invoice.heldCredit', { merchant, amount: L.money(cents) })
-export const heldCredit = (invoice: Row, merchant: string, L: CustomerText) =>
-  invoice.balance_cents > 0 && invoice.held_credit_cents > 0 ? h`<p><strong>${heldText(invoice.held_credit_cents, merchant, L)}</strong></p>` : ''
+/** The customer's own money or goodwill that this open bill has not used, and whether a person kept it apart from the bill.
+ * Nothing here spends it. */
+export const heldText = (invoice: Row, merchant: string, L: CustomerText) => invoice.balance_cents > 0 && invoice.held_credit_cents > 0
+  ? L.t(invoice.held_apart ? 'invoice.heldApart' : 'invoice.heldCredit', { merchant, amount: L.money(invoice.held_credit_cents) }) : ''
+export const heldCredit = (invoice: Row, merchant: string, L: CustomerText) => {
+  const text = heldText(invoice, merchant, L)
+  return text ? h`<p><strong>${text}</strong></p>` : ''
+}
 
 /** The payment details frozen on this bill, in the company's own lines. A paid bill asks for nothing and shows none. */
 export const howToPay = (heading: string, details: string | undefined) => details?.trim()

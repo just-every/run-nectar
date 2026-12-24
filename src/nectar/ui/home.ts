@@ -18,6 +18,7 @@ import { billsNotIssued } from '../bills-due'
 import { monthName } from './billing'
 import { all, one, parseJson } from '../core'
 import { money } from '../decimal'
+import { billsWaitingOnMoney } from '../held-credit'
 import { plannedHeld } from '../planned-bill-records'
 import { ONE_PER_PLAN } from '../planned-bill-sql'
 import { unsentBills } from '../unsent-bills'
@@ -59,6 +60,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
   const remaining = can(actor, 'read') ? steps.filter(step => !step.done) : []
   const pending = await count(env, `SELECT COUNT(*) AS n FROM nc_proposals WHERE status = 'pending' AND ${ONE_PER_PLAN}`)
   const held = await plannedHeld(env), unmailed = await unsentBills(env), unsentPlanned = unmailed.filter(bill => bill.planned).length, unsent = unmailed.filter(bill => !bill.planned)
+  const waiting = canRead(actor, 'payments') ? await billsWaitingOnMoney(env) : []
   const orbitPending = can(actor, 'approve') ? await count(env, `SELECT COUNT(*) AS n FROM nc_orbit_drafts d
     JOIN nc_customers c ON c.id=d.customer_id WHERE d.subscription_id IS NULL AND c.erased_at IS NULL`) : 0
   const policies = can(actor, 'approve') ? await count(env, "SELECT COUNT(*) AS n FROM nc_policy_changes WHERE status='pending'") : 0
@@ -81,6 +83,7 @@ export async function homePage(env: Bindings, actor: Actor, url: URL) {
     held && { icon: 'alert', label: `${held} approved bill${held === 1 ? '' : 's'} did not go out on ${held === 1 ? 'its' : 'their'} day`, href: '/app/planned-bills' },
     unsentPlanned && { icon: 'alert', label: `${unsentPlanned} planned bill${unsentPlanned === 1 ? ' was' : 's were'} issued, but the email did not go through`, href: '/app/planned-bills?status=issued' },
     unsent.length && { icon: 'alert', label: unsent.length === 1 ? `Bill ${unsent[0].number} was issued, but its email may not have reached the customer` : `${unsent.length} bills were issued, but their email may not have reached the customer. Start with ${unsent[0].number}`, href: `/app/invoices/${unsent[0].id}#invoice-email` },
+    waiting.length && { icon: 'alert', label: waiting.length === 1 ? `You hold money that may pay bill ${waiting[0].number}. The customer is not asked for it until you decide` : `You hold money that may pay ${waiting.length} bills. Their customers are not asked for them until you decide. Start with ${waiting[0].number}`, href: `/app/invoices/${waiting[0].id}#held-credit` },
     orbitPending && { icon: 'customers', label: `${orbitPending} Orbit subscription draft${orbitPending === 1 ? '' : 's'} awaiting approval`, href: '/app/orbit-drafts' },
     drafts && { icon: 'billing', label: `${drafts} draft bill run${drafts === 1 ? '' : 's'} to review`, href: '/app/billing' },
     late?.subscriptions ? { icon: 'alert', label: `${late.subscriptions} subscription${late.subscriptions === 1 ? '' : 's'} had a bill due on or before ${formatDate(late.dueThrough)} that has not been issued or drafted. Prepare ${monthName(late.months[0].month)}`, href: `/app/billing?period=${late.months[0].month}#prepare` } : 0,

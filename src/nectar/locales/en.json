@@ -299,6 +299,7 @@
   "invoice.nameNotShown": "This file cannot show every letter of your name. Your name is in full on the invoice’s own page.",
   "invoice.corrected": "Name and address corrected on {date}. This invoice was first issued to {name}. Its number, amounts and tax have not changed.",
   "invoice.heldCredit": "{merchant} holds {amount} of credit for you. It has not been used on this invoice. Ask {merchant} to use it before you pay.",
+  "invoice.heldApart": "{merchant} also holds {amount} for you. It is kept apart from this invoice and does not pay it.",
   "invoice.link.over": "This link no longer opens an invoice",
   "invoice.link.ask": "It has ended or was replaced. Ask {merchant} to send you the invoice again.",
   "invoice.link.write": "You can write to {email}.",

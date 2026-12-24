@@ -4,9 +4,10 @@
 // customer, and nobody types a name or address there.
 import type { Bindings } from '../auth.server'
 import type { Business } from './business'
-import { BALANCE_SQL, CHARGE_SENT_SQL, holdingDisputeSql, PAID_SQL } from './balance-sql'
+import { BALANCE_SQL, CHARGE_SENT_SQL, holdingDisputeSql, MONEY_HELD_SQL, PAID_SQL } from './balance-sql'
 import { clockInstant } from './clock'
 import { canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { moneyHeld } from './held-credit'
 import { currentLinkMode } from './live-payment-links'
 import { frozenPaymentLinkTerms, paymentLinkCaptureGuard, type LinkTerms } from './payment-links'
 import { paymentLinkSystem } from './payment-links-one-time'
@@ -14,7 +15,8 @@ import { attemptGuard, paymentLinkAttemptView } from './payment-links-state'
 import { nativeCollectionSource } from './payments/source'
 import { allocationFactStatements, paymentFactStatement } from './receivables'
 
-/** Another way of paying is already at work on this invoice, or it is not one customer's plain USD bill. */
+/** False when another way of paying is already at work on this invoice, when money held for the customer may pay it, or
+ * when it is not one customer's plain USD bill. */
 const payable = `i.status='issued' AND i.currency='USD' AND i.billing_entity_id IS NULL AND c.status='active' AND c.erased_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,c.id))
   AND NOT EXISTS(SELECT 1 FROM nc_invoice_payers WHERE invoice_id=i.id)
@@ -25,7 +27,8 @@ const payable = `i.status='issued' AND i.currency='USD' AND i.billing_entity_id 
   AND NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=i.id AND status IN ('active','claimed','uncertain','pending_settlement'))
   AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=i.id)
   AND NOT EXISTS(SELECT 1 FROM nc_processor_cash_applications WHERE invoice_id=i.id AND status='uncertain')
-  AND NOT EXISTS(SELECT 1 FROM nc_processor_objects p WHERE p.invoice_id=i.id AND ${holdingDisputeSql('p')})`
+  AND NOT EXISTS(SELECT 1 FROM nc_processor_objects p WHERE p.invoice_id=i.id AND ${holdingDisputeSql('p')})
+  AND NOT ${MONEY_HELD_SQL}`
 const owes = (invoice: string, amount: string) => `EXISTS(SELECT 1 FROM nc_invoices i JOIN nc_customers c ON c.id=i.customer_id WHERE i.id=${invoice} AND ${payable} AND ${BALANCE_SQL}=${amount})`
 
 /** The invoice of link `l` still owes exactly the amount its page shows. */
@@ -43,13 +46,15 @@ export async function invoiceLinkTerms(env: Bindings, business: Business, invoic
     oneTime: { description: `Invoice ${row.number}`, amountCents, taxable: false }, trialDays: 0, renewal: null, promotionCode: null, promotion: null,
     tax: { mode: business.tax_mode, rate: business.tax_rate, jurisdiction: business.tax_jurisdiction, reviewedAt: business.tax_reviewed_at ?? 0 },
     subtotalCents: amountCents, taxCents: 0, totalCents: amountCents, debitAuthority: false, ...((await currentLinkMode(env)).mode === 'live' ? { livemode: true as const } : {}) }
+  insist(!await moneyHeld(env, invoice), 'invoice_money_held', 409)
   insist(await linkInvoiceOwed(env, terms), 'invoice_pay_page_unavailable', 409)
   return terms
 }
 
-/** 'paid' when the customer's money settled it. A void or a full credit owes nothing either, but nobody paid. */
+/** 'paid' when the customer's money settled it. A void or a full credit owes nothing either, but nobody paid. 'money_held'
+ * lasts until a person decides about the money held, and the page then opens again if the bill still owes the same. */
 export async function closedInvoiceLink(env: Bindings, terms: LinkTerms) {
-  return await one(env, `SELECT 1 FROM nc_invoices i WHERE i.id=? AND i.status='issued' AND ${PAID_SQL}`, terms.invoice!.id) ? 'paid' : 'terms_changed'
+  return await one(env, `SELECT 1 FROM nc_invoices i WHERE i.id=? AND i.status='issued' AND ${PAID_SQL}`, terms.invoice!.id) ? 'paid' : await moneyHeld(env, terms.invoice!.id) ? 'money_held' : 'terms_changed'
 }
 
 const claimed = "a.payment_intent_ref IS NOT NULL AND a.status IN ('open','captured')"

@@ -20,7 +20,7 @@ export async function apRejectionSection(env: Bindings, actor: Actor, invoice: R
   const canRecord = finance && overdue && !!await one(env, "SELECT id FROM nc_customers WHERE id=? AND status='active' AND currency=? AND erased_at IS NULL AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id=nc_customers.id)", invoice.customer_id, invoice.currency)
   const contacts = canRecord ? await all(env, 'SELECT id,name,email FROM nc_contacts WHERE customer_id=? ORDER BY name,id', invoice.customer_id) : []
   const canDraft = rejection && canRecord && can(actor, 'read') && can(actor, 'propose')
-    && !(await accountContactHold(env, invoice.customer_id)).held && !(await collectionHold(env, invoice.id)).paused
+    && !(await accountContactHold(env, invoice.customer_id)).held && !['promise', 'money_held'].includes((await collectionHold(env, invoice.id)).hold ?? '')
   const target = `/app/invoices/${invoice.id}`
   return h`<section class="card" id="ap-rejection"><h2>Accounts payable rejection</h2>
     ${cited ? h`<p>Earlier missing purchase order rejection · Reference ${cited.reference} · Contact ${cited.email}</p>` : ''}

@@ -59,6 +59,7 @@ import { configurePantry, mapPantryContact } from './ledger/pantry-mapping'
 import { syncPantry } from './ledger/pantry-sync'
 import { closePeriod } from './period-close'
 import { applyBalance, approveBalanceRequest, grantGoodwill, prepareBalanceRequest, returnBalance } from './balance'
+import { keepMoneyApart } from './held-credit'
 import { createCoupon, createPromotionCode } from './promotions'
 import { extendTrial, resolveTrial } from './trials'
 import { preparePrepaidRefund, decidePrepaidRefund, reconcilePrepaidRefund } from './prepaid-refund-actions'
@@ -428,6 +429,7 @@ export const actions: Record<string, Handler> = {
   'balance.prepare': prepareBalanceRequest,
   'balance.approve': approveBalanceRequest,
   'balance.apply': applyBalance,
+  'balance.keep_apart': keepMoneyApart,
   'coupon.create': createCoupon,
   'promotion.create': createPromotionCode,
   'trial.extend': extendTrial,

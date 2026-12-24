@@ -299,6 +299,7 @@
   "invoice.nameNotShown": "Este archivo no puede mostrar todas las letras de su nombre. Su nombre completo está en la página de la factura.",
   "invoice.corrected": "Nombre y dirección corregidos el {date}. Esta factura se emitió primero a nombre de {name}. Su número, sus importes y sus impuestos no han cambiado.",
   "invoice.heldCredit": "{merchant} tiene {amount} de crédito a su favor. No se ha usado en esta factura. Pida a {merchant} que lo use antes de pagar.",
+  "invoice.heldApart": "{merchant} también tiene {amount} a su favor. Ese dinero se mantiene aparte y no paga esta factura.",
   "invoice.link.over": "Este enlace ya no abre ninguna factura",
   "invoice.link.ask": "Ha caducado o se ha reemplazado. Pida a {merchant} que le envíe la factura de nuevo.",
   "invoice.link.write": "Puede escribir a {email}.",

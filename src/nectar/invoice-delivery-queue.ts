@@ -11,7 +11,7 @@ import { lastingYesStands } from './send-yes'
 
 const CLAIM_CONFLICTS = ['invoice_delivery_stopped', 'cadence_source_changed', 'invoice_delivery_already_claimed', 'precondition_failed']
 const BLOCKING_ERRORS = [
-  'invoice_delivery_expired', 'invoice_delivery_unavailable', 'invoice_delivery_held', 'invoice_delivery_recipient_required',
+  'invoice_delivery_expired', 'invoice_delivery_unavailable', 'invoice_delivery_held', 'invoice_money_held', 'invoice_delivery_recipient_required',
   'invoice_delivery_source_changed', 'invoice_delivery_words_changed', 'invoice_delivery_yes_withdrawn', 'invoice_delivery_transport_unavailable', 'invoice_pdf_character_unsupported', 'not_found', 'invoice_not_found',
 ]
 
@@ -48,8 +48,13 @@ export async function runInvoiceDelivery(env: Bindings) {
     } catch (error) {
       if (!(error instanceof NectarError)) throw error
       if (CLAIM_CONFLICTS.includes(error.code)) continue
+      // The bill's page, Home and its delivery status say why it waits, so only the first look is recorded.
+      if (error.code === 'invoice_money_held' && row.next_attempt_at !== null) {
+        await stmt(env, 'UPDATE nc_billing_notices SET next_attempt_at=? WHERE id=? AND status=? AND claimed_at IS ? AND next_attempt_at<=?', Math.min(row.expires_at, error.detail as number), row.id, row.status, row.claimed_at, at).run()
+        continue
+      }
       if (!BLOCKING_ERRORS.includes(error.code)) throw error
-      const retryAt = error.code === 'invoice_delivery_held' && typeof error.detail === 'number'
+      const retryAt = ['invoice_delivery_held', 'invoice_money_held'].includes(error.code) && typeof error.detail === 'number'
         ? Math.min(row.expires_at, error.detail) : null
       try {
         await commit(env, [cadenceSourceGuard(env, seq),

@@ -8,7 +8,7 @@ import type { Bindings } from '../auth.server'
 import { all, insist, one, parseJson, type Row } from './core'
 import { billedTo } from './bill-to'
 import { monthFirst } from './locale'
-import { BALANCE_SQL, GOODWILL_APPLIED_SQL, HELD_CREDIT_SQL, PAID_SQL } from './balance-sql'
+import { BALANCE_SQL, GOODWILL_APPLIED_SQL, HELD_CREDIT_SQL, MONEY_HELD_SQL, PAID_SQL } from './balance-sql'
 import { cashReturnedCents } from './refund-credits'
 import type { CustomerSession } from './portal-session'
 
@@ -36,7 +36,7 @@ export async function portalData(env: Bindings, session: Pick<CustomerSession, '
   }
   const calculation=invoiceId?(await one(env,'SELECT calculation_json FROM nc_invoices WHERE id=?',invoiceId))!.calculation_json:'{}'
   const content=invoiceId?customerInvoiceContent(calculation):null
-  const held = invoiceId ? await one(env, `SELECT i.id,i.legal_name,${HELD_CREDIT_SQL} AS cents FROM nc_invoices i WHERE i.id=?`, invoiceId) as Row & { id: string; legal_name: string | null } : null
+  const held = invoiceId ? await one(env, `SELECT i.id,i.legal_name,${HELD_CREDIT_SQL} AS cents,NOT ${MONEY_HELD_SQL} AS apart FROM nc_invoices i WHERE i.id=?`, invoiceId) as Row & { id: string; legal_name: string | null } : null
   // Who corrected a bill, and why, stay inside the company.
   const printed = held ? await billedTo(env, held, customer.name) : null
   const selected = printed && invoiceId ? {
@@ -47,7 +47,7 @@ export async function portalData(env: Bindings, session: Pick<CustomerSession, '
     credits: await all(env, `SELECT n.number,COALESCE(n.applied_cents,n.amount_cents) AS amount_cents,CASE WHEN COALESCE(n.applied_cents,n.amount_cents)=n.amount_cents THEN n.subtotal_cents END AS subtotal_cents,CASE WHEN COALESCE(n.applied_cents,n.amount_cents)=n.amount_cents THEN n.tax_cents END AS tax_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_credit_notes n WHERE n.invoice_id=? AND n.customer_id=? ORDER BY n.issued_at,n.number,n.id`, invoiceId, session.customer),
     payments: await all(env, 'SELECT a.amount_cents,p.id AS payment_id,p.received_on,p.method FROM nc_allocations a JOIN nc_payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.customer_id=? ORDER BY p.received_on', invoiceId, session.customer),
   } : null
-  if(invoiceId)Object.assign(invoices[0],{refunded_cents:await cashReturnedCents(env,invoiceId),held_credit_cents:held!.cents})
+  if(invoiceId)Object.assign(invoices[0],{refunded_cents:await cashReturnedCents(env,invoiceId),held_credit_cents:held!.cents,held_apart:!!held!.apart})
   if(selected)selected.credits.push(...await all(env,`SELECT n.number,a.amount_cents,NULL AS subtotal_cents,NULL AS tax_cents,${sharedCreditReasonSql('n')} AS reason FROM nc_usage_credit_applications a JOIN nc_credit_notes n ON n.id=a.credit_id WHERE a.invoice_id=? AND a.customer_id=? ORDER BY a.applied_at,a.id`,invoiceId,session.customer))
   return { customer, merchant, brand, invoices:invoices.map(({transfer_instructions_json,billing_route_json,...row}): Row=>({...row,transferInstructions:customerTransferInstructions(transfer_instructions_json)})), ...(selected ? selected : {}) }
 }

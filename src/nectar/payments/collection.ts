@@ -7,6 +7,7 @@ import { actorLabel, requireOwner, type Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
 import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
+import { moneyHeldGuard } from '../held-credit'
 import type { Input } from '../input'
 import { collectionAuthority, collectionOwner } from '../movein/collection-state'
 import { prepaidFundingForInvoice } from '../prepaid-records'
@@ -39,7 +40,7 @@ export async function prepareNativeCollection(env: Bindings, actor: Actor, input
     amountCents: source.collectibleCents, currency: billingCurrency(source.row.currency).toLowerCase(), livemode: card.livemode, card: card.card,
     key: await fingerprint(['nectar-native-collection-1', selected.account, source.row.id]) }
   const id = newId(), hash = await fingerprint(basis), at = clockInstant(env)
-  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
+  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), moneyHeldGuard(env, source.row.id), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
     guard(env,'prepaid_topup_invoice_managed','NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)',source.row.id),
     guard(env, 'native_collection_already_claimed', 'NOT EXISTS(SELECT 1 FROM nc_native_collection_claims WHERE invoice_id=?)', source.row.id),
     stmt(env, `INSERT INTO nc_native_collections(id,invoice_id,customer_id,account_ref,stripe_customer_ref,payment_method_ref,status,basis_json,basis_hash,amount_cents,currency,prepared_by,prepared_at,revision)
@@ -115,7 +116,7 @@ export async function confirmNativeCollection(env: Bindings, actor: Actor, input
   const selected = await stripeForAccount(env, basis.accountRef).catch(providerUnavailable)
   insist(canonical(await savedCard(selected.stripe, basis.customerRef).catch(providerUnavailable)) === canonical({ customerRef: basis.customerRef, paymentMethodRef: basis.paymentMethodRef, livemode: basis.livemode, card: basis.card }), 'native_collection_card_changed', 409)
   const revision = newId(), at = clockInstant(env)
-  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
+  await commit(env, [collectionAuthority(env, actor), nativeSourceGuard(env, source), moneyHeldGuard(env, source.row.id), bindingGuard(env, basis),unusableMethodGuard(env,basis.accountRef,basis.customerRef,basis.paymentMethodRef),
     guard(env,'prepaid_topup_invoice_managed','NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)',source.row.id),
     ...(again ? [
     guard(env, 'native_collection_already_claimed', "EXISTS(SELECT 1 FROM nc_native_collections r JOIN nc_native_collection_claims k ON k.request_id=r.id WHERE r.id=? AND r.status='uncertain' AND r.error_code=? AND r.payment_intent_ref IS NULL AND r.revision=? AND r.basis_hash=? AND k.invoice_id=?)", row.id, NOT_SENT, row.revision, row.basis_hash, row.invoice_id),

@@ -35,6 +35,7 @@ const REFUSALS: Record<string, Told> = {
   invoice_bounced: ['The mail with this invoice came back, so the customer does not have it at that address.', 'Get a working billing address, have it corrected on the customer, then call nectar.invoice.send.'],
   invoice_disputed: ['The customer disputes this invoice, or another one on the account, so nothing is mailed.', 'A person settles the dispute in Nectar first.'],
   payment_promised: ['The customer promised to pay by promised_through, so nothing is mailed before then.', 'Look again after that day.'],
+  invoice_money_held: ['The company holds money of this customer that is on no bill, so Nectar does not ask for payment of this one until a person decides.', 'Ask the company whether that money is for this bill. On the invoice in Nectar, a person with approval presses “Use this credit”, or “Ask for this bill in full”. Then call again with a new idempotency_key. Do not ask the customer another way.'],
   nothing_owed: ['This invoice was voided, credited or written off, so nothing is mailed about it.', 'Do not ask the customer for it.'],
   invoice_paid: ['This invoice is paid, so no reminder is sent.', 'Nothing more is needed.'],
   invoice_delivery_unavailable: ['This invoice cannot be mailed now.', 'Read nectar.invoice.delivery for the reason.'],
@@ -51,7 +52,7 @@ const REFUSALS: Record<string, Told> = {
   changed_meanwhile: ['The invoice, its customer or its words changed while this was being sent. Nothing was sent.', 'Call again with a new idempotency_key.'],
 }
 /** Refusals that end by themselves or with a setting. */
-const PASSING = ['invoice_mail_turned_off', 'mail_off', 'business_stopped', 'invoice_resend_with_person', 'invoice_mail_queued']
+const PASSING = ['invoice_mail_turned_off', 'mail_off', 'business_stopped', 'invoice_money_held', 'invoice_resend_with_person', 'invoice_mail_queued']
 const refuse = ({ refused, detail }: NoSend) => {
   const [message, next] = REFUSALS[refused] ?? ['Nectar did not send this.', 'Read nectar.invoice.delivery, or ask a person to look at the invoice in Nectar.']
   return new ToolRefusal(refused, message, { ...detail, next })

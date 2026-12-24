@@ -7,6 +7,7 @@ import { clockInstant } from './clock'
 import { all, canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
 import { WAITING_CREDIT_SQL } from './credit-policy'
 import { setupOwner, setupOwnerFence } from './hosted-setup-basis'
+import { moneyHeldGuard } from './held-credit'
 import type { Input } from './input'
 import { STEP_UP_MS } from './mfa'
 import { nativeCollectionSource, nativeSourceGuard } from './payments/source'
@@ -132,7 +133,7 @@ export async function prepareInvoicePartial(env: Bindings, actor: Actor, input: 
     customer: source.row.customer_id, amountCents: amount, balanceCents: source.row.balance_cents, account: selected.account,
     customerRef: binding.stripe_customer_ref, binding: binding.id, bindingRevision: binding.revision, timezone: (await requireBusiness(env)).timezone }
   const hash = await fingerprint(basis)
-  await commit(env, [...setupOwnerFence(env, actor), nativeSourceGuard(env, source), eligibleGuard(env, source.row.id),
+  await commit(env, [...setupOwnerFence(env, actor), nativeSourceGuard(env, source), eligibleGuard(env, source.row.id), moneyHeldGuard(env, source.row.id),
     bindingFence(env, { binding_id: binding.id, binding_revision: binding.revision, customer_id: source.row.customer_id, account_ref: selected.account, customer_ref: binding.stripe_customer_ref }),
     stmt(env, `INSERT INTO nc_invoice_partial_payments(id,invoice_id,customer_id,status,amount_cents,balance_cents,basis_json,basis_hash,account_ref,customer_ref,binding_id,binding_revision,prepared_by,prepared_at,revision)
       VALUES(?,?,?,'prepared',?,?,?,?,?,?,?,?,?,?,?)`, id, source.row.id, source.row.customer_id, amount, source.row.balance_cents, canonical(basis), hash, selected.account, binding.stripe_customer_ref, binding.id, binding.revision, actor.id, at, newId()),
@@ -152,7 +153,7 @@ export async function confirmInvoicePartial(env: Bindings, actor: Actor, input: 
     && input.integer('balance_cents', { min: 50, max: 99999999 }) === row.balance_cents, 'invoice_partial_confirmation_changed', 409)
   const source = await currentSource(env, row)
   if (row.payment_kind === 'scheduled_ach') await validateScheduleConfirmation(env, row, input)
-  await commit(env, [...setupOwnerFence(env, actor), partialAuthorityGuard(env, row), rowGuard(env, row), nativeSourceGuard(env, source), bindingFence(env, row), eligibleGuard(env, row.invoice_id),
+  await commit(env, [...setupOwnerFence(env, actor), partialAuthorityGuard(env, row), rowGuard(env, row), nativeSourceGuard(env, source), bindingFence(env, row), eligibleGuard(env, row.invoice_id), moneyHeldGuard(env, row.invoice_id),
     stmt(env, 'INSERT INTO nc_invoice_partial_reservations(invoice_id,request_id,customer_id,created_at) VALUES(?,?,?,?)', row.invoice_id, row.id, row.customer_id, clockInstant(env)),
     stmt(env, "UPDATE nc_invoice_partial_payments SET status='approved',approved_at=?,revision=? WHERE id=?", clockInstant(env), newId(), row.id),
   ], { actor: actorLabel(actor), action: 'invoice.partial.approve', subject: row.id, detail: { invoice: row.invoice_id, basisHash: row.basis_hash, amountCents: row.amount_cents } })
@@ -186,7 +187,7 @@ export async function startInvoicePartial(env: Bindings, session: CustomerSessio
   const consent = { version: 1, language: L.tag, wording: L.t('partial.accept'), invoice: row.invoice_id, number: source.row.number,
     account: row.account_ref, customer: row.customer_id, customerRef: row.customer_ref, amountCents: row.amount_cents, balanceCents: row.balance_cents,
     basisHash: row.basis_hash, portalSession: session.jti, acceptedAt: at }
-  await commit(env,[customerSessionGuard(env,session),partialAuthorityGuard(env,row),rowGuard(env,row),reservationGuard(env,row),nativeSourceGuard(env,source),bindingFence(env,row),eligibleGuard(env,row.invoice_id),
+  await commit(env,[customerSessionGuard(env,session),partialAuthorityGuard(env,row),rowGuard(env,row),reservationGuard(env,row),nativeSourceGuard(env,source),bindingFence(env,row),eligibleGuard(env,row.invoice_id),moneyHeldGuard(env,row.invoice_id),
     stmt(env,'INSERT INTO nc_invoice_partial_returns(id,request_id,customer_id,portal_session_id,expires_at) VALUES(?,?,?,?,?)',returnHash,row.id,row.customer_id,session.jti,returnExpiry),
     stmt(env,"UPDATE nc_invoice_partial_payments SET status='claimed',accepted_at=?,claimed_at=?,consent_json=?,revision=? WHERE id=?",at,at,canonical(consent),newId(),row.id)],
   {actor:'customer:invoice-partial',action:'invoice.partial.accept',subject:row.id,detail:{invoice:row.invoice_id,amountCents:row.amount_cents,basisHash:row.basis_hash}})

@@ -4,7 +4,7 @@ import { clockInstant } from '../clock'
 import type { Row } from '../core'
 import { INVOICE_LINK_LIFETIME } from '../invoice-link'
 import { invoiceAgainRecipients, invoiceDeliverySettings, invoiceDeliveryTransportAvailable, invoiceResendOptions, relaysInvoices } from '../invoice-delivery'
-import { deliveryNext, deliveryState, NOT_TAKEN, type DeliveryOutcome, type DeliveryState } from '../invoice-delivery-status'
+import { deliveryNext, deliveryState, MONEY_HELD, NOT_TAKEN, type DeliveryOutcome, type DeliveryState } from '../invoice-delivery-status'
 import { check, field, form, h, hidden, select, table, tag } from './html'
 
 export async function invoiceDeliveryPolicy(env: Bindings, actor: Actor) {
@@ -44,7 +44,7 @@ export function invoiceDeliverySection(env: Bindings, actor: Actor, invoice: Row
       return [row.kind==='invoice_issued'?'Original':'Resend', `${ROLES[item.role]}${item.email}`,
         h`${tag(!row.localAuthority && ['pending', 'prepared'].includes(row.status) ? 'Restored without send approval' : row.status==='prepared' ? 'Awaiting approval' : DELIVERY_LABELS[state])}
         ${reason ? h`<span class="sub">Reason: ${reason.replaceAll('_',' ')}</span>` : ''}
-        ${row.status==='prepared' ? '' : h`<span class="sub">${deliveryNext(state,item.code)}</span>`}
+        ${row.status==='prepared' ? '' : h`<span class="sub">${deliveryNext(state,row.status==='pending'&&invoice.balanceCents>0&&invoice.heldMoney?.undecided?MONEY_HELD:item.code)}</span>`}
         ${index ? '' : h`${!row.messageAvailable ? h`<span class="sub">Original message details unavailable</span>` : ''}
         ${row.localAuthority ? observed('Held until next check', row.next_attempt_at) : ''}
         ${observed('Delivered', row.delivered_at)}${observed('Opened', row.opened_at)}${observed('Bounced', row.bounced_at)}
