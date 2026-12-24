@@ -3,45 +3,105 @@ import type { Actor } from '../actor'
 import { can, requireCapability } from '../actor'
 import type { StagedDebit } from '../usage-debit-review'
 import { usageCorrections } from '../usage-dispositions'
-import { NectarError, one } from '../core'
-import { money as moneyIn } from '../decimal'
+import { insist, NectarError, one } from '../core'
+import { cents, money as moneyIn, plainMoney } from '../decimal'
 import { Input } from '../input'
 import type { DuplicateReview } from '../usage-duplicate-review'
 import { previewUsageCorrection } from '../usage-replay'
 import { check, describeError, field, form, h, hidden, page, select, table } from './html'
 
+function duplicateLabel(review: DuplicateReview, id: string) {
+  if (id === 'unrelated') return 'Unrelated to these duplicates'
+  const charge = review.charges.find(c => c.id === id)!
+  return `Duplicate of ${charge.originalNumber} billed on ${charge.number} (${charge.voids.map(v => v.event).join(', ')})`
+}
+
 function duplicateReview(review: DuplicateReview, money: (value: number) => string) {
-  const label = (id: string) => {
-    const charge = review.charges.find(c => c.id === id)!
-    return `Duplicate of ${charge.originalNumber} billed on ${charge.number}`
-  }
+  const breakdown = (amount: { subtotalCents: number; taxCents: number }) =>
+    amount.subtotalCents == null || amount.taxCents == null ? 'Tax split unavailable' :
+      `${money(amount.subtotalCents)} + ${money(amount.taxCents)} tax`
+  const bill = (id: string, number: string) => h`<a href="/app/invoices/${id}">${number}</a>`
   return h`<h3>Check the duplicate charge</h3>
-    <p>An older correction billed a voided event again. Check the numbered notes against the reason and the original records. A matching amount alone cannot tell you what a credit covered.</p>
-    ${table(['Original bill', 'Billed again on', 'Voided events', 'Charge', 'Tax', 'Still to credit including tax'], review.charges.map(c => [
-      h`<a href="/app/invoices/${c.original}">${c.originalNumber}</a>`,
-      h`<a href="/app/invoices/${c.invoice}">${c.number}</a> · ${c.nextInvoice ? 'Next invoice' : 'Separate bill'}`,
-      c.voids.map(v => v.event).join(', '), money(c.subtotalCents), money(c.taxCents),
-      c.outstandingCents === null ? 'Review needed' : money(c.outstandingCents),
+    <p>An older correction billed a voided event again. Check the records for the whole account, including refunds and relief recorded elsewhere. Neither the reason nor a matching amount proves what a credit covered.</p>
+    ${table(['Original bill', 'Billed again on', 'Voided events', 'Duplicate charge', 'Still to credit including tax'], review.charges.map(c => [
+      bill(c.original, c.originalNumber),
+      h`${bill(c.invoice, c.number)} · ${c.nextInvoice ? 'Next invoice' : 'Separate bill'}`,
+      c.voids.map(v => v.event).join(', '), breakdown(c),
+      c.outstandingCents === null ? 'Review needed' : h`${money(c.outstandingCents)}
+        ${c.outstandingTaxCents != null ? h`<span class="sub">${money(c.outstandingSubtotalCents!)} + ${money(c.outstandingTaxCents)} tax</span>` : ''}`,
     ]))}
-    ${review.credits.length ? table(['Credit note', 'Bill', 'Reason', 'Total', 'Tax included', 'Covers'], review.credits.map(c => [
-      h`<a href="/app/invoices/${c.invoice}#credit-${c.id}">${c.number}</a>`, c.invoiceNumber, c.reason, money(c.totalCents), money(c.taxCents),
-      !c.decision ? 'Review needed' : c.decision === 'unrelated' ? 'Unrelated' : label(c.decision),
-    ])) : ''}
-    <p>${review.required ? 'Choose what each whole note covered. If a note covers several things or you cannot tell, stop and ask finance to reconcile it before preparing a correction.' :
-      'The total change includes any remaining duplicate credit. Do not issue it again by hand. If any note is missing or assigned incorrectly, stop and preview again.'}</p>`
+    ${review.bills ? h`<p>Compare every issued bill on <a href="/app/customers/${review.customer}#balance">this customer’s account</a>. A paid bill or a zero balance does not settle this review.</p>
+      <p>At review, ${money(review.totals.billedCents)} billed less ${money(review.totals.creditedCents)} in numbered notes left <strong>${money(review.totals.netCents)}</strong> before this correction. Check payments, goodwill and write-offs separately.</p>
+      <details><summary>All ${review.bills.length} issued bills and linked credits</summary>
+        ${table(['Bill', 'Period start', 'Issued total$', 'Tax included$', 'Paid$', 'Balance$'], review.bills.map(b => [
+          bill(b.id, b.number), b.periodStart, money(b.totalCents), money(b.taxCents), money(b.paidCents), money(b.balanceCents),
+        ]))}
+        <p>These notes already have a source. Do not assign them again.</p>
+        ${table(['Note', 'Bill', 'Source', 'Total$', 'Tax included$', 'Still carried$'], review.linkedCredits.map(n => [
+          h`<a href="/app/invoices/${n.invoice}#credit-${n.id}">${n.number}</a>`, n.invoiceNumber, n.kind,
+          money(n.totalCents), n.taxCents == null ? 'Unknown' : money(n.taxCents), money(n.carriedCents),
+        ]))}
+      </details>` : h`<p>This saved review covered only the original and charging bills. For a pending correction, reject it and review the whole account in a fresh preview.</p>`}
+    ${review.credits.length ? table(['Credit note', 'Bill', 'Reason', 'Total', 'Covers'], review.credits.map(c => [
+      h`<a href="/app/invoices/${c.invoice}#credit-${c.id}">${c.number}</a>`, bill(c.invoice, c.invoiceNumber), c.reason,
+      h`${money(c.totalCents)}<span class="sub">${breakdown(c)}</span>`,
+      c.allocations ? h`${c.previousAllocations.map(a => h`<p><a href="/app/usage/replay?subscription=${a.subscription}#correction-${a.correction}">Already allocated</a> · ${breakdown(a)}</p>`)}
+        ${c.allocations.map(a => h`<p>${duplicateLabel(review, a.target)} · ${breakdown(a)}</p>`)}
+        ${!c.unresolved ? 'Hold for finance. Verify the original subtotal and tax.' : c.unresolved.totalCents ? h`<strong>Review needed</strong> · ${breakdown(c.unresolved)}` : ''}`
+        : c.decision ? duplicateLabel(review, c.decision) : 'Review needed',
+    ])) : h`<p>No manual notes found.</p>`}
+    ${review.otherRelief?.length ? h`<h4>Other relief</h4>
+      <p>These entries cannot establish the duplicate’s subtotal and tax. Only confirm an entry if you verified it was unrelated. If it covered any part of the duplicate or you are unsure, hold the correction for finance.</p>
+      ${table(['Type', 'Source', 'Reason', 'Amount', 'Review'], review.otherRelief.map(r => [
+        h`${r.kind} · ${r.status}<span class="sub">${new Date(r.at).toISOString().slice(0, 10)} UTC</span><code style="overflow-wrap:anywhere">${r.id}</code>`,
+        r.invoice ? bill(r.invoice, review.bills.find(b => b.id === r.invoice)?.number ?? 'Bill') : h`<a href="/app/customers/${review.customer}#balance">Account</a>`,
+        r.reason, h`${money(r.amountCents)}${r.appliedCents ? h`<span class="sub">${money(r.appliedCents)} ${r.kind === 'write-off' ? 'recovered' : 'applied'}</span>` : ''}`,
+        r.decision ? 'Verified unrelated' : 'Review needed',
+      ]))}
+    ` : ''}
+    <p>${review.required ? 'The preview excludes the duplicate while any amount is unresolved. Check each note, including its tax, before preparing a correction.' :
+      'The total change includes any remaining duplicate credit. Do not issue it again by hand. If any relief is missing or assigned incorrectly, stop and preview again.'}</p>`
 }
 
-function reviewChoices(review: DuplicateReview) {
-  return review.credits.map(note => select(`What did ${note.number} cover?`, 'credit_review', [
-    ...review.charges.filter(c => note.eligible.includes(c.id)).map(c => ({
-      value: `${note.id}:${c.id}`, label: `Duplicate of ${c.originalNumber} billed on ${c.number}`,
-    })),
-    { value: `${note.id}:unrelated`, label: 'Unrelated to the duplicate' },
-  ], note.decision ? `${note.id}:${note.decision}` : '', { blank: 'Choose after review' }))
+function reviewChoices(review: DuplicateReview, money: (value: number) => string) {
+  return h`${review.credits.map(note => {
+    if (!note.available?.totalCents) return ''
+    const targets = [...note.eligible, 'unrelated']
+    const split = !note.decision && note.allocations.length > 0
+    return h`<fieldset><legend>${note.number} on ${note.invoiceNumber} · ${money(note.available.subtotalCents)} plus ${money(note.available.taxCents)} tax to classify</legend>
+      ${select('Assign the full unallocated amount', 'credit_review', targets.map(id => ({
+        value: `${note.id}:${id}`, label: duplicateLabel(review, id),
+      })), note.decision ? `${note.id}:${note.decision}` : '', { blank: 'Leave open or split below', required: false })}
+      <details${split ? ' open' : ''}><summary>Split ${note.number}</summary>
+        <p>Leave the full amount choice blank. Enter both amounts in ${review.currency} for each part, including any unrelated allowance. Enter 0 for zero tax. Leave unused rows blank.</p>
+        ${targets.map(id => {
+          const part = split && note.allocations.find(a => a.target === id)
+          return h`<fieldset><legend>${duplicateLabel(review, id)}</legend>
+            ${hidden('part_target', `${note.id}:${id}`)}
+            ${field('Before tax', 'part_subtotal', { required: false, value: part ? plainMoney(part.subtotalCents) : '' })}
+            ${field('Tax', 'part_tax', { required: false, value: part ? plainMoney(part.taxCents) : '' })}
+          </fieldset>`
+        })}
+      </details></fieldset>`
+  })}
+  ${review.otherRelief.map(entry => select(`${entry.kind} · ${money(entry.amountCents)} · ${entry.reason} · ${entry.id}`, 'credit_review', [
+    { value: `${entry.id}:unrelated`, label: 'Verified unrelated to these duplicates' },
+  ], entry.decision ? `${entry.id}:unrelated` : '', { blank: 'Hold for finance', required: false }))}`
 }
 
-const confirmReview = (review: DuplicateReview | undefined, basis: string) => review?.credits.length
-  ? check('I verified which credits covered this duplicate and the amount still to credit.', 'review_basis', { value: basis }) : ''
+function reviewInputs(input: Input) {
+  const choices = input.list('credit_review')
+  const column = (key: string) => input.list(key, { keepEmpty: true })
+  const targets = column('part_target'), amounts = column('part_subtotal'), taxes = column('part_tax')
+  insist(targets.length === amounts.length && amounts.length === taxes.length, 'invalid_duplicate_credit_review', 409)
+  targets.forEach((target, index) => {
+    if (amounts[index] || taxes[index]) choices.push(`${target}:${cents(amounts[index], 'duplicate_credit_review')}:${cents(taxes[index], 'duplicate_credit_review')}`)
+  })
+  return choices
+}
+
+const confirmReview = (review: DuplicateReview | undefined, basis: string) => review
+  ? check('I verified the full account, all allocations and tax, and the amount still to credit. No other relief for these duplicates is missing.', 'review_basis', { value: basis }) : ''
 
 function stagedDebit(debit: StagedDebit, actor: Actor, money: (value: number) => string, back: string) {
   return h`<section class="card"><h2>${debit.retiredAt === null ? 'Unissued debit on hold' : 'Unissued debit retired'}</h2>
@@ -65,10 +125,11 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
   const through = input?.text('through_period', { optional: true }) || from
   const voidText = input?.text('void_ids', { optional: true, max: 1500000 }) || ''
   const addText = input?.text('add_ids', { optional: true, max: 1500000 }) || ''
-  const choices = input?.list('credit_review') ?? []
+  let choices: string[] = []
   let result: Awaited<ReturnType<typeof previewUsageCorrection>> | undefined, error = '', status = 200, longRange = false
   if (input) {
     try {
+      choices = reviewInputs(input)
       result = await previewUsageCorrection(env, actor, Input.of({ subscription, from_period: from, through_period: through, credit_review: choices, void_event_ids: voidText.split(/\s+/).filter(Boolean), add_event_ids: addText.split(/\s+/).filter(Boolean) }))
     } catch (failure) {
       if (!(failure instanceof NectarError) || failure.status >= 500) throw failure
@@ -100,7 +161,7 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
       <p>Total change across this range: ${money(result.delta.totalCents)}.</p>
       ${result.periods.map(p => h`<details><summary>${p.number} calculation and event evidence</summary><p>Period ${p.period.start} to ${p.period.end}; rating ${p.version}; original fingerprint <code style="overflow-wrap:anywhere">${p.originalFingerprint}</code>.</p><h3>Replayed charges</h3>${table(['Charge', 'Amount'], p.after.lines.map(l => [l.description, money(l.amountCents)]))}<p>Event IDs: <code style="overflow-wrap:anywhere">${p.eventIds.join(', ') || 'None'}</code></p><p>Replay fingerprint: <code style="overflow-wrap:anywhere">${p.fingerprint}</code></p></details>`)}</section>
       ${result.review ? h`<section class="card">${duplicateReview(result.review, money)}
-        ${result.review.credits.length ? h`<form method="post" action="/app/usage/replay">${selection}${reviewChoices(result.review)}<button type="submit">Preview with reviewed credits</button></form>` : ''}
+        ${result.review.credits.some(c => c.available?.totalCents) || result.review.otherRelief.length ? h`<form method="post" action="/app/usage/replay">${selection}${reviewChoices(result.review, money)}<button type="submit">Preview with reviewed credits</button></form>` : ''}
       </section>` : ''}
       ${!held&&can(actor,'propose')&&!result.review?.required&&(voidText||addText)?h`<section class="card"><h2>Prepare this correction</h2><p>Preparation records a proposal only and blocks new invoice issue until it is approved or rejected. Include every issued period from the first affected month through the latest issued month.</p>
         ${form('usage.correction.prepare',back,h`${reviewedSelection}${field('Reason','reason')}<label>Customer explanation (sent exactly as written in the customer’s language)<textarea name="explanation" rows="4" required></textarea></label>`,'Prepare governed correction')}</section>`:''}` : ''}

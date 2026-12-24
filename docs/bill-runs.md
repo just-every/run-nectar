@@ -235,36 +235,42 @@ all affected bills first.
    original period through the latest issued month. Preview with empty event
    lists to inspect the current position. This cannot issue a note. A zero
    change with **Review needed** leaves the duplicate undecided.
-3. For a later correction, enter the actual new or corrected events and
-   preview again. Under **Check the duplicate charge**, compare each numbered
-   note on the original and later bills with the finance records. Choose
-   the duplicate it covered, or **Unrelated to the duplicate**. The amount
-   and reason alone cannot establish intent. Choose **Preview with reviewed
-   credits**. Nectar counts each selected note once, including its saved tax.
-   A whole note can cover part of the duplicate. Only the remaining
-   subtotal and tax enter the change. A fully credited duplicate contributes
-   nothing more. Inspect the **Still to credit including tax** column.
-4. Check the signed change for each period, the tax, the customer explanation
-   and where the credit goes before approving. Under next-invoice policy the
-   note carries forward. Other policies credit the unpaid original and carry
-   the excess. Subtract outstanding carried credit once when checking the net.
-   When credits are listed, each person authorizing or approving confirms
-   which notes covered the duplicate and what remains. If a new note makes
-   a proposal stale, or an older proposal fails validation, reject that
-   proposal and review a fresh preview. Do not repeat a completed decision.
+3. For a genuine later correction, enter the actual events and preview again.
+   Under **Check the duplicate charge**, compare **all** this customer's
+   issued bills and numbered notes, including other subscriptions. A settled
+   balance or equal amount cannot establish intent. Check the reasons against
+   finance records. Follow **Already allocated** to see a previous decision.
+   Leave those cents and notes tied to other actions out of new allocations.
+4. For each available note, choose the charge it covered or **Unrelated to
+   these duplicates**. Several notes can cover one charge. For a mixed
+   note leave the full amount choice blank and open **Split**. Enter the
+   amount before tax and tax for each charge and for any unrelated part.
+   The parts must account for every cent of both figures. Choose **Preview
+   with reviewed credits**. Only the outstanding subtotal and tax on each
+   charge enter the change. Check **Still to credit including tax**.
+5. For goodwill, write-offs, returns and refunds, only choose **Verified
+   unrelated** if finance has established that. Applying goodwill spends the
+   original grant. Never count it twice. Leave any related or uncertain entry
+   on hold. Check payments, prepaid draws, minimums and any relief outside
+   Nectar too. The account view cannot establish what happened elsewhere.
+6. Before authorizing or approving, confirm the full account review, signed
+   changes for each period, tax, customer explanation and destination of
+   each credit. Next-invoice policy carries the note forward. Other policies
+   credit the unpaid original and carry the excess. When checking balances,
+   subtract outstanding carried credit once. If another approval used a
+   note or the evidence changed, reject the stale proposal and start again.
 
-For example, a separate $5.81 charge plus $0.58 tax adds $6.39. A numbered
-$6.39 note for that duplicate leaves only the later usage change to credit.
-A $17.89 usage reduction then takes $77.50 to $59.61. Without that note,
-the same correction credits $24.28 against $83.89. Both leave $59.61
-including $5.42 tax. A $6.39 service credit for a separate outage remains
-additional relief and leaves $53.22.
+For example, a duplicate of $5.81 plus $0.58 tax on a separate bill makes
+$6.39. A February note for that duplicate leaves just the $17.89 later
+usage reduction. January through March now net $59.61 including $5.42 tax.
+A $2.20 note for the duplicate leaves $4.19 more to credit, for the same net.
+A $6.39 outage allowance is independent and leaves $53.22. If one $10 note
+covers both the duplicate and an outage, enter $5.81 plus $0.58 tax for the
+duplicate and $3.28 plus $0.33 tax for the outage. That leaves $56.00.
 
-If the charge is still a draft, a note covers several items, the tax or
-service periods cannot be reconciled, or money was returned another way,
-hold the correction for finance. Check payments, refunds, prepaid draws,
-minimums and credits already applied or carried. Do not classify an uncertain
-note as unrelated to proceed. If no later usage changed, an empty replay
-is for inspection only. Have finance resolve any verified outstanding
-difference against the original records. Retain both bill numbers, the
-correction references and the decision. Never invent an event to trigger a credit.
+Keep drafts, uncertain tax or service periods, and differences you cannot
+trace on hold for finance. An earlier approval stands even if the amount
+was wrong. Save the original documents, correction references and decision.
+Have finance reconcile any remaining difference before resuming. An upgrade
+cannot repair a completed double credit. Never invent an event or classify
+uncertain relief as unrelated to get past review.
