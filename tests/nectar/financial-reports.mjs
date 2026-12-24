@@ -103,6 +103,8 @@ async function prepaidReportFixtures(h, owner, { subscription, customer, meter, 
   return { grants, future: future.request, subscription, customer }
 }
 
+export const harnessOptions = () => ({ queryLimit: 1000 })
+
 // RPT-002: an isolated company, independent cents and real signed-in HTTP doors.
 export async function financialReportsFlow(h, owner) {
   const before = await h.api('business', owner)
@@ -353,6 +355,22 @@ export async function financialReportsFlow(h, owner) {
     assert.ok(receipt); assert.equal(receipt.status, outcome); assert.equal(receipt.provider_ref, null)
     assert.equal((await h.api(`report-deliveries/${receipt.id}`, owner)).status, outcome)
   }
+  // What the report reads travels together: a month's bills and plans cost its run few queries.
+  const daily = () => h.invocations.findLast(use => use.name === 'scheduled 0 14 * * *'), rest = daily().queries
+  await tick(`${monthAfter(period, 4)}-05T20:00:00Z`)
+  assert.ok(daily().queries - rest <= 100, `one report costs ${daily().queries - rest} queries beside the day's ${rest}`)
+  // It runs last. A day whose queries run out in it has done all its other work, and what was begun is never sent twice.
+  const short = monthAfter(period, 5), begin = h.mails.length
+  const daySchedule = `/cdn-cgi/local/scheduled?time=${Date.parse(`${short}-05T20:00:00Z`)}&cron=${encodeURIComponent('0 14 * * *')}`
+  await h.setBindings({ QUERY_LIMIT: String(rest + 20) })
+  assert.equal((await h.raw(daySchedule)).status, 500)
+  assert.ok(daily().refused, 'the report passes the limit')
+  await h.setBindings({ QUERY_LIMIT: '1000' })
+  const jobs = (await h.api('job-runs', owner)).runs[0].jobs
+  assert.deepEqual(jobs.filter(job => job.status !== 'completed').map(job => [job.job, job.status]), [['scheduled-reports', 'running']], 'only the report is unfinished')
+  await tick(`${short}-05T20:00:00Z`)
+  assert.equal(h.mails.length, begin, 'an interrupted report is not repeated by itself')
+  assert.equal((await h.api('report-schedule', owner)).deliveries.find(row => row.period === monthAfter(short, -1)).status, 'preparing')
   await save(owner, initialSchedule.enabled, initialSchedule.day)
   for (const person of [finance, quiet, accountant]) await h.api('access.end', owner, { member: person.id })
   for (const key of [credential, ingestion]) await h.api('credential.revoke', owner, { key: key.id })

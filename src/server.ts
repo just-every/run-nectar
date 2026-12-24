@@ -107,7 +107,6 @@ export default withDemo(withFirstRun({
         { name: 'winbacks', run: () => runWinbacks(runtimeBindings(env),controller.scheduledTime) },
         { name: 'certificate-reminders', run: () => sendCertificateReminders(env, controller.scheduledTime) },
         { name: 'alerts', run: () => deliverPendingAlerts(runtimeBindings(env)) },
-        { name: 'scheduled-reports', run: () => sendScheduledReports(runtimeBindings(env),controller.scheduledTime) },
         { name: 'receivables-export', run: () => runReceivablesExport(runtimeBindings(env),controller.scheduledTime) },
         { name: 'correction-mail', run: () => deliverPendingCorrectionMail(runtimeBindings(env)) },
         { name: 'usage-correction-mail', run: () => deliverPendingUsageCorrectionMail(runtimeBindings(env)) },
@@ -115,6 +114,8 @@ export default withDemo(withFirstRun({
         { name: 'prepaid-refund-notices', run: () => deliverPendingPrepaidRefundNotices(runtimeBindings(env)) },
         { name: 'assurance', run: () => runAssurance(runtimeBindings(env),controller.scheduledTime) },
         { name: 'subscription-states-final', run: () => observeSubscriptionStates(runtimeBindings(env)) },
+        // Last: it reads the whole month's book, and a run that passes the Worker's limits in it has done everything else.
+        { name: 'scheduled-reports', run: () => sendScheduledReports(runtimeBindings(env),controller.scheduledTime) },
       ]),
     ])
   },
