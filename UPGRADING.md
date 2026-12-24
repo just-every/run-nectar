@@ -129,10 +129,10 @@ a check on a working installation.
   the refreshed draft. Review it anew. Leave missing or uncertain evidence
   on hold. [Check the service periods](docs/bill-runs.md#prepare-a-bill-run).
 - **Duplicate usage.** [Match each numbered credit](docs/bill-runs.md#check-a-charge-for-usage-already-voided)
-  to a verified duplicate or unrelated relief. Check subtotal, tax and any
-  carried balance. A full credit leaves nothing for that duplicate. A partial
-  credit leaves only the remainder. Reject stale proposals. An empty preview
-  issues nothing. Hold mixed notes, refunds and unresolved differences.
+  across the account to verified duplicates or unrelated relief. Check the
+  subtotal and tax of every part of a mixed note and any carried balance.
+  A full credit leaves nothing more for that duplicate. Reject stale proposals.
+  An empty preview issues nothing. Hold related refunds and unresolved differences.
 - **Blocked completed move.** Keep the move intact. There is no Finish.
 - **Stopped undo or new Recurly rollback with a review.** In **Move journal**
   compare what stays and what goes. Only the original operator, or also the

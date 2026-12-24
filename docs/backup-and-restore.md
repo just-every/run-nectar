@@ -70,11 +70,11 @@ draft cannot lift a hold or reconstruct missing evidence.
 4. If a voided reading was charged again, [review the duplicate and each
    numbered credit](/docs/bill-runs#check-a-charge-for-usage-already-voided).
    Even a zero change with **Review needed** leaves the question open.
-   Match each whole note to the duplicate it covered or confirm it was
-   unrelated, then choose **Preview with reviewed credits**. Neither
-   the amount nor the reason alone proves a match. A full credit leaves
-   nothing more for that duplicate. A partial credit leaves only the remainder,
-   including tax. **Never duplicate a credit by hand.** Leave mixed notes,
+   Check notes across the customer's whole account. Match the available
+   subtotal and tax to each duplicate and identify unrelated allowances
+   separately. Split a mixed note only with evidence for every part. Choose
+   **Preview with reviewed credits**. A partial credit leaves only the
+   remainder, including tax. **Never duplicate a credit by hand.** Leave
    unexplained differences and uncertain relief with finance.
 
 Keep the evidence and the decision for each account. Only proceed when

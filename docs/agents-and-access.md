@@ -1852,4 +1852,9 @@ records changed after it was prepared cannot be approved; ask for a new one.
 Approving an unbilled usage correction prepares the draft run again. Its
 invoices still need their own approval. For issued usage, [reconcile the
 original bills and existing credits](/docs/bill-runs#correct-historical-usage)
-before preparing a historical correction.
+before preparing a historical correction. If a voided reading was charged
+again, have the agent show all bills and credits for that customer, earlier
+allocations and any other relief. Ask finance what each amount covered,
+including the tax on each part of a mixed note. Matching amounts cannot
+answer that question. Leave uncertain relief on hold. A person confirms
+the prepared review before any credit can be approved.

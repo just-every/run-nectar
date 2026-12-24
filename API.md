@@ -1424,30 +1424,65 @@ Financial actions use that same saved-source engine but replay the complete issu
 - `GET /api/nectar/usage/corrections?subscription=ID`: current read authority receives retained source plans, financial effects and honest mail custody. Erased-customer personal receipts are unavailable.
 - `invoice.correction.refresh`: `invoice` replaces only an unissued correcting draft after available carried credit or invoice settings change. It preserves approved deltas and wording, discards the old draft, and returns the fresh id for ordinary approval/issue.
 
-For a legacy issued charge that added a voided event back, preview includes
-`review.charges` with the original and charging invoice IDs, the adjustment
-`id`, voids, subtotal, tax and `outstandingCents`. When `review.required` is
-true, `outstandingCents` is null and the preview excludes duplicate relief
-pending review. A zero delta here does not mean the duplicate was covered.
-Preparation returns HTTP 409 `duplicate_credit_review_required`. Check each numbered
-note in `review.credits` against the business records. Send `credit_review`
-on preview and preparation as an array of strings, one per note. Use
-`CREDIT_ID:ADJUSTMENT_ID` for a whole note covering one of its `eligible`
-adjustments or `CREDIT_ID:unrelated` for a separate credit. No amount or
-reason selects a note automatically. A whole note may cover part of the
-charge. Only the outstanding subtotal and tax enter the comparison. Keep
-the account paused for finance review if evidence is incomplete, a note
-covers several items or Nectar returns `duplicate_adjustment_review_required`
-or `duplicate_credit_exceeds_charge`. Never issue the same credit by hand.
+When a previous correction billed a voided event again, `review.charges`
+identifies each issued adjustment by `id`, original and charging invoice,
+voids, subtotal and tax. The preview still rates only the selected range.
+The evidence covers the billed customer's entire native account, including
+other subscriptions and separate invoices.
+
+- `review.bills` gives issued totals, tax, payments and balances.
+  `review.totals.netCents` is issued bills less numbered notes before this
+  change. Check cash, goodwill and write-offs separately.
+- `review.linkedCredits` shows notes already tied to a correction, plan
+  change, cancellation, void or refund. Never allocate these as manual notes.
+- `review.credits` shows manual notes, their bills, reasons, amounts,
+  `previousAllocations` from approved reviews and the remaining `available`
+  subtotal and tax. Fully assigned notes have no `eligible` adjustment.
+  Read `allocations` for each part and its `target`. The older `decision`
+  field names only a whole-note choice. Missing tax evidence leaves
+  `available` and `unresolved` null and blocks preparation.
+- `review.otherRelief` shows goodwill, returns, write-offs and refund
+  evidence. An application of goodwill spends the grant once. These entries
+  cannot stand in for a manual note with a known tax split.
+
+For preview and preparation, send `credit_review` as a string array.
+Use the IDs returned by the preview. Verify intent from business records
+with finance. Neither amount nor wording establishes what a credit covered.
+
+| Entry | Meaning |
+| --- | --- |
+| `NOTE_ID:ADJUSTMENT_ID` | All available cents of this note cover one of its eligible charges. |
+| `NOTE_ID:unrelated` | The available amount is independent of these charges. |
+| `NOTE_ID:ADJUSTMENT_ID:SUBTOTAL_CENTS:TAX_CENTS` | Assign this part to one duplicate. |
+| `NOTE_ID:unrelated:SUBTOTAL_CENTS:TAX_CENTS` | Explicitly account for the independent part of a split. |
+| `OTHER_RELIEF_ID:unrelated` | Finance verified this entry was independent. Otherwise leave the correction on hold. |
+
+Use one whole assignment or one part per destination. Each part needs
+nonnegative integer cents and a positive total. The parts must exhaust
+both available components exactly and fit each charge's remaining subtotal
+and tax. For example, a $10 note with $0.91 tax can be reviewed as
+`["NOTE_ID:ADJUSTMENT_ID:581:58","NOTE_ID:unrelated:328:33"]`.
+Several notes may cover one duplicate. An assignment to another duplicate
+in an approved plan cannot be spent again.
+
+While `review.required` is true, `outstandingCents` is null. The preview
+excludes duplicate relief and preparation returns HTTP 409
+`duplicate_credit_review_required`. Inspect `unresolved` on each note.
+Do not interpret zero as settlement. Hold unexplained relief, missing tax
+or an unreconciled charge for finance. Never issue another credit by hand.
 See [reviewing a duplicate](docs/bill-runs.md#check-a-charge-for-usage-already-voided).
 
-Inspect `plan.review` and the recalculated deltas. When it lists credits,
-human authorization and approval must send `review_basis` equal to the
-prepared correction's `basis` to confirm the allocations. A new note makes
-the plan stale. Reject it and prepare again. Rejection needs no confirmation.
-An empty event selection is useful for read-only preview. Preparation
-requires an actual usage change. An already voided event is refused even
-if it was only an opening reading (`correction_event_already_voided`, 409).
+When `plan.review` exists, each human authorizing or approving must
+send `review_basis` equal to the prepared correction's `basis`, even if
+there are no manual notes. Verify the allocations, outstanding subtotal
+and tax per charge and signed period deltas. The server rebuilds the
+account evidence at both decisions. Reject a stale proposal and preview
+again. Rejection needs no confirmation. An agent may preview and propose
+with `prepare` scope. Only a person can authorize or approve.
+
+An empty selection is for inspection. Preparation requires a genuine
+usage change. A voided opening reading stays voided
+(`correction_event_already_voided`, 409).
 
 All negative differences create numbered credit notes with exact saved tax attribution. Under `next_invoice`, their full amount carries to later invoices; other policies offset the unpaid original and carry the excess. A fully paid customer's credit remains liability. Later recurring, manual and correcting invoices apply available credits once after total, with a source-citing informational line. Totals/tax/revenue are not reduced again, and backdated application before credit issue is refused. Positive differences become next-invoice lines or a normal separately reviewed correcting draft. Original documents never change; unresolved historical additions or pending corrections block ordinary issue.
 

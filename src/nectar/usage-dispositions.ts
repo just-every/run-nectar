@@ -7,7 +7,7 @@ import { customerText } from './locale'
 // approval appends an effective basis and settles/queues its exact signed delta.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireMember, requireOwner, type Actor } from './actor'
-import { all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
+import { NectarError, all, canonical, commit, fingerprint, guard, insist, newId, now, one, parseJson, stmt, type Row } from './core'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
 import { aboveTwoPersonLimit, creditPolicy, dayAbove } from './credit-policy'
@@ -132,10 +132,14 @@ export async function prepareUsageCorrection(env: Bindings, actor: Actor, input:
 async function checked(env: Bindings, actor: Actor, id: string, input?: Input) {
   const row=await one(env,'SELECT * FROM nc_usage_corrections WHERE id=?',id)
   insist(row,'correction_not_found',404);insist(row.status==='pending','correction_already_decided',409)
-  const p=await plan(env,actor,parseJson<Row>(row.payload_json,{}))
+  const p=await plan(env,actor,parseJson<Row>(row.payload_json,{})).catch(error => {
+    // An approved review on another subscription may have used this note since preparation.
+    if (error instanceof NectarError && error.code === 'invalid_duplicate_credit_review') throw new NectarError('correction_stale', 409)
+    throw error
+  })
   // A correction prepared by v0.1.36 holds when only Nectar's wording of its message differs.
   insist(p.basis===row.basis || await p.basisWith(parseJson<Row>(row.plan_json,{}).message)===row.basis,'correction_stale',409)
-  if (input && p.summary.review?.credits.length) {
+  if (input && p.summary.review) {
     insist(input.text('review_basis', { optional: true }) === row.basis, 'confirm_duplicate_credit_review', 409)
   }
   return {row,p}

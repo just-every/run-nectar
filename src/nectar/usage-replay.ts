@@ -28,9 +28,9 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
   const subscription = input.text('subscription', { max: 100 })
   const from = input.text('from_period', { max: 7 }), through = input.text('through_period', { max: 7 })
   insist(isMonth(from) && isMonth(through) && from <= through, 'invalid_period')
-  const sub = await one(env, 'SELECT id,customer_id,anchor_day FROM nc_subscriptions WHERE id=?', subscription)
+  const sub = await one(env, 'SELECT s.id,s.customer_id,s.anchor_day,c.erased_at FROM nc_subscriptions s JOIN nc_customers c ON c.id=s.customer_id WHERE s.id=?', subscription)
   insist(sub, 'subscription_not_found', 404)
-  insist(!await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id=?', subscription), 'customer_erased', 410)
+  insist(sub.erased_at === null && !await one(env, 'SELECT 1 FROM nc_erased_records WHERE record_id=?', subscription), 'customer_erased', 410)
   const expected = []
   for (let month = from;;) {
     insist(expected.length < maxPeriods, 'correction_range_too_large')
@@ -131,8 +131,10 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
     voidEventIds: voids, addEventIds: additions, periods, delta: totals, fingerprint: await fingerprint(basis),
     ...(review ? { review } : {}),
     warning: review?.required
-      ? 'Review the numbered credits on the original and correcting bills. This preview excludes the duplicate until you identify which notes covered it. No records have changed.'
-      : 'Preview only. Later periods may also be affected by predecessor changes. No event, invoice, credit, approval or issue block has changed; financial disposition requires a separate governed correction.',
+      ? 'Hold for account review. This change excludes the duplicate. Reconcile each note across all bills, including any split of subtotal and tax. Leave uncertain or related non-note relief on hold. Matching amounts do not prove intent.'
+      : review
+        ? 'Preview only. The change includes the outstanding portion of each duplicate. Verify all account and outside relief with finance before confirming the prepared basis. Do not issue another credit by hand.'
+        : 'Preview only. Later periods may also be affected by predecessor changes. No event, invoice, credit, approval or issue block has changed; financial disposition requires a separate governed correction.',
   }
 }
 
