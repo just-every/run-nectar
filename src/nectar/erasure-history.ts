@@ -148,11 +148,20 @@ export async function financialHistory(env: Bindings, customer: string, retained
 
   const statements: D1PreparedStatement[] = [], records: { kind: string; records: number }[] = []
   const remaining = new Set(tables.filter(table => table.selected.size))
-  // A refund and its credit name each other. Release just this side first.
-  for (const table of remaining) if (table.name === 'nc_credit_notes') {
-    for (const row of table.selected) if (row.invoice_refund_id)
-      statements.push(stmt(env, 'UPDATE nc_credit_notes SET invoice_refund_id=NULL WHERE id=?', row.id))
-    table.links = table.links.filter(link => link.from !== 'invoice_refund_id')
+  // A plan change or refund and its issued credit name each other. Release
+  // the credit's nullable link only for a matched pair in this removal.
+  const credits = tables.find(table => table.name === 'nc_credit_notes')!
+  for (const field of ['plan_change_id', 'invoice_refund_id']) {
+    const link = credits.links.find(link => link.from === field)!
+    const parents = tables.find(table => table.name === link.table)!
+    const issued = new Map([...parents.selected].map(row => [row.id, row.credit_id]))
+    const linked = [...credits.selected].filter(row => row[field] !== null)
+    insist(linked.every(row => issued.get(row[field]) === row.id), 'financial_retention_mismatch', 409)
+    for (const chunk of erasureChunks(linked.map(row => row.id))) {
+      statements.push(stmt(env, `UPDATE nc_credit_notes SET ${quote(field)}=NULL
+        WHERE customer_id=? AND id IN (SELECT value FROM json_each(?))`, customer, JSON.stringify(chunk)))
+    }
+    credits.links = credits.links.filter(other => other !== link)
   }
   while (remaining.size) {
     const leaves = [...remaining].filter(parent => ![...remaining].some(child =>
