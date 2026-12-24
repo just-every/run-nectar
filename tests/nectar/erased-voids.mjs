@@ -5,6 +5,7 @@ import { file } from './harness.mjs'
 /** A void stays a void after its customer is erased, for new erasures and for those an earlier version made. */
 export async function erasedVoidsFlow(h, owner, { meter, price }) {
   const api = (path, body, status) => h.api(path, owner, body, status), people = {}
+  const stray = (await api('meter.create', { code: 'use004-stray', name: 'No price', unit_label: 'units' })).code
   for (const name of ['control', 'mixed', 'every', 'split', 'window', 'linked']) {
     const external = `use004-void-${name}`, mixed = ['control', 'mixed', 'linked'].includes(name)
     const customer = (await api('customer.create', { external_id: external, name: `Private ${name} person`, billing_email: `${external}@example.test` })).id
@@ -17,6 +18,7 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
     const start = name === 'window' ? { start_date: '2020-07-21', anchor_day: 1 } : { start_date: '2020-08-01' }
     people[name] = { external, customer, mixed, subscription: (await api('subscription.create', { customer, ...start, price: [price] })).id }
   }
+  await api('usage.submit', { events: [{ event_id: 'use004-void-mixed-stray', customer: people.mixed.external, meter: stray, quantity: '7', occurred_at: '2020-08-15T00:00:00Z' }] })
   const run = await api('billrun.prepare', { period: '2020-08' }), ours = Object.values(people).map(person => person.customer)
   for (const invoice of (await api(`runs/${run.id}`)).invoices.filter(invoice => ours.includes(invoice.customer_id))) {
     await api('invoice.approve', { invoice: invoice.id, acknowledge: true })
@@ -45,9 +47,16 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
 
   const text = async () => (await h.raw('/app/exports/usage.csv', { cookie: owner })).text()
   // One customer's events by date: raw status, effective status, the correction, the bill.
-  const shown = async person => csvRows(await text()).filter(row => [person.external, `erased-${person.customer}`].includes(row.customer_external_id))
+  const shown = async person => csvRows(await text()).filter(row => row.meter === meter && [person.external, `erased-${person.customer}`].includes(row.customer_external_id))
     .map(row => [row.occurred_at.slice(0, 10), row.quantity, row.status, row.effective_status, person.corrections.indexOf(row.correction_id), !!row.invoice_number])
   const excluded = async person => (await api(`reports/unbilled?period=2020-09&customer=${person.customer}`)).excluded.map(({ usageRecords, quantity, uncertainRecords }) => [usageRecords, quantity, uncertainRecords])
+  // The same customer in the usage inspection of a month: total, plain sum, records, billed, unbilled before the month, and how many of each may be void.
+  const inspected = async (person, month) => {
+    const { meters: [row], ...sub } = (await api(`usage/inspect?period=${month}`)).subscriptions.find(row => row.subscription === person.subscription)
+    return [sub.erased, row.total, row.quantity, row.events, row.billed, sub.unbilledFromEarlierPeriods, row.uncertainRecords, sub.uncertainFromEarlierPeriods]
+  }
+  const inspects = async (expected, message) => { for (const [name, months] of Object.entries(expected)) for (const [month, figures] of Object.entries(months)) assert.deepEqual(await inspected(people[name], month), figures, `inspection ${message}: ${name} ${month}`) }
+  const unrated = async () => (await api('usage/inspect?period=2020-09')).unattributed.filter(row => row.meter === stray).map(row => [row.quantity, row.effective_status])
   const mixed = [['2020-07-20', '2.00', 'active', 'voided', 0, false], ['2020-08-11', '3.00', 'active', 'active', -1, true], ['2020-08-12', '4.00', 'active', 'voided', 0, true],
     ['2020-08-20', '1.00', 'active', 'active', 0, false], ['2020-09-11', '5.00', 'active', 'active', -1, false], ['2020-09-12', '6.00', 'voided', 'voided', -1, false]]
   const both = (first, second) => [['2020-08-11', '3.00', 'active', 'voided', first, true], ['2020-08-12', '4.00', 'active', 'voided', second, true]]
@@ -55,6 +64,9 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
   const kept = { control: mixed, mixed, every: both(0, 0), split: both(0, 1), window: boundary, linked: mixed }
   const agrees = async (expected, message) => { for (const [name, rows] of Object.entries(expected)) assert.deepEqual(await shown(people[name]), rows, `${message}: ${name}`) }
   await agrees(kept, 'before the erasure')
+  // 3 from 11 August and 1 from 20 August are 75/31 units over August; the void 4 and the void 2 from July are in no figure.
+  const none = undefined, active = { '2020-08': [none, '2.419355', none, 2, 2, 0, none, none], '2020-09': [none, '7.333333', none, 1, 0, 0, none, none], '2020-10': [none, '9', none, 0, 0, 1, none, none] }
+  await inspects({ control: active, mixed: active, every: { '2020-08': [none, '0', none, 0, 0, 0, none, none] } }, 'before the erasure')
 
   const issued = async person => { const { id } = (await api(`runs/${run.id}`)).invoices.find(invoice => invoice.customer_id === person.customer), invoice = await api(`invoices/${id}`); return [invoice.number, invoice.total_cents, invoice.creditedCents, invoice.balanceCents, invoice.credits.map(credit => [credit.number, credit.amount_cents])] }
   const earlier = [people.mixed, people.every, people.split, window], erased = [...earlier, people.linked], money = await Promise.all(erased.map(issued))
@@ -68,6 +80,10 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
   assert.equal(await text(), first, 'a second export is the same')
   assert.ok(!/use004-void-(mixed|every|split|window|linked)|Private (mixed|every|split|window|linked)/.test(first), 'nothing erased comes back')
   assert.deepEqual(await excluded(people.mixed), [[1, '5.00', undefined]], 'the unbilled report leaves out both voids')
+  const empty = { '2020-08': [true, null, '0.00', 0, 0, 0, none, none] }
+  await inspects({ control: active, mixed: { '2020-08': [true, null, '4.00', 2, 2, 0, none, none], '2020-09': [true, null, '5.00', 1, 0, 0, none, none], '2020-10': [true, null, '0.00', 0, 0, 1, none, none] }, every: empty, split: empty }, 'after the erasure')
+  assert.deepEqual(await unrated(), [['7.00', none]])
+  assert.ok(!/use004-void-(mixed|every|split|window|linked)|Private (mixed|every|split|window|linked)/.test(JSON.stringify(await api('usage/inspect?period=2020-08'))), 'the inspection brings nothing erased back')
   assert.deepEqual(await Promise.all(erased.map(issued)), money, 'bills and credits keep their figures')
 
   // Erasures up to 0.1.47 gave every mark an ID of its own. Put the marks back as those left them.
@@ -83,6 +99,12 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
   await agrees({ control: mixed, mixed: unknown, every: both(0, 0), split: both(-1, -1), window: boundary }, 'after an earlier erasure, only what the records prove')
   assert.deepEqual(await excluded(window), [[2, '8.00', undefined]], 'the predecessor and the next period are both certain')
   assert.deepEqual(await excluded(people.mixed), [[2, '7.00', 1]], 'the report says how many of its records may be void')
+  // September and the unbilled records before it are the two records and the one uncertain record of that report.
+  await inspects({ control: active, mixed: { '2020-08': [true, null, '8.00', 3, 3, 1, 2, 1], '2020-09': [true, null, '5.00', 1, 0, 1, none, 1] }, every: empty, split: empty }, 'after an earlier erasure')
+  assert.deepEqual(await unrated(), [['7.00', 'unknown']])
+  const usagePage = await h.page('/app/usage?period=2020-08', owner)
+  assert.match(usagePage, /3 \(2 may be void\)[\s\S]*Not calculated\. Recorded: 8[\s\S]*1 \(1 may be void\) unbilled event\(s\) from earlier periods cannot be billed/)
+  assert.ok(!usagePage.includes(`/app/subscriptions/${people.mixed.subscription}`) && usagePage.includes(`/app/subscriptions/${people.control.subscription}`), 'only a customer who is still here has an upcoming invoice')
   const reportCsv = async person => csvRows(await (await h.raw(`/app/exports/reports/unbilled.csv?period=2020-09&customer=${person.customer}`, { cookie: owner })).text())
     .filter(row => row.source === 'EXCLUDED').map(row => [row.excluded_usage_records, row.excluded_quantity, row.excluded_uncertain_records, row.amount])
   assert.deepEqual(await reportCsv(window), [['2', '8.00', undefined, '']])
@@ -100,5 +122,5 @@ export async function erasedVoidsFlow(h, owner, { meter, price }) {
   assert.deepEqual(await left(people.mixed), [['2020-07-20', '2.00', 'active', 'unknown'], ['2020-09-11', '5.00', 'active', 'unknown'], ['2020-09-12', '6.00', 'voided', 'voided']], 'what an earlier erasure lost stays unknown')
   assert.deepEqual(await excluded(people.mixed), [[2, '7.00', 2]], 'the report still says so')
   assert.deepEqual(await shown(people.control), mixed, 'another customer keeps every record')
-  console.log('USE-004 voids of erased customers keep their status and correction, and earlier erasures show only what is proven')
+  console.log('USE-004 voids of erased customers keep their status and correction, and earlier erasures show only what is proven, in the CSV, the unbilled report and the usage inspection')
 }
