@@ -1026,6 +1026,46 @@ Never insert a guessed event, reissue a bill or close over the gap. If two
 orders still fit, keep the affected figures unavailable. An independent
 book or an intact packet can still be reviewed within its own scope.
 
+### When a daily run did not finish
+
+Nectar does its daily work in a fixed order at 14:00 UTC. The monthly report comes
+last, so that day's exports, correction mails, checks and billing jobs are done
+before it starts.
+
+An agent's key cannot read the run history. Ask the owner to open
+`/api/nectar/job-runs` on your installation while signed in, and to give you the
+newest entry with `"cron": "0 14 * * *"`. Find the first job in it that is not
+`completed`:
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| Only `scheduled-reports`, the last job, is `failed`, `running` or `interrupted` | The day's other work is done | Do not repeat any bill, mail or charge. Look at the report below |
+| Another job is `failed` or `interrupted`, and the ones after it are `not_started` | The work after that job was not begun | Leave it to the next daily run, which takes up what is still due. When the same job stops two days running, tell the owner its name and `error_code`. For `invoice-automation`, a person issues the bill run by hand |
+| The run is `failed` with `job_reported_failure`, and all later jobs ran | One job reported a problem and the day went on | Look at the records of that job |
+| The last job is `running` and the run began less than half an hour ago | It may still be working, or it was cut off | Wait. A run that was cut off shows as `interrupted` after about half an hour |
+
+A run that is `completed` does not say that every report was made. Each reader sees
+their own under **Monthly financial reports** (`/app/report-schedule`). Nobody else
+can open it, the owner included, and no agent key can. Ask the reader for the CSV.
+
+| Mail outcome | Is there a frozen report? | What to do |
+| --- | --- | --- |
+| The month is not in the list | Not yet | The next daily run makes it, until the month ends in which it is due |
+| `accepted` | Yes | Nothing. The mail service took it; that does not prove it arrived |
+| `sending` or `uncertain` | Yes | Open it here. The mail may have gone out, and Nectar does not send it again |
+| `rejected` or `suppressed` | Yes | Open it here. No mail went out |
+| `preparing`, after the run is over | No | It was cut off. Nectar does not try that month again |
+| `failed` | As a rule no | Something changed while it was read, or it could not be read. Nectar does not try that month again |
+
+For a month without a frozen report, open each of the nine reports at
+`/app/reports/billings?period=YYYY-MM` and the pages beside it, and download the
+CSVs. They show the books as they are today, not as they were on the report's day.
+Never run the day again by hand to get a report, and change nothing in the database.
+
+A long report is kept in parts. The page, the CSV and the JSON always give it whole
+or answer with an error, never a piece of it. To be sure, compare the number of
+`sourceEvidence` records with the entries of the nine reports: they are the same.
+
 ### After a customer is erased
 
 Approving an erasure clears that customer's personal details. Amounts,
@@ -1033,6 +1073,13 @@ dates and record links stay until the legal retention date, so other
 customers' months and the next close keep working. An edit to a counted
 amount, or a swap across the first close, is still refused.
 
+- **Before you approve it, end the customer's plan and bill the usage that is
+  left.** Afterwards nobody can do either. Usage that was not billed is then
+  left out of the unbilled report, because no bill can ever take it.
+- An erasure that answers `erasure_row_too_large` changed nothing. A monthly
+  report saved before long reports were kept in parts, and that names the
+  customer, is too long to rewrite, from about 1.4 MB. Nectar has no way around this yet. Keep the
+  request open, tell the person who asked, and do not edit the database.
 - An erasure approved on 0.1.30 or earlier may already have changed a
   saved close. Its recomputed hash no longer matches, and months that
   depend on it stay refused. The upgrade does not repair it. Keep the

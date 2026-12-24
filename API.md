@@ -2632,6 +2632,12 @@ this classification nor reading history retries any work. Ordinary future
 ticks retain each product job's existing eligibility, authority and once-only
 claims; interrupted invoice automation is not automatically recovered.
 
+`scheduled-reports` is the last job of the daily run. When it alone is
+unfinished, every other job of that day is done. A reservation that was cut
+off stays `preparing` and is not tried again for that reader and month.
+[What to do after a partial run](docs/agents-and-access.md#when-a-daily-run-did-not-finish)
+names each case.
+
 Error categories are only `storage_failure`, `job_failure`,
 `job_reported_failure` and `execution_lease_expired`. Observations store no
 customer identifiers, request or provider payloads, exception messages,

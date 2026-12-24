@@ -18,15 +18,24 @@ Leaving Paddle or Lemon Squeezy, which sell in their own name and pay the tax? R
 > - **Size.** The largest move finished in one sitting is 179 customers with 1,929
 >   invoices, in 8 parts of up to 250 invoices, on a local installation that we held to
 >   1,000 D1 queries a request. One apply request took up to 23 seconds of CPU there,
->   and a part of 492 invoices ran out of memory. A book of 500 customers, its bill run
->   and reports over it have not been measured.
+>   and a part of 492 invoices ran out of memory. That trial was not repeated on this
+>   release. A book of 500 customers, its bill run and reports over it have not been
+>   measured.
 > - **Cloudflare plan.** Move in on Workers Paid. It allows 10,000 D1 queries a request
->   and 30 seconds of CPU, and you can raise both. Workers Free allows
+>   and 30 seconds of CPU, 15 minutes for the daily run, and you can raise the first two.
+>   Workers Free allows
 >   [1,000 queries](https://developers.cloudflare.com/d1/platform/limits/) but only
 >   [10 milliseconds of CPU](https://developers.cloudflare.com/workers/platform/limits/),
->   too little for a move or for the daily work over a real book.
+>   too little for a move or for the daily work over a real book. With 150 usage plans the
+>   daily run made 1,100 to 1,400 queries on a local installation, before any monthly report.
+> - **CPU on Cloudflare has never been measured**, for a move, a bill run or a report.
+>   Every time given here is from one computer. Watch the CPU time of your first runs.
 > - **Automatic invoicing** does not continue by itself when a large book passes the
 >   plan's limit in one run. Issue bill runs by hand: each answer says what remains.
+> - **The monthly report** is reserved once for each reader and month, then made. With 150
+>   usage plans it was made and opened whole on a local installation. One that is cut off
+>   after its reservation is not tried again.
+>   [What to do then](/docs/agents-and-access#when-a-daily-run-did-not-finish).
 > - **Who can pay.** Cards stay in Stripe. Before you start anyone here, the owner reads
 >   [who has no way to pay](#how-each-customer-pays-the-first-bill) and gives them one.
 >
