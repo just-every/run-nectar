@@ -5542,7 +5542,7 @@
       "executable": false
     },
     "src/nectar/erased-voids.ts": {
-      "sha256": "4f5b95e31d41a9f0341ff04e68233c2471e382ab257295b90c11727f19174e8b",
+      "sha256": "de14d29f401916464457cc432389941e598fd08cbad8a93fa186836960292df8",
       "executable": false
     },
     "src/nectar/erasure-checkpoint.ts": {
@@ -8346,7 +8346,7 @@
       "executable": false
     },
     "tests/nectar/erased-voids.mjs": {
-      "sha256": "451858f8bcfba5113da3d969e5c06eb6c3f65f071253e7d72673ae341ada7004",
+      "sha256": "6c9620814ff51ccf84d95cc53339d3fa448cd6f19727720691dc6717e48f287b",
       "executable": false
     },
     "tests/nectar/erasure-archive.mjs": {
