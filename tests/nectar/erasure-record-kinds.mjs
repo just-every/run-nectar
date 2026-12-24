@@ -183,12 +183,78 @@ export async function nativeIntervalErasureFlow(h, owner) {
     subtotal: invoice.subtotal_cents, tax: invoice.tax_cents, total: invoice.total_cents, paid: invoice.paidCents, balance: invoice.balanceCents,
     lines: invoice.lines.map(line => [line.id, line.price_id, line.amount_cents, line.period_start, line.period_end]),
     credits: invoice.credits.map(note => [note.id, note.number, note.amount_cents, note.subtotal_cents, note.tax_cents, note.applied_cents, note.issued_at]) })
+
+  // February has two approvals and an issued bill when one customer is erased.
+  const calls = (await api('product.create', { code: 'peer-calls', name: 'Peer calls' })).id
+  const price = (await api('price.create', { product: calls, kind: 'unit', meter, unit_amount: '0.50', taxable: false })).id
+  const submit = async (customer, event_id, quantity, day) => assert.equal((await api('usage.submit', {
+    events: [{ customer, event_id, meter: meterCode, quantity, occurred_at: `2026-02-${day}T12:00:00Z` }],
+  })).accepted, 1)
+  for (const [external_id, quantity] of [['feb-peer', '44'], ['feb-control', '3']]) {
+    const id = (await api('customer.create', { external_id, name: `Synthetic ${external_id}`, billing_email: `${external_id}@example.test` })).id
+    await api('subscription.create', { customer: id, start_date: '2026-02-01', price: [price] })
+    await submit(external_id, `${external_id}-first`, quantity, '10')
+  }
+  const month = { period: '2026-02' }
+  const prepare = async () => api(`runs/${(await api('billrun.prepare', month)).id}`)
+  const readInvoice = id => api(`invoices/${id}`)
+  const february = await prepare()
+  const frozen = february.invoices.find(i => i.customer_id === customer)
+  const peer = february.invoices.find(i => i.external_id === 'feb-peer')
+  const issued = february.invoices.find(i => i.external_id === 'feb-control')
+  assert.equal(frozen.status, 'draft')
+  assert.equal(peer.total_cents, 2200)
+  await api('invoice.approve', { invoice: frozen.id, acknowledge: true })
+  for (const row of [peer, issued]) await api('invoice.approve', { invoice: row.id })
+  await api('invoice.finalise', { invoice: issued.id, issue_date: '2026-03-01' })
+  const original = await readInvoice(issued.id)
+  assert.equal(original.total_cents, 150)
+  const runPage = () => h.page(`/app/billing/${february.id}`, owner)
+  assert.match(await runPage(), /Press “Finalize approved” again/)
+
   const request = await api('erasure.request', { customer })
   await api('erasure.verify', { request: request.id, reason: 'Synthetic independently verified identity', evidence: file('synthetic-identity.txt', marker) })
   const erased = await api('erasure.approve', { request: request.id, confirm: true })
   for (const kind of ['nc_subscriptions', 'nc_usage_events', 'nc_amendments', 'nc_retention_offers', 'nc_renewal_terms', 'nc_interval_cancellations', 'nc_credit_requests', 'nc_credit_notes', 'nc_invoices', 'nc_invoice_lines'])
     assert.ok(erased.receipt.changed.some(row => row.kind === kind && row.records > 0), `Native interval privacy receipt accounts for ${kind}`)
   assert.equal(erased.receipt.retained.until, '2033-07-20')
+
+  const protectedDraft = await readInvoice(frozen.id)
+  assert.equal(protectedDraft.status, 'approved')
+  assert.deepEqual(protectedDraft.calculation, {})
+  await submit('feb-peer', 'feb-peer-late', '1', '15')
+  assert.equal((await api('invoice.finalise', { invoice: peer.id }, 409)).error, 'source_changed')
+  const stranded = await api(`runs/${february.id}`)
+  await h.rejectAudit('billrun.prepare')
+  try { await api('billrun.prepare', month, 500) } finally { await h.rejectAudit(null) }
+  assert.deepEqual(await api(`runs/${february.id}`), stranded, 'A failed replacement leaves the original run and approval intact')
+
+  const refreshed = await prepare(), repeated = await prepare()
+  assert.equal((await api(`runs/${february.id}`)).status, 'finalised')
+  assert.doesNotMatch(await runPage(), /Press “Finalize approved” again/, 'A closed run has no approvals left to issue')
+  assert.equal((await api(`runs/${refreshed.id}`)).status, 'discarded')
+  for (const run of [refreshed, repeated]) {
+    assert.deepEqual(run.invoices.map(i => [i.customer_id, i.status, i.total_cents]), [[peer.customer_id, 'draft', 2250]])
+    assert.deepEqual(run.summary.totals, { subtotal: 2250, tax: 0, total: 2250 })
+    assert.ok(!JSON.stringify(run).includes(marker))
+  }
+  const fresh = await readInvoice(repeated.invoices[0].id)
+  assert.equal(fresh.source_fingerprint, (await readInvoice(refreshed.invoices[0].id)).source_fingerprint)
+  assert.deepEqual(fresh.calculation.consumedEvents, ['feb-peer-first', 'feb-peer-late'])
+  for (const id of [peer.id, refreshed.invoices[0].id]) assert.equal((await readInvoice(id)).status, 'discarded')
+  const issue = { run: repeated.id, issue_date: '2026-03-01' }
+  assert.equal((await api('invoice.finalise', issue, 409)).error, 'nothing_approved')
+  await api('invoice.approve', { run: repeated.id })
+  const result = await api('invoice.finalise', issue)
+  assert.equal((await api('invoice.finalise', issue, 409)).error, 'nothing_approved')
+  const bill = await readInvoice(fresh.id)
+  assert.deepEqual(result.issued, [bill.number])
+  assert.deepEqual([bill.status, bill.total_cents, bill.balanceCents], ['issued', 2250, 2250])
+  assert.equal((await api('audit')).filter(event => event.action === 'invoice.issue' && event.subject === fresh.id).length, 1)
+  assert.deepEqual((await prepare()).invoices, [])
+  assert.deepEqual(await readInvoice(frozen.id), protectedDraft)
+  assert.deepEqual(await readInvoice(issued.id), original)
+
   const after = await Promise.all(invoices.map(invoice => api(`invoices/${invoice.id}`)))
   assert.deepEqual(after.map(financial), before.map(financial), 'Issued amounts, dates, line/item identity, service periods, allocations and cancellation credit money remain exact')
   const entityAfter = (await api('billing-entities')).entities.find(row => row.id === entity)
