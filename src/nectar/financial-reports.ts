@@ -128,7 +128,7 @@ async function unbilledSources(source: Bindings, business: Business, month: stri
   // Plans are rated side by side, so what they read costs a run few queries however many have usage.
   const env = readsTogether(source), day = today(business.timezone), generatedAt = Date.now()
   const subs = await all(env, `SELECT s.*, c.name AS customer_name FROM nc_subscriptions s
-    JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
+    JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live' AND c.erased_at IS NULL
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
   const periods = (await Promise.all(subs.map(async sub => (await usagePeriods(env, sub, month)).map(found => ({ sub, ...found }))))).flat()
   const sources = await Promise.all(periods.map(async ({ sub, period, window }): Promise<[string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }] | null> => {
