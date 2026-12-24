@@ -16,6 +16,7 @@ import { addDays, localDate } from './dates'
 import { Input } from './input'
 import { requireFreshFactor } from './mfa'
 import { preparePolicyChange } from './policy-changes'
+import { stagedDebits } from './usage-debit-review'
 import { replayUsageDisposition } from './usage-replay'
 import { recognitionForRating } from './revenue-allocation'
 import { revenuePeriodDeltas, revenuePreview } from './draft-correction-plan'
@@ -41,6 +42,7 @@ async function plan(env: Bindings, actor: Actor, payload: Row) {
   const seq = await sequence(env)
   const b = await requireBusiness(env)
   const replay = await replayUsageDisposition(env,actor,Input.of(payload))
+  insist(!replay.heldDebits?.length, 'usage_debit_held', 409, replay.heldDebits)
   insist(!replay.review?.required, payload.issue_date ? 'correction_stale' : 'duplicate_credit_review_required', 409, replay.review)
   insist(replay.voidEventIds.length+replay.addEventIds.length>0,'correction_required')
   const sub = await one(env,"SELECT * FROM nc_subscriptions WHERE id=? AND billing_mode='live'",replay.subscription)
@@ -254,5 +256,13 @@ async function shownPlan(env: Bindings, actor: Actor, row: Row) {
 
 export async function usageCorrections(env: Bindings, actor: Actor, subscription: string): Promise<Row[]> {
   requireCapability(actor,'read')
-  return await Promise.all((await all(env,'SELECT * FROM nc_usage_corrections WHERE subscription_id=? AND NOT EXISTS(SELECT 1 FROM nc_customers c WHERE c.id=customer_id AND c.erased_at IS NOT NULL) ORDER BY prepared_at DESC,id',subscription)).map(async row=>({...row,mail:await one(env,'SELECT recipient,subject,body,status,provider_ref FROM nc_usage_correction_mail WHERE correction_id=?',row.id),needsCreditAuthorization:!await financialPreparer(env,row),documents:[...(await all(env,"SELECT id,number,'credit_note' AS kind,'issued' AS status,amount_cents AS amountCents,invoice_id AS invoice FROM nc_credit_notes WHERE correction_id=?",row.id)),...(await all(env,"SELECT DISTINCT i.id,i.number,CASE WHEN i.invoice_kind='recurring' THEN 'next_invoice' ELSE 'correcting_invoice' END AS kind,i.status,i.total_cents AS amountCents,i.id AS invoice FROM nc_usage_adjustments a JOIN nc_invoices i ON i.id=COALESCE(a.invoice_id,a.target_invoice_id) WHERE a.correction_id=?",row.id))],plan:await shownPlan(env,actor,row),payload:parseJson<Row>(row.payload_json,{}),plan_json:undefined,payload_json:undefined})))
+  const debits = await stagedDebits(env, subscription)
+  const blocked = await all(env, `SELECT v.event_id FROM nc_usage_corrections c
+    JOIN json_each(c.payload_json,'$.add_event_ids') added
+    JOIN nc_usage_voids v ON v.event_id=added.value AND v.customer_id=c.customer_id
+    WHERE c.subscription_id=? AND c.status='pending'`, subscription)
+  return await Promise.all((await all(env,'SELECT * FROM nc_usage_corrections WHERE subscription_id=? AND NOT EXISTS(SELECT 1 FROM nc_customers c WHERE c.id=customer_id AND c.erased_at IS NOT NULL) ORDER BY prepared_at DESC,id',subscription)).map(async row=>({...row,
+    ...(row.status === 'pending' && blocked.length ? { voidedAdditions: blocked.map(v => v.event_id) } : {}),
+    stagedDebits: debits.filter(d => d.correction === row.id),
+    mail:await one(env,'SELECT recipient,subject,body,status,provider_ref FROM nc_usage_correction_mail WHERE correction_id=?',row.id),needsCreditAuthorization:!await financialPreparer(env,row),documents:[...(await all(env,"SELECT id,number,'credit_note' AS kind,'issued' AS status,amount_cents AS amountCents,invoice_id AS invoice FROM nc_credit_notes WHERE correction_id=?",row.id)),...(await all(env,"SELECT DISTINCT i.id,i.number,CASE WHEN i.invoice_kind='recurring' THEN 'next_invoice' ELSE 'correcting_invoice' END AS kind,i.status,i.total_cents AS amountCents,i.id AS invoice FROM nc_usage_adjustments a JOIN nc_invoices i ON i.id=COALESCE(a.invoice_id,a.target_invoice_id) WHERE a.correction_id=?",row.id))],plan:await shownPlan(env,actor,row),payload:parseJson<Row>(row.payload_json,{}),plan_json:undefined,payload_json:undefined})))
 }

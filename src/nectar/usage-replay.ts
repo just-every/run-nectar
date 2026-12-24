@@ -3,6 +3,7 @@ import { replayPrepaidPeriods } from './prepaid-corrections'
 // USE-004: read-only historical correction evidence. Issued inputs always win
 // over current catalog, subscription, tax and raw-event records.
 import { reviewDuplicateCharges } from './usage-duplicate-review'
+import { stagedDebits } from './usage-debit-review'
 import { effectiveReplay } from './usage-correction-records'
 import type { Bindings } from '../auth.server'
 import { requireCapability, type Actor } from './actor'
@@ -124,13 +125,18 @@ async function historicalReplay(env: Bindings, actor: Actor, input: Input, maxPe
     totals.totalCents += deltaTotalCents
     insist(Object.values(totals).every(Number.isSafeInteger), 'correction_amount_out_of_range')
   }
+  const heldDebits = (await stagedDebits(env, subscription)).filter(d => d.retiredAt === null)
   const basis = periods.map(p => p.fingerprint)
   if (review) basis.push(review.fingerprint)
+  if (heldDebits.length) basis.push(await fingerprint(heldDebits))
   return {
     status: 'unresolved', scope: 'selected-issued-range-only', subscription, fromPeriod: from, throughPeriod: through,
     voidEventIds: voids, addEventIds: additions, periods, delta: totals, fingerprint: await fingerprint(basis),
     ...(review ? { review } : {}),
-    warning: review?.required
+    ...(heldDebits.length ? { heldDebits } : {}),
+    warning: heldDebits.length && !review?.required
+      ? 'A saved debit for a voided reading is on hold. This comparison excludes that unissued debit. Review it before preparing another correction.'
+      : review?.required
       ? 'Review the numbered credits on the original and correcting bills. This preview excludes the duplicate until you identify which notes covered it. No records have changed.'
       : 'Preview only. Later periods may also be affected by predecessor changes. No event, invoice, credit, approval or issue block has changed; financial disposition requires a separate governed correction.',
   }

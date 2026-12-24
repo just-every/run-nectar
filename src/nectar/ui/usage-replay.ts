@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import type { Actor } from '../actor'
 import { can, requireCapability } from '../actor'
+import type { StagedDebit } from '../usage-debit-review'
 import { usageCorrections } from '../usage-dispositions'
 import { NectarError, one } from '../core'
 import { money as moneyIn } from '../decimal'
@@ -42,6 +43,21 @@ function reviewChoices(review: DuplicateReview) {
 const confirmReview = (review: DuplicateReview | undefined, basis: string) => review?.credits.length
   ? check('I verified which credits covered this duplicate and the amount still to credit.', 'review_basis', { value: basis }) : ''
 
+function stagedDebit(debit: StagedDebit, actor: Actor, money: (value: number) => string, back: string) {
+  return h`<section class="card"><h2>${debit.retiredAt === null ? 'Unissued debit on hold' : 'Unissued debit retired'}</h2>
+    <p><a href="#correction-${debit.correction}">This correction</a> added a voided reading again on
+      <a href="/app/invoices/${debit.original}">${debit.originalNumber}</a>.
+      ${debit.target ? h`<a href="/app/invoices/${debit.target}">Separate correcting draft</a>` : 'Next invoice'}
+      · ${money(debit.subtotalCents)} plus ${money(debit.taxCents)} tax · ${money(debit.totalCents)} total.</p>
+    <p>Earlier voids ${debit.voids.map(v => h`<a href="#correction-${v.correction}">${v.event}</a> `)}</p>
+    ${debit.retiredAt !== null ? h`<p>The decision is in the audit trail. Prepare affected bill runs again and review the new totals. Saved reports retain their original figures.</p>`
+      : !debit.reviewBasis ? h`<p>The duplicate cannot be isolated safely. Keep this debit on hold and have finance reconcile the original, later corrections and tax. Do not issue it or add a credit.</p>`
+      : h`<p>Check the original, the void and the saved customer message. Retiring the debit permanently excludes it from billing and discards its separate draft, if any. It issues no invoice or credit and sends no message.</p>
+        ${actor.kind === 'member' && can(actor, 'approve') ? form('usage.correction.retire', back, h`${hidden('adjustment', debit.id)}
+          ${check('I verified the entire debit and tax came from the voided reading.', 'review_basis', { value: debit.reviewBasis })}`, 'Retire unissued debit') : ''}`}
+  </section>`
+}
+
 export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, input?: Input) {
   requireCapability(actor, 'read')
   const subscription = input?.text('subscription', { optional: true }) || url.searchParams.get('subscription') || ''
@@ -61,6 +77,8 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
     }
   }
   const corrections=subscription?await usageCorrections(env,actor,subscription):[]
+  const debits: StagedDebit[] = corrections.flatMap(c => c.stagedDebits)
+  const held = debits.some(d => d.retiredAt === null)
   const currency=(await one(env,'SELECT c.currency FROM nc_customers c JOIN nc_subscriptions s ON s.customer_id=c.id WHERE s.id=?',subscription))?.currency??'USD',money=(value:number)=>moneyIn(value,currency)
   const policy=(await one(env,'SELECT disposition,revision FROM nc_usage_policy WHERE singleton=1'))!
   const back=`/app/usage/replay?subscription=${encodeURIComponent(subscription)}&period=${encodeURIComponent(from)}`
@@ -68,6 +86,7 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
   const reviewedSelection = h`${selection}${choices.map(choice => hidden('credit_review', choice))}`
   return page('Historical usage replay', actor, h`<p class="crumbs"><a href="/app/subscriptions/${subscription}">Subscription</a> · <a href="/app/usage">Usage</a></p><h1>Historical usage replay</h1>
     <p>Compare a proposed usage correction with saved issued invoices. Original prices, metric versions, tax and service windows stay fixed.</p>
+    ${debits.map(debit => stagedDebit(debit, actor, money, back))}
     <section class="card"><h2>Correction policy</h2><p>Current policy: <strong>${policy.disposition.replaceAll('_',' ')}</strong> (revision ${policy.revision}). Negative differences issue numbered credit notes; excess over the unpaid original is carried credit, never a cash refund or a negative invoice. Positive differences bill next period or on a separate correcting invoice.</p>
       ${actor.kind==='member'&&actor.role==='owner'?form('usage.correction.policy','/app/settings#policy-changes',select('Disposition','disposition',[{value:'next_invoice',label:'Next invoice'},{value:'correcting_invoice',label:'Correcting invoice'},{value:'credit_note',label:'Credit note / correcting debit'}],policy.disposition),'Prepare policy change',{secondary:true}):''}</section>
     <section class="card"><h2>Choose the issued range</h2><form method="post" action="/app/usage/replay">${hidden('subscription', subscription)}
@@ -83,9 +102,9 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
       ${result.review ? h`<section class="card">${duplicateReview(result.review, money)}
         ${result.review.credits.length ? h`<form method="post" action="/app/usage/replay">${selection}${reviewChoices(result.review)}<button type="submit">Preview with reviewed credits</button></form>` : ''}
       </section>` : ''}
-      ${can(actor,'propose')&&!result.review?.required&&(voidText||addText)?h`<section class="card"><h2>Prepare this correction</h2><p>Preparation records a proposal only and blocks new invoice issue until it is approved or rejected. Include every issued period from the first affected month through the latest issued month.</p>
+      ${!held&&can(actor,'propose')&&!result.review?.required&&(voidText||addText)?h`<section class="card"><h2>Prepare this correction</h2><p>Preparation records a proposal only and blocks new invoice issue until it is approved or rejected. Include every issued period from the first affected month through the latest issued month.</p>
         ${form('usage.correction.prepare',back,h`${reviewedSelection}${field('Reason','reason')}<label>Customer explanation (sent exactly as written in the customer’s language)<textarea name="explanation" rows="4" required></textarea></label>`,'Prepare governed correction')}</section>`:''}` : ''}
-    ${longRange&&can(actor,'propose')?h`<section class="card"><h2>Prepare complete financial replay</h2><p>Financial preparation includes all issued downstream periods, even beyond the read-only preview’s 36-period bound. Review the saved before/after proposal before approving anything.</p>${form('usage.correction.prepare',back,h`${reviewedSelection}${field('Reason','reason')}<label>Customer explanation<textarea name="explanation" rows="4" required></textarea></label>`,'Prepare complete correction')}</section>`:''}
+    ${longRange&&!held&&can(actor,'propose')?h`<section class="card"><h2>Prepare complete financial replay</h2><p>Financial preparation includes all issued downstream periods, even beyond the read-only preview’s 36-period bound. Review the saved before/after proposal before approving anything.</p>${form('usage.correction.prepare',back,h`${reviewedSelection}${field('Reason','reason')}<label>Customer explanation<textarea name="explanation" rows="4" required></textarea></label>`,'Prepare complete correction')}</section>`:''}
     ${corrections.map(c=>h`<section class="card" id="correction-${c.id}"><h2>Correction ${c.status}</h2><p>Policy ${c.plan.disposition.replaceAll('_',' ')} · ${c.plan.reason}</p><p>Subtotal change ${money(c.plan.delta.subtotalCents)} · tax change ${money(c.plan.delta.taxCents)} · total change ${money(c.plan.delta.totalCents)}.</p>
       ${c.plan.review ? duplicateReview(c.plan.review, money) : ''}
       <p>Carried credit created: ${money(c.plan.carriedCents)}. Original invoices remain unchanged.</p>
@@ -93,10 +112,11 @@ export async function usageReplayPage(env: Bindings, actor: Actor, url: URL, inp
       ${c.documents.length?table(['Financial document','State','Face amount'],c.documents.map((d:any)=>[h`<a href="/app/invoices/${d.invoice}#recv">${d.number||'Unissued correcting invoice'}</a>`,d.status,money(d.amountCents)])):''}
       <details><summary>Frozen customer explanation and source evidence</summary><p>${c.plan.message.recipient}</p><pre class="message">${c.mail?.body??c.plan.message.body}</pre>${c.plan.message.approverNote?h`<h3>For the approver, not in the mail</h3><pre class="message">${c.plan.message.approverNote}</pre>`:''}<p>Basis <code style="overflow-wrap:anywhere">${c.basis}</code></p>
         ${c.plan.periods.map((p:any)=>h`<h3>${p.number}</h3><p>Replay fingerprint <code style="overflow-wrap:anywhere">${p.fingerprint}</code></p><p>Original event IDs: <code style="overflow-wrap:anywhere">${p.eventIds.join(', ')}</code></p>${table(['Revenue month','Before','After','Delta'],p.revenue.map((r:any)=>[r.period,money(r.beforeCents),money(r.afterCents),money(r.deltaCents)]))}`)}</details>
-      ${c.status==='pending'&&actor.kind==='member'&&can(actor,'approve')?h`<p>${c.plan.needsSecondApprover?'This credit exceeds the threshold. Another active owner or finance approver must approve the human-prepared correction. An agent-prepared correction first needs human credit authorization.':'A human approver must confirm the exact source-bound correction.'}</p>
+      ${c.voidedAdditions ? h`<p role="alert">Already voided: ${c.voidedAdditions.join(', ')}. Reject this request and preview again without those readings.</p>` : ''}
+      ${c.status==='pending'&&!held&&!c.voidedAdditions&&actor.kind==='member'&&can(actor,'approve')?h`<p>${c.plan.needsSecondApprover?'This credit exceeds the threshold. Another active owner or finance approver must approve the human-prepared correction. An agent-prepared correction first needs human credit authorization.':'A human approver must confirm the exact source-bound correction.'}</p>
         ${c.plan.needsSecondApprover&&c.needsCreditAuthorization&&!c.authorized_by_id?form('usage.correction.authorize',back,h`${hidden('correction',c.id)}${confirmReview(c.plan.review,c.basis)}`,'Prepare credit authorization',{secondary:true}):''}
-        ${form('usage.correction.decide',back,h`${hidden('correction',c.id)}${hidden('decision','approved')}${confirmReview(c.plan.review,c.basis)}${c.plan.prepaid&&actor.role==='owner'?check('I am the sole active owner/finance approver and explicitly confirm this prepaid correction.','confirm_single'):''}`,'Approve correction and reserve message')}
-        ${form('usage.correction.decide',back,h`${hidden('correction',c.id)}${hidden('decision','rejected')}`,'Reject correction',{secondary:true})}`:''}
+        ${form('usage.correction.decide',back,h`${hidden('correction',c.id)}${hidden('decision','approved')}${confirmReview(c.plan.review,c.basis)}${c.plan.prepaid&&actor.role==='owner'?check('I am the sole active owner/finance approver and explicitly confirm this prepaid correction.','confirm_single'):''}`,'Approve correction and reserve message')}` : ''}
+      ${c.status==='pending'&&actor.kind==='member'&&can(actor,'approve')?h`${form('usage.correction.decide',back,h`${hidden('correction',c.id)}${hidden('decision','rejected')}`,'Reject correction',{secondary:true})}`:''}
       ${c.mail?h`<p>Customer message: ${c.mail.status}. Provider acceptance does not confirm mailbox delivery; uncertain sends are not retried.</p>`:''}
     </section>`) }
 `, { current: '/app/usage', url, status })

@@ -1675,6 +1675,10 @@ export const API_FIELDS: Record<string, Record<string, FieldKind>> = {
     "through_period": "text",
     "void_event_ids": "list"
   },
+  "usage.correction.retire": {
+    "adjustment": "text",
+    "review_basis": "text"
+  },
   "usage.submit": {
     "events": "json",
     "file": "file"
