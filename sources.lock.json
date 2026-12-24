@@ -202,7 +202,7 @@
       "executable": false
     },
     "API.md": {
-      "sha256": "e2a2729e4e2b6ba1d7553df87c2010669a7c1098fc1c13b60cd52fbf68fcefa6",
+      "sha256": "b89a70c804ffac10901acb90059a40bca622bf4ae6984e8c9fe9afdd5b7a253c",
       "executable": false
     },
     "base-copies.json": {
@@ -506,7 +506,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "b8d9534ca634c3048b078f190812f612791a3208d0c3f116f00eb2a63bd0731c",
+      "sha256": "4bea128b21441109bf3181140c67104cbe9b3549585afe231c3c791d909d4997",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -1299,6 +1299,10 @@
     },
     "migrations/core/0199_undo_compared_move.sql": {
       "sha256": "0416c74e94a0a3da91e4e895eae504458259c6c5345aea74b7b096492a1ed0c0",
+      "executable": false
+    },
+    "migrations/core/0200_report_parts.sql": {
+      "sha256": "c2418389d3767828b4d638bc4a823f166a3edb4b0a4e3c5e0847298ea6983c63",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -5550,11 +5554,11 @@
       "executable": false
     },
     "src/nectar/erasure-purge.ts": {
-      "sha256": "e5892c31603276f61e65a208860ce335cac04cf2979fe7f30a83e1548972bdc8",
+      "sha256": "d8bc6daa45de26ec5fc65d93c3d9ca0485346404872eb31401e75be2f486b32b",
       "executable": false
     },
     "src/nectar/erasure-records.ts": {
-      "sha256": "20e87ba82336b0f87e08c3f4917219f5b138da76305416dbda09143c5c691cbb",
+      "sha256": "d4b6bc19ee81cff6f5cde35d8e0cfad5cef3dc160c6f2ba3f65b2c8bbad20845",
       "executable": false
     },
     "src/nectar/erasure-requests.ts": {
@@ -6862,7 +6866,7 @@
       "executable": false
     },
     "src/nectar/report-csv.ts": {
-      "sha256": "84f1d10ae56c673e3cd20c85d85f83559dc69baea3655213cf99d06d9a52b25a",
+      "sha256": "00cb306ce1f4070fc5c9333c9b4eded01a0c4876562664986b5d56fdbac187b3",
       "executable": false
     },
     "src/nectar/report-lines.ts": {
@@ -6870,11 +6874,15 @@
       "executable": false
     },
     "src/nectar/report-mail.ts": {
-      "sha256": "ea7aacbb72372f5fc33bdd08fea4c1610f0f184417ded569daab0c61141c33f8",
+      "sha256": "744d6379db3b020bd9a664b4127246eddaa0b79ac72323f1d0ce00bdf88763da",
+      "executable": false
+    },
+    "src/nectar/report-parts.ts": {
+      "sha256": "493c5e7d39c77219532f1193ec686d8567d87a1501a806de94f35a9429881cb7",
       "executable": false
     },
     "src/nectar/report-schedules.ts": {
-      "sha256": "b00443f58d559dcfdc30ac3925304584128173cdaa12dd8aa7ed97bc467a74bf",
+      "sha256": "037e4a20f8849e7b822492e66a68950d301bfafd67bdac4be33563fb1f17a12b",
       "executable": false
     },
     "src/nectar/reports.ts": {
@@ -8362,7 +8370,7 @@
       "executable": false
     },
     "tests/nectar/financial-reports.mjs": {
-      "sha256": "d24c7036b4bd4dc838e7faa523e0ffd6a5e021d65fb33847e3a54749c5a703d0",
+      "sha256": "31e31d178852536325d65849a325962557f18ce6b3e95b0a023fe095c2b496f1",
       "executable": false
     },
     "tests/nectar/first-bill.mjs": {
@@ -8962,7 +8970,7 @@
       "executable": false
     },
     "tests/nectar/query-limit.mjs": {
-      "sha256": "8a7bc5d1998377a24a023c8e2fc678b64d50ca423d5b912dbfd7fe61a60699d1",
+      "sha256": "0591850fa2edfd184c90fc316601eaa21d3a752f659aa2e00ac161c0324aca4b",
       "executable": false
     },
     "tests/nectar/quickbooks-edge.mjs": {
