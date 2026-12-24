@@ -12,14 +12,18 @@ import { namedMoney } from '../decimal'
 import { chargeUnresolvedSql } from '../invoice-voids'
 import { UNALLOCATED_SQL } from '../receivables'
 import { cashReturnedCents } from '../refund-credits'
+import { CARRIED_CREDIT_SQL } from '../usage-correction-records'
 import { CHARGED_THERE, keptThere, latestChargedThere, readFacts, type ChargedThere } from './charged-there'
 
-/** `disputed`: a bank has yet to decide on a payment of either side. `charge_unresolved`: a card charge here has no answer yet.
+/** `disputed`: a bank has yet to decide on a payment of either side. A charge or refund can also be unresolved.
  * `both_paid`: both hold money for the shared days. `unpaid_here`: a bill here asks for them too. `closed_here`: a bill here holds
  * no money. `draft_here` and `not_billed_here`: Nectar asked the customer for nothing yet. `not_running_here`: the plan ended here
  * before those days. `returned_there`: Stripe holds none of its money any more. */
-export type BothSidesState = 'disputed' | 'charge_unresolved' | 'both_paid' | 'unpaid_here' | 'closed_here' | 'draft_here' | 'not_billed_here' | 'not_running_here' | 'returned_there'
-export interface BillHere { invoice: string; number: string | null; currency: string; totalCents: number; receivedCents: number; returnedCents: number; owedCents: number; disputed: boolean; chargeUnresolved: boolean }
+export type BothSidesState = 'disputed' | 'charge_unresolved' | 'refund_unresolved' | 'both_paid' | 'unpaid_here' | 'closed_here' | 'draft_here' | 'not_billed_here' | 'not_running_here' | 'returned_there'
+export interface BillHere {
+  invoice: string; number: string | null; currency: string; totalCents: number; receivedCents: number; returnedCents: number
+  creditedCents: number; owedCents: number; disputed: boolean; chargeUnresolved: boolean; refundUnresolved: boolean
+}
 interface Held { currency: string; cents: number }
 export interface BothSides { state: BothSidesState; stripe: Omit<ChargedThere, 'customer'>; here: BillHere[]; onNoBill: Held[]; finding: string; next: string }
 
@@ -31,16 +35,22 @@ async function billsHere(env: Bindings, facts: ChargedThere) {
   const lines = await all(env, `SELECT i.id, i.number, i.status, i.currency, i.total_cents, l.period_start, l.period_end, ${BALANCE_SQL} AS owed, ${chargeUnresolvedSql('i.id')} AS unresolved,
       EXISTS(SELECT 1 FROM nc_processor_objects o WHERE o.invoice_id = i.id AND o.status <> 'lost' AND ${holdingDisputeSql('o')}) AS disputed,
       COALESCE((SELECT SUM(o.amount_cents) FROM nc_processor_objects o WHERE o.invoice_id = i.id AND o.kind = 'dispute' AND o.status = 'lost' AND NOT ${reopenedSql('o.account_ref', 'o.object_ref')}), 0) AS lost,
-      COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id = i.id), 0) - ${PROCESSOR_REVERSED_SQL} AS received
+      ${PROCESSOR_REVERSED_SQL} AS reversed,
+      COALESCE((SELECT SUM(n.amount_cents - n.applied_cents) FROM nc_credit_notes n WHERE n.invoice_id = i.id AND ${CARRIED_CREDIT_SQL}), 0) AS credited,
+      (EXISTS(SELECT 1 FROM nc_invoice_refunds WHERE invoice_id = i.id AND status IN ('pending','claimed','uncertain'))
+        OR EXISTS(SELECT 1 FROM nc_processor_objects WHERE invoice_id = i.id AND kind = 'refund' AND status IN ('pending','requires_action'))) AS refund_unresolved,
+      COALESCE((SELECT SUM(amount_cents) FROM nc_allocations WHERE invoice_id = i.id), 0) AS received
     FROM nc_invoices i JOIN nc_invoice_lines l ON l.invoice_id = i.id
     WHERE i.status IN ('draft', 'approved', 'issued') AND l.amount_cents <> 0 AND l.period_start < ? AND l.period_end > ?
       AND EXISTS(SELECT 1 FROM nc_subscriptions s WHERE s.provider_ref = ? AND s.customer_id = ? AND (s.id = i.subscription_id OR EXISTS(SELECT 1 FROM nc_hierarchy_sources h WHERE h.invoice_id = i.id AND h.subscription_id = s.id)))
     ORDER BY i.issue_date, i.id`, facts.shared.at(-1)!.to, facts.shared[0]!.from, facts.subscription, facts.customer)
   const bills = new Map(lines.filter(row => facts.shared.some(days => covers(row, days))).map(row => [row.id as string, row]))
   return Promise.all([...bills.values()].map(async row => {
-    const returnedCents = row.received > 0 ? Math.min(row.received, row.lost + await cashReturnedCents(env, row.id)) : 0
+    // A reopened bill records its return as a reversal instead. Credit carried to a later bill is relief even
+    // after it has been used, but a credit note for a cash refund must never count a second time.
+    const returnedCents = row.received > 0 ? Math.min(row.received, row.reversed + row.lost + await cashReturnedCents(env, row.id)) : 0
     return { issued: row.status === 'issued', bill: { invoice: row.id, number: row.number, currency: row.currency, totalCents: row.total_cents, receivedCents: row.received - returnedCents, returnedCents,
-      owedCents: row.status === 'issued' ? row.owed : 0, disputed: !!row.disputed, chargeUnresolved: !!row.unresolved } as BillHere }
+      creditedCents: row.credited, owedCents: row.status === 'issued' ? row.owed : 0, disputed: !!row.disputed, chargeUnresolved: !!row.unresolved, refundUnresolved: !!row.refund_unresolved } as BillHere }
   }))
 }
 
@@ -56,25 +66,31 @@ interface Read { facts: ChargedThere; beside: ChargedThere[]; state: BothSidesSt
 function said({ facts, beside, state, bills, running, ends, onNoBill }: Read) {
   const stripe = (cents: number) => namedMoney(cents, facts.currency), kept = keptThere(facts), days = periodsText(facts.shared)
   const list = (rows: BillHere[]) => rows.map(row => row.number).filter(Boolean).join(' and '), names = list(bills)
-  const on = (rows: BillHere[], of: 'receivedCents' | 'owedCents' | 'returnedCents') => rows.filter(row => row[of] > 0).map(row => `${namedMoney(row[of], row.currency)} on ${row.number}`).join(' and ')
-  const received = on(bills, 'receivedCents'), owed = on(bills, 'owedCents'), returned = on(bills, 'returnedCents')
+  const on = (of: 'receivedCents' | 'owedCents' | 'returnedCents' | 'creditedCents') => bills.filter(row => row[of] > 0).map(row => `${namedMoney(row[of], row.currency)} on ${row.number}`).join(' and ')
+  const received = on('receivedCents'), owed = on('owedCents'), returned = on('returnedCents'), credited = on('creditedCents')
   const onward = `Nectar cannot see whether the plan still runs in Stripe, so look there first. ${ends ? `Here it ends on ${formatDate(ends)}: if you end it in Stripe as well, nobody bills the customer after that.` : 'Then let one side go on billing: end the plan on the other, never on both, or you lose the subscription.'}`
   const back = [facts.refundedCents ? `Stripe gave ${stripe(facts.refundedCents)} back.` : '', facts.lostCents ? `The bank took ${stripe(facts.lostCents)} back from Stripe.` : '',
-    facts.dispute === 'closed' ? 'The bank has closed its dispute in Stripe without taking the money back.' : '', returned ? `Of Nectar’s money, ${returned} went back.` : ''].filter(Boolean).map(text => ` ${text}`).join('')
+    facts.dispute === 'closed' ? 'The bank has closed its dispute in Stripe without taking the money back.' : '', returned ? `Of Nectar’s money, ${returned} went back.` : '',
+    credited ? `Nectar already gave ${credited} as credit for later bills. Count it even if already used.` : ''].filter(Boolean).map(text => ` ${text}`).join('')
   const other = bills.some(row => row.currency !== facts.currency) ? ' The two are in different currencies, so compare them with what was agreed.' : ''
   const there = kept > 0 ? `Stripe holds ${stripe(kept)} for ${days}.` : `Stripe holds no money for ${days} any more.`
   const nectar = received ? `Nectar holds ${received} for them.` : owed ? `${owed} is still owed here for them.` : names ? `Nectar’s bill ${names} for them holds no money.` : bills.length ? 'Nectar has only a draft for them.'
     : running.length ? 'Nectar has issued no bill for them.' : 'The plan no longer runs here on them.'
   const held = onNoBill.length ? sum(onNoBill) : '', waits = held ? `, also not the ${held} on no bill` : ''
+  const charges = list(bills.filter(row => row.chargeUnresolved)), refunds = list(bills.filter(row => row.refundUnresolved))
+  const uncertain = [charges && `A charge on ${charges} has no answer yet. It is not known whether the customer paid here.`,
+    refunds && `A refund or credit on ${refunds} is still pending or unconfirmed.`].filter(Boolean).join(' ')
+  const check = `Check the outcome on the bill and in Stripe. Until it is known, give nothing back on either side${waits}, issue no credit and collect nothing more. ${onward}`
+  const compare = 'Compare both histories for the same service and dates. Check refunds, bank reversals and credits, including goodwill, before giving anything back.'
   const at = bills.filter(row => row.disputed), disputes = [facts.dispute === 'open' ? `Stripe’s payment of ${stripe(facts.paidCents)}` : '', ...beside.map(row => `Stripe’s payment of ${namedMoney(row.paidCents, row.currency)} on invoice ${row.number} for these days`), at.length ? `the payment on Nectar’s bill ${list(at)}` : ''].filter(Boolean).join(' and ')
   const text: Record<BothSidesState, [string, string]> = {
-    disputed: [`The customer’s bank disputes ${disputes}, so it is not settled who keeps that money.${facts.dispute === 'open' ? '' : ` ${there}`}${at.length ? '' : ` ${nectar}`}`,
-      `Answer the dispute in Stripe before its deadline. Until the bank has decided, give nothing back on either side${waits}, and collect nothing more for these days: the bank may return the money itself. ${onward}`],
-    charge_unresolved: [`A card charge for Nectar’s bill ${list(bills.filter(row => row.chargeUnresolved))} has no answer yet, so it is not known whether the customer paid here. ${there}`,
-      `Check that payment on the bill first. Until it has an answer, give nothing back on either side${waits}, and neither collect nor credit the bill. ${onward}`],
-    both_paid: [`Both sides hold money for ${days}: Stripe ${stripe(kept)}, and Nectar ${received}.${other}`,
-      `Compare the lines of both bills. If they are for the same service, give the shared part back once, on one side only${facts.refundedCents || facts.lostCents || returned ? ', and count what already went back' : ''}. ${onward}`],
-    unpaid_here: [`Nectar’s ${bills.length > 1 ? 'bills' : 'bill'} ${names} ${bills.length > 1 ? 'cover' : 'covers'} ${days} too. ${owed} is still owed, and no payment for it is recorded here.${other}`,
+    disputed: [`A dispute on ${disputes} is unresolved. Check how much is in dispute in Stripe.${facts.dispute === 'open' ? '' : ` ${there}`}${uncertain ? ` ${uncertain}` : at.length ? '' : ` ${nectar}`}`,
+      `Answer the dispute in Stripe before its deadline. Until the bank has decided${uncertain ? ' and you have checked the unconfirmed outcome' : ''}, give nothing back on either side${waits}, issue no credit and collect nothing more for these days. ${onward}`],
+    charge_unresolved: [`${uncertain} ${there}`, check],
+    refund_unresolved: [`${uncertain} ${there}`, check],
+    both_paid: [`Both sides hold money for ${days}. Stripe holds ${stripe(kept)} and Nectar holds ${received}.${owed ? ` Nectar still asks for ${owed}. Do not collect it before comparing the bills.` : ''}${other}`,
+      `${compare} ${bills.every(row => row.receivedCents <= row.creditedCents) ? 'The credit already covers the payment here. Do not refund or credit it again.' : 'Return only a verified duplicate amount still outstanding, once, on one side.'} ${onward}`],
+    unpaid_here: [`Nectar’s ${bills.length > 1 ? 'bills' : 'bill'} ${names} ${bills.length > 1 ? 'cover' : 'covers'} ${days} too. Nectar still asks for ${owed}.${other}`,
       `Compare the lines before you collect it. If they are for the same service, keep one of the two bills. ${onward}`],
     closed_here: [`Nectar’s bill ${names} for ${days} holds no money. Stripe holds ${stripe(kept)}.`, `No refund is due on Nectar’s bill. Do not ask for it again before you have compared the lines of both. ${onward}`],
     draft_here: [`Nectar has a draft for ${days}, not issued, so no payment for these days is recorded here.`, `Decide which side bills these days before you issue the draft. ${onward}`],
@@ -83,7 +99,7 @@ function said({ facts, beside, state, bills, running, ends, onNoBill }: Read) {
       'Nothing here needs a refund or a collection for these days. Stripe is the only side that bills this plan: see there that it still runs, and end it there only if the customer leaves. Then mark this task done.'],
     returned_there: [`${there} ${nectar}`, `Give nothing back here for Stripe’s payment. If the plan still runs in Stripe, its next renewal charges again. ${onward}`],
   }
-  const [finding, next] = text[state], waiting = state === 'disputed' || state === 'charge_unresolved'
+  const [finding, next] = text[state], waiting = state === 'disputed' || !!uncertain
   return { finding: `${finding}${back}${restOf(facts, stripe)}${held ? ` You also hold ${held} from this customer on no bill. The records do not say what it is for, so it can be a second payment for these days.` : ''}`,
     next: `${held && !waiting ? `First find out what the ${held} on no bill is for, and leave it there until you have compared both sides. Then return it or use it for a bill, never both. ` : ''}${next}` }
 }
@@ -95,7 +111,8 @@ async function bothSides(env: Bindings, facts: ChargedThere, told: ChargedThere[
     all<Held>(env, `SELECT p.currency, SUM(${UNALLOCATED_SQL}) AS cents FROM nc_payments p WHERE p.customer_id = ? GROUP BY p.currency HAVING cents > 0 ORDER BY p.currency`, facts.customer)])
   const ends: string | null = plan?.end_date ?? null, running = facts.shared.map(days => ({ from: days.from, to: ends && ends < days.to ? ends : days.to })).filter(days => days.from < days.to)
   const issued = found.filter(row => row.issued).map(row => row.bill), bills = issued.length ? issued : found.map(row => row.bill)
-  const state: BothSidesState = facts.dispute === 'open' || beside.length || issued.some(row => row.disputed) ? 'disputed' : issued.some(row => row.chargeUnresolved) ? 'charge_unresolved' : !keptThere(facts) ? 'returned_there'
+  const state: BothSidesState = facts.dispute === 'open' || beside.length || issued.some(row => row.disputed) ? 'disputed'
+    : issued.some(row => row.chargeUnresolved) ? 'charge_unresolved' : issued.some(row => row.refundUnresolved) ? 'refund_unresolved' : !keptThere(facts) ? 'returned_there'
     : issued.some(row => row.receivedCents > 0) ? 'both_paid' : issued.some(row => row.owedCents > 0) ? 'unpaid_here' : issued.length ? 'closed_here' : found.length ? 'draft_here' : running.length ? 'not_billed_here' : 'not_running_here'
   const { customer: _customer, ...stripe } = facts
   return { state, stripe, here: bills, onNoBill, ...said({ facts, beside, state, bills, running, ends, onNoBill }) }
