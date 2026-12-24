@@ -184,7 +184,7 @@ disclosing customer information.
 | `nectar.reminder.delivery` | `read.reminder_delivery` | Full `read` or customers and invoices with `receivables` | Issued `invoice` UUID and integer `stage` | Check one cadence reminder and its bounce follow-up. |
 | [`nectar.invoice.delivery`](#check-an-invoice-email) | `read.invoice_delivery` | Customers, invoices | Issued `invoice` UUID | Whether the invoice email was accepted, refused or unknown, with the reason and next step. |
 | `nectar.bills.planned` | `read.planned_bills` | Customers, invoices | Optional `status`, `customer` UUID and `plan` | Read it every day: which later bills go out when, what was issued and what is held. `needsAttention` counts the ones that need someone, a plan that waits for approval included, and `next` says who does what. `invoiceId` is the ID `nectar.invoice.send` takes. A planned bill is not owed until it is issued. |
-| [`nectar.move.check`](#check-a-move-from-stripe-billing) | `read.move_check` | Full `read` | Optional `list` and `page` | While the company leaves Stripe Billing: what can start here, how each customer will pay the first bill, who has no way to pay it and what a person does next. |
+| [`nectar.move.check`](#check-a-move-from-stripe-billing) | `read.move_check` | Full `read` | Optional `source`, `list` and `page` | For one subscription source (Stripe Billing, Chargebee or Paddle), what can start here, how each customer will pay the first bill, who has no way to pay it and what a person does next. |
 | `nectar.reminder.recovery` | `read.reminder_recovery`, `read.reminder_delivery` and `read.collection_detail` together | Full `read` or customers, invoices, payments and reports with `receivables` | UTC `from`, `to`, `asOf` | Count invoices with newly recorded payments and check applications, cash refunds and reversals after reminder attempts. |
 | [`nectar.statement.match`](#record-a-bank-statement) | `read.bank_matches` | Customers, invoices, payments | `content`, the bank's CSV or OFX file | Which invoice each bank line pays and why. It records nothing. |
 | [`nectar.bills.read`](#bill-a-signed-offer) | `read.bills` | Invoices, payments | `since`, a day or the last `next_since`, or up to 40 of `reference` | Each bill made from a signed offer as it stands now, with its tax, balance, payments, refunds and credits. |
@@ -838,10 +838,16 @@ who said stop. The owner's lasting yes names no customer and stays.
 ### Check a move from Stripe Billing
 
 `nectar.move.check` answers before and after the owner starts subscriptions
-here. It uses the grant `read.move_check`. It reads only: a person uploads the
-Stripe files, the owner starts subscriptions and links cards, and a person
-stops them in Stripe. A `prepare` credential still cannot open
-`GET /api/nectar/shadow/check`.
+here. The `read.move_check` grant covers subscription cutover for one
+`source` at a time. With no imported subscriptions the check defaults to
+Stripe. Even `held: 0` can coexist with a blocked Recurly rollback. Ask
+the owner to inspect the [Move journal](/docs/move-in#undo-after-an-erasure)
+at `/app/import#jobs` and the erasure journal. Keep unresolved accounts
+on hold in both services.
+
+For Stripe, a person uploads the files, the owner starts subscriptions
+and links cards, and a person stops them in Stripe. A `prepare` credential
+still cannot open `GET /api/nectar/shadow/check`.
 
 `howCustomersPay` counts the customers whose first bill here is ahead. One
 customer can count under several ways:

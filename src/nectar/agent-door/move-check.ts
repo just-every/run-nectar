@@ -41,24 +41,27 @@ function rowsOf(which: List, check: Check): Row[] {
   }
 }
 
+const journalGuidance = 'Even with zero held subscriptions, this check cannot clear a move. It excludes Recurly accounts and cannot tell whether an import, undo or rollback is complete. Ask the owner to inspect the Move journal at /app/import#jobs and the erasure journal. Pause billing and collection for unresolved accounts in both services. A new draft cannot verify the original usage, charges or tax.'
+
 function nextStep({ source, summary, started, howCustomersPay: pay }: Check) {
   const biller = moveSourceName(source), page = `/app/import?source=${source}&check=yes`
   const steps = [
-    ...pay.withoutAWay ? [`${pay.withoutAWay} customer(s) have no way to pay the first bill: list no_way names each with what a person does. This does not stop the move.`] : [],
+    `${biller} subscription cutover only. ${journalGuidance}`,
+    ...pay.withoutAWay ? [`${pay.withoutAWay} customer(s) have no way to pay the first bill: list no_way names each with what a person does.`] : [],
     ...pay.cardsToLink.customers ? [`The owner can link ${pay.cardsToLink.customers} card(s) from Stripe at ${page}.`] : [],
-    ...summary.ready ? [`Only the owner starts the ready subscriptions, at ${page}. In ${biller}, a person then sets each one to cancel at the end of its period before its cutover date.`] : [],
+    ...summary.ready ? [`Only the owner starts the ready subscriptions at ${page}, once finance clears every included account. In ${biller}, a person then sets each one to cancel at the end of its period before its cutover date.`] : [],
     ...started.length ? [`Nectar cannot see whether ${biller} has stopped. A person sends a fresh ${biller} subscriptions list to shadow.handover (${WHOLE_LIST[source]}), which names every subscription that both would bill or neither would.`] : [],
     ...summary.held ? [`List held says why each stays in ${biller} for now.`] : [],
   ]
-  return steps.join(' ') || `Nothing from ${biller} waits to start here.`
+  return steps.join(' ')
 }
 
 const way = closed({ customers: integer, how: text })
 export const moveCheckTool = (env: Bindings) => bookRead<{ list?: List; page?: number; source?: MoveSource }>(env, moveScope, {
-  name: 'nectar.move.check', title: 'Check the move from the previous biller', untrusted: true, clauses: ['NEC-16', 'AGENT-005'],
-  description: `Before and after a company leaves Stripe Billing, Chargebee or Paddle: how many subscriptions can start here, are held or end there, the first invoices by month and currency, how each customer will pay the first bill, who has no way to pay it, what stays there and the next step. source names the biller; left out, it is the one whose subscriptions still wait here, and otherBillers names any other a move came from. It asks Stripe about saved cards now. howCustomersPay counts customers whose first bill is ahead, ready and already started ones together; one customer can count under several ways, and how says what each way takes. names holds one list, ${PAGE} rows a page: no_way (default: who cannot pay yet, why, and what a person does), ready or started (every subscription with its first invoice and payBy: saved_card, pay_page, bank_transfer; an empty payBy means no way, null means nothing is due), held (why), ending, cards_to_link, open_invoices and open_disputes (these stay with that biller). Never add amounts in different currencies. Read nextPage until it is null. Nothing here starts, charges or tells anyone anything, and a way to pay is not a payment.`,
+  name: 'nectar.move.check', title: 'Check subscription cutover for one biller', untrusted: true, clauses: ['NEC-16', 'AGENT-005'],
+  description: `Check subscription cutover for one source (Stripe Billing, Chargebee or Paddle). ${journalGuidance} Reports how many subscriptions can start here, are held or end there, the first invoices by month and currency, how each customer will pay the first bill, who has no way to pay it, what stays there and the next step. Without source, the check prefers a biller with waiting subscriptions and defaults to Stripe if none were imported. otherBillers lists other subscription sources. It asks Stripe about saved cards now. howCustomersPay counts customers whose first bill is ahead, ready and already started ones together; one customer can count under several ways, and how says what each way takes. names holds one list, ${PAGE} rows a page: no_way (default: who cannot pay yet, why, and what a person does), ready or started (every subscription with its first invoice and payBy: saved_card, pay_page, bank_transfer; an empty payBy means no way, null means nothing is due), held (why), ending, cards_to_link, open_invoices and open_disputes (these stay with that biller). Never add amounts in different currencies. Read nextPage until it is null. Nothing here starts, charges or tells anyone anything, and a way to pay is not a payment.`,
   inputSchema: { type: 'object', additionalProperties: false, required: [], properties: {
-    source: { enum: Object.keys(MOVE_SOURCES), description: 'The previous biller. The one whose subscriptions still wait here when left out.' },
+    source: { enum: Object.keys(MOVE_SOURCES), description: 'Subscription source. Defaults to Stripe when no subscriptions have moved.' },
     list: { enum: [...Object.keys(LISTS), 'started'], description: 'Which names to return. no_way when left out.' }, page: { ...integer, minimum: 1, description: 'From nextPage of the last answer. 1 when left out.' } } },
   outputSchema: projection({
     asOf: date, currency: text, source: { enum: Object.keys(MOVE_SOURCES) }, otherBillers: list({ enum: Object.keys(MOVE_SOURCES) }),

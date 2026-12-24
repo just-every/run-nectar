@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "c82e56ad757fee8d5736408077863e7aeca4deeb4c0155bee8573c5e3f4b9643",
+      "sha256": "5bc18b23998dbdc4fe9a4bdbc1b7d69707143ffe92368187be8bac7b6d231cf3",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -322,7 +322,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "217c264e6737c283fabe561e96439262557fa9d9f14ad1c0bfc75e0d0fdab811",
+      "sha256": "fa5d9bc4778177cceea4938c87e6f39436f2a945d739f3c3213e66a5bee5d220",
       "executable": false
     },
     "docs/overview.md": {
@@ -498,7 +498,7 @@
       "executable": false
     },
     "IMPORTING.md": {
-      "sha256": "fe665bf8f485bbcbdd0a566d5f37704d8e3d4aee4b4c37a26a9075c7ed63bc16",
+      "sha256": "85d34dc6e1e2a1f6f8dd7c5db989a6b8c7e79dc4b0028493c80ec3caeddf71e9",
       "executable": false
     },
     "LICENSE": {
@@ -5062,7 +5062,7 @@
       "executable": false
     },
     "src/nectar/agent-door/move-check.ts": {
-      "sha256": "7418ae6ea2ebcf6ebb2d5feba7ec5feb07f0fee0df1f0adb780870846f78fbb1",
+      "sha256": "1bdfb63b39ca0f9cd4a7841b7be5f62061ad0cd8f71c90d879db5a73cab01d45",
       "executable": false
     },
     "src/nectar/agent-door/no-figure.ts": {
@@ -7606,7 +7606,7 @@
       "executable": false
     },
     "src/nectar/ui/review.ts": {
-      "sha256": "47918898663815cb7d1f5f2a1cbe244dcbcd5ab2ecdc1f9c30808cea8b3dcfd9",
+      "sha256": "d3cd93cdf3f54aabfc74fa6d54d22277b83df7ea00af5ad7e612fe2b2a29a1ed",
       "executable": false
     },
     "src/nectar/ui/security.ts": {
