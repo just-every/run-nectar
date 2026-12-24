@@ -55,38 +55,51 @@ export async function customerBills(env: Bindings, session: CustomerSession, bin
 }
 
 /** How a bill of this customer stands once the other card was asked to pay it, whoever asked. */
-async function alreadyAsked(env: Bindings, session: CustomerSession, id: string) {
-  if (!await one(env, `${askedOtherCard} AND n.customer_id=?`, id, session.customer)) return null
-  const row = await storedNativeCollection(env, id)
-  return { invoice: (await billWords(env, session, row)).words.invoice, status: outcome(row.status) }
+async function alreadyAsked(env: Bindings, session: CustomerSession, id: string, method: string) {
+  const claim = await one(env, `SELECT n.status,json_extract(r.basis_json,'$.paymentMethodRef') AS method
+    FROM nc_native_collections n JOIN nc_native_reconfirmations r ON r.collection_id=n.id
+    WHERE n.id=? AND n.customer_id=? AND r.claimed_at IS NOT NULL AND json_extract(r.basis_json,'$.paymentMethodRef')<>n.payment_method_ref`, id, session.customer)
+  if (!claim) return null
+  insist(claim.method === method, 'native_collection_card_changed', 409)
+  return outcome(claim.status)
 }
 
 /** One charge, whoever asks and however often: a bill the other card was already asked to pay only tells how it stands. */
-async function payRefusedBill(env: Bindings, session: CustomerSession, value: string, method: string): Promise<{ invoice: string; status: CustomerBillState }> {
+async function payRefusedBill(env: Bindings, session: CustomerSession, value: string, method: string, replay: boolean): Promise<{ invoice: string; status: CustomerBillState }> {
   const customer = session.customer, by = replacedBy(customer), id = value.split('.')[0]!
   insist(await one(env, 'SELECT 1 FROM nc_native_collections WHERE id=? AND customer_id=?', id, customer), 'native_collection_not_found', 404)
-  const before = await alreadyAsked(env, session, id)
-  if (before) return before
   const row = await storedNativeCollection(env, id), shown = await billWords(env, session, row)
   insist(shown.value === value, 'native_recovery_basis_changed', 409)
-  const payer = customerPayer(row.prepared_by, customer), { stripe } = await stripeForAccount(env, row.account_ref).catch(providerUnavailable)
-  const card = await savedCard(stripe, row.stripe_customer_ref).catch(providerUnavailable)
-  insist(card.paymentMethodRef === method, 'native_collection_card_changed', 409)
-  insist((await chosenCardState(env, row.account_ref, card)).state === 'chosen', 'payment_method_unusable', 409)
-  const current = await recoverySource(env, payer, row, card), selected = await providerBasis(env, row, current)
-  const recovery = newId(), at = clockInstant(env), owner = async () => insist(await one(env, `SELECT 1 WHERE ${ownerSql}`, row.prepared_by), 'native_recovery_not_eligible', 409)
-  const basis = { ...current.basis, factorReference: by, consent: { ...shown.words, acceptedAt: at, session: session.jti } }, hash = await fingerprint(basis)
-  await owner()
-  await commit(env, [...recoveryGuards(env, [customerSessionGuard(env, session), guard(env, 'native_recovery_not_eligible', ownerSql, row.prepared_by),
-      guard(env, 'payment_link_mode_changed', `EXISTS(SELECT 1 FROM (SELECT ? AS terms_json,? AS account_ref) k WHERE ${linkModeSql('k')})`, JSON.stringify({ livemode: basis.livemode }), row.account_ref),
-      guard(env, 'native_recovery_invoice_managed', "NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')) AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)", row.invoice_id, row.invoice_id)], row, current),
-      stmt(env, `INSERT INTO nc_native_reconfirmations(id,collection_id,invoice_id,customer_id,original_revision,payment_intent_ref,amount_cents,first_failed_at,failure_json,basis_json,basis_hash,hold_basis,policy_json,prepared_by,prepared_at,claimed_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, recovery, row.id, row.invoice_id, customer, row.revision, row.payment_intent_ref, row.amount_cents, row.reconciled_at, canonical(current.failure), canonical(basis), hash, current.hold.basis, canonical(current.selection.policy), row.prepared_by, at, at),
-      stmt(env, 'INSERT INTO nc_native_reconfirmation_authority(id,customer_id,session_id,factor_reference) VALUES(?,?,?,?)', recovery, customer, session.jti, by),
-      stmt(env, "UPDATE nc_native_collections SET status='claimed',revision=? WHERE id=?", newId(), row.id)],
-    { actor: by, action: 'collection.recovery.claim', subject: row.id, detail: { recovery, paymentIntentRef: row.payment_intent_ref, basisHash: hash, attempt: 2, newCard: true, wording: shown.words, owner: row.prepared_by } })
-  const sent = await sendClaimedRecovery(env, payer, row, { id: recovery, holdBasis: current.hold.basis, basis }, selected, owner)
-  return { invoice: shown.words.invoice, status: outcome(sent.status) }
+  const invoice = shown.words.invoice, before = await alreadyAsked(env, session, id, method)
+  // The setup may be complete while its selected bill is still being checked before claim.
+  // Only the request that completed it may initiate recovery.
+  if (before || replay) return { invoice, status: before ?? 'checking' }
+  try {
+    const payer = customerPayer(row.prepared_by, customer), { stripe } = await stripeForAccount(env, row.account_ref).catch(providerUnavailable)
+    const card = await savedCard(stripe, row.stripe_customer_ref).catch(providerUnavailable)
+    insist(card.paymentMethodRef === method, 'native_collection_card_changed', 409)
+    insist((await chosenCardState(env, row.account_ref, card)).state === 'chosen', 'payment_method_unusable', 409)
+    const current = await recoverySource(env, payer, row, card), selected = await providerBasis(env, row, current)
+    const recovery = newId(), at = clockInstant(env), owner = async () => insist(await one(env, `SELECT 1 WHERE ${ownerSql}`, row.prepared_by), 'native_recovery_not_eligible', 409)
+    const basis = { ...current.basis, factorReference: by, consent: { ...shown.words, acceptedAt: at, session: session.jti } }, hash = await fingerprint(basis)
+    await owner()
+    await commit(env, [...recoveryGuards(env, [customerSessionGuard(env, session), guard(env, 'native_recovery_not_eligible', ownerSql, row.prepared_by),
+        guard(env, 'payment_link_mode_changed', `EXISTS(SELECT 1 FROM (SELECT ? AS terms_json,? AS account_ref) k WHERE ${linkModeSql('k')})`, JSON.stringify({ livemode: basis.livemode }), row.account_ref),
+        guard(env, 'native_recovery_invoice_managed', "NOT EXISTS(SELECT 1 FROM nc_automatic_collections WHERE invoice_id=? AND status NOT IN ('revoked','invalidated')) AND NOT EXISTS(SELECT 1 FROM nc_prepaid_topup_claims WHERE invoice_id=?)", row.invoice_id, row.invoice_id)], row, current),
+        stmt(env, `INSERT INTO nc_native_reconfirmations(id,collection_id,invoice_id,customer_id,original_revision,payment_intent_ref,amount_cents,first_failed_at,failure_json,basis_json,basis_hash,hold_basis,policy_json,prepared_by,prepared_at,claimed_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, recovery, row.id, row.invoice_id, customer, row.revision, row.payment_intent_ref, row.amount_cents, row.reconciled_at, canonical(current.failure), canonical(basis), hash, current.hold.basis, canonical(current.selection.policy), row.prepared_by, at, at),
+        stmt(env, 'INSERT INTO nc_native_reconfirmation_authority(id,customer_id,session_id,factor_reference) VALUES(?,?,?,?)', recovery, customer, session.jti, by),
+        stmt(env, "UPDATE nc_native_collections SET status='claimed',revision=? WHERE id=?", newId(), row.id)],
+      { actor: by, action: 'collection.recovery.claim', subject: row.id, detail: { recovery, paymentIntentRef: row.payment_intent_ref, basisHash: hash, attempt: 2, newCard: true, wording: shown.words, owner: row.prepared_by } })
+    const sent = await sendClaimedRecovery(env, payer, row, { id: recovery, holdBasis: current.hold.basis, basis }, selected, owner)
+    return { invoice, status: outcome(sent.status) }
+  } catch (error) {
+    if (error instanceof NectarError) {
+      const status = await alreadyAsked(env, session, id, method)
+      if (status) return { invoice, status }
+    }
+    throw error
+  }
 }
 
 export function refusedBillValues(values: string[]) {
@@ -94,14 +107,13 @@ export function refusedBillValues(values: string[]) {
   return [...new Set(values)]
 }
 /** Each bill by itself, with the one card the customer saw. What could not be asked for is still unpaid, says why, and may be asked again. */
-export async function payRefusedBills(env: Bindings, session: CustomerSession, values: string[], method: string) {
+export async function payRefusedBills(env: Bindings, session: CustomerSession, values: string[], method: string, replay = false) {
   const bills = []
   for (const value of values) {
-    try { bills.push(await payRefusedBill(env, session, value, method)) } catch (error) {
+    try { bills.push(await payRefusedBill(env, session, value, method, replay)) } catch (error) {
       if (!(error instanceof NectarError)) throw error
-      // The same page sent twice, or the owner's yes, at one moment: one of the two made the claim, and that one is told.
       const id = value.split('.')[0]!
-      bills.push(await alreadyAsked(env, session, id) ?? { collection: id, status: 'not_charged' as const, error: error.code })
+      bills.push({ collection: id, status: 'not_charged' as const, error: error.code })
     }
   }
   return bills
