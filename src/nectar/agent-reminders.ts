@@ -59,8 +59,9 @@ export async function planReminder(env: Bindings, invoiceId: string, hasBill: bo
   // Never remind anyone of a bill they never had.
   const mailed = (await invoiceEmailHistory(env, invoiceId)).filter(row => (row.outcomes as DeliveryOutcome[]).some(item => item.role === 'billing' && ![...NOT_TAKEN, 'waiting'].includes(deliveryState(item.status))))
   if (!hasBill && !mailed.some(row => row.bounced_at === null)) return noSend(mailed.length ? 'invoice_bounced' : 'invoice_never_mailed')
-  const L = customerText(invoice.language, invoice.currency), values = { invoice: invoice.number, merchant: invoice.business.legal_name }
-  const data = await portalData(env, { customer: found.customer_id }, invoiceId), payment = paymentDetails(data, L), held = data.invoices[0].held_credit_cents
+  const data = await portalData(env, { customer: found.customer_id }, invoiceId)
+  const L = customerText(invoice.language, invoice.currency, data.merchant!.day_first), values = { invoice: invoice.number, merchant: invoice.business.legal_name }
+  const payment = paymentDetails(data, L), held = data.invoices[0].held_credit_cents
   const subject = L.t('reminder.subject', values), body = [
     `${L.t('reminder.due', { ...values, amount: L.money(invoice.total_cents), date: L.day(invoice.due_date) })} ${await partPaid(env, invoice, L) ?? L.t('reminder.owed', { owed: L.money(invoice.balance_cents) })}`,
     // As the bill's own mail and page say it.

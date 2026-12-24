@@ -107,6 +107,7 @@ export async function agentMailFlow(say = () => {}) {
     assert.doesNotMatch(await h.page('/app', owner), /Your agent asks/)
     const [mail, ...more] = mailsTo(ada.email)
     assert.deepEqual([more.length, mail.attachments[0].filename], [0, 'invoice.pdf'])
+    assert.match(mail.text, /, due 15 December 2026\./, 'The mail writes its dates as the bill does')
     // Whoever answers the customer's call opens the very document the customer holds.
     const copy = await h.raw(`/app/invoices/${ada.invoice}.pdf`, { cookie: owner })
     assert.deepEqual([copy.status, copy.headers.get('content-type'), Buffer.from(await copy.arrayBuffer()).toString('base64')], [200, 'application/pdf', mail.attachments[0].content])
@@ -172,7 +173,7 @@ export async function agentMailFlow(say = () => {}) {
     await h.advanceClock('2026-12-19T09:00:00Z')
     const late = await held(REMINDER, { invoice: ada.invoice })
     assert.deepEqual([late.shown.ask.title, late.shown.ask.to], ['Mail a payment reminder', [ada.email]])
-    assert.match(late.shown.ask.text, /^Reminder: invoice INV-000001 .*was due December 15, 2026\. GBP 92\.00 is still owed\.\n\nHow to pay\nInvented Bank/s)
+    assert.match(late.shown.ask.text, /^Reminder: invoice INV-000001 .*was due 15 December 2026\. GBP 92\.00 is still owed\.\n\nHow to pay\nInvented Bank/s)
     await pay(ada, '92.00')
     say('I PLAY THE CUSTOMER: Ada pays')
     assert.equal((await today(late)).state, 'ended')

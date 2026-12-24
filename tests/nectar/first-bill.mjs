@@ -230,7 +230,7 @@ async function cardDeskFlow({ h, owner, api, agent, call, read, propose }) {
   const [bo, cy, dee] = [await issue(visit('BO')), await issue(visit('CY')), await issue(visit('DEE'))]
   await h.advanceClock('2026-12-22T14:32:00Z')
   await h.raw(`/cdn-cgi/local/scheduled?time=${Date.parse('2026-12-22T14:32:00Z')}&cron=${encodeURIComponent('* * * * *')}`)
-  assert.match(mail(paid)[0].text, /It is paid, and you owe nothing on it\. The payment was received on December 22, 2026/)
+  assert.match(mail(paid)[0].text, /It is paid, and you owe nothing on it\. The payment was received on 22 December 2026/)
   assert.doesNotMatch(mail(paid)[0].text, /, due /)
   assert.match(mail(visit('BO'))[0].text, /, due /)
 

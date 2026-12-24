@@ -1,4 +1,5 @@
 import { invoiceDeliveryStatus, invoiceEmailHistory, invoicePaid, reserveIssuedInvoice } from './invoice-delivery'
+import { issuedBy } from './portal-data'
 import { billedTo } from './bill-to'
 import { heldCreditCents } from './held-credit'
 import { transferInstructionIssue } from './transfer-instructions'
@@ -404,7 +405,7 @@ async function finaliseCore(source: Bindings, actor: Actor, input: Input, trialA
       stmt(env, `UPDATE nc_invoices SET (legal_name, tax_destination_state)=(SELECT name, tax_destination_state FROM nc_customers WHERE id=nc_invoices.customer_id),
         status = 'issued', number = ?, issue_date = ?, due_date = ?, issued_by = ?, issued_at = ?,billing_entity_id=?,billing_route_json=? WHERE id = ?`, number, issueDate, due, actorLabel(actor), now(),allocation.entityId,allocation.routeJson, invoice.id),
       ...await hierarchyIssueStatements(env,invoice),
-      ...await reserveIssuedInvoice(env, { ...invoice, number, due_date: due }, customer, parseJson<Row>(allocation.routeJson, {}).legalName ?? business.legal_name),
+      ...await reserveIssuedInvoice(env, { ...invoice, number, due_date: due }, customer, issuedBy(business, parseJson<Row>(allocation.routeJson, {}))),
       ...prepaidPurchaseIssueStatements(env,invoice,calculation.inputs ?? {}),
       ...(card?.statements ?? []),
       ...await issueApplicationStatements(env,invoice,credited+(card?.amountCents ?? 0)),
