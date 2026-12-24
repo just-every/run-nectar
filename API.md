@@ -925,19 +925,29 @@ of invoices and payments. `state` is one of:
 
 | `state` | Meaning |
 | --- | --- |
-| `not_billed_here` | Nectar has issued no bill for those days |
+| `disputed` | A bank has yet to decide on a payment of either side, or on another Stripe invoice for the same days: give nothing back and collect nothing more |
+| `charge_unresolved` | A card charge here has no answer yet, so it is not known whether the customer paid here |
+| `not_billed_here` | Nectar has issued no bill for those days, and the next bill run can |
+| `not_running_here` | The plan ended here before those days, as when a move is taken back: no bill run will bill them |
 | `draft_here` | Only a draft covers them |
 | `unpaid_here` | Nectar's bill for them is not paid |
 | `both_paid` | Both sides hold money for them |
 | `closed_here` | Nectar's bill is settled and holds no money |
-| `returned_there` | Stripe gave all of its money back |
+| `returned_there` | Stripe holds none of its money any more: refunded, or taken back by the bank |
 
-`stripe` holds Stripe's invoice: `paidCents`, `refundedCents`, `disputed`, the
-`shared` days (`to` is the day after the last), and `whole`, which is `false` when
+`stripe` holds Stripe's invoice: `paidCents`, `refundedCents`, `lostCents` (what the
+bank took back), `dispute` (`open`, `lost`, `closed` with the money kept, or `null`), the
+`shared` days (one entry for each unbroken period; `to` is the day after the last), and `whole`, which is `false` when
 that invoice also holds other lines or days. `sharedCents` of `linesCents` is on
 lines that reach into the shared days, before tax and discounts. `here` lists
-Nectar's bills for them. `finding` and `next` say it in words. End, charge or
-refund nothing on the title alone.
+Nectar's bills for them, with `receivedCents` after the `returnedCents`. `onNoBill` is
+money held from this customer on no bill: its purpose is not known. `finding` and `next`
+say it in words. End, charge or refund nothing on the title alone.
+
+`task.complete` closes the task. If no bill here held money for those days then, and both
+sides hold money for them later, the daily run opens the same task again, once (`task.reopen`
+in the audit). `outcome` still says what it was closed with. A task closed while both
+payments were in view stays closed.
 
 Example contract terms, with a `prepare` credential:
 

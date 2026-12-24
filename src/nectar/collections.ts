@@ -18,7 +18,7 @@ import { openAtPreviousBiller } from './movein/open-elsewhere'
 import { collectionHold } from './cadence-holds'
 import { cadenceSourceGuard, cadenceSourceSequence } from './cadence-policy'
 import { clockInstant } from './clock'
-import { withBothSides } from './movein/both-sides'
+import { closedWith, withBothSides } from './movein/both-sides'
 
 export const BUCKETS = ['current', '1-30', '31-60', '61-90', '90+'] as const
 const bucket = (overdue: number) => overdue <= 0 ? 'current' : overdue <= 30 ? '1-30' : overdue <= 60 ? '31-60' : overdue <= 90 ? '61-90' : '90+'
@@ -178,7 +178,7 @@ export async function completeTask(env: Bindings, actor: Actor, input: Input) {
   const task = await one(env, 'SELECT * FROM nc_tasks WHERE id = ?', input.text('task', { max: 100 }))
   insist(task, 'task_not_found', 404)
   insist(task.status === 'open', 'already_done', 409)
-  const outcome = input.text('outcome', { max: 1000 })
-  await commit(env, [stmt(env, "UPDATE nc_tasks SET status = 'done', done_by = ?, done_at = ?, outcome = ? WHERE id = ? AND status = 'open'", actorLabel(actor), now(), outcome, task.id)], { actor: actorLabel(actor), action: 'task.complete', subject: task.id, detail: { outcome } })
+  const outcome = input.text('outcome', { max: 1000 }), seen = await closedWith(env, task)
+  await commit(env, [stmt(env, "UPDATE nc_tasks SET status = 'done', done_by = ?, done_at = ?, outcome = ? WHERE id = ? AND status = 'open'", actorLabel(actor), now(), outcome, task.id)], { actor: actorLabel(actor), action: 'task.complete', subject: task.id, detail: { outcome, ...seen } })
   return { id: task.id }
 }

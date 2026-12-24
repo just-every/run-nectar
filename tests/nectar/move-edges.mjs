@@ -143,6 +143,7 @@ export async function moveEdgesFlow(h, owner) {
     await (await h.raw('/app/answers', { cookie: owner, form })).text()]
   for (const page of pages) { assert.match(page, /EUR \d/); assert.equal(page.match(/.{0,80}\$\d.{0,20}/g), null) }
   await moveYear()
+  await runIsolated('both-sides', 'bothSidesFlow', () => import('./both-sides.mjs'))
   await runIsolated('paddle-move', 'paddleMoveFlow', () => import('./paddle-move.mjs'))
   console.log('Move edges: same-day cancellation, renewal day, trial coupons and tax, weekly amounts, hand-over gaps, a late start and euro pages passed')
 }

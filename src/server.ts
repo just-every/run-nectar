@@ -58,6 +58,7 @@ import { authHold } from './nectar/auth-hold'
 import { expireIdempotency } from './nectar/idempotency'
 import { identity } from './identity'
 import { sendCertificateReminders } from './nectar/certificate-reminders'
+import { reopenPaidTwice } from './nectar/movein/both-sides'
 import { deliverPendingAlerts } from './nectar/notification-mail'
 import { deliverNexusAlerts } from './nectar/tax-nexus-mail'
 import { nectarResponse } from './nectar/http'
@@ -99,6 +100,7 @@ export default withDemo(withFirstRun({
         { name: 'agent-call-cleanup', run: () => expireReplayCalls({ options: { db: runtimeBindings(env).DB }, now: Date.now }) },
         { name: 'idempotency-expiry', run: () => expireIdempotency(runtimeBindings(env)) },
         { name: 'financial-retention', run: () => removeExpiredFinancialRecords(runtimeBindings(env)) },
+        { name: 'paid-on-both-sides', run: () => reopenPaidTwice(runtimeBindings(env)) },
         { name: 'processor-cash-escalation', run: () => escalateProcessorCash(runtimeBindings(env),controller.scheduledTime) },
         { name: 'prepaid-settlement', run: () => runPrepaidSettlement(runtimeBindings(env)) },
         { name: 'cadences', run: () => runCadences(runtimeBindings(env),controller.scheduledTime) },

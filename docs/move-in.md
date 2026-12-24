@@ -430,17 +430,29 @@ in which the plan also runs here. That alone does not prove that the customer pa
 Nectar ends, charges and refunds nothing for it. Under **Receivables → Follow-up tasks** the task
 shows what both sides hold now:
 
-- **Nectar has issued no bill**, or only a draft: nothing is paid twice yet. Decide which side
-  bills those days before the next bill run;
-- **Nectar's bill is not paid**: do not collect it until you have compared the two;
+- **A bank disputes a payment**, in Stripe or here: answer it in Stripe. Until the bank has
+  decided, give nothing back on either side, or the customer can get the money twice;
+- **A card charge here has no answer yet**: check that payment first;
+- **Nectar has issued no bill**, or only a draft: no payment for those days is recorded here.
+  Decide which side bills them before the next bill run;
+- **The plan ended here** before those days, as when you take a move back: Stripe alone bills it.
+  Let it run there and mark the task done;
+- **Nectar's bill is not paid**: do not collect it until you have compared the two.
+  **Charge saved cards** does not tick it meanwhile. An automatic charge does not wait for the task;
 - **Both sides hold money**: compare the lines. Stripe's invoice can hold other items, or
   days before the start here. Give back only what is for the same service and the same days,
   once, on one side;
-- **Stripe gave the money back**: give nothing back here for it.
+- **Stripe holds no money any more**, because it was refunded or the bank took it back: give
+  nothing back here for it.
+
+If you also hold money from the customer on no bill, the task says so. It can be a second payment.
+Find out what it is for, then return it or use it for a bill, never both.
 
 Then open the subscription in Stripe and see whether it still runs. Leave exactly one side billing.
 If the plan already ends here, do not end it in Stripe as well: nobody would bill the customer.
-Mark the task done with what you did.
+Mark the task done with what you did. If you close it before Nectar has any money for those days
+and Nectar is paid for them later, the next daily run opens it again, once. If you close it with
+both payments in view, it stays closed.
 
 No task is not proof that nothing was charged twice. Nectar hears nothing without the webhook.
 It hears of a payment made before the webhook was added only when you send its events again, and

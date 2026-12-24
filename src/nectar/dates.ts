@@ -118,3 +118,7 @@ export function formatPeriod(start: string | null | undefined, endExclusive: str
   const day = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${start}T00:00:00Z`))
   return `${whole(day)} – ${whole(formatDate(last))}`
 }
+
+/** Days from `from` up to, and not including, `to`. */
+export interface Days { from: string; to: string }
+export const periodsText = (days: Days[]) => days.map(row => formatPeriod(row.from, row.to)).join(' and ')
