@@ -322,7 +322,7 @@
       "executable": false
     },
     "docs/move-in.md": {
-      "sha256": "b8c2820388c5c742d9719aba27c080805ae3d581c37d640b694e31c3dca06752",
+      "sha256": "c7abdca880f94578ddb8149c6d0fa764d0fab4ecdf521af0ef79b1e4d57d6e13",
       "executable": false
     },
     "docs/overview.md": {
@@ -5650,7 +5650,7 @@
       "executable": false
     },
     "src/nectar/http.ts": {
-      "sha256": "81fb5210f03298148e2a414f8b8c70263e502730c1d70cde89489c026493a800",
+      "sha256": "a9a74f2d3b1dd3dc3bfeaebd82be1e4956ad614d8fa5f01c88b2ae7f97d8a4f9",
       "executable": false
     },
     "src/nectar/idempotency.ts": {
@@ -6122,7 +6122,7 @@
       "executable": false
     },
     "src/nectar/movein/import.ts": {
-      "sha256": "0f917d524c2e956c02611a64b942597b550bdddd9cc2ee1a8a682381a82c5ec1",
+      "sha256": "ab54794b4e83da998a4da407f29107e2798651a4ca2826259a3cd8acbe895b1f",
       "executable": false
     },
     "src/nectar/movein/investigations.ts": {
@@ -6159,6 +6159,10 @@
     },
     "src/nectar/movein/recurly-accounts.ts": {
       "sha256": "ac76739c9e3c6d628e2488e89ce34d157f9e94e71cdf32ebe736931d9027ebbc",
+      "executable": false
+    },
+    "src/nectar/movein/recurly-reversal.ts": {
+      "sha256": "58caabdfa2f95f9002dcf1d12d40f2d2b1cccf156e597c77eb2d63eef444a106",
       "executable": false
     },
     "src/nectar/movein/rollback.ts": {
@@ -6826,7 +6830,7 @@
       "executable": false
     },
     "src/nectar/refusal-next.ts": {
-      "sha256": "7327fbd1624d629ef446478520b48d7e217cfe37a1f841ceb043fee16f075b13",
+      "sha256": "11598e6d71d13b82f28159ebf77e8c7722513149b1bc913b96135ec62df982a5",
       "executable": false
     },
     "src/nectar/regions.ts": {
@@ -7318,7 +7322,7 @@
       "executable": false
     },
     "src/nectar/ui/html.ts": {
-      "sha256": "0a9fcea59f25af6717ae2a246ae2fbabef3b37501119816447d4dc3cbcb33781",
+      "sha256": "db847fc6375a92ff72f85951dddff9288798161ad65e40b7fb0f7753a361e5f0",
       "executable": false
     },
     "src/nectar/ui/icons.ts": {
@@ -7586,7 +7590,7 @@
       "executable": false
     },
     "src/nectar/ui/review.ts": {
-      "sha256": "66a5d28dbf815fc9743a0e98882b0d2433bd4ec680011f48d8e8939c0785fbd5",
+      "sha256": "d5e8b5e40dd22ec7035bff36955b99560b76d39d575f35362554fc7213316446",
       "executable": false
     },
     "src/nectar/ui/security.ts": {
@@ -9010,7 +9014,7 @@
       "executable": false
     },
     "tests/nectar/recurly-accounts.mjs": {
-      "sha256": "081c7a01a3204828a5a98fc0b26eeb1035d00db46656e1a99ebced4da375cc88",
+      "sha256": "8254b4f043807ed7c359a9c97dd571c970bfff52261131dd506b912ba3a00e36",
       "executable": false
     },
     "tests/nectar/refund-credits-euro.mjs": {
