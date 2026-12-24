@@ -242,7 +242,7 @@
       "executable": false
     },
     "docs/bill-runs.md": {
-      "sha256": "2c5a11081228a0bdde1881d18914bda802d986c1fee151c4bad658850a371aa3",
+      "sha256": "1509c349c462007ddab4d56b4b2ca14cc0bd23e7b95f13ea743e7e011b6ab933",
       "executable": false
     },
     "docs/catalog-and-customers.md": {
@@ -5266,7 +5266,7 @@
       "executable": false
     },
     "src/nectar/billruns.ts": {
-      "sha256": "d4779d64d33fd457adc31479c8d27ddad48cec956c87d21921c9e476e1cea3e8",
+      "sha256": "dcf8deb6f945fd8b43c0754c790a28c0f11c22eb3013180804efe4077afedf5c",
       "executable": false
     },
     "src/nectar/bills-due.ts": {
@@ -7210,7 +7210,7 @@
       "executable": false
     },
     "src/nectar/ui/billing.ts": {
-      "sha256": "d36e2061c666c7b207b52548d479dfc90097b307e20f2ba7cff32e01b807e126",
+      "sha256": "349872648b78ab6af3e38eb091a7e269eef62202db87f037cd4b797ba6573c6a",
       "executable": false
     },
     "src/nectar/ui/cadences.ts": {
@@ -8354,7 +8354,7 @@
       "executable": false
     },
     "tests/nectar/erasure-record-kinds.mjs": {
-      "sha256": "a2eb39414f4622a2fea9c6982303681df3806496fa1e272e680b734474302551",
+      "sha256": "001a3b017e4d339a970c4c3186d4f458bb3b4726489e07425542396fb61dcb17",
       "executable": false
     },
     "tests/nectar/erasure-run.mjs": {
