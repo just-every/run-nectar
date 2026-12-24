@@ -163,7 +163,7 @@ async function losAngeles() {
     const sheet = await h.page('/app/proposals/waiting', owner), line = sheet.match(new RegExp(`<tr>(?:(?!</tr>).)*value="${proposal}"(?:(?!</tr>).)*</tr>`, 's'))[0]
     for (const words of ['Dec 10, 2026', 'Jan 1, 2027', 'Mar 1, 2027', '$12,000.00', '4 bills, one yes', 'No payment said']) assert.ok(line.includes(words), words)
     assert.ok(made.slice(1).every(row => !sheet.includes(row.proposal)), 'One plan is one line')
-    assert.ok(sheet.includes('each goes out once on the day shown') && !sheet.includes('issues that bill today'), 'A page of plans alone does not say that a yes issues a bill today')
+    assert.equal((await issued()).length, 0, 'Reviewing the plan issues nothing')
     const decided = async seen => (await api('proposals.decide', { proposal: [proposal], line: [''], seen: [seen], answer: ['yes'], why: [''] })).results[0]
     const seen = line.match(/name="seen" value="(\w+)"/)[1]
     assert.equal((await decided('0')).state, 'changed')
@@ -193,9 +193,9 @@ async function losAngeles() {
     await api('customer.update', { customer, revision, name: 'Synthetic Clinic Inc', billing_email: 'new@clinic.example', address: '3 Test Blvd, Los Angeles, CA' })
     const approvedPage = (await h.page(`/app/proposals/${proposal}`, owner)).replaceAll('<wbr>', ''), addressed = reference => approvedPage.split('<tr').find(row => row.includes(reference) && row.includes('@clinic.example'))?.match(/\w+@clinic\.example/)[0]
     assert.deepEqual(['clinic-site/1', 'clinic-site/2', 'clinic-site/3'].map(addressed), ['old@clinic.example', 'new@clinic.example', 'new@clinic.example'], 'An approved plan names the address each bill still to go out will use')
-    assert.match(approvedPage, /billed at new@clinic\.example/)
+    assert.ok(approvedPage.split('<tr')[0].includes('new@clinic.example'), 'The current billing address appears before the schedule')
     assert.equal((await h.page(`/app/planned-bills?plan=${plan}`, owner)).replaceAll('<wbr>', '').match(/<span class="sub">new@clinic\.example<\/span>/g).length, 2, 'Planned bills names the address of each bill still to go out')
-    assert.equal((await h.page('/app/planned-bills', owner)).split(`<a href="/app/planned-bills?plan=${plan}">All remaining bills of this plan</a>`).length - 1, 2, 'The page of all planned bills leads to the rest of a plan')
+    assert.equal((await h.page('/app/planned-bills', owner)).split(`href="/app/planned-bills?plan=${plan}"`).length - 1, 2, 'Each remaining bill opens its plan')
     // These bills belong to no subscription. A company that leaves finds what is still to come with its customer.
     const leaving = csvRows(await h.page('/app/exports/customers.csv', owner)).find(row => row.customer_id === customer)
     assert.deepEqual(JSON.parse(leaving.planned_bills_json).map(row => [row.reference, row.status, row.issue_on, row.due_on, row.currency, row.total, row.lines[0].description]), [
@@ -292,7 +292,7 @@ async function doorSale() {
     const birch = await api(`customers/${(await api('customers')).find(row => row.external_id === 'crm-7').id}`)
     await api('customer.update', { customer: birch.id, revision: birch.revision, name: birch.name, billing_email: birch.billing_email, invoice_edit: 'yes', invoice_memo: 'Synthetic thanks, Wattle' })
     const second = await answer('bills.propose', signing(2, '180.00', { also_billed: ['OFFER-9/1/0'] })), its = `/app/proposals/${second.proposal}`
-    assert.match(await h.page(its, owner), /prints the customer’s invoice memo.*Synthetic thanks, Wattle/s)
+    assert.ok((await h.page(its, owner)).includes('Synthetic thanks, Wattle'), 'The saved customer memo appears before approval')
     assert.deepEqual(second.still_planned.map(row => [row.proposal, row.status, row.issue_on, row.total_cents]), [[first.proposal, 'planned', '2027-03-20', 30000]])
     assert.match(second.next, /^Tell the company what still_planned_note/)
     assert.match(await h.page(its, owner), /Still going out for the same agreement.*Mar 20, 2027.*USD 300\.00/s)

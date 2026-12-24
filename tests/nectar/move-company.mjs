@@ -152,7 +152,10 @@ export async function moveCompanyFlow(h, owner) {
   const numbers = [...issued.issued]
   while (issued.next) {
     assert.equal(issued.remaining, rest.length - numbers.length)
-    assert.match(await h.page(`/app/billing/${again.id}`, owner), new RegExp(`${numbers.length} of these invoices are issued. ${issued.remaining} approved ones? (is|are) not: [^<]*Press “Finalize approved” to issue (it|them)\\.`), 'The owner sees which bills still wait')
+    const page = await h.page(`/app/billing/${again.id}`, owner)
+    const alert = page.match(/role="alert">.*?<span>([^<]+)<\/span>/)?.[1]
+    assert.deepEqual(alert?.match(/\d+/g)?.map(Number), [numbers.length, issued.remaining], 'The owner sees the issued and unissued counts')
+    assert.ok(page.includes('action="/app/do/invoice.finalise"') && page.includes(`name="run" value="${again.id}"`), 'The partially issued run can be finished')
     issued = await api(issued.next.action, issued.next.body); numbers.push(...issued.issued); requests++
   }
   assert.deepEqual([numbers.length, new Set(numbers).size, issued.refused], [rest.length, rest.length, []])

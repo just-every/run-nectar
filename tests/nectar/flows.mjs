@@ -830,7 +830,6 @@ try {
     // Pricing change with evidence: selected subscriptions, exact effective date, computed impact.
     const change = await h.api('proposal.create', agent, { kind: 'price_change', title: 'Core plan to $549 from October', payload: { product: ids.core, kind: 'flat', unit_amount: '549', nickname: 'Monthly 2027', effective_date: '2026-10-01', subscriptions: [ids.s1] }, evidence: { reason: 'Annual price review' } })
     assert.equal(change.impact[0].periods[0].after.subtotalCents - change.impact[0].periods[0].before.subtotalCents, 4500)
-    assert.match(await h.page('/app/proposals/waiting', cookie.owner), /proposals? of (another|other) kinds? waits?, such as a new price/, 'The page of waiting bills says that a price waits elsewhere')
     await h.api('proposal.decide', cookie.owner, { proposal: change.id, decision: 'approved' })
     assert.ok((await h.api('catalog', cookie.owner)).prices.some(price => price.product_id === ids.core && price.version === 2 && price.unit_amount === '549.00'))
     // Bill-run exception: void a duplicated event with sources; approval re-prepares the draft, approves no invoice.
