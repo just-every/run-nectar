@@ -24,7 +24,7 @@ import { rate, type EventIn, type Exception, type Line, type RatingInput } from 
 import { prepaidFinancialSources, type PrepaidReportBalance } from './financial-prepaid'
 import { clockInstant } from './clock'
 import { erasedVoids, type ErasedVoid } from './erased-voids'
-import type { Report, ReportComponent, ReportEntry, ReportInvoice } from './reports'
+import type { Report, ReportComponent, ReportEntry, ReportInvoice, UnbilledAmounts } from './reports'
 
 export type FinancialReportMetric = 'credits' | 'tax' | 'unbilled' | 'credit-balances' | 'refunds'
 export interface FinancialReportEntry extends Omit<ReportEntry, 'sourceKind'> {
@@ -94,7 +94,7 @@ const DEFINITIONS: Record<FinancialReportMetric, { title: string; definition: st
   },
   unbilled: {
     title: 'Unbilled rated usage',
-    definition: 'Usage lines rated by the invoice engine from current recorded inputs for live, unissued service periods starting in the selected month that have begun. Includes late usage, exact metric pricing, included allowances and lifecycle rules. Excludes base and seat charges, discounts, credits, minimum-commitment true-ups, one-time charges and tax. Snapshot metrics carry recorded state across the service period under the billing rule; this is a live calculation, not elapsed-to-now accrual or a forecast of future events. Issued periods, shadow subscriptions and periods owned entirely by the previous biller are excluded. Usage of an erased customer is outside this total and has no amount: it cannot be billed, and the erasure removed terms and properties that price it. What was unbilled at the erasure is listed as excluded, in the service periods begun by then, with its record count and quantity.',
+    definition: 'Current rated usage plus approved usage debits pending on the next invoice, before tax. The report covers begun, live, unissued service periods starting in the selected month. Each debit counts once in the month the last reviewed period ends, on the next bill due in arrears, even with no new usage. Drafts leave it pending until issue. Current usage includes late usage, exact metric pricing, allowances and lifecycle rules. Repeated previews of the same charge count once within this month. Snapshot metrics carry recorded state across the service period without forecasting new events. Excludes separate correcting invoices, base and seat charges, discounts, credits, minimum-commitment true-ups, one-time charges and tax. Shadow subscriptions and periods owned entirely by the previous biller are excluded. Erased customers cannot be billed. Their unbilled usage is listed separately by count and quantity in periods begun by the erasure. It has no amount because the erasure removed what priced it.',
   },
 }
 
@@ -118,20 +118,26 @@ function sourceHref(metric: FinancialReportMetric, id: string, month: string, cu
 
 const stringIds = (value: unknown) => Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []
 
-/** The usage periods that start in a month: the anchored month, or each metered price's own interval. */
-async function usagePeriods(env: Bindings, sub: Row, month: string): Promise<{ period: { start: string; end: string }; window?: BillingWindow }[]> {
+/** Service periods in billing order. An invoice for a fixed price billed in arrears can also collect
+ * a pending debit. The fixed charge itself stays out of usage. */
+async function usagePeriods(env: Bindings, sub: Row, month: string, hasDebit: boolean): Promise<{ period: { start: string; end: string }; window?: BillingWindow; fixedOnly?: boolean }[]> {
   const { basis, enabled } = await subscriptionCalendar(env, sub)
   if (!enabled) return [{ period: periodStartingIn(sub.anchor_day, month) }]
-  const metered = new Set(basis.items.filter(item => basis.prices[item.priceId].kind === 'unit').map(item => item.id)), ends = new Set<string>()
+  const metered = new Set<string>(), ends = new Set<string>()
   const from = `${month}-01`, to = addMonths(from, 1), last = basis.subscription.endDate ?? basis.subscription.contractEndDate ?? '9999-12-31'
-  for (const item of basis.items) if (metered.has(item.id)) {
-    const terms = basis.prices[item.priceId].billing ?? MONTHLY_ARREARS, anchor = billingAnchor(basis)
+  const anchor = billingAnchor(basis)
+  for (const item of basis.items) {
+    const price = basis.prices[item.priceId], terms = price.billing ?? MONTHLY_ARREARS
+    if (price.kind !== 'unit' && !(hasDebit && terms.timing === 'arrears')) continue
+    if (price.kind === 'unit') metered.add(item.id)
+    // An add-on's first service can begin this month within an interval that began last month.
     for (let period = billingPeriodContaining(anchor, terms, from); period.start < to; period = billingPeriodContaining(anchor, terms, period.end))
-      if (period.start >= from) ends.add(period.end < last ? period.end : last)
+      ends.add(period.end < last ? period.end : last)
   }
   return [...ends].sort().flatMap(end => dueBillingWindows(basis, end, addDays(end, 1))).flatMap(due => {
-    const window = selectBillingComponents(due, new Set(due.components.filter(component => metered.has(component.itemId)).map(component => component.key)))
-    return window ? [{ period: window.period, window }] : []
+    const keys = new Set(due.components.filter(component => metered.has(component.itemId)).map(component => component.key))
+    const window = keys.size ? selectBillingComponents(due, keys) : hasDebit && due.terms.timing === 'arrears' ? due : undefined
+    return window?.period.start.startsWith(month) ? [{ period: window.period, window, fixedOnly: !keys.size }] : []
   })
 }
 
@@ -153,16 +159,47 @@ async function erasedUsage(env: Bindings, business: Business, sub: Row, period: 
   })
 }
 
+/** Every open preview can carry the same next-invoice debits. Approval replayed through the latest issued
+ * monthly period, including periods with zero change. Its exclusive end anchors the debits in just one report. */
+async function correctionsDue(env: Bindings, month: string, customer: string | null) {
+  const rows = await all<{ id: string; subscription: string; start: string }>(env, `SELECT c.id, c.subscription_id AS subscription, MAX(i.period_end) AS start
+    FROM nc_usage_corrections c JOIN nc_usage_replays r ON r.correction_id=c.id
+    JOIN nc_invoices i ON i.id=r.invoice_id AND i.subscription_id=c.subscription_id AND i.customer_id=c.customer_id
+    JOIN nc_customers p ON p.id=c.customer_id
+    WHERE c.status='approved' AND p.erased_at IS NULL AND COALESCE(c.currency,'USD')=p.currency
+      AND c.id IN (SELECT correction_id FROM nc_usage_adjustments WHERE invoice_id IS NULL AND target_invoice_id IS NULL)
+      ${customer ? 'AND c.customer_id=?' : ''}
+    GROUP BY c.id HAVING substr(MAX(i.period_end),1,7)=?`, ...(customer ? [customer] : []), month)
+  return { subscriptions: new Set(rows.map(r => r.subscription)), starts: new Map(rows.map(r => [r.id, r.start])) }
+}
+
+function unbilledAmounts(lines: Line[]): UnbilledAmounts {
+  return { currentUsageCents: reportingTotal(lines.filter(line => USAGE.has(line.kind))),
+    pendingCorrectionCents: reportingTotal(lines.filter(line => line.kind === 'usage_correction')) }
+}
+
 async function unbilledSources(source: Bindings, business: Business, month: string, customer: string | null) {
   // Plans are rated side by side, so what they read costs a run few queries however many have usage.
-  const env = readsTogether(source), day = today(business.timezone), generatedAt = Date.now()
+  const env = readsTogether(source), generatedAt = clockInstant(source), day = today(business.timezone, generatedAt)
   const excluded: ReportExclusion[] = []
   const subs = await all(env, `SELECT s.*, c.name AS customer_name, c.erased_at FROM nc_subscriptions s
     JOIN nc_customers c ON c.id = s.customer_id WHERE s.billing_mode = 'live'
     ${customer ? 'AND s.customer_id = ?' : ''} ORDER BY c.name, s.created_at, s.id`, ...(customer ? [customer] : []))
-  const voids = subs.some(sub => sub.erased_at) ? await erasedVoids(env) : new Map<string, ErasedVoid>()
-  const periods = (await Promise.all(subs.map(async sub => (await usagePeriods(env, sub, month)).map(found => ({ sub, ...found }))))).flat()
-  const sources = await Promise.all(periods.map(async ({ sub, period, window }): Promise<[string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }] | null> => {
+  const [voids, debits] = await Promise.all([
+    subs.some(sub => sub.erased_at) ? erasedVoids(env) : new Map<string, ErasedVoid>(),
+    correctionsDue(env, month, customer),
+  ])
+  const periods = (await Promise.all(subs.map(async sub => {
+    const windows = await usagePeriods(env, sub, month, debits.subscriptions.has(sub.id))
+    return windows.map(({ period, window }) => {
+      // A fixed bill carrying a debit can come and go. Keep the existing link on the first metered
+      // period and distinguish any other cadence starting that day, even after one is issued.
+      const first = windows.find(other => other.period.start === period.start && !other.fixedOnly)
+      const suffix = window && window !== first?.window ? `--${window.terms.unit}-${window.terms.count}` : ''
+      return { sub, period, window, id: `${sub.id}--${period.start}${suffix}`, suffix }
+    })
+  }))).flat()
+  const rated = await Promise.all(periods.map(async ({ sub, period, window, id, suffix }) => {
     if (period.start > day || sub.start_date > day || sub.start_date >= period.end
       || sub.end_date && sub.end_date <= period.start
       || sub.cutover_start && (period.end <= sub.cutover_start || sub.cutover_start > day)) return null
@@ -179,31 +216,54 @@ async function unbilledSources(source: Bindings, business: Business, month: stri
     const result = rate(inputs)
     // Issuance during the input reads must not return a second contribution.
     if (await issued()) return null
-    const id = `${sub.id}--${period.start}`, href = sourceHref('unbilled', id, month, customer)
+    return { sub, period, id, suffix, inputs, result }
+  }))
+  // Read in parallel, count in billing order. A later window can preview an earlier price's usage as late
+  // and the same debit again. Keep all lines of the first window, including equal amounts and split prices.
+  const sources = new Map<string, { entry: FinancialReportEntry; evidence: UnbilledReportEvidence }>()
+  const counted = new Set<string>()
+  for (const row of rated) {
+    if (!row) continue
+    const { sub, period, id, suffix, inputs, result } = row
+    const href = sourceHref('unbilled', id, month, customer)
+    const charge = (line: Line) => line.kind === 'usage_correction'
+      ? `${line.evidence.correction}/${line.evidence.originalInvoice}`
+      : `${sub.id}/${line.priceId}/${line.periodStart}/${line.periodEnd}`
     const lines: UnbilledReportLine[] = result.lines.flatMap((line, index) => {
-      if (!USAGE.has(line.kind)) return []
+      const correction = line.kind === 'usage_correction'
+      if (!correction && !USAGE.has(line.kind)) return []
+      if (counted.has(charge(line))) return []
       const eventIds = stringIds(line.evidence.eventIds), contextEventIds = stringIds(line.evidence.contextEventIds)
+      // Historical ids cite the reviewed invoice. They are not fresh events in this period.
+      if (correction) {
+        const start = debits.starts.get(String(line.evidence.correction))
+        if (!start || start > period.start) return []
+        const lineId = `correction-${index + 1}`
+        return [{ ...line, lineId, eventIds, contextEventIds, events: [], href: `${href}#${lineId}` }]
+      }
       const wanted = new Set([...eventIds, ...contextEventIds]), lineId = `usage-${index + 1}`
       return [{ ...line, lineId, eventIds, contextEventIds, events: inputs.events.filter(event => wanted.has(event.eventId)), href: `${href}#${lineId}` }]
     })
     // An unrated/negative metric must remain inspectable rather than silently
     // disappearing as a zero total with no explanation or source evidence.
-    if (!lines.length && !result.exceptions.some(error => error.code.startsWith('metric_') || error.code === 'unrated_usage')) return null
-    const wanted = new Set(lines.flatMap(line => [...line.eventIds, ...line.contextEventIds]))
+    if (!lines.length && !result.exceptions.some(error => error.code.startsWith('metric_') || error.code === 'unrated_usage')) continue
+    for (const line of lines) counted.add(charge(line))
+    const wanted = new Set(lines.filter(line => USAGE.has(line.kind)).flatMap(line => [...line.eventIds, ...line.contextEventIds]))
     const events = inputs.events.filter(event => wanted.has(event.eventId))
-    const entry: FinancialReportEntry = { invoiceId: id, number: `${sub.external_id || sub.id} · ${period.start}`,
+    const entry: FinancialReportEntry = { invoiceId: id, number: `${sub.external_id || sub.id} · ${period.start}${suffix ? ' to ' + period.end : ''}`,
       customerId: sub.customer_id, customerName: sub.customer_name, sourceKind: 'subscription_period',
       subscriptionId: sub.id, periodStart: period.start, periodEnd: period.end,
-      amountCents: lines.reduce((sum, line) => sum + line.amountCents, 0), href }
-    return [id, { entry, evidence: { subscriptionId: sub.id, period, generatedAt, lines, events,
+      ...unbilledAmounts(lines), amountCents: reportingTotal(lines), href }
+    sources.set(id, { entry, evidence: { subscriptionId: sub.id, period, generatedAt, lines, events,
       eventIds: events.map(event => event.eventId), exceptions: result.exceptions,
-      subscriptionHref: `/app/subscriptions/${encodeURIComponent(sub.id)}?preview_period=${month}#upcoming`,
+      subscriptionHref: `/app/subscriptions/${encodeURIComponent(sub.id)}?preview_period=${inputs.billing?.dueDate.slice(0, 7) ?? month}#upcoming`,
       usageHref: `/app/usage?period=${month}`,
-      calculation: { inputs, fingerprint: await fingerprint(inputs), version: inputs.version } } }]
-  }))
-  // The periods are read side by side, so their order here is not fixed until it is sorted.
+      calculation: { inputs, fingerprint: await fingerprint(inputs), version: inputs.version } } })
+  }
+  // Concurrent reads can finish in any order. Sort exclusions before freezing or exporting.
   const order = (row: ReportExclusion) => `${row.sourceId} ${row.meter} ${row.meterId}`
-  return { sources: new Map(sources.filter(source => source !== null)), excluded: excluded.sort((a, b) => order(a) < order(b) ? -1 : 1) }
+  return { sources, amounts: unbilledAmounts([...sources.values()].flatMap(source => source.evidence.lines)),
+    excluded: excluded.sort((a, b) => order(a) < order(b) ? -1 : 1) }
 }
 
 /** Reads records, or gives back what one run already read under the same key. */
@@ -271,7 +331,7 @@ async function contributions(env: Bindings, metric: string, url: URL) {
   const historical=selected.metric === 'refunds' ? [] : await historicalContributions(env,selected.metric,month,customer,today(business.timezone),currency)
   entries.push(...historical.map(source=>source.entry as FinancialReportEntry))
   const report: FinancialReport = { metric: selected.metric, ...DEFINITIONS[selected.metric], period: month,
-    totalCents: reportingTotal(entries), entries, ...(usage ? { excluded: usage.excluded } : {}), ...(currency !== 'USD' || entries.some(entry => entry.reporting) ? { reportingCurrency: currency } : {}) }
+    totalCents: reportingTotal(entries), entries, ...(usage ? { ...usage.amounts, excluded: usage.excluded } : {}), ...(currency !== 'USD' || entries.some(entry => entry.reporting) ? { reportingCurrency: currency } : {}) }
   return { report, unbilled, prepaid, refunds, cashReturns, business }
 }
 

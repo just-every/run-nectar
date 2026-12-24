@@ -458,11 +458,129 @@ export async function financialReportsFlow(h, owner) {
   for (const html of [await h.page(`/app/reports/unbilled?period=${period}`, owner), await h.page(`/app/report-deliveries/${lateId}`, late.who)]) assert.match(html, /Not in this total: usage of erased customers[^]*1504[^]*6,000\.5 events/)
   assert.ok(!/RPT002-(PENDING|BUSY)|Unbilled, /.test(JSON.stringify([mixed, lateReport, h.mails[lateMail]])), 'nothing erased comes back')
   assert.deepEqual(await h.api(`report-deliveries/${longId}`, accountant.who), erased, 'an earlier report still opens as it was')
-  await save(owner, initialSchedule.enabled, initialSchedule.day)
   for (const person of [finance, quiet, accountant, late]) await h.api('access.end', owner, { member: person.id })
+  await unbilledDebits(h, owner, { agent, issue, tick, exportCsv })
+  await save(owner, initialSchedule.enabled, initialSchedule.day)
   for (const key of [credential, ingestion]) await h.api('credential.revoke', owner, { key: key.id })
   await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: before.tax_jurisdiction, tax_mode: before.tax_mode, tax_rate: before.tax_rate, tax_note: before.tax_note })
   if (before.taxReady) await h.api('tax.review', owner, { revision: (await h.api('business', owner)).revision })
   console.log('RPT-002 financial source totals, scoped CSVs, ageing, self-only schedules and immutable delivery custody passed')
   return { customer: billed, pending, invoice: invoice.id, run: run.id, delivery: frozen.id }
+}
+
+// Service dates precede the other fixtures. The agent reads, the member approves and issues.
+async function unbilledDebits(h, owner, { agent, issue, tick, exportCsv }) {
+  const api = (path, body) => h.api(path, owner, body)
+  const meter = (await api('meter.create', { code: 'rpt-calls', name: 'Requests', unit_label: 'calls' })).id
+  const product = (await api('product.create', { code: 'rpt-calls', name: 'Requests' })).id
+  const price = (await api('price.create', { product, kind: 'unit', meter, unit_amount: '1.25', taxable: true })).id
+  const account = async (name, anchor) => {
+    const customer = (await api('customer.create', { external_id: name, name, billing_email: `${name}@example.test` })).id
+    const subscription = (await api('subscription.create', { customer, start_date: anchor ?? '2020-07-12', billing_anchor_date: anchor, price: [price] })).id
+    return { name, customer, subscription }
+  }
+  const mixed = await account('mixed'), only = await account('only')
+  const event = ({ name }, id, month, quantity) => ({ event_id: `${name}-${id}`, customer: name, meter: 'rpt-calls', quantity, occurred_at: `2020-${month}-15T12:00:00Z` })
+  const run = async period => (await api(`runs/${(await api('billrun.prepare', { period })).id}`)).invoices
+  for (const month of ['07', '08']) {
+    await api('usage.submit', { events: [mixed, only].map(who => event(who, month, month, '2')) })
+    for (const draft of await run(`2020-${month}`)) assert.equal((await issue(draft.id, draft.period_end)).total_cents, 275)
+  }
+  await applyPolicy(h, owner, 'tax.declare', { tax_jurisdiction: 'CA', tax_mode: 'flat_rate', tax_rate: '20', tax_note: 'New rate after the two issued months' })
+  await api('tax.review', { revision: (await api('business')).revision })
+  const read = (customer, period = '2020-09') => h.api(`reports/unbilled?period=${period}${customer ? '&customer=' + customer : ''}`, agent)
+  const approve = async (who, events, from = '2020-07', through = '2020-08', tax = 50) => {
+    const pending = async () => (await read(who.customer, monthAfter(through))).pendingCorrectionCents
+    const before = await pending()
+    await api('usage.submit', { events })
+    const { id, plan } = await api('usage.correction.prepare', { subscription: who.subscription, from_period: from, through_period: through,
+      add_event_ids: events.map(e => e.event_id), void_event_ids: [], reason: 'Meter backfill', explanation: 'Additional calls were recorded.' })
+    assert.equal(plan.disposition, 'next_invoice')
+    assert.deepEqual(plan.delta, { subtotalCents: 500, taxCents: tax, totalCents: 500 + tax })
+    assert.equal(await pending(), before, 'preparing a correction creates no debit')
+    await api('usage.correction.decide', { correction: id, decision: 'approved' })
+    assert.equal(await pending(), before + 500)
+    return id
+  }
+  // Two equal debits on the same invoice. A third approval covers two different invoices.
+  const a = await approve(mixed, [event(mixed, 'first', '07', '4')])
+  const b = await approve(mixed, [event(mixed, 'second', '07', '4')])
+  const c = await approve(only, [event(only, 'first', '07', '2'), event(only, 'second', '08', '2')])
+  await api('usage.submit', { events: [event(mixed, 'now', '09', '10')] })
+  const amounts = row => [row.currentUsageCents, row.pendingCorrectionCents, row.totalCents ?? row.amountCents]
+  const report = await read()
+  assert.deepEqual(amounts(report), [1250, 1500, 2750])
+  assert.deepEqual(report.entries.map(amounts), [[1250, 1000, 2250], [0, 500, 500]])
+  assert.deepEqual(amounts(await read(mixed.customer)), [1250, 1000, 2250])
+  assert.deepEqual(amounts(await read(only.customer)), [0, 500, 500])
+  for (const month of ['2020-07', '2020-08', '2020-10', '2099-01']) assert.equal((await read(null, month)).pendingCorrectionCents, 0)
+  const sources = await Promise.all(report.entries.map(e => h.api(e.href.slice(5), agent)))
+  assert.deepEqual(sources.map(amounts), report.entries.map(amounts))
+  assert.deepEqual(sources.map(s => s.unbilled.eventIds), [['mixed-now'], []], 'replayed events stay with the original invoice')
+  for (const [i, source] of sources.entries()) {
+    const debits = source.unbilled.lines.filter(l => l.kind === 'usage_correction')
+    assert.deepEqual(debits.map(l => l.evidence.correction).sort(), i ? [c, c] : [a, b].sort())
+    assert.deepEqual(debits.map(l => l.evidence.taxDeltaCents), i ? [25, 25] : [50, 50])
+    assert.equal(sum(source.components), source.totalCents)
+    const html = await h.page(source.href, owner)
+    for (const l of debits) assert.ok(html.includes(`id="${l.lineId}"`) && html.includes(`/app/invoices/${l.evidence.originalInvoice}`))
+  }
+  await h.api(`${sources[0].href.slice(5)}&customer=${only.customer}`, agent, undefined, 404)
+  const breakdown = csv => csvRows(csv).filter(r => r.report === 'unbilled').map(r => [r.current_usage, r.pending_corrections, r.amount])
+  const expected = [['12.50', '15.00', '27.50'], ['12.50', '10.00', '22.50'], ['0.00', '5.00', '5.00']]
+  assert.deepEqual(breakdown(await exportCsv('/app/exports/reports/unbilled.csv?period=2020-09')), expected)
+  await run('2020-09')
+  assert.deepEqual(await read(), report)
+  const drafts = await run('2020-09')
+  assert.deepEqual(await read(), report, 'a replacement draft leaves each debit pending once')
+  const sent = h.mails.length
+  await tick('2020-10-08T20:00:00Z')
+  const { id } = (await api('report-schedule')).deliveries.find(d => d.period === '2020-09')
+  const frozen = await api(`report-deliveries/${id}`)
+  assert.deepEqual(amounts(frozen.reports.find(r => r.metric === 'unbilled')), amounts(report))
+  assert.deepEqual(breakdown(frozen.csv), expected)
+  assert.match(content(h.mails[sent]), /Current usage USD 12\.50 plus pending corrections USD 15\.00/)
+  for (const page of ['/app/reports/unbilled?period=2020-09', `/app/report-deliveries/${id}`])
+    assert.match(await h.page(page, owner), /Current usage \$12\.50 · Pending corrections \$10\.00/)
+  for (const [i, source] of sources.entries()) {
+    const saved = frozen.sourceEvidence.find(e => e.sourceId === source.invoiceId)
+    assert.deepEqual(saved.detail.components, source.components)
+    const draft = drafts.find(d => d.customer_id === source.customerId)
+    const issued = await issue(draft.id, draft.period_end)
+    assert.deepEqual([issued.subtotal_cents, issued.tax_cents, issued.total_cents], i ? [500, 50, 550] : [2250, 350, 2600])
+    assert.deepEqual(issued.lines.map(l => [l.kind, l.amount_cents, l.evidence]), source.unbilled.lines.map(l => [l.kind, l.amountCents, l.evidence]))
+    assert.deepEqual((await read(source.customerId)).entries, [])
+    await h.api(source.href.slice(5), agent, undefined, 404)
+  }
+  assert.deepEqual(amounts(await read()), [0, 0, 0])
+  assert.deepEqual(await api(`report-deliveries/${id}`), frozen)
+  assert.equal(await exportCsv(`/app/report-deliveries/${id}.csv`), frozen.csv)
+
+  // The first week starts on March 1 even though the calendar week started in February.
+  // Later weekly previews include the same debit and earlier still-unbilled calls.
+  const calendar = await account('calendar', '2020-02-01')
+  await api('usage.submit', { events: [event(calendar, 'original', '02', '2')] })
+  const [february] = await run('2020-03')
+  await issue(february.id, february.period_end)
+  await approve(calendar, [event(calendar, 'extra', '02', '4')], '2020-02', '2020-02', 100)
+  const weeklyMeter = (await api('meter.create', { code: 'rpt-week', name: 'Weekly calls', unit_label: 'calls' })).id
+  const weeklyProduct = (await api('product.create', { code: 'rpt-week', name: 'Weekly calls' })).id
+  const weekly = (await api('price.create', { product: weeklyProduct, meter: weeklyMeter, kind: 'unit', unit_amount: '1', billing_interval: 'weekly' })).id
+  await api('subscription.addon', { subscription: calendar.subscription, price: weekly, effective_date: '2020-03-01' })
+  await api('usage.submit', { events: [event(calendar, 'monthly', '03', '10'), ...['04', '11'].map((day, i) => ({
+    customer: calendar.name, meter: 'rpt-week', event_id: `weekly-${day}`, quantity: String(i + 1), occurred_at: `2020-03-${day}T12:00:00Z` }))] })
+  const march = () => read(calendar.customer, '2020-03')
+  const weeks = await march()
+  assert.deepEqual(amounts(weeks), [1550, 500, 2050])
+  assert.deepEqual(weeks.entries.map(e => [e.periodStart, e.periodEnd, ...amounts(e)]), [
+    ['2020-03-01', '2020-03-07', 100, 500, 600], ['2020-03-07', '2020-03-14', 200, 0, 200], ['2020-03-01', '2020-04-01', 1250, 0, 1250]])
+  for (const entry of weeks.entries) {
+    const source = await h.api(entry.href.slice(5), agent)
+    assert.deepEqual(amounts(source), amounts(entry))
+    assert.ok(source.unbilled.subscriptionHref.includes(`preview_period=${entry.periodEnd.slice(0, 7)}`))
+  }
+  const first = (await run('2020-03')).find(d => d.period_end === '2020-03-07')
+  assert.deepEqual((await issue(first.id, first.period_end)).lines.map(l => [l.kind, l.amount_cents]), [['usage', 100], ['usage_correction', 500]])
+  assert.deepEqual(amounts(await march()), [1450, 0, 1450])
+  assert.deepEqual(amounts(await h.api(weeks.entries[2].href.slice(5), agent)), [1250, 0, 1250], 'monthly source still opens after weekly issue')
 }
