@@ -11,7 +11,7 @@ import { collectionsBySource, sourceColumns, sourceDefinition, sourceJoin, sourc
 const definitions = {
   confirmed_collections: {
     source: 'Locally recorded applied payments and verified cash refunds; join links for the source',
-    definition: `For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts and balance credits. ${sourceDefinition}`,
+    definition: `For each currency, grossCents counts each payment once at first application in [from,to). Subtract refundedCents for cash returned in the same window to get netCents. The first verified source fixes the refund instant at native completion or processor debit. Gross already includes recovered payments. Excludes fees, payouts, balance credits, money that is on no bill yet and card disputes the company lost. A payment counts from the moment it was put on a bill: a bank transfer can have arrived days earlier. ${sourceDefinition}`,
     needs: 'Issued invoice history from before the window, payment allocations and verified refund evidence. This measures recorded cash activity, without querying a provider.',
   },
   net_recoveries: {
