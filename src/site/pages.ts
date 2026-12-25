@@ -16,21 +16,23 @@ import { copy } from './homepage/copy'
 import { landing } from './homepage/landing'
 import run from './run.json'
 import { siteDocument, siteFooter, siteHeader } from './shell'
+import { sitemap } from './sitemap'
 
 export function sitePages({ styles, contract, hosting }: SiteContext): SiteBuild {
   const data: RunData = { ...run, pricing: runPricing }
   const homepageHeader = { html: siteHeader(data), styles }
   const docs = renderedPages(data).map(page => ({ path: `/docs/${page.slug}`, html: siteDocument({ title: `${page.title} · Nectar docs`, description: page.summary, styles, body: docsPageBody(data, page) }) }))
+  const pages = [
+    { path: '/', html: siteDocument({ title: copy.title, description: copy.description, styles, body: landing(siteHeader(data), siteFooter(data)), canonical: `${identity.runSite}/` }) },
+    { path: '/run', html: runPageHtml(identity, data, contract, homepageHeader) },
+    ...(contract ? [{ path: '/contract', html: contractPageHtml(identity, data, contract) }] : []),
+    { path: '/docs', html: siteDocument({ title: 'Docs · Nectar', description: docsLead, styles, body: docsIndexBody(data) }) },
+    ...docs,
+    { path: '/docs/hosting', html: hostingPageHtml(identity, data, hosting ?? null, contract, { html: siteHeader(data, 'docs'), styles }) },
+    { path: '/404', html: siteNotFoundHtml(identity, data, contract) },
+  ]
   return {
-    pages: [
-      { path: '/', html: siteDocument({ title: copy.title, description: copy.description, styles, body: landing(siteHeader(data), siteFooter(data)) }) },
-      { path: '/run', html: runPageHtml(identity, data, contract, homepageHeader) },
-      ...(contract ? [{ path: '/contract', html: contractPageHtml(identity, data, contract) }] : []),
-      { path: '/docs', html: siteDocument({ title: 'Docs · Nectar', description: docsLead, styles, body: docsIndexBody(data) }) },
-      ...docs,
-      { path: '/docs/hosting', html: hostingPageHtml(identity, data, hosting ?? null, contract, { html: siteHeader(data, 'docs'), styles }) },
-      { path: '/404', html: siteNotFoundHtml(identity, data, contract) },
-    ],
+    pages: [...pages, { path: '/sitemap.xml', html: sitemap(identity.runSite, pages) }],
     assets: ['rer-theme.css', 'fonts', 'brand', 'site', 'favicon.ico'],
   }
 }

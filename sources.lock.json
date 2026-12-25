@@ -7970,7 +7970,7 @@
       "executable": false
     },
     "src/site/pages.ts": {
-      "sha256": "5eaf86cd21ce56b3ee32acfe86df0e0e34665da5c7fc0c8efe72ce4e5a5f5d9a",
+      "sha256": "eff908c9bdd6ef9ad80b6da7d9a5a19576d97ddabaa5271cdffecd06dedbefb7",
       "executable": false
     },
     "src/site/run.json": {
@@ -7978,11 +7978,15 @@
       "executable": false
     },
     "src/site/shell.ts": {
-      "sha256": "563ab2dac92f14d9fdeef5419f3b2e9bee7fc9a7c954e677298fb43203c0c19e",
+      "sha256": "8128b18f681ea4e1f55ab012d52df4e861a180b3d464e61f858a0e0212305668",
       "executable": false
     },
     "src/site/site.css": {
       "sha256": "a9e81012f552644c16934a78be3a35590702d92e3b559bb808b0f713a0182673",
+      "executable": false
+    },
+    "src/site/sitemap.ts": {
+      "sha256": "9e7fa1f5b2b6fa71f10abf7f2cc440bbe9a759b19d5125f5d05e6e2a1fd6d803",
       "executable": false
     },
     "test-budget.json": {
