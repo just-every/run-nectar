@@ -14,7 +14,7 @@ export function nativeCollectionEdge() {
     const url=new URL(request.url),path=url.pathname.replace('/v1',''),method=request.method
     const account=request.headers.get('authorization')==='Bearer synthetic-nectar-1'?1:request.headers.get('authorization')==='Bearer synthetic-nectar-2'?2:0
     assert.ok(account,'Only explicit installation-held bindings reach the paid edge')
-    const again=request.clone(),form=method==='POST'?new URLSearchParams(await request.text()):null
+    const body=method==='POST'?await request.text():'',again={url:request.url,method,headers:request.headers,text:async()=>body},form=method==='POST'?new URLSearchParams(body):null
     calls.push({account,path,method,form:form?Object.fromEntries(form):null,key:request.headers.get('Idempotency-Key')})
     if(turnAway&&turnAway(method,path))return Response.json({error:{type:'invalid_request_error',code:'rate_limit'}},{status:429})
     if(method==='GET'&&path==='/account')return Response.json({object:'account',id:accounts.get(account)})
