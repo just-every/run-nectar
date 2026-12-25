@@ -167,7 +167,7 @@ export async function notificationsFlow(h, owner) {
 
   // Provider rejection and uncertain submission remain distinct from acceptance.
   const unsuccessful = []
-  for (const [status, outcome] of [[400, 'rejected'], [500, 'uncertain']]) {
+  for (const [status, outcome] of [[400, 'rejected'], [429, 'rejected'], [500, 'uncertain']]) {
     start = h.mails.length
     h.mailResponses.push({ status, body: { name: 'provider_error' } })
     const item = await h.api('proposal.create', agent, { ...proposalInput, title: `INT003-PRIVATE ${outcome} submission` })
