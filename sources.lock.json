@@ -8734,7 +8734,7 @@
       "executable": false
     },
     "tests/nectar/native-collection.mjs": {
-      "sha256": "6294c8e1262e6c5b8a8c6ae47388114b08b28def6104e34e0cd29cb844376c35",
+      "sha256": "abbd4c49d3db9dee5142a75963edfdfe1ea8b2e917a1f6cc70250981dab31caa",
       "executable": false
     },
     "tests/nectar/new-card.mjs": {
